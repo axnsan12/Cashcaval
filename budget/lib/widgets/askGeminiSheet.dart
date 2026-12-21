@@ -2,6 +2,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/geminiSettingsPage.dart';
 import 'package:budget/pages/promptPreviewPage.dart';
+import 'package:budget/struct/gemini/geminiPrompts.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/struct/settings.dart';
@@ -331,13 +332,24 @@ class GeminiSendList extends StatelessWidget {
             sizeOf(files),
           ].join(" · "),
         ),
-      GeminiSendRow(
-        icon: outlined ? Icons.description_outlined : Icons.description_rounded,
-        title: "gemini-cashcaval-instructions".tr(),
-        description: instructionsSummary ??
-            "gemini-characters"
-                .tr(args: [request.instructions.length.toString()]),
-      ),
+      // A prompt the user changed is named as theirs, with its length, because the summary describes
+      // the built-in prompt.
+      if (isGeminiPromptCustom(request.purpose))
+        GeminiSendRow(
+          icon: outlined ? Icons.edit_note_outlined : Icons.edit_note_rounded,
+          title: "gemini-your-instructions".tr(),
+          description: "gemini-characters"
+              .tr(args: [request.instructions.length.toString()]),
+        )
+      else
+        GeminiSendRow(
+          icon:
+              outlined ? Icons.description_outlined : Icons.description_rounded,
+          title: "gemini-cashcaval-instructions".tr(),
+          description: instructionsSummary ??
+              "gemini-characters"
+                  .tr(args: [request.instructions.length.toString()]),
+        ),
       for (int i = 0; i < request.data.length; i++)
         GeminiSendRow(
           icon: outlined ? Icons.notes_outlined : Icons.notes_rounded,

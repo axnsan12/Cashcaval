@@ -4,6 +4,7 @@ import 'package:budget/struct/gemini/geminiClient.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/pages/geminiPromptsPage.dart';
 import 'package:budget/pages/promptPreviewPage.dart';
 import 'package:budget/pages/receiptReviewPage.dart'
     show receiptScanAttachPhotoSetting;
@@ -49,8 +50,8 @@ class _KeyCheck {
   final String message;
 }
 
-// The user's own Gemini key (masked, with Replace, Test Key and Clear), the model, and the consent
-// given on this device for each kind of use.
+// The user's own Gemini key (masked, with Replace, Test Key and Clear), the model, the prompts, and the
+// consent given on this device for each kind of use.
 class GeminiSettings extends StatefulWidget {
   const GeminiSettings({super.key});
 
@@ -253,6 +254,16 @@ class _GeminiSettingsState extends State<GeminiSettings> {
           description: currentGeminiModel(),
           icon: _icon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded),
           onTap: chooseModel,
+        ),
+        SettingsContainerOpenPage(
+          key: ValueKey("gemini-prompts-row"),
+          openPage: GeminiPromptsPage(),
+          onClosed: () {
+            if (mounted) setState(() {});
+          },
+          title: "gemini-prompts".tr(),
+          description: geminiPromptsSummary(),
+          icon: _icon(Icons.edit_note_outlined, Icons.edit_note_rounded),
         ),
         SettingsHeader(title: "gemini-receipt-scan".tr()),
         SettingsContainerSwitch(

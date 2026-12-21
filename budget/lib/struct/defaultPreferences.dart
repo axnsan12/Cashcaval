@@ -9,6 +9,7 @@ import 'package:budget/struct/cashewSupport.dart';
 import 'package:budget/struct/morePageEntries.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/fonts.dart';
+import 'package:budget/struct/gemini/geminiPrompts.dart';
 import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/styleSettings.dart';
@@ -308,10 +309,12 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "exchangeRatesByDateExplained": false,
     // Gemini, with the user's own key (kept in the secret store, not here). The model ID, empty for
     // defaultGeminiModel; consent per kind of use as {purpose: ISO date}; the kinds whose requests
-    // skip the Ask Gemini sheet. Consent and the skipped sheets are device settings.
+    // skip the Ask Gemini sheet; the user's own system prompts as {purpose: prompt}, empty for the
+    // built-in ones. Consent and the skipped sheets are device settings.
     geminiModelSetting: "",
     geminiConsentSetting: {},
     geminiSheetSkippedSetting: [],
+    geminiPromptsSetting: {},
     // Receipt scan: the review's "Every line" or "By category", discounts merged into the line above,
     // and sharing category names with Gemini each keep the user's last choice. "Attach the photo"
     // starts each scan from receiptScanAttachPhoto, which Gemini settings change.
