@@ -17,6 +17,7 @@ import 'package:budget/struct/external/previewMatches.dart';
 import 'package:budget/struct/external/statementImport.dart';
 import 'package:budget/widgets/externalMatchCard.dart' show reviewDateRange;
 import 'package:budget/struct/external/statementTableParser.dart';
+import 'package:budget/struct/external/statementTextTemplate.dart';
 import 'package:budget/struct/external/statementTotals.dart';
 import 'package:budget/struct/external/xlsxRows.dart' show SheetCell;
 import 'package:budget/struct/merchantNames.dart' show fallbackMerchantName;
@@ -308,7 +309,11 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
       return SettingsContainer(
         key: ValueKey("statement-preview-parser"),
         title: flow.file.name,
-        description: "statement-pdf-read-by".tr(args: [pdf.parser.name]),
+        description: flow.setup.pendingTemplate != null
+            ? "statement-pdf-read-by-gemini".tr(args: [pdf.parser.name])
+            : pdf.parser is TemplateStatementParser
+            ? "statement-pdf-read-by-template".tr(args: [pdf.parser.name])
+            : "statement-pdf-read-by".tr(args: [pdf.parser.name]),
         icon: externalSourceKindIcon(ExternalSourceKind.statement),
       );
     }

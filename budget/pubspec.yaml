@@ -53,6 +53,11 @@ dependencies:
   csv: ^8.1.0
   # Cashcaval: hashes for statement files and source references of external rows.
   crypto: ^3.0.0
+  # Cashcaval: encrypts diagnostics bundles to the developers' public key (X25519 and AES-256-GCM), on
+  # every platform.
+  cryptography: ^2.9.0
+  # Cashcaval: packs the files of a diagnostics bundle into one zip.
+  archive: ^4.7.1
   # Cashcaval: reads XLSX bank statements on every platform, the web build included.
   excel_plus: ^2.29.4
   sliding_sheet:

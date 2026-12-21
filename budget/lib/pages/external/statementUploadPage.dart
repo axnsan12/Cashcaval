@@ -5,15 +5,18 @@ import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/statementColumnsPage.dart';
 import 'package:budget/pages/external/statementPasswordSheet.dart';
 import 'package:budget/pages/external/statementPreviewPage.dart';
+import 'package:budget/pages/external/statementTemplateFlow.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/issuers/issuers.dart'
-    show PdfStatementParse;
+    show PdfStatementParse, StatementIssuerParser, statementIssuerParsers;
 import 'package:budget/struct/external/pdfText.dart' show PdfOpenException;
 import 'package:budget/struct/external/pdfiumText.dart';
 import 'package:budget/struct/external/statementImport.dart';
+import 'package:budget/struct/external/statementDiagnostics.dart';
 import 'package:budget/struct/external/statementPasswords.dart';
 import 'package:budget/struct/external/statementTableParser.dart'
     show StatementTable;
+import 'package:budget/struct/external/statementTextTemplate.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/importCSVDateFormat.dart' show csvPreferDayFirst;
 import 'package:budget/widgets/openPopup.dart';
@@ -101,15 +104,22 @@ enum StatementPreviewExit {
 class _ReadableFile {
   _ReadableFile.tables(this.file, List<StatementTable> this.tables)
     : pdf = null,
-      keep = null;
-  _ReadableFile.pdf(this.file, PdfStatementParse this.pdf, {this.keep})
-    : tables = null;
+      keep = null,
+      pendingTemplate = null;
+  _ReadableFile.pdf(
+    this.file,
+    PdfStatementParse this.pdf, {
+    this.keep,
+    this.pendingTemplate,
+  }) : tables = null;
 
   final StatementFile file;
   final List<StatementTable>? tables;
   final PdfStatementParse? pdf;
   // The copy to keep that the password prompt asked for.
   final ExternalKeptCopy? keep;
+  // A template Gemini drafted for this statement, stored when the import is confirmed.
+  final StatementTextTemplate? pendingTemplate;
 }
 
 // Opens a PDF statement of `account`: the saved password first, then the password prompt (EA-07),
@@ -156,6 +166,8 @@ Future<_ReadableFile?> _pickReadableFile(
   BuildContext context,
   ExternalAccount account,
 ) async {
+  int decimals =
+      (await database.getWalletInstanceOrNull(account.walletFk))?.decimals ?? 2;
   while (true) {
     StatementFile? file = await pickStatementFile();
     if (file == null) return null;
@@ -170,15 +182,49 @@ Future<_ReadableFile?> _pickReadableFile(
         if (unlocked == null) return null;
         file.password = unlocked.password;
         file.protected = unlocked.text.protected;
-        return _ReadableFile.pdf(
-          file,
-          readPdfStatement(unlocked.text),
-          keep: unlocked.keep,
+        List<StatementIssuerParser> saved = await savedStatementTextParsers(
+          database,
         );
+        try {
+          return _ReadableFile.pdf(
+            file,
+            readPdfStatement(unlocked.text, saved: saved),
+            keep: unlocked.keep,
+          );
+        } on StatementFileException catch (e) {
+          if (e.problem != StatementFileProblem.pdfNotSupported) rethrow;
+          if (!context.mounted) return null;
+          StatementLayoutResult? layout = await resolveUnknownStatementLayout(
+            context,
+            StatementReadAttempt.unknownLayout(
+              file: file,
+              text: unlocked.text,
+              builtInParsers: [for (var p in statementIssuerParsers) p.id],
+              savedTemplates: saved.length,
+              decimals: decimals,
+            ),
+          );
+          if (layout == null) return null;
+          if (layout.pickAnother) continue;
+          return _ReadableFile.pdf(
+            file,
+            layout.parse!,
+            keep: unlocked.keep,
+            pendingTemplate: layout.template,
+          );
+        }
       }
       return _ReadableFile.tables(file, readStatementTables(file));
     } on StatementFileException catch (e) {
       if (!context.mounted) return null;
+      if (e.problem == StatementFileProblem.unreadablePdf) {
+        bool another = await offerUnreadableStatement(
+          context,
+          StatementReadAttempt.unreadable(file: file, cause: e.toString()),
+        );
+        if (!another || !context.mounted) return null;
+        continue;
+      }
       bool? again = await openPopup<bool>(
         context,
         icon: externalIcon(
@@ -216,7 +262,7 @@ Future<void> openStatementUpload(
   );
   PdfStatementParse? pdf = picked.pdf;
   StatementSetup setup = pdf != null
-      ? StatementSetup.pdf(pdf)
+      ? StatementSetup.pdf(pdf, pendingTemplate: picked.pendingTemplate)
       : await setupStatement(
           database,
           source,

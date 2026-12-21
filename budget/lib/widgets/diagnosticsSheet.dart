@@ -1,0 +1,389 @@
+import 'dart:typed_data';
+
+import 'package:budget/colors.dart';
+import 'package:budget/functions.dart';
+import 'package:budget/pages/promptPreviewPage.dart' show formatByteSize;
+import 'package:budget/struct/diagnostics/diagnosticsBundle.dart';
+import 'package:budget/struct/diagnostics/diagnosticsDelivery.dart';
+import 'package:budget/struct/diagnostics/diagnosticsKey.dart';
+import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/framework/popupFramework.dart';
+import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/textWidgets.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+
+// The confirmation before a diagnostics bundle leaves the app (docs/diagnostics.md). It says in plain
+// words what is sent, lists the files, and does nothing until the user ticks the acknowledgement
+// and presses a button. Statements, the accessibility scan and the reconciliation all use it.
+
+// The words a bundle's mail carries. They hold no data from the bundle: the developers read them
+// before they open the file.
+String diagnosticsMailSubject(DiagnosticsBundle bundle) =>
+    "Cashcaval ${bundle.kind} diagnostics ${bundle.environment.appVersion}";
+
+String diagnosticsMailBody(
+  DiagnosticsBundle bundle, {
+  required bool attached,
+}) => attached
+    ? "The encrypted diagnostics file ${bundle.encryptedFileName} is attached. Only the developers can open it."
+    : "Please attach the encrypted diagnostics file ${bundle.encryptedFileName} before sending. Only the developers can open it.";
+
+// Opens the sheet for `bundle`. `warning` is the sentence that says what the files hold and that a
+// person reads them, and `acknowledgement` is the line to tick. Returns the delivery result when
+// the user sent or saved the file, and null when the user closed the sheet.
+Future<DiagnosticsDeliveryResult?> openSendToDevelopers(
+  BuildContext context, {
+  required DiagnosticsBundle bundle,
+  required String warning,
+  required String acknowledgement,
+  List<int>? recipientPublicKey,
+}) async {
+  dynamic result = await openBottomSheet(
+    context,
+    SendToDevelopersSheet(
+      bundle: bundle,
+      warning: warning,
+      acknowledgement: acknowledgement,
+      recipientPublicKey: recipientPublicKey,
+    ),
+  );
+  return result is DiagnosticsDeliveryResult ? result : null;
+}
+
+class SendToDevelopersSheet extends StatefulWidget {
+  const SendToDevelopersSheet({
+    required this.bundle,
+    required this.warning,
+    required this.acknowledgement,
+    this.recipientPublicKey,
+    super.key,
+  });
+
+  final DiagnosticsBundle bundle;
+  final String warning;
+  final String acknowledgement;
+  // Replaces the developers' key, for tests.
+  final List<int>? recipientPublicKey;
+
+  @override
+  State<SendToDevelopersSheet> createState() => _SendToDevelopersSheetState();
+}
+
+class _SendToDevelopersSheetState extends State<SendToDevelopersSheet> {
+  bool understood = false;
+  bool working = false;
+  DiagnosticsDeliveryResult? result;
+
+  Color get secondary => getColor(context, "black").withValues(alpha: 0.7);
+
+  Future<void> deliver({required bool mail}) async {
+    if (!understood || working) return;
+    setState(() => working = true);
+    DiagnosticsDeliveryResult delivered;
+    try {
+      Uint8List encrypted = await widget.bundle.encrypt(
+        recipientPublicKey: widget.recipientPublicKey,
+      );
+      String name = widget.bundle.encryptedFileName;
+      delivered = mail
+          ? await diagnosticsDelivery.sendByMail(
+              fileName: name,
+              bytes: encrypted,
+              subject: diagnosticsMailSubject(widget.bundle),
+              body: diagnosticsMailBody(widget.bundle, attached: true),
+            )
+          : await diagnosticsDelivery.saveFile(
+              fileName: name,
+              bytes: encrypted,
+            );
+    } catch (e) {
+      delivered = DiagnosticsDeliveryResult(error: e.runtimeType.toString());
+    }
+    if (!mounted) return;
+    setState(() {
+      working = false;
+      result = delivered;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupFramework(
+      title: "diagnostics-send-to-developers".tr(),
+      child: result == null ? form(context) : outcome(context, result!),
+    );
+  }
+
+  Widget card(BuildContext context, {required Widget child, Color? color}) =>
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsetsDirectional.all(14),
+        decoration: BoxDecoration(
+          color: color ?? getColor(context, "lightDarkAccentHeavyLight"),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: child,
+      );
+
+  Widget form(BuildContext context) {
+    bool outlined = appStateSettings["outlinedIcons"] == true;
+    Color warningColor = getColor(context, "warningOrange");
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        card(
+          context,
+          color: warningColor.withValues(alpha: 0.16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                outlined
+                    ? Icons.warning_amber_outlined
+                    : Icons.warning_amber_rounded,
+                color: warningColor,
+                size: 24,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextFont(
+                  key: const ValueKey("diagnostics-warning"),
+                  text: widget.warning,
+                  fontSize: 15,
+                  maxLines: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextFont(
+          key: const ValueKey("diagnostics-nothing-automatic"),
+          text: "diagnostics-nothing-automatic".tr(),
+          fontSize: 14,
+          maxLines: 8,
+          textColor: secondary,
+        ),
+        const SizedBox(height: 14),
+        TextFont(
+          text: "diagnostics-files-title".tr(),
+          fontSize: 15,
+          fontWeight: FontWeight.bold,
+        ),
+        const SizedBox(height: 6),
+        card(
+          context,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (int i = 0; i < widget.bundle.files.length; i++) ...[
+                if (i > 0) const SizedBox(height: 10),
+                fileRow(widget.bundle.files[i]),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextFont(
+          key: const ValueKey("diagnostics-never-included"),
+          text: "diagnostics-never-included".tr(),
+          fontSize: 13,
+          maxLines: 8,
+          textColor: secondary,
+        ),
+        const SizedBox(height: 6),
+        TextFont(
+          text: "diagnostics-encrypted".tr(
+            args: [shortFingerprint(diagnosticsPublicKeyFingerprint)],
+          ),
+          fontSize: 13,
+          maxLines: 8,
+          textColor: secondary,
+        ),
+        const SizedBox(height: 8),
+        InkWell(
+          key: const ValueKey("diagnostics-understood"),
+          borderRadius: BorderRadius.circular(8),
+          onTap: working
+              ? null
+              : () => setState(() => understood = !understood),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 24,
+                  height: 40,
+                  child: Checkbox(
+                    value: understood,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
+                    onChanged: working
+                        ? null
+                        : (value) =>
+                              setState(() => understood = value ?? false),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextFont(
+                    text: widget.acknowledgement,
+                    fontSize: 14,
+                    maxLines: 5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Button(
+          key: const ValueKey("diagnostics-send-by-mail"),
+          label: "diagnostics-send-by-mail".tr(),
+          expandedLayout: true,
+          disabled: !understood || working,
+          loading: working,
+          onTap: () => deliver(mail: true),
+        ),
+        const SizedBox(height: 8),
+        Button(
+          key: const ValueKey("diagnostics-save-file"),
+          label: "diagnostics-save-file".tr(),
+          expandedLayout: true,
+          disabled: !understood || working,
+          color: Theme.of(context).colorScheme.secondaryContainer,
+          textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+          onTap: () => deliver(mail: false),
+        ),
+        const SizedBox(height: 8),
+        Button(
+          key: const ValueKey("diagnostics-cancel"),
+          label: "cancel".tr(),
+          expandedLayout: true,
+          color: Theme.of(context).colorScheme.tertiaryContainer,
+          textColor: Theme.of(context).colorScheme.onTertiaryContainer,
+          onTap: () => popRoute(context),
+        ),
+      ],
+    );
+  }
+
+  Widget fileRow(DiagnosticsFile file) {
+    // A description that is a translation key is translated; a producer may also pass plain text.
+    String description = file.description.contains(" ")
+        ? file.description
+        : file.description.tr();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextFont(
+                text: file.name,
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                maxLines: 2,
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextFont(
+              text: formatByteSize(file.size),
+              fontSize: 13,
+              textColor: secondary,
+            ),
+          ],
+        ),
+        TextFont(
+          text: description,
+          fontSize: 13,
+          maxLines: 5,
+          textColor: secondary,
+        ),
+      ],
+    );
+  }
+
+  // What happened after the user pressed a button, and what is left for the user to do.
+  Widget outcome(BuildContext context, DiagnosticsDeliveryResult delivered) {
+    bool outlined = appStateSettings["outlinedIcons"] == true;
+    String where = switch (delivered.savedTo) {
+      diagnosticsSavedInBrowser => "diagnostics-saved-browser".tr(),
+      diagnosticsSavedShared => "diagnostics-saved-shared".tr(),
+      String path => path,
+      null => "",
+    };
+    String message;
+    if (!delivered.ok) {
+      message = "diagnostics-failed".tr();
+    } else if (delivered.mailOpened && delivered.attached) {
+      message = "diagnostics-mail-opened-attached".tr();
+    } else if (delivered.mailOpened) {
+      message = "diagnostics-mail-opened-save".tr(
+        args: [where, diagnosticsEmail],
+      );
+    } else if (delivered.savedTo != null && result != null) {
+      message = "diagnostics-saved".tr(args: [where, diagnosticsEmail]);
+    } else {
+      message = "diagnostics-failed".tr();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        card(
+          context,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                delivered.ok
+                    ? (outlined
+                          ? Icons.check_circle_outline
+                          : Icons.check_circle_rounded)
+                    : (outlined ? Icons.error_outline : Icons.error_rounded),
+                color: delivered.ok
+                    ? Theme.of(context).colorScheme.primary
+                    : getColor(context, "warningOrange"),
+                size: 24,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextFont(
+                  key: const ValueKey("diagnostics-outcome"),
+                  text: message,
+                  fontSize: 15,
+                  maxLines: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextFont(
+          text: "diagnostics-outcome-note".tr(),
+          fontSize: 13,
+          maxLines: 6,
+          textColor: secondary,
+        ),
+        const SizedBox(height: 14),
+        if (!delivered.ok) ...[
+          Button(
+            key: const ValueKey("diagnostics-try-again"),
+            label: "diagnostics-try-again".tr(),
+            expandedLayout: true,
+            onTap: () => setState(() => result = null),
+          ),
+          const SizedBox(height: 8),
+        ],
+        Button(
+          key: const ValueKey("diagnostics-done"),
+          label: "done".tr(),
+          expandedLayout: true,
+          onTap: () => popRoute(context, delivered),
+        ),
+      ],
+    );
+  }
+}

@@ -9,6 +9,7 @@ import 'package:budget/struct/external/pdfText.dart';
 import 'package:budget/struct/external/pdfiumText.dart';
 import 'package:budget/struct/external/statementFiles.dart';
 import 'package:budget/struct/external/statementTableParser.dart';
+import 'package:budget/struct/external/statementTextTemplate.dart';
 import 'package:budget/struct/external/statementTotals.dart';
 import 'package:budget/struct/external/xlsxRows.dart';
 import 'package:crypto/crypto.dart' as crypto;
@@ -126,9 +127,10 @@ class StatementSetup {
     required this.tableIndex,
     required this.template,
     this.savedTemplatePk,
-  }) : pdf = null;
+  }) : pdf = null,
+       pendingTemplate = null;
 
-  StatementSetup.pdf(PdfStatementParse this.pdf)
+  StatementSetup.pdf(PdfStatementParse this.pdf, {this.pendingTemplate})
     : tables = const [],
       tableIndex = 0,
       template = StatementTableTemplate(headerRow: 0),
@@ -141,18 +143,50 @@ class StatementSetup {
   final String? savedTemplatePk;
   // What the issuer's parser read from a PDF statement. Null for a table statement.
   final PdfStatementParse? pdf;
+  // A PDF template that Gemini drafted and that is not stored yet. The import stores it, which is
+  // the user's confirmation after the preview.
+  final StatementTextTemplate? pendingTemplate;
 
   StatementTable get table => tables[tableIndex];
   bool get fromSavedTemplate => savedTemplatePk != null;
   bool get isPdf => pdf != null;
 }
 
-// Reads a PDF statement's text with the built-in parser of its issuer. Throws
-// StatementFileException(pdfNotSupported) for a layout no parser knows.
-PdfStatementParse readPdfStatement(PdfStatementText text) {
-  StatementIssuerParser? parser = issuerParserFor(text);
+// Reads a PDF statement's text with the built-in parser of its issuer, or with one of `saved`, the
+// stored text templates. Throws StatementFileException(pdfNotSupported) for a layout no parser
+// knows.
+PdfStatementParse readPdfStatement(
+  PdfStatementText text, {
+  List<StatementIssuerParser> saved = const [],
+}) {
+  StatementIssuerParser? parser = issuerParserFor(
+    text,
+    parsers: [...statementIssuerParsers, ...saved],
+  );
   if (parser == null) throw const StatementFileException(StatementFileProblem.pdfNotSupported);
   return parser.parse(text);
+}
+
+// Returns the stored text templates as parsers, the newest first. A template that no longer reads
+// as one is left out.
+Future<List<StatementIssuerParser>> savedStatementTextParsers(
+  FinanceDatabase db,
+) async {
+  List<StatementIssuerParser> parsers = [];
+  for (ExternalParseTemplate stored
+      in await db.externalAccountsDao.statementTextTemplates()) {
+    try {
+      parsers.add(
+        TemplateStatementParser(
+          StatementTextTemplate.fromJson(
+            (jsonDecode(stored.definition) as Map).cast<String, Object?>(),
+          ),
+          templatePk: stored.externalParseTemplatePk,
+        ),
+      );
+    } catch (_) {}
+  }
+  return parsers;
 }
 
 // Chooses how to read a statement: the first saved template of the source whose header the file
@@ -369,6 +403,14 @@ Future<ExternalImportResult> importStatement(
       definition: setup.template.toJson(),
     );
   }
+  StatementTextTemplate? pending = setup.pendingTemplate;
+  if (pending != null) {
+    templatePk = await dao.saveStatementTextTemplate(
+      name: pending.issuer,
+      issuer: pending.issuer,
+      definition: pending.toJson(),
+    );
+  }
   StatementTotalsResult totals = preview.totals;
   ExternalTotalsCheck check = totals.check;
   if (check == ExternalTotalsCheck.failed) check = ExternalTotalsCheck.acceptedByUser;
@@ -390,7 +432,9 @@ Future<ExternalImportResult> importStatement(
       ),
       fileName: file.name,
       fileSha256: file.sha256,
-      parserId: setup.pdf?.parser.parserVersion ?? templatePk ?? statementTableParserVersion,
+      parserId: pending != null
+          ? "$statementTextParserId:$templatePk"
+          : setup.pdf?.parser.parserVersion ?? templatePk ?? statementTableParserVersion,
       keptCopy: keptCopyOf(dao.configOf(current)),
     ),
   );

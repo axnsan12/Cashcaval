@@ -32,6 +32,16 @@
         android:requestLegacyExternalStorage="true"
         android:label="Cashcaval"
         android:icon="@mipmap/ic_launcher">
+        <!-- Hands the encrypted diagnostics file to the user's mail app (DiagnosticsMail). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.diagnostics"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/diagnostics_file_paths" />
+        </provider>
         <!-- Use the new rendering engine Impeller (experimental) -->
         <!-- <meta-data
         android:name="io.flutter.embedding.android.EnableImpeller"

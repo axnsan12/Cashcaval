@@ -201,7 +201,18 @@ void main() {
       await setGeminiPrompt(GeminiPurpose.receipt, customPrompt);
       await pumpExternalApp(tester, GeminiPromptsPage());
       expect(find.textContaining("Your own prompt"), findsOneWidget);
-      expect(find.textContaining("Built-in prompt"), findsNothing);
+      // Only the statement prompt is left as the built-in one.
+      expect(find.textContaining("Built-in prompt"), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.ancestor(
+            of: find.text("Receipt Scan"),
+            matching: find.byType(ListTile),
+          ),
+          matching: find.textContaining("Built-in prompt"),
+        ),
+        findsNothing,
+      );
     });
 
     testWidgets('the editor starts from the prompt that is sent; Save keeps an edit',

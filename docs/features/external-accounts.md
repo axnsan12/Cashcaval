@@ -3,7 +3,9 @@
 Implementation plan for Cashcaval's external accounts (milestone M4). Status: EA1–EA6 built (data model,
 merge engine, CSV, XLSX and PDF statements with saved passwords, statement files in Drive, the
 external account screens, matching and the review queue, balance checks with offsets and readings),
-EA7 (notifications) and EA8 (bank connection through Enable Banking); EA9–EA11 planned.
+EA7 (notifications) and EA8 (bank connection through Enable Banking), and EA9a (Gemini templates for
+PDF statements and sending a statement to the developers); EA9b (the app scan), EA10 and EA11
+planned.
 
 - Mockups: [mockups/external-accounts.html](mockups/external-accounts.html). Screens are cited as
   **EA-nn**.
@@ -251,9 +253,13 @@ Works on every platform and needs no external service. It is the first source to
      A workbook with several sheets gets a Sheet field first. XLSX date and number cells are read as
      values, so the date format and the decimal separator apply only to cells that hold text. "Save
      as this account's format" stores a template.
-   - **PDF**: "Draft a template with Gemini" when the user has a Gemini key (EA-10, §11; from EA9).
-     The dialog has a "See prompt" link (EA-45, §7.8). Without a key, and before EA9: "This
-     statement format isn't supported yet. Export a CSV or Excel file from your bank if you can."
+   - **PDF** (EA9a): a sheet, "Cashcaval Can't Read This Statement Yet", with three actions.
+     "Ask Gemini" opens the Ask Gemini sheet (EA-10, §11; EA-45, §7.8), which lists what is sent,
+     offers "Mask Digits" and has a "See prompt" link. Gemini's template runs on the statement and
+     is checked against the statement's own totals. The preview shows the rows it read, and the
+     template is stored, per issuer and layout, only when the user imports. "Send to the Developers"
+     (§11.2) sends the plain statement, encrypted, to the developers by email. "Pick Another File"
+     goes back to the picker. Without a Gemini key the sheet says so and cannot send.
    - A password-protected XLSX file or an old binary `.xls` file is refused with the reason and
      what to do instead (§5.9).
 5. **Preview** (EA-08): the period (taken from the statement, editable), the parser, the totals check
@@ -1516,8 +1522,14 @@ exactly two digits.
 Scan templates hold a regex per field with named groups, number separators,
 sign rules, void statuses, month names. Statement table templates (CSV and XLSX) hold the sheet name
 for XLSX, the header row, the column mapping, the sign convention and the date format for text
-cells. Statement text templates (PDF) hold a line regex, the column x-ranges and the labels of the
-totals.
+cells. Statement text templates (PDF) hold a regex for a row's text (the cells of one text row joined by
+two spaces), with named groups for the date, the amount or the debit and credit columns, and the
+optional description, sign and balance. They also hold the date format, the decimal separator, how
+unsigned amounts read, the patterns that read the printed totals (opening, closing, debits, credits)
+and the statement period, and the words that recognise the layout. They hold no column x-ranges:
+the rows' text carries the columns' order, and the regex names them. The template is stored as an
+`ExternalParseTemplate` of kind `statementText`, with the issuer, and applies to any account's PDF
+upload. A statement imported through one has the parser ID `statementText:<template pk>`.
 
 ### 7.2 Merging source rows into external transactions
 
@@ -2024,8 +2036,18 @@ class GeminiRequest {
   20 % after an app version change, the preview offers to ask again with fresh samples.
 
 **Statement templates** (EA-10): the data is the statement's text lines with their positions, with
-digits masked as for scan templates; the answer is a text template (§7.1.3: a line regex, the column
-x-ranges and the labels of the totals). The statement's own totals validate the template; a template that does not reproduce them is rejected.
+digits masked as for scan templates (`digitMask.dart`); the answer is a text template (§7.1.3: a row
+regex with named groups, the formats and the patterns of the totals), validated against a JSON
+schema before it is used. The request carries up to 260 text rows, with the digits masked unless the user
+turns "Mask Digits" off. Cashcaval runs the template on the real statement. A template is rejected when its
+answer breaks the schema, when its regexes or formats do not compile, when the statement is not
+recognised by it, when it reads no rows, and when the totals it reads disagree with the rows it
+parsed. A statement that prints no totals leaves the check at "not applicable": the template is
+accepted and shown as unchecked. A rejected template gets one repair round: a second request, behind
+its own Ask Gemini confirmation, that carries the previous template and a report of what was wrong
+(no figures from the statement) and the rows that no pattern read, masked the same way. A template
+that is still rejected ends in "Send to the Developers". The user confirms the preview of parsed
+rows before anything is stored.
 
 **Suggestions for unmatched rows** (EA-46):
 
@@ -2337,8 +2359,7 @@ reconciliation follows. API sources come last, each after its service's terms ar
   and `pages/external/statementPasswordSheet.dart` (EA-07: Remember, hidden on the web; the copy to
   keep). The chained-statement check. `statementSourcePage.dart` gains the saved password and the
   decrypted-copy choice with its warning.
-- An unknown PDF layout shows "This statement format isn't supported yet. Export a CSV or Excel file
-  from your bank if you can." Gemini templates for PDF arrive in EA9.
+- An unknown PDF layout shows the sheet of §5.4 (EA9a).
 - Tests: each parser on fragment fixtures in its issuer's layout with invented rows. No real statement
   enters the repository. A fixture with a dropped row that the totals check catches. The saved
   password is tried first, saved only after it opened a file, and replaced after a failure; it never
@@ -2492,6 +2513,26 @@ reconciliation follows. API sources come last, each after its service's terms ar
 
 ### EA9 App scan, and Gemini templates for scans and PDF statements
 
+EA9 is built in two parts. **EA9a** (built) holds the Gemini template flow for PDF statements and
+the send-to-the-developers module. **EA9b** holds the app scan, the scan templates and the scan
+preview.
+
+**EA9a.**
+
+- `lib/struct/gemini/digitMask.dart` and `schemaValidator.dart`. The built-in
+  `GeminiPurpose.statementTemplate` prompt in `geminiPrompts.dart`.
+- `lib/struct/external/statementTextTemplate.dart` (the template and its parser),
+  `statementTemplateSession.dart` (the request, the checks and the repair round),
+  `statementDiagnostics.dart` (the statement's diagnostics bundle),
+  `lib/pages/external/statementTemplateFlow.dart` (the sheet, the Ask Gemini loop).
+- The send-to-the-developers module in `lib/struct/diagnostics/` and
+  `lib/widgets/diagnosticsSheet.dart`, which EA9b and EA10 reuse; see
+  [../diagnostics.md](../diagnostics.md).
+- Tests: `statement_template_test.dart`, `statement_template_flow_test.dart`,
+  `diagnostics_envelope_test.dart`, `diagnostics_sheet_test.dart`.
+
+**EA9b and the rest of EA9.**
+
 - Needs Gemini settings and the key in secure storage.
 - Android: `CashcavalScanService.kt` (accessibility service with a package filter set at runtime, the
   overlay pill), `res/xml/cashcaval_scan_service.xml`. In every build.
@@ -2504,9 +2545,10 @@ reconciliation follows. API sources come last, each after its service's terms ar
   `lib/struct/gemini/geminiRequest.dart` (`GeminiRequest`, `GeminiAttachment`), `geminiClient.dart`
   (the only body encoder; 402, 429 and key errors as §5.9 words them), the Ask Gemini sheet and
   `pages/promptPreviewPage.dart` (EA-45).
-- `digitMask.dart`; scan templates with masked samples, the self-check and one repair round, user
-  confirmation, storage per package and version, and the re-ask after an app update (EA-44);
-  statement templates for unknown PDF layouts, checked against the statement's totals (EA-10).
+- Scan templates with masked samples (using `digitMask.dart`), the self-check and one repair
+  round, user confirmation, storage per package and version, and the re-ask after an app update
+  (EA-44). Statement templates for unknown PDF layouts, checked against the statement's totals
+  (EA-10), are built in EA9a.
 - Tests: the classifier on invented label sets in the shapes banking apps use; non-transaction
   screens yield no rows; the aligner with identical rows, scrolling back, and gaps after a fast
   fling; the interpreter on invented templates and samples. The preview shows exactly the parts the
@@ -2559,6 +2601,7 @@ reconciliation follows. API sources come last, each after its service's terms ar
 | API keys, and the answers | Each service's API (Splitwise, a broker) | API fetches |
 | Statement files, original or without their password, when the user keeps them | The user's own Google Drive, folder `Cashcaval/Statements/<account>`, with the `drive.file` scope that attachments use | After each import |
 | A statement's transaction table, sample scan rows as text (digits masked by default), unmatched rows (pseudonymised) | Gemini, with the user's key | Only when the user asks, after consent for that use, and after the dialog showed what goes out |
+| A statement that did not parse, in plain text, with the extracted text, its layout and a report, encrypted to the developers' public key | The developers, by email (cashcaval@cvjd.me) or as a file the user passes on | Only when the user ticks the confirmation in the "Send to the Developers" sheet and taps Send or Save ([../diagnostics.md](../diagnostics.md)) |
 
 Nothing goes to a Cashcaval server, because there is none.
 
@@ -2568,6 +2611,10 @@ Nothing goes to a Cashcaval server, because there is none.
 - The model is `gemini-flash-lite-latest` unless the user picks another in Gemini settings (the
   suggested Flash-Lite and Flash aliases, the models listed for their key, or a typed ID). The free
   tier allows Flash-Lite hundreds of requests a day and Flash about twenty.
+- A statement leaves the device only through a sheet that shows what goes out: to Gemini through the Ask
+  Gemini sheet, to the developers through the "Send to the Developers" sheet. The second one says
+  that the statement goes without its password and without protection of its content, that a person
+  reads it, and that nothing is sent automatically.
 - Only on request: every call starts from the user's tap in an Ask Gemini sheet. Nothing runs in the
   background, after a sync, or on a schedule (§7.8).
 - Consent per kind of use (statement template, statement rows, scan template, suggestions for

@@ -1,0 +1,115 @@
+# Sending a file to the developers
+
+Some files Cashcaval cannot read: a PDF statement in a layout no parser knows and no Gemini template
+fits, or one that does not open at all. The user can send such a file to the developers, who read it
+and add support for it. The module is shared. EA9a uses it for statements; EA9b (the app scan) and
+EA10 (reconciliation) reuse it with their own files and report.
+
+Code: `budget/lib/struct/diagnostics/` (key, envelope, bundle, delivery),
+`budget/lib/widgets/diagnosticsSheet.dart` (the confirmation sheet), and
+`budget/lib/struct/external/statementDiagnostics.dart` (the statement's bundle). The plan is in
+[features/external-accounts.md](features/external-accounts.md) (§5.4, §11).
+
+## 1. What the user sees
+
+The "Send to the Developers" sheet opens only from the user's tap, where a statement fails to parse
+and after a Gemini template is rejected. It states, before anything else:
+
+- the statement goes **in plain text**, without its password and without any protection of its
+  content, so its real names, account numbers and transactions are in the file;
+- a person reads the file;
+- nothing is sent automatically.
+
+It lists the files of the bundle with their sizes, says what is never included, and shows the
+fingerprint of the key the file is encrypted to. "Send by email" and "Save encrypted file" stay
+disabled until the user ticks "I understand". A failed attempt keeps the sheet's outcome with
+"Try Again".
+
+## 2. The bundle
+
+A bundle is a kind (such as `statement`), the app version, the build number and the platform, a JSON
+`report.json`, and the files that the feature adds. The statement kind adds:
+
+| File | Content |
+|---|---|
+| `report.json` | Environment, the parser stages and where each failed, the template attempts and their rejections, the totals check results, the timing |
+| `statement.pdf` | The statement without its password (the decrypted copy), or the file as it is when it could not be opened |
+| `text.txt` | The extracted text, one row per line |
+| `layout.json` | The pages, rows and cell positions of the extracted text |
+
+Never in the bundle: the statement's password, the Gemini key, any token, and the data of other
+accounts. The report is built from facts the parser states, and the tests check that the password appears
+nowhere in it.
+
+## 3. Delivery
+
+- **Android:** an `ACTION_SEND` email intent to `cashcaval@cvjd.me`, with the subject
+  `Cashcaval <kind> diagnostics <version>` and a short body that holds no statement data. The
+  encrypted file is attached through a `FileProvider` URI (authority `<applicationId>.diagnostics`,
+  folder `cache/diagnostics/`).
+- **Web and desktop:** the encrypted file is saved (a browser download, or the downloads folder),
+  then a `mailto:` link opens the mail app. The sheet says where the file is, and the user attaches
+  it. On iOS the share sheet saves it.
+- **Save encrypted file:** always offered, for any mail app or a later send.
+
+## 4. Encryption
+
+The file is encrypted to a public key built into the app. Only the public half is in the code: a
+private key inside the app would let anyone who reads it decrypt what users send. The private key is
+held by the maintainer, outside the repository.
+
+| | |
+|---|---|
+| Public key | X25519, 32 bytes, hex `cc7ae39d39c805aeb3695e506ca12d8b74fe4e6ec18d4fc6ef555a267f57cf24` |
+| Fingerprint | SHA-256 of the 32 bytes, `7cf15296d8cf41eac6fca938e1e104bb547f13af757229a1e55eb50612e91147` |
+| Key agreement | X25519 with a fresh ephemeral key pair for every file |
+| Key derivation | HKDF-SHA256, salt `ephemeralPublic ‖ recipientPublic`, info `cashcaval-diagnostics-v1`, 32 bytes |
+| Cipher | AES-256-GCM, 12-byte random nonce, 16-byte tag |
+
+### 4.1 Envelope, version 1
+
+A `.ccdg` file:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | Magic `CCDG` |
+| 4 | 1 | Version, `1` |
+| 5 | 4 | Key ID: the first 4 bytes of the SHA-256 of the recipient public key |
+| 9 | 32 | The ephemeral X25519 public key |
+| 41 | 12 | Nonce |
+| 53 | n + 16 | Ciphertext, then the GCM tag |
+
+Bytes 0 to 52 are the additional authenticated data, so changing the version, the key ID, the
+ephemeral key or the nonce fails the tag check, as does changing any ciphertext byte. The plaintext
+is a zip of the bundle's files. A later version changes the version byte; a reader refuses a version
+it does not know. A key ID that does not match the reader's key says that the file was encrypted to
+another key.
+
+### 4.2 Rotating the key
+
+Generate a pair with `openssl genpkey -algorithm X25519`, put the new public key and its fingerprint
+in `diagnosticsKey.dart`, and keep the old private key for the files already sent. The key ID shows
+which key a file needs.
+
+## 5. Decrypting
+
+`scripts/decrypt_diagnostics.py` takes the envelope, the private key (PKCS#8 PEM) and an output
+folder, and unpacks the zip into it. It needs Python 3 and the `cryptography` package:
+
+```
+uv run --default-index https://registry.skygate.cc/pypi/simple/ --with cryptography scripts/decrypt_diagnostics.py <envelope.ccdg> <private-key.pem> <output-folder>
+```
+
+It refuses an envelope whose key ID does not match the key and an archive entry that would write
+outside the output folder.
+
+## 6. Tests and fixtures
+
+- `test/diagnostics_envelope_test.dart`: the round trip, a flipped byte at every position, a wrong
+  key and a cut file, the bundle's zip, the production key's fingerprint, and the committed fixture
+  through the Python script (skipped where `cryptography` is missing).
+- `test/diagnostics_sheet_test.dart`: the plain-statement warning, the confirmation that gates
+  both buttons, a bundle that never holds the password, and the sheet at 360 dp and text scale 1.5.
+- `test/fixtures/diagnostics/` holds a throwaway **test-only** private key and an envelope made to
+  its public half. The key protects nothing: it only lets the Python script's test run. See the
+  README there. The production private key is never in the repository.

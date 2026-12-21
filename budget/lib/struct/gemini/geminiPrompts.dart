@@ -43,6 +43,27 @@ Each line:
 - confidence: "low" when the text or the amount was hard to read, or the category is a guess; otherwise "high".
 """;
 
+// The statement template's prompt. It names the fields of statementTemplateResponseSchema
+// (statementTemplateSession.dart), which statementTemplateFromAnswer reads.
+const String statementTemplateInstructions = """
+You write a template that reads the transactions of a bank or card statement in PDF form. You get the statement's text, one printed row per line, with the cells of a row separated by two spaces. Every digit in the text has been replaced by another digit: the shape of dates and amounts is real, their values are not. A line "--- page N ---" marks a page break and a line "--- N lines left out ---" marks text that was cut from the middle.
+
+Cashcaval runs your template on the real statement and checks the transactions it reads against the totals that the statement prints. A template that doesn't reproduce them is rejected, so write it for exactly this layout.
+
+- issuer: the name of the bank or card issuer as the statement prints it.
+- recognise: two to five words or short phrases that every statement of this layout prints, such as the issuer's name and a heading of the transaction table. Copy them exactly as printed and leave out anything that changes from one statement to the next, such as names, dates and amounts.
+- row_pattern: a regular expression that reads one transaction line, in Dart (ECMAScript) syntax, matched anywhere in the line. Use the named groups (?<date>...), (?<description>...) and either (?<amount>...) or both (?<debit>...) and (?<credit>...). Add (?<sign>...) when the direction is a separate word or symbol next to the amount, and (?<balance>...) when the line prints the balance after the transaction. Match the amount with its sign or its CR/DR marker inside the group when it is part of the same word. Match only lines that are transactions: not headings, page totals or the opening and closing balance lines. Allow for the spacing between cells: use \\s+ or \\s{2,} rather than a fixed number of spaces. Escape backslashes for JSON.
+- date_format: the shape of the date in the date group, with dd, MM and yyyy (or yy), and MMM for an abbreviated month name, such as dd.MM.yyyy, dd/MM/yy or dd MMM yyyy.
+- decimal_separator: "," when amounts print as 1.234,56 and "." when they print as 1,234.56.
+- unsigned_are: the direction of an amount that has no sign, marker or sign group: "debit" when such amounts are payments out, "credit" when they are money in.
+- credit_signs and debit_signs: the words or symbols of the sign group that mean money in and money out, such as ["+", "CR"] and ["-", "DR"]. Null when there is no sign group.
+- opening_pattern, closing_pattern, debits_pattern, credits_pattern: a regular expression for the line that prints the opening balance, the closing balance, the total money out and the total money in, with the amount in a named group (?<value>...). Null for a figure the statement doesn't print. These let Cashcaval check your template, so include every one that is printed. The amount must be on the same line as its label.
+- negate_balances: true when the statement prints what is owed as a positive number, as card statements do, so that a balance of 100.00 means the account owes 100.00. False otherwise.
+- period_pattern: a regular expression for the line that prints the period, with the named groups (?<start>...) and (?<end>...) in date_format. Null when the statement prints none.
+
+When a previous template and a description of what was wrong with it are given, write a corrected template for the same statement.
+""";
+
 // A kind of request's built-in prompt, with the name and description the Gemini Prompts page shows.
 class BuiltInGeminiPrompt {
   const BuiltInGeminiPrompt({
@@ -69,6 +90,12 @@ const List<BuiltInGeminiPrompt> builtInGeminiPrompts = [
     text: receiptInstructions,
     titleKey: "gemini-receipt-scan",
     descriptionKey: "gemini-prompt-receipt-description",
+  ),
+  BuiltInGeminiPrompt(
+    purpose: GeminiPurpose.statementTemplate,
+    text: statementTemplateInstructions,
+    titleKey: "gemini-statement-template",
+    descriptionKey: "gemini-prompt-statement-template-description",
   ),
 ];
 

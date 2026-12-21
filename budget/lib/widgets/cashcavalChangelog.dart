@@ -105,6 +105,16 @@ const List<CashcavalChange> cashcavalChanges = [
     Icons.fact_check_rounded,
   ),
   CashcavalChange(
+    "changelog-gemini-statements",
+    "changelog-gemini-statements-description",
+    Icons.auto_awesome_rounded,
+  ),
+  CashcavalChange(
+    "changelog-send-statement",
+    "changelog-send-statement-description",
+    Icons.forward_to_inbox_rounded,
+  ),
+  CashcavalChange(
     "changelog-left-out",
     "changelog-left-out-description",
     Icons.remove_circle_outline_rounded,

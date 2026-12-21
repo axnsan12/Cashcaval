@@ -308,6 +308,35 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
     ];
   }
 
+  // Returns the statement text templates (PDF layouts), the newest first. They belong to a layout,
+  // not to an account, so every account's PDF upload tries them.
+  Future<List<ExternalParseTemplate>> statementTextTemplates() => (select(externalParseTemplates)
+        ..where((t) => t.kind.equalsValue(ExternalTemplateKind.statementText))
+        ..orderBy([(t) => OrderingTerm.desc(t.dateCreated)]))
+      .get();
+
+  // Saves a statement text template for a PDF layout. `issuer` names the layout. Returns its key.
+  Future<String> saveStatementTextTemplate({
+    required String name,
+    required String issuer,
+    required Map<String, Object?> definition,
+    ExternalTemplateOrigin origin = ExternalTemplateOrigin.gemini,
+  }) async {
+    String pk = uuid.v4();
+    await into(externalParseTemplates).insert(
+      ExternalParseTemplatesCompanion.insert(
+        externalParseTemplatePk: Value(pk),
+        kind: ExternalTemplateKind.statementText,
+        name: name,
+        issuer: Value(issuer),
+        definition: jsonEncode(definition),
+        origin: origin,
+        dateTimeModified: Value(DateTime.now()),
+      ),
+    );
+    return pk;
+  }
+
   // Saves a statement table template for a source: `templatePk` names one to replace. The saved
   // template moves to the front of the source's list. Returns its key.
   Future<String> saveTableTemplate(
