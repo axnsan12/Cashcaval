@@ -594,7 +594,10 @@ A list per external account, grouped by day like the transactions list:
 
 **Transaction page chip** (EA-30): "Seen by Northbank card · Bank · Notif". A tap opens the external
 transaction. When several external transactions map to one Cashcaval entry, the chip reads "2 bank
-rows". A composite shows the chip in its editor, not on each item.
+rows". A composite shows the chip in its editor, not on each item. A paid entry that no external
+transaction maps to, dated on or after Match from in an account with an external account, shows a
+faded chip, "No bank row linked". A tap lists that account's unlinked rows within 31 days of the
+entry, those of the same amount first; one picked row links to the entry, several link as a group.
 
 ### 5.6 Review queue (EA-24 to EA-29)
 

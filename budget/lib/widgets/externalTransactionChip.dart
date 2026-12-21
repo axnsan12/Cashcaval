@@ -6,9 +6,16 @@ import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
-import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
+import 'package:budget/pages/external/reviewActions.dart' show reviewSnackbar, runReviewAction;
+import 'package:budget/pages/external/reviewQueuePage.dart' show ReviewUnmatchedRow;
+import 'package:budget/colors.dart';
+import 'package:budget/struct/compositeTransactions.dart'
+    show CashcavalEntryRef, ResolvedEntry, resolveEntry;
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/decisions.dart' show linkExternal, linkGroup;
 import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -19,7 +26,9 @@ import 'package:flutter/material.dart';
 
 // The chip of a linked Cashcaval entry (EA-30): "Seen by Northbank card" with the badges of the sources
 // that saw it, or "2 bank rows" when several bank rows map to the entry. A tap opens the external
-// transaction. A composite shows the chip in its editor, never on its items.
+// transaction. A composite shows the chip in its editor, never on its items. An entry that no bank
+// row maps to, in a Cashcaval account with an external account, shows a faded chip instead: a tap
+// picks the bank rows to link to it, the other way round from the review queue.
 
 // A bank row linked to a Cashcaval entry, with its external account.
 class ExternalRowOfEntry {
@@ -92,6 +101,88 @@ Stream<T> watchExternalLinks<T>(
   }
 }
 
+// What the chip shows: the linked bank rows, or for an entry without any, the external account whose
+// rows can be linked to it.
+class _ChipData {
+  const _ChipData(this.rows, {this.ghostAccount, this.entry});
+
+  final List<ExternalRowOfEntry> rows;
+  final ExternalAccount? ghostAccount;
+  final ResolvedEntry? entry;
+}
+
+Future<_ChipData> _loadChip(FinanceDatabase db, CashcavalEntryRef ref) async {
+  List<ExternalRowOfEntry> rows = await externalRowsOfEntry(db, ref);
+  if (rows.isNotEmpty) return _ChipData(rows);
+  // An unpaid transaction hasn't reached the bank yet.
+  if (ref.transactionPk != null) {
+    Transaction? transaction = await db.tryGetTransactionFromPk(ref.transactionPk!);
+    if (transaction == null || !transaction.paid) return const _ChipData([]);
+  }
+  ResolvedEntry? entry = await resolveEntry(db, ref);
+  if (entry == null) return const _ChipData([]);
+  ExternalAccount? account = await db.externalAccountsDao.accountOfWallet(entry.walletPk);
+  if (account == null || entry.date.isBefore(account.matchFrom.justDay())) {
+    return const _ChipData([]);
+  }
+  return _ChipData(const [], ghostAccount: account, entry: entry);
+}
+
+// The days around an entry whose bank rows the picker offers.
+const int pickBankRowDays = 31;
+
+// Returns the account's bank rows that no Cashcaval entry has, within 31 days of `entry`: rows of the
+// same amount first, then the nearest days.
+Future<List<ReviewRow>> unlinkedRowsNear(
+  FinanceDatabase db,
+  ExternalAccount account,
+  ResolvedEntry entry,
+) async {
+  ReviewQueue queue = await loadReviewQueue(db, account);
+  Map<String, ReviewRow> rows = {
+    for (SuggestionCard card in queue.suggested)
+      for (ReviewRow r in card.rows) r.pk: r,
+    for (ReviewRow r in queue.unmatched) r.pk: r,
+  };
+  DateTime day = entry.date.justDay();
+  int gap(ReviewRow r) => r.x.eventDate.justDay().difference(day).inDays.abs();
+  bool same(ReviewRow r) => (r.amount - entry.total).abs() < 0.005;
+  return [
+    for (ReviewRow r in rows.values)
+      if (r.x.amount != null && gap(r) <= pickBankRowDays) r,
+  ]..sort((a, b) {
+      int bySame = (same(a) ? 0 : 1).compareTo(same(b) ? 0 : 1);
+      if (bySame != 0) return bySame;
+      int byGap = gap(a).compareTo(gap(b));
+      return byGap != 0 ? byGap : a.pk.compareTo(b.pk);
+    });
+}
+
+// Opens the picker of bank rows for an entry that none maps to, and links the rows the user picks:
+// one as a link, several as a group.
+Future<void> pickBankRowsFor(
+  BuildContext context,
+  CashcavalEntryRef ref,
+  ExternalAccount account,
+  ResolvedEntry entry,
+) async {
+  List<ReviewRow> rows = await unlinkedRowsNear(database, account, entry);
+  if (!context.mounted) return;
+  dynamic picked = await openBottomSheet(
+    context,
+    _PickBankRowsSheet(account: account, entry: entry, rows: rows),
+  );
+  if (picked is! List<String> || picked.isEmpty) return;
+  await runReviewAction(() async {
+    if (picked.length == 1) {
+      await linkExternal(database, picked.single, ref);
+    } else {
+      await linkGroup(database, picked, ref);
+    }
+    reviewSnackbar("review-linked".tr(), description: entry.name);
+  });
+}
+
 class ExternalTransactionChip extends StatefulWidget {
   const ExternalTransactionChip({required this.entry, super.key});
 
@@ -103,11 +194,11 @@ class ExternalTransactionChip extends StatefulWidget {
 }
 
 class _ExternalTransactionChipState extends State<ExternalTransactionChip> {
-  late Stream<List<ExternalRowOfEntry>> rows = watch();
+  late Stream<_ChipData> rows = watch();
 
-  Stream<List<ExternalRowOfEntry>> watch() => watchExternalLinks(
+  Stream<_ChipData> watch() => watchExternalLinks(
     database,
-    () => externalRowsOfEntry(database, widget.entry),
+    () => _loadChip(database, widget.entry),
   );
 
   @override
@@ -135,12 +226,75 @@ class _ExternalTransactionChipState extends State<ExternalTransactionChip> {
     }
   }
 
+  // The faded chip of an entry that no bank row maps to: a tap picks the rows to link.
+  Widget ghost(ExternalAccount account, ResolvedEntry entry) {
+    Color faint = externalSecondaryText(context);
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 22, vertical: 5),
+      child: Tappable(
+        key: const ValueKey("external-transaction-ghost-chip"),
+        color: Colors.transparent,
+        borderRadius: 15,
+        onTap: () => pickBankRowsFor(context, widget.entry, account, entry),
+        child: Container(
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: Theme.of(context).colorScheme.secondary.withValues(alpha: 0.35),
+              width: 1.2,
+            ),
+            borderRadius: BorderRadius.circular(15),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                externalLinkIcon(),
+                size: 22,
+                color: Theme.of(context).colorScheme.secondary.withValues(alpha: 0.5),
+              ),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextFont(
+                      text: "external-chip-ghost-title".tr(),
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      maxLines: 3,
+                      textColor: faint,
+                    ),
+                    SizedBox(height: 3),
+                    TextFont(
+                      text: "external-chip-ghost-description".tr(),
+                      fontSize: 13,
+                      maxLines: 3,
+                      textColor: faint,
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                externalIcon(Icons.add_link_outlined, Icons.add_link_rounded),
+                color: Theme.of(context).colorScheme.secondary.withValues(alpha: 0.6),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<ExternalRowOfEntry>>(
+    return StreamBuilder<_ChipData>(
       stream: rows,
       builder: (context, snapshot) {
-        List<ExternalRowOfEntry> list = snapshot.data ?? const [];
+        List<ExternalRowOfEntry> list = snapshot.data?.rows ?? const [];
+        ExternalAccount? ghostAccount = snapshot.data?.ghostAccount;
+        if (list.isEmpty && ghostAccount != null) {
+          return ghost(ghostAccount, snapshot.data!.entry!);
+        }
         if (list.isEmpty) return SizedBox.shrink();
         List<String> accountNames = [
           for (ExternalRowOfEntry row in list) row.account.name,
@@ -239,6 +393,102 @@ class _BankRowsSheet extends StatelessWidget {
                   popRoute(context, row.transaction.externalTransactionPk),
             ),
           SizedBox(height: 10),
+        ],
+      ),
+    );
+  }
+}
+
+// The picker of bank rows for an entry: the account's rows that no entry has, near the entry's date,
+// with checkboxes. Shows the total of the picked rows against the entry's, and pops their keys.
+class _PickBankRowsSheet extends StatefulWidget {
+  const _PickBankRowsSheet({required this.account, required this.entry, required this.rows});
+
+  final ExternalAccount account;
+  final ResolvedEntry entry;
+  final List<ReviewRow> rows;
+
+  @override
+  State<_PickBankRowsSheet> createState() => _PickBankRowsSheetState();
+}
+
+class _PickBankRowsSheetState extends State<_PickBankRowsSheet> {
+  // In the order the user picked them.
+  final List<String> picked = [];
+
+  void toggle(String pk) => setState(() {
+        if (!picked.remove(pk)) picked.add(pk);
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    ExternalAccount account = widget.account;
+    ResolvedEntry entry = widget.entry;
+    double sum = [
+      for (ReviewRow r in widget.rows)
+        if (picked.contains(r.pk)) r.amount,
+    ].fold(0.0, (a, b) => a + b);
+    bool adds = (sum - entry.total).abs() < 0.005;
+    return PopupFramework(
+      title: "external-pick-title".tr(),
+      subtitle: [
+        entry.name.trim().isEmpty ? "receipt".tr() : entry.name,
+        externalDateText(entry.date),
+        externalAmountText(context, entry.total, account: account),
+      ].join(" · "),
+      hasPadding: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.rows.isEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 8),
+              child: TextFont(
+                key: const ValueKey("external-pick-none"),
+                text: "external-pick-none".tr(args: [account.name]),
+                fontSize: 15,
+                maxLines: 4,
+                textColor: externalSecondaryText(context),
+              ),
+            ),
+          for (ReviewRow r in widget.rows)
+            ReviewUnmatchedRow(
+              key: ValueKey("external-pick-row-" + r.pk),
+              row: r,
+              account: account,
+              selected: picked.contains(r.pk),
+              onToggle: () => toggle(r.pk),
+              onTap: () => toggle(r.pk),
+            ),
+          if (picked.isNotEmpty) ...[
+            SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
+              child: TextFont(
+                key: const ValueKey("external-pick-sum"),
+                text: "external-pick-sum".tr(args: [
+                  externalAmountText(context, sum, account: account),
+                  externalAmountText(context, entry.total, account: account),
+                ]),
+                fontSize: 14,
+                maxLines: 3,
+                textColor: adds
+                    ? getColor(context, "incomeAmount")
+                    : getColor(context, "warningOrange"),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(18, 10, 18, 0),
+              child: Button(
+                key: const ValueKey("external-pick-link"),
+                label: picked.length == 1
+                    ? "external-pick-link-one".tr()
+                    : "external-pick-link-many".tr(args: [picked.length.toString()]),
+                expandedLayout: true,
+                onTap: () => popRoute(context, [...picked]),
+              ),
+            ),
+          ],
         ],
       ),
     );
