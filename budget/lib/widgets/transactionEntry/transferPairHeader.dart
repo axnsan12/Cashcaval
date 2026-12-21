@@ -7,6 +7,9 @@ import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:flutter/material.dart';
 
+/// The width of a transfer's icon: a category icon's 27 plus 20 of padding.
+const double transferPairIconWidth = 47;
+
 /// Returns the title a grouped transfer shows: the shared title of both legs,
 /// or both titles joined by an arrow when they differ.
 List<String> transferPairTitles(Transaction outgoing, Transaction incoming,
@@ -17,18 +20,35 @@ List<String> transferPairTitles(Transaction outgoing, Transaction incoming,
   return [a, b];
 }
 
-/// Heads a grouped transfer: the Balance Correction icon and the legs' titles.
-/// The two leg rows follow it.
+/// The icon of a grouped transfer: the Balance Correction icon, the size of a
+/// category icon.
+Widget transferPairIcon(Transaction outgoing, TransactionCategory? category) =>
+    CategoryIcon(
+      cacheImage: true,
+      category: category,
+      categoryPk: outgoing.categoryFk,
+      size: 27,
+      sizePadding: 20,
+      margin: EdgeInsetsDirectional.zero,
+      borderRadius: 100,
+    );
+
+/// Heads a grouped transfer: the legs' titles and the time. The two leg rows
+/// follow it. With `showIcon`, the header leads with the transfer's icon; the
+/// list instead centres the icon beside the header and the first leg, and the
+/// header leaves its column empty.
 class TransferPairHeader extends StatelessWidget {
   const TransferPairHeader({
     required this.outgoing,
     required this.incoming,
     required this.category,
+    this.showIcon = true,
     super.key,
   });
   final Transaction outgoing;
   final Transaction incoming;
   final TransactionCategory? category;
+  final bool showIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -39,15 +59,9 @@ class TransferPairHeader extends StatelessWidget {
       padding: const EdgeInsetsDirectional.only(top: 4),
       child: Row(
         children: [
-          CategoryIcon(
-            cacheImage: true,
-            category: category,
-            categoryPk: outgoing.categoryFk,
-            size: 27,
-            sizePadding: 20,
-            margin: EdgeInsetsDirectional.zero,
-            borderRadius: 100,
-          ),
+          showIcon
+              ? transferPairIcon(outgoing, category)
+              : SizedBox(width: transferPairIconWidth),
           SizedBox(width: 10),
           Expanded(
             child: Row(

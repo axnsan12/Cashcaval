@@ -18,6 +18,8 @@ import 'package:budget/widgets/transactionEntry/transactionEntryExpandedActions.
 import 'package:budget/widgets/transactionEntry/transactionLabel.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
+import 'package:budget/widgets/transactionEntry/transferPairHeader.dart'
+    show transferPairIconWidth;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -146,6 +148,7 @@ class TransactionEntry extends StatelessWidget {
     this.showExcludedBudgetTag,
     this.enableFutureTransactionsDivider = false,
     this.aboveWidget,
+    this.aboveLeading,
     this.transferLegRow = false,
     this.layoutTypeOverride,
     this.actionTypeOverride,
@@ -182,6 +185,10 @@ class TransactionEntry extends StatelessWidget {
   final bool Function(Transaction transaction)? showExcludedBudgetTag;
   final bool enableFutureTransactionsDivider;
   final Widget? aboveWidget;
+  // An icon centred in the category icon column beside the widget above the row and the row
+  // together, such as a transfer's icon beside its title and first leg. The widget above leaves
+  // that column empty. The column is as wide as a transfer's icon.
+  final Widget? aboveLeading;
   // Draws the row as one leg of a grouped transfer: no category icon and no
   // title, which the pair's header shows instead.
   final bool transferLegRow;
@@ -762,25 +769,55 @@ class TransactionEntry extends StatelessWidget {
 
       // The widget above the row starts with a hidden copy of the selection
       // check, so its icon lines up with the category icons of other rows.
-      if (aboveWidget != null)
-        return Column(
+      Widget hiddenCheck() => Visibility(
+            visible: false,
+            maintainSize: true,
+            maintainAnimation: true,
+            maintainState: true,
+            child: transactionSelectionCheck,
+          );
+      if (aboveWidget != null) {
+        Widget block = Column(
           children: [
             Row(
               children: [
-                Visibility(
-                  visible: false,
-                  maintainSize: true,
-                  maintainAnimation: true,
-                  maintainState: true,
-                  child: transactionSelectionCheck,
-                ),
+                hiddenCheck(),
                 Expanded(child: aboveWidget!),
               ],
             ),
             finalTransactionContainer,
           ],
         );
-      else
+        if (aboveLeading == null) return block;
+        // The leading icon lets taps through to the row under it, and may
+        // reach past a block shorter than itself.
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            block,
+            PositionedDirectional(
+              start: 0,
+              top: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    hiddenCheck(),
+                    SizedBox(
+                      width: transferPairIconWidth,
+                      child: OverflowBox(
+                        maxHeight: double.infinity,
+                        child: aboveLeading!,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      } else
         return finalTransactionContainer;
     }
 

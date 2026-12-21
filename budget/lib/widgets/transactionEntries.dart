@@ -205,7 +205,11 @@ class _TransactionEntriesState extends State<TransactionEntries> {
               outgoing: item.transaction,
               incoming: grouped!.partner!.transaction,
               category: item.category,
+              showIcon: false,
             )
+          : null,
+      aboveLeading: grouped?.role == ListEntryRole.transferFirst
+          ? transferPairIcon(item.transaction, item.category)
           : null,
       receiptChip: grouped == null
           ? null
