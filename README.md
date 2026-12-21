@@ -15,7 +15,8 @@ front.
   [NOTICE.md](NOTICE.md)
 
 Cashcaval reads and writes Cashew's backup format, so data moves between the two apps through an
-exported backup file. Cashcaval has no Pro tier and no Firebase.
+exported backup file. On its first start next to an installed Cashew, Cashcaval walks the user
+through exporting Cashew's data and imports it. Cashcaval has no Pro tier and no Firebase.
 
 ## Repository layout
 
