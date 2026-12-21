@@ -174,8 +174,9 @@ flutter test
 ## 6. Screenshot sets
 
 Every change a user can see gets a captioned screenshot set: a new screen, a reworked layout, a new
-dialog, sheet or flow, or a layout fix. A change to wording alone needs one shot or none. Send the set
-with the report on the change and link it from the pull request.
+dialog, sheet or flow, or a layout fix. A change to wording alone needs one shot or none. Give the
+page (see "The page") to the user with the report on the change. It is a local file, so the pull
+request names what was captured and doesn't link to it.
 
 ### What to capture
 
@@ -219,10 +220,12 @@ and the data. Below it come the screenshots in a grid, each with its caption und
 ```
 
 ```
-python scripts/screenshot_sheet.py shots/spec.json shots/index.html
+python scripts/screenshot_sheet.py <scratch>/shots/spec.json <scratch>/shots/index.html
 ```
 
-Keep screenshots and the page out of the repository.
+Build the screenshots, the spec and the page in local scratch space, such as the session's scratchpad
+directory. Don't publish them as an artifact or upload them anywhere, and keep them out of the
+repository.
 
 ## 7. Pull requests
 
