@@ -23,8 +23,11 @@ class TransactionEntryActionButton extends StatelessWidget {
     required this.allowOpenIntoObjectiveLoanPage,
     this.containerColor,
     required this.padding,
+    this.compact = false,
     super.key,
   });
+  // Draws the circle at the size a transfer leg uses.
+  final bool compact;
   final Transaction transaction;
   final Color iconColor;
   final Color? containerColor;
@@ -38,6 +41,7 @@ class TransactionEntryActionButton extends StatelessWidget {
         if (transaction.type != null)
           ActionButton(
             padding: padding,
+            compact: compact,
             dealtWith: isTransactionActionDealtWith(transaction),
             message: getTransactionActionNameFromType(transaction),
             onTap: () => openTransactionActionFromType(context, transaction),
@@ -48,6 +52,7 @@ class TransactionEntryActionButton extends StatelessWidget {
         if (transaction.objectiveLoanFk != null)
           ActionButton(
             padding: padding,
+            compact: compact,
             dealtWith: false,
             message: "loan".tr(),
             onTap: () => openTransactionLoanAction(
@@ -144,8 +149,10 @@ class ActionButton extends StatelessWidget {
     required this.iconColor,
     required this.iconData,
     required this.padding,
+    this.compact = false,
     super.key,
   });
+  final bool compact;
   final bool dealtWith;
   final String message;
   final VoidCallback onTap;
@@ -174,7 +181,7 @@ class ActionButton extends StatelessWidget {
               onTap: onTap,
               borderRadius: 100,
               child: Padding(
-                padding: const EdgeInsetsDirectional.all(6),
+                padding: EdgeInsetsDirectional.all(compact ? 3.5 : 6),
                 child: Icon(
                   iconData,
                   color: dealtWith
@@ -182,7 +189,7 @@ class ActionButton extends StatelessWidget {
                           ? Theme.of(context).colorScheme.background
                           : containerColor)
                       : iconColor.withOpacity(0.8),
-                  size: 23,
+                  size: compact ? 16 : 23,
                 ),
               ),
             ),

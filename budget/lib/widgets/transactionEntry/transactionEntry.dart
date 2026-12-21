@@ -360,9 +360,11 @@ class TransactionEntry extends StatelessWidget {
         ?.currency;
     // is the currency a customCurrency or does it actually exist in our table
     // and a custom exchange rate has not been set
-    bool showOtherCurrency =
+    // A transfer leg shows only its own amount. The other leg shows the other
+    // side of the conversion.
+    bool showOtherCurrency = transferLegRow == false &&
         transaction.walletFk != appStateSettings["selectedWalletPk"] &&
-            ((walletCurrency) != transactionCurrency);
+        ((walletCurrency) != transactionCurrency);
     bool unsetCustomCurrency = (currenciesJSON[transactionCurrency] == null ||
             currenciesJSON[walletCurrency] == null) &&
         (appStateSettings["customCurrencyAmounts"][walletCurrency] == null ||
@@ -453,6 +455,7 @@ class TransactionEntry extends StatelessWidget {
           iconColor: iconColor,
           containerColor: containerColor,
           allowOpenIntoObjectiveLoanPage: allowOpenIntoObjectiveLoanPage,
+          compact: transferLegRow,
         );
         if (highlightActionButton) {
           actionButton = BreathingWidget(
@@ -553,6 +556,7 @@ class TransactionEntry extends StatelessWidget {
         transaction: transaction,
         showOtherCurrency: showOtherCurrency,
         unsetCustomCurrency: unsetCustomCurrency,
+        fontSize: transferLegRow ? 17 : 19,
       );
       // The time of the transaction sits in small text above the amount.
       // Transfer legs leave the time to the pair's header.
@@ -677,8 +681,8 @@ class TransactionEntry extends StatelessWidget {
                   actionButton(
                     EdgeInsetsDirectional.only(
                       start: 3,
-                      top: transferLegRow ? 1 : 5.5,
-                      bottom: transferLegRow ? 1 : 5.5,
+                      top: transferLegRow ? 0 : 5.5,
+                      bottom: transferLegRow ? 0 : 5.5,
                       end: 0,
                     ),
                   ),
@@ -734,7 +738,14 @@ class TransactionEntry extends StatelessWidget {
                     width: 7,
                   ),
                   if (getIsFullScreen(context)) transactionActionLabelButton,
-                  noteIcon,
+                  transferLegRow
+                      ? TransactionEntryNote(
+                          transaction: transaction,
+                          iconColor: iconColor,
+                          padding: const EdgeInsetsDirectional.only(
+                              start: 5, end: 3, top: 2, bottom: 2),
+                        )
+                      : noteIcon,
                   amount,
                 ],
               ),
@@ -968,12 +979,12 @@ class TransactionEntry extends StatelessWidget {
                                         selected &&
                                         isTransactionBeforeSelected == false
                                     ? 6
-                                    : transferLegRow ? 1 : 4,
+                                    : transferLegRow ? 0 : 4,
                                 bottom: !enableSelectionCheckmark &&
                                         selected &&
                                         isTransactionAfterSelected == false
                                     ? 6
-                                    : transferLegRow ? 1 : 4,
+                                    : transferLegRow ? 0 : 4,
                               ),
                               decoration: BoxDecoration(
                                 // An expanded row takes half the selection

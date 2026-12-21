@@ -17,8 +17,11 @@ class TransactionEntryAmount extends StatelessWidget {
     required this.transaction,
     required this.showOtherCurrency,
     required this.unsetCustomCurrency,
+    this.fontSize = 19,
     super.key,
   });
+  // The size of the amount; the converted line below it keeps its own size.
+  final double fontSize;
   final Transaction transaction;
   final bool showOtherCurrency;
   final bool unsetCustomCurrency;
@@ -69,7 +72,7 @@ class TransactionEntryAmount extends StatelessWidget {
                         decimals: account?.decimals ?? 2,
                         currencyKey: account?.currency,
                       ),
-                      fontSize: 19 - (showOtherCurrency ? 1 : 0),
+                      fontSize: fontSize - (showOtherCurrency ? 1 : 0),
                       fontWeight: FontWeight.bold,
                       textColor:
                           getTransactionAmountColor(context, transaction),

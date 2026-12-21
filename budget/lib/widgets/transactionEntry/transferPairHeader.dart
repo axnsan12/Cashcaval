@@ -56,7 +56,7 @@ class TransferPairHeader extends StatelessWidget {
         fallback: category?.name ?? "");
     double fontSize = getIsFullScreen(context) == false ? 15.5 : 16.5;
     return Padding(
-      padding: const EdgeInsetsDirectional.only(top: 4),
+      padding: const EdgeInsetsDirectional.only(top: 2),
       child: Row(
         children: [
           showIcon
