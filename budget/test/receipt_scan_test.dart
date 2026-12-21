@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/gemini/geminiClient.dart';
+import 'package:budget/struct/gemini/geminiPrompts.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';

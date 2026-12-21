@@ -2,6 +2,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/depositWords.dart';
+import 'package:budget/struct/gemini/geminiPrompts.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 
 // Receipt scan: the request Cashcaval sends Gemini with receipt photos, how its answer is read, and how
@@ -32,58 +33,6 @@ ReceiptDetail receiptDetailFromSetting(Object? value) =>
 
 // Units a quantity can have. A count of pieces is stored as no unit.
 const List<String> receiptQuantityUnits = ["kg", "g", "l", "ml"];
-
-const String receiptInstructions = """
-You read photos of one shop receipt, restaurant bill or invoice and return its lines as JSON.
-
-The photos can show one long receipt in parts, in order. A line that appears in two photos counts once.
-
-- is_receipt: false when the photos show no receipt, bill or invoice. Then leave the other fields
-  empty.
-- merchant: the name of the shop, restaurant or venue as a customer knows it. A receipt can print the
-  group or company that runs the place above the place's own name: take the place's own name.
-- date: the purchase date as YYYY-MM-DD. time: the purchase time as HH:MM, 24-hour. Null when not
-  printed.
-- currency: the ISO 4217 code of the amounts, from the symbols or the shop's country. Null when unsure.
-- total: the amount to pay, as printed, positive. Null when the photos don't show it.
-- lines: every printed line that makes up the total, in printed order.
-
-How receipts print their lines:
-- A product takes one or two printed lines: the name with its amount, or the name on one line and its
-  quantity, unit price and amount on the line just above or just below. Pair each amount with its own
-  product and return one entry per product, never a separate entry for a quantity line or a name line.
-- A long name can wrap onto a second line: join the parts.
-- When a product's name is cut off or unreadable, use what is readable, or "", with confidence "low".
-  A line with its own amount but no name of its own has "" as text. Never make up a name and never use
-  a product code or a barcode as one.
-- A correction that cancels an earlier line (a negative quantity, STORNO, ANULARE) is a line of its
-  own, of kind "correction", with the product's text and a negative amount. Keep the line it cancels.
-- Leave out subtotals, VAT summaries, payment lines (card, cash, change), loyalty points, item counts,
-  savings summaries and any line that repeats an amount already counted. Count each discount once,
-  even when its description is printed twice, and keep a discount that makes an item free.
-- When the lines don't add up to the total, look again for a line you missed or misread. Never make
-  up a line, an amount or a total to close the gap: a photo of part of a receipt doesn't add up.
-- When the photos show only a card slip, or an invoice without product lines, return one line for what
-  was paid, named after the service or the merchant.
-
-Each line:
-- text: the product text as printed, without the quantity, unit price, product codes or VAT letters.
-- kind: "item" for a product or service; "discount" for a discount, coupon or loyalty bonus; "deposit"
-  for a deposit on bottles, cans, cups or crates, such as SGR, Pfand, pant, statiegeld or CRV;
-  "deposit_refund" for a deposit voucher used on this bill, such as a Pfandbon or an SGR voucher; "fee" for a bag, service or delivery charge; "rounding" for a cash rounding line;
-  "correction" for a line that cancels an earlier line.
-- discount_scope, for discounts only: "line" for a discount on the product printed just above it;
-  "receipt_share" for that product's share of a discount on the whole purchase, such as a voucher or
-  loyalty bonus that the receipt spreads over every line; "receipt" for a discount on the whole purchase
-  printed once.
-- quantity, unit and unit_price: when the receipt prints them. unit is the unit the quantity is sold
-  in, one of pcs, kg, g, l, ml; a size in the product's name ("250ML") is not a unit.
-- amount: the line's total as printed. Discounts and deposit refunds are negative.
-- category: when a category list is given, the key alone (such as c3 or c4.1) of the category that fits
-  the line best. Null when no category fits or no list is given.
-- confidence: "low" when the text or the amount was hard to read, or the category is a guess; otherwise
-  "high".
-""";
 
 // Where a discount applies: to the line above it, as that line's share of a discount on the whole
 // receipt, or to the whole receipt.
@@ -237,7 +186,8 @@ class ReceiptCategoryKeys {
 String receiptCategoriesDataPart(ReceiptCategoryKeys keys) =>
     "${keys.byKey.length} categories, as key: name\n" + keys.listing;
 
-// Returns the request for `photos`. With `categories`, the request shares the category names.
+// Returns the request for `photos`, with the receipt prompt that geminiPrompt returns. With
+// `categories`, the request shares the category names.
 GeminiRequest buildReceiptRequest(
   List<GeminiAttachment> photos, {
   ReceiptCategoryKeys? categories,
@@ -247,7 +197,7 @@ GeminiRequest buildReceiptRequest(
   bool share = categories != null && !categories.isEmpty;
   return GeminiRequest(
     purpose: GeminiPurpose.receipt,
-    instructions: receiptInstructions,
+    instructions: geminiPrompt(GeminiPurpose.receipt),
     data: [if (share) receiptCategoriesDataPart(categories)],
     dataLabels: [if (share) categoriesLabel],
     attachments: photos,
