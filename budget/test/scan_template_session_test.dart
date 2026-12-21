@@ -1,0 +1,239 @@
+import 'dart:convert';
+
+import 'package:budget/struct/external/scan/scanRows.dart';
+import 'package:budget/struct/external/scan/scanTemplateSession.dart';
+import 'package:budget/struct/gemini/geminiClient.dart';
+import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'helpers/scan_fixtures.dart';
+
+// Invented rows of an invented app: merchant, day and month, amount, then a status.
+final List<List<String>> invented = [
+  ["Recent activity"],
+  ["Starbucks", "12 dec", "-12.40 RON", "Pending"],
+  ["Kaufland", "11 dec", "-83.15 RON"],
+  ["Azi"],
+  ["Salary", "10 dec", "+4,250.00 RON"],
+];
+
+Map<String, Object?> templateJson({String amount = r"(?<sign>[-+])?(?<amount>[\d.,]+) (?<currency>[A-Z]{3})"}) => {
+      "amount_pattern": amount,
+      "original_amount_pattern": null,
+      "date_pattern": r"\| (?<date>\d{1,2} \w+)(?: \||$)",
+      "merchant_pattern": r"^(?<merchant>[^|]+?) \|",
+      "note_pattern": null,
+      "status_pattern": r"(?<status>Pending)$",
+      "mcc_pattern": null,
+      "balance_after_pattern": null,
+      "heading_pattern": r"^(?<date>Azi)$",
+      "ignore_patterns": [r"^Recent activity$"],
+      "decimal_separator": ".",
+      "debit_words": <String>[],
+      "credit_words": <String>[],
+      "pending_words": ["Pending"],
+      "void_words": <String>[],
+      "unsigned_is_credit": false,
+    };
+
+// Answers as Gemini would, from the rows the request carries: what is on the masked rows.
+Map<String, Object?> answerFor(List<List<String>> shown, {Map<String, Object?>? template, int? wrongAmountRow}) {
+  List<Map<String, Object?>> rows = [];
+  for (int i = 0; i < shown.length; i++) {
+    List<String> texts = shown[i];
+    String joined = texts.join(" | ");
+    if (texts.length == 1 && texts.single == "Recent activity") {
+      rows.add({"row": i + 1, "kind": "noise"});
+    } else if (texts.length == 1) {
+      rows.add({"row": i + 1, "kind": "heading", "date_text": texts.single});
+    } else {
+      RegExpMatch m = RegExp(r"(?<sign>[-+])?(?<amount>[\d.,]+) (?<currency>[A-Z]{3})").firstMatch(joined)!;
+      double amount = double.parse(m.namedGroup("amount")!.replaceAll(",", ""));
+      if (m.namedGroup("sign") != "+") amount = -amount;
+      if (wrongAmountRow == i) amount += 1;
+      rows.add({
+        "row": i + 1,
+        "kind": "transaction",
+        "date_text": texts[1],
+        "amount": amount,
+        "currency": m.namedGroup("currency"),
+        "merchant": texts[0],
+        "status": joined.endsWith("Pending") ? "pending" : "booked",
+      });
+    }
+  }
+  return {"template": template ?? templateJson(), "rows": rows};
+}
+
+ScanTemplateSession newSession({bool mask = true}) => ScanTemplateSession(
+      samples: invented,
+      context: testScanContext(),
+      accountCurrency: "ron",
+      maskSeed: 42,
+      mask: mask,
+    );
+
+ScanRow rejectedRow(List<String> texts, ScanRejectReason reason) =>
+    ScanRow(texts: texts, kind: ScanRowKind.rejected, reason: reason);
+
+ScanRow noiseRow(List<String> texts) => ScanRow(texts: texts, kind: ScanRowKind.noise);
+
+ScreenReading reading({required List<ScanRow> rows}) =>
+    ScreenReading(sequence: 1, verdict: ScanScreenVerdict.mostRowsUnparsed, rows: rows);
+
+void main() {
+  group("masking", () {
+    test("changes every digit and keeps the shape of every text", () {
+      List<List<String>> masked = maskScanSamples(invented, seed: 7);
+      for (int i = 0; i < invented.length; i++) {
+        for (int j = 0; j < invented[i].length; j++) {
+          String a = invented[i][j];
+          String b = masked[i][j];
+          expect(b.length, a.length);
+          for (int k = 0; k < a.length; k++) {
+            bool digit = RegExp(r'\d').hasMatch(a[k]);
+            if (digit) {
+              expect(b[k], isNot(a[k]));
+              expect(RegExp(r'\d').hasMatch(b[k]), true);
+            } else {
+              expect(b[k], a[k]);
+            }
+          }
+        }
+      }
+      expect(maskScanSamples(invented, seed: 7), masked);
+    });
+
+    test("the request carries the masked rows and none of the real digits", () {
+      ScanTemplateSession session = newSession();
+      String body = jsonEncode(GeminiClient.encodeBody(session.buildRequest(model: "m")));
+      expect(body, isNot(contains("12.40")));
+      expect(body, isNot(contains("4,250.00")));
+      expect(body, contains("Starbucks"));
+      expect(body, contains("RON"));
+    });
+
+    test("turning masking off sends the real rows", () {
+      ScanTemplateSession session = newSession(mask: false);
+      String body = jsonEncode(GeminiClient.encodeBody(session.buildRequest(model: "m")));
+      expect(body, contains("12.40"));
+    });
+  });
+
+  group("picking samples", () {
+    test("takes the screen with the most rejected rows that hold a digit", () {
+      ScreenReading good = reading(
+        rows: [
+          for (int i = 0; i < 3; i++)
+            rejectedRow(["Row $i", "no digits here"], ScanRejectReason.templateMismatch),
+        ],
+      );
+      ScreenReading worse = reading(
+        rows: [
+          noiseRow(["Header"]),
+          for (int i = 0; i < 4; i++)
+            rejectedRow(["Item $i", "${i + 10} xyz"], ScanRejectReason.noAmount),
+        ],
+      );
+      List<List<String>> picked = pickScanSamples([good, worse]);
+      expect(picked.first, ["Header"]);
+      expect(picked.length, 5);
+    });
+
+    test("returns nothing when no row was rejected", () {
+      expect(pickScanSamples([reading(rows: [noiseRow(["x"])])]), isEmpty);
+    });
+
+    test("never returns more rows than the limit", () {
+      ScreenReading many = reading(
+        rows: [
+          for (int i = 0; i < 30; i++) rejectedRow(["Item $i", "$i"], ScanRejectReason.noAmount),
+        ],
+      );
+      expect(pickScanSamples([many]).length, scanSampleLimit);
+    });
+  });
+
+  group("evaluating an answer", () {
+    test("accepts a template that agrees with Gemini's own parse", () {
+      ScanTemplateSession session = newSession();
+      ScanTemplateAttempt attempt = session.evaluate(answerFor(session.samples));
+      expect(attempt.rejection?.toJson(), isNull);
+      expect(attempt.accepted, true);
+      expect(session.accepted, same(attempt));
+      expect(session.canRepair, false);
+    });
+
+    test("rejects an answer that does not follow the schema, and asks once more", () {
+      ScanTemplateSession session = newSession();
+      ScanTemplateAttempt attempt = session.evaluate({"template": {}, "rows": []});
+      expect(attempt.rejection!.kind, ScanTemplateRejectionKind.schema);
+      expect(session.canRepair, true);
+      expect(session.accepted, isNull);
+    });
+
+    test("rejects a pattern that does not compile", () {
+      ScanTemplateSession session = newSession();
+      ScanTemplateAttempt attempt =
+          session.evaluate(answerFor(session.samples, template: templateJson(amount: r"(?<amount>[\d")));
+      expect(attempt.rejection!.kind, ScanTemplateRejectionKind.format);
+    });
+
+    test("rejects a template whose result differs from Gemini's parse", () {
+      ScanTemplateSession session = newSession();
+      ScanTemplateAttempt attempt = session.evaluate(answerFor(session.samples, wrongAmountRow: 2));
+      expect(attempt.rejection!.kind, ScanTemplateRejectionKind.disagrees);
+      expect(attempt.rejection!.disagreements.single.field, "amount");
+      expect(attempt.rejection!.disagreements.single.index, 2);
+    });
+  });
+
+  group("the repair round", () {
+    test("carries the previous answer and what was wrong, and the same masked rows", () {
+      ScanTemplateSession session = newSession();
+      GeminiRequest first = session.buildRequest(model: "m");
+      session.evaluate(answerFor(session.samples, wrongAmountRow: 2));
+      expect(session.canRepair, true);
+      GeminiRequest second = session.buildRequest(model: "m");
+      expect(second.data.first, first.data.first);
+      expect(second.data.length, 3);
+      expect(second.data[2], contains("amount"));
+      expect(second.dataLabels.length, 3);
+    });
+
+    test("an accepted repair ends the session with a template", () {
+      ScanTemplateSession session = newSession();
+      session.evaluate(answerFor(session.samples, wrongAmountRow: 2));
+      session.evaluate(answerFor(session.samples));
+      expect(session.attempts.length, 2);
+      expect(session.accepted, isNotNull);
+      expect(session.canRepair, false);
+    });
+
+    test("a second rejection is final", () {
+      ScanTemplateSession session = newSession();
+      session.evaluate(answerFor(session.samples, wrongAmountRow: 2));
+      session.evaluate(answerFor(session.samples, wrongAmountRow: 1));
+      expect(session.accepted, isNull);
+      expect(session.canRepair, false);
+      expect(session.attempts.map((a) => a.number), [1, 2]);
+    });
+  });
+
+  test("the request's schema and instructions are what the client encodes", () {
+    ScanTemplateSession session = newSession();
+    GeminiRequest request = session.buildRequest(model: "m", instructions: "My own words");
+    Map<String, Object?> body = GeminiClient.encodeBody(request);
+    expect(jsonEncode(body), contains("My own words"));
+    expect(jsonEncode(body), contains("amount_pattern"));
+    expect(request.purpose, GeminiPurpose.scanTemplate);
+  });
+
+  test("the diagnostics record of the attempts holds no key", () {
+    ScanTemplateSession session = newSession();
+    session.evaluate(answerFor(session.samples));
+    String json = jsonEncode(session.toJson());
+    expect(json.toLowerCase(), isNot(contains("apikey")));
+    expect(json.toLowerCase(), isNot(contains("password")));
+  });
+}
