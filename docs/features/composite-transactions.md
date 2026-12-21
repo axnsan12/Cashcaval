@@ -1021,9 +1021,10 @@ New `struct/compositeTransactions.dart`:
 
 Needs the Intelligence settings and the Gemini client (build step 5 in [README.md](README.md#build-order)).
 
-- `struct/receiptScan.dart` (new): Cashcaval's prompt, the JSON response schema,
+- `struct/receiptScan.dart` (new): the JSON response schema,
   `buildReceiptRequest(photos, {categories})` → `GeminiRequest` (instructions, data parts,
-  attachments, schema), `parseReceipt(json)` → `ReceiptScanResult` (merchant, date, time, currency,
+  attachments, schema), with the instructions from `geminiPrompt` (the built-in receipt prompt, or the
+  user's own from Gemini settings › Prompts, [gemini-prompts.md](gemini-prompts.md)), `parseReceipt(json)` → `ReceiptScanResult` (merchant, date, time, currency,
   total, lines with kind, text, quantity, unit, unit price, amount, category key, confidence), and
   `draftFromReceipt(result, {existing, detail, mergeDiscounts, scaleTo, depositsCategory})`.
 - Response schema sent as Gemini's `responseSchema`, with `kind` one of `item`, `discount`,
