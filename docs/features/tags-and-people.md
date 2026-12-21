@@ -11,8 +11,8 @@ design, not started. Docs and mockups only.
   of RR-10 is the model for TP-31).
 - Storage background: [../storage-format.md](../storage-format.md) (§2 tables, §2.3 schema history, §2.4
   log types, §5.3 sync).
-- Decisions: [README.md](README.md#decisions). The recommendations for this plan's open questions are in
-  §12, each waiting for review.
+- Decisions: [README.md](README.md#decisions). The decisions on this plan's open questions are in
+  §12.
 - Build order: [README.md](README.md#build-order). The plan is outside the build order (§9).
 
 Sample data is invented: "Pebble Burger", "Harbor Grocer", "Ana", "Dan" and "Maria" do not exist.
@@ -31,7 +31,8 @@ This plan:
    list, recent and frequent tags, a clear selection and creation from the search text.
 2. Reads `#tags` from the notes: typing `#kfc` in a transaction's notes links the KFC tag, and the
    user can still unselect it while the text stays.
-3. Offers once to read the `#tags` of every existing note, and offers it again from the tags page.
+3. Offers once to read the `#tags` of every existing note, and offers it again from the tags page. The
+   `@people` of existing notes are read by the update itself, without an offer.
 4. Adds People: the same idea with `@`, a separate chip row, its own table, page, filters and links,
    written so that tags and people share code but can diverge.
 5. Adds one mechanism for browsing: every horizontal list of potentially many choices gets a chevron box
@@ -50,20 +51,23 @@ This plan:
    is created until they tap it.
 5. The user renames a tag from "kfc" to "KFC" in its editor. Typing `#kfc` still finds it, and Cashcaval
    never rewrites the note's text.
-6. After an update, a popup offers to read the `#tags` and `@people` of all past notes. It shows how many
+6. After an update, a popup offers to read the `#tags` of all past notes. It shows how many
    transactions and tags would change, lets the user review them and undo the run.
 7. A user types "Split with @dan and @maria". Two people are selected, in a row of their own under the
    tags row. Filters, the transaction list and the summaries know people the way they know tags.
 8. A user opens the filters on a database with 34 accounts. The accounts row has a box at its left.
    It opens all accounts as a list with a search box, where several can be ticked.
 9. "Select account" of a new transaction has a search box.
-10. A user who exports to Cashew finds their people as tags named "@dan".
+10. A user who exports to Cashew finds the `#` and `@` words still in the notes. Cashew has no people, and the
+    export does not turn them into tags.
+11. After the update, a user who wrote "@dan" in old notes finds Dan on the People page, linked to those
+    transactions, without doing anything.
 
 ## 3. What exists today
 
 - **Tables** (`database/tables.dart`): `Tags` (`tagPk`, `name`, `colour`, `iconName`, `emojiIconName`,
   `order`, `archived`, `dateCreated`, `dateTimeModified`) and `TransactionToTagLinks` (`transactionPk`,
-  `tagPk`, composite key, no modification time). Cashew 6.x writes both (schema v47–48,
+  `tagPk`, composite key, no modification time). Cashew 6.x shows no tags in its screens; both tables exist only in its data files (schema v47–48,
   [storage-format.md](../storage-format.md) §2.2). `AllTags` is a provider of the list and of the tags of
   each transaction (`WatchAllTags`).
 - **Page** (`pages/editTagsPage.dart`): a list of rows (`EditRowEntry`) with the name as `#name`, an
@@ -92,7 +96,7 @@ This plan:
   A transaction's tag links have no table of their own in the sync: they travel with the transaction row
   (`SyncLog.tagPks`, replaced when the transaction is newer; the transaction must be saved, which updates
   its `date_time_modified`).
-- **Export to Cashew**: tags and links are Cashew tables, so they export as they are.
+- **Export to Cashew**: tags and links are tables of Cashew's file format, so they export as they are.
 - **Composites**: an item is a transaction row with its own tags and note. The composite editor shows
   the tags every item has (`sharedTags`) and applies a change to all items (`setSharedTagsOf`).
 
@@ -260,6 +264,9 @@ People behave as tags do, with `@`:
 - **In the app**: entries show people as chips with an `@` after the tags (TP-23); the filter sheet gets a People
   row (TP-32); the transaction list and the other places that group by tag gain the same for people (§4.6).
 - **Number of people**: a household has tens of them. The same widgets cope with hundreds.
+- **Old notes**: the update reads the `@words` of existing notes by itself (§4.7). `@` and `#` stay apart: a
+  `@dan` in the notes is matched only against people, a `#dan` only against tags, and a tag that happens to
+  be named "@dan" is an ordinary tag that the parser never matches.
 
 ### 4.5 The tags and people pages (TP-25, TP-26)
 
@@ -267,8 +274,9 @@ People behave as tags do, with `@`:
 - Rows as today: `#name`, archive toggle, delete. New: the number of transactions on each row, in the
   right column (`usage count`, §6.5).
 - **More actions** (⋮ in the app bar, `CustomPopupMenuButton` as in the accounts page): *Add tag*,
-  **Add tags and people from notes…** (§4.7), **Undo last run** (only after a run this session), *Hide
-  archived* and *Sort: order, name A–Z, most used*. The People page has the same menu.
+  **Add tags from notes…** (§4.7), **Undo last run** (only after a run this session), *Hide
+  archived* and *Sort: order, name A–Z, most used*. The People page has the same menu without the two
+  note entries: its people were read by the update (§4.7).
 - **Tag editor** (TP-26): name, colour, icon or emoji (as the account editor has), "Used by 31
   transactions". The name field accepts any case edit. A name equal to another tag's ignoring case, after
   trimming, is refused with "A tag with this name already exists". Existing duplicates keep working.
@@ -286,39 +294,47 @@ People behave as tags do, with `@`:
 | Summary and totals | the filter sheet's tags (`searchFilters.tagPks`) | `personPks` the same way |
 | Settings › Transactions list layout | "show tag icons", "show tags" | "show people" |
 
-"Summary" in the brief of this plan is read as the filter sheet that Transactions search, Calendar and account
-details open (§12, question 15).
+"Summary" means the filter sheet that Transactions search, Calendar, account details and the all-transactions
+summary page open (§12, question 15).
 
-### 4.7 Reading the tags of past notes (TP-27 … TP-31)
+### 4.7 Reading the notes of past transactions (TP-27 … TP-31, TP-39)
 
-**The offer** appears in two places and runs the same code:
+**People are read by the update, without an offer.** The first start after the migration of §5.4 reads
+every note that contains `@`, creates a person for each name found and links it to its transactions
+(§6.4). Nothing is ticked or reviewed: a `@` word is a name by the user's own convention, and a wrong
+person is one tap to delete on the People page. A note is never changed. When the pass added people, the
+first home screen shows a snackbar once, "Added 8 people from your notes" (TP-39), which opens the People
+page. A database with no `@` in its notes shows nothing.
+
+**Tags are offered.** A `#word` may be a heading or a number sign as often as a tag, so the user decides
+(§12, question 2). The offer appears in two places and runs the same code:
 
 1. **A popup on the first start after the migration that adds the People and dismissed-hashtag tables** (§5.4), once
-   per device (TP-27): "Add tags and people from your notes?" It runs only when the scan finds at least one
+   per device (TP-27): "Add tags from your notes?" It runs only when the scan finds at least one
    candidate, and says how many. Buttons: *Review*, *Not now*. *Not now* does not ask again;
    the action stays in the menu.
-2. **More actions › Add tags and people from notes…** of the tags page and of the people page (TP-25).
+2. **More actions › Add tags from notes…** of the tags page (TP-25).
 
 **Preview** (TP-28), computed before anything is written:
 
-- "Found in 214 of 2,379 transactions" (those with a `#` or `@` in the note).
-- **Link to existing**: "Tags: 87 transactions, 12 tags", "People: 0".
-- **Create new**: tags and people that exist in no table yet and are used in at least 2 transactions, as
-  rows with a tick, the name and the count. Ticked by default. "Create 5 tags, 3 people."
-- **Left out**: "412 marks ignored: numbers, links, e-mail addresses, words used once". A "Show"
+- "Found in 141 of 2,379 transactions" (those with a `#` in the note).
+- **Link to existing**: "81 transactions, 12 tags".
+- **Create new**: tags that exist in no table yet and are used in at least 2 transactions, as
+  rows with a tick, the name and the count. Ticked by default. "Create 5 tags."
+- **Left out**: "238 marks ignored: numbers, links, words used once". A "Show"
   link lists them.
-- **The effect**: "Links added: 103. Transactions changed: 87." Transactions that already have the tag do not
+- **The effect**: "Links added: 97. Transactions changed: 90." Transactions that already have the tag do not
   count.
-- Buttons: **Apply to 87 transactions** (the count follows the ticks), **Review the list**, Cancel.
+- Buttons: **Apply to 90 transactions** (the count follows the ticks), **Review the list**, Cancel.
 
-**Review list** (TP-29): grouped by tag or person: a header with a tick, `#name`, "new" or "existing" and the
+**Review list** (TP-29): grouped by tag: a header with a tick, `#name`, "new" or "existing" and the
 count, expandable into the transactions (title, date, account, amount, and the note with the matched
 word highlighted), each with a tick. A header tick ticks the group. Unticking a transaction skips only
 that one. A search field filters by tag or title.
 
 **Apply** (TP-30a): runs in chunks with a progress bar and a Cancel (what was done stays, and Undo covers it),
-then (TP-30b) a snackbar: "Added 103 links to 87 transactions. UNDO". Undo removes the links the run added and the tags
-and people the run created, unless the user has changed those since (a renamed or otherwise used
+then (TP-30b) a snackbar: "Added 97 links to 90 transactions. UNDO". Undo removes the links the run added and the tags
+the run created, unless the user has changed those since (a renamed or otherwise used
 created tag stays and is only unlinked). The menu item *Undo last run* does the same for the rest of the
 session.
 
@@ -330,7 +346,7 @@ session.
 - touch the transactions the user unticked;
 - run in the background or without the user's tap.
 
-**Large databases** (§6.4): the scan reads only rows whose note contains `#` or `@` (a SQL filter), in chunks
+**Large databases** (§6.4): both passes read only rows whose note contains `#` or `@` (a SQL filter), in chunks
 of 500, so a 100,000-transaction database holds a few thousand rows in memory. The preview shows in a few
 seconds; applying writes each chunk in its own database transaction and yields between chunks, so the UI
 stays responsive. Before the first write of a run that changes 20 transactions or more, Cashcaval takes a
@@ -341,7 +357,7 @@ local backups (the web build) there is none, and the preview and the session Und
 rows and their tag links. Other devices receive tags and links the usual way (§7). A second device that
 migrates later finds the links already there; its popup appears only if candidates are left.
 
-**Export to Cashew** sees nothing special: the links are ordinary links (§7).
+**Export to Cashew**: tag links are ordinary links (§7). People are not exported (§7.1).
 
 ### 4.8 Browsable lists: the chevron box (TP-32 … TP-37)
 
@@ -516,18 +532,24 @@ class TransactionDismissedHashtags extends Table {
 ### 5.4 The migration
 
 The next Cashcaval schema version (here 10xx) creates `people`, `transaction_to_person_links` and
-`transaction_dismissed_hashtags`, creates the local indexes, and writes a device-local flag
-`tagsFromNotesOfferPending` (SharedPreferences, outside `userSettings`). It reads no notes: the scan
-runs when the user chooses to (§4.7). The offer belongs to this migration, the one that adds the People and
-dismissed-hashtag tables, and not to Cashew's v47–48 migration that added tags. It runs on:
+`transaction_dismissed_hashtags`, creates the local indexes, and writes two device-local flags in
+SharedPreferences, outside `userSettings`: `peopleFromNotesPending` and `tagsFromNotesOfferPending`. The
+schema step itself reads no notes. The offer for tags belongs to this migration, the one that adds the
+People and dismissed-hashtag tables, and not to Cashew's v47–48 migration that added tags. It runs on:
 
 - an upgrade of a Cashcaval database from a lower version;
 - a Cashew file imported or restored (Cashew files migrate through v47–v49 first);
-- not on a fresh install (no data), where the flag stays off.
+- not on a fresh install (no data), where both flags stay off.
 
-The popup shows on the first home screen after the flag is set, only when the scan finds candidates, and
-clears the flag whichever button is tapped. A device that syncs later runs its own migration and its own
-check.
+**The people pass** runs when the flag `peopleFromNotesPending` is set, right after the schema step and
+before the first home screen, behind the loading screen the upgrade already shows. It follows §6.4,
+clears the flag only when the last chunk is written, and is safe to run twice: an interrupted pass starts
+again at the next launch and adds only what is missing. The `pre-upgrade-…` safety snapshot of the
+upgrade ([backup-and-sync.md](backup-and-sync.md) §4.5) is the way back.
+
+**The tag popup** shows on the first home screen after that, when `tagsFromNotesOfferPending` is set and
+the scan finds candidates, and clears the flag whichever button is tapped. A device that syncs later runs
+its own migration, its own pass and its own check.
 
 The version table of [storage-format.md](../storage-format.md) §2.5 gains a row when the step merges.
 
@@ -622,25 +644,38 @@ transaction opened and saved without touching its note changes nothing.)
 On save, the transaction's links become `selected` and its dismissals become `dismissed`, in one database
 transaction with the transaction row. A kind that is switched off (§12, question 8) is skipped.
 
-### 6.4 The bulk scan
+### 6.4 Reading old notes
 
-`scanNotes(database, kinds)`:
+One scanner serves two callers: the tag offer and the people pass of the migration.
+
+`scanNotes(database, kind)`:
 
 1. Select `transaction_pk, name, note, date_created, wallet_fk, amount` of transactions whose `note` contains
-   `#` or `@`, in pages of 500 ordered by key. Composite items are rows like the others.
-2. For each row, `findHashtags` and the matcher of §6.2, against the tags and people as they are now.
-3. Collect, per token key: the existing tag or person, or a candidate name (first spelling seen), and the
-   transactions it appears in. Skip links that already exist.
-4. A candidate is offered for creation when it appears in at least 2 transactions (§12, question 2).
-   Tokens that match nothing and appear once are counted as ignored.
-5. Return the summary of §4.7 and, for the review list, the groups.
+   the sigil of `kind` (`#` or `@`), in pages of 500 ordered by key. Composite items are rows like the others.
+2. For each row, `findHashtags` and the matcher of §6.2, against the tags or the people as they are now.
+   Only tokens of the sigil's own kind are read; a `@` word is never matched against tags, nor a `#` word
+   against people.
+3. Collect, per token key: the existing tag or person, or a candidate name, and the transactions it appears
+   in. Skip links that already exist. The candidate's spelling is the one used most often, ties broken by
+   the lower code point order, so two devices choose the same one.
+4. Return the groups.
 
-`applyScan(selection)` creates the ticked tags and people (name as first seen, no colour, `order` after the
-last), then writes the ticked links in chunks of 500 (`insertOrIgnore`), bumping each transaction's
-`date_time_modified` once, and records the run's journal (links added, entities created) in memory.
-Cancel stops after the current chunk.
+**The tag offer** (`kind = tag`) offers a candidate for creation when it appears in at least 2 transactions
+(§12, question 2). Tokens that match nothing and appear once are counted as ignored. `applyScan(selection)`
+creates the ticked tags (name as first seen, no colour, `order` after the last), then writes the ticked
+links in chunks of 500 (`insertOrIgnore`), bumping each transaction's `date_time_modified` once, and
+records the run's journal (links added, tags created) in memory. Cancel stops after the current chunk.
 
-The scan makes no write. A scan of 100,000 rows with a `#` in the SQL filter reads only those rows. Without
+**The people pass** (`kind = person`) creates every candidate, whatever its count, and links every
+transaction, without a preview. A name with spaces cannot appear in an old note, because without a known
+name a `@word` ends at the first space; `@ana_maria` becomes "ana maria" (§6.1, `_` as a space). A person
+created by the pass takes a key derived from its folded name (a name-based UUID in a fixed namespace) and not
+a random one. Two devices that run the pass on the same notes then create the same rows, and sync merges them
+instead of duplicating them. The pass does not change `date_time_modified` of the transactions: each device
+derives the same links itself, so a sync has nothing to reconcile, and an old device's rows are not
+re-uploaded.
+
+The scans make no write. A scan of 100,000 rows with a sigil in the SQL filter reads only those rows. Without
 an index on the note, the filter is a table scan, so it runs once for the preview, and its result is kept for the apply
 (no second scan) unless the data changed meanwhile.
 
@@ -708,9 +743,14 @@ strips marks, finds one candidate "café", and selects it. With a second tag "ca
 
 **Example 8: the bulk scan.** 2,379 transactions, 214 with `#` or `@`. The scan finds `#coffee` in 31
 (an existing tag), `#road trip` in 4 (existing), `#kfc` in 2 (new), `#oneoff` in 1 (ignored, used once),
-`@dan` in 9 (new person), `#4821` in 12 (ignored, number). The preview: link 35 transactions to 2 existing
-tags, create 1 tag and 1 person that link 11 more, ignore 3 groups. The user unticks "kfc". Apply: 44
+`#4821` in 12 (ignored, number). The preview: link 35 transactions to 2 existing
+tags, create 1 tag that links 2 more, ignore 2 groups. The user unticks "kfc". Apply: 35
 transactions change.
+
+**Example 9: the people pass.** The same database. `@dan` is in 9 notes, written "@Dan" in 2 of them, `@maria` in
+5 and `@5pm` in 1. The pass skips `@5pm` (no letter), creates "dan" (the most used spelling) and
+"maria", and links 9 and 5 transactions. A second device that migrates the same data creates the same two
+rows, with the same keys.
 
 ---
 
@@ -719,10 +759,10 @@ transactions change.
 | Data | Sync | Cashcaval backup and restore | CSV | Export to Cashew |
 |---|---|---|---|---|
 | `tags`, tag links | as today | in the database file | not exported | as they are |
-| `people` | synced table (generic path), delete log `Person` | in the file; the round-trip test covers the table | not exported | folded into `tags` (§7.1) |
-| person links | travel with the transaction row, like tag links | in the file | — | folded into tag links |
+| `people` | synced table (generic path), delete log `Person` | in the file; the round-trip test covers the table | not exported | not exported (§7.1) |
+| person links | travel with the transaction row, like tag links | in the file | — | not exported |
 | dismissed hashtags | travel with the transaction row | in the file | — | dropped |
-| the offer flag | device-local, never synced | not in a backup | — | — |
+| the two migration flags | device-local, never synced | not in a backup | — | — |
 
 - **Sync.** `SyncLog` gains `personPks` and `dismissed` next to `tagPks`. When a newer remote transaction
   wins, its tag links, person links and dismissals replace the local ones. The merge reads them with
@@ -735,23 +775,25 @@ transactions change.
   belongs to.
 - **Backups.** Both backup formats are the database, so the tables round-trip. The test that lists
   every Cashcaval table gains `people`, `transaction_to_person_links` and `transaction_dismissed_hashtags`.
-  Restoring a backup from before the migration runs the migration and sets the offer flag.
-- **Cashew import.** Cashew files have no people; the new tables start empty.
+  Restoring a backup from before the migration runs the migration, the people pass and sets the tag offer flag.
+- **Cashew import.** Cashew files have no people; the new tables are filled by the people pass of §5.4, from the
+  notes.
 
 ### 7.1 Export to Cashew
 
-Cashew has no People. The export step `labelsExportStep` runs before the non-Cashew tables are dropped:
+Cashew has no People, and its screens show no tags either: the tag tables exist only in its data files. The
+export does not try to carry people over:
 
-1. Each person becomes a tag named `@name` (same colour, icons, `archived`, `order` after the existing tags, dates).
-   If a tag with exactly that name exists, its key is used.
-2. Each person link becomes a tag link to that tag (`insertOrIgnore`).
-3. `transaction_dismissed_hashtags` is dropped with the other tables Cashew lacks. People's delete logs go
-   with the log types above 8.
-4. The export popup lists the loss (`lostKey`): "People become tags named @name. Hidden hashtags are not exported."
+1. The export step `labelsExportStep` drops `people`, `transaction_to_person_links` and
+   `transaction_dismissed_hashtags` with the other tables Cashew lacks, and the delete logs of people go with
+   the log types above 8. Tags and tag links export as they are, as before.
+2. The notes are exported unchanged, so the `#` and `@` words stay in the text, which is where Cashew's
+   users can read them.
+3. The export popup lists the loss (`lostKey`): "People are not exported; the notes keep their @names. Hidden
+   hashtags are not exported."
 
-This keeps every person filterable in Cashew, at the cost of a tag list with `@` names (Cashew writes them
-as `#@dan`). Dropping people instead would keep Cashew's tag list clean but lose the information, and the
-export is a one-way copy for leaving. Notes are exported as they are, with the `#` and `@` text in them.
+A person written as a tag would put `@` names into a tag list that Cashew never shows. Cashcaval's own data
+file keeps people and dismissals ([backup-and-sync.md](backup-and-sync.md)).
 
 ---
 
@@ -819,7 +861,7 @@ list pages), so each milestone merges small and rebases on whatever has landed.
 | TP3 | Shared label layer, People page, tags page search and menu, entries, More tile | M | TP2 |
 | TP4 | `BrowsableChips`, `ItemPickerSheet`, Select account search, the chevron on the inventoried lists | L | |
 | TP5 | Transaction page: tags and people rows, notes parsing UX, composite editor | L | TP1, TP3, TP4 |
-| TP6 | The offer: scan, preview, review, apply, undo, migration popup, CSV switch | M | TP1, TP2, TP3 |
+| TP6 | Old notes: the people pass, the tag offer (scan, preview, review, apply, undo, popup), CSV switch | M | TP1, TP2, TP3 |
 | TP7 | People in the filters, summary and list layout settings; text scale checks | S | TP3, TP4 |
 
 ### TP1 Parser, matcher, search and draft
@@ -840,8 +882,8 @@ list pages), so each milestone merges small and rebases on whatever has landed.
 - `labelsExportStep` in the Cashew export steps.
 - Tests: the migration test from 1004 and from a Cashew v49 file; sync of two devices with a person, a
   link and a dismissal, including a newer remote row replacing them and a delete; the backup round trip
-  lists the tables; the Export to Cashew test finds no `people` table, the `@name` tags, the links, and
-  the `lostKey` line; deleting a transaction removes its person links and dismissals.
+  lists the tables; the Export to Cashew test finds no people tables and no `@name` tags, keeps the notes
+  and the tag links, and shows the `lostKey` line; deleting a transaction removes its person links and dismissals.
 
 ### TP3 Shared label layer, pages
 
@@ -870,12 +912,14 @@ list pages), so each milestone merges small and rebases on whatever has landed.
   drops the dismissal; a create chip creates only on tap; the suggestion bar inserts the name and a space; people
   work alike; composite shared tags and per-item notes.
 
-### TP6 The offer
+### TP6 Old notes
 
-- `lib/struct/tagsFromNotes.dart` (§6.4), the popup, the preview and review pages, the apply with chunks,
+- `lib/struct/tagsFromNotes.dart` (§6.4), the people pass after the migration and its snackbar, the popup, the preview and review pages, the apply with chunks,
   cancel, the in-session undo journal, the safety snapshot call, the menu entries, the CSV switch of
   `importCSV.dart`.
-- Tests: a database with 3,000 notes (some with each edge case) gives the counts of the preview; apply
+- Tests: the people pass on a database with `@` in notes (creates each name once with the most used spelling,
+  skips `@5pm`, links, never matches tags, is repeatable after an interruption, makes the same keys on two
+  databases, leaves `date_time_modified` alone, shows nothing without `@`); a database with 3,000 notes (some with each edge case) gives the counts of the preview; apply
   writes the links and bumps `date_time_modified` of only those rows; unticking leaves a transaction alone;
   Cancel keeps the finished chunks; Undo removes the links and the created entities (and keeps a created
   tag the user has edited since); the popup shows once and only with candidates; the CSV switch links only
@@ -894,7 +938,7 @@ list pages), so each milestone merges small and rebases on whatever has landed.
 
 Tags, people, dismissals and the offer's flag stay on the device and in the user's own Drive like other
 Cashcaval data. A person's name is personal data about somebody else: it appears in the database and in
-backups, in the export as a tag, and nowhere else. Nothing here uses a network service or Gemini.
+backups, in the export only as text in the notes, and nowhere else. Nothing here uses a network service or Gemini.
 
 ## 11. Risks
 
@@ -908,49 +952,54 @@ backups, in the export as a tag, and nowhere else. Nothing here uses a network s
 | A big bulk run | A large upload | Only changed rows are written; the work is chunked and can be cancelled |
 | Dismissals out of step with the note after a sync | A tag reappears or stays off | They travel in the same unit as the note and the links |
 | The chevron box on every list | More UI on small phones | It shows from 4 items, takes 40 dp, and replaces the end of the row nowhere else |
-| People in an export | Cashew's tag list gains `@` names | The popup says so; people are one tag each |
+| People in an export | Cashew has no people, so their links are lost | The notes keep the `@name` text; the popup says so |
+| A `@word` in an old note that is no name (`@home`) | An unwanted person, created without an offer | Only a word with a letter that starts a word outside links counts; deleting a person is one tap on the People page; the `pre-upgrade-…` snapshot is the way back |
+| The people pass on a very large database | A slow first start | The SQL filter reads only notes with `@`, in chunks of 500; the loading screen stays up, and an interrupted pass resumes |
 
 ## 12. Open questions
 
-> Each question has a recommendation, recorded for review. The milestone in brackets is the first one
-> that depends on the answer.
+> The user has decided every question; the decision is recorded under each one, with the changes the user
+> asked for. The milestone in brackets is the first one that depends on the answer.
 
-1. **People in Export to Cashew [TP2].** **Recommendation:** tags named `@name`, with the loss listed
-   in the export popup (§7.1). Alternative: drop people with a warning.
-2. **Which new names the bulk action creates [TP6].** **Recommendation:** a new tag or person is offered when
+1. **People in Export to Cashew [TP2].** **Decision:** people are not exported, and neither are tags
+   made from them. The notes keep their `#` and `@` text, and the export popup lists the loss (§7.1). Cashew
+   shows no tags, so tags and their links keep exporting as they are.
+2. **Which new names the tag offer creates [TP6].** **Decision:** a new tag is offered when
    it appears in at least 2 transactions, and is ticked by default; links to existing ones are ticked; single
-   use is ignored. Everything can be unticked in the review list.
-3. **When the chevron box shows [TP4].** **Recommendation:** from 4 items for every list (the account row
+   use is ignored. Everything can be unticked in the review list. People are not offered: the update reads
+   them by itself (question 18).
+3. **When the chevron box shows [TP4].** **Decision:** from 4 items for every list (the account row
    already shows it above 3), always for tags and people; categories from 8.
-4. **Search in Select account [TP4].** **Recommendation:** shown from 6 accounts, in every use of the
+4. **Search in Select account [TP4].** **Decision:** shown from 6 accounts, in every use of the
    sheet; below that the list is short enough to scan.
-5. **Search focus [TP4].** **Recommendation:** the tag and people lists focus the search field on opening;
+5. **Search focus [TP4].** **Decision:** the tag and people lists focus the search field on opening;
    the account and filter lists do not, so the keyboard does not hide a short list.
-6. **Dismissals in sync [TP2].** **Recommendation:** they travel with the transaction row, like tag links, so
+6. **Dismissals in sync [TP2].** **Decision:** they travel with the transaction row, like tag links, so
    no new log type is needed and a newer remote row replaces them as one unit.
-7. **Tags row order [TP5].** **Recommendation:** selected first, then recent and frequent, then A–Z; the
+7. **Tags row order [TP5].** **Decision:** selected first, then recent and frequent, then A–Z; the
    other lists keep their order and scroll to the selection.
-8. **Hiding People [TP3].** **Recommendation:** a setting, on by default, in More › People. Off hides the row, the
+8. **Hiding People [TP3].** **Decision:** a setting, on by default, in More › People. Off hides the row, the
    page's tile and the `@` parsing, and keeps the data.
-9. **Undo after a restart [TP6].** **Recommendation:** Undo covers the session; the `pre-tags-…` safety snapshot is the way back
+9. **Undo after a restart [TP6].** **Decision:** Undo covers the session; the `pre-tags-…` safety snapshot is the way back
    afterwards. A persistent journal would store up to a link per row.
-10. **Duplicate names [TP3].** **Recommendation:** the editor refuses a name equal to another's ignoring case;
+10. **Duplicate names [TP3].** **Decision:** the editor refuses a name equal to another's ignoring case;
     existing duplicates are left alone and resolved by `order`.
-11. **Diacritics [TP1].** **Recommendation:** an exact case-folded match first; a diacritics-free match only
+11. **Diacritics [TP1].** **Decision:** an exact case-folded match first; a diacritics-free match only
     when exactly one tag qualifies.
-12. **`_` as a space [TP1].** **Recommendation:** yes, in hashtags only, so tags with spaces can be typed
+12. **`_` as a space [TP1].** **Decision:** yes, in hashtags only, so tags with spaces can be typed
     without spaces. Names are inserted with their spaces by the suggestion bar.
-13. **Imports [TP6].** **Recommendation:** a CSV switch (on when any row would link an existing tag or person,
+13. **Imports [TP6].** **Decision:** a CSV switch (on when any row would link an existing tag or person,
     with the count); external accounts, notifications and receipt scans never parse.
-14. **Archived tags in notes [TP1].** **Recommendation:** a chip offers them; they are never selected without a tap.
-15. **"Summary" filters [TP7].** **Recommendation:** read as the filter sheet of Transactions search, Calendar and account
-    details. The brief's "Summary" is not a separate screen in the code; confirm if another screen is meant.
-16. **Categories strip [TP4].** **Recommendation:** gets the box from 8 categories; its sheet nests subcategories.
-17. **Composite items [TP5].** **Recommendation:** the composite note's hashtags become shared tags and people of
+14. **Archived tags in notes [TP1].** **Decision:** a chip offers them; they are never selected without a tap.
+15. **"Summary" filters [TP7].** **Decision:** the filter sheet of Transactions search, Calendar and account
+    details. It is the filter UI of the all-transactions summary page too, so one change covers them.
+16. **Categories strip [TP4].** **Decision:** gets the box from 8 categories; its sheet nests subcategories.
+17. **Composite items [TP5].** **Decision:** the composite note's hashtags become shared tags and people of
     every item; an item's note affects that item only.
-18. **Existing `@name` tags [TP6].** **Recommendation:** nothing converts them to people automatically; the tag
-    editor can offer "Move to People" later.
-19. **Numbering [TP2].** **Recommendation:** schema version and log type are assigned in build order when
+18. **Existing `@names` [TP6].** **Decision:** `@` people and `#` tags do not mix. The first migration or
+    upgrade reads the `@names` of existing notes and adds them as people automatically (§4.7, §6.4). Tags
+    that happen to be named "@name" stay tags; nothing converts them.
+19. **Numbering [TP2].** **Decision:** schema version and log type are assigned in build order when
     the step merges; the numbers in this plan are placeholders.
 
 ## 13. Out of scope
