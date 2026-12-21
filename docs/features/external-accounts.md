@@ -1981,6 +1981,9 @@ class GeminiRequest {
 
 - `GeminiClient.send(GeminiRequest)` is the only code that turns a request into an HTTP body. No
   builder writes JSON for the API itself.
+- Each builder takes its instructions from `geminiPrompt(purpose)`. Each kind adds its built-in
+  prompt to `builtInGeminiPrompts`, and the user can change it on the Gemini Prompts page
+  ([gemini-prompts.md](gemini-prompts.md)).
 - **Prompt Preview** (EA-45) renders the same object in three sections: Instructions, Data (each
   text part as it will be sent) and Attachments (name, type, size and, for images, pixel size; "None"
   when empty). The page scrolls; Copy copies all of it as plain text. The composite plan's receipt

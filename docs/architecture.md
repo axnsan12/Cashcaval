@@ -135,7 +135,7 @@ serves the same links under `/app/`.
 | `lib/database/` | drift `tables.dart` (+ `.g.dart`), `externalTables.dart` and its DAO, `schema_versions.dart`, `cashewSchemaV49.dart` (Cashew's v49 tables for Export to Cashew), `platform/{native,web,shared}.dart`, default data, demo data |
 | `lib/struct/` | Non-UI logic: settings, defaults, currency/exchange rates (with dated rates), languages, notifications, biometrics, quick actions, Drive sync and backups, attachment upload, recurrence, icons, logging, app links and the automation receiver, composites, links, rename rules, secrets |
 | `lib/struct/external/` | External accounts: statement import (CSV, XLSX, PDF), notification sources and templates, Enable Banking (`enableBanking/`), per-bank statement parsers (`issuers/`), the merge and matching engine, the review queue |
-| `lib/struct/gemini/` | The Gemini client, requests and settings, used only on request with the user's own key |
+| `lib/struct/gemini/` | The Gemini client, requests, settings and prompts (the built-in system prompts and the user's own), used only on request with the user's own key |
 | `lib/widgets/` | Reusable UI: page/popup frameworks, transaction rows, CSV and DB import/export, Export to Cashew, account and backup UI, app links, widget launch, notification settings, rating popup |
 | `lib/pages/` | Screens (below); `pages/external/` and `pages/renameRules/` hold the external-account and rename-rule screens |
 | `lib/modified/` | Forked Flutter widgets |
@@ -153,7 +153,7 @@ scanner-template editor; Cashcaval edits notification templates in its external-
 
 Cashcaval adds, among others: Tags, Calendar, Pinned Transactions, Transfer Balance and Correct Balance
 pages, Add Transaction Steps (input prompts), composite transactions with receipt review, external
-accounts with their review queue, merchant rename rules, Gemini settings and Prompt Preview. The
+accounts with their review queue, merchant rename rules, Gemini settings with editable prompts, and Prompt Preview. The
 plans for Cashcaval's own features are in [features/README.md](features/README.md).
 
 ---

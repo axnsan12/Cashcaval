@@ -13,6 +13,7 @@ milestones with their tests, risks and open questions. Each has a mockup gallery
 | External accounts (statements, balance readings, notifications, Enable Banking, app scan, other APIs) | [external-accounts.md](external-accounts.md) | 46 screens | 7, 9–12 |
 | Merchant rename rules | [merchant-rename-rules.md](merchant-rename-rules.md) | 12 screens | 7–9 |
 | Backup and sync (data settings in synced tables, visible cloud backups, tiered retention, safety snapshots) | [backup-and-sync.md](backup-and-sync.md) | — | 1 |
+| Gemini prompts (one page to edit the system prompt of each kind of Gemini request) | [gemini-prompts.md](gemini-prompts.md) | — | 5 |
 
 ## UI quality bar
 
@@ -96,4 +97,5 @@ decision next to its question. The ones that shape the first milestones:
   category when it has one) is offered unchecked, and again from the rule's page and on every save; rules are offered only for transactions linked to an
   external row; account rules become global when the account is unlinked.
 - **Gemini:** only on request, never in the background, always through the Ask Gemini sheet with
-  Prompt Preview.
+  Prompt Preview. The system prompt of each kind of request is editable on one page (Gemini settings ›
+  Prompts); the response schema stays Cashcaval's.

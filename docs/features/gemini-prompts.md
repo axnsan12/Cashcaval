@@ -1,0 +1,131 @@
+# Gemini prompts
+
+Plan for the page that lets a user edit the system prompt of each kind of Gemini request. Status:
+built (milestone GP1). It extends build step 5, the Gemini foundation
+([README.md](README.md#build-order)), and needs no mockups: its screens are a settings row, a list of
+settings rows and a text editor built from the app's own page, settings-row and popup widgets.
+
+- Gemini background: the Ask Gemini sheet and Prompt Preview are in the composite plan's receipt scan
+  (screens 12 and 13) and the external-accounts plan (§7.8, §11.2).
+- Storage background: [../storage-format.md](../storage-format.md) §3 (settings JSON), §4 (backups)
+  and §5.3 (sync).
+
+---
+
+## 1. User stories
+
+1. A user finds that Gemini reads their supermarket's receipts badly, for example by splitting a
+   product's name from its amount. The user opens Gemini settings › Prompts, opens Receipt Scan, adds
+   a sentence about that receipt layout and saves. The next scan sends the changed prompt.
+2. A user who changed a prompt wants Cashcaval's own prompt back, for example after an update that
+   improved it. Reset to Built-in deletes the user's prompt after asking, and the next request sends
+   the built-in prompt again.
+3. A user restores a backup on a new phone, or signs in to sync on a second device. The changed
+   prompts come along with the other settings.
+
+## 2. Which requests have a prompt
+
+Every Gemini request has one system prompt (`GeminiRequest.instructions`). The page lists each kind
+of request that Cashcaval sends, in the order of `builtInGeminiPrompts`:
+
+| Kind (`GeminiPurpose`) | Name on the page | Built-in prompt | Since |
+|---|---|---|---|
+| `receipt` | Receipt Scan | `receiptInstructions` | C8 |
+| `statementTemplate`, `statementRows`, `scanTemplate` | — | Added with their feature | EA9 |
+| `reconcile` | — | Added with its feature | EA10 |
+
+A kind joins `builtInGeminiPrompts` in `struct/gemini/geminiPrompts.dart` when its feature starts
+sending requests. The page then lists it with no further change. Each entry carries the built-in text,
+a name and a one-sentence description (translation keys).
+
+Only the system prompt is editable. The data parts (category names, sample rows), the attachments,
+the response schema, the model and the temperature stay Cashcaval's. The schema still constrains the
+answer, and Cashcaval still validates every answer before it uses it, so a prompt that confuses Gemini
+yields an error or a poor read, never data in the wrong shape.
+
+## 3. Screens
+
+**GP-1 Gemini settings › Prompts.** A row under Model, with an edit-note icon and a chevron. Its
+description is "What Cashcaval tells Gemini for each kind of request", or "Your own: Receipt Scan"
+when the user changed one or more prompts.
+
+**GP-2 Prompts page.** An intro: each request sends Gemini a system prompt, the instructions that say
+what to read and how to answer; editing one changes how Gemini answers; the prompts are backed up
+and synced with the other settings. Then one settings row per kind of request: its name, its
+description, and on a second line "Built-in prompt" or "Your own prompt". A row opens GP-3.
+
+**GP-3 Prompt editor.** The page title is the kind's name.
+
+- A line with the description and which prompt requests send: "Requests send Cashcaval's built-in
+  prompt." or "Requests send your own prompt."
+- A multi-line field with the prompt that requests send now. It has a fixed height of about 14
+  lines and scrolls inside, so the note and Reset stay close below even for a long prompt. The field
+  turns off autocorrect and sentence capitals, since prompts hold field names and quoted values.
+- A note: Cashcaval reads Gemini's answer by the field names the prompt mentions, so keep them; an
+  empty prompt sends the built-in one.
+- **Reset to Built-in**, a button. Enabled when the user has a prompt of their own or the field
+  differs from the built-in prompt. It asks first (GP-4).
+- **Save**, the bottom button. Enabled when saving would change the prompt that requests send. Save
+  stores the prompt and closes the page.
+- Leaving with an unsaved change asks "Discard Changes?", as the app's other editors do.
+
+**GP-4 Reset popup.** "Reset this prompt?" with "Your own prompt is deleted, and requests send
+Cashcaval's built-in prompt again." Buttons Cancel and Reset. Reset deletes the stored prompt, fills
+the field with the built-in prompt and stays on the page.
+
+**Ask Gemini sheet (composite screen 12).** The instructions row reads "Cashcaval's instructions" with
+the feature's summary while the built-in prompt applies. With the user's own prompt it reads "Your
+instructions" with the prompt's length, because the summary describes the built-in prompt. Prompt
+Preview (screen 13) shows the text that is sent, whichever it is.
+
+## 4. Storage
+
+One setting, `geminiPrompts`: a map from the kind's name to the user's prompt, `{"receipt": "…"}`.
+The default is `{}`.
+
+- A missing kind, or a blank value, means the built-in prompt.
+- Saving trims the text. An empty text, or one equal to the built-in prompt apart from the whitespace
+  at its ends, removes the kind from the map. Reset removes it too. So the map holds only real
+  changes, and a later update to a built-in prompt reaches every user who didn't change it.
+- It is an ordinary setting, not a device setting: it goes into backups with the settings JSON, a
+  restore brings it back, and sync carries it on a device's first sync after sign-in, as for the
+  model choice. A prompt holds no secret. Export to Cashew leaves it in the settings row, where Cashew
+  ignores it.
+
+Lookup, in `struct/gemini/geminiPrompts.dart`:
+
+- `geminiPrompt(purpose)` returns the user's prompt when there is one, otherwise the built-in
+  prompt. Every request builder takes its `instructions` from it; `buildReceiptRequest` is the first.
+- `setGeminiPrompt(purpose, text)` and `resetGeminiPrompt(purpose)` write the setting.
+- `isGeminiPromptCustom(purpose)` tells the page and the Ask Gemini sheet which prompt applies.
+
+## 5. Milestone GP1
+
+- New: `struct/gemini/geminiPrompts.dart` (the built-in prompts, with the receipt prompt moved there
+  from `struct/receiptScan.dart`, and the lookup), `pages/geminiPromptsPage.dart` (GP-2, GP-3, GP-4).
+- Changed: the Gemini settings row (GP-1), the Ask Gemini sheet's instructions row,
+  `buildReceiptRequest`, the default settings and the translations (English and Romanian).
+- Tests (`test/gemini_prompts_test.dart`): the lookup returns the built-in prompt, then the user's
+  own once saved, and reads a given settings map; a blank value counts as none; reset, an empty
+  prompt and the built-in text all remove the user's prompt; the receipt request's body carries the
+  prompt that the lookup returns; the setting is not a device setting and survives a restore; the
+  page lists each prompt with its source; the editor saves, resets after asking, and asks before
+  discarding; the list and the editor fit a 360 dp screen at text scale 1.0 and 1.3; Gemini settings
+  names the changed prompts; the Ask Gemini sheet names a prompt of the user's own.
+
+## 6. Risks
+
+| Risk | Effect | Mitigation |
+|---|---|---|
+| A changed prompt drops a field name or asks for another shape | Gemini answers in a shape Cashcaval can't read, or reads worse | The response schema stays Cashcaval's; answers are validated as before; the note on GP-3 asks to keep the field names; Reset to Built-in is one tap away |
+| A user keeps an old changed prompt after Cashcaval improves the built-in one | The improvement doesn't reach them | Only real changes are stored; the Prompts page shows which prompts are the user's own; Reset brings the new built-in prompt |
+| A prompt from a restored backup or another device surprises the user | Requests send a prompt the user doesn't remember writing | The Ask Gemini sheet names it "Your instructions", and Prompt Preview shows it in full |
+
+## 7. Decisions
+
+- **One page for all prompts.** Each kind of request lists its prompt on GP-2, so later features add
+  an entry rather than a page of their own.
+- **Prompts sync and are backed up.** They describe how the user wants Gemini to read their data, not
+  this device, so they follow the model choice rather than consent, which stays per device.
+- **Only the system prompt is editable.** The schema, the data parts and the model stay as they are,
+  so every answer still goes through the same validation.
