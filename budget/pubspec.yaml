@@ -17,7 +17,7 @@ publish_to: "none" # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # Cashcaval's versions start at 7.0.0, above every Cashew version. The build number is
 # major * 10000 + minor * 100 + patch, so each version's is higher than the last.
-version: 7.0.0+70000
+version: 7.0.1+70001
 
 environment:
   sdk: ^3.14.0
