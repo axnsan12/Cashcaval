@@ -5,23 +5,39 @@ import 'dart:math' as math;
 // separators, signs, spaces, letters, the length of every number and the shape of every date, so a
 // template drafted on the masked text still fits the real text.
 
-// Returns `text` with every digit changed to another digit. The same `seed` gives the same result,
-// so the text the sheet shows is the text the request sends.
-String maskDigits(String text, {required int seed}) {
+// Returns `text` with every digit changed to another digit. Only digits in a run of at least `minRun`
+// consecutive digits change, so `minRun: 3` leaves a day or a month and masks a year or an
+// account number. The same `seed` gives the same result, so the text the sheet shows is the text
+// the request sends.
+String maskDigits(String text, {int seed = 0, int minRun = 1}) {
   math.Random random = math.Random(seed);
   StringBuffer masked = StringBuffer();
-  for (int i = 0; i < text.length; i++) {
-    int code = text.codeUnitAt(i);
-    if (code >= 0x30 && code <= 0x39) {
-      int digit = code - 0x30;
-      // Adds 1 to 9, so the digit always changes.
-      masked.writeCharCode(0x30 + (digit + 1 + random.nextInt(9)) % 10);
-    } else {
-      masked.writeCharCode(code);
+  int i = 0;
+  while (i < text.length) {
+    if (!_isDigit(text.codeUnitAt(i))) {
+      masked.writeCharCode(text.codeUnitAt(i));
+      i++;
+      continue;
+    }
+    int end = i;
+    while (end < text.length && _isDigit(text.codeUnitAt(end))) {
+      end++;
+    }
+    bool mask = end - i >= minRun;
+    for (; i < end; i++) {
+      int code = text.codeUnitAt(i);
+      if (mask) {
+        // Adds 1 to 9, so the digit always changes.
+        masked.writeCharCode(0x30 + ((code - 0x30) + 1 + random.nextInt(9)) % 10);
+      } else {
+        masked.writeCharCode(code);
+      }
     }
   }
   return masked.toString();
 }
+
+bool _isDigit(int code) => code >= 0x30 && code <= 0x39;
 
 // Returns whether `text` holds a digit.
 bool hasDigits(String text) => RegExp(r'\d').hasMatch(text);

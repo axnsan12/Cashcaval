@@ -61,6 +61,10 @@ void main() {
       expect(maskDigits(text, seed: 1), maskDigits(text, seed: 1));
       expect(maskDigits(text, seed: 1), isNot(maskDigits(text, seed: 2)));
       expect(maskDigits("no digits here", seed: 1), "no digits here");
+      expect(maskDigits("12 345", seed: 1, minRun: 3).substring(0, 2), "12");
+      expect(maskDigits("12 345", seed: 1, minRun: 3).substring(3), isNot("345"));
+      expect(maskDigits("a1b", seed: 1), isNot("a1b"));
+      expect(maskDigits("9,402.50"), maskDigits("9,402.50", seed: 0));
       expect(hasDigits("a1"), isTrue);
       expect(hasDigits("abc"), isFalse);
     });
