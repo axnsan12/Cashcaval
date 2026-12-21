@@ -1,0 +1,240 @@
+# Working on Cashcaval
+
+This file tells coding agents how changes are made in this repository. The [README](README.md)
+covers the toolchain and the build. [docs/](docs/) covers the architecture, the storage format and
+the feature plans.
+
+Read these before changing anything substantial:
+
+- [docs/architecture.md](docs/architecture.md): how the app is put together, and the source layout.
+- [docs/features/README.md](docs/features/README.md): the plans, the build order and the UI quality bar.
+- [docs/storage-format.md](docs/storage-format.md): before touching the database, settings, backups or sync.
+
+The Flutter app is in `budget/`. Run `flutter` and `dart` commands there.
+
+Keep setup that belongs to one machine, such as device names, dataset paths and test accounts, in
+an untracked local file. This file holds only what applies to everyone.
+
+## 1. How a change is made
+
+1. **Start from the plan.** Each of Cashcaval's own features has a plan in `docs/features/`, with
+   milestones (such as EA8) and mockup screens (such as EA-12). Name the milestones and screen IDs in
+   commits, the pull request and screenshot captions. When the code has to differ from the plan,
+   update the plan in the same pull request.
+2. **Branch from `main`.** One build step, or one coherent part of one, per pull request.
+3. **Write the code** (§2), with tests (§3).
+4. **Run it** on the Android emulator and on the web build (§5), and check the screens against the
+   UI quality bar in `docs/features/README.md`.
+5. **Take a screenshot set** of every visible change (§6).
+6. **Open the pull request** (§7) and keep CI green. The maintainer merges.
+
+## 2. Code
+
+- Put new features in their own files and folders, such as `lib/struct/external/` and
+  `lib/pages/external/`. Keep edits to inherited files small and focused.
+- Build screens from the app's existing widgets: the page and popup frameworks, buttons, pickers and
+  transaction rows. A new screen should look like the rest of the app, not like the mockup kit.
+- Keep the analyzer free of new warnings and infos. CI fails on errors only, because the inherited code
+  still carries warnings.
+
+### Comments
+
+- Comments describe the code as it stands. Leave out its history: no "used to", "previously" or
+  "the old implementation", and no measurements from the change that introduced them. Rationale for
+  why the code is shaped this way is welcome.
+- Write plain, direct sentences. Lead with a verb or a clear subject ("Requests a name index...",
+  "Returns the first entry..."), and name the trigger ("on the first lookup", "after a complete
+  iteration"). Split long chains of clauses into separate sentences.
+
+### Commits
+
+- Each commit is one logical change that builds and passes the tests. Fold fix-ups into the commit
+  they fix before the pull request is reviewed.
+- The message is a subject line, plus one to three sentences of body only when the change needs
+  explaining. Keep longer write-ups for large changes.
+
+### Docs
+
+- Write plans and technical docs in a neutral third person. User stories say "A user…", and decisions
+  belong to the project.
+- Cashew 6.x is closed source. Describe its behaviour only as seen in the app and in its backup
+  files.
+
+## 3. Tests
+
+Run both before every push:
+
+```
+flutter analyze --no-fatal-infos --no-fatal-warnings
+flutter test
+```
+
+- Every behaviour change and every layout change gets a test wherever one is possible. For a layout
+  fix, write a widget test that checks positions or overflow.
+- Pump layout tests at text scale 1.0 and at a larger one, such as 1.3 or 1.5, on a 360 dp wide
+  screen.
+- Shared helpers are in `test/helpers/`. `widget_harness.dart` has `loadTestSettings`,
+  `EnglishTranslations` and `loadAppFonts`. The page harnesses (`external_pages_harness.dart`,
+  `review_harness.dart`, `statement_harness.dart`) open whole screens on a test database, and
+  `sync_harness.dart` simulates several devices syncing through one remote. Fakes for Drive, PDF
+  reading and secure storage are in `test/fakes/`.
+- Run calls that write settings or do real I/O, such as sign-in, inside `tester.runAsync`. Under fake
+  async they hang.
+- Build fixtures from invented data. Never base a test on a real statement, receipt, backup or bank
+  response.
+
+## 4. Database, backups and translations
+
+### Schema changes
+
+1. Change the tables in `lib/database/` and add the next schema version (Cashcaval's versions start
+   at 1000).
+2. Write the migration in `tables.dart`.
+3. Regenerate:
+
+   ```
+   dart run build_runner build --delete-conflicting-outputs
+   dart run drift_dev schema dump lib/database/tables.dart drift_schemas/
+   dart run drift_dev schema steps drift_schemas/ lib/database/schema_versions.dart
+   dart run drift_dev schema generate --data-classes --companions drift_schemas/ test/generated_migrations/
+   ```
+
+4. Add a migration test, and register new synced tables for sync (`struct/sharedSync.dart`).
+5. Cover new tables and columns in the round-trip and Export to Cashew tests. Cashew must still
+   import what Export to Cashew writes (schema v49).
+6. Update the version table in `docs/storage-format.md` §2.5.
+
+### Translations
+
+- `budget/assets/translations/translations.csv` is the source. Run `python generate-translations.py`
+  in that folder to write `generated/<lang>.json`, and commit both.
+- Every new key carries English and Romanian.
+
+## 5. Running the app
+
+### Android emulator
+
+- Use an emulator for day-to-day checks. Change its settings and data freely.
+- Load the anonymized test dataset through Import & Export, never real data.
+- When two agents share one emulator, their taps clash. The second one uses the web build.
+- When every DNS lookup in the emulator fails after the host's network changed, restart the emulator
+  with `-dns-server` set to the host's current resolvers.
+- Stop the app with `adb shell run-as me.cvjd.cashcaval kill -9 <pid>`. `am force-stop` and
+  `am start -S` make Android 15 and later send `BOOT_COMPLETED` on the next start, and every
+  notification is rescheduled then.
+- To profile startup, use a `--profile` build with `atrace` and `am start ... --ez trace-systrace true`.
+  On an x86_64 emulator the Dart CPU sampler shows only native frames.
+
+### Physical phones
+
+- A personal phone holds real data. Install on it or drive it with adb only when its owner says so
+  for that occasion.
+- Debug and release builds share the application id but not the signing key. Switching between them
+  on one device needs an uninstall, which deletes the app's data: back it up to Drive first.
+
+### Web build
+
+- Run it at `http://localhost:8765`. The web OAuth client accepts no other local port:
+  `flutter run -d chrome --web-hostname localhost --web-port 8765`, or `flutter build web --release`
+  and serve `build/web` on that port.
+- To drive it with a browser tool, first turn on Flutter's semantics tree with
+  `document.querySelector('flt-semantics-placeholder').click()`. Then find and click elements by
+  their accessibility reference rather than by coordinates.
+- The browser tool can't see the native file dialog. Stub `HTMLInputElement.prototype.click` for file
+  inputs, set the file on the input that stays in the page, then reload.
+- A viewport 360 to 412 px wide gives phone-sized screenshots.
+
+### Accounts and keys
+
+- Test Google sign-in, Drive backups and sync with a dedicated test Google account, never a personal
+  one. Agents may click through the account chooser and consent screens for that account. They never
+  type a password or a second-factor code.
+- While the OAuth app is in Testing, the account must be on the test-user list, and its grants expire
+  after 7 days.
+- Test Enable Banking with a sandbox application and its mock banks. The application must list
+  `https://cashcaval.cvjd.me/eb/callback` as a redirect URL.
+- The Gemini key is the user's own and lives in secure storage. Never print it or put it in a backup.
+
+## 6. Screenshot sets
+
+Every change a user can see gets a captioned screenshot set: a new screen, a reworked layout, a new
+dialog, sheet or flow, or a layout fix. A change to wording alone needs one shot or none. Send the set
+with the report on the change and link it from the pull request.
+
+### What to capture
+
+- Take the shots from the running app, on the emulator or the web build, after the change is final.
+  When a shot predates a later commit, retake it or say so in its caption.
+- Follow the flow in order: where it starts, each state the change touches (empty, loading, filled,
+  error), and the result.
+- For a fix, show before and after: the same screen with the same data, one build without the fix
+  and one with it.
+- When the layout could break, add one shot at text scale 1.3 or more, or at 360 dp width.
+- Show only the test dataset or invented data. No real names, banks, account numbers, amounts or
+  notifications.
+
+### Captions
+
+Each shot gets a number, a short title and one or two sentences under it:
+
+- what the screen shows, and what to look at;
+- the mockup screen ID it implements, and where it departs from the mockup;
+- any bug seen on the way that the change doesn't fix, and whether it was there before.
+
+One caption for a whole batch isn't enough.
+
+### The page
+
+Put the set on one self-contained HTML page. Its lead line names the build, the device or viewport,
+and the data. Below it come the screenshots in a grid, each with its caption under it.
+`scripts/screenshot_sheet.py` builds the page from a JSON spec. It needs Python 3 and Pillow.
+
+```json
+{
+  "title": "Bank source page (EA-21): renewal",
+  "lead": "Emulator, debug build, sandbox application with mock data.",
+  "shots": [
+    {"file": "01-source-page.png", "title": "The bank source page",
+     "caption": "Access end date, last and next update, and the balances the bank reports. Renew is the first action."},
+    {"file": "02-renew-preselected.png", "title": "Renewing: accounts preselected",
+     "caption": "A second login finds both accounts again, so both are already ticked. Matches EA-14."}
+  ]
+}
+```
+
+```
+python scripts/screenshot_sheet.py shots/spec.json shots/index.html
+```
+
+Keep screenshots and the page out of the repository.
+
+## 7. Pull requests
+
+- The title says what the pull request delivers. The description opens with the build step and
+  milestones it covers. Then come short sections per area, with bullets that name screens by their
+  IDs. It ends with a "Tests:" paragraph: the new tests, the full suite's result, and what was
+  checked by hand on the emulator and the web build. List anything left undone or unchecked.
+- Keep CI green. Fix failures, and answer review comments with changes or a reason.
+- Agents don't merge, don't push to `main` and don't push tags unless the maintainer asks.
+
+## 8. Releases
+
+1. Bump `version:` in `budget/pubspec.yaml`.
+2. Merge to `main`.
+3. Push the tag `v<version>` on that commit.
+
+The Deploy site workflow then builds the web app and the APK, checks the signing certificate,
+publishes the GitHub release and pushes the images. It runs only for the repository owner, and it
+refuses a tag that doesn't match the version or isn't on `main`. Agents start it only when asked.
+
+## 9. What never goes in the repository
+
+Check the diff and the commit messages for these before every push:
+
+- Secrets: `key.properties`, keystores, passwords, OAuth client secrets, API keys, Enable Banking keys
+  and application IDs, tokens and session IDs.
+- Personal data: real transactions, statements, receipts, backups, bank responses, notifications,
+  account numbers, people's names, device details and local paths.
+- Cashew 6.x code, or anything taken from its binaries.
+- Details of the server's host beyond what `server/` contains: the provider, other sites on it,
+  network names and host paths.
