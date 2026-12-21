@@ -5,10 +5,12 @@ import 'package:budget/pages/external/bankConsentPage.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/notificationSetupPage.dart';
+import 'package:budget/pages/external/scanSourcePage.dart';
 import 'package:budget/pages/external/statementUploadPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/enableBanking/ebApp.dart';
 import 'package:budget/struct/external/notificationSource.dart';
+import 'package:budget/struct/external/scan/scanBridge.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -34,6 +36,7 @@ bool externalSourceAvailable(ExternalSourceKind kind) => switch (kind) {
       ExternalSourceKind.statement => true,
       ExternalSourceKind.notification => notificationBridge.available,
       ExternalSourceKind.psd2 => ebKeys.available,
+      ExternalSourceKind.scan => scanBridge.available,
       _ => false,
     };
 
@@ -92,6 +95,8 @@ Future<void> openAddSourceSheet(
     await openNotificationSetup(context, account);
   } else if (picked == ExternalSourceKind.psd2) {
     await openBankConnection(context, account);
+  } else if (picked == ExternalSourceKind.scan) {
+    await openScanSetup(context, account);
   }
 }
 

@@ -64,6 +64,8 @@ class ScanDrain {
 }
 
 abstract class ScanBridge {
+  // Whether this device can run a scan: Android only.
+  bool get available;
   Future<ScanServiceStatus> status();
   Future<void> openAccessibilitySettings();
   Future<void> openAppDetails();
@@ -93,6 +95,9 @@ class MethodChannelScanBridge implements ScanBridge {
   final StreamController<void> _done = StreamController.broadcast();
 
   bool get _android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  @override
+  bool get available => _android;
 
   Future<Object?> _handle(MethodCall call) async {
     switch (call.method) {

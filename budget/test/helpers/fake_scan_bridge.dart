@@ -25,6 +25,8 @@ class FakeScanBridge implements ScanBridge {
   void tapDone() => _done.add(null);
 
   @override
+  bool get available => true;
+  @override
   Future<ScanServiceStatus> status() async => serviceStatus;
   @override
   Future<void> openAccessibilitySettings() async => openedSettings++;

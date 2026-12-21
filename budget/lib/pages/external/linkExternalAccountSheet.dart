@@ -8,6 +8,7 @@ import 'package:budget/pages/external/bankConsentPage.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/notificationSetupPage.dart';
+import 'package:budget/pages/external/scanSourcePage.dart';
 import 'package:budget/pages/external/statementUploadPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -37,6 +38,8 @@ Future<ExternalAccount?> openLinkExternalAccountSheet(
       await openNotificationSetup(context, linked.account);
     } else if (linked.firstSource == ExternalSourceKind.psd2) {
       await openBankConnection(context, linked.account);
+    } else if (linked.firstSource == ExternalSourceKind.scan) {
+      await openScanSetup(context, linked.account);
     } else {
       await openStatementUpload(context, linked.account);
     }

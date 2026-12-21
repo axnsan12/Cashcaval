@@ -1,0 +1,646 @@
+import 'dart:async';
+
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart';
+import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
+import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/scanDiagnosticsPage.dart';
+import 'package:budget/pages/external/scanPreviewPage.dart';
+import 'package:budget/pages/external/unlinkSheets.dart';
+import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/scan/classifier.dart';
+import 'package:budget/struct/external/scan/scanBridge.dart';
+import 'package:budget/struct/external/scan/scanDiagnostics.dart';
+import 'package:budget/struct/external/scan/scanRun.dart';
+import 'package:budget/struct/external/scan/scanSource.dart';
+import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/framework/popupFramework.dart';
+import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/openSnackbar.dart';
+import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/settingsContainers.dart';
+import 'package:budget/widgets/tappable.dart';
+import 'package:budget/widgets/textInput.dart';
+import 'package:budget/widgets/textWidgets.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
+
+// The scan source of an account (EA-18, EA-19): the disclosure that comes before Android's
+// settings open, turning the service on, choosing the app and running a scan. The page is both the
+// setup and the source's page. A source is added when the user chooses an app.
+
+// The device setting that records the user read the disclosure.
+const String scanConsentSetting = "scanDisclosureAccepted";
+
+bool hasScanConsent() => sharedPreferences.getBool(scanConsentSetting) == true;
+
+// The status line of a scan source on the account page.
+String scanSourceStatusLine(ExternalSource source, ExternalImport? lastImport) {
+  ScanSourceConfig config = ScanSourceConfig.of(database.externalAccountsDao.configOf(source));
+  if (!config.hasApp) return "scan-source-no-app".tr();
+  if (source.paused) return "notification-source-paused".tr();
+  String app = config.appLabel ?? config.package!;
+  if (lastImport == null) return "scan-source-never".tr(args: [app]);
+  return "scan-source-last".tr(args: [app, getWordedDateShort(lastImport.dateTimeModified ?? lastImport.periodEnd, includeYear: false)]);
+}
+
+// Opens the scan setup of an account. Returns whether a scan was imported.
+Future<bool> openScanSetup(BuildContext context, ExternalAccount account) async {
+  dynamic imported = await pushRoute(context, ScanSourcePage(account: account));
+  return imported == true;
+}
+
+// Opens the page of an existing scan source. Returns whether a scan was imported.
+Future<bool> openScanSource(BuildContext context, ExternalSource source) async {
+  ExternalAccount? account = await database.externalAccountsDao.getAccount(source.externalAccountFk);
+  if (account == null || !context.mounted) return false;
+  return openScanSetup(context, account);
+}
+
+class ScanSourcePage extends StatefulWidget {
+  const ScanSourcePage({required this.account, this.bridge, this.storeOverride, super.key});
+
+  final ExternalAccount account;
+  // Replaces the bridge and the diagnostics store, for tests.
+  final ScanBridge? bridge;
+  final ScanDiagnosticsStore? storeOverride;
+
+  @override
+  State<ScanSourcePage> createState() => _ScanSourcePageState();
+}
+
+class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObserver {
+  ScanBridge get bridge => widget.bridge ?? scanBridge;
+  ScanServiceStatus? status;
+  ExternalSource? source;
+  ScanDiagnosticsStore? store;
+  bool consent = hasScanConsent();
+  ScanRun? run;
+  bool finishing = false;
+  bool imported = false;
+  StoredScanTemplate? template;
+
+  ExternalAccountsDao get dao => database.externalAccountsDao;
+  ScanSourceConfig get config =>
+      source == null ? const ScanSourceConfig() : ScanSourceConfig.of(dao.configOf(source!));
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    run?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    refreshStatus();
+    run?.collect();
+  }
+
+  Future<void> load() async {
+    ScanDiagnosticsStore opened = widget.storeOverride ?? await ScanDiagnosticsStore.open();
+    ExternalSource? found = (await dao.getSources(widget.account.externalAccountPk))
+        .where((s) => s.kind == ExternalSourceKind.scan)
+        .firstOrNull;
+    StoredScanTemplate? stored = found == null ? null : await scanTemplateOfSource(database, found);
+    ScanServiceStatus current = await bridge.status();
+    if (!mounted) return;
+    setState(() {
+      store = opened;
+      source = found;
+      template = stored;
+      status = current;
+    });
+  }
+
+  Future<void> refreshStatus() async {
+    ScanServiceStatus current = await bridge.status();
+    if (mounted) setState(() => status = current);
+  }
+
+  Future<void> turnOn() async {
+    await sharedPreferences.setBool(scanConsentSetting, true);
+    setState(() => consent = true);
+    await bridge.openAccessibilitySettings();
+  }
+
+  Future<void> acceptOnly() async {
+    await sharedPreferences.setBool(scanConsentSetting, true);
+    setState(() => consent = true);
+  }
+
+  Future<ExternalSource> ensureSource() async {
+    ExternalSource? current = source;
+    if (current != null) return current;
+    ExternalSource created = await dao.sourceOfKind(
+      widget.account.externalAccountPk,
+      ExternalSourceKind.scan,
+      label: "external-source-scan".tr(),
+    );
+    setState(() => source = created);
+    return created;
+  }
+
+  Future<void> chooseApp() async {
+    List<ScanApp> apps = await bridge.launchableApps();
+    if (!mounted) return;
+    dynamic picked = await openBottomSheet(context, ScanAppPickerSheet(apps: apps));
+    if (picked is! ScanApp) return;
+    ExternalSource current = await ensureSource();
+    if (config.package != picked.package) {
+      await dao.setSourceConfig(current.externalSourcePk, "templatePk", null);
+    }
+    await dao.setSourceConfig(current.externalSourcePk, "package", picked.package);
+    await dao.setSourceConfig(current.externalSourcePk, "appLabel", picked.label);
+    ExternalSource? updated = await dao.getSource(current.externalSourcePk);
+    StoredScanTemplate? stored = updated == null ? null : await scanTemplateOfSource(database, updated);
+    if (mounted) {
+      setState(() {
+        source = updated;
+        template = stored;
+      });
+    }
+  }
+
+  ScanContext scanContext() => ScanContext(
+        today: DateTime.now(),
+        dayFirst: context.locale.countryCode != "US",
+        accountCurrency: widget.account.currency.toLowerCase(),
+      );
+
+  Future<void> startScan() async {
+    ExternalSource? current = source;
+    if (current == null || !config.hasApp || run != null) return;
+    ScanRun started = ScanRun(
+      package: config.package!,
+      appLabel: config.appLabel,
+      context: scanContext(),
+      labels: ScanOverlayLabels(
+        reading: "scan-overlay-reading".tr(),
+        rows: "scan-overlay-rows".tr(),
+        done: "scan-overlay-done".tr(),
+      ),
+      template: template?.template,
+      templateId: template?.pk,
+      cashcavalVersion: packageInfoGlobal?.version,
+      bridge: bridge,
+    );
+    try {
+      await started.start();
+    } on PlatformException catch (e) {
+      openSnackbar(SnackbarMessage(
+        title: e.code == "not_enabled" ? "scan-service-off".tr() : "an-error-occured".tr(),
+        icon: Icons.warning_outlined,
+      ));
+      refreshStatus();
+      return;
+    }
+    setState(() => run = started);
+    started.done.then((_) => finishScan());
+  }
+
+  Future<void> finishScan() async {
+    ScanRun? current = run;
+    if (current == null || finishing || current.finished) return;
+    setState(() => finishing = true);
+    ScanRunResult result = await current.finish();
+    ScanDiagnosticsStore diagnostics = store ?? await ScanDiagnosticsStore.open();
+    await diagnostics.save(result.recorder, result.outcome);
+    if (!mounted) return;
+    ExternalSource? scanSource = source;
+    setState(() {
+      run = null;
+      finishing = false;
+    });
+    if (scanSource == null) return;
+    dynamic done = await pushRoute(
+      context,
+      ScanPreviewPage(
+        account: widget.account,
+        source: scanSource,
+        result: result,
+        scanContext: scanContext(),
+        store: diagnostics,
+        template: template,
+        appVersion: current.appVersion,
+      ),
+    );
+    if (done == true) imported = true;
+    await load();
+  }
+
+  Future<void> cancelScan() async {
+    await run?.cancel();
+    if (mounted) setState(() => run = null);
+  }
+
+  Future<void> setPaused(bool paused) async {
+    ExternalSource? current = source;
+    if (current == null) return;
+    await dao.updateSource(current.copyWith(paused: paused));
+  }
+
+  Future<void> forgetTemplate() async {
+    StoredScanTemplate? stored = template;
+    ExternalSource? current = source;
+    if (stored == null || current == null) return;
+    await dao.setSourceConfig(current.externalSourcePk, "templatePk", null);
+    await dao.deleteTemplate(stored.pk);
+    await load();
+  }
+
+  Future<void> remove() async {
+    ExternalSource? current = source;
+    if (current == null) return;
+    bool removed = await openRemoveSourceSheet(context, current);
+    if (removed && mounted) popRoute(context, imported);
+  }
+
+  // The disclosure (EA-18): what the scan reads, what it does not read and where the data goes. It
+  // comes before Android's settings open.
+  Widget disclosure(BuildContext context) {
+    return ExternalCard(
+      key: const ValueKey("scan-disclosure"),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFont(text: "scan-disclosure-title".tr(), fontSize: 17, fontWeight: FontWeight.bold, maxLines: 3),
+          SizedBox(height: 8),
+          _DisclosureLine(
+            icon: Icons.visibility_outlined,
+            title: "scan-disclosure-reads".tr(),
+            text: "scan-disclosure-reads-description".tr(),
+          ),
+          _DisclosureLine(
+            icon: Icons.visibility_off_outlined,
+            title: "scan-disclosure-not-reads".tr(),
+            text: "scan-disclosure-not-reads-description".tr(),
+          ),
+          _DisclosureLine(
+            icon: Icons.phone_android_outlined,
+            title: "scan-disclosure-goes".tr(),
+            text: "scan-disclosure-goes-description".tr(),
+          ),
+          SizedBox(height: 12),
+          Button(
+            key: const ValueKey("scan-disclosure-turn-on"),
+            label: "scan-disclosure-turn-on".tr(),
+            expandedLayout: true,
+            onTap: turnOn,
+          ),
+          SizedBox(height: 8),
+          Button(
+            key: const ValueKey("scan-disclosure-not-now"),
+            label: "scan-disclosure-not-now".tr(),
+            expandedLayout: true,
+            color: Theme.of(context).colorScheme.tertiaryContainer,
+            textColor: Theme.of(context).colorScheme.onTertiaryContainer,
+            onTap: () => popRoute(context, false),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Shown once the user accepted the disclosure and the service is still off: where to switch it on,
+  // and on Android 13 and later where "Allow restricted settings" is.
+  Widget serviceOff(BuildContext context) {
+    ScanServiceStatus current = status!;
+    return ExternalCard(
+      key: const ValueKey("scan-service-off"),
+      borderColor: Theme.of(context).colorScheme.error,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFont(text: "scan-service-off".tr(), fontSize: 16, fontWeight: FontWeight.bold, maxLines: 3),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: 4, bottom: 8),
+            child: TextFont(
+              text: "scan-service-off-description".tr(),
+              fontSize: 13,
+              maxLines: 6,
+              textColor: externalSecondaryText(context),
+            ),
+          ),
+          if (current.mayNeedRestrictedSettings) ...[
+            TextFont(
+              key: const ValueKey("scan-restricted-title"),
+              text: "scan-restricted-title".tr(),
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              maxLines: 3,
+            ),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 2, bottom: 8),
+              child: TextFont(
+                key: const ValueKey("scan-restricted-description"),
+                text: "scan-restricted-description".tr(),
+                fontSize: 13,
+                maxLines: 10,
+                textColor: externalSecondaryText(context),
+              ),
+            ),
+            Button(
+              key: const ValueKey("scan-open-app-info"),
+              label: "scan-open-app-info".tr(),
+              expandedLayout: true,
+              color: Theme.of(context).colorScheme.secondaryContainer,
+              textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+              onTap: bridge.openAppDetails,
+            ),
+            SizedBox(height: 8),
+          ],
+          Button(
+            key: const ValueKey("scan-open-accessibility"),
+            label: "scan-open-accessibility".tr(),
+            expandedLayout: true,
+            onTap: bridge.openAccessibilitySettings,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget scanning(BuildContext context) {
+    ScanRun active = run!;
+    return ExternalCard(
+      key: const ValueKey("scan-running"),
+      borderColor: Theme.of(context).colorScheme.primary,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ValueListenableBuilder<int>(
+            valueListenable: active.rows,
+            builder: (context, rows, _) => TextFont(
+              text: "scan-running".tr(args: [config.appLabel ?? "", rows.toString()]),
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              maxLines: 3,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: 4, bottom: 10),
+            child: TextFont(
+              text: "scan-running-description".tr(),
+              fontSize: 13,
+              maxLines: 6,
+              textColor: externalSecondaryText(context),
+            ),
+          ),
+          Button(
+            key: const ValueKey("scan-finish"),
+            label: "scan-finish".tr(),
+            expandedLayout: true,
+            disabled: finishing,
+            onTap: finishScan,
+          ),
+          SizedBox(height: 8),
+          Button(
+            key: const ValueKey("scan-cancel"),
+            label: "cancel".tr(),
+            expandedLayout: true,
+            color: Theme.of(context).colorScheme.tertiaryContainer,
+            textColor: Theme.of(context).colorScheme.onTertiaryContainer,
+            disabled: finishing,
+            onTap: cancelScan,
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ScanServiceStatus? current = status;
+    bool ready = current != null && current.supported && current.enabled;
+    List<Widget> body;
+    if (current == null) {
+      body = const [];
+    } else if (!current.supported) {
+      body = [
+        ExternalCard(
+          key: const ValueKey("scan-unsupported"),
+          child: TextFont(text: "scan-android-only".tr(), fontSize: 15, maxLines: 4),
+        ),
+      ];
+    } else if (!consent) {
+      body = [disclosure(context)];
+    } else {
+      body = [
+        if (run != null) scanning(context),
+        if (!ready) serviceOff(context),
+        SettingsHeader(title: "scan-app".tr()),
+        SettingsContainer(
+          key: const ValueKey("scan-choose-app"),
+          title: config.hasApp ? (config.appLabel ?? config.package!) : "scan-choose-app".tr(),
+          description: config.hasApp ? config.package : "scan-choose-app-description".tr(),
+          icon: Icons.apps_outlined,
+          onTap: ready && run == null ? chooseApp : null,
+        ),
+        if (config.hasApp)
+          SettingsContainer(
+            key: const ValueKey("scan-template"),
+            title: "scan-template".tr(),
+            description: template == null
+                ? "scan-template-none".tr()
+                : "scan-template-gemini".tr(args: [template!.appVersion ?? "?"]),
+            icon: Icons.rule_outlined,
+            onTap: template == null ? null : forgetTemplate,
+            afterWidget: template == null ? null : Icon(Icons.close, size: 20, color: externalSecondaryText(context)),
+          ),
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(18, 14, 18, 6),
+          child: Button(
+            key: const ValueKey("scan-start"),
+            label: "scan-start".tr(),
+            expandedLayout: true,
+            disabled: !ready || !config.hasApp || run != null,
+            onTap: startScan,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 4),
+          child: TextFont(
+            text: "scan-start-description".tr(),
+            fontSize: 13,
+            maxLines: 4,
+            textColor: externalSecondaryText(context),
+          ),
+        ),
+        SettingsHeader(title: "notification-source-manage".tr()),
+        SettingsContainer(
+          key: const ValueKey("scan-disclosure-again"),
+          title: "scan-disclosure-title".tr(),
+          description: "scan-disclosure-again-description".tr(),
+          icon: Icons.privacy_tip_outlined,
+          onTap: () => setState(() => consent = false),
+        ),
+        SettingsContainer(
+          key: const ValueKey("scan-diagnostics-link"),
+          title: "scan-diagnostics".tr(),
+          description: "scan-diagnostics-description".tr(),
+          icon: Icons.bug_report_outlined,
+          onTap: store == null ? null : () => pushRoute(context, ScanDiagnosticsPage(store: store!)),
+        ),
+        if (source != null) ...[
+          SettingsContainerSwitch(
+            key: const ValueKey("scan-pause"),
+            title: "notification-source-pause".tr(),
+            description: "scan-pause-description".tr(),
+            icon: Icons.pause_circle_outline,
+            initialValue: source!.paused,
+            onSwitched: setPaused,
+          ),
+          SettingsContainer(
+            key: const ValueKey("scan-remove"),
+            title: "statement-source-remove".tr(),
+            icon: Icons.delete_outline,
+            isOutlined: true,
+            onTap: remove,
+          ),
+        ],
+        SizedBox(height: 30),
+      ];
+    }
+    return PageFramework(
+      title: "external-source-scan".tr(),
+      dragDownToDismiss: true,
+      horizontalPaddingConstrained: true,
+      onBackButton: () => popRoute(context, imported),
+      onDragDownToDismiss: () => popRoute(context, imported),
+      listWidgets: [
+        Padding(
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
+          child: TextFont(
+            text: widget.account.name,
+            fontSize: 14,
+            maxLines: 3,
+            textColor: externalSecondaryText(context),
+          ),
+        ),
+        ...body,
+      ],
+    );
+  }
+}
+
+class _DisclosureLine extends StatelessWidget {
+  const _DisclosureLine({required this.icon, required this.title, required this.text});
+
+  final IconData icon;
+  final String title;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 22, color: Theme.of(context).colorScheme.secondary),
+          SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextFont(text: title, fontSize: 14.5, fontWeight: FontWeight.bold, maxLines: 3),
+                TextFont(text: text, fontSize: 13.5, maxLines: 10, textColor: externalSecondaryText(context)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// Lists the apps the phone can launch, with a search field. Pops the chosen app.
+class ScanAppPickerSheet extends StatefulWidget {
+  const ScanAppPickerSheet({required this.apps, super.key});
+
+  final List<ScanApp> apps;
+
+  @override
+  State<ScanAppPickerSheet> createState() => _ScanAppPickerSheetState();
+}
+
+class _ScanAppPickerSheetState extends State<ScanAppPickerSheet> {
+  String query = "";
+
+  @override
+  Widget build(BuildContext context) {
+    String needle = query.trim().toLowerCase();
+    List<ScanApp> shown = [
+      for (ScanApp app in widget.apps)
+        if (needle.isEmpty || app.label.toLowerCase().contains(needle) || app.package.toLowerCase().contains(needle))
+          app,
+    ]..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
+    return PopupFramework(
+      title: "scan-choose-app".tr(),
+      subtitle: "scan-choose-app-description".tr(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextInput(
+            labelText: "search-apps".tr(),
+            icon: Icons.search,
+            onChanged: (value) => setState(() => query = value),
+          ),
+          SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.45),
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (ScanApp app in shown)
+                  Tappable(
+                    key: ValueKey("scan-app-" + app.package),
+                    color: Colors.transparent,
+                    onTap: () => popRoute(context, app),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.symmetric(horizontal: 6, vertical: 9),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          TextFont(text: app.label, fontSize: 16, fontWeight: FontWeight.bold, maxLines: 2),
+                          TextFont(
+                            text: app.package + (app.version == null ? "" : " · " + app.version!),
+                            fontSize: 12.5,
+                            maxLines: 2,
+                            textColor: externalSecondaryText(context),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (shown.isEmpty)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.all(18),
+                    child: TextFont(
+                      text: "scan-no-apps".tr(),
+                      fontSize: 14,
+                      maxLines: 3,
+                      textAlign: TextAlign.center,
+                      textColor: externalSecondaryText(context),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

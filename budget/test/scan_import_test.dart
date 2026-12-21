@@ -1,4 +1,3 @@
-import 'package:budget/database/externalEnums.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/scan/scanSession.dart';

@@ -8,6 +8,7 @@ import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
+import 'package:budget/pages/external/scanSourcePage.dart';
 import 'package:budget/pages/external/notificationSourcePage.dart';
 import 'package:budget/pages/external/statementSourcePage.dart';
 import 'package:budget/pages/external/unlinkSheets.dart';
@@ -235,6 +236,7 @@ String externalSourceStatusLine(
     return notificationSourceStatusLine(source, lastImport);
   }
   if (source.kind == ExternalSourceKind.psd2) return bankSourceStatusLine(source, lastImport);
+  if (source.kind == ExternalSourceKind.scan) return scanSourceStatusLine(source, lastImport);
   if (source.kind != ExternalSourceKind.statement) {
     return "external-account-source-unknown".tr();
   }
@@ -258,6 +260,7 @@ class ExternalSourceRow extends StatelessWidget {
     bool statements = source.kind == ExternalSourceKind.statement;
     bool opens = statements ||
         source.kind == ExternalSourceKind.notification ||
+        source.kind == ExternalSourceKind.scan ||
         source.kind == ExternalSourceKind.psd2;
     return SettingsContainer(
       key: ValueKey("external-source-row-" + source.kind.name),
@@ -275,6 +278,8 @@ class ExternalSourceRow extends StatelessWidget {
           : null,
       onTap: !opens
           ? null
+          : source.kind == ExternalSourceKind.scan
+          ? () => openScanSource(context, source)
           : () => pushRoute(
               context,
               statements
