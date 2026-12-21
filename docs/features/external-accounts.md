@@ -3,9 +3,9 @@
 Implementation plan for Cashcaval's external accounts (milestone M4). Status: EA1–EA6 built (data model,
 merge engine, CSV, XLSX and PDF statements with saved passwords, statement files in Drive, the
 external account screens, matching and the review queue, balance checks with offsets and readings),
-EA7 (notifications) and EA8 (bank connection through Enable Banking), and EA9a (Gemini templates for
-PDF statements and sending a statement to the developers); EA9b (the app scan), EA10 and EA11
-planned.
+EA7 (notifications), EA8 (bank connection through Enable Banking), EA9a (Gemini templates for PDF
+statements and sending a statement to the developers) and EA9b (the accessibility scan with its Gemini
+templates and diagnostics); EA10 and EA11 planned.
 
 - Mockups: [mockups/external-accounts.html](mockups/external-accounts.html). Screens are cited as
   **EA-nn**.
@@ -539,6 +539,26 @@ user's data, only to describe the app's row format:
    share of unparsed rows rises after an app update, the preview offers to ask again.
 6. A Gemini project with prepaid billing and no credit refuses every call with HTTP 402; Cashcaval says
    so plainly (§5.9).
+7. A template is a pattern per field, not one pattern per row: each of amount, original amount, date,
+   merchant, note, status, MCC and balance after has its own expression with named groups, matched
+   against the texts of a row joined with " | ". The self-check compares the captured date text, not
+   a parsed date, because masked digits make impossible dates. The repair round is a second request
+   and goes through the Ask Gemini sheet like the first, so every call to Gemini starts with the
+   user's tap on Send.
+
+**Scan diagnostics.** A scan is recorded only while it runs, on the phone only, and never sent
+automatically. A recording holds the raw accessibility snapshots (class, text, content description,
+bounds, view id, flags, scroll state), the classifier's decision for each screen and row, the
+aligner's decisions, the template results, the Gemini attempts, timings, the app's package and
+version and Cashcaval's version. It lives in `scan_diagnostics/` in the app's support directory as
+one JSON file per session, capped at 80 snapshots and 3 MB per session, 10 sessions and 20 MB in
+all, and deleted after 5 days; flagged sessions go last. "Scan diagnostics" (from the scan source
+page and from the preview) lists the sessions with a one-line verdict, shows why rows were left out,
+flags a session as "didn't parse properly", and offers "Send to the developers" (the shared
+encrypted-bundle sheet, `cashcaval@cvjd.me`, with a plain-words warning that real names, amounts and
+account numbers are in the bundle and that a person reads it), the encrypted file, and an
+unencrypted JSON export for the user's own inspection. A preview with no rows, or a template that
+failed its check, shows "Send diagnostics" inline: three taps from a bad scan to the mail.
 
 **Blockers**: an app can mark views `accessibilityDataSensitive`, which hides
 them from services that are not accessibility tools, and Cashcaval cannot claim to be one; sideloaded
@@ -2035,7 +2055,7 @@ class GeminiRequest {
 - The answer: a template (a regex per field with named groups, number separators, sign words, void
   statuses, the heading shape) and Gemini's own parse of every sample row.
 - Self-check: Cashcaval runs the template on the samples and compares with Gemini's parse field by
-  field. Disagreeing rows go back once with both results ("repair"). A template that still disagrees
+  field (dates by their printed text when the digits are masked). Disagreeing rows go back once with both results ("repair"). A template that still disagrees
   is rejected. A template that passes is shown on the scan preview for the user to confirm, then
   stored per app package and app version with its samples.
 - Later scans use it on-device. When the share of unparsed rows on transaction screens rises above
@@ -2555,6 +2575,9 @@ preview.
   `lib/struct/gemini/geminiRequest.dart` (`GeminiRequest`, `GeminiAttachment`), `geminiClient.dart`
   (the only body encoder; 402, 429 and key errors as §5.9 words them), the Ask Gemini sheet and
   `pages/promptPreviewPage.dart` (EA-45).
+- Scan runs and diagnostics: `scanRun.dart` (snapshots in, replayed in the service's order into a
+  recorded session), `scanDiagnostics.dart` (the ring buffer and its store),
+  `scanDiagnosticsBundle.dart`, and `pages/external/scanDiagnosticsPage.dart`.
 - Scan templates with masked samples (using `digitMask.dart`), the self-check and one repair
   round, user confirmation, storage per package and version, and the re-ask after an app update
   (EA-44). Statement templates for unknown PDF layouts, checked against the statement's totals
