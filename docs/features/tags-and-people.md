@@ -155,7 +155,8 @@ A bottom sheet, `ItemPickerSheet` (§4.8), titled "Tags" or "People". From top t
   `#` or `@` in the field is ignored (typing `#road` searches "road").
 - **Selected (3)**: the selected tags as chips with an ×, wrapped. Hidden when none.
 - **Recent and frequent**: up to 8 chips (§6.5). Hidden while searching.
-- **All tags (132)**: one row per tag, A–Z, sticky letter headers. Each row has a checkbox, the tag in its colour
+- **All tags (132)**: one row per tag, A–Z, sticky letter headers (names that start with a digit go under
+  "0–9", and an old name that starts with a symbol under "#"). Each row has a checkbox, the tag in its colour
   with its icon or emoji, and on the right the number of transactions that use it. Archived tags are
   collapsed in a section "Archived (3)" at the end, and appear in search results with a faint "archived"
   label. Selected ones are ticked wherever they are.
@@ -164,7 +165,8 @@ A bottom sheet, `ItemPickerSheet` (§4.8), titled "Tags" or "People". From top t
 - **No result** (TP-15): "No tag matches 'roadtrip'" and one row, "Create #roadtrip", at the top. A tap
   creates the tag with the text as typed (trimmed, inner spaces collapsed), selects it and keeps the list
   open (TP-16). If a tag already has that name, ignoring case, that tag is the first result and no create
-  row shows.
+  row shows. A name must start with a letter or a number (§6.1): when the text starts with anything else,
+  no create row shows and the list says why (TP-40).
 - Taps apply at once to the transaction's draft, like chips do, so the row behind the sheet already shows
   the result. **Done**, a tap outside the sheet or back all close it the same way: there is no Cancel,
   and the row and the list share one state (§4.8).
@@ -231,6 +233,7 @@ as spelled, from a tap. The UI has no text about case.
 | `#café`, `#日本旅行`, `#Ștefan` | letters of any script count; matching ignores case |
 | `#cafe` with a tag "café" and none named "cafe" | the tag "café" is selected (the diacritics-free pass of §6.2); with two candidates, none |
 | `#123`, `#1`, `Order #4821` | never a tag, and never a create chip; a tag named exactly "2026" matches `#2026` |
+| `#_x`, `#-x`, `#!`, `#😀` | not a token: the first character after the sigil must be a letter or a number |
 | `https://example.com/page#top` | ignored: the `#` is inside a link |
 | `abc#def`, `C#`, `a@b.com` | ignored: the sigil must start a word |
 | `#kfc #kfc` | one tag; the second token is the same key |
@@ -280,6 +283,10 @@ People behave as tags do, with `@`:
 - **Tag editor** (TP-26): name, colour, icon or emoji (as the account editor has), "Used by 31
   transactions". The name field accepts any case edit. A name equal to another tag's ignoring case, after
   trimming, is refused with "A tag with this name already exists". Existing duplicates keep working.
+  A name that does not start with a letter or a number is refused with "A name starts with a letter or a
+  number" (TP-41 shows it for a person), so "@dan" and "#kfc" cannot be typed into the field. The check
+  runs when the name changes, so a tag that already starts with a symbol (old data) can still change its
+  colour or icon.
 - **Delete** asks first and says how many transactions lose the tag.
 
 ### 4.6 Where tags and people show
@@ -570,14 +577,21 @@ A sigil at position `i` starts a token when:
 1. `i` is 0 or the character before it is whitespace, or one of `( [ { " ' “ „ « , ; :`. A letter, digit,
    `_` or `/` before it rules the token out. This drops `abc#def`, `C#`, `a@b.com` and URL fragments.
 2. It is not inside a link (`extractLinks` spans, `https://…`, `www.…`).
-3. The next character starts a word: a Unicode letter, mark or digit, or `_`.
+3. The next character starts a word: a Unicode letter or digit. `_`, `-`, marks, symbols and emoji do not.
 
 The word runs over letters, marks, digits and `_`, plus `-`, `'` and `’` between two of those. A token
 ends at the first other character (space, newline, `.`, `,`, `!`, `)` and so on). A token longer than 50
 characters is never offered for creation.
 
-Creation candidates (a "create" chip, the bulk scan's new names) need at least one letter, and for `@` the
-first character must be a letter. `#123`, `#2026` and `@5pm` give none. A word made only of digits can still
+**Names.** A tag or person name is valid when, after trimming, it is not empty, is at most `NAME_LIMIT` long
+and its first character is a Unicode letter or digit (`\p{L}` or `\p{Nd}`). Later characters are free. The
+check, `isValidLabelName`, is the single gate of every way a name is made or changed: the editors, the
+create row of the list, the create chips and the passes over old notes. Names that already exist are not
+checked until the user edits the name.
+
+Creation candidates (a "create" chip, the tag offer's new names, the people pass) need at least one letter, and
+for `@` the first character must be a letter, so `@5pm` is not a person even though "5pm" would be a valid
+name when typed in the editor. `#123`, `#2026` and `@5pm` give none. A word made only of digits can still
 match an existing tag named exactly that.
 
 ### 6.2 Matching
@@ -868,7 +882,7 @@ list pages), so each milestone merges small and rebases on whatever has landed.
 
 - New: `lib/struct/hashtags.dart` (`foldKey`, `findHashtags`, `HashtagMatcher`, `searchItems`,
   `HashtagDraft` with `reconcile`, `select`, `unselect`, `createFromToken`).
-- Tests (`test/hashtags_test.dart`): every row of the §4.3 table; the examples of §6.7; the caret's token
+- Tests (`test/hashtags_test.dart`): every row of the §4.3 table; `isValidLabelName` for letters of several scripts, digits, `_`, `-`, emoji, a sigil and an empty or blank name; the examples of §6.7; the caret's token
   is not applied; names with spaces and `_`; Unicode (Romanian, CJK); the diacritics pass with one and with
   two candidates; ties; archived; the 20-tag cap; dismissal: unselect, edit elsewhere, delete the text,
   re-select; manual beats text; links and fragments ignored; `search` ordering and highlights.
@@ -890,7 +904,7 @@ list pages), so each milestone merges small and rebases on whatever has landed.
 - `lib/struct/labels.dart` (§8), `LabelPicker`, `LabelChip`, `EditLabelsPage` with the search field, the count
   and the menu, `EditLabelPopup` with colour, icon and the duplicate check, the People page and More
   tile, entries with people chips, `WatchAllPeople`.
-- Tests: widget tests for the search field and the count; the menu; the duplicate refusal; a case-only edit
+- Tests: widget tests for the search field and the count; the menu; the duplicate refusal; the refusal of a name that starts with a symbol; a case-only edit
   saved; the empty state; people chips after tag chips; text scale 1.3 at 360 dp.
 
 ### TP4 Browsable lists
@@ -1001,6 +1015,10 @@ backups, in the export only as text in the notes, and nowhere else. Nothing here
     that happen to be named "@name" stay tags; nothing converts them.
 19. **Numbering [TP2].** **Decision:** schema version and log type are assigned in build order when
     the step merges; the numbers in this plan are placeholders.
+20. **First character of a name [TP1].** **Decision:** a tag or person name starts with a letter or a number,
+    in any script, and nothing else. The editors refuse other starts, the list offers no create row for them,
+    and the parser reads no token that starts with a symbol (§6.1). Old names that start with a symbol keep
+    working and are checked only when changed.
 
 ## 13. Out of scope
 
