@@ -53,6 +53,22 @@ an untracked local file. This file holds only what applies to everyone.
 - The message is a subject line, plus one to three sentences of body only when the change needs
   explaining. Keep longer write-ups for large changes.
 
+### Changelog
+
+The About page's changelog (`lib/widgets/cashcavalChangelog.dart`) lists what Cashcaval adds and
+changes compared with Cashew 6.8.4, then what it leaves out. It is edited by hand, one card per
+feature.
+
+- A pull request that adds a feature a user can see adds a card in the same pull request. Put it
+  before the `changelog-left-out` card.
+- A pull request that changes or removes a listed feature updates that card instead. A feature that
+  Cashcaval stops leaving out moves from the `changelog-left-out` description to its own card.
+- A card is an icon, a title key and a one-line description key, written for a user rather than a
+  developer. Add both keys to `translations.csv` with English and Romanian (see Translations).
+- Fixes, refactors and wording changes get no card.
+- Leave `lib/widgets/showChangelog.dart` alone. It is Cashew's per-version popup, and it holds
+  Cashew's history.
+
 ### Docs
 
 - Write plans and technical docs in a neutral third person. User stories say "A user…", and decisions
@@ -219,9 +235,11 @@ Keep screenshots and the page out of the repository.
 
 ## 8. Releases
 
-1. Bump `version:` in `budget/pubspec.yaml`.
-2. Merge to `main`.
-3. Push the tag `v<version>` on that commit.
+1. Check that the changelog covers every user-visible change since the last release (see Changelog
+   in §2), and that its comparison line names the right Cashcaval and Cashew versions.
+2. Bump `version:` in `budget/pubspec.yaml`.
+3. Merge to `main`.
+4. Push the tag `v<version>` on that commit.
 
 The Deploy site workflow then builds the web app and the APK, checks the signing certificate,
 publishes the GitHub release and pushes the images. It runs only for the repository owner, and it
