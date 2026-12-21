@@ -39,6 +39,7 @@ final List<CashewExportStep> cashewExportSteps = [
         .tr(args: [label.toString()]),
   ),
   externalAccountsExportStep,
+  labelsExportStep,
 ];
 
 // Writes a font that Cashew has into the settings row of an Export to Cashew snapshot, in place of a
@@ -63,6 +64,16 @@ void writeFontSettingForCashew(CommonDatabase snapshot) {
 const CashewExportStep fontSettingExportStep = CashewExportStep(
   apply: writeFontSettingForCashew,
 );
+
+// People and hidden hashtags have no place in Cashew's format. Their tables go with the other tables Cashew lacks,
+// and their delete logs go with the types above Tag. Tags and tag links export as they are, and the notes keep
+// their `#` and `@` text.
+const CashewExportStep labelsExportStep = CashewExportStep(
+  apply: _keepNotesOnly,
+  lostKey: "export-to-cashew-lost-people",
+);
+
+void _keepNotesOnly(CommonDatabase snapshot) {}
 
 // The newest delete log type Cashew 6.x knows (Tag). Cashcaval's own types come after it.
 final int newestCashewDeleteLogType = DeleteLogType.Tag.index;
@@ -115,6 +126,12 @@ void prepareCashewExport(
     if (!cashewV49Tables.containsKey(table)) {
       snapshot.execute('DROP TABLE "$table"');
     }
+  }
+  // Cashew's own exports carry no indexes, so none of Cashcaval's stay on the tables it shares.
+  for (Row row in snapshot.select(
+    "SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL",
+  )) {
+    snapshot.execute('DROP INDEX "${row['name']}"');
   }
   for (String table in cashewV49Tables.keys) {
     _rebuildAsCashewTable(snapshot, table);

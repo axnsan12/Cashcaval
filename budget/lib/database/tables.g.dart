@@ -10300,6 +10300,1119 @@ class TransactionToTagLinksCompanion
   }
 }
 
+class $PeopleTable extends People with TableInfo<$PeopleTable, Person> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PeopleTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _dateCreatedMeta = const VerificationMeta(
+    'dateCreated',
+  );
+  @override
+  late final GeneratedColumn<DateTime> dateCreated = GeneratedColumn<DateTime>(
+    'date_created',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    clientDefault: () => DateTime.now(),
+  );
+  static const VerificationMeta _dateTimeModifiedMeta = const VerificationMeta(
+    'dateTimeModified',
+  );
+  @override
+  late final GeneratedColumn<DateTime> dateTimeModified =
+      GeneratedColumn<DateTime>(
+        'date_time_modified',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _orderMeta = const VerificationMeta('order');
+  @override
+  late final GeneratedColumn<int> order = GeneratedColumn<int>(
+    'order',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _archivedMeta = const VerificationMeta(
+    'archived',
+  );
+  @override
+  late final GeneratedColumn<bool> archived = GeneratedColumn<bool>(
+    'archived',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("archived" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    additionalChecks: GeneratedColumn.checkTextLength(),
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _colourMeta = const VerificationMeta('colour');
+  @override
+  late final GeneratedColumn<String> colour = GeneratedColumn<String>(
+    'colour',
+    aliasedName,
+    true,
+    additionalChecks: GeneratedColumn.checkTextLength(),
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _iconNameMeta = const VerificationMeta(
+    'iconName',
+  );
+  @override
+  late final GeneratedColumn<String> iconName = GeneratedColumn<String>(
+    'icon_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _emojiIconNameMeta = const VerificationMeta(
+    'emojiIconName',
+  );
+  @override
+  late final GeneratedColumn<String> emojiIconName = GeneratedColumn<String>(
+    'emoji_icon_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _personPkMeta = const VerificationMeta(
+    'personPk',
+  );
+  @override
+  late final GeneratedColumn<String> personPk = GeneratedColumn<String>(
+    'person_pk',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    clientDefault: () => uuid.v4(),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    dateCreated,
+    dateTimeModified,
+    order,
+    archived,
+    name,
+    colour,
+    iconName,
+    emojiIconName,
+    personPk,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'people';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Person> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('date_created')) {
+      context.handle(
+        _dateCreatedMeta,
+        dateCreated.isAcceptableOrUnknown(
+          data['date_created']!,
+          _dateCreatedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('date_time_modified')) {
+      context.handle(
+        _dateTimeModifiedMeta,
+        dateTimeModified.isAcceptableOrUnknown(
+          data['date_time_modified']!,
+          _dateTimeModifiedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('order')) {
+      context.handle(
+        _orderMeta,
+        order.isAcceptableOrUnknown(data['order']!, _orderMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_orderMeta);
+    }
+    if (data.containsKey('archived')) {
+      context.handle(
+        _archivedMeta,
+        archived.isAcceptableOrUnknown(data['archived']!, _archivedMeta),
+      );
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('colour')) {
+      context.handle(
+        _colourMeta,
+        colour.isAcceptableOrUnknown(data['colour']!, _colourMeta),
+      );
+    }
+    if (data.containsKey('icon_name')) {
+      context.handle(
+        _iconNameMeta,
+        iconName.isAcceptableOrUnknown(data['icon_name']!, _iconNameMeta),
+      );
+    }
+    if (data.containsKey('emoji_icon_name')) {
+      context.handle(
+        _emojiIconNameMeta,
+        emojiIconName.isAcceptableOrUnknown(
+          data['emoji_icon_name']!,
+          _emojiIconNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('person_pk')) {
+      context.handle(
+        _personPkMeta,
+        personPk.isAcceptableOrUnknown(data['person_pk']!, _personPkMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {personPk};
+  @override
+  Person map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Person(
+      dateCreated: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}date_created'],
+      )!,
+      dateTimeModified: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}date_time_modified'],
+      ),
+      order: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}order'],
+      )!,
+      archived: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}archived'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      colour: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}colour'],
+      ),
+      iconName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}icon_name'],
+      ),
+      emojiIconName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}emoji_icon_name'],
+      ),
+      personPk: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}person_pk'],
+      )!,
+    );
+  }
+
+  @override
+  $PeopleTable createAlias(String alias) {
+    return $PeopleTable(attachedDatabase, alias);
+  }
+}
+
+class Person extends DataClass implements Insertable<Person> {
+  final DateTime dateCreated;
+  final DateTime? dateTimeModified;
+  final int order;
+  final bool archived;
+  final String name;
+  final String? colour;
+  final String? iconName;
+  final String? emojiIconName;
+  final String personPk;
+  const Person({
+    required this.dateCreated,
+    this.dateTimeModified,
+    required this.order,
+    required this.archived,
+    required this.name,
+    this.colour,
+    this.iconName,
+    this.emojiIconName,
+    required this.personPk,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['date_created'] = Variable<DateTime>(dateCreated);
+    if (!nullToAbsent || dateTimeModified != null) {
+      map['date_time_modified'] = Variable<DateTime>(dateTimeModified);
+    }
+    map['order'] = Variable<int>(order);
+    map['archived'] = Variable<bool>(archived);
+    map['name'] = Variable<String>(name);
+    if (!nullToAbsent || colour != null) {
+      map['colour'] = Variable<String>(colour);
+    }
+    if (!nullToAbsent || iconName != null) {
+      map['icon_name'] = Variable<String>(iconName);
+    }
+    if (!nullToAbsent || emojiIconName != null) {
+      map['emoji_icon_name'] = Variable<String>(emojiIconName);
+    }
+    map['person_pk'] = Variable<String>(personPk);
+    return map;
+  }
+
+  PeopleCompanion toCompanion(bool nullToAbsent) {
+    return PeopleCompanion(
+      dateCreated: Value(dateCreated),
+      dateTimeModified: dateTimeModified == null && nullToAbsent
+          ? const Value.absent()
+          : Value(dateTimeModified),
+      order: Value(order),
+      archived: Value(archived),
+      name: Value(name),
+      colour: colour == null && nullToAbsent
+          ? const Value.absent()
+          : Value(colour),
+      iconName: iconName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(iconName),
+      emojiIconName: emojiIconName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(emojiIconName),
+      personPk: Value(personPk),
+    );
+  }
+
+  factory Person.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Person(
+      dateCreated: serializer.fromJson<DateTime>(json['dateCreated']),
+      dateTimeModified: serializer.fromJson<DateTime?>(
+        json['dateTimeModified'],
+      ),
+      order: serializer.fromJson<int>(json['order']),
+      archived: serializer.fromJson<bool>(json['archived']),
+      name: serializer.fromJson<String>(json['name']),
+      colour: serializer.fromJson<String?>(json['colour']),
+      iconName: serializer.fromJson<String?>(json['iconName']),
+      emojiIconName: serializer.fromJson<String?>(json['emojiIconName']),
+      personPk: serializer.fromJson<String>(json['personPk']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'dateCreated': serializer.toJson<DateTime>(dateCreated),
+      'dateTimeModified': serializer.toJson<DateTime?>(dateTimeModified),
+      'order': serializer.toJson<int>(order),
+      'archived': serializer.toJson<bool>(archived),
+      'name': serializer.toJson<String>(name),
+      'colour': serializer.toJson<String?>(colour),
+      'iconName': serializer.toJson<String?>(iconName),
+      'emojiIconName': serializer.toJson<String?>(emojiIconName),
+      'personPk': serializer.toJson<String>(personPk),
+    };
+  }
+
+  Person copyWith({
+    DateTime? dateCreated,
+    Value<DateTime?> dateTimeModified = const Value.absent(),
+    int? order,
+    bool? archived,
+    String? name,
+    Value<String?> colour = const Value.absent(),
+    Value<String?> iconName = const Value.absent(),
+    Value<String?> emojiIconName = const Value.absent(),
+    String? personPk,
+  }) => Person(
+    dateCreated: dateCreated ?? this.dateCreated,
+    dateTimeModified: dateTimeModified.present
+        ? dateTimeModified.value
+        : this.dateTimeModified,
+    order: order ?? this.order,
+    archived: archived ?? this.archived,
+    name: name ?? this.name,
+    colour: colour.present ? colour.value : this.colour,
+    iconName: iconName.present ? iconName.value : this.iconName,
+    emojiIconName: emojiIconName.present
+        ? emojiIconName.value
+        : this.emojiIconName,
+    personPk: personPk ?? this.personPk,
+  );
+  Person copyWithCompanion(PeopleCompanion data) {
+    return Person(
+      dateCreated: data.dateCreated.present
+          ? data.dateCreated.value
+          : this.dateCreated,
+      dateTimeModified: data.dateTimeModified.present
+          ? data.dateTimeModified.value
+          : this.dateTimeModified,
+      order: data.order.present ? data.order.value : this.order,
+      archived: data.archived.present ? data.archived.value : this.archived,
+      name: data.name.present ? data.name.value : this.name,
+      colour: data.colour.present ? data.colour.value : this.colour,
+      iconName: data.iconName.present ? data.iconName.value : this.iconName,
+      emojiIconName: data.emojiIconName.present
+          ? data.emojiIconName.value
+          : this.emojiIconName,
+      personPk: data.personPk.present ? data.personPk.value : this.personPk,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Person(')
+          ..write('dateCreated: $dateCreated, ')
+          ..write('dateTimeModified: $dateTimeModified, ')
+          ..write('order: $order, ')
+          ..write('archived: $archived, ')
+          ..write('name: $name, ')
+          ..write('colour: $colour, ')
+          ..write('iconName: $iconName, ')
+          ..write('emojiIconName: $emojiIconName, ')
+          ..write('personPk: $personPk')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    dateCreated,
+    dateTimeModified,
+    order,
+    archived,
+    name,
+    colour,
+    iconName,
+    emojiIconName,
+    personPk,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Person &&
+          other.dateCreated == this.dateCreated &&
+          other.dateTimeModified == this.dateTimeModified &&
+          other.order == this.order &&
+          other.archived == this.archived &&
+          other.name == this.name &&
+          other.colour == this.colour &&
+          other.iconName == this.iconName &&
+          other.emojiIconName == this.emojiIconName &&
+          other.personPk == this.personPk);
+}
+
+class PeopleCompanion extends UpdateCompanion<Person> {
+  final Value<DateTime> dateCreated;
+  final Value<DateTime?> dateTimeModified;
+  final Value<int> order;
+  final Value<bool> archived;
+  final Value<String> name;
+  final Value<String?> colour;
+  final Value<String?> iconName;
+  final Value<String?> emojiIconName;
+  final Value<String> personPk;
+  final Value<int> rowid;
+  const PeopleCompanion({
+    this.dateCreated = const Value.absent(),
+    this.dateTimeModified = const Value.absent(),
+    this.order = const Value.absent(),
+    this.archived = const Value.absent(),
+    this.name = const Value.absent(),
+    this.colour = const Value.absent(),
+    this.iconName = const Value.absent(),
+    this.emojiIconName = const Value.absent(),
+    this.personPk = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  PeopleCompanion.insert({
+    this.dateCreated = const Value.absent(),
+    this.dateTimeModified = const Value.absent(),
+    required int order,
+    this.archived = const Value.absent(),
+    required String name,
+    this.colour = const Value.absent(),
+    this.iconName = const Value.absent(),
+    this.emojiIconName = const Value.absent(),
+    this.personPk = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : order = Value(order),
+       name = Value(name);
+  static Insertable<Person> custom({
+    Expression<DateTime>? dateCreated,
+    Expression<DateTime>? dateTimeModified,
+    Expression<int>? order,
+    Expression<bool>? archived,
+    Expression<String>? name,
+    Expression<String>? colour,
+    Expression<String>? iconName,
+    Expression<String>? emojiIconName,
+    Expression<String>? personPk,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (dateCreated != null) 'date_created': dateCreated,
+      if (dateTimeModified != null) 'date_time_modified': dateTimeModified,
+      if (order != null) 'order': order,
+      if (archived != null) 'archived': archived,
+      if (name != null) 'name': name,
+      if (colour != null) 'colour': colour,
+      if (iconName != null) 'icon_name': iconName,
+      if (emojiIconName != null) 'emoji_icon_name': emojiIconName,
+      if (personPk != null) 'person_pk': personPk,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  PeopleCompanion copyWith({
+    Value<DateTime>? dateCreated,
+    Value<DateTime?>? dateTimeModified,
+    Value<int>? order,
+    Value<bool>? archived,
+    Value<String>? name,
+    Value<String?>? colour,
+    Value<String?>? iconName,
+    Value<String?>? emojiIconName,
+    Value<String>? personPk,
+    Value<int>? rowid,
+  }) {
+    return PeopleCompanion(
+      dateCreated: dateCreated ?? this.dateCreated,
+      dateTimeModified: dateTimeModified ?? this.dateTimeModified,
+      order: order ?? this.order,
+      archived: archived ?? this.archived,
+      name: name ?? this.name,
+      colour: colour ?? this.colour,
+      iconName: iconName ?? this.iconName,
+      emojiIconName: emojiIconName ?? this.emojiIconName,
+      personPk: personPk ?? this.personPk,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (dateCreated.present) {
+      map['date_created'] = Variable<DateTime>(dateCreated.value);
+    }
+    if (dateTimeModified.present) {
+      map['date_time_modified'] = Variable<DateTime>(dateTimeModified.value);
+    }
+    if (order.present) {
+      map['order'] = Variable<int>(order.value);
+    }
+    if (archived.present) {
+      map['archived'] = Variable<bool>(archived.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (colour.present) {
+      map['colour'] = Variable<String>(colour.value);
+    }
+    if (iconName.present) {
+      map['icon_name'] = Variable<String>(iconName.value);
+    }
+    if (emojiIconName.present) {
+      map['emoji_icon_name'] = Variable<String>(emojiIconName.value);
+    }
+    if (personPk.present) {
+      map['person_pk'] = Variable<String>(personPk.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PeopleCompanion(')
+          ..write('dateCreated: $dateCreated, ')
+          ..write('dateTimeModified: $dateTimeModified, ')
+          ..write('order: $order, ')
+          ..write('archived: $archived, ')
+          ..write('name: $name, ')
+          ..write('colour: $colour, ')
+          ..write('iconName: $iconName, ')
+          ..write('emojiIconName: $emojiIconName, ')
+          ..write('personPk: $personPk, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $TransactionToPersonLinksTable extends TransactionToPersonLinks
+    with TableInfo<$TransactionToPersonLinksTable, TransactionToPersonLink> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TransactionToPersonLinksTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _transactionPkMeta = const VerificationMeta(
+    'transactionPk',
+  );
+  @override
+  late final GeneratedColumn<String> transactionPk = GeneratedColumn<String>(
+    'transaction_pk',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES transactions (transaction_pk)',
+    ),
+  );
+  static const VerificationMeta _personPkMeta = const VerificationMeta(
+    'personPk',
+  );
+  @override
+  late final GeneratedColumn<String> personPk = GeneratedColumn<String>(
+    'person_pk',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES people (person_pk)',
+    ),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [transactionPk, personPk];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'transaction_to_person_links';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<TransactionToPersonLink> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('transaction_pk')) {
+      context.handle(
+        _transactionPkMeta,
+        transactionPk.isAcceptableOrUnknown(
+          data['transaction_pk']!,
+          _transactionPkMeta,
+        ),
+      );
+    }
+    if (data.containsKey('person_pk')) {
+      context.handle(
+        _personPkMeta,
+        personPk.isAcceptableOrUnknown(data['person_pk']!, _personPkMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {transactionPk, personPk};
+  @override
+  TransactionToPersonLink map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TransactionToPersonLink(
+      transactionPk: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}transaction_pk'],
+      ),
+      personPk: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}person_pk'],
+      ),
+    );
+  }
+
+  @override
+  $TransactionToPersonLinksTable createAlias(String alias) {
+    return $TransactionToPersonLinksTable(attachedDatabase, alias);
+  }
+}
+
+class TransactionToPersonLink extends DataClass
+    implements Insertable<TransactionToPersonLink> {
+  final String? transactionPk;
+  final String? personPk;
+  const TransactionToPersonLink({this.transactionPk, this.personPk});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (!nullToAbsent || transactionPk != null) {
+      map['transaction_pk'] = Variable<String>(transactionPk);
+    }
+    if (!nullToAbsent || personPk != null) {
+      map['person_pk'] = Variable<String>(personPk);
+    }
+    return map;
+  }
+
+  TransactionToPersonLinksCompanion toCompanion(bool nullToAbsent) {
+    return TransactionToPersonLinksCompanion(
+      transactionPk: transactionPk == null && nullToAbsent
+          ? const Value.absent()
+          : Value(transactionPk),
+      personPk: personPk == null && nullToAbsent
+          ? const Value.absent()
+          : Value(personPk),
+    );
+  }
+
+  factory TransactionToPersonLink.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TransactionToPersonLink(
+      transactionPk: serializer.fromJson<String?>(json['transactionPk']),
+      personPk: serializer.fromJson<String?>(json['personPk']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'transactionPk': serializer.toJson<String?>(transactionPk),
+      'personPk': serializer.toJson<String?>(personPk),
+    };
+  }
+
+  TransactionToPersonLink copyWith({
+    Value<String?> transactionPk = const Value.absent(),
+    Value<String?> personPk = const Value.absent(),
+  }) => TransactionToPersonLink(
+    transactionPk: transactionPk.present
+        ? transactionPk.value
+        : this.transactionPk,
+    personPk: personPk.present ? personPk.value : this.personPk,
+  );
+  TransactionToPersonLink copyWithCompanion(
+    TransactionToPersonLinksCompanion data,
+  ) {
+    return TransactionToPersonLink(
+      transactionPk: data.transactionPk.present
+          ? data.transactionPk.value
+          : this.transactionPk,
+      personPk: data.personPk.present ? data.personPk.value : this.personPk,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TransactionToPersonLink(')
+          ..write('transactionPk: $transactionPk, ')
+          ..write('personPk: $personPk')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(transactionPk, personPk);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TransactionToPersonLink &&
+          other.transactionPk == this.transactionPk &&
+          other.personPk == this.personPk);
+}
+
+class TransactionToPersonLinksCompanion
+    extends UpdateCompanion<TransactionToPersonLink> {
+  final Value<String?> transactionPk;
+  final Value<String?> personPk;
+  final Value<int> rowid;
+  const TransactionToPersonLinksCompanion({
+    this.transactionPk = const Value.absent(),
+    this.personPk = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TransactionToPersonLinksCompanion.insert({
+    this.transactionPk = const Value.absent(),
+    this.personPk = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  static Insertable<TransactionToPersonLink> custom({
+    Expression<String>? transactionPk,
+    Expression<String>? personPk,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (transactionPk != null) 'transaction_pk': transactionPk,
+      if (personPk != null) 'person_pk': personPk,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TransactionToPersonLinksCompanion copyWith({
+    Value<String?>? transactionPk,
+    Value<String?>? personPk,
+    Value<int>? rowid,
+  }) {
+    return TransactionToPersonLinksCompanion(
+      transactionPk: transactionPk ?? this.transactionPk,
+      personPk: personPk ?? this.personPk,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (transactionPk.present) {
+      map['transaction_pk'] = Variable<String>(transactionPk.value);
+    }
+    if (personPk.present) {
+      map['person_pk'] = Variable<String>(personPk.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TransactionToPersonLinksCompanion(')
+          ..write('transactionPk: $transactionPk, ')
+          ..write('personPk: $personPk, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $TransactionDismissedHashtagsTable extends TransactionDismissedHashtags
+    with TableInfo<$TransactionDismissedHashtagsTable, DismissedHashtag> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TransactionDismissedHashtagsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _transactionPkMeta = const VerificationMeta(
+    'transactionPk',
+  );
+  @override
+  late final GeneratedColumn<String> transactionPk = GeneratedColumn<String>(
+    'transaction_pk',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES transactions (transaction_pk)',
+    ),
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<HashtagKind, int> kind =
+      GeneratedColumn<int>(
+        'kind',
+        aliasedName,
+        false,
+        type: DriftSqlType.int,
+        requiredDuringInsert: true,
+      ).withConverter<HashtagKind>(
+        $TransactionDismissedHashtagsTable.$converterkind,
+      );
+  static const VerificationMeta _tokenMeta = const VerificationMeta('token');
+  @override
+  late final GeneratedColumn<String> token = GeneratedColumn<String>(
+    'token',
+    aliasedName,
+    false,
+    additionalChecks: GeneratedColumn.checkTextLength(),
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [transactionPk, kind, token];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'transaction_dismissed_hashtags';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DismissedHashtag> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('transaction_pk')) {
+      context.handle(
+        _transactionPkMeta,
+        transactionPk.isAcceptableOrUnknown(
+          data['transaction_pk']!,
+          _transactionPkMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_transactionPkMeta);
+    }
+    if (data.containsKey('token')) {
+      context.handle(
+        _tokenMeta,
+        token.isAcceptableOrUnknown(data['token']!, _tokenMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_tokenMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {transactionPk, kind, token};
+  @override
+  DismissedHashtag map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DismissedHashtag(
+      transactionPk: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}transaction_pk'],
+      )!,
+      kind: $TransactionDismissedHashtagsTable.$converterkind.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.int,
+          data['${effectivePrefix}kind'],
+        )!,
+      ),
+      token: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}token'],
+      )!,
+    );
+  }
+
+  @override
+  $TransactionDismissedHashtagsTable createAlias(String alias) {
+    return $TransactionDismissedHashtagsTable(attachedDatabase, alias);
+  }
+
+  static JsonTypeConverter2<HashtagKind, int, int> $converterkind =
+      const EnumIndexConverter<HashtagKind>(HashtagKind.values);
+}
+
+class DismissedHashtag extends DataClass
+    implements Insertable<DismissedHashtag> {
+  final String transactionPk;
+  final HashtagKind kind;
+  final String token;
+  const DismissedHashtag({
+    required this.transactionPk,
+    required this.kind,
+    required this.token,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['transaction_pk'] = Variable<String>(transactionPk);
+    {
+      map['kind'] = Variable<int>(
+        $TransactionDismissedHashtagsTable.$converterkind.toSql(kind),
+      );
+    }
+    map['token'] = Variable<String>(token);
+    return map;
+  }
+
+  TransactionDismissedHashtagsCompanion toCompanion(bool nullToAbsent) {
+    return TransactionDismissedHashtagsCompanion(
+      transactionPk: Value(transactionPk),
+      kind: Value(kind),
+      token: Value(token),
+    );
+  }
+
+  factory DismissedHashtag.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DismissedHashtag(
+      transactionPk: serializer.fromJson<String>(json['transactionPk']),
+      kind: $TransactionDismissedHashtagsTable.$converterkind.fromJson(
+        serializer.fromJson<int>(json['kind']),
+      ),
+      token: serializer.fromJson<String>(json['token']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'transactionPk': serializer.toJson<String>(transactionPk),
+      'kind': serializer.toJson<int>(
+        $TransactionDismissedHashtagsTable.$converterkind.toJson(kind),
+      ),
+      'token': serializer.toJson<String>(token),
+    };
+  }
+
+  DismissedHashtag copyWith({
+    String? transactionPk,
+    HashtagKind? kind,
+    String? token,
+  }) => DismissedHashtag(
+    transactionPk: transactionPk ?? this.transactionPk,
+    kind: kind ?? this.kind,
+    token: token ?? this.token,
+  );
+  DismissedHashtag copyWithCompanion(
+    TransactionDismissedHashtagsCompanion data,
+  ) {
+    return DismissedHashtag(
+      transactionPk: data.transactionPk.present
+          ? data.transactionPk.value
+          : this.transactionPk,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      token: data.token.present ? data.token.value : this.token,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DismissedHashtag(')
+          ..write('transactionPk: $transactionPk, ')
+          ..write('kind: $kind, ')
+          ..write('token: $token')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(transactionPk, kind, token);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DismissedHashtag &&
+          other.transactionPk == this.transactionPk &&
+          other.kind == this.kind &&
+          other.token == this.token);
+}
+
+class TransactionDismissedHashtagsCompanion
+    extends UpdateCompanion<DismissedHashtag> {
+  final Value<String> transactionPk;
+  final Value<HashtagKind> kind;
+  final Value<String> token;
+  final Value<int> rowid;
+  const TransactionDismissedHashtagsCompanion({
+    this.transactionPk = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.token = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TransactionDismissedHashtagsCompanion.insert({
+    required String transactionPk,
+    required HashtagKind kind,
+    required String token,
+    this.rowid = const Value.absent(),
+  }) : transactionPk = Value(transactionPk),
+       kind = Value(kind),
+       token = Value(token);
+  static Insertable<DismissedHashtag> custom({
+    Expression<String>? transactionPk,
+    Expression<int>? kind,
+    Expression<String>? token,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (transactionPk != null) 'transaction_pk': transactionPk,
+      if (kind != null) 'kind': kind,
+      if (token != null) 'token': token,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TransactionDismissedHashtagsCompanion copyWith({
+    Value<String>? transactionPk,
+    Value<HashtagKind>? kind,
+    Value<String>? token,
+    Value<int>? rowid,
+  }) {
+    return TransactionDismissedHashtagsCompanion(
+      transactionPk: transactionPk ?? this.transactionPk,
+      kind: kind ?? this.kind,
+      token: token ?? this.token,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (transactionPk.present) {
+      map['transaction_pk'] = Variable<String>(transactionPk.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<int>(
+        $TransactionDismissedHashtagsTable.$converterkind.toSql(kind.value),
+      );
+    }
+    if (token.present) {
+      map['token'] = Variable<String>(token.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TransactionDismissedHashtagsCompanion(')
+          ..write('transactionPk: $transactionPk, ')
+          ..write('kind: $kind, ')
+          ..write('token: $token, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $CustomCurrenciesTable extends CustomCurrencies
     with TableInfo<$CustomCurrenciesTable, CustomCurrency> {
   @override
@@ -17903,7 +19016,8 @@ class $ExternalMatchesTable extends ExternalMatches
         requiredDuringInsert: true,
       ).withConverter<ExternalMatchKind>($ExternalMatchesTable.$converterkind);
   @override
-  late final GeneratedColumnWithTypeConverter<CashcavalEntryRef?, String> entryRef =
+  late final GeneratedColumnWithTypeConverter<CashcavalEntryRef?, String>
+  entryRef =
       GeneratedColumn<String>(
         'entry_ref',
         aliasedName,
@@ -18561,7 +19675,8 @@ class $ExternalMatchDecisionsTable extends ExternalMatchDecisions
         $ExternalMatchDecisionsTable.$converterkind,
       );
   @override
-  late final GeneratedColumnWithTypeConverter<CashcavalEntryRef?, String> entryRef =
+  late final GeneratedColumnWithTypeConverter<CashcavalEntryRef?, String>
+  entryRef =
       GeneratedColumn<String>(
         'entry_ref',
         aliasedName,
@@ -21808,6 +22923,11 @@ abstract class _$FinanceDatabase extends GeneratedDatabase {
   late final $TagsTable tags = $TagsTable(this);
   late final $TransactionToTagLinksTable transactionToTagLinks =
       $TransactionToTagLinksTable(this);
+  late final $PeopleTable people = $PeopleTable(this);
+  late final $TransactionToPersonLinksTable transactionToPersonLinks =
+      $TransactionToPersonLinksTable(this);
+  late final $TransactionDismissedHashtagsTable transactionDismissedHashtags =
+      $TransactionDismissedHashtagsTable(this);
   late final $CustomCurrenciesTable customCurrencies = $CustomCurrenciesTable(
     this,
   );
@@ -21872,6 +22992,14 @@ abstract class _$FinanceDatabase extends GeneratedDatabase {
     'transactions_linked',
     'CREATE INDEX transactions_linked ON transactions (linked_transaction_fk) WHERE linked_transaction_fk IS NOT NULL',
   );
+  late final Index transactionToTagLinksTag = Index(
+    'transaction_to_tag_links_tag',
+    'CREATE INDEX transaction_to_tag_links_tag ON transaction_to_tag_links (tag_pk, transaction_pk)',
+  );
+  late final Index transactionToPersonLinksPerson = Index(
+    'transaction_to_person_links_person',
+    'CREATE INDEX transaction_to_person_links_person ON transaction_to_person_links (person_pk, transaction_pk)',
+  );
   late final Index externalRowsSourceRef = Index(
     'external_rows_source_ref',
     'CREATE INDEX external_rows_source_ref ON external_source_rows (external_source_fk, source_ref)',
@@ -21917,6 +23045,9 @@ abstract class _$FinanceDatabase extends GeneratedDatabase {
     deleteLogs,
     tags,
     transactionToTagLinks,
+    people,
+    transactionToPersonLinks,
+    transactionDismissedHashtags,
     customCurrencies,
     customRates,
     pinnedTransactions,
@@ -21940,6 +23071,8 @@ abstract class _$FinanceDatabase extends GeneratedDatabase {
     transactionsDateWalletTotals,
     transactionsComposite,
     transactionsLinked,
+    transactionToTagLinksTag,
+    transactionToPersonLinksPerson,
     externalRowsSourceRef,
     externalRowsAccountDate,
     externalRowsTransaction,
@@ -24842,6 +25975,66 @@ final class $$TransactionsTableReferences
     );
   }
 
+  static MultiTypedResultKey<
+    $TransactionToPersonLinksTable,
+    List<TransactionToPersonLink>
+  >
+  _transactionToPersonLinksRefsTable(_$FinanceDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.transactionToPersonLinks,
+        aliasName: 'transactions__transaction_pk__transaction_to_person_links__transaction_pk',
+      );
+
+  $$TransactionToPersonLinksTableProcessedTableManager
+  get transactionToPersonLinksRefs {
+    final manager =
+        $$TransactionToPersonLinksTableTableManager(
+          $_db,
+          $_db.transactionToPersonLinks,
+        ).filter(
+          (f) => f.transactionPk.transactionPk.sqlEquals(
+            $_itemColumn<String>('transaction_pk')!,
+          ),
+        );
+
+    final cache = $_typedResult.readTableOrNull(
+      _transactionToPersonLinksRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<
+    $TransactionDismissedHashtagsTable,
+    List<DismissedHashtag>
+  >
+  _transactionDismissedHashtagsRefsTable(_$FinanceDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.transactionDismissedHashtags,
+        aliasName: 'transactions__transaction_pk__transaction_dismissed_hashtags__transaction_pk',
+      );
+
+  $$TransactionDismissedHashtagsTableProcessedTableManager
+  get transactionDismissedHashtagsRefs {
+    final manager =
+        $$TransactionDismissedHashtagsTableTableManager(
+          $_db,
+          $_db.transactionDismissedHashtags,
+        ).filter(
+          (f) => f.transactionPk.transactionPk.sqlEquals(
+            $_itemColumn<String>('transaction_pk')!,
+          ),
+        );
+
+    final cache = $_typedResult.readTableOrNull(
+      _transactionDismissedHashtagsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
   static MultiTypedResultKey<$PinnedTransactionsTable, List<PinnedTransaction>>
   _pinnedTransactionsRefsTable(_$FinanceDatabase db) =>
       MultiTypedResultKey.fromTable(
@@ -25257,6 +26450,62 @@ class $$TransactionsTableFilterComposer
               }) => $$TransactionToTagLinksTableFilterComposer(
                 $db: $db,
                 $table: $db.transactionToTagLinks,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+
+  Expression<bool> transactionToPersonLinksRefs(
+    Expression<bool> Function($$TransactionToPersonLinksTableFilterComposer f)
+    f,
+  ) {
+    final $$TransactionToPersonLinksTableFilterComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.transactionPk,
+          referencedTable: $db.transactionToPersonLinks,
+          getReferencedColumn: (t) => t.transactionPk,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$TransactionToPersonLinksTableFilterComposer(
+                $db: $db,
+                $table: $db.transactionToPersonLinks,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+
+  Expression<bool> transactionDismissedHashtagsRefs(
+    Expression<bool> Function(
+      $$TransactionDismissedHashtagsTableFilterComposer f,
+    )
+    f,
+  ) {
+    final $$TransactionDismissedHashtagsTableFilterComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.transactionPk,
+          referencedTable: $db.transactionDismissedHashtags,
+          getReferencedColumn: (t) => t.transactionPk,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$TransactionDismissedHashtagsTableFilterComposer(
+                $db: $db,
+                $table: $db.transactionDismissedHashtags,
                 $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
                 joinBuilder: joinBuilder,
                 $removeJoinBuilderFromRootComposer:
@@ -26024,6 +27273,62 @@ class $$TransactionsTableAnnotationComposer
     return f(composer);
   }
 
+  Expression<T> transactionToPersonLinksRefs<T extends Object>(
+    Expression<T> Function($$TransactionToPersonLinksTableAnnotationComposer a)
+    f,
+  ) {
+    final $$TransactionToPersonLinksTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.transactionPk,
+          referencedTable: $db.transactionToPersonLinks,
+          getReferencedColumn: (t) => t.transactionPk,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$TransactionToPersonLinksTableAnnotationComposer(
+                $db: $db,
+                $table: $db.transactionToPersonLinks,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+
+  Expression<T> transactionDismissedHashtagsRefs<T extends Object>(
+    Expression<T> Function(
+      $$TransactionDismissedHashtagsTableAnnotationComposer a,
+    )
+    f,
+  ) {
+    final $$TransactionDismissedHashtagsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.transactionPk,
+          referencedTable: $db.transactionDismissedHashtags,
+          getReferencedColumn: (t) => t.transactionPk,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$TransactionDismissedHashtagsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.transactionDismissedHashtags,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+
   Expression<T> pinnedTransactionsRefs<T extends Object>(
     Expression<T> Function($$PinnedTransactionsTableAnnotationComposer a) f,
   ) {
@@ -26074,6 +27379,8 @@ class $$TransactionsTableTableManager
             bool compositeFk,
             bool linkedTransactionFk,
             bool transactionToTagLinksRefs,
+            bool transactionToPersonLinksRefs,
+            bool transactionDismissedHashtagsRefs,
             bool pinnedTransactionsRefs,
           })
         > {
@@ -26297,12 +27604,18 @@ class $$TransactionsTableTableManager
                 compositeFk = false,
                 linkedTransactionFk = false,
                 transactionToTagLinksRefs = false,
+                transactionToPersonLinksRefs = false,
+                transactionDismissedHashtagsRefs = false,
                 pinnedTransactionsRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
                   explicitlyWatchedTables: [
                     if (transactionToTagLinksRefs) db.transactionToTagLinks,
+                    if (transactionToPersonLinksRefs)
+                      db.transactionToPersonLinks,
+                    if (transactionDismissedHashtagsRefs)
+                      db.transactionDismissedHashtags,
                     if (pinnedTransactionsRefs) db.pinnedTransactions,
                   ],
                   addJoins:
@@ -26434,6 +27747,46 @@ class $$TransactionsTableTableManager
                           referencedColumn: 'transaction_pk',
                           typedResults: items,
                         ),
+                      if (transactionToPersonLinksRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Transaction,
+                          $TransactionsTable,
+                          TransactionToPersonLink,
+                          $TransactionToPersonLinksTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TransactionsTableReferences
+                              ._transactionToPersonLinksRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TransactionsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).transactionToPersonLinksRefs,
+                          currentColumn: 'transaction_pk',
+                          referencedColumn: 'transaction_pk',
+                          typedResults: items,
+                        ),
+                      if (transactionDismissedHashtagsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Transaction,
+                          $TransactionsTable,
+                          DismissedHashtag,
+                          $TransactionDismissedHashtagsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TransactionsTableReferences
+                              ._transactionDismissedHashtagsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TransactionsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).transactionDismissedHashtagsRefs,
+                          currentColumn: 'transaction_pk',
+                          referencedColumn: 'transaction_pk',
+                          typedResults: items,
+                        ),
                       if (pinnedTransactionsRefs)
                         await $_getPrefetchedDataByColumns<
                           Transaction,
@@ -26484,6 +27837,8 @@ typedef $$TransactionsTableProcessedTableManager =
         bool compositeFk,
         bool linkedTransactionFk,
         bool transactionToTagLinksRefs,
+        bool transactionToPersonLinksRefs,
+        bool transactionDismissedHashtagsRefs,
         bool pinnedTransactionsRefs,
       })
     >;
@@ -30020,6 +31375,1081 @@ typedef $$TransactionToTagLinksTableProcessedTableManager =
       (TransactionToTagLink, $$TransactionToTagLinksTableReferences),
       TransactionToTagLink,
       PrefetchHooks Function({bool transactionPk, bool tagPk})
+    >;
+typedef $$PeopleTableCreateCompanionBuilder = PeopleCompanion Function({
+  Value<DateTime> dateCreated,
+  Value<DateTime?> dateTimeModified,
+  required int order,
+  Value<bool> archived,
+  required String name,
+  Value<String?> colour,
+  Value<String?> iconName,
+  Value<String?> emojiIconName,
+  Value<String> personPk,
+  Value<int> rowid,
+});
+typedef $$PeopleTableUpdateCompanionBuilder = PeopleCompanion Function({
+  Value<DateTime> dateCreated,
+  Value<DateTime?> dateTimeModified,
+  Value<int> order,
+  Value<bool> archived,
+  Value<String> name,
+  Value<String?> colour,
+  Value<String?> iconName,
+  Value<String?> emojiIconName,
+  Value<String> personPk,
+  Value<int> rowid,
+});
+
+final class $$PeopleTableReferences
+    extends BaseReferences<_$FinanceDatabase, $PeopleTable, Person> {
+  $$PeopleTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<
+    $TransactionToPersonLinksTable,
+    List<TransactionToPersonLink>
+  >
+  _transactionToPersonLinksRefsTable(_$FinanceDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.transactionToPersonLinks,
+        aliasName: 'people__person_pk__transaction_to_person_links__person_pk',
+      );
+
+  $$TransactionToPersonLinksTableProcessedTableManager
+  get transactionToPersonLinksRefs {
+    final manager =
+        $$TransactionToPersonLinksTableTableManager(
+          $_db,
+          $_db.transactionToPersonLinks,
+        ).filter(
+          (f) =>
+              f.personPk.personPk.sqlEquals($_itemColumn<String>('person_pk')!),
+        );
+
+    final cache = $_typedResult.readTableOrNull(
+      _transactionToPersonLinksRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$PeopleTableFilterComposer
+    extends Composer<_$FinanceDatabase, $PeopleTable> {
+  $$PeopleTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<DateTime> get dateCreated => $composableBuilder(
+    column: $table.dateCreated,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get dateTimeModified => $composableBuilder(
+    column: $table.dateTimeModified,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get order => $composableBuilder(
+    column: $table.order,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get archived => $composableBuilder(
+    column: $table.archived,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get colour => $composableBuilder(
+    column: $table.colour,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get iconName => $composableBuilder(
+    column: $table.iconName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get emojiIconName => $composableBuilder(
+    column: $table.emojiIconName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get personPk => $composableBuilder(
+    column: $table.personPk,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> transactionToPersonLinksRefs(
+    Expression<bool> Function($$TransactionToPersonLinksTableFilterComposer f)
+    f,
+  ) {
+    final $$TransactionToPersonLinksTableFilterComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.personPk,
+          referencedTable: $db.transactionToPersonLinks,
+          getReferencedColumn: (t) => t.personPk,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$TransactionToPersonLinksTableFilterComposer(
+                $db: $db,
+                $table: $db.transactionToPersonLinks,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+}
+
+class $$PeopleTableOrderingComposer
+    extends Composer<_$FinanceDatabase, $PeopleTable> {
+  $$PeopleTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<DateTime> get dateCreated => $composableBuilder(
+    column: $table.dateCreated,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get dateTimeModified => $composableBuilder(
+    column: $table.dateTimeModified,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get order => $composableBuilder(
+    column: $table.order,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get archived => $composableBuilder(
+    column: $table.archived,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get colour => $composableBuilder(
+    column: $table.colour,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get iconName => $composableBuilder(
+    column: $table.iconName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get emojiIconName => $composableBuilder(
+    column: $table.emojiIconName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get personPk => $composableBuilder(
+    column: $table.personPk,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$PeopleTableAnnotationComposer
+    extends Composer<_$FinanceDatabase, $PeopleTable> {
+  $$PeopleTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<DateTime> get dateCreated => $composableBuilder(
+    column: $table.dateCreated,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get dateTimeModified => $composableBuilder(
+    column: $table.dateTimeModified,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get order =>
+      $composableBuilder(column: $table.order, builder: (column) => column);
+
+  GeneratedColumn<bool> get archived =>
+      $composableBuilder(column: $table.archived, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get colour =>
+      $composableBuilder(column: $table.colour, builder: (column) => column);
+
+  GeneratedColumn<String> get iconName =>
+      $composableBuilder(column: $table.iconName, builder: (column) => column);
+
+  GeneratedColumn<String> get emojiIconName => $composableBuilder(
+    column: $table.emojiIconName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get personPk =>
+      $composableBuilder(column: $table.personPk, builder: (column) => column);
+
+  Expression<T> transactionToPersonLinksRefs<T extends Object>(
+    Expression<T> Function($$TransactionToPersonLinksTableAnnotationComposer a)
+    f,
+  ) {
+    final $$TransactionToPersonLinksTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.personPk,
+          referencedTable: $db.transactionToPersonLinks,
+          getReferencedColumn: (t) => t.personPk,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$TransactionToPersonLinksTableAnnotationComposer(
+                $db: $db,
+                $table: $db.transactionToPersonLinks,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+}
+
+class $$PeopleTableTableManager
+    extends
+        RootTableManager<
+          _$FinanceDatabase,
+          $PeopleTable,
+          Person,
+          $$PeopleTableFilterComposer,
+          $$PeopleTableOrderingComposer,
+          $$PeopleTableAnnotationComposer,
+          $$PeopleTableCreateCompanionBuilder,
+          $$PeopleTableUpdateCompanionBuilder,
+          (Person, $$PeopleTableReferences),
+          Person,
+          PrefetchHooks Function({bool transactionToPersonLinksRefs})
+        > {
+  $$PeopleTableTableManager(_$FinanceDatabase db, $PeopleTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PeopleTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PeopleTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PeopleTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<DateTime> dateCreated = const Value.absent(),
+                Value<DateTime?> dateTimeModified = const Value.absent(),
+                Value<int> order = const Value.absent(),
+                Value<bool> archived = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> colour = const Value.absent(),
+                Value<String?> iconName = const Value.absent(),
+                Value<String?> emojiIconName = const Value.absent(),
+                Value<String> personPk = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PeopleCompanion(
+                dateCreated: dateCreated,
+                dateTimeModified: dateTimeModified,
+                order: order,
+                archived: archived,
+                name: name,
+                colour: colour,
+                iconName: iconName,
+                emojiIconName: emojiIconName,
+                personPk: personPk,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                Value<DateTime> dateCreated = const Value.absent(),
+                Value<DateTime?> dateTimeModified = const Value.absent(),
+                required int order,
+                Value<bool> archived = const Value.absent(),
+                required String name,
+                Value<String?> colour = const Value.absent(),
+                Value<String?> iconName = const Value.absent(),
+                Value<String?> emojiIconName = const Value.absent(),
+                Value<String> personPk = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PeopleCompanion.insert(
+                dateCreated: dateCreated,
+                dateTimeModified: dateTimeModified,
+                order: order,
+                archived: archived,
+                name: name,
+                colour: colour,
+                iconName: iconName,
+                emojiIconName: emojiIconName,
+                personPk: personPk,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$PeopleTable, Person>(table),
+                  $$PeopleTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({transactionToPersonLinksRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [
+                if (transactionToPersonLinksRefs) db.transactionToPersonLinks,
+              ],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (transactionToPersonLinksRefs)
+                    await $_getPrefetchedDataByColumns<
+                      Person,
+                      $PeopleTable,
+                      TransactionToPersonLink,
+                      $TransactionToPersonLinksTable
+                    >(
+                      currentTable: table,
+                      referencedTable: $$PeopleTableReferences
+                          ._transactionToPersonLinksRefsTable(db),
+                      managerFromTypedResult: (p0) => $$PeopleTableReferences(
+                        db,
+                        table,
+                        p0,
+                      ).transactionToPersonLinksRefs,
+                      currentColumn: 'person_pk',
+                      referencedColumn: 'person_pk',
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$PeopleTableProcessedTableManager =
+    ProcessedTableManager<
+      _$FinanceDatabase,
+      $PeopleTable,
+      Person,
+      $$PeopleTableFilterComposer,
+      $$PeopleTableOrderingComposer,
+      $$PeopleTableAnnotationComposer,
+      $$PeopleTableCreateCompanionBuilder,
+      $$PeopleTableUpdateCompanionBuilder,
+      (Person, $$PeopleTableReferences),
+      Person,
+      PrefetchHooks Function({bool transactionToPersonLinksRefs})
+    >;
+typedef $$TransactionToPersonLinksTableCreateCompanionBuilder =
+    TransactionToPersonLinksCompanion Function({
+      Value<String?> transactionPk,
+      Value<String?> personPk,
+      Value<int> rowid,
+    });
+typedef $$TransactionToPersonLinksTableUpdateCompanionBuilder =
+    TransactionToPersonLinksCompanion Function({
+      Value<String?> transactionPk,
+      Value<String?> personPk,
+      Value<int> rowid,
+    });
+
+final class $$TransactionToPersonLinksTableReferences
+    extends
+        BaseReferences<
+          _$FinanceDatabase,
+          $TransactionToPersonLinksTable,
+          TransactionToPersonLink
+        > {
+  $$TransactionToPersonLinksTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $TransactionsTable _transactionPkTable(
+    _$FinanceDatabase db,
+  ) => db.transactions.createAlias(
+    'transaction_to_person_links__transaction_pk__transactions__transaction_pk',
+  );
+
+  $$TransactionsTableProcessedTableManager? get transactionPk {
+    final $_column = $_itemColumn<String>('transaction_pk');
+    if ($_column == null) return null;
+    final manager = $$TransactionsTableTableManager(
+      $_db,
+      $_db.transactions,
+    ).filter((f) => f.transactionPk.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_transactionPkTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $PeopleTable _personPkTable(_$FinanceDatabase db) => db.people
+      .createAlias('transaction_to_person_links__person_pk__people__person_pk');
+
+  $$PeopleTableProcessedTableManager? get personPk {
+    final $_column = $_itemColumn<String>('person_pk');
+    if ($_column == null) return null;
+    final manager = $$PeopleTableTableManager(
+      $_db,
+      $_db.people,
+    ).filter((f) => f.personPk.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_personPkTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$TransactionToPersonLinksTableFilterComposer
+    extends Composer<_$FinanceDatabase, $TransactionToPersonLinksTable> {
+  $$TransactionToPersonLinksTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$TransactionsTableFilterComposer get transactionPk {
+    final $$TransactionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.transactionPk,
+      referencedTable: $db.transactions,
+      getReferencedColumn: (t) => t.transactionPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TransactionsTableFilterComposer(
+            $db: $db,
+            $table: $db.transactions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PeopleTableFilterComposer get personPk {
+    final $$PeopleTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.personPk,
+      referencedTable: $db.people,
+      getReferencedColumn: (t) => t.personPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PeopleTableFilterComposer(
+            $db: $db,
+            $table: $db.people,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TransactionToPersonLinksTableOrderingComposer
+    extends Composer<_$FinanceDatabase, $TransactionToPersonLinksTable> {
+  $$TransactionToPersonLinksTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$TransactionsTableOrderingComposer get transactionPk {
+    final $$TransactionsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.transactionPk,
+      referencedTable: $db.transactions,
+      getReferencedColumn: (t) => t.transactionPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TransactionsTableOrderingComposer(
+            $db: $db,
+            $table: $db.transactions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PeopleTableOrderingComposer get personPk {
+    final $$PeopleTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.personPk,
+      referencedTable: $db.people,
+      getReferencedColumn: (t) => t.personPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PeopleTableOrderingComposer(
+            $db: $db,
+            $table: $db.people,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TransactionToPersonLinksTableAnnotationComposer
+    extends Composer<_$FinanceDatabase, $TransactionToPersonLinksTable> {
+  $$TransactionToPersonLinksTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$TransactionsTableAnnotationComposer get transactionPk {
+    final $$TransactionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.transactionPk,
+      referencedTable: $db.transactions,
+      getReferencedColumn: (t) => t.transactionPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TransactionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.transactions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PeopleTableAnnotationComposer get personPk {
+    final $$PeopleTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.personPk,
+      referencedTable: $db.people,
+      getReferencedColumn: (t) => t.personPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PeopleTableAnnotationComposer(
+            $db: $db,
+            $table: $db.people,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TransactionToPersonLinksTableTableManager
+    extends
+        RootTableManager<
+          _$FinanceDatabase,
+          $TransactionToPersonLinksTable,
+          TransactionToPersonLink,
+          $$TransactionToPersonLinksTableFilterComposer,
+          $$TransactionToPersonLinksTableOrderingComposer,
+          $$TransactionToPersonLinksTableAnnotationComposer,
+          $$TransactionToPersonLinksTableCreateCompanionBuilder,
+          $$TransactionToPersonLinksTableUpdateCompanionBuilder,
+          (TransactionToPersonLink, $$TransactionToPersonLinksTableReferences),
+          TransactionToPersonLink,
+          PrefetchHooks Function({bool transactionPk, bool personPk})
+        > {
+  $$TransactionToPersonLinksTableTableManager(
+    _$FinanceDatabase db,
+    $TransactionToPersonLinksTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TransactionToPersonLinksTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$TransactionToPersonLinksTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$TransactionToPersonLinksTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String?> transactionPk = const Value.absent(),
+                Value<String?> personPk = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TransactionToPersonLinksCompanion(
+                transactionPk: transactionPk,
+                personPk: personPk,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                Value<String?> transactionPk = const Value.absent(),
+                Value<String?> personPk = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TransactionToPersonLinksCompanion.insert(
+                transactionPk: transactionPk,
+                personPk: personPk,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $TransactionToPersonLinksTable,
+                    TransactionToPersonLink
+                  >(table),
+                  $$TransactionToPersonLinksTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({transactionPk = false, personPk = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (transactionPk) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.transactionPk,
+                        referencedTable:
+                            $$TransactionToPersonLinksTableReferences
+                                ._transactionPkTable(db),
+                        referencedColumn:
+                            $$TransactionToPersonLinksTableReferences
+                                ._transactionPkTable(db)
+                                .transactionPk,
+                      ) as T;
+                    }
+                    if (personPk) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.personPk,
+                        referencedTable:
+                            $$TransactionToPersonLinksTableReferences
+                                ._personPkTable(db),
+                        referencedColumn:
+                            $$TransactionToPersonLinksTableReferences
+                                ._personPkTable(db)
+                                .personPk,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$TransactionToPersonLinksTableProcessedTableManager =
+    ProcessedTableManager<
+      _$FinanceDatabase,
+      $TransactionToPersonLinksTable,
+      TransactionToPersonLink,
+      $$TransactionToPersonLinksTableFilterComposer,
+      $$TransactionToPersonLinksTableOrderingComposer,
+      $$TransactionToPersonLinksTableAnnotationComposer,
+      $$TransactionToPersonLinksTableCreateCompanionBuilder,
+      $$TransactionToPersonLinksTableUpdateCompanionBuilder,
+      (TransactionToPersonLink, $$TransactionToPersonLinksTableReferences),
+      TransactionToPersonLink,
+      PrefetchHooks Function({bool transactionPk, bool personPk})
+    >;
+typedef $$TransactionDismissedHashtagsTableCreateCompanionBuilder =
+    TransactionDismissedHashtagsCompanion Function({
+      required String transactionPk,
+      required HashtagKind kind,
+      required String token,
+      Value<int> rowid,
+    });
+typedef $$TransactionDismissedHashtagsTableUpdateCompanionBuilder =
+    TransactionDismissedHashtagsCompanion Function({
+      Value<String> transactionPk,
+      Value<HashtagKind> kind,
+      Value<String> token,
+      Value<int> rowid,
+    });
+
+final class $$TransactionDismissedHashtagsTableReferences
+    extends
+        BaseReferences<
+          _$FinanceDatabase,
+          $TransactionDismissedHashtagsTable,
+          DismissedHashtag
+        > {
+  $$TransactionDismissedHashtagsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $TransactionsTable _transactionPkTable(_$FinanceDatabase db) =>
+      db.transactions.createAlias(
+        'transaction_dismissed_hashtags__transaction_pk__transactions__transaction_pk',
+      );
+
+  $$TransactionsTableProcessedTableManager get transactionPk {
+    final $_column = $_itemColumn<String>('transaction_pk')!;
+
+    final manager = $$TransactionsTableTableManager(
+      $_db,
+      $_db.transactions,
+    ).filter((f) => f.transactionPk.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_transactionPkTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$TransactionDismissedHashtagsTableFilterComposer
+    extends Composer<_$FinanceDatabase, $TransactionDismissedHashtagsTable> {
+  $$TransactionDismissedHashtagsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnWithTypeConverterFilters<HashtagKind, HashtagKind, int> get kind =>
+      $composableBuilder(
+        column: $table.kind,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
+  ColumnFilters<String> get token => $composableBuilder(
+    column: $table.token,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$TransactionsTableFilterComposer get transactionPk {
+    final $$TransactionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.transactionPk,
+      referencedTable: $db.transactions,
+      getReferencedColumn: (t) => t.transactionPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TransactionsTableFilterComposer(
+            $db: $db,
+            $table: $db.transactions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TransactionDismissedHashtagsTableOrderingComposer
+    extends Composer<_$FinanceDatabase, $TransactionDismissedHashtagsTable> {
+  $$TransactionDismissedHashtagsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get token => $composableBuilder(
+    column: $table.token,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$TransactionsTableOrderingComposer get transactionPk {
+    final $$TransactionsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.transactionPk,
+      referencedTable: $db.transactions,
+      getReferencedColumn: (t) => t.transactionPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TransactionsTableOrderingComposer(
+            $db: $db,
+            $table: $db.transactions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TransactionDismissedHashtagsTableAnnotationComposer
+    extends Composer<_$FinanceDatabase, $TransactionDismissedHashtagsTable> {
+  $$TransactionDismissedHashtagsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumnWithTypeConverter<HashtagKind, int> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get token =>
+      $composableBuilder(column: $table.token, builder: (column) => column);
+
+  $$TransactionsTableAnnotationComposer get transactionPk {
+    final $$TransactionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.transactionPk,
+      referencedTable: $db.transactions,
+      getReferencedColumn: (t) => t.transactionPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TransactionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.transactions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$TransactionDismissedHashtagsTableTableManager
+    extends
+        RootTableManager<
+          _$FinanceDatabase,
+          $TransactionDismissedHashtagsTable,
+          DismissedHashtag,
+          $$TransactionDismissedHashtagsTableFilterComposer,
+          $$TransactionDismissedHashtagsTableOrderingComposer,
+          $$TransactionDismissedHashtagsTableAnnotationComposer,
+          $$TransactionDismissedHashtagsTableCreateCompanionBuilder,
+          $$TransactionDismissedHashtagsTableUpdateCompanionBuilder,
+          (DismissedHashtag, $$TransactionDismissedHashtagsTableReferences),
+          DismissedHashtag,
+          PrefetchHooks Function({bool transactionPk})
+        > {
+  $$TransactionDismissedHashtagsTableTableManager(
+    _$FinanceDatabase db,
+    $TransactionDismissedHashtagsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TransactionDismissedHashtagsTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$TransactionDismissedHashtagsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$TransactionDismissedHashtagsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> transactionPk = const Value.absent(),
+                Value<HashtagKind> kind = const Value.absent(),
+                Value<String> token = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TransactionDismissedHashtagsCompanion(
+                transactionPk: transactionPk,
+                kind: kind,
+                token: token,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String transactionPk,
+                required HashtagKind kind,
+                required String token,
+                Value<int> rowid = const Value.absent(),
+              }) => TransactionDismissedHashtagsCompanion.insert(
+                transactionPk: transactionPk,
+                kind: kind,
+                token: token,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $TransactionDismissedHashtagsTable,
+                    DismissedHashtag
+                  >(table),
+                  $$TransactionDismissedHashtagsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({transactionPk = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (transactionPk) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.transactionPk,
+                        referencedTable:
+                            $$TransactionDismissedHashtagsTableReferences
+                                ._transactionPkTable(db),
+                        referencedColumn:
+                            $$TransactionDismissedHashtagsTableReferences
+                                ._transactionPkTable(db)
+                                .transactionPk,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$TransactionDismissedHashtagsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$FinanceDatabase,
+      $TransactionDismissedHashtagsTable,
+      DismissedHashtag,
+      $$TransactionDismissedHashtagsTableFilterComposer,
+      $$TransactionDismissedHashtagsTableOrderingComposer,
+      $$TransactionDismissedHashtagsTableAnnotationComposer,
+      $$TransactionDismissedHashtagsTableCreateCompanionBuilder,
+      $$TransactionDismissedHashtagsTableUpdateCompanionBuilder,
+      (DismissedHashtag, $$TransactionDismissedHashtagsTableReferences),
+      DismissedHashtag,
+      PrefetchHooks Function({bool transactionPk})
     >;
 typedef $$CustomCurrenciesTableCreateCompanionBuilder =
     CustomCurrenciesCompanion Function({
@@ -39361,6 +41791,19 @@ class $FinanceDatabaseManager {
   $$TagsTableTableManager get tags => $$TagsTableTableManager(_db, _db.tags);
   $$TransactionToTagLinksTableTableManager get transactionToTagLinks =>
       $$TransactionToTagLinksTableTableManager(_db, _db.transactionToTagLinks);
+  $$PeopleTableTableManager get people =>
+      $$PeopleTableTableManager(_db, _db.people);
+  $$TransactionToPersonLinksTableTableManager get transactionToPersonLinks =>
+      $$TransactionToPersonLinksTableTableManager(
+        _db,
+        _db.transactionToPersonLinks,
+      );
+  $$TransactionDismissedHashtagsTableTableManager
+  get transactionDismissedHashtags =>
+      $$TransactionDismissedHashtagsTableTableManager(
+        _db,
+        _db.transactionDismissedHashtags,
+      );
   $$CustomCurrenciesTableTableManager get customCurrencies =>
       $$CustomCurrenciesTableTableManager(_db, _db.customCurrencies);
   $$CustomRatesTableTableManager get customRates =>

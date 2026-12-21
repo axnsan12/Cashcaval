@@ -32,7 +32,7 @@ import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 1004;
+int schemaVersionGlobal = 1005;
 
 // Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
 // is linked to: on that transaction's date and side ("Count with the Purchase").
@@ -299,6 +299,7 @@ enum DeleteLogType {
   ExternalBalanceOffset,
   ExternalParseTemplate,
   MerchantRenameRule,
+  Person,
 }
 
 // Mirrors DeleteLogType.
@@ -329,6 +330,7 @@ enum UpdateLogType {
   ExternalBalanceOffset,
   ExternalParseTemplate,
   MerchantRenameRule,
+  Person,
 }
 
 @DataClassName('DeleteLog')
@@ -710,6 +712,8 @@ class Tags extends Table {
   Set<Column> get primaryKey => {tagPk};
 }
 
+// Local-only index: usage counts, deleting a tag and the tag filter read the links by tag.
+@TableIndex(name: 'transaction_to_tag_links_tag', columns: {#tagPk, #transactionPk})
 @DataClassName('TransactionToTagLink')
 class TransactionToTagLinks extends Table {
   TextColumn get transactionPk =>
@@ -718,6 +722,55 @@ class TransactionToTagLinks extends Table {
 
   @override
   Set<Column> get primaryKey => {transactionPk, tagPk};
+}
+
+// Cashcaval: a person, such as "Dan", tied to transactions with "@dan" in the notes. It has the shape
+// of a tag (docs/features/tags-and-people.md §5.1).
+@DataClassName('Person')
+class People extends Table {
+  DateTimeColumn get dateCreated =>
+      dateTime().clientDefault(() => DateTime.now())();
+  DateTimeColumn get dateTimeModified => dateTime().nullable()();
+  IntColumn get order => integer()();
+  BoolColumn get archived => boolean().withDefault(const Constant(false))();
+  TextColumn get name => text().withLength(max: NAME_LIMIT)();
+  TextColumn get colour => text().withLength(max: COLOUR_LIMIT).nullable()();
+  TextColumn get iconName => text().nullable()();
+  TextColumn get emojiIconName => text().nullable()();
+  TextColumn get personPk => text().clientDefault(() => uuid.v4())();
+
+  @override
+  Set<Column> get primaryKey => {personPk};
+}
+
+// Local-only index, like the one of the tag links.
+@TableIndex(
+    name: 'transaction_to_person_links_person',
+    columns: {#personPk, #transactionPk})
+@DataClassName('TransactionToPersonLink')
+class TransactionToPersonLinks extends Table {
+  TextColumn get transactionPk =>
+      text().nullable().references(Transactions, #transactionPk)();
+  TextColumn get personPk => text().nullable().references(People, #personPk)();
+
+  @override
+  Set<Column> get primaryKey => {transactionPk, personPk};
+}
+
+// The two kinds of `#word` and `@word` in a note. Stored by index.
+enum HashtagKind { tag, person }
+
+// Cashcaval: a `#word` or `@word` in a transaction's note that the user unselected, so that it is not
+// selected again while the text stays. `token` is the folded key of the words, without the sigil.
+@DataClassName('DismissedHashtag')
+class TransactionDismissedHashtags extends Table {
+  TextColumn get transactionPk =>
+      text().references(Transactions, #transactionPk)();
+  IntColumn get kind => intEnum<HashtagKind>()();
+  TextColumn get token => text().withLength(max: NAME_LIMIT)();
+
+  @override
+  Set<Column> get primaryKey => {transactionPk, kind, token};
 }
 
 // Cashcaval: a currency the user added on the Exchange Rates page.
@@ -863,6 +916,24 @@ class WalletWithDetails {
   });
 }
 
+// The people and the people of each transaction, the twin of AllTags.
+class AllPeople {
+  final List<Person> list;
+  final Map<String, List<Person>> byTransactionPk;
+  AllPeople({required this.list, required this.byTransactionPk});
+
+  List<Person> forTransaction(String transactionPk) =>
+      byTransactionPk[transactionPk] ?? const [];
+
+  // The people to offer for selection: the ones not archived, plus the selected ones.
+  List<Person> activeWith(Iterable<String> selectedPersonPks) {
+    return list
+        .where((person) =>
+            person.archived == false || selectedPersonPks.contains(person.personPk))
+        .toList();
+  }
+}
+
 class AllTags {
   final List<Tag> list;
   final Map<String, List<Tag>> byTransactionPk;
@@ -997,6 +1068,9 @@ class CategoryWithTotal {
   Objectives,
   Tags,
   TransactionToTagLinks,
+  People,
+  TransactionToPersonLinks,
+  TransactionDismissedHashtags,
   CustomCurrencies,
   CustomRates,
   PinnedTransactions,
@@ -1567,6 +1641,14 @@ class FinanceDatabase extends _$FinanceDatabase {
               await createLocalIndexes(schema.entities.whereType<Index>());
               await externalAccountsDao.convertCashewScannerTemplates(removeCopies: false);
             },
+            // People, and the hashtags that the user dismissed on a transaction. The tables start
+            // empty: the pass over old notes that fills them runs after the upgrade.
+            from1004To1005: (m, schema) async {
+              await m.createTable(schema.people);
+              await m.createTable(schema.transactionToPersonLinks);
+              await m.createTable(schema.transactionDismissedHashtags);
+              await createLocalIndexes(schema.entities.whereType<Index>());
+            },
           ),
         );
       },
@@ -1772,12 +1854,177 @@ class FinanceDatabase extends _$FinanceDatabase {
     });
   }
 
-  // Removes links whose transaction or tag no longer exists.
+  // Removes links whose transaction or tag no longer exists, the people links and dismissed hashtags
+  // of transactions that no longer exist.
   Future deleteOrphanTagLinks() async {
     await customStatement('DELETE FROM transaction_to_tag_links WHERE '
         'transaction_pk IS NULL OR tag_pk IS NULL OR '
         'transaction_pk NOT IN (SELECT transaction_pk FROM transactions) OR '
         'tag_pk NOT IN (SELECT tag_pk FROM tags)');
+    await customStatement('DELETE FROM transaction_to_person_links WHERE '
+        'transaction_pk IS NULL OR person_pk IS NULL OR '
+        'transaction_pk NOT IN (SELECT transaction_pk FROM transactions)');
+    await customStatement('DELETE FROM transaction_dismissed_hashtags WHERE '
+        'transaction_pk NOT IN (SELECT transaction_pk FROM transactions)');
+  }
+
+  // Removes the links to people that no longer exist. A merge calls it after it has written the people
+  // of the other device, because people reach the database after the transactions that link to them.
+  Future deleteOrphanPersonLinks() async {
+    await customStatement('DELETE FROM transaction_to_person_links WHERE '
+        'person_pk NOT IN (SELECT person_pk FROM people)');
+  }
+
+  Stream<List<Person>> watchAllPeople({bool hideArchived = false}) {
+    return (select(people)
+          ..where((t) =>
+              hideArchived ? t.archived.equals(false) : Constant(true))
+          ..orderBy([(t) => OrderingTerm.asc(t.order)]))
+        .watch();
+  }
+
+  // Saves a person. With `insert` the person is new: it gets a fresh key unless it carries one, and
+  // takes the place after the last person.
+  Future<int> createOrUpdatePerson(Person person,
+      {bool insert = false, DateTime? customDateTimeModified}) async {
+    person = person.copyWith(
+      name: person.name.trim(),
+      dateTimeModified: Value(customDateTimeModified ?? DateTime.now()),
+    );
+    PeopleCompanion companionToInsert = person.toCompanion(true);
+    if (insert) {
+      int numberOfPeople = (await select(people).get()).length;
+      companionToInsert = companionToInsert.copyWith(order: Value(numberOfPeople));
+    }
+    return into(people)
+        .insert(companionToInsert, mode: InsertMode.insertOrReplace);
+  }
+
+  Future deletePerson(String personPk) async {
+    await createDeleteLog(DeleteLogType.Person, personPk);
+    await (delete(transactionToPersonLinks)
+          ..where((l) => l.personPk.equals(personPk)))
+        .go();
+    await (delete(people)..where((t) => t.personPk.equals(personPk))).go();
+  }
+
+  Future<List<String>> getPersonPksOfTransaction(String transactionPk) async {
+    return (await getPersonPksOfTransactions([transactionPk]))[transactionPk] ??
+        [];
+  }
+
+  // Returns the person keys of each of the given transactions that has people.
+  Future<Map<String, List<String>>> getPersonPksOfTransactions(
+      Iterable<String> transactionPks) async {
+    Map<String, List<String>> personPksByTransaction = {};
+    List<String> pks = transactionPks.toList();
+    for (int start = 0; start < pks.length; start += 500) {
+      List<String> chunk = pks.sublist(start, (start + 500).clamp(0, pks.length));
+      for (TransactionToPersonLink link in await (select(transactionToPersonLinks)
+            ..where((l) => l.transactionPk.isIn(chunk)))
+          .get()) {
+        if (link.transactionPk == null || link.personPk == null) continue;
+        personPksByTransaction
+            .putIfAbsent(link.transactionPk!, () => [])
+            .add(link.personPk!);
+      }
+    }
+    return personPksByTransaction;
+  }
+
+  // Replaces the people of a transaction. Like setTransactionTags, it leaves the saving of the
+  // transaction, and so its modification time, to the caller.
+  Future setTransactionPeople(
+      String transactionPk, Iterable<String> personPks) async {
+    await transaction(() async {
+      await (delete(transactionToPersonLinks)
+            ..where((l) => l.transactionPk.equals(transactionPk)))
+          .go();
+      await batch((batch) {
+        batch.insertAll(
+          transactionToPersonLinks,
+          [
+            for (String personPk in personPks.toSet())
+              TransactionToPersonLinksCompanion.insert(
+                  transactionPk: Value(transactionPk), personPk: Value(personPk))
+          ],
+          mode: InsertMode.insertOrIgnore,
+        );
+      });
+    });
+  }
+
+  // Returns the dismissed hashtag tokens of each of the given transactions that has any.
+  Future<Map<String, List<DismissedHashtag>>> getDismissedHashtagsOfTransactions(
+      Iterable<String> transactionPks) async {
+    Map<String, List<DismissedHashtag>> byTransaction = {};
+    List<String> pks = transactionPks.toList();
+    for (int start = 0; start < pks.length; start += 500) {
+      List<String> chunk = pks.sublist(start, (start + 500).clamp(0, pks.length));
+      for (DismissedHashtag row in await (select(transactionDismissedHashtags)
+            ..where((d) => d.transactionPk.isIn(chunk)))
+          .get()) {
+        byTransaction.putIfAbsent(row.transactionPk, () => []).add(row);
+      }
+    }
+    return byTransaction;
+  }
+
+  Future<Set<String>> getDismissedTokens(
+      String transactionPk, HashtagKind kind) async {
+    return {
+      for (DismissedHashtag row in (await getDismissedHashtagsOfTransactions(
+              [transactionPk]))[transactionPk] ??
+          [])
+        if (row.kind == kind) row.token,
+    };
+  }
+
+  // Replaces the dismissed tokens of one kind on a transaction. The caller saves the transaction.
+  Future setDismissedHashtags(
+      String transactionPk, HashtagKind kind, Iterable<String> tokens) async {
+    await transaction(() async {
+      await (delete(transactionDismissedHashtags)
+            ..where((d) =>
+                d.transactionPk.equals(transactionPk) & d.kind.equals(kind.index)))
+          .go();
+      await batch((batch) {
+        batch.insertAll(
+          transactionDismissedHashtags,
+          [
+            for (String token in tokens.toSet())
+              TransactionDismissedHashtagsCompanion.insert(
+                  transactionPk: transactionPk, kind: kind, token: token)
+          ],
+          mode: InsertMode.insertOrIgnore,
+        );
+      });
+    });
+  }
+
+  Stream<AllPeople> watchAllPeopleIndexed() {
+    return StreamGroup.merge([
+      select(people).watch(),
+      select(transactionToPersonLinks).watch(),
+    ]).asyncMap((_) async {
+      List<Person> allPeople = await (select(people)
+            ..orderBy([(t) => OrderingTerm.asc(t.order)]))
+          .get();
+      Map<String, Person> peopleByPk = {
+        for (Person person in allPeople) person.personPk: person
+      };
+      Map<String, List<Person>> byTransactionPk = {};
+      for (TransactionToPersonLink link
+          in await select(transactionToPersonLinks).get()) {
+        Person? person = peopleByPk[link.personPk];
+        if (person == null || link.transactionPk == null) continue;
+        byTransactionPk.putIfAbsent(link.transactionPk!, () => []).add(person);
+      }
+      for (List<Person> transactionPeople in byTransactionPk.values) {
+        transactionPeople.sort((a, b) => a.order.compareTo(b.order));
+      }
+      return AllPeople(list: allPeople, byTransactionPk: byTransactionPk);
+    });
   }
 
   // Applies the changes of Cashew's schema versions 47 and 48. Cashew's backups do not show which of
@@ -4347,6 +4594,36 @@ class FinanceDatabase extends _$FinanceDatabase {
               mode: InsertMode.insertOrIgnore,
             );
           }
+          // The same for the people and the dismissed hashtags.
+          if (syncLog.personPks != null) {
+            batch.deleteWhere(transactionToPersonLinks,
+                (tbl) => tbl.transactionPk.equals(syncLog.pk));
+            batch.insertAll(
+              transactionToPersonLinks,
+              [
+                for (String personPk in syncLog.personPks!)
+                  TransactionToPersonLinksCompanion.insert(
+                      transactionPk: Value(syncLog.pk),
+                      personPk: Value(personPk))
+              ],
+              mode: InsertMode.insertOrIgnore,
+            );
+          }
+          if (syncLog.dismissedHashtags != null) {
+            batch.deleteWhere(transactionDismissedHashtags,
+                (tbl) => tbl.transactionPk.equals(syncLog.pk));
+            batch.insertAll(
+              transactionDismissedHashtags,
+              [
+                for (DismissedHashtag row in syncLog.dismissedHashtags!)
+                  TransactionDismissedHashtagsCompanion.insert(
+                      transactionPk: syncLog.pk,
+                      kind: row.kind,
+                      token: row.token)
+              ],
+              mode: InsertMode.insertOrIgnore,
+            );
+          }
         } else if (syncLog.updateLogType == UpdateLogType.Tag) {
           batch.insert(tags, syncLog.itemToUpdate,
               mode: InsertMode.insertOrReplace);
@@ -5451,6 +5728,12 @@ class FinanceDatabase extends _$FinanceDatabase {
     await (delete(transactionToTagLinks)
           ..where((l) => l.transactionPk.equals(transactionPk)))
         .go();
+    await (delete(transactionToPersonLinks)
+          ..where((l) => l.transactionPk.equals(transactionPk)))
+        .go();
+    await (delete(transactionDismissedHashtags)
+          ..where((d) => d.transactionPk.equals(transactionPk)))
+        .go();
     int deleted = await (delete(transactions)
           ..where((t) => t.transactionPk.equals(transactionPk)))
         .go();
@@ -5464,6 +5747,12 @@ class FinanceDatabase extends _$FinanceDatabase {
     await createDeleteLogs(DeleteLogType.Transaction, transactionPks);
     await (delete(transactionToTagLinks)
           ..where((l) => l.transactionPk.isIn(transactionPks)))
+        .go();
+    await (delete(transactionToPersonLinks)
+          ..where((l) => l.transactionPk.isIn(transactionPks)))
+        .go();
+    await (delete(transactionDismissedHashtags)
+          ..where((d) => d.transactionPk.isIn(transactionPks)))
         .go();
     int deleted = await (delete(transactions)
           ..where((t) => t.transactionPk.isIn(transactionPks)))

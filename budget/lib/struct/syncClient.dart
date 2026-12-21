@@ -81,6 +81,8 @@ class SyncLog {
     required this.pk,
     this.itemToUpdate,
     this.tagPks,
+    this.personPks,
+    this.dismissedHashtags,
   });
 
   DeleteLogType? deleteLogType;
@@ -90,6 +92,9 @@ class SyncLog {
   dynamic itemToUpdate;
   // For transaction updates: the other device's tags of the transaction.
   List<String>? tagPks;
+  // For transaction updates: the other device's people and dismissed hashtags of the transaction.
+  List<String>? personPks;
+  List<DismissedHashtag>? dismissedHashtags;
 
   @override
   String toString() {

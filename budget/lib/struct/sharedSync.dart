@@ -17,7 +17,7 @@ import 'package:drift/drift.dart';
 // - two devices that lock at the same moment settle it by comparing their locks;
 // - the lock is refreshed during long syncs, so it does not go stale;
 // - the merge compares every row instead of relying on the time of the last sync;
-// - tags and tag links sync.
+// - tags and tag links sync, and so do people, person links and dismissed hashtags.
 
 const String syncFolderName = "sync";
 const String syncDatabaseName = "syncdb.sqlite";
@@ -222,10 +222,16 @@ Future<MergeResult> mergeSharedDatabase(
     TableInfo table = local.allTables.firstWhere(
       (table) => table.actualTableName == synced.name,
     );
-    Map<String, List<String>> tagPks = synced.name == "transactions"
-        ? await remote.getTagPksOfTransactions(
-            newerRows.map((row) => row[synced.primaryKey] as String),
-          )
+    bool isTransactions = synced.name == "transactions";
+    List<String> newerPks = [
+      for (Map<String, dynamic> row in newerRows) row[synced.primaryKey] as String,
+    ];
+    Map<String, List<String>> tagPks =
+        isTransactions ? await remote.getTagPksOfTransactions(newerPks) : {};
+    Map<String, List<String>> personPks =
+        isTransactions ? await remote.getPersonPksOfTransactions(newerPks) : {};
+    Map<String, List<DismissedHashtag>> dismissed = isTransactions
+        ? await remote.getDismissedHashtagsOfTransactions(newerPks)
         : {};
     for (Map<String, dynamic> row in newerRows) {
       String pk = row[synced.primaryKey] as String;
@@ -235,7 +241,9 @@ Future<MergeResult> mergeSharedDatabase(
           pk: pk,
           itemToUpdate: await table.map(row),
           transactionDateTime: _timeOf(_secondsOf(row["date_time_modified"])),
-          tagPks: synced.name == "transactions" ? (tagPks[pk] ?? []) : null,
+          tagPks: isTransactions ? (tagPks[pk] ?? []) : null,
+          personPks: isTransactions ? (personPks[pk] ?? []) : null,
+          dismissedHashtags: isTransactions ? (dismissed[pk] ?? []) : null,
         ),
       );
     }
@@ -296,6 +304,8 @@ Future<MergeResult> mergeSharedDatabase(
     await insertRawRows(local, "delete_logs", newLogs, replace: false);
     await deleteChildrenOfDeletedParents(local, registry);
   });
+  // A person deleted on another device leaves its links on this one's transactions.
+  if (genericDeletes.isNotEmpty) await local.deleteOrphanPersonLinks();
   int genericChanges =
       genericDeletes.length +
       genericUpserts.values.fold(0, (sum, rows) => sum + rows.length);

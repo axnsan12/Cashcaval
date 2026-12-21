@@ -20,6 +20,8 @@ void main() {
   );
   tearDown(() => folder.deleteSync(recursive: true));
 
+  List<String> localIndexNames = [];
+
   // A Cashcaval database with a Cashcaval-only table, a Cashcaval-only column on transactions and a delete log of a
   // Cashcaval-only type, as later features add them.
   Future<File> cashcavalDatabase() async {
@@ -63,6 +65,7 @@ void main() {
     await db.customStatement('PRAGMA application_id = $cashcavalApplicationId');
     File snapshot = File('${folder.path}/snapshot.sqlite');
     await db.customStatement('VACUUM INTO ?', [snapshot.path]);
+    localIndexNames = db.localIndexes.map((index) => index.entityName).toList();
     await db.close();
     return snapshot;
   }
@@ -71,7 +74,7 @@ void main() {
     File snapshot = await cashcavalDatabase();
     prepareExportSnapshot(
       sqlite3.open(snapshot.path),
-      [],
+      localIndexNames,
       transform: (db) => prepareCashewExport(db, steps: []),
     );
 
@@ -193,6 +196,61 @@ void main() {
       imported,
     );
     exported.dispose();
+  });
+
+  test('people and hidden hashtags stay out, while tags, tag links and the notes stay', () async {
+    File file = File('${folder.path}/people.sqlite');
+    FinanceDatabase db = FinanceDatabase(NativeDatabase(file));
+    DateTime time = DateTime(2026, 3, 4, 5, 6, 7);
+    await db.into(db.transactions).insert(
+          TransactionsCompanion.insert(
+            transactionPk: Value("t1"),
+            name: "Dinner",
+            amount: -40,
+            note: "with @ana #trip",
+            categoryFk: "0",
+            dateCreated: Value(time),
+            dateTimeModified: Value(time),
+          ),
+        );
+    await db.into(db.tags).insert(TagsCompanion.insert(
+        tagPk: Value("g1"), name: "trip", order: 0, dateTimeModified: Value(time)));
+    await db.into(db.people).insert(PeopleCompanion.insert(
+        personPk: Value("p1"), name: "Ana", order: 0, dateTimeModified: Value(time)));
+    await db.setTransactionTags("t1", ["g1"]);
+    await db.setTransactionPeople("t1", ["p1"]);
+    await db.setDismissedHashtags("t1", HashtagKind.tag, ["later"]);
+    await db.customStatement(
+      "INSERT INTO delete_logs (delete_log_pk, entry_pk, type, date_time_modified) "
+      "VALUES ('l1', 'p9', ${DeleteLogType.Person.index}, 0)",
+    );
+    File snapshot = File('${folder.path}/people-snapshot.sqlite');
+    await db.customStatement('VACUUM INTO ?', [snapshot.path]);
+    await db.close();
+
+    prepareExportSnapshot(
+      sqlite3.open(snapshot.path),
+      [],
+      transform: (db) => prepareCashewExport(db, steps: [labelsExportStep]),
+    );
+    Database exported = sqlite3.open(snapshot.path);
+    List<String> tables = [
+      for (Row row in exported.select("SELECT name FROM sqlite_master WHERE type = 'table'"))
+        row['name'] as String,
+    ];
+    expect(tables, isNot(contains("people")));
+    expect(tables, isNot(contains("transaction_to_person_links")));
+    expect(tables, isNot(contains("transaction_dismissed_hashtags")));
+    expect(exported.select('SELECT name FROM tags').single['name'], "trip");
+    expect(exported.select('SELECT tag_pk FROM transaction_to_tag_links').single['tag_pk'], "g1");
+    expect(exported.select('SELECT note FROM transactions').single['note'], "with @ana #trip");
+    expect(exported.select('SELECT type FROM delete_logs'), isEmpty);
+    exported.dispose();
+  });
+
+  test('the popup names what people leave out', () {
+    expect(exportToCashewDescription([labelsExportStep]),
+        contains("export-to-cashew-lost-people"));
   });
 
   test('the popup lists what each step leaves out', () {

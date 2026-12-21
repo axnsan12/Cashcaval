@@ -27,6 +27,9 @@ const Map<String, List<String>> cashcavalColumns = {
   ],
 };
 
+// The indexes Cashcaval adds on columns that Cashew's tables already have.
+const Set<String> cashcavalIndexes = {'transaction_to_tag_links_tag'};
+
 // Returns a table's description without the columns Cashcaval adds to it, and without the indexes and
 // foreign keys on those columns.
 Map withoutCashcavalColumns(String table, Map description) {
@@ -42,7 +45,9 @@ Map withoutCashcavalColumns(String table, Map description) {
     ],
     'indexes': [
       for (String index in description['indexes'] as List)
-        if (!onCashcavalColumn(index, ': ')) index,
+        if (!onCashcavalColumn(index, ': ') &&
+            !cashcavalIndexes.contains(index.split(': ').first))
+          index,
     ],
     'foreignKeys': [
       for (String key in description['foreignKeys'] as List)
@@ -298,6 +303,25 @@ void main() {
       (await db.select(db.deleteLogs).get()).map((l) => (l.type, l.entryPk)),
       contains((DeleteLogType.ExternalParseTemplate, "other-device")),
     );
+    await db.close();
+  });
+
+  test('a v1004 file keeps its tags and links and gets empty people tables', () async {
+    final schema = await verifier.schemaAt(1004);
+    schema.rawDatabase.execute(
+        "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, date_created) "
+        "VALUES ('t1', 'Lunch', -5, 'with @ana #trip', '0', 0)");
+    schema.rawDatabase.execute(
+        "INSERT INTO tags (tag_pk, name, \"order\", date_created) VALUES ('g1', 'trip', 0, 0)");
+    schema.rawDatabase.execute(
+        "INSERT INTO transaction_to_tag_links (transaction_pk, tag_pk) VALUES ('t1', 'g1')");
+    FinanceDatabase db = FinanceDatabase(schema.newConnection());
+    expect(await db.getTagPksOfTransaction('t1'), ['g1']);
+    expect(await db.select(db.people).get(), isEmpty);
+    expect(await db.select(db.transactionToPersonLinks).get(), isEmpty);
+    expect(await db.select(db.transactionDismissedHashtags).get(), isEmpty);
+    expect(
+        (await db.select(db.transactions).getSingle()).note, 'with @ana #trip');
     await db.close();
   });
 

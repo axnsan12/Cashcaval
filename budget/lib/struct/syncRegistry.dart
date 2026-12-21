@@ -80,6 +80,12 @@ final List<SyncedTable> syncedTables = [
     DeleteLogType.Tag.index,
     updateLogType: UpdateLogType.Tag,
   ),
+  // People sync like tags, through the generic path. A person's links travel with the transaction row.
+  SyncedTable(
+    "people",
+    "person_pk",
+    DeleteLogType.Person.index,
+  ),
   SyncedTable(
     "custom_currencies",
     "currency_code",

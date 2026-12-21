@@ -273,8 +273,8 @@ deletes rows of type 6 and moves types 7 and 8 down by one. Tombstones only matt
 a safety measure rather than a compatibility requirement. Cashcaval's own types follow `Tag`: 9
 `CustomCurrency`, 10 `CustomRate`, 11 `PinnedTransaction`, 12 `ScannerTemplate` (Cashcaval syncs scanner
 templates again), 13 `CompositeTransaction`, then the external-account tables and 25
-`MerchantRenameRule` (`DeleteLogType` in `tables.dart`). Export to Cashew removes delete logs of these
-types.
+`MerchantRenameRule`, then `Person` (`DeleteLogType` in `tables.dart`). Export to Cashew removes delete logs of
+these types.
 
 Biweekly and quarterly repeats are 2 × weekly and 3 × monthly through `period_length`, not separate
 enum values. [inf]
@@ -291,6 +291,7 @@ version migrates from the one before; a Cashew file migrates through v47–v49 f
 | 1002 | Composite transactions: table `composite_transactions` and columns `composite_fk`, `composite_order`, `quantity`, `quantity_unit` and `unit_price` on `transactions` |
 | 1003 | Linked transactions: columns `linked_transaction_fk` and `link_type` on `transactions` |
 | 1004 | External accounts and merchant rename rules: tables `external_accounts`, `external_sources`, `external_source_states`, `external_imports`, `external_source_rows`, `external_transactions`, `external_matches`, `external_match_decisions`, `external_balances`, `external_balance_offsets`, `external_parse_templates` and `merchant_rename_rules`. Cashew's `scanner_templates` rows are converted into notification templates |
+| 1005 | Tags and people: tables `people`, `transaction_to_person_links` and `transaction_dismissed_hashtags` (the hashtags a transaction's note holds that the user declined, by kind and folded token), and the local index `transaction_to_tag_links_tag`. See [features/tags-and-people.md](features/tags-and-people.md) |
 
 The feature plans in [features/](features/README.md) describe each table. The migrations are in
 `tables.dart` (`from49To1000` onwards).
@@ -382,7 +383,8 @@ the keys of a Cashew file into the tables, and Export to Cashew writes them back
 - **Export to Cashew** turns a snapshot into a file Cashew 6.x can import (`prepareCashewExport` in
   `struct/cashewExport.dart`). Each Cashcaval feature first folds what it can into Cashew's tables
   (linked transactions and fixed rates become note lines, composites become their items, table-backed
-  settings go back into the settings row). Then the export drops the tables Cashew lacks, rebuilds
+  settings go back into the settings row). People and dismissed hashtags have no place in Cashew's
+  format and are left out; the notes keep their `#` and `@` text. Then the export drops the tables Cashew lacks, rebuilds
   the Cashew tables that gained columns from their v49 definitions (`database/cashewSchemaV49.dart`),
   removes delete logs of Cashcaval's own types, and sets `user_version = 49` and `application_id = 0`.
   The export popup lists what Cashew's format cannot hold.
@@ -483,8 +485,8 @@ Cashcaval devices share one database in the `sync` folder of the Drive appDataFo
 - **Upload.** A device uploads only when its database holds a row or delete log that the shared one
   lacks, or when there is no shared database yet. It uploads the merged database as a pending file,
   deletes the old `syncdb.sqlite`, renames the pending file and deletes its lock.
-- **What syncs.** Cashew's tables, tags and tag links (a transaction's tags travel with the
-  transaction row), and every Cashcaval table except the exchange-rate cache: custom currencies, custom
+- **What syncs.** Cashew's tables, tags and tag links, people and person links, and the dismissed
+  hashtags (a transaction's tags, people and dismissed hashtags travel with the transaction row), and every Cashcaval table except the exchange-rate cache: custom currencies, custom
   rates, pinned transactions, scanner templates, composites and the external-account and rename-rule
   tables.
 - **Settings.** The upload carries the settings row without secrets (§3). A device restores the
