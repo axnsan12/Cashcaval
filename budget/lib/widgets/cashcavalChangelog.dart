@@ -85,6 +85,11 @@ const List<CashcavalChange> cashcavalChanges = [
     Icons.touch_app_rounded,
   ),
   CashcavalChange(
+    "changelog-photo-compression",
+    "changelog-photo-compression-description",
+    Icons.photo_size_select_large_rounded,
+  ),
+  CashcavalChange(
     "changelog-left-out",
     "changelog-left-out-description",
     Icons.remove_circle_outline_rounded,

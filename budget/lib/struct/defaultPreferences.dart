@@ -3,6 +3,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/homePage/homePageLineGraph.dart';
 import 'package:budget/struct/addTransactionPrompts.dart';
+import 'package:budget/struct/attachmentCompression.dart';
 import 'package:budget/struct/cashewSupport.dart';
 import 'package:budget/struct/morePageEntries.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -352,6 +353,11 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "showTransactionsMonthlySpendingSummary": true,
     "showTransactionsBalanceTransferTab": true,
     "hideAddAttachmentButton": false,
+    // Photo attachments: whether each upload's Compress box starts ticked, the longest the shorter
+    // side may be, and "avif" or "jpeg" (struct/attachmentCompression.dart).
+    attachmentCompressSetting: true,
+    attachmentCompressMaxSideSetting: defaultAttachmentCompressMaxSide,
+    attachmentCompressFormatSetting: "avif",
     // Shows both legs of a transfer as one entry (Cashew's key)
     "balanceTransferGroupTransfers": true,
     "balanceTransferAmountColor": "green-or-red", // "green-or-red", "no-color"

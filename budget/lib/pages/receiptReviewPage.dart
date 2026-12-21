@@ -1,3 +1,6 @@
+import 'package:budget/struct/attachmentCompression.dart';
+import 'package:budget/widgets/attachmentCompressionWidgets.dart';
+import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -38,6 +41,7 @@ class ReceiptReviewResult {
     required DateTime this.date,
     required this.attachPhotos,
     required this.learned,
+    this.compressPhotos = false,
     this.restCategory,
   }) : rescan = false;
 
@@ -46,6 +50,7 @@ class ReceiptReviewResult {
         items = null,
         date = null,
         attachPhotos = false,
+        compressPhotos = false,
         learned = const {},
         restCategory = null;
 
@@ -53,6 +58,8 @@ class ReceiptReviewResult {
   final List<CompositeItemDraft>? items;
   final DateTime? date;
   final bool attachPhotos;
+  // Whether the attached photos are compressed by the compression settings.
+  final bool compressPhotos;
   // The categories the user corrected, by the line text as printed. Each becomes an associated title.
   final Map<String, ReceiptCategoryChoice> learned;
   // The category for the Not itemized difference.
@@ -96,6 +103,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
       appStateSettings[receiptScanMergeDiscountsSetting] != false;
   late bool attachPhoto =
       appStateSettings[receiptScanAttachPhotoSetting] != false;
+  late bool compressPhoto = compressAttachmentsByDefault();
   late ReceiptDiscountMode receiptDiscounts = receiptDiscountModeFromSetting(
       appStateSettings[receiptScanReceiptDiscountsSetting]);
   bool scaleToCharged = false;
@@ -287,6 +295,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
         items: items,
         date: date,
         attachPhotos: attachPhoto,
+        compressPhotos: attachPhoto && compressPhoto,
         learned: learned,
         restCategory: rest,
       ),
@@ -430,6 +439,21 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
                     : Icons.attachment_rounded,
                 onSwitched: (value) => setState(() => attachPhoto = value),
               ),
+            ),
+            AnimatedSizeSwitcher(
+              child: attachPhoto
+                  ? Padding(
+                      key: const ValueKey("receipt-compress-photo"),
+                      padding: const EdgeInsetsDirectional.only(
+                          start: 22, end: 18, top: 2),
+                      child: CompressPhotosCheckbox(
+                        value: compressPhoto,
+                        withOtherFiles: false,
+                        onChanged: (value) =>
+                            setState(() => compressPhoto = value),
+                      ),
+                    )
+                  : SizedBox.shrink(key: const ValueKey("no-compress-photo")),
             ),
             SizedBox(height: 90),
           ],

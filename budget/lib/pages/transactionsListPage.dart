@@ -1,3 +1,4 @@
+import 'package:budget/widgets/attachmentCompressionWidgets.dart';
 import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
 import 'package:budget/pages/editAssociatedTitlesPage.dart';
@@ -574,6 +575,7 @@ class AddingTransactionsSettings extends StatelessWidget {
         AddTransactionStepsSetting(),
         ShowTransactionsBalanceTransferTabSettingToggle(),
         AttachmentButtonSetting(),
+        PhotoCompressionSetting(),
         AutoTitlesToggle(),
         AutomationAppsSetting(),
       ],

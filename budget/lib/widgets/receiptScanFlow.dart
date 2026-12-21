@@ -35,10 +35,20 @@ const String _shareCategoriesOption = "share-categories";
 
 // What a finished scan leaves for the editor: the photos to attach when the composite is saved.
 class ReceiptScanOutcome {
-  const ReceiptScanOutcome({required this.photos});
+  const ReceiptScanOutcome({
+    required this.photos,
+    this.originals = const [],
+    this.compress = false,
+  });
 
   // Empty when the user turned "Attach the photo" off.
   final List<GeminiAttachment> photos;
+
+  // The files as the user picked them, in the order of photos. Compression starts from these.
+  final List<PickedReceiptFile> originals;
+
+  // Whether the user ticked Compress on the review page.
+  final bool compress;
 }
 
 // Runs a receipt scan into `draft`. Fills the draft's items when the user takes them and returns
@@ -152,7 +162,11 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
       restCategory: review.restCategory,
     );
     await _learnTitles(review.learned, categories);
-    return ReceiptScanOutcome(photos: review.attachPhotos ? photos : const []);
+    return ReceiptScanOutcome(
+      photos: review.attachPhotos ? photos : const [],
+      originals: review.attachPhotos ? files : const [],
+      compress: review.compressPhotos,
+    );
   }
   return null;
 }

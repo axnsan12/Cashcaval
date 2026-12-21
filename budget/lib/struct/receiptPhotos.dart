@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:budget/struct/attachmentCompression.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -155,4 +156,31 @@ Future<List<GeminiAttachment>> prepareReceiptFiles(
     }
   }
   return prepared;
+}
+
+// The receipt files to upload when the composite is saved, in order. With compress set, each photo
+// starts again from the file the user picked and follows the compression settings. Otherwise, and for
+// a PDF or a photo that can't be compressed, the copy sent to Gemini goes up: scaled to
+// receiptPhotoMaxSide, as JPEG, without EXIF data.
+Future<List<PreparedAttachment>> receiptAttachments(
+  List<GeminiAttachment> photos,
+  List<PickedReceiptFile> originals, {
+  required bool compress,
+}) async {
+  List<PreparedAttachment> files = [];
+  for (int i = 0; i < photos.length; i++) {
+    GeminiAttachment photo = photos[i];
+    if (compress && i < originals.length && !originals[i].isPdf) {
+      PreparedAttachment compressed = await prepareAttachment(
+          originals[i].bytes,
+          name: photo.name,
+          compress: true);
+      if (compressed.compressed) {
+        files.add(compressed);
+        continue;
+      }
+    }
+    files.add(PreparedAttachment(name: photo.name, bytes: photo.bytes));
+  }
+  return files;
 }

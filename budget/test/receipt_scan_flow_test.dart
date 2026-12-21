@@ -6,6 +6,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/pages/receiptReviewPage.dart';
+import 'package:budget/struct/attachmentCompression.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/gemini/geminiClient.dart';
@@ -474,6 +475,88 @@ void main() {
       expect(items.first.note, "2 × 3.20 EUR");
       expect(result.date, when, reason: "the charge's own date stays");
     });
+
+    Finder compressBox() => find.descendant(
+        of: find.byKey(const ValueKey("receipt-compress-photo")),
+        matching: find.byType(Checkbox));
+
+    testWidgets('the Compress box starts from the setting and goes in the result',
+        (tester) async {
+      avifEncodingAvailable = () async => true;
+      addTearDown(() => avifEncodingAvailable = deviceEncodesAvif);
+      await seed(tester);
+      ReceiptReviewResult? result = await review(
+        tester,
+        CompositeDraft(walletPk: "card", date: when),
+        receiptAnswer(),
+        settings: {attachmentCompressSetting: false},
+        act: () async {
+          expect(tester.widget<Checkbox>(compressBox()).value, isFalse);
+          expect(
+              find.text("Shorter side up to 1080 px, AVIF, without location data"),
+              findsOneWidget);
+          await tester.tap(find.text("Compress photos"));
+          await settle(tester);
+          expect(tester.widget<Checkbox>(compressBox()).value, isTrue);
+          // The box changes this scan only.
+          expect(appStateSettings[attachmentCompressSetting], isFalse);
+          await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+          await settle(tester);
+        },
+      );
+      expect(result!.attachPhotos, isTrue);
+      expect(result.compressPhotos, isTrue);
+    });
+
+    testWidgets('turning Attach the Photo off hides the Compress box', (tester) async {
+      await seed(tester);
+      ReceiptReviewResult? result = await review(
+        tester,
+        CompositeDraft(walletPk: "card", date: when),
+        receiptAnswer(),
+        act: () async {
+          expect(tester.widget<Checkbox>(compressBox()).value, isTrue);
+          await tester.tap(find.byKey(const ValueKey("receipt-attach-photo")));
+          await settle(tester);
+          expect(compressBox(), findsNothing);
+          await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+          await settle(tester);
+        },
+      );
+      expect(result!.attachPhotos, isFalse);
+      expect(result.compressPhotos, isFalse);
+    });
+
+    for (double scale in [1.0, 1.3]) {
+      testWidgets('the Compress box fits a 360 dp screen at text scale $scale',
+          (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await seed(tester);
+        await review(
+          tester,
+          CompositeDraft(walletPk: "card", date: when),
+          receiptAnswer(),
+          act: () async {
+            tester.view.physicalSize = const Size(360, 2400);
+            await settle(tester);
+            expect(tester.takeException(), isNull);
+            Rect attach =
+                tester.getRect(find.byKey(const ValueKey("receipt-attach-photo")));
+            Rect row =
+                tester.getRect(find.byKey(const ValueKey("receipt-compress-photo")));
+            Rect box = tester.getRect(compressBox());
+            Rect summary = tester
+                .getRect(find.byKey(const ValueKey("compress-photos-summary")));
+            // The box hangs under the switch row, inside the screen.
+            expect(row.top, greaterThanOrEqualTo(attach.bottom));
+            expect(box.left, greaterThan(attach.left));
+            expect(summary.right, lessThanOrEqualTo(360));
+            expect(row.right, lessThanOrEqualTo(360));
+          },
+        );
+      });
+    }
   });
 }
 

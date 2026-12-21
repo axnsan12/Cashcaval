@@ -2792,6 +2792,21 @@
   "changelog-fonts-description": "Nunito Sans is the new default font, with Figtree and Mulish to choose from",
   "changelog-account-taps": "Account Cards",
   "changelog-account-taps-description": "Tap an account on the home page to open it, and double-tap it to make it the primary one",
+  "changelog-photo-compression": "Smaller Photo Attachments",
+  "changelog-photo-compression-description": "Attached photos can be scaled down and saved without their location, with a Compress box on each upload",
   "changelog-left-out": "Not in Cashcaval",
-  "changelog-left-out-description": "Adding a transaction from a sentence, the extra icon packs and the Mailbox"
+  "changelog-left-out-description": "Adding a transaction from a sentence, the extra icon packs and the Mailbox",
+  "compress-photos": "Compress photos",
+  "compress-photos-summary": "Shorter side up to {} px, {}, without location data. Other files are attached as they are.",
+  "compress-photo-summary": "Shorter side up to {} px, {}, without location data",
+  "photo-compression": "Photo Compression",
+  "photo-compression-on": "Compress by default, {} {}",
+  "photo-compression-off": "Not compressed by default, {} {}",
+  "photo-compression-sheet-description": "Each upload has a Compress box. A compressed photo is turned upright, scaled down and saved without its location data.",
+  "compress-by-default": "Compress by Default",
+  "compress-by-default-description": "Ticks the Compress box on each upload",
+  "photo-size": "Photo Size",
+  "photo-size-description": "The shorter side, at most. Smaller photos keep their size.",
+  "photo-format": "Photo Format",
+  "photo-format-description": "AVIF files are about half the size of JPEG. The web app and Android 11 and older save JPEG instead."
 }

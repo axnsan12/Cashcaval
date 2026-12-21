@@ -103,6 +103,11 @@ dependencies:
   # Cashcaval: opens password-protected PDF statements and reads their text with PDFium, on every
   # platform (WebAssembly on the web).
   pdfrx: ^3.7.1
+  # Cashcaval: encodes compressed photo attachments as AVIF with libavif on Android. The app depends on
+  # the Android package directly: the flutter_avif package adds an image cache, its own decoders and a
+  # WebAssembly encoder, which Cashcaval doesn't use.
+  flutter_avif_platform_interface: ^3.1.0
+  flutter_avif_android: ^3.1.0
 
 # assets/icon/src/render.py writes every icon file from the SVG masters beside it, including the
 # favicons, which are the art without the background. Running `dart run flutter_launcher_icons`

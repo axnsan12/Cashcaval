@@ -32,6 +32,7 @@ import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
 import 'package:budget/struct/uploadAttachment.dart';
+import 'package:budget/widgets/addAttachmentSheet.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:flutter/scheduler.dart';
@@ -5433,113 +5434,29 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
                       ),
                     ),
               onTap: () async {
-                openBottomSheet(
+                dynamic choice = await openBottomSheet(
                   context,
                   // We need to use the custom controller because the ask for title popup uses the default controller
                   // Which we need to control separately
                   useCustomController: true,
                   reAssignBottomSheetControllerGlobal: false,
-                  PopupFramework(
-                    title: "add-attachment".tr().capitalizeFirstofEach,
-                    subtitle: "add-attachment-description".tr(),
-                    child: Column(
-                      children: [
-                        if (kIsWeb == false)
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(bottom: 13),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: OutlinedButtonStacked(
-                                    filled: false,
-                                    alignStart: true,
-                                    alignBeside: true,
-                                    padding: EdgeInsetsDirectional.symmetric(
-                                        horizontal: 20, vertical: 20),
-                                    text: "take-photo".tr(),
-                                    iconData: appStateSettings["outlinedIcons"]
-                                        ? Icons.camera_alt_outlined
-                                        : Icons.camera_alt_rounded,
-                                    onTap: () async {
-                                      popRoute(context);
-                                      if (await checkLockedFeatureIfInDemoMode(
-                                              context) ==
-                                          true) {
-                                        String? result = await getPhotoAndUpload(
-                                            source: ImageSource.camera);
-                                        if (result != null)
-                                          addAttachmentLinkToNote(result);
-                                      }
-                                    },
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        if (kIsWeb == false)
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(bottom: 13),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: OutlinedButtonStacked(
-                                    filled: false,
-                                    alignStart: true,
-                                    alignBeside: true,
-                                    padding: EdgeInsetsDirectional.symmetric(
-                                        horizontal: 20, vertical: 20),
-                                    text: "select-photo".tr(),
-                                    iconData: appStateSettings["outlinedIcons"]
-                                        ? Icons.photo_library_outlined
-                                        : Icons.photo_library_rounded,
-                                    onTap: () async {
-                                      popRoute(context);
-                                      if (await checkLockedFeatureIfInDemoMode(
-                                              context) ==
-                                          true) {
-                                        String? result = await getPhotoAndUpload(
-                                            source: ImageSource.gallery);
-                                        addAttachmentLinkToNote(result);
-                                      }
-                                    },
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(bottom: 13),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButtonStacked(
-                                  filled: false,
-                                  alignStart: true,
-                                  alignBeside: true,
-                                  padding: EdgeInsetsDirectional.symmetric(
-                                      horizontal: 20, vertical: 20),
-                                  text: "select-file".tr(),
-                                  iconData: appStateSettings["outlinedIcons"]
-                                      ? Icons.file_open_outlined
-                                      : Icons.file_open_rounded,
-                                  onTap: () async {
-                                    popRoute(context);
-                                    if (await checkLockedFeatureIfInDemoMode(
-                                            context) ==
-                                        true) {
-                                      String? result = await getFileAndUpload();
-                                      addAttachmentLinkToNote(result);
-                                    }
-                                  },
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  // Opens tall enough to show every source below the Compress box.
+                  fullSnap: true,
+                  AddAttachmentSheet(),
                 );
+                if (choice is! AttachmentChoice || !mounted) return;
+                if (await checkLockedFeatureIfInDemoMode(context) != true) {
+                  return;
+                }
+                String? result = choice.source == AttachmentSource.file
+                    ? await getFileAndUpload(compress: choice.compress)
+                    : await getPhotoAndUpload(
+                        source: choice.source == AttachmentSource.camera
+                            ? ImageSource.camera
+                            : ImageSource.gallery,
+                        compress: choice.compress,
+                      );
+                if (result != null) addAttachmentLinkToNote(result);
               },
             ),
           ],

@@ -1,4 +1,4 @@
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/attachmentCompression.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/driveFolders.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
@@ -13,7 +13,10 @@ import 'dart:async';
 import 'package:image_picker/image_picker.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 
-Future<String?> getPhotoAndUpload({required ImageSource source}) async {
+// Takes a photo with the camera or picks one from the gallery, and uploads it. With compress set, the
+// photo is compressed by the settings first.
+Future<String?> getPhotoAndUpload(
+    {required ImageSource source, required bool compress}) async {
   dynamic result = await openLoadingPopupTryCatch(() async {
     final ImagePicker picker = ImagePicker();
     final XFile? photo = await picker.pickImage(source: source);
@@ -22,87 +25,65 @@ Future<String?> getPhotoAndUpload({required ImageSource source}) async {
       if (source == ImageSource.gallery) throw ("no-file-selected".tr());
       throw ("error-getting-photo");
     }
-
-    var fileBytes;
-    late Stream<List<int>> mediaStream;
-    fileBytes = await photo.readAsBytes();
-    mediaStream = Stream.value(List<int>.from(fileBytes));
-
-    try {
-      return await uploadFileToDrive(
-          fileBytes: fileBytes, fileName: photo.name, mediaStream: mediaStream);
-    } catch (e) {
-      print(
-          "Error uploading file, trying again and requesting new permissions " +
-              e.toString());
-      await signOutGoogle(forgetAccount: false);
-      await signInGoogle(drivePermissionsAttachments: true);
-      return await uploadFileToDrive(
-          fileBytes: fileBytes, fileName: photo.name, mediaStream: mediaStream);
-    }
-  }, onError: (e) {
-    openSnackbar(
-      SnackbarMessage(
-        title: "error-attaching-file".tr(),
-        description: e.toString(),
-        icon: appStateSettings["outlinedIcons"]
-            ? Icons.error_outlined
-            : Icons.error_rounded,
-      ),
-    );
-  });
+    return await _prepareAndUpload(await photo.readAsBytes(),
+        name: photo.name, compress: compress);
+  }, onError: _showAttachError);
   if (result is String) return result;
   return null;
 }
 
-Future<String?> getFileAndUpload() async {
+// Picks a file and uploads it. With compress set, a photo is compressed by the settings first; other
+// files go up as they are.
+Future<String?> getFileAndUpload({required bool compress}) async {
   dynamic result = await openLoadingPopupTryCatch(() async {
     PlatformFile? pickedFile = await FilePicker.pickFile();
     if (pickedFile == null) throw ("no-file-selected".tr());
-
-    Uint8List fileBytes = await pickedFile.readAsBytes();
-
-    late Stream<List<int>> mediaStream;
-    mediaStream = Stream.value(fileBytes);
-
-    try {
-      return await uploadFileToDrive(
-        fileBytes: fileBytes,
-        fileName: pickedFile.name,
-        mediaStream: mediaStream,
-      );
-    } catch (e) {
-      print(
-          "Error uploading file, trying again and requesting new permissions " +
-              e.toString());
-      await signOutGoogle(forgetAccount: false);
-      await signInGoogle(drivePermissionsAttachments: true);
-      return await uploadFileToDrive(
-        fileBytes: fileBytes,
-        fileName: pickedFile.name,
-        mediaStream: mediaStream,
-      );
-    }
-  }, onError: (e) {
-    openSnackbar(
-      SnackbarMessage(
-        title: "error-attaching-file".tr(),
-        description: e.toString(),
-        icon: appStateSettings["outlinedIcons"]
-            ? Icons.error_outlined
-            : Icons.error_rounded,
-      ),
-    );
-  });
+    return await _prepareAndUpload(await pickedFile.readAsBytes(),
+        name: pickedFile.name, compress: compress);
+  }, onError: _showAttachError);
   if (result is String) return result;
   return null;
+}
+
+void _showAttachError(dynamic e) {
+  openSnackbar(
+    SnackbarMessage(
+      title: "error-attaching-file".tr(),
+      description: e.toString(),
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.error_outlined
+          : Icons.error_rounded,
+    ),
+  );
+}
+
+// Uploads a picked file, compressed when asked. When the upload is refused, signs in again with Drive
+// access and retries once.
+Future<String?> _prepareAndUpload(Uint8List bytes,
+    {required String name, required bool compress}) async {
+  PreparedAttachment file =
+      await prepareAttachment(bytes, name: name, compress: compress);
+  Future<String?> upload() => uploadFileToDrive(
+        fileBytes: file.bytes,
+        fileName: file.name,
+        mediaStream: Stream.value(file.bytes),
+      );
+  try {
+    return await upload();
+  } catch (e) {
+    print("Error uploading file, trying again and requesting new permissions " +
+        e.toString());
+    await signOutGoogle(forgetAccount: false);
+    await signInGoogle(drivePermissionsAttachments: true);
+    return await upload();
+  }
 }
 
 // Uploads prepared receipt photos to the user's Drive and returns their links, in order. When the
 // first upload is refused, signs in again with Drive access and retries once.
-Future<List<String>> uploadReceiptPhotos(List<GeminiAttachment> photos) async {
+Future<List<String>> uploadReceiptPhotos(List<PreparedAttachment> photos) async {
   List<String> links = [];
-  for (GeminiAttachment photo in photos) {
+  for (PreparedAttachment photo in photos) {
     Future<String?> upload() => uploadFileToDrive(
           fileBytes: photo.bytes,
           fileName: photo.name,

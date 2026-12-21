@@ -1,3 +1,4 @@
+import 'package:budget/struct/receiptPhotos.dart';
 import 'dart:convert';
 
 import 'package:budget/colors.dart';
@@ -136,6 +137,9 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   bool saving = false;
   // Receipt photos that upload to Drive when the composite is saved, their links going in the note.
   List<GeminiAttachment> receiptPhotos = [];
+  // The files as the user picked them, and whether to compress them before they upload.
+  List<PickedReceiptFile> receiptOriginals = [];
+  bool compressReceiptPhotos = false;
 
   bool get isNew => draft.compositePk == null;
 
@@ -354,6 +358,8 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     setState(() {
       titleController.text = draft.name;
       receiptPhotos = outcome.photos;
+      receiptOriginals = outcome.originals;
+      compressReceiptPhotos = outcome.compress;
     });
   }
 
@@ -363,7 +369,9 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     List<GeminiAttachment> photos = receiptPhotos;
     Object? failure;
     dynamic links = await openLoadingPopupTryCatch(
-      () => uploadReceiptPhotos(photos),
+      () async => uploadReceiptPhotos(await receiptAttachments(
+          photos, receiptOriginals,
+          compress: compressReceiptPhotos)),
       context: context,
       onError: (e) => failure = e,
     );
@@ -374,6 +382,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       ].join("\n");
       noteController.text = draft.note;
       receiptPhotos = [];
+      receiptOriginals = [];
     } else if (failure != null) {
       openSnackbar(SnackbarMessage(
         title: "error-attaching-file".tr(),

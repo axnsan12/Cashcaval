@@ -2792,6 +2792,21 @@
   "changelog-fonts-description": "Nunito Sans e noul font implicit, iar Figtree și Mulish pot fi alese",
   "changelog-account-taps": "Cardurile conturilor",
   "changelog-account-taps-description": "Atinge un cont pe pagina principală ca să-l deschizi și atinge-l de două ori ca să devină contul principal",
+  "changelog-photo-compression": "Atașamente foto mai mici",
+  "changelog-photo-compression-description": "Fotografiile atașate pot fi micșorate și salvate fără locație, cu o casetă de comprimare la fiecare încărcare",
   "changelog-left-out": "Ce nu există în Cashcaval",
-  "changelog-left-out-description": "Adăugarea unei tranzacții dintr-o propoziție, pachetele suplimentare de pictograme și Mailbox"
+  "changelog-left-out-description": "Adăugarea unei tranzacții dintr-o propoziție, pachetele suplimentare de pictograme și Mailbox",
+  "compress-photos": "Comprimă fotografiile",
+  "compress-photos-summary": "Latura scurtă de cel mult {} px, {}, fără datele de locație. Celelalte fișiere se atașează așa cum sunt.",
+  "compress-photo-summary": "Latura scurtă de cel mult {} px, {}, fără datele de locație",
+  "photo-compression": "Comprimarea fotografiilor",
+  "photo-compression-on": "Comprimă implicit, {} {}",
+  "photo-compression-off": "Necomprimate implicit, {} {}",
+  "photo-compression-sheet-description": "Fiecare încărcare are o casetă de comprimare. O fotografie comprimată este rotită corect, micșorată și salvată fără datele de locație.",
+  "compress-by-default": "Comprimă implicit",
+  "compress-by-default-description": "Bifează caseta de comprimare la fiecare încărcare",
+  "photo-size": "Dimensiunea fotografiei",
+  "photo-size-description": "Latura scurtă, cel mult. Fotografiile mai mici își păstrează dimensiunea.",
+  "photo-format": "Formatul fotografiei",
+  "photo-format-description": "Fișierele AVIF ocupă cam jumătate cât JPEG. Aplicația web și Android 11 sau mai vechi salvează JPEG."
 }
