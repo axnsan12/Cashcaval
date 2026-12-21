@@ -44,6 +44,7 @@ import 'package:budget/struct/syncClient.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/bottomNavBar.dart';
 import 'package:budget/widgets/cashewSupportDialogs.dart';
+import 'package:budget/widgets/cashewAttachmentsAccess.dart';
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/iconButtonScaled.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
@@ -445,14 +446,23 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
 
       await initializeNotificationsPlatform();
 
-      bool isChangelogShown = showChangelog(context);
+      // The first startup after a Cashew import offers access to Cashew's attachments and leaves the
+      // changelog and the other dialogs for the next startup.
+      bool isCashewAttachmentsOfferShown =
+          await openCashewAttachmentsOfferCheck(context);
+      bool isChangelogShown = false;
+      if (isCashewAttachmentsOfferShown == false) {
+        isChangelogShown = showChangelog(context);
+      }
       bool isRatingPopupShown = false;
-      if (isChangelogShown == false) {
+      if (isChangelogShown == false && isCashewAttachmentsOfferShown == false) {
         isRatingPopupShown = openRatingPopupCheck(context);
       }
       // A startup that showed the changelog or the rating popup leaves the Cashew dialogs for the next.
       bool isCashewSupportShown = false;
-      if (isChangelogShown == false && isRatingPopupShown == false) {
+      if (isChangelogShown == false &&
+          isRatingPopupShown == false &&
+          isCashewAttachmentsOfferShown == false) {
         isCashewSupportShown = openCashewSupportPromptCheck(context);
       }
 
@@ -470,7 +480,8 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       // Do this after cloud functions attempt (i.e. if user is not signed in we can show it)
       if (isRatingPopupShown == false &&
           isChangelogShown == false &&
-          isCashewSupportShown == false) {
+          isCashewSupportShown == false &&
+          isCashewAttachmentsOfferShown == false) {
         openBackupReminderPopupCheck(context);
       }
 

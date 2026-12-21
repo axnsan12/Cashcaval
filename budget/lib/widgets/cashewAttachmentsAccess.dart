@@ -1,4 +1,3 @@
-import 'package:budget/database/tables.dart';
 import 'package:drift/drift.dart' show QueryRow;
 import 'package:budget/functions.dart';
 import 'package:budget/struct/cashewAttachments.dart';
@@ -94,6 +93,50 @@ Future<void> grantCashewAttachmentAccess(BuildContext context) async {
           : Icons.attach_file_rounded,
     ),
   );
+}
+
+// Asks whether to give Cashcaval access to the attachments that the imported Cashew data links in Drive.
+// Give Access runs grantAccess, by default the flow of the Cashew attachments row.
+Future<void> openCashewAttachmentsOffer(
+  BuildContext context,
+  int linkedFiles, {
+  Future<void> Function(BuildContext context) grantAccess =
+      grantCashewAttachmentAccess,
+}) async {
+  dynamic accepted = await openPopup(
+    context,
+    title: "cashew-attachments".tr(),
+    description: "cashew-attachments-offer-description".tr(
+      args: [linkedFiles.toString()],
+    ),
+    icon: appStateSettings["outlinedIcons"]
+        ? Icons.attach_file_outlined
+        : Icons.attach_file_rounded,
+    onSubmit: () => popRoute(context, true),
+    onSubmitLabel: "give-access".tr(),
+    onCancel: () => popRoute(context, false),
+    onCancelLabel: "not-now".tr(),
+  );
+  if (accepted == true && context.mounted) await grantAccess(context);
+}
+
+// Shows the offer of access to Cashew's attachments at the first startup after a Cashew import, and
+// returns whether it showed. The offer shows once, where Google's file picker runs, and only when notes
+// link Drive files. The check clears cashewAttachmentsOfferSetting whether or not the offer shows.
+Future<bool> openCashewAttachmentsOfferCheck(
+  BuildContext context, {
+  bool? canPick,
+  Future<void> Function(BuildContext context) grantAccess =
+      grantCashewAttachmentAccess,
+}) async {
+  if (appStateSettings[cashewAttachmentsOfferSetting] != true) return false;
+  await updateSettings(cashewAttachmentsOfferSetting, false,
+      pagesNeedingRefresh: [], updateGlobalState: false);
+  if (!(canPick ?? canPickDriveFiles)) return false;
+  int linkedFiles = driveFileIdsInNotes(await notesWithDriveLinks()).length;
+  if (linkedFiles == 0 || !context.mounted) return false;
+  openCashewAttachmentsOffer(context, linkedFiles, grantAccess: grantAccess);
+  return true;
 }
 
 class CashewAttachmentsAccess extends StatelessWidget {

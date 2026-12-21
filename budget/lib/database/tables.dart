@@ -68,6 +68,12 @@ String? databaseFileProblem(Uint8List bytes) {
       : "import-newer-cashcaval".tr();
 }
 
+// Returns whether a database file that databaseFileProblem accepts comes from Cashew. Cashew's schema
+// versions are below 1000.
+bool isCashewDatabaseFile(Uint8List bytes) =>
+    bytes.length >= 100 &&
+    ByteData.sublistView(bytes, 60, 64).getUint32(0) < 1000;
+
 
 // To update and migrate the database, check the README
 

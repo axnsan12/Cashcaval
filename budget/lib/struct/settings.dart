@@ -15,6 +15,7 @@ import 'package:drift/isolate.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/addTransactionPrompts.dart';
+import 'package:budget/struct/cashewAttachments.dart';
 import 'package:budget/struct/cashewSupport.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/datedRates.dart';
@@ -389,6 +390,7 @@ const List<String> restoreKeepsDeviceKeys = [
   geminiConsentSetting,
   geminiSheetSkippedSetting,
   cashewSupportLastShownSetting,
+  cashewAttachmentsOfferSetting,
 ];
 
 // Settings that stay true once this device has set them. A restored backup or the shared sync database
@@ -447,6 +449,7 @@ const List<String> deviceSettingsKeys = [
   geminiConsentSetting,
   geminiSheetSkippedSetting,
   cashewSupportLastShownSetting,
+  cashewAttachmentsOfferSetting,
 ];
 
 // Replaces the settings with the ones another device stored in the shared sync database, keeping this

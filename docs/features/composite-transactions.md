@@ -859,8 +859,15 @@ Shared with the other Cashcaval features; whichever lands first does it.
     takes the user's access token, a browser API key and the project number as app ID. It follows once
     the key exists; until then the web build hides the action.
   - Entry points: "Cashew attachments" under Import & Export, which finds the unreadable links and
-    opens the picker; and the photo button of a link that returns 404, which opens the picker for that
-    one file.
+    opens the picker; the photo button of a link that returns 404, which opens the picker for that
+    one file; and an offer at the first startup after a Cashew import.
+  - The offer: importing a data file sets the device setting `cashewAttachmentsOfferPending` to
+    whether the file is Cashew's (schema version below 1000). Restores keep the device's value. The
+    first startup after the restart clears it, and on Android shows a popup when notes link Drive files.
+    The popup names how many files are linked and that the same action stays under Import & Export.
+    Give Access runs the "Cashew attachments" flow; Not Now closes it, and it does not come back. That
+    startup leaves the changelog, the rating popup, the Cashew support dialog and the backup reminder
+    for the next one.
   - The files stay where they are, and notes keep their links. Cashcaval's own uploads keep going to its
     "Cashcaval" folder.
   - Tried on Android with two attachments that Cashew uploaded: the picker opens filtered to exactly
@@ -875,7 +882,10 @@ Shared with the other Cashcaval features; whichever lands first does it.
   `test/cashew_attachments_test.dart`: IDs from Cashew's `webViewLink` form
   (`/file/d/<id>/view?usp=drivesdk`), duplicates and links that are not Drive's; the access check
   against a fake Drive client (200 kept, 404 listed, other errors reported and not counted as
-  missing).
+  missing). `test/cashew_attachments_offer_test.dart`: Cashew files told apart by schema version, the
+  offer setting kept through a restore, the offer shown once with the count of linked files, Give
+  Access and Not Now, no offer without links or without the picker, and the popup at text scale 1.0
+  and 1.3 on a 360 dp screen.
 
 ### C1 — Schema 1002
 

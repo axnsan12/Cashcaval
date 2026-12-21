@@ -4,6 +4,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/homePage/homePageLineGraph.dart';
 import 'package:budget/struct/addTransactionPrompts.dart';
 import 'package:budget/struct/attachmentCompression.dart';
+import 'package:budget/struct/cashewAttachments.dart';
 import 'package:budget/struct/cashewSupport.dart';
 import 'package:budget/struct/morePageEntries.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -230,6 +231,8 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     cashewSupporterSetting: false,
     cashewThanksShownSetting: false,
     cashewSupportLastShownSetting: "",
+    // The offer of access to Cashew's attachments after a Cashew import (struct/cashewAttachments.dart)
+    cashewAttachmentsOfferSetting: false,
     "canShowBackupReminderPopup": true,
     "canShowTransactionActionButtonTip": true,
     "forceAutoLogin": false,

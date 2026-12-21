@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/struct/cashewAttachments.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
@@ -65,6 +66,9 @@ Future<String?> importDBFileFromDevice(
   await overwriteDefaultDB(fileBytes);
   await resetLanguageToSystem(context);
   await updateSettings("databaseJustImported", true,
+      pagesNeedingRefresh: [], updateGlobalState: false);
+  await updateSettings(
+      cashewAttachmentsOfferSetting, isCashewDatabaseFile(fileBytes),
       pagesNeedingRefresh: [], updateGlobalState: false);
   return fileName;
 }

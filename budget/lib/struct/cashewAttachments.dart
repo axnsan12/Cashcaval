@@ -7,6 +7,11 @@ import 'package:googleapis/drive/v3.dart' as drive;
 // not create those files, so the drive.file scope does not cover them and Drive answers 404. A file the
 // user picks in Google's file picker joins the files drive.file covers, so Cashcaval needs no broader scope.
 
+// The first startup after an import of a Cashew file offers access to these files. Importing a file sets
+// this setting to whether the file came from Cashew, and that startup clears it. A device setting:
+// restores and sync keep this device's value.
+const String cashewAttachmentsOfferSetting = "cashewAttachmentsOfferPending";
+
 final RegExp _driveLink = RegExp(r'https?://(?:drive|docs)\.google\.com/\S+');
 final RegExp _pathId = RegExp(r'/d/([a-zA-Z0-9_-]{10,})');
 final RegExp _queryId = RegExp(r'[?&]id=([a-zA-Z0-9_-]{10,})');
