@@ -2832,5 +2832,5 @@
   "photo-format-description": "AVIF files are about half the size of JPEG. The web app and Android 11 and older save JPEG instead.",
   "review-queue": "Review Queue",
   "changelog-review-home": "Review on the Home Page",
-  "changelog-review-home-description": "A home section shows how much your bank accounts' review queue holds, with its newest suggestions to link in place of Pinned Transactions"
+  "changelog-review-home-description": "A home section shows how much your bank accounts' review queue holds, with its newest suggestions to link in place of Pinned Transactions, and External Accounts takes Bill Splitter's place on the More page"
 }

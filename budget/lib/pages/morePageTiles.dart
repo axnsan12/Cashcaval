@@ -14,6 +14,7 @@ import 'package:budget/pages/editCategoriesPage.dart';
 import 'package:budget/pages/editObjectivesPage.dart';
 import 'package:budget/pages/editTagsPage.dart';
 import 'package:budget/pages/editWalletsPage.dart';
+import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/notificationsPage.dart';
 import 'package:budget/pages/objectivesListPage.dart';
 import 'package:budget/pages/settingsPage.dart';
@@ -52,6 +53,7 @@ bool isMorePageEntryAvailable(BuildContext context, String key) {
     case "morePageLoans":
     case "morePageAccountDetails":
     case "morePageBudgetDetails":
+    case "morePageExternalAccounts":
     case "morePageBillSplitter":
     case "morePageEditDeleteAndReorderData":
       return hasSideNavigation == false;
@@ -95,6 +97,8 @@ String morePageEntryLabel(String key) {
       return navBarIconsData["transactions"]!.label.tr();
     case "morePageTransactionSearch":
       return "search".tr();
+    case "morePageExternalAccounts":
+      return "external-accounts".tr();
     case "morePageBillSplitter":
       return "bill-splitter".tr();
     case "morePageEditDeleteAndReorderData":
@@ -144,6 +148,10 @@ IconData morePageEntryIcon(String key) {
       return navBarIconsData["transactions"]!.iconData;
     case "morePageTransactionSearch":
       return outlined ? Icons.search_outlined : Icons.search_rounded;
+    case "morePageExternalAccounts":
+      return outlined
+          ? Icons.account_balance_outlined
+          : Icons.account_balance_rounded;
     case "morePageBillSplitter":
       return outlined ? Icons.summarize_outlined : Icons.summarize_rounded;
     case "morePageEditDeleteAndReorderData":
@@ -187,6 +195,8 @@ Widget? morePageEntryPage(String key) {
           : EditBudgetPage();
     case "morePageTransactionSearch":
       return TransactionsSearchPage();
+    case "morePageExternalAccounts":
+      return ExternalAccountsPage();
     case "morePageBillSplitter":
       return BillSplitter();
     case "morePageTags":

@@ -1,6 +1,9 @@
+import 'package:budget/pages/settingsPage.dart';
+import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/morePageEntries.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/widgets/bottomNavBar.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/widget_harness.dart';
@@ -50,6 +53,131 @@ void main() {
         ["morePageTags"],
       ],
     );
+  });
+
+  group('External accounts takes Bill splitter\'s place', () {
+    // The layout of the version before: the default order without External
+    // accounts, and Bill splitter shown.
+    Future<Map<String, dynamic>> previousLayout() async {
+      Map<String, dynamic> defaults = await getDefaultPreferences();
+      Map<String, dynamic> previous = {...defaults};
+      previous.remove("morePageExternalAccounts");
+      previous["morePageBillSplitter"] = true;
+      previous["morePageOrder"] = [
+        for (String key in defaultMorePageOrder)
+          if (key != "morePageExternalAccounts") key,
+      ];
+      return previous;
+    }
+
+    test('the defaults show External accounts and hide Bill splitter', () async {
+      Map<String, dynamic> defaults = await getDefaultPreferences();
+      expect(defaults["morePageExternalAccounts"], isTrue);
+      expect(defaults["morePageBillSplitter"], isFalse);
+      expect(isMorePageEntryShown(defaults, "morePageExternalAccounts"), isTrue);
+      expect(isMorePageEntryShown(defaults, "morePageBillSplitter"), isFalse);
+      // Bill splitter stays in the order, so the editor can show it again.
+      expect(defaultMorePageOrder.indexOf("morePageExternalAccounts"),
+          defaultMorePageOrder.indexOf("morePageBillSplitter") - 1);
+      expect(
+          isMorePageEntryShown(
+              {...defaults, "morePageBillSplitter": true}, "morePageBillSplitter"),
+          isTrue);
+    });
+
+    test('settings without a stored choice use the defaults', () {
+      expect(isMorePageEntryShown({}, "morePageExternalAccounts"), isTrue);
+      expect(isMorePageEntryShown({}, "morePageBillSplitter"), isFalse);
+    });
+
+    test('a layout on the old defaults takes the new ones', () async {
+      Map<String, dynamic> defaults = await getDefaultPreferences();
+      Map<String, dynamic> migrated =
+          withMorePageExternalAccountsDefault(await previousLayout(), defaults);
+      expect(migrated["morePageExternalAccounts"], isTrue);
+      expect(migrated["morePageBillSplitter"], isFalse);
+      expect(migrated["morePageOrder"], defaultMorePageOrder);
+      List<String> shown = [
+        for (String key in List<String>.from(migrated["morePageOrder"]))
+          if (isMorePageEntryShown(migrated, key)) key,
+      ];
+      expect(shown, contains("morePageExternalAccounts"));
+      expect(shown, isNot(contains("morePageBillSplitter")));
+    });
+
+    test('settings that never stored an entry count as the old defaults',
+        () async {
+      Map<String, dynamic> defaults = await getDefaultPreferences();
+      Map<String, dynamic> migrated =
+          withMorePageExternalAccountsDefault({"username": "Ana"}, defaults);
+      expect(migrated["morePageExternalAccounts"], isTrue);
+      expect(migrated["morePageBillSplitter"], isFalse);
+    });
+
+    test('a layout that hid another entry keeps what it shows', () async {
+      Map<String, dynamic> defaults = await getDefaultPreferences();
+      Map<String, dynamic> stored = await previousLayout();
+      stored["morePageGoals"] = false;
+      Map<String, dynamic> migrated =
+          withMorePageExternalAccountsDefault(stored, defaults);
+      expect(migrated["morePageExternalAccounts"], isFalse);
+      expect(migrated["morePageBillSplitter"], isTrue);
+      expect(migrated["morePageGoals"], isFalse);
+      expect(migrated["morePageOrder"], stored["morePageOrder"]);
+    });
+
+    test('a layout that hid Bill splitter keeps it hidden and gets no new entry',
+        () async {
+      Map<String, dynamic> defaults = await getDefaultPreferences();
+      Map<String, dynamic> stored = await previousLayout();
+      stored["morePageBillSplitter"] = false;
+      Map<String, dynamic> migrated =
+          withMorePageExternalAccountsDefault(stored, defaults);
+      expect(migrated["morePageExternalAccounts"], isFalse);
+      expect(migrated["morePageBillSplitter"], isFalse);
+    });
+
+    test('a reordered layout keeps its order and gets the entry in its slot',
+        () async {
+      Map<String, dynamic> defaults = await getDefaultPreferences();
+      Map<String, dynamic> stored = await previousLayout();
+      List<String> order = List<String>.from(stored["morePageOrder"]);
+      order.add(order.removeAt(1));
+      stored["morePageOrder"] = order;
+      Map<String, dynamic> migrated =
+          withMorePageExternalAccountsDefault(stored, defaults);
+      expect(migrated["morePageExternalAccounts"], isFalse);
+      expect(migrated["morePageOrder"], order);
+      // The order fix then puts the hidden entry after its predecessor.
+      List<String> fixed =
+          fixMorePageOrder(migrated["morePageOrder"], defaultMorePageOrder);
+      expect(fixed.indexOf("morePageExternalAccounts"),
+          fixed.indexOf("morePageTransactionSearch") + 1);
+      expect(isMorePageEntryShown(migrated, "morePageExternalAccounts"), isFalse);
+    });
+
+    testWidgets('the More page shows External accounts and no Bill splitter',
+        (tester) async {
+      await loadTestSettings({});
+      tester.view.physicalSize = const Size(400, 3000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(cashcavalTestApp(const MorePages()));
+      await tester.pump();
+      expect(find.text("external-accounts"), findsOneWidget);
+      expect(find.text("bill-splitter"), findsNothing);
+      await loadTestSettings({"morePageBillSplitter": true});
+      await tester.pumpWidget(cashcavalTestApp(const MorePages()));
+      await tester.pump();
+      expect(find.text("bill-splitter"), findsOneWidget);
+    });
+
+    test('settings that have the entry are not touched again', () async {
+      Map<String, dynamic> defaults = await getDefaultPreferences();
+      Map<String, dynamic> stored = await previousLayout();
+      stored["morePageExternalAccounts"] = false;
+      expect(withMorePageExternalAccountsDefault(stored, defaults), stored);
+    });
   });
 
   test('tab labels use the short label when there is one', () async {

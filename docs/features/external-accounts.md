@@ -168,6 +168,10 @@ of a statement, a period or a balance.
   while no account is linked or nothing needs review. A home layout that was customized before the section
   existed keeps what it shows, with the section off; a layout that still equals the old defaults gets the
   new ones.
+- **More page**: an External Accounts tile opens the External Accounts page, in the place Bill Splitter had.
+  Bill Splitter stays in the More page's editor, hidden by default, and in Settings. A More page that was
+  customized before the tile existed keeps its order and what it shows, with the tile off; a layout that still
+  equals the old defaults gets the new ones.
 - **Account page** (`pages/walletDetailsPage.dart`): when the account is linked, a status card sits
   under the totals (EA-01). It shows the external account, its sources as badges, the balance check
   and "N to review". A tap opens the external account page.

@@ -35,6 +35,14 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/pages/activityPage.dart';
 
+/// Returns the stored settings with the layouts that new defaults changed: the
+/// home page sections and the More page entries. Each part leaves a layout
+/// alone when it already has the new entry.
+Map<String, dynamic> withNewDefaultLayouts(
+        Map<String, dynamic> stored, Map<String, dynamic> defaults) =>
+    withMorePageExternalAccountsDefault(
+        withReviewQueueHomeDefault(stored, defaults), defaults);
+
 Map<String, dynamic> appStateSettings = {};
 bool isDatabaseCorrupted = false;
 String databaseCorruptedError = "";
@@ -59,7 +67,7 @@ Future<bool> initializeSettings() async {
       Map<String, dynamic> userPreferencesDefault =
           await getDefaultPreferences();
       userSettings =
-          withReviewQueueHomeDefault(userSettings, userPreferencesDefault);
+          withNewDefaultLayouts(userSettings, userPreferencesDefault);
       userPreferencesDefault.forEach((key, value) {
         userSettings = attemptToMigrateCyclePreferences(userSettings, key);
         if (userSettings[key] == null) {
@@ -287,7 +295,7 @@ Future<Map<String, dynamic>> getUserSettings() async {
     Map<String, dynamic> userSettingsJSON = json.decode(userSettings);
     userSettingsJSON = migrateLineGraphPreferences(userSettingsJSON);
     userSettingsJSON =
-        withReviewQueueHomeDefault(userSettingsJSON, userPreferencesDefault);
+        withNewDefaultLayouts(userSettingsJSON, userPreferencesDefault);
 
     //Set to defaults if a new setting is added, but no entry saved
     userPreferencesDefault.forEach((key, value) {
@@ -463,7 +471,7 @@ Future<void> restoreSyncedSettings(String settingsJSON) async {
   Map<String, dynamic> restored = migrateLineGraphPreferences(
       withoutSecretSettings(json.decode(settingsJSON)));
   Map<String, dynamic> userPreferencesDefault = await getDefaultPreferences();
-  restored = withReviewQueueHomeDefault(restored, userPreferencesDefault);
+  restored = withNewDefaultLayouts(restored, userPreferencesDefault);
   userPreferencesDefault.forEach((key, value) {
     restored = attemptToMigrateCyclePreferences(restored, key);
     if (restored[key] == null) restored[key] = value;

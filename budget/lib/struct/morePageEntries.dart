@@ -1,5 +1,5 @@
 /// The keys of the More page's entries, in Cashew's default order, with
-/// Cashcaval's own entries (notifications, tags) added. Each key except
+/// Cashcaval's own entries (notifications, tags, external accounts) added. Each key except
 /// `morePageSettings` is also the setting that shows or hides the entry.
 const List<String> defaultMorePageOrder = [
   "morePageSettings",
@@ -19,6 +19,7 @@ const List<String> defaultMorePageOrder = [
   "morePageBudgetDetails",
   "morePageTransactions",
   "morePageTransactionSearch",
+  "morePageExternalAccounts",
   "morePageBillSplitter",
   "morePageEditDeleteAndReorderData",
   "morePageTags",
@@ -32,7 +33,60 @@ const Set<String> wideMorePageEntries = {
 };
 
 /// Entries hidden until the user shows them.
-const Set<String> hiddenByDefaultMorePageEntries = {"morePageTransactions"};
+const Set<String> hiddenByDefaultMorePageEntries = {
+  "morePageTransactions",
+  "morePageBillSplitter",
+};
+
+/// Returns the stored settings with the More page layout of a version that has
+/// the External accounts entry. Settings that already have the entry stay as
+/// they are.
+///
+/// A layout that still equals the defaults of the version before (every entry
+/// in the default order, shown or hidden as the defaults have it, with Bill
+/// splitter shown) takes the new defaults: External accounts shown in Bill
+/// splitter's place and Bill splitter hidden. Any other layout is a customized
+/// one. It keeps its order and what it shows, so External accounts starts
+/// hidden in it, next to the entry that preceded it in the defaults.
+/// [defaults] are the current defaults.
+Map<String, dynamic> withMorePageExternalAccountsDefault(
+    Map<String, dynamic> stored, Map<String, dynamic> defaults) {
+  if (stored["morePageExternalAccounts"] != null) return stored;
+  Map<String, dynamic> migrated = {...stored};
+  if (_isUntouchedMorePageLayout(stored)) {
+    migrated["morePageOrder"] = defaultMorePageOrder;
+    migrated["morePageExternalAccounts"] = true;
+    migrated["morePageBillSplitter"] = false;
+  } else {
+    migrated["morePageExternalAccounts"] = false;
+  }
+  return migrated;
+}
+
+bool _isUntouchedMorePageLayout(Map<String, dynamic> stored) {
+  dynamic order = stored["morePageOrder"];
+  if (order != null) {
+    List<String> before = [
+      for (String key in defaultMorePageOrder)
+        if (key != "morePageExternalAccounts") key,
+    ];
+    List<String> current = [for (dynamic key in order) key.toString()];
+    if (current.length != before.length) return false;
+    for (int i = 0; i < before.length; i++) {
+      if (current[i] != before[i]) return false;
+    }
+  }
+  for (String key in defaultMorePageOrder) {
+    if (key == "morePageSettings" || key == "morePageExternalAccounts") continue;
+    if (stored[key] == null) continue;
+    // Bill splitter was shown by default.
+    bool before = key == "morePageBillSplitter"
+        ? true
+        : !hiddenByDefaultMorePageEntries.contains(key);
+    if (stored[key] != before) return false;
+  }
+  return true;
+}
 
 /// Returns [stored] without unknown or repeated keys and with each missing key
 /// of [defaults] inserted after the key that precedes it there.
