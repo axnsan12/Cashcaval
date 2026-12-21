@@ -126,7 +126,13 @@ class GlobalLoadingIndeterminateState
                 bottomEnd: Radius.circular(5),
                 topEnd: Radius.circular(5),
               ),
-              child: IndeterminateProgressBar(),
+              // The indeterminate indicator repeats forever, and this bar is
+              // mounted over every page. Muting its ticker while hidden keeps
+              // a still screen from drawing a frame on every vsync.
+              child: TickerMode(
+                enabled: visible,
+                child: IndeterminateProgressBar(),
+              ),
             ),
           ),
         ),
