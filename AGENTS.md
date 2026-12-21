@@ -129,16 +129,18 @@ flutter test
 ## 5. Running the app
 
 Check a change on the web build first and on the Android emulator last. Web builds run side by side,
-one per session, while the emulators are shared.
+one per session, while the emulators are shared. The ports, emulator names and test account of one
+machine are kept in local notes outside the repository, not here.
 
 ### Web build
 
-- Each session serves its own build on a port of its own, so several sessions can test at once:
-  `flutter run -d chrome --web-hostname localhost --web-port <port>`, or `flutter build web --release`
-  and serve `build/web` on that port.
-- Google sign-in, Drive and sync work only at `http://localhost:8765`, because the web OAuth client
-  accepts no other local port. A session that needs them checks that no other session is serving on
-  8765 before taking it. Other checks use another port, such as 8766 or 8767.
+- The main web port is the one the web OAuth client accepts, so Google sign-in, Drive and sync work
+  only on it. One session serves on it at a time. Coordinate with the other sessions working on the
+  repository before taking it, and free it when the check is done.
+- Everything else, such as a first look at a change, runs on a random free port, so several sessions
+  can test at once: `flutter run -d chrome --web-hostname localhost --web-port <port>`, or
+  `flutter build web --release` and serve `build/web` on that port. Move to the main port only for
+  what needs Google.
 - To drive it with a browser tool, first turn on Flutter's semantics tree with
   `document.querySelector('flt-semantics-placeholder').click()`. Then find and click elements by
   their accessibility reference rather than by coordinates.
@@ -151,6 +153,10 @@ one per session, while the emulators are shared.
 - Use the emulator for what the web build can't show, such as Android-only features, notifications
   and the system file picker. Change its settings and data freely.
 - At most two emulators run at once. Use one that is already running rather than starting another.
+- The first emulator has Google Play services and is signed in to the test Google account. Use it
+  for sign-in, Drive backups and sync. The second starts from an image without Play services. Use
+  it for everything that doesn't need Google, and to see how the app behaves where Google isn't
+  there.
 - Two agents tapping on one emulator clash. Before installing or tapping, ask the other sessions
   working on the repository which emulator they are using, and tell them when you are done.
 - Load the anonymized test dataset through Import & Export, never real data.
@@ -251,10 +257,17 @@ repository.
 ## 8. Releases
 
 1. Check that the changelog covers every user-visible change since the last release (see Changelog
-   in §2), and that its comparison line names the right Cashcaval and Cashew versions.
-2. Bump `version:` in `budget/pubspec.yaml`.
+   in §2), and that the English and Romanian texts read well. Open About › Changelog in the app to
+   see it as a user does.
+2. Bump `version:` in `budget/pubspec.yaml`. The build number after the `+` is
+   major × 10000 + minor × 100 + patch, so 7.0.1 is `7.0.1+70001`.
 3. Merge to `main`.
 4. Push the tag `v<version>` on that commit.
+
+The in-app changelog compares Cashcaval with Cashew 6.8.4, so it grows with each release and doesn't
+say what changed since the last one. The release page does: GitHub generates its notes from the
+titles of the pull requests merged since the previous tag, which is why a pull request's title says
+what it delivers (§7).
 
 The Deploy site workflow then builds the web app and the APK, checks the signing certificate,
 publishes the GitHub release and pushes the images. It runs only for the repository owner, and it
