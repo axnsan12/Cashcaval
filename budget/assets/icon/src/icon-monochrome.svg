@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Cashcaval themed-icon (monochrome) layer: icon-foreground.svg's shapes as white with stepped
+       opacity. Android tints this layer and uses only its alpha. The shapes are painted in greys inside
+       a luminance mask, so overlapping parts take the top shape's level instead of adding up:
+       face and coin 100%, cut face 80%, rind, eyes and coin rim 60%, wall 40%, seat line and euro 0%. -->
+  <defs>
+    <mask id="levels" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#000"/>
+      <g transform="translate(512 512) scale(3.74)">
+        <path d="M100 -7 L100 7 A100 100 0 0 1 0 107 A100 100 0 0 1 -100 7 L-100 -7 A100 100 0 0 0 0 93 A100 100 0 0 0 100 -7 Z" fill="#666"/>
+        <path d="M0 -7 L49.812 -86.717 L49.812 -72.717 L0 7 Z" fill="#ccc"/>
+        <path d="M49.812 -86.717 L52.992 -91.805 L52.992 -77.805 L49.812 -72.717 Z" fill="#999"/>
+        <g transform="translate(0 -7)">
+          <path d="M0 0 L100 0 A100 100 0 1 1 52.992 -84.805 Z" fill="#999"/>
+          <path d="M0 0 L94 0 A94 94 0 1 1 49.812 -79.717 Z" fill="#fff"/>
+          <circle cx="-55.3" cy="46.2" r="6" fill="#999"/>
+          <circle cx="-50.9" cy="-50.9" r="4" fill="#999"/>
+          <circle r="48.5" fill="#000"/>
+          <circle r="45" fill="#999"/>
+          <circle r="37" fill="#fff"/>
+          <g fill="none" stroke="#000" stroke-linecap="round" transform="translate(1.8 0)">
+            <path d="M15.948 -12.504 A18 18 0 1 0 15.948 12.504" stroke-width="8.5"/>
+            <path d="M-20.5 -6 H5.5 M-20.5 6 H5.5" stroke-width="6.5"/>
+          </g>
+        </g>
+      </g>
+    </mask>
+  </defs>
+  <rect width="1024" height="1024" fill="#fff" mask="url(#levels)"/>
+</svg>

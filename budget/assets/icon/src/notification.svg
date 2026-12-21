@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-122 -122 244 244" width="244" height="244">
+  <!-- Cashcaval status-bar icon: a white silhouette on transparent. The top face is a ring missing the
+       wedge, with a bold euro in its middle. The near-side wall sits below it, split off by a gap of
+       9 units. The art spans 224 of 244 units, about 22 dp of the 24 dp icon. -->
+  <path d="M100 -12 A100 100 0 1 1 52.992 -96.805 L29.676 -59.491 A56 56 0 1 0 56 -12 Z" fill="#fff"/>
+  <path d="M100 -3 L100 12 A100 100 0 0 1 0 112 A100 100 0 0 1 -100 12 L-100 -3 A100 100 0 0 0 0 97 A100 100 0 0 0 100 -3 Z" fill="#fff"/>
+  <g fill="none" stroke="#fff" stroke-linecap="round" transform="translate(3.5 -12)">
+    <path d="M21.678 -17.678 A25 25 0 1 0 21.678 17.678" stroke-width="15"/>
+    <path d="M-31 -9.5 H7 M-31 9.5 H7" stroke-width="10.5"/>
+  </g>
+</svg>

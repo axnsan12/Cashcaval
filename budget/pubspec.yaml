@@ -102,10 +102,9 @@ dependencies:
   # platform (WebAssembly on the web).
   pdfrx: ^3.7.1
 
-# dart run flutter_launcher_icons
-# Cashcaval's icon is Cashew's with every hue turned, a euro on the coin and a midnight background, so the
-# two apps look different side by side. The tool also writes web/favicon.png from image_path; Cashcaval's
-# favicons (favicon.png, favicon.ico) are the art without the background, so restore them after a run.
+# assets/icon/src/render.py writes every icon file from the SVG masters beside it, including the
+# favicons, which are the art without the background. Running `dart run flutter_launcher_icons`
+# with this config also works, but it overwrites web/favicon.png with the full icon.
 flutter_launcher_icons:
   android: true
   ios: true

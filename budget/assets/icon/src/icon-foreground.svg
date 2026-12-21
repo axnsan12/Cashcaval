@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Cashcaval adaptive-icon foreground: a cheese wheel with a wedge cut out and a euro coin set
+       into its top face, on a transparent canvas. icon.svg holds the same art over the background;
+       keep the two in step.
+
+       The art is drawn in units where the top face is a circle of radius 100 centred at (0, -7).
+       The wheel is that face extruded 14 units straight down, so the near-side wall shows as a band
+       of constant height under the lower half of the face. The wedge spans -58 to 0 degrees (screen
+       angles, clockwise from 3 o'clock). The outer transform scales the art to 800 px tall, which the
+       launcher XML's 16% inset keeps inside the 66 dp safe zone. -->
+  <defs>
+    <linearGradient id="face" gradientUnits="userSpaceOnUse" x1="-70" y1="63" x2="70" y2="-77">
+      <stop offset="0" stop-color="#FFC43A"/>
+      <stop offset="1" stop-color="#FFE48A"/>
+    </linearGradient>
+    <linearGradient id="rind" gradientUnits="userSpaceOnUse" x1="-70" y1="63" x2="70" y2="-77">
+      <stop offset="0" stop-color="#F0952C"/>
+      <stop offset="1" stop-color="#F8B84A"/>
+    </linearGradient>
+    <linearGradient id="wall" gradientUnits="userSpaceOnUse" x1="-100" y1="0" x2="100" y2="0">
+      <stop offset="0" stop-color="#C2561A"/>
+      <stop offset="0.65" stop-color="#E0802A"/>
+      <stop offset="1" stop-color="#D66F22"/>
+    </linearGradient>
+    <linearGradient id="cut" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="53" y2="-85">
+      <stop offset="0" stop-color="#FFE59A"/>
+      <stop offset="1" stop-color="#FFF2CC"/>
+    </linearGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="-30" y1="30" x2="30" y2="-30">
+      <stop offset="0" stop-color="#A9D6FF"/>
+      <stop offset="1" stop-color="#CDEAFF"/>
+    </linearGradient>
+    <linearGradient id="disc" gradientUnits="userSpaceOnUse" x1="-25" y1="25" x2="25" y2="-25">
+      <stop offset="0" stop-color="#4AA4F0"/>
+      <stop offset="1" stop-color="#6CBCFA"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(512 512) scale(3.74)">
+    <!-- Near-side wall: the band between the face's lower arc and the same arc 14 units lower. -->
+    <path d="M100 -7 L100 7 A100 100 0 0 1 0 107 A100 100 0 0 1 -100 7 L-100 -7 A100 100 0 0 0 0 93 A100 100 0 0 0 100 -7 Z" fill="url(#wall)"/>
+    <!-- Cut face along the wedge's upper edge: that edge moved down by the same 14 units. Its outer
+         end is the rind's cross-section. The lower edge's cut face looks away and stays hidden. -->
+    <path d="M0 -7 L49.812 -86.717 L49.812 -72.717 L0 7 Z" fill="url(#cut)"/>
+    <path d="M49.812 -86.717 L52.992 -91.805 L52.992 -77.805 L49.812 -72.717 Z" fill="#E98A2A"/>
+    <g transform="translate(0 -7)">
+      <!-- Top face: a rind ring and the golden face, each missing the wedge. -->
+      <path d="M0 0 L100 0 A100 100 0 1 1 52.992 -84.805 Z" fill="url(#rind)"/>
+      <path d="M0 0 L94 0 A94 94 0 1 1 49.812 -79.717 Z" fill="url(#face)"/>
+      <!-- Two small eyes. The pale crescent on each is the lit far wall of the hole. -->
+      <circle cx="-54.4" cy="47.1" r="6" fill="#FFEFB8"/>
+      <circle cx="-55.3" cy="46.2" r="6" fill="#EDA52E"/>
+      <circle cx="-50.3" cy="-50.3" r="4" fill="#FFF2C4"/>
+      <circle cx="-50.9" cy="-50.9" r="4" fill="#F2B23C"/>
+      <!-- Euro coin inlaid in the face, with a midnight seat line around it. -->
+      <circle r="48.5" fill="#1b1f3b"/>
+      <circle r="45" fill="url(#rim)"/>
+      <circle r="37" fill="url(#disc)"/>
+      <g fill="none" stroke="#E6F4FF" stroke-linecap="round" transform="translate(1.8 0)">
+        <path d="M15.948 -12.504 A18 18 0 1 0 15.948 12.504" stroke-width="8.5"/>
+        <path d="M-20.5 -6 H5.5 M-20.5 6 H5.5" stroke-width="6.5"/>
+      </g>
+    </g>
+  </g>
+</svg>
