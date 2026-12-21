@@ -277,6 +277,8 @@ class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
             },
             getCustomSelectedColor: (m) => _markColor(context, _fieldOf(m)),
           ),
+          if (mode == _MarkMode.direction)
+            _Hint(text: "notification-mark-direction-hint".tr()),
         ],
         if (widget.samples.length > 1) ...[
           SettingsHeader(title: "notification-template-other-samples".tr()),
