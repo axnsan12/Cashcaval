@@ -1,0 +1,443 @@
+import 'package:budget/database/externalEnums.dart';
+import 'package:budget/struct/external/scan/classifier.dart';
+import 'package:budget/struct/external/scan/scanFields.dart';
+import 'package:budget/struct/external/scan/scanRows.dart';
+import 'package:budget/struct/external/statementTableParser.dart';
+
+// Scan templates (docs/features/external-accounts.md §5.4 and §7.8): a regex per field with named
+// groups, the number separator, sign words, status words and the heading shape of one app. Month
+// names, currency codes and number formats stay in Cashcaval's code. A template reads the texts of
+// a row joined with `scanRowSeparator`.
+
+const String scanRowSeparator = " | ";
+
+// The version of the template format.
+const int scanTemplateVersion = 1;
+
+// The fields a template can read, each with the named groups its pattern may hold.
+const Map<String, List<String>> scanTemplateFields = {
+  // `amount` is required in the pattern; `sign` and `currency` are optional.
+  "amount": ["amount", "sign", "currency"],
+  "originalAmount": ["amount", "sign", "currency"],
+  "date": ["date"],
+  "merchant": ["merchant"],
+  "note": ["note"],
+  "status": ["status"],
+  "mcc": ["mcc"],
+  "balanceAfter": ["amount", "currency"],
+};
+
+// Returns the pattern with Python and PCRE group syntax turned into Dart's.
+String _dartPattern(String pattern) =>
+    pattern.replaceAll("(?P<", "(?<").replaceAll(RegExp(r'\(\?P=(\w+)\)'), r'\\k<$1>');
+
+RegExp? _compile(String pattern) {
+  try {
+    return RegExp(_dartPattern(pattern));
+  } on FormatException {
+    return null;
+  }
+}
+
+// A template as Gemini drafted it or the user's device stored it.
+class ScanTemplate implements ScanRowReader {
+  ScanTemplate({
+    required this.fields,
+    this.headingPattern,
+    this.ignorePatterns = const [],
+    this.decimalSeparator = "auto",
+    this.debitWords = const [],
+    this.creditWords = const [],
+    this.pendingWords = const [],
+    this.voidWords = const [],
+    this.unsignedIsCredit = false,
+  });
+
+  // Field name to its pattern.
+  final Map<String, String> fields;
+  // Matches the joined text of a heading row; its `date` group holds the date.
+  final String? headingPattern;
+  // Rows that match one of these are labels, not payments.
+  final List<String> ignorePatterns;
+  // "." or "," or "auto".
+  final String decimalSeparator;
+  final List<String> debitWords;
+  final List<String> creditWords;
+  final List<String> pendingWords;
+  final List<String> voidWords;
+  // Whether an amount with no sign and no sign word is money coming in.
+  final bool unsignedIsCredit;
+
+  late final Map<String, RegExp?> _fields = {
+    for (MapEntry<String, String> e in fields.entries) e.key: _compile(e.value),
+  };
+  late final RegExp? _heading = headingPattern == null ? null : _compile(headingPattern!);
+  late final List<RegExp?> _ignore = [for (String p in ignorePatterns) _compile(p)];
+
+  // Returns what is wrong with the template, in words. An empty list means it can be used.
+  List<String> problems() {
+    List<String> out = [];
+    if (!fields.containsKey("amount")) out.add("The template has no amount pattern.");
+    for (MapEntry<String, String> e in fields.entries) {
+      List<String>? groups = scanTemplateFields[e.key];
+      if (groups == null) {
+        out.add("Unknown field ${e.key}.");
+        continue;
+      }
+      RegExp? regex = _fields[e.key];
+      if (regex == null) {
+        out.add("The ${e.key} pattern is not a valid regular expression.");
+        continue;
+      }
+      String main = e.key == "originalAmount" || e.key == "balanceAfter" ? "amount" : e.key;
+      if (!e.value.contains("(?<$main>") && !e.value.contains("(?P<$main>")) {
+        out.add("The ${e.key} pattern has no group named $main.");
+      }
+    }
+    if (headingPattern != null) {
+      if (_heading == null) {
+        out.add("The heading pattern is not a valid regular expression.");
+      } else if (!headingPattern!.contains("(?<date>") && !headingPattern!.contains("(?P<date>")) {
+        out.add("The heading pattern has no group named date.");
+      }
+    }
+    for (int i = 0; i < _ignore.length; i++) {
+      if (_ignore[i] == null) out.add("Ignore pattern ${i + 1} is not a valid regular expression.");
+    }
+    if (!["auto", ".", ","].contains(decimalSeparator)) {
+      out.add("The decimal separator is not '.', ',' or 'auto'.");
+    }
+    return out;
+  }
+
+  bool get isValid => problems().isEmpty;
+
+  Map<String, Object?> toJson() => {
+        "type": "scan",
+        "version": scanTemplateVersion,
+        "fields": fields,
+        if (headingPattern != null) "headingPattern": headingPattern,
+        if (ignorePatterns.isNotEmpty) "ignorePatterns": ignorePatterns,
+        "decimalSeparator": decimalSeparator,
+        "debitWords": debitWords,
+        "creditWords": creditWords,
+        "pendingWords": pendingWords,
+        "voidWords": voidWords,
+        "unsignedIsCredit": unsignedIsCredit,
+      };
+
+  static List<String> _strings(Object? value) =>
+      [for (Object? v in (value as List?) ?? const []) if (v is String) v];
+
+  // Reads a template from its JSON. Returns null when `json` is not a scan template.
+  static ScanTemplate? fromJson(Object? json) {
+    if (json is! Map) return null;
+    Object? fields = json["fields"];
+    if (fields is! Map) return null;
+    return ScanTemplate(
+      fields: {
+        for (MapEntry e in fields.entries)
+          if (e.value is String && (e.value as String).isNotEmpty) e.key.toString(): e.value as String,
+      },
+      headingPattern: json["headingPattern"] is String && (json["headingPattern"] as String).isNotEmpty
+          ? json["headingPattern"] as String
+          : null,
+      ignorePatterns: _strings(json["ignorePatterns"]),
+      decimalSeparator: json["decimalSeparator"] is String ? json["decimalSeparator"] as String : "auto",
+      debitWords: _strings(json["debitWords"]),
+      creditWords: _strings(json["creditWords"]),
+      pendingWords: _strings(json["pendingWords"]),
+      voidWords: _strings(json["voidWords"]),
+      unsignedIsCredit: json["unsignedIsCredit"] == true,
+    );
+  }
+
+  bool _hasWord(String text, List<String> words) {
+    String t = text.toLowerCase();
+    return words.any((w) => w.isNotEmpty && t.contains(w.toLowerCase()));
+  }
+
+  String? _group(RegExpMatch m, String name) {
+    try {
+      String? value = m.namedGroup(name)?.trim();
+      return value == null || value.isEmpty ? null : value;
+    } on ArgumentError {
+      return null;
+    }
+  }
+
+  // Returns the amount a field pattern found: its value, sign text and currency text.
+  (double, String?, String?)? _amountOf(String field, String text) {
+    RegExpMatch? m = _fields[field]?.firstMatch(text);
+    if (m == null) return null;
+    String? number = _group(m, "amount");
+    if (number == null) return null;
+    double? value = parseStatementAmount(number, decimalSeparator: decimalSeparator);
+    if (value == null) return null;
+    return (value, _group(m, "sign"), _group(m, "currency"));
+  }
+
+  @override
+  ScanRow readRow(List<String> texts, ScanContext context, {int? top}) {
+    if (texts.isEmpty) return ScanRow(texts: texts, kind: ScanRowKind.noise, top: top);
+    String joined = texts.join(scanRowSeparator);
+
+    RegExp? headingRegex = _heading;
+    if (headingRegex != null) {
+      RegExpMatch? h = headingRegex.firstMatch(joined);
+      if (h != null && h.start == 0 && h.end == joined.length) {
+        String? dateText = _group(h, "date");
+        ScanDate? date = dateText == null
+            ? null
+            : readScanDate(dateText, context.today, dayFirst: context.dayFirst);
+        if (date != null) {
+          return ScanRow(
+            texts: texts,
+            kind: ScanRowKind.heading,
+            headingDate: DateTime(date.date.year, date.date.month, date.date.day),
+            headingText: dateText,
+            top: top,
+          );
+        }
+      }
+    }
+    for (RegExp? ignore in _ignore) {
+      if (ignore != null && ignore.hasMatch(joined)) {
+        return ScanRow(texts: texts, kind: ScanRowKind.noise, top: top);
+      }
+    }
+
+    (double, String?, String?)? amount = _amountOf("amount", joined);
+    if (amount == null) {
+      return ScanRow(
+        texts: texts,
+        kind: ScanRowKind.rejected,
+        reason: ScanRejectReason.templateMismatch,
+        top: top,
+      );
+    }
+    String? currencyText = amount.$3;
+    if (currencyText == null && _fields["currency"] != null) {
+      RegExpMatch? m = _fields["currency"]!.firstMatch(joined);
+      if (m != null) currencyText = _group(m, "currency");
+    }
+    String? currency = currencyText == null ? context.accountCurrency : scanCurrencyOf(currencyText);
+    if (currency == null) {
+      return ScanRow(
+        texts: texts,
+        kind: ScanRowKind.rejected,
+        reason: currencyText == null ? ScanRejectReason.noCurrency : ScanRejectReason.unknownCurrency,
+        top: top,
+      );
+    }
+
+    String? signText = amount.$2;
+    bool? negative;
+    if (signText != null) {
+      if (RegExp(r'^[-\u2212\u2013\u2014]').hasMatch(signText) || _hasWord(signText, debitWords)) {
+        negative = true;
+      } else if (signText.startsWith("+") || _hasWord(signText, creditWords)) {
+        negative = false;
+      }
+    }
+    negative ??= _hasWord(joined, creditWords)
+        ? false
+        : _hasWord(joined, debitWords)
+            ? true
+            : null;
+    bool assumed = negative == null;
+    negative ??= !unsignedIsCredit;
+
+    ScanDate? date;
+    String? dateText;
+    RegExpMatch? dm = _fields["date"]?.firstMatch(joined);
+    if (dm != null) {
+      dateText = _group(dm, "date");
+      if (dateText != null) {
+        date = readScanDate(dateText, context.today, dayFirst: context.dayFirst);
+      }
+    }
+    String? merchant;
+    RegExpMatch? mm = _fields["merchant"]?.firstMatch(joined);
+    if (mm != null) merchant = _group(mm, "merchant");
+    String? note;
+    RegExpMatch? nm = _fields["note"]?.firstMatch(joined);
+    if (nm != null) note = _group(nm, "note");
+    int? mcc;
+    RegExpMatch? cm = _fields["mcc"]?.firstMatch(joined);
+    if (cm != null) mcc = int.tryParse(_group(cm, "mcc") ?? "");
+
+    ExternalRowStatus status = ExternalRowStatus.booked;
+    RegExpMatch? sm = _fields["status"]?.firstMatch(joined);
+    String statusText = sm == null ? "" : _group(sm, "status") ?? "";
+    if (statusText.isNotEmpty) {
+      if (_hasWord(statusText, voidWords)) {
+        status = ExternalRowStatus.voided;
+      } else if (_hasWord(statusText, pendingWords)) {
+        status = ExternalRowStatus.pending;
+      }
+    }
+    if (status == ExternalRowStatus.booked && _hasWord(joined, voidWords)) {
+      status = ExternalRowStatus.voided;
+    }
+
+    double? originalAmount;
+    String? originalCurrency;
+    (double, String?, String?)? original = _amountOf("originalAmount", joined);
+    if (original != null) {
+      originalCurrency = original.$3 == null ? null : scanCurrencyOf(original.$3!);
+      if (originalCurrency != null) originalAmount = negative ? -original.$1 : original.$1;
+    }
+    double? balanceAfter;
+    (double, String?, String?)? after = _amountOf("balanceAfter", joined);
+    if (after != null) balanceAfter = after.$1;
+
+    return ScanRow(
+      texts: texts,
+      kind: ScanRowKind.transaction,
+      fields: ScanFields(
+        date: date == null
+            ? null
+            : (date.timeKnown
+                ? date.date
+                : DateTime(date.date.year, date.date.month, date.date.day)),
+        dateText: dateText,
+        timeKnown: date?.timeKnown ?? false,
+        amount: negative ? -amount.$1 : amount.$1,
+        currency: currency,
+        originalAmount: originalAmount,
+        originalCurrency: originalCurrency,
+        merchant: merchant,
+        note: note,
+        mcc: mcc,
+        status: status,
+        signAssumed: assumed,
+        balanceAfter: balanceAfter,
+      ),
+      top: top,
+    );
+  }
+}
+
+// What Gemini says one sample row is.
+class ExpectedScanRow {
+  const ExpectedScanRow({
+    required this.index,
+    required this.kind,
+    this.date,
+    this.amount,
+    this.currency,
+    this.merchant,
+    this.status,
+  });
+
+  // The index of the row among the samples, from 0.
+  final int index;
+  // "transaction", "heading" or "noise".
+  final String kind;
+  final DateTime? date;
+  final double? amount;
+  final String? currency;
+  final String? merchant;
+  // "booked", "pending" or "voided".
+  final String? status;
+
+  Map<String, Object?> toJson() => {
+        "row": index,
+        "kind": kind,
+        if (date != null) "date": "${date!.year.toString().padLeft(4, '0')}-${date!.month.toString().padLeft(2, '0')}-${date!.day.toString().padLeft(2, '0')}",
+        if (amount != null) "amount": amount,
+        if (currency != null) "currency": currency,
+        if (merchant != null) "merchant": merchant,
+        if (status != null) "status": status,
+      };
+}
+
+// One sample row where the template and Gemini's own parse disagree.
+class ScanDisagreement {
+  const ScanDisagreement({required this.index, required this.field, required this.expected, required this.actual});
+
+  final int index;
+  final String field;
+  final String expected;
+  final String actual;
+
+  Map<String, Object?> toJson() => {"row": index, "field": field, "expected": expected, "actual": actual};
+
+  @override
+  String toString() => "Row ${index + 1}: $field should be $expected, the template gave $actual.";
+}
+
+String _day(DateTime d) =>
+    "${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}";
+
+// Runs `template` on the sample rows and compares each with what Gemini said it is. Returns every
+// field that disagrees: the row's kind, then its date, amount, currency, merchant and status. A
+// date is compared by day, an amount to half a minor unit.
+List<ScanDisagreement> checkScanTemplate(
+  ScanTemplate template,
+  List<List<String>> samples,
+  List<ExpectedScanRow> expected,
+  ScanContext context,
+) {
+  List<ScanDisagreement> out = [];
+  Map<int, ExpectedScanRow> byIndex = {for (ExpectedScanRow e in expected) e.index: e};
+  for (int i = 0; i < samples.length; i++) {
+    ExpectedScanRow? want = byIndex[i];
+    if (want == null) {
+      out.add(ScanDisagreement(index: i, field: "row", expected: "a parse", actual: "no parse from Gemini"));
+      continue;
+    }
+    ScanRow got = template.readRow(samples[i], context);
+    String gotKind = switch (got.kind) {
+      ScanRowKind.transaction => "transaction",
+      ScanRowKind.heading => "heading",
+      ScanRowKind.noise => "noise",
+      ScanRowKind.rejected => "rejected",
+    };
+    if (gotKind != want.kind) {
+      out.add(ScanDisagreement(index: i, field: "kind", expected: want.kind, actual: gotKind));
+      continue;
+    }
+    if (want.kind == "heading") {
+      if (want.date != null && got.headingDate != null && _day(want.date!) != _day(got.headingDate!)) {
+        out.add(ScanDisagreement(
+            index: i, field: "date", expected: _day(want.date!), actual: _day(got.headingDate!)));
+      }
+      continue;
+    }
+    if (want.kind != "transaction") continue;
+    ScanFields f = got.fields!;
+    if (want.date != null) {
+      DateTime? own = f.date ?? got.headingDate;
+      if (own == null || _day(own) != _day(want.date!)) {
+        out.add(ScanDisagreement(
+            index: i,
+            field: "date",
+            expected: _day(want.date!),
+            actual: own == null ? "none" : _day(own)));
+      }
+    }
+    if (want.amount != null && (f.amount == null || (f.amount! - want.amount!).abs() > 0.005)) {
+      out.add(ScanDisagreement(
+          index: i,
+          field: "amount",
+          expected: want.amount!.toStringAsFixed(2),
+          actual: f.amount?.toStringAsFixed(2) ?? "none"));
+    }
+    if (want.currency != null && f.currency != want.currency!.toLowerCase()) {
+      out.add(ScanDisagreement(
+          index: i, field: "currency", expected: want.currency!, actual: f.currency ?? "none"));
+    }
+    if (want.merchant != null &&
+        foldScanText(f.merchant ?? "") != foldScanText(want.merchant!)) {
+      out.add(ScanDisagreement(
+          index: i, field: "merchant", expected: want.merchant!, actual: f.merchant ?? "none"));
+    }
+    if (want.status != null && f.status.name != want.status) {
+      out.add(ScanDisagreement(
+          index: i, field: "status", expected: want.status!, actual: f.status.name));
+    }
+  }
+  return out;
+}

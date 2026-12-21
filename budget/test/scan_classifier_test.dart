@@ -1,0 +1,373 @@
+import 'package:budget/database/externalEnums.dart';
+import 'package:budget/struct/external/scan/classifier.dart';
+import 'package:budget/struct/external/scan/scanFields.dart';
+import 'package:budget/struct/external/scan/scanRows.dart';
+import 'package:budget/struct/external/scan/scanSession.dart';
+import 'package:budget/struct/external/scan/scanSnapshot.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'helpers/scan_fixtures.dart';
+
+void main() {
+  DateTime today = DateTime(2026, 12, 14);
+
+  group("amounts", () {
+    test("read sign, currency and separators", () {
+      ScanAmount a = readScanAmount("-1.234,50 RON")!;
+      expect(a.signed, -1234.5);
+      expect(a.currency, "ron");
+      expect(readScanAmount("+€12.40")!.signed, 12.4);
+      expect(readScanAmount("£ 3,20")!.currency, "gbp");
+      expect(readScanAmount("(49,90) lei")!.signed, -49.9);
+      expect(readScanAmount("49,90")!.currency, isNull);
+      expect(readScanAmount("49,90 XYZ")!.currencyText, "XYZ");
+      expect(readScanAmount("49,90 XYZ")!.currency, isNull);
+    });
+
+    test("do not read dates, months or words as amounts", () {
+      expect(readScanAmount("12 dec"), isNull);
+      expect(readScanAmount("12.12.2026"), isNull);
+      expect(readScanAmount("Starbucks"), isNull);
+      expect(readScanAmount("18:42"), isNull);
+    });
+  });
+
+  group("dates", () {
+    test("read numeric, Romanian, English and relative forms", () {
+      expect(readScanDate("12.12.2026", today)!.date, DateTime(2026, 12, 12));
+      expect(readScanDate("2026-11-30", today)!.date, DateTime(2026, 11, 30));
+      expect(readScanDate("12 decembrie", today)!.date, DateTime(2026, 12, 12));
+      expect(readScanDate("Luni, 8 dec.", today)!.date, DateTime(2026, 12, 8));
+      expect(readScanDate("December 12", today)!.date, DateTime(2026, 12, 12));
+      expect(readScanDate("Dec 30, 2025", today)!.date, DateTime(2025, 12, 30));
+      expect(readScanDate("Azi", today)!.date, DateTime(2026, 12, 14));
+      expect(readScanDate("Ieri", today)!.date, DateTime(2026, 12, 13));
+      expect(readScanDate("Yesterday, 18:42", today)!.timeKnown, true);
+      expect(readScanDate("Vineri", today)!.date, DateTime(2026, 12, 11));
+    });
+
+    test("a date without a year is the latest such day not after today", () {
+      expect(readScanDate("20 decembrie", today)!.date, DateTime(2025, 12, 20));
+      expect(readScanDate("3 mar", today)!.date, DateTime(2026, 3, 3));
+    });
+
+    test("whole-text mode refuses a merchant that holds a date", () {
+      expect(readScanDate("Starbucks 12.12.2026", today, wholeText: true), isNull);
+      expect(readScanDate("12.12.2026 18:42", today, wholeText: true), isNotNull);
+    });
+
+    test("read month-first numeric dates when the second number is above 12", () {
+      expect(readScanDate("12/25/2026", today)!.date, DateTime(2026, 12, 25));
+    });
+  });
+
+  group("classifier", () {
+    ScanClassifier classifier() => ScanClassifier(context: testScanContext());
+
+    test("reads rows by structure with a sticky heading", () {
+      ScreenReading r = classifier().classify(listScreen(1, [
+        ["Azi"],
+        ["Starbucks Unirii", "-12,40 RON", "Card •• 1234"],
+        ["Mega Image", "-87,35 RON", "În procesare"],
+        ["Ieri"],
+        ["Salariu", "+4.500,00 RON"],
+      ]));
+      expect(r.verdict, ScanScreenVerdict.transactionList);
+      List<ScanRow> tx = r.transactions.toList();
+      expect(tx.length, 3);
+      expect(tx[0].fields!.merchant, "Starbucks Unirii");
+      expect(tx[0].fields!.amount, -12.4);
+      expect(tx[0].date, DateTime(2026, 12, 14));
+      expect(tx[1].fields!.status, ExternalRowStatus.pending);
+      expect(tx[2].fields!.amount, 4500);
+      expect(tx[2].date, DateTime(2026, 12, 13));
+    });
+
+    test("reads own dates, mcc tags and merchants in rows with several texts", () {
+      ScreenReading r = classifier().classify(listScreen(1, [
+        ["Bolt Ride", "12.12.2026 18:42", "-23,10 RON", "MCC=4121"],
+        ["Kaufland", "11.12.2026", "-140,00 RON", "MCC=5411"],
+        ["Spotify", "10.12.2026", "-29,99 RON"],
+      ]));
+      expect(r.verdict, ScanScreenVerdict.transactionList);
+      ScanFields f = r.transactions.first.fields!;
+      expect(f.mcc, 4121);
+      expect(f.timeKnown, true);
+      expect(f.date, DateTime(2026, 12, 12, 18, 42));
+      expect(f.merchant, "Bolt Ride");
+    });
+
+    test("joins a number and its currency in two texts", () {
+      ScreenReading r = classifier().classify(listScreen(1, [
+        ["Azi"],
+        ["Cafe Luna", "-9,50", "RON"],
+        ["Sushi Bar", "-61,00", "RON"],
+      ]));
+      expect(r.transactions.length, 2);
+      expect(r.transactions.first.fields!.currency, "ron");
+    });
+
+    test("keeps a foreign amount as the original amount", () {
+      ScreenReading r = classifier().classify(listScreen(1, [
+        ["Azi"],
+        ["Hotel Alpen", "-59,80 RON", "-12,00 EUR"],
+        ["Cafe Luna", "-9,50 RON"],
+      ]));
+      ScanFields f = r.transactions.first.fields!;
+      expect(f.amount, -59.8);
+      expect(f.originalAmount, -12);
+      expect(f.originalCurrency, "eur");
+    });
+
+    test("an unsigned amount is an expense unless a credit word says otherwise", () {
+      ScreenReading r = classifier().classify(listScreen(1, [
+        ["Azi"],
+        ["Cafe Luna", "9,50 RON"],
+        ["Transfer primit", "100,00 RON"],
+      ]));
+      List<ScanRow> tx = r.transactions.toList();
+      expect(tx[0].fields!.amount, -9.5);
+      expect(tx[0].fields!.signAssumed, true);
+      expect(tx[1].fields!.amount, 100);
+    });
+
+    test("rejects rows with the reason", () {
+      ScreenReading r = classifier().classify(listScreen(1, [
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON"],
+        ["Sushi Bar", "-61,00 RON"],
+        ["Kaufland", "-14,00 RON"],
+        ["Bolt", "-23,10 RON"],
+        ["Penny", "-18,00 RON"],
+        ["Lidl", "-40,00 RON"],
+        ["Mega Image", "-3,00 RON", "-4,00 RON"],
+        ["Pe card 12345 ABC"],
+        ["Shop", "-5,00 ZZZ"],
+        ["Shop", "-5,00"],
+      ]));
+      expect(r.verdict, ScanScreenVerdict.transactionList);
+      expect(r.rejected.map((e) => e.reason).toList(), [
+        ScanRejectReason.twoAmounts,
+        ScanRejectReason.noAmount,
+        ScanRejectReason.unknownCurrency,
+        ScanRejectReason.noCurrency,
+      ]);
+    });
+
+    test("a label row is noise, not a failed row", () {
+      ScreenReading r = classifier().classify(listScreen(1, [
+        ["Tranzacții recente"],
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON"],
+        ["Sushi Bar", "-61,00 RON"],
+      ]));
+      expect(r.rows.first.kind, ScanRowKind.noise);
+      expect(r.rejected, isEmpty);
+    });
+
+    test("a watchlist, a price list and a settings screen yield no rows", () {
+      ScreenReading watch = classifier().classify(listScreen(1, [
+        ["AAPL", "189,20 USD"],
+        ["MSFT", "401,10 USD"],
+        ["TSLA", "250,00 USD"],
+      ]));
+      expect(watch.verdict, ScanScreenVerdict.noDates);
+      expect(watch.isTransactionList, false);
+
+      ScreenReading prices = classifier().classify(listScreen(1, [
+        ["Premium", "9,99 XQZ"],
+        ["Plus", "4,99 XQZ"],
+      ]));
+      expect(prices.isTransactionList, false);
+
+      ScreenReading settings = classifier().classify(listScreen(1, [
+        ["Notificări"],
+        ["Securitate"],
+        ["Limbă", "Română"],
+      ]));
+      expect(settings.isTransactionList, false);
+      expect(settings.transactions, isEmpty);
+    });
+
+    test("a screen with no list gives no rows but still gives the balance", () {
+      ScanSnapshot overview = ScanSnapshot(
+        sequence: 1,
+        timeMs: 0,
+        package: "ro.example.meridian",
+        root: ScanNode(children: [
+          label("Cont curent"),
+          label("RO49AAAA1B31007593840000"),
+          label("Sold disponibil"),
+          label("1.481,10 RON"),
+        ]),
+      );
+      ScreenReading r = classifier().classify(overview);
+      expect(r.verdict, ScanScreenVerdict.noList);
+      expect(r.balance!.amount, 1481.1);
+      expect(r.balance!.currency, "ron");
+      expect(r.iban, "RO49AAAA1B31007593840000");
+    });
+
+    test("reads a card's available credit as a balance of its own kind", () {
+      ScreenReading r = classifier().classify(listScreen(
+        1,
+        [
+          ["Azi"],
+          ["Cafe Luna", "-9,50 RON"],
+          ["Sushi Bar", "-61,00 RON"],
+        ],
+        header: ["Available credit 1,481.10 RON"],
+      ));
+      expect(r.balance!.availableCredit, true);
+      expect(r.balance!.amount, 1481.1);
+    });
+
+    test("reports rows that the app hides", () {
+      ScanSnapshot s = ScanSnapshot(
+        sequence: 1,
+        timeMs: 0,
+        package: "ro.example.meridian",
+        root: ScanNode(children: [
+          ScanNode(scrollable: true, children: [
+            ScanNode(cls: "android.view.ViewGroup"),
+            ScanNode(cls: "android.view.ViewGroup"),
+            ScanNode(cls: "android.view.ViewGroup"),
+          ]),
+        ]),
+      );
+      expect(classifier().classify(s).verdict, ScanScreenVerdict.hidden);
+    });
+
+    test("falls back to a container with many rows when nothing is scrollable", () {
+      ScreenReading r = classifier().classify(listScreen(
+        1,
+        [
+          ["Azi"],
+          ["Cafe Luna", "-9,50 RON"],
+          ["Sushi Bar", "-61,00 RON"],
+          ["Mega Image", "-3,00 RON"],
+        ],
+        scrollable: false,
+      ));
+      expect(r.transactions.length, 3);
+    });
+
+    test("splits a merged content description into its parts", () {
+      ScanSnapshot s = ScanSnapshot(
+        sequence: 1,
+        timeMs: 0,
+        package: "ro.example.meridian",
+        root: ScanNode(children: [
+          ScanNode(scrollable: true, children: [
+            ScanNode(description: "Azi"),
+            ScanNode(description: "Cafe Luna, -9,50 RON, Card •• 1234"),
+            ScanNode(description: "Sushi Bar, -61,00 RON, Card •• 1234"),
+          ]),
+        ]),
+      );
+      ScreenReading r = classifier().classify(s);
+      expect(r.transactions.length, 2);
+      expect(r.transactions.first.fields!.merchant, "Cafe Luna");
+    });
+
+    test("a list whose heading scrolled away stays a transaction list", () {
+      ScanClassifier c = classifier();
+      c.classify(listScreen(1, [
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON"],
+        ["Sushi Bar", "-61,00 RON"],
+      ]));
+      ScreenReading r = c.classify(listScreen(2, [
+        ["Sushi Bar", "-61,00 RON"],
+        ["Mega Image", "-3,00 RON"],
+        ["Kaufland", "-7,00 RON"],
+      ]));
+      expect(r.verdict, ScanScreenVerdict.transactionList);
+      expect(r.transactions.length, 3);
+    });
+  });
+
+  group("session", () {
+    test("resolves headings across snapshots, in both scroll directions", () {
+      ScanSession s = ScanSession(context: testScanContext());
+      s.add(listScreen(1, [
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON"],
+        ["Sushi Bar", "-61,00 RON"],
+      ]));
+      // The heading has scrolled out: these rows take their day from the rows above.
+      s.add(listScreen(2, [
+        ["Sushi Bar", "-61,00 RON"],
+        ["Mega Image", "-3,00 RON"],
+        ["Ieri"],
+        ["Kaufland", "-7,00 RON"],
+      ]));
+      ScanOutcome o = s.outcome;
+      expect(o.transactions.map((r) => r.fields!.merchant), ["Cafe Luna", "Sushi Bar", "Mega Image", "Kaufland"]);
+      expect(o.transactions.map((r) => r.fields!.date!.day), [14, 14, 14, 13]);
+      expect(o.firstDay, DateTime(2026, 12, 13));
+      expect(o.lastDay, DateTime(2026, 12, 14));
+      expect(o.gaps, 0);
+    });
+
+    test("keeps the count of identical rows when the list is scrolled down and back", () {
+      ScanSession s = ScanSession(context: testScanContext());
+      List<String> coffee = ["Cafe Luna", "-9,50 RON"];
+      s.add(listScreen(1, [["Azi"], coffee, coffee, ["Sushi Bar", "-61,00 RON"]]));
+      s.add(listScreen(2, [coffee, ["Sushi Bar", "-61,00 RON"], ["Mega Image", "-3,00 RON"]]));
+      s.add(listScreen(3, [["Azi"], coffee, coffee]));
+      s.add(listScreen(4, [coffee, coffee, ["Sushi Bar", "-61,00 RON"]]));
+      expect(s.outcome.transactions.length, 4);
+      expect(s.outcome.transactions.where((r) => r.fields!.merchant == "Cafe Luna").length, 2);
+    });
+
+    test("ignores other screens and counts them", () {
+      ScanSession s = ScanSession(context: testScanContext());
+      s.add(listScreen(1, [["Notificări"], ["Securitate"], ["Limbă", "Română"]]));
+      s.add(listScreen(2, [["Azi"], ["Cafe Luna", "-9,50 RON"], ["Sushi Bar", "-61,00 RON"]]));
+      ScanOutcome o = s.outcome;
+      expect(o.otherScreens, 1);
+      expect(o.transactionScreens, 1);
+      expect(o.transactions.length, 2);
+    });
+
+    test("rows with no date anywhere are reported as rejected", () {
+      ScanSession s = ScanSession(context: testScanContext());
+      s.add(listScreen(1, [
+        ["Cafe Luna", "12.12.2026", "-9,50 RON"],
+        ["Sushi Bar", "-61,00 RON"],
+        ["Mega Image", "11.12.2026", "-3,00 RON"],
+      ]));
+      ScanOutcome o = s.outcome;
+      expect(o.transactions.length, 3);
+      ScanSession t = ScanSession(context: testScanContext());
+      t.add(listScreen(1, [
+        ["Sushi Bar", "-61,00 RON"],
+        ["Cafe Luna", "12.12.2026", "-9,50 RON"],
+        ["Mega Image", "11.12.2026", "-3,00 RON"],
+      ]));
+      expect(t.outcome.rejected.single.reason, ScanRejectReason.noDate);
+    });
+
+    test("turns accepted rows into parsed rows in the account's currency", () {
+      ScanSession s = ScanSession(context: testScanContext());
+      s.add(listScreen(1, [
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON", "MCC=5812"],
+        ["Hotel Alpen", "-12,00 EUR"],
+      ]));
+      s.add(listScreen(2, [
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON", "MCC=5812"],
+        ["Hotel Alpen", "-12,00 EUR"],
+      ]));
+      var rows = scanParsedRows(s.outcome, accountCurrency: "RON");
+      expect(rows.length, 2);
+      expect(rows[0].amount, -9.5);
+      expect(rows[0].mcc, 5812);
+      expect(rows[1].amount, isNull);
+      expect(rows[1].originalAmount, -12);
+      expect(rows[1].originalCurrency, "EUR");
+    });
+  });
+}

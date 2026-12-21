@@ -1,0 +1,490 @@
+import 'package:budget/database/externalEnums.dart';
+import 'package:budget/struct/external/scan/scanFields.dart';
+import 'package:budget/struct/external/scan/scanRows.dart';
+import 'package:budget/struct/external/scan/scanSnapshot.dart';
+import 'package:budget/struct/merchantNames.dart';
+
+// The generic rules of the scan (docs/features/external-accounts.md §5.4): rows by structure, fields
+// by shape, the per-screen test for a transaction list, and the account header. The same code
+// serves every app; a template only replaces how one row's fields are found (templateInterpreter.dart).
+
+// What a reader needs to know about the scan.
+class ScanContext {
+  const ScanContext({required this.today, this.dayFirst = true, this.accountCurrency});
+
+  // The day the scan runs, which resolves "Today" and dates without a year.
+  final DateTime today;
+  final bool dayFirst;
+  // The lower-case currency code of the external account, which tells a row's own amount from its
+  // original amount in a foreign currency.
+  final String? accountCurrency;
+}
+
+// Turns the texts of one row into a ScanRow. The generic reader works by shape; a template reader
+// works from the patterns of one app.
+abstract class ScanRowReader {
+  ScanRow readRow(List<String> texts, ScanContext context, {int? top});
+}
+
+// What a scan has learned about the app's screens, which lets the classifier accept a list whose
+// rows rely on a heading that has scrolled out of view.
+class ScanScreenMemory {
+  final Set<String> _transactionLists = {};
+
+  void confirmed(String signature) => _transactionLists.add(signature);
+  bool isConfirmed(String signature) => _transactionLists.contains(signature);
+}
+
+// Joins the identifying parts of a list into one string: the package and the list's class and view
+// ID. Two snapshots of one screen of an app have the same signature.
+String scanScreenSignature(ScanSnapshot snapshot, ScanNode? list) =>
+    "${snapshot.package}|${list?.cls ?? ""}|${list?.viewId ?? ""}";
+
+// Returns the scrollable node that most likely holds the transaction rows: the one with the most
+// labelled children. When no node reports itself scrollable, the container with at least four
+// labelled children and the most of them.
+ScanNode? findScanList(ScanNode root) {
+  ScanNode? best;
+  int bestScore = -1;
+  int labelled(ScanNode node) =>
+      node.children.where((c) => c.visible && c.walk().any((n) => n.label != null)).length;
+  for (ScanNode node in root.walk()) {
+    if (!node.scrollable || node.children.length < 2) continue;
+    // A list whose rows all came back empty still counts, so the scan can tell it is hidden.
+    int score = labelled(node) * 1000 + node.children.length;
+    if (score > bestScore) {
+      best = node;
+      bestScore = score;
+    }
+  }
+  if (best != null) return best;
+  for (ScanNode node in root.walk()) {
+    if (node.children.length < 4) continue;
+    List<ScanNode> rows =
+        node.children.where((c) => c.visible && c.walk().any((n) => n.label != null)).toList();
+    // The rows of a list are containers, not the loose texts of a screen.
+    if (rows.length < 4 || rows.where((c) => !c.isLeaf).length * 2 < rows.length) continue;
+    if (rows.length > bestScore) {
+      best = node;
+      bestScore = rows.length;
+    }
+  }
+  return best;
+}
+
+// Collects the texts of a row in reading order. A node counts through its text or content
+// description when it is a leaf or when nothing below it has any, so a container whose label merges
+// its children's does not repeat them.
+List<String> scanRowTexts(ScanNode row) {
+  List<String> out = [];
+  void visit(ScanNode node) {
+    if (!node.visible) return;
+    bool below = node.children.any((c) => c.visible && c.walk().any((n) => n.label != null));
+    String? label = node.label;
+    if (label != null && !below) {
+      if (out.isEmpty || out.last != label) out.add(label);
+      return;
+    }
+    for (ScanNode child in node.children) {
+      visit(child);
+    }
+  }
+
+  visit(row);
+  if (out.length == 1) {
+    List<String> parts = out.first
+        .split(RegExp(r'\n| · | • | \| |; |, (?=[^\d])'))
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.length > 1) return parts;
+  }
+  return out;
+}
+
+// The rules by shape, the same for every app.
+class GenericScanRowReader implements ScanRowReader {
+  const GenericScanRowReader();
+
+  @override
+  ScanRow readRow(List<String> texts, ScanContext context, {int? top}) {
+    if (texts.isEmpty) return ScanRow(texts: texts, kind: ScanRowKind.noise, top: top);
+
+    List<ScanDate?> dates = [
+      for (String t in texts) readScanDate(t, context.today, dayFirst: context.dayFirst, wholeText: true),
+    ];
+    List<(String, String)?> balanceLabels = [for (String t in texts) splitBalanceLabel(t)];
+
+    List<ScanAmount?> amounts = List.filled(texts.length, null);
+    List<double?> balanceAfter = List.filled(texts.length, null);
+    for (int i = 0; i < texts.length; i++) {
+      if (dates[i] != null) continue;
+      (String, String)? label = balanceLabels[i];
+      if (label != null) {
+        ScanAmount? a = readScanAmount(label.$2, textIndex: i);
+        if (a != null && a.currency != null) balanceAfter[i] = a.signed;
+        continue;
+      }
+      amounts[i] = readScanAmount(texts[i], textIndex: i);
+    }
+
+    // A number and its currency in two texts of their own.
+    List<String?> currencyOnly = [
+      for (int i = 0; i < texts.length; i++)
+        amounts[i] == null && dates[i] == null ? scanCurrencyOf(texts[i]) : null,
+    ];
+    List<bool> consumedCurrency = List.filled(texts.length, false);
+    for (int i = 0; i < texts.length; i++) {
+      ScanAmount? a = amounts[i];
+      if (a == null || a.currencyText != null) continue;
+      for (int j in [i + 1, i - 1]) {
+        if (j >= 0 && j < texts.length && currencyOnly[j] != null && !consumedCurrency[j]) {
+          consumedCurrency[j] = true;
+          amounts[i] = ScanAmount(
+            value: a.value,
+            negative: a.negative,
+            explicitSign: a.explicitSign,
+            currency: currencyOnly[j],
+            currencyText: texts[j],
+            textIndex: i,
+          );
+          break;
+        }
+      }
+    }
+
+    bool hasAmountText = amounts.any((a) => a != null) || balanceAfter.any((b) => b != null);
+    bool hasDate = dates.any((d) => d != null);
+
+    // A heading holds a date and nothing else that says anything.
+    if (hasDate && !hasAmountText) {
+      bool onlyDates = true;
+      for (int i = 0; i < texts.length; i++) {
+        if (dates[i] == null && !consumedCurrency[i] && texts[i].contains(RegExp(r'[A-Za-z\d]'))) {
+          onlyDates = false;
+        }
+      }
+      if (onlyDates) {
+        ScanDate first = dates.firstWhere((d) => d != null)!;
+        return ScanRow(
+          texts: texts,
+          kind: ScanRowKind.heading,
+          headingDate: DateTime(first.date.year, first.date.month, first.date.day),
+          headingText: texts.firstWhere((t) => true),
+          top: top,
+        );
+      }
+    }
+
+    List<ScanAmount> found = [for (ScanAmount? a in amounts) if (a != null) a];
+    if (found.isEmpty) {
+      // A row with only a balance, or with no digits and a single text, is a label, not a payment.
+      if (balanceAfter.any((b) => b != null) ||
+          (texts.length <= 1 && !texts.first.contains(RegExp(r'\d')))) {
+        return ScanRow(texts: texts, kind: ScanRowKind.noise, top: top);
+      }
+      return ScanRow(
+          texts: texts, kind: ScanRowKind.rejected, reason: ScanRejectReason.noAmount, top: top);
+    }
+
+    List<ScanAmount> known = [for (ScanAmount a in found) if (a.currency != null) a];
+    if (known.isEmpty) {
+      bool anyText = found.any((a) => a.currencyText != null);
+      return ScanRow(
+        texts: texts,
+        kind: ScanRowKind.rejected,
+        reason: anyText ? ScanRejectReason.unknownCurrency : ScanRejectReason.noCurrency,
+        top: top,
+      );
+    }
+
+    ScanAmount main;
+    ScanAmount? original;
+    if (known.length == 1) {
+      main = known.first;
+    } else {
+      List<ScanAmount> inAccount = [
+        for (ScanAmount a in known) if (a.currency == context.accountCurrency) a,
+      ];
+      List<ScanAmount> others = [
+        for (ScanAmount a in known) if (a.currency != context.accountCurrency) a,
+      ];
+      if (context.accountCurrency != null && inAccount.length == 1 && others.length == 1) {
+        main = inAccount.first;
+        original = others.first;
+      } else {
+        return ScanRow(
+          texts: texts,
+          kind: ScanRowKind.rejected,
+          reason: ScanRejectReason.twoAmounts,
+          top: top,
+        );
+      }
+    }
+
+    Set<int> used = {main.textIndex, if (original != null) original.textIndex};
+    for (int i = 0; i < texts.length; i++) {
+      if (consumedCurrency[i] || balanceAfter[i] != null) used.add(i);
+    }
+    ScanDate? ownDate;
+    int? mcc;
+    ExternalRowStatus status = ExternalRowStatus.booked;
+    String? dateText;
+    for (int i = 0; i < texts.length; i++) {
+      if (used.contains(i)) continue;
+      if (dates[i] != null) {
+        if (ownDate == null) {
+          ownDate = dates[i];
+          dateText = texts[i];
+        }
+        used.add(i);
+        continue;
+      }
+      int? tag = readScanMcc(texts[i]);
+      if (tag != null) {
+        mcc = tag;
+        used.add(i);
+        continue;
+      }
+      ExternalRowStatus? stated = scanStatusOf(texts[i]);
+      if (stated != null) {
+        if (stated == ExternalRowStatus.voided || status == ExternalRowStatus.booked) status = stated;
+        used.add(i);
+        continue;
+      }
+      if (isCardTail(texts[i])) used.add(i);
+    }
+
+    List<String> rest = [
+      for (int i = 0; i < texts.length; i++)
+        if (!used.contains(i)) texts[i],
+    ];
+    int merchantAt = rest.indexWhere((t) => t.contains(RegExp(r'\p{L}', unicode: true)));
+    String? merchant = merchantAt == -1 ? null : rest[merchantAt];
+    if (merchantAt != -1) rest.removeAt(merchantAt);
+
+    bool credit = !main.explicitSign && texts.any(hasCreditWord);
+    double signed = main.explicitSign ? main.signed : (credit ? main.value : -main.value);
+    double? originalSigned = original == null
+        ? null
+        : (signed < 0 ? -original.value : original.value);
+
+    ScanFields fields = ScanFields(
+      date: ownDate == null
+          ? null
+          : (ownDate.timeKnown
+              ? ownDate.date
+              : DateTime(ownDate.date.year, ownDate.date.month, ownDate.date.day)),
+      dateText: dateText,
+      timeKnown: ownDate?.timeKnown ?? false,
+      amount: signed,
+      currency: main.currency,
+      originalAmount: originalSigned,
+      originalCurrency: original?.currency,
+      merchant: merchant,
+      note: rest.isEmpty ? null : rest.join(" · "),
+      mcc: mcc,
+      status: status,
+      signAssumed: !main.explicitSign && !credit,
+      balanceAfter: balanceAfter.firstWhere((b) => b != null, orElse: () => null),
+    );
+    return ScanRow(texts: texts, kind: ScanRowKind.transaction, fields: fields, top: top);
+  }
+}
+
+// Reads the account's balance that a screen shows: a balance label with an amount in the same text
+// or in the next one. Returns null when none is found.
+ScanBalance? findScanBalance(List<String> texts) {
+  for (int i = 0; i < texts.length; i++) {
+    (String, String)? split = splitBalanceLabel(texts[i]);
+    if (split == null) continue;
+    ScanAmount? amount = split.$2.trim().isEmpty ? null : readScanAmount(split.$2);
+    int next = i + 1;
+    while (amount == null && next < texts.length && next <= i + 2) {
+      amount = readScanAmount(texts[next]);
+      if (amount != null && amount.currency == null && next + 1 < texts.length) {
+        String? code = scanCurrencyOf(texts[next + 1]);
+        if (code != null) {
+          amount = ScanAmount(
+            value: amount.value,
+            negative: amount.negative,
+            explicitSign: amount.explicitSign,
+            currency: code,
+            currencyText: texts[next + 1],
+            textIndex: amount.textIndex,
+          );
+        }
+      }
+      next++;
+    }
+    if (amount == null || amount.currency == null) continue;
+    String label = split.$1;
+    return ScanBalance(
+      label: label,
+      amount: amount.signed,
+      currency: amount.currency!,
+      availableCredit: foldDiacritics(label).toLowerCase().contains("credit"),
+    );
+  }
+  return null;
+}
+
+final RegExp _ibanPattern = RegExp(r'\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,4})?\b');
+
+// Returns the first IBAN printed in `texts`, without spaces.
+String? findScanIban(List<String> texts) {
+  for (String t in texts) {
+    RegExpMatch? m = _ibanPattern.firstMatch(t);
+    if (m != null) {
+      String iban = m[0]!.replaceAll(" ", "");
+      if (iban.length >= 15 && iban.length <= 34) return iban;
+    }
+  }
+  return null;
+}
+
+// Classifies the screens of one scan (§5.4): finds the list, reads its rows, decides whether the
+// screen is a transaction list and reads the account header.
+class ScanClassifier {
+  ScanClassifier({
+    required this.context,
+    this.reader = const GenericScanRowReader(),
+    ScanScreenMemory? memory,
+  }) : memory = memory ?? ScanScreenMemory();
+
+  final ScanContext context;
+  final ScanRowReader reader;
+  final ScanScreenMemory memory;
+
+  ScreenReading classify(ScanSnapshot snapshot) {
+    Stopwatch clock = Stopwatch()..start();
+    ScanNode? list = findScanList(snapshot.root);
+    Set<ScanNode> inList = list == null ? {} : list.walk().toSet();
+    List<String> outside = [
+      for (ScanNode node in snapshot.root.walk())
+        if (!inList.contains(node) && node.visible && node.label != null) node.label!,
+    ];
+    ScanBalance? balance = findScanBalance(outside);
+    String? iban = findScanIban(outside);
+
+    if (list == null) {
+      return ScreenReading(
+        sequence: snapshot.sequence,
+        verdict: ScanScreenVerdict.noList,
+        verdictDetail: "No scrollable list with rows on the screen.",
+        balance: balance,
+        iban: iban,
+        elapsedMicros: clock.elapsedMicroseconds,
+      );
+    }
+
+    List<ScanRow> rows = [];
+    int visibleChildren = 0;
+    int emptyChildren = 0;
+    for (ScanNode child in list.children) {
+      if (!child.visible) continue;
+      visibleChildren++;
+      List<String> texts = scanRowTexts(child);
+      if (texts.isEmpty) {
+        emptyChildren++;
+        continue;
+      }
+      rows.add(reader.readRow(texts, context, top: child.top));
+    }
+
+    String signature = scanScreenSignature(snapshot, list);
+    if (visibleChildren >= 3 && emptyChildren == visibleChildren) {
+      return ScreenReading(
+        sequence: snapshot.sequence,
+        verdict: ScanScreenVerdict.hidden,
+        verdictDetail: "All $visibleChildren rows of the list have no text.",
+        balance: balance,
+        iban: iban,
+        listClass: list.cls,
+        listViewId: list.viewId,
+        listChildren: visibleChildren,
+        elapsedMicros: clock.elapsedMicroseconds,
+      );
+    }
+
+    // Rows after a heading take its date. Rows above the first heading wait for the heading that
+    // the aligner finds above them in an earlier or later snapshot.
+    DateTime? heading;
+    String? headingText;
+    bool hasHeading = rows.any((r) => r.kind == ScanRowKind.heading);
+    for (ScanRow row in rows) {
+      if (row.kind == ScanRowKind.heading) {
+        heading = row.headingDate;
+        headingText = row.headingText;
+      } else if (row.kind == ScanRowKind.transaction && row.fields!.date == null) {
+        row.headingDate = heading;
+        row.headingText = headingText;
+      }
+    }
+    bool confirmed = memory.isConfirmed(signature);
+    bool datesAllowed = hasHeading || confirmed || rows.any((r) => r.fields?.date != null);
+    for (ScanRow row in rows) {
+      if (row.kind == ScanRowKind.transaction && row.date == null && !datesAllowed) {
+        row.kind = ScanRowKind.rejected;
+        row.reason = ScanRejectReason.noDate;
+      }
+    }
+
+    int accepted = rows.where((r) => r.kind == ScanRowKind.transaction).length;
+    int rejected = rows.where((r) => r.kind == ScanRowKind.rejected).length;
+    int needed = confirmed ? 1 : 2;
+    ScanScreenVerdict verdict;
+    String detail = "$accepted of ${accepted + rejected} rows parse";
+    if (accepted + rejected == 0) {
+      verdict = ScanScreenVerdict.tooFewRows;
+      detail = "The list has no rows with an amount.";
+    } else if (accepted < needed) {
+      verdict = ScanScreenVerdict.tooFewRows;
+      detail += "; a transaction list needs at least $needed.";
+    } else if (accepted <= rejected) {
+      verdict = ScanScreenVerdict.mostRowsUnparsed;
+      detail += "; a transaction list needs more than half.";
+    } else {
+      verdict = ScanScreenVerdict.transactionList;
+    }
+    int noDate = rows.where((r) => r.reason == ScanRejectReason.noDate).length;
+    if (verdict != ScanScreenVerdict.transactionList && noDate > 0 && noDate * 2 >= rejected) {
+      verdict = ScanScreenVerdict.noDates;
+      detail = "$noDate rows have an amount but no date, and the screen has no date heading.";
+    }
+    if (verdict == ScanScreenVerdict.transactionList) memory.confirmed(signature);
+
+    // A balance row inside the list is part of the header, not a payment.
+    for (ScanRow row in rows) {
+      if (row.kind == ScanRowKind.noise && balance == null) {
+        balance = findScanBalance(row.texts);
+      }
+    }
+    return ScreenReading(
+      sequence: snapshot.sequence,
+      verdict: verdict,
+      verdictDetail: detail,
+      rows: rows,
+      balance: balance,
+      iban: iban,
+      listClass: list.cls,
+      listViewId: list.viewId,
+      listChildren: visibleChildren,
+      elapsedMicros: clock.elapsedMicroseconds,
+    );
+  }
+}
+
+// Returns a short readable line for a reject reason, for the preview and the diagnostics page.
+String scanRejectReasonSummary(ScanRejectReason reason) => switch (reason) {
+      ScanRejectReason.noAmount => "no amount",
+      ScanRejectReason.twoAmounts => "two amounts",
+      ScanRejectReason.noCurrency => "no currency next to the number",
+      ScanRejectReason.unknownCurrency => "unknown currency",
+      ScanRejectReason.noDate => "no date or date heading",
+      ScanRejectReason.templateMismatch => "the template's pattern did not match",
+    };
+
+// Folds the texts of a row for comparing them with Gemini's parse.
+String foldScanText(String text) =>
+    foldMerchantText(text).replaceAll(RegExp(r' +'), " ").trim();

@@ -1,0 +1,132 @@
+// What the accessibility scan reads: the accessibility tree of the chosen app's window, as the
+// Android service sends it (docs/features/external-accounts.md §5.4). Pure Dart, so the classifier,
+// the aligner and the diagnostics run in tests without a device.
+
+// One node of the accessibility tree.
+class ScanNode {
+  ScanNode({
+    this.cls,
+    this.text,
+    this.description,
+    this.viewId,
+    this.bounds = const [0, 0, 0, 0],
+    this.scrollable = false,
+    this.clickable = false,
+    this.visible = true,
+    this.scrollX,
+    this.scrollY,
+    this.children = const [],
+  });
+
+  // The view class name, such as android.widget.TextView.
+  final String? cls;
+  final String? text;
+  // The content description, which Compose and custom views use instead of text.
+  final String? description;
+  final String? viewId;
+  // Left, top, right and bottom on the screen.
+  final List<int> bounds;
+  final bool scrollable;
+  final bool clickable;
+  final bool visible;
+  // The scroll position of a scrollable node, when the view reports one.
+  final int? scrollX;
+  final int? scrollY;
+  final List<ScanNode> children;
+
+  int get top => bounds[1];
+  int get bottom => bounds[3];
+  int get left => bounds[0];
+  int get right => bounds[2];
+
+  // The node's own text, else its content description, trimmed. Null when both are empty.
+  String? get label {
+    for (String? value in [text, description]) {
+      String? trimmed = value?.replaceAll(RegExp(r'[\u00A0\u202F]'), " ").trim();
+      if (trimmed != null && trimmed.isNotEmpty) return trimmed;
+    }
+    return null;
+  }
+
+  bool get isLeaf => children.isEmpty;
+
+  Map<String, Object?> toJson() => {
+        if (cls != null) "cls": cls,
+        if (text != null) "text": text,
+        if (description != null) "desc": description,
+        if (viewId != null) "id": viewId,
+        "bounds": bounds,
+        if (scrollable) "scrollable": true,
+        if (clickable) "clickable": true,
+        if (!visible) "visible": false,
+        if (scrollX != null) "scrollX": scrollX,
+        if (scrollY != null) "scrollY": scrollY,
+        if (children.isNotEmpty) "children": [for (ScanNode c in children) c.toJson()],
+      };
+
+  static ScanNode fromJson(Map json) {
+    Object? bounds = json["bounds"];
+    return ScanNode(
+      cls: json["cls"] as String?,
+      text: json["text"] as String?,
+      description: json["desc"] as String?,
+      viewId: json["id"] as String?,
+      bounds: bounds is List && bounds.length == 4
+          ? [for (Object? b in bounds) (b as num).toInt()]
+          : const [0, 0, 0, 0],
+      scrollable: json["scrollable"] == true,
+      clickable: json["clickable"] == true,
+      visible: json["visible"] != false,
+      scrollX: (json["scrollX"] as num?)?.toInt(),
+      scrollY: (json["scrollY"] as num?)?.toInt(),
+      children: [
+        for (Object? c in (json["children"] as List?) ?? const [])
+          if (c is Map) ScanNode.fromJson(c),
+      ],
+    );
+  }
+
+  // Returns every node of this subtree in reading order, this node first.
+  Iterable<ScanNode> walk() sync* {
+    yield this;
+    for (ScanNode child in children) {
+      yield* child.walk();
+    }
+  }
+}
+
+// The tree of one window at one moment.
+class ScanSnapshot {
+  ScanSnapshot({
+    required this.sequence,
+    required this.timeMs,
+    required this.package,
+    this.activity,
+    required this.root,
+  });
+
+  // The order the service took snapshots in, from 1.
+  final int sequence;
+  // Milliseconds since the epoch.
+  final int timeMs;
+  final String package;
+  // The window's activity class, when the service knows it.
+  final String? activity;
+  final ScanNode root;
+
+  Map<String, Object?> toJson() => {
+        "seq": sequence,
+        "timeMs": timeMs,
+        "package": package,
+        if (activity != null) "activity": activity,
+        "root": root.toJson(),
+      };
+
+  static ScanSnapshot fromJson(Map json) => ScanSnapshot(
+        sequence: (json["seq"] as num?)?.toInt() ?? 0,
+        timeMs: (json["timeMs"] as num?)?.toInt() ?? 0,
+        package: json["package"] as String? ?? "",
+        activity: json["activity"] as String?,
+        root: ScanNode.fromJson((json["root"] as Map?) ?? const {}),
+      );
+}

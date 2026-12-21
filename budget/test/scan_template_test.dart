@@ -1,0 +1,170 @@
+import 'package:budget/database/externalEnums.dart';
+import 'package:budget/struct/external/scan/classifier.dart';
+import 'package:budget/struct/external/scan/scanRows.dart';
+import 'package:budget/struct/external/scan/scanSession.dart';
+import 'package:budget/struct/external/scan/templateInterpreter.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'helpers/scan_fixtures.dart';
+
+// An invented app that prints "Merchant | 12 dec | -12.40 RON | Pending" in one text per field, and
+// a template for it.
+ScanTemplate meridianTemplate() => ScanTemplate(
+      fields: {
+        "merchant": r"^(?<merchant>[^|]+?) \|",
+        "amount": r"(?<sign>[-+])?(?<amount>[\d.,]+) (?<currency>[A-Z]{3})",
+        "date": r"\| (?<date>\d{1,2} \w+)(?: \||$)",
+        "status": r"(?<status>Pending|Declined)$",
+      },
+      headingPattern: r"^(?<date>(?:Azi|Ieri|\d{1,2} \w+))$",
+      ignorePatterns: [r"^Recent activity$"],
+      decimalSeparator: ".",
+      pendingWords: ["Pending"],
+      voidWords: ["Declined"],
+      creditWords: ["Refund"],
+    );
+
+void main() {
+  ScanContext context = testScanContext();
+
+  test("reads rows, headings and noise by the template", () {
+    ScanTemplate t = meridianTemplate();
+    expect(t.problems(), isEmpty);
+    ScanRow row = t.readRow(["Starbucks", "12 dec", "-12.40 RON", "Pending"], context);
+    expect(row.kind, ScanRowKind.transaction);
+    expect(row.fields!.merchant, "Starbucks");
+    expect(row.fields!.amount, -12.4);
+    expect(row.fields!.currency, "ron");
+    expect(row.fields!.date, DateTime(2026, 12, 12));
+    expect(row.fields!.status, ExternalRowStatus.pending);
+
+    expect(t.readRow(["Azi"], context).kind, ScanRowKind.heading);
+    expect(t.readRow(["Azi"], context).headingDate, DateTime(2026, 12, 14));
+    expect(t.readRow(["Recent activity"], context).kind, ScanRowKind.noise);
+    ScanRow bad = t.readRow(["Something else"], context);
+    expect(bad.kind, ScanRowKind.rejected);
+    expect(bad.reason, ScanRejectReason.templateMismatch);
+  });
+
+  test("reads signs, sign words, void statuses and the decimal separator", () {
+    ScanTemplate t = meridianTemplate();
+    expect(t.readRow(["Shop", "12 dec", "+1,234.50 RON"], context).fields!.amount, 1234.5);
+    ScanRow unsigned = t.readRow(["Shop", "12 dec", "9.50 RON"], context);
+    expect(unsigned.fields!.amount, -9.5);
+    expect(unsigned.fields!.signAssumed, true);
+    expect(t.readRow(["Refund Shop", "12 dec", "9.50 RON"], context).fields!.amount, 9.5);
+    expect(t.readRow(["Shop", "12 dec", "-9.50 RON", "Declined"], context).fields!.status,
+        ExternalRowStatus.voided);
+    ScanTemplate comma = ScanTemplate(
+      fields: {"amount": r"(?<amount>[\d.,]+) (?<currency>[A-Z]{3})"},
+      decimalSeparator: ",",
+    );
+    expect(comma.readRow(["1.234,50 RON"], context).fields!.amount, -1234.5);
+  });
+
+  test("an unknown currency or a missing one rejects the row", () {
+    ScanTemplate t = meridianTemplate();
+    expect(t.readRow(["Shop", "12 dec", "-9.50 ZZZ"], context).reason, ScanRejectReason.unknownCurrency);
+    ScanTemplate noCurrency = ScanTemplate(fields: {"amount": r"(?<amount>[\d.]+)"});
+    expect(noCurrency.readRow(["9.50"], context).fields!.currency, "ron");
+    expect(noCurrency.readRow(["9.50"], testScanContext(accountCurrency: null)).reason,
+        ScanRejectReason.noCurrency);
+  });
+
+  test("rejects templates that cannot be used", () {
+    expect(ScanTemplate(fields: {}).problems(), contains("The template has no amount pattern."));
+    expect(ScanTemplate(fields: {"amount": r"(?<amount>[\d"}).problems(), isNotEmpty);
+    expect(ScanTemplate(fields: {"amount": r"\d+"}).problems().single,
+        "The amount pattern has no group named amount.");
+    expect(ScanTemplate(fields: {"price": r"(?<price>\d+)"}).problems(), contains("Unknown field price."));
+    expect(
+        ScanTemplate(fields: {"amount": r"(?<amount>\d+)"}, decimalSeparator: ";").problems(), isNotEmpty);
+    expect(ScanTemplate(fields: {"amount": r"(?<amount>\d+)"}, headingPattern: r"^\w+$").problems(),
+        isNotEmpty);
+  });
+
+  test("accepts Python-style named groups", () {
+    ScanTemplate t = ScanTemplate(fields: {"amount": r"(?P<amount>[\d.]+) (?P<currency>[A-Z]{3})"});
+    expect(t.problems(), isEmpty);
+    expect(t.readRow(["12.50 RON"], context).fields!.amount, -12.5);
+  });
+
+  test("round-trips through JSON", () {
+    ScanTemplate t = meridianTemplate();
+    ScanTemplate back = ScanTemplate.fromJson(t.toJson())!;
+    expect(back.toJson(), t.toJson());
+    expect(ScanTemplate.fromJson("nope"), isNull);
+    expect(ScanTemplate.fromJson({"fields": 3}), isNull);
+  });
+
+  test("runs inside a scan session in place of the generic rules", () {
+    ScanSession s = ScanSession(context: context, reader: meridianTemplate());
+    s.add(listScreen(1, [
+      ["Recent activity"],
+      ["Azi"],
+      ["Starbucks", "12 dec", "-12.40 RON"],
+      ["Kaufland", "11 dec", "-140.00 RON"],
+      ["Azi"],
+    ]));
+    ScanOutcome o = s.outcome;
+    expect(o.transactions.length, 2);
+    expect(o.transactions.first.fields!.merchant, "Starbucks");
+  });
+
+  group("self-check against Gemini's parse", () {
+    List<List<String>> samples = [
+      ["Azi"],
+      ["Starbucks", "12 dec", "-12.40 RON", "Pending"],
+      ["Kaufland", "11 dec", "+140.00 RON"],
+    ];
+    List<ExpectedScanRow> expected = [
+      const ExpectedScanRow(index: 0, kind: "heading"),
+      ExpectedScanRow(
+        index: 1,
+        kind: "transaction",
+        date: DateTime(2026, 12, 12),
+        amount: -12.4,
+        currency: "ron",
+        merchant: "Starbucks",
+        status: "pending",
+      ),
+      ExpectedScanRow(
+        index: 2,
+        kind: "transaction",
+        date: DateTime(2026, 12, 11),
+        amount: 140,
+        currency: "RON",
+        merchant: "KAUFLAND",
+        status: "booked",
+      ),
+    ];
+
+    test("passes when every field agrees", () {
+      expect(checkScanTemplate(meridianTemplate(), samples, expected, context), isEmpty);
+    });
+
+    test("lists every disagreeing field", () {
+      List<ExpectedScanRow> wrong = [
+        expected[0],
+        ExpectedScanRow(
+          index: 1,
+          kind: "transaction",
+          date: DateTime(2026, 12, 13),
+          amount: 12.4,
+          merchant: "Starbucks",
+          status: "booked",
+        ),
+        const ExpectedScanRow(index: 2, kind: "noise"),
+      ];
+      List<ScanDisagreement> d = checkScanTemplate(meridianTemplate(), samples, wrong, context);
+      expect(d.map((e) => "${e.index}:${e.field}").toList(), ["1:date", "1:amount", "1:status", "2:kind"]);
+      expect(d.first.toString(), contains("Row 2"));
+    });
+
+    test("reports a sample that Gemini did not parse", () {
+      List<ScanDisagreement> d =
+          checkScanTemplate(meridianTemplate(), samples, expected.sublist(0, 2), context);
+      expect(d.single.index, 2);
+    });
+  });
+}
