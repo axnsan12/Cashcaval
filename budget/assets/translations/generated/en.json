@@ -2753,7 +2753,7 @@
   "move-from-cashew-step-1": "Open Cashew.",
   "move-from-cashew-step-2": "In Cashew, go to More → Settings & Customization → Import & Export Data and tap Export Cashew Data File. Cashew saves the file in Downloads.",
   "move-from-cashew-step-3": "Come back here and choose the newest file whose name starts with cashew- and ends in .sql.",
-  "move-from-cashew-note": "Nothing changes in Cashew: Cashcaval imports a copy of its data.",
+  "move-from-cashew-note": "Your data in Cashew isn't affected. Cashcaval imports a copy, and its data stays completely separate from Cashew's.",
   "open-cashew": "Open Cashew",
   "choose-cashew-file": "Choose the File",
   "cashew-could-not-open": "Cashew didn't open. Open it from your home screen.",
