@@ -596,8 +596,8 @@ match an existing tag named exactly that.
 
 ### 6.2 Matching
 
-Folding turns a string into its key: Unicode NFC, lower case with full case folding, `_` to a space, runs
-of white space collapsed. Keys have no sigil. A tag's key is `fold(name)`.
+Folding turns a string into its key: lower case, `_` to a space, runs
+of white space collapsed and trimmed. Composed and decomposed forms of a letter differ in the key and meet in step 3. Keys have no sigil. A tag's key is `fold(name)`.
 
 For a token at `i`, the matcher looks at the text after the sigil:
 
@@ -646,7 +646,7 @@ On a tap in the row or the sheet:
   `selected`.
 - **Select** tag T: add it with source `manual`, and remove from `dismissed` every key of a token that
   resolves to T.
-- **Create from a chip**: insert the tag (name as the token spells it, with `_` kept as typed), select
+- **Create from a chip**: insert the tag (name as the token spells it, with `_` read as a space), select
   it with source `manual`.
 - **× on a create chip**: add the key to `dismissed`.
 
