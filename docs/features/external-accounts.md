@@ -339,8 +339,8 @@ store and signs in software; a key that Cashcaval made stays in the Keystore.
 
 1. Create an Enable Banking account (opens the browser).
 2. Register a production application. Cashcaval lists the values to paste, each with a copy button:
-   application name, redirect URL `https://cashcaval.cvjd.me/eb/callback`, description, and Cashcaval's
-   privacy page `https://cashcaval.cvjd.me/privacy.html`, which also serves as the terms URL.
+   application name, redirect URL `https://cashcaval.cvjd.me/eb/callback`, description, and the
+   privacy and terms URLs, `https://cashcaval.cvjd.me/policy.html` and its `#terms` part.
 3. Cashcaval generates a 2048-bit RSA key in the Android Keystore, in StrongBox when the phone has it
    and in the TEE otherwise, and offers its certificate through the share sheet or "Save file", to
    upload as an externally generated key. If Enable Banking rejects the 2048-bit certificate, at

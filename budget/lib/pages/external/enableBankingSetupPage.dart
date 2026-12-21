@@ -25,7 +25,9 @@ import 'package:flutter/material.dart';
 
 const String ebSignUpUrl = "https://enablebanking.com/sign-in/";
 const String ebControlPanelUrl = "https://enablebanking.com/cp/applications";
-const String cashcavalPrivacyUrl = "https://cashcaval.cvjd.me/privacy.html";
+// The privacy policy and the terms of use share one page.
+const String cashcavalPrivacyUrl = "https://cashcaval.cvjd.me/policy.html";
+const String cashcavalTermsUrl = "https://cashcaval.cvjd.me/policy.html#terms";
 
 // Opens the setup. Returns whether an application works on this phone when it closes.
 Future<bool> openEnableBankingSetup(BuildContext context) async {
@@ -304,7 +306,7 @@ class _EnableBankingSetupPageState extends State<EnableBankingSetupPage> {
         _CopyRow(label: "eb-setup-value-redirect".tr(), value: ebRedirectUrl),
         _CopyRow(label: "eb-setup-value-description".tr(), value: "eb-setup-value-description-text".tr()),
         _CopyRow(label: "eb-setup-value-privacy".tr(), value: cashcavalPrivacyUrl),
-        _CopyRow(label: "eb-setup-value-terms".tr(), value: cashcavalPrivacyUrl),
+        _CopyRow(label: "eb-setup-value-terms".tr(), value: cashcavalTermsUrl),
         _Text("eb-setup-value-email".tr()),
         _LinkButton(label: "eb-setup-open-control-panel".tr(), url: ebControlPanelUrl),
         _Step(number: 3, title: "eb-setup-step-key".tr()),

@@ -35,12 +35,12 @@ void main() {
       cashcavalTestApp(AboutLinks(containerColor: Colors.white)),
     );
     List<String> rows = [
+      "app-is-open-source",
       "guide-and-faq",
       "feedback",
       "changelog",
       "view-app-intro",
       "privacy-policy",
-      "app-is-open-source",
       "view-licenses-and-legalese",
       "debug-logging",
       "delete-all-data",

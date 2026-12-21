@@ -847,6 +847,14 @@ class AboutLinks extends StatelessWidget {
             _buildTappable(
               context: context,
               isExternalLink: true,
+              onTap: () => openUrl("https://github.com/axnsan12/Cashcaval"),
+              icon: MoreIcons.github,
+              text: "app-is-open-source".tr(namedArgs: {"app": globalAppName}),
+            ),
+            const HorizontalBreak(padding: EdgeInsetsDirectional.zero),
+            _buildTappable(
+              context: context,
+              isExternalLink: true,
               onTap: () => openUrl("https://cashcaval.cvjd.me/faq.html"),
               icon: appStateSettings["outlinedIcons"]
                   ? Icons.live_help_outlined
@@ -893,14 +901,6 @@ class AboutLinks extends StatelessWidget {
                   ? Icons.policy_outlined
                   : Icons.policy_rounded,
               text: "privacy-policy".tr(),
-            ),
-            const HorizontalBreak(padding: EdgeInsetsDirectional.zero),
-            _buildTappable(
-              context: context,
-              isExternalLink: true,
-              onTap: () => openUrl("https://github.com/axnsan12/Cashcaval"),
-              icon: MoreIcons.github,
-              text: "app-is-open-source".tr(namedArgs: {"app": globalAppName}),
             ),
             const HorizontalBreak(padding: EdgeInsetsDirectional.zero),
             _buildTappable(
