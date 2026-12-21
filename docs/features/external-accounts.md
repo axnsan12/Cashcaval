@@ -164,10 +164,12 @@ of a statement, a period or a balance.
 
 - **Home page**: the Review Queue section, on by default in place of Pinned Transactions (which stays in
   Customize home). It shows "N to review in M accounts" with the counts per segment and Review All, and under
-  them the newest suggestion card, with the same Link and Not this actions as the queue. It takes no space
-  while no account is linked or nothing needs review. A home layout that was customized before the section
-  existed keeps what it shows, with the section off; a layout that still equals the old defaults gets the
-  new ones.
+  them the newest suggestion card, with the same Link and Not this actions as the queue. While nothing needs
+  review, it reads "Balances match" over "in N external accounts" (or "Nothing to review" when no balance
+  matches yet) and opens the External Accounts list. While no account is linked, it invites the user to link
+  one and opens the same, empty, list. It takes no space only while it loads. A home layout that was
+  customized before the section existed keeps what it shows, with the section off; a layout that still equals
+  the old defaults gets the new ones.
 - **More page**: an External Accounts tile opens the External Accounts page, in the place Bill Splitter had.
   Bill Splitter stays in the More page's editor, hidden by default, and in Settings. A More page that was
   customized before the tile existed keeps its order and what it shows, with the tile off; a layout that still

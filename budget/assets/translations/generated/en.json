@@ -2832,5 +2832,12 @@
   "photo-format-description": "AVIF files are about half the size of JPEG. The web app and Android 11 and older save JPEG instead.",
   "review-queue": "Review Queue",
   "changelog-review-home": "Review on the Home Page",
-  "changelog-review-home-description": "A home section shows how much your bank accounts' review queue holds, with its newest suggestions to link in place of Pinned Transactions, and External Accounts takes Bill Splitter's place on the More page"
+  "changelog-review-home-description": "A home section shows how much your bank accounts' review queue holds, with its newest suggestion to link, or a shortcut to External Accounts when there is nothing to review. It takes the place of Pinned Transactions, and External Accounts takes Bill Splitter's place on the More page",
+  "review-home-link": "Link a Bank Account",
+  "review-home-link-description": "Compare your bank's transactions with Cashcaval's",
+  "review-home-balance-matches": "Balances match",
+  "review-home-balance-matches-one": "Balance matches",
+  "review-home-all-clear": "Nothing to review",
+  "review-home-in-accounts": "in {} external accounts",
+  "review-home-in-accounts-one": "in 1 external account"
 }

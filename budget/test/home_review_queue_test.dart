@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/editHomePage.dart';
+import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/homePage/homePageReviewQueue.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
@@ -191,9 +192,6 @@ void main() {
   });
 
   group('section', () {
-    // A section without content has no height, so the list holds it off screen.
-    Finder sectionFinder = find.byType(HomePageReviewQueue, skipOffstage: false);
-
     Widget section() => Scaffold(
           body: ListView(children: const [HomePageReviewQueue()]),
         );
@@ -208,18 +206,21 @@ void main() {
       );
     }
 
-    testWidgets('takes no space without an external account', (tester) async {
+    testWidgets('invites to link an account and opens the empty list', (tester) async {
       MatchingFixture f = await openReviewFixture(tester);
       await dbWork(tester, () async {
         await f.db.externalAccountsDao.unlinkAccount(f.accountPk);
       });
       await pumpSection(tester);
-      expect(sectionFinder, findsOneWidget);
-      expect(tester.getSize(sectionFinder).height, 0);
+      expect(find.byKey(const ValueKey("home-review-queue-link")), findsOneWidget);
+      expect(find.text("Link a Bank Account"), findsOneWidget);
+      expect(find.byKey(const ValueKey("home-review-queue")), findsNothing);
+      await tapKey(tester, "home-review-queue-link");
+      expect(find.byType(ExternalAccountsPage), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('takes no space while nothing needs review', (tester) async {
+    testWidgets('shows a shortcut to the accounts while nothing needs review', (tester) async {
       MatchingFixture f = await openReviewFixture(tester);
       await dbWork(tester, () async {
         await f.notify([MatchingFixture.row(daysAgo(2), -23.40, "ZIPRIDE")]);
@@ -227,8 +228,26 @@ void main() {
         await f.run();
       });
       await pumpSection(tester);
-      expect(tester.getSize(sectionFinder).height, 0);
       expect(find.byKey(const ValueKey("home-review-queue")), findsNothing);
+      expect(find.byKey(const ValueKey("home-review-queue-clear")), findsOneWidget);
+      expect(find.text("Nothing to review"), findsOneWidget);
+      expect(find.text("in 1 external account"), findsOneWidget);
+      await tapKey(tester, "home-review-queue-clear");
+      expect(find.byType(ExternalAccountsPage), findsOneWidget);
+    });
+
+    testWidgets('says the balances match once an account balance matches', (tester) async {
+      MatchingFixture f = await openReviewFixture(tester);
+      await dbWork(tester, () async {
+        await f.db.externalAccountsDao.saveReading(
+          accountPk: f.accountPk,
+          amount: 0,
+          referenceDate: DateTime.now().subtract(const Duration(minutes: 5)),
+        );
+      });
+      await pumpSection(tester);
+      expect(find.text("Balance matches"), findsOneWidget);
+      expect(find.text("in 1 external account"), findsOneWidget);
     });
 
     testWidgets('shows the count, the segments and the newest suggestion', (tester) async {
@@ -300,7 +319,8 @@ void main() {
       await pumpSection(tester);
       expect(find.text("1 to review"), findsOneWidget);
       await tapKey(tester, "review-card-primary");
-      expect(tester.getSize(sectionFinder).height, 0);
+      expect(find.byKey(const ValueKey("home-review-queue")), findsNothing);
+      expect(find.byKey(const ValueKey("home-review-queue-clear")), findsOneWidget);
       await letSnackbarsRunOut(tester);
     });
 
@@ -317,6 +337,17 @@ void main() {
       });
       await pumpSection(tester, textScale: 1.5, size: const Size(360, 2400));
       expect(find.byKey(const ValueKey("home-review-queue")), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the shortcut cards hold at text scale 1.5 on a 360 dp screen', (tester) async {
+      MatchingFixture f = await openReviewFixture(tester);
+      await dbWork(tester, () async {
+        await f.db.externalAccountsDao.unlinkAccount(f.accountPk);
+      });
+      await pumpSection(tester, textScale: 1.5, size: const Size(360, 2400));
+      expect(find.byKey(const ValueKey("home-review-queue-link")), findsOneWidget);
+      expect(tester.getSize(find.byKey(const ValueKey("home-review-queue-link"))).width, lessThanOrEqualTo(360));
       expect(tester.takeException(), isNull);
     });
   });

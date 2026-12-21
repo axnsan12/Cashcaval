@@ -2832,5 +2832,12 @@
   "photo-format-description": "Fișierele AVIF ocupă cam jumătate cât JPEG. Aplicația web și Android 11 sau mai vechi salvează JPEG.",
   "review-queue": "Coadă de revizuire",
   "changelog-review-home": "Revizuirea pe pagina principală",
-  "changelog-review-home-description": "O secțiune a paginii principale arată cât conține coada de revizuire a conturilor bancare, cu cele mai noi sugestii de legare, în locul tranzacțiilor fixate, iar Conturi externe ia în pagina Mai multe acțiuni locul lui Bill Splitter"
+  "changelog-review-home-description": "O secțiune a paginii principale arată cât conține coada de revizuire a conturilor bancare, cu cea mai nouă sugestie de legare, sau o scurtătură spre Conturi externe când nu e nimic de revizuit. Ia locul tranzacțiilor fixate, iar Conturi externe ia în pagina Mai multe acțiuni locul lui Bill Splitter",
+  "review-home-link": "Leagă un cont bancar",
+  "review-home-link-description": "Compară tranzacțiile băncii cu cele din Cashcaval",
+  "review-home-balance-matches": "Soldurile se potrivesc",
+  "review-home-balance-matches-one": "Soldul se potrivește",
+  "review-home-all-clear": "Nimic de revizuit",
+  "review-home-in-accounts": "în {} conturi externe",
+  "review-home-in-accounts-one": "într-un cont extern"
 }

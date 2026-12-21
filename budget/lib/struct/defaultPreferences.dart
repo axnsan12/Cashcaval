@@ -79,7 +79,8 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "showWalletSwitcher": true,
     "showWalletSwitcherFullScreen": true,
     // The review queue takes the place Pinned Transactions had among the
-    // default sections. It takes no space while nothing waits for review.
+    // default sections. While nothing waits for review it links to the
+    // External Accounts list.
     "showReviewQueue": true,
     "showReviewQueueFullScreen": true,
     "showPinnedTransactions": false,

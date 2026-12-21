@@ -25,7 +25,7 @@ import 'package:budget/widgets/openBottomSheet.dart'
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
-import 'package:drift/drift.dart' show TableUpdateQuery;
+import 'package:drift/drift.dart' show TableInfo, TableUpdateQuery;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -37,12 +37,18 @@ import 'package:flutter/material.dart';
 // Loading.
 
 // Loads a value, and loads it again after changes to the tables the review queue reads. A change
-// that arrives during a load waits for it and then loads once more.
+// that arrives during a load waits for it and then loads once more. `alsoWatch` names further tables
+// whose changes load it again.
 class ExternalReviewWatch<T> {
-  ExternalReviewWatch({required this.load, required this.onData});
+  ExternalReviewWatch({
+    required this.load,
+    required this.onData,
+    this.alsoWatch = const [],
+  });
 
   final Future<T> Function() load;
   final void Function(T data) onData;
+  final List<TableInfo> alsoWatch;
   StreamSubscription<Object?>? _updates;
   bool _loading = false;
   bool _again = false;
@@ -59,6 +65,7 @@ class ExternalReviewWatch<T> {
             database.externalImports,
             database.transactions,
             database.compositeTransactions,
+            ...alsoWatch,
           ]),
         )
         .listen((_) => reload());
