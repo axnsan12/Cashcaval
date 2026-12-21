@@ -193,12 +193,6 @@ class ExternalMatchStates {
     linked: {},
   );
 
-  bool toReview(String pk) {
-    ExternalMatchState? state = states[pk];
-    return state == ExternalMatchState.suggested ||
-        state == ExternalMatchState.unmatched ||
-        state == ExternalMatchState.conflict;
-  }
 }
 
 // Returns the match states of a queue's account. A conflict wins over everything; then ignored;
@@ -323,6 +317,14 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
   @override
   Widget build(BuildContext context) {
     ReviewQueues? loaded = data;
+    // The card columns fit the cards of the segment and the load shown.
+    return ReviewColumns(
+      resetKey: (current, loaded),
+      child: buildPage(context, loaded),
+    );
+  }
+
+  Widget buildPage(BuildContext context, ReviewQueues? loaded) {
     return PageFramework(
       title: "review-title".tr(),
       dragDownToDismiss: true,
@@ -845,6 +847,67 @@ String reviewSummaryLine(int suggested, int unmatched, int conflicts) => [
   if (conflicts > 0) externalCount("review-summary-conflicts", conflicts),
 ].join(" · ");
 
+// The suggestion card of one external transaction, as the review queue shows it, for the detail of a
+// row that isn't in Cashcaval yet. Shows nothing when the row has no suggestion.
+class ExternalRowSuggestion extends StatefulWidget {
+  const ExternalRowSuggestion({
+    required this.account,
+    required this.externalTransactionPk,
+    super.key,
+  });
+
+  final ExternalAccount account;
+  final String externalTransactionPk;
+
+  @override
+  State<ExternalRowSuggestion> createState() => _ExternalRowSuggestionState();
+}
+
+class _ExternalRowSuggestionState extends State<ExternalRowSuggestion> {
+  ReviewQueues? data;
+
+  late final ExternalReviewWatch<ReviewQueues> watch = ExternalReviewWatch(
+    load: () => loadReviewQueues(database, accountPk: widget.account.externalAccountPk),
+    onData: (loaded) {
+      if (mounted) setState(() => data = loaded);
+    },
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    watch.start();
+  }
+
+  @override
+  void dispose() {
+    watch.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ReviewQueues? loaded = data;
+    if (loaded == null) return SizedBox.shrink();
+    for (ReviewAccountQueue q in loaded.queues) {
+      for (SuggestionCard card in q.queue.suggested) {
+        if (!card.rows.any((r) => r.pk == widget.externalTransactionPk)) continue;
+        return ExternalSuggestionCard(
+          key: ValueKey("external-row-suggestion-" + card.row.pk),
+          card: card,
+          account: q.account,
+          statementExtension: q.statementExtension,
+          kindHint: q.kindHints[card.row.pk],
+          otherAccount: card.otherExternal == null
+              ? null
+              : loaded.accounts[card.otherExternal!.externalAccountFk],
+        );
+      }
+    }
+    return SizedBox.shrink();
+  }
+}
+
 // The review row of the external account page (EA-05): "7 to review" with the counts per segment,
 // and Review.
 class ExternalReviewSummaryRow extends StatefulWidget {
@@ -896,8 +959,13 @@ class _ExternalReviewSummaryRowState extends State<ExternalReviewSummaryRow> {
               ? ""
               : "review-summary-matched".tr(args: [q.matched.length.toString()]))
         : reviewSummaryLine(q.suggestedCount, q.unmatchedCount, q.conflictCount);
+    void open() => pushRoute(
+          context,
+          ReviewQueuePage(externalAccountPk: widget.account.externalAccountPk),
+        );
     return ExternalCard(
       key: const ValueKey("external-account-review"),
+      onTap: open,
       child: Row(
         children: [
           Expanded(
@@ -932,10 +1000,7 @@ class _ExternalReviewSummaryRowState extends State<ExternalReviewSummaryRow> {
               horizontal: 16,
               vertical: 10,
             ),
-            onTap: () => pushRoute(
-              context,
-              ReviewQueuePage(externalAccountPk: widget.account.externalAccountPk),
-            ),
+            onTap: open,
           ),
         ],
       ),
@@ -1064,6 +1129,7 @@ class _ExternalReviewAllCardState extends State<ExternalReviewAllCard> {
     int accounts = loaded.queues.where((q) => q.queue.badgeCount > 0).length;
     return ExternalCard(
       key: const ValueKey("external-review-all"),
+      onTap: () => pushRoute(context, ReviewQueuePage()),
       child: Row(
         children: [
           Expanded(

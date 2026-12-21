@@ -2,6 +2,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -170,26 +171,39 @@ ExternalImport? latestImportOf(String sourcePk, List<ExternalImport> imports) =>
 // A rounded card on the external account pages. With `borderColor`, an outlined card for a
 // warning.
 class ExternalCard extends StatelessWidget {
-  const ExternalCard({required this.child, this.borderColor, super.key});
+  const ExternalCard({required this.child, this.borderColor, this.onTap, super.key});
 
   final Widget child;
   final Color? borderColor;
+  // Makes the whole card tappable.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
+    Color? fill = borderColor != null
+        ? null
+        : appStateSettings["materialYou"] == true
+        ? Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.5)
+        : getColor(context, "canvasContainer");
+    Widget content = Container(
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 12),
       decoration: BoxDecoration(
-        color: borderColor != null
-            ? null
-            : appStateSettings["materialYou"] == true
-            ? Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.5)
-            : getColor(context, "canvasContainer"),
+        color: onTap == null ? fill : null,
         border: borderColor == null ? null : Border.all(color: borderColor!, width: 1.2),
         borderRadius: BorderRadius.circular(15),
       ),
       child: child,
+    );
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
+      child: onTap == null
+          ? content
+          : Tappable(
+              color: fill ?? Colors.transparent,
+              borderRadius: 15,
+              onTap: onTap,
+              child: content,
+            ),
     );
   }
 }

@@ -575,8 +575,8 @@ A list per external account, grouped by day like the transactions list:
 - **Status**: "pending" for pending rows; void rows struck through.
 - **Right side**: the amount, and the match state: ✓ Linked, ✓ Added, ? Suggested, • Unmatched,
   ◷ Awaiting statement, ⚠ Conflict, – Ignored. Rows before Match from are faint and carry no state.
-- **Filters**: All, To review, Unmatched, Awaiting, Pending, and one chip per source. Search by
-  merchant or amount.
+- **Filters**: All, Awaiting, Pending, and one chip per source. Search by merchant or amount.
+  Rows to review are the review queue's (§5.6), so the list has no filter for them.
 
 **Detail** (EA-23):
 
@@ -586,7 +586,8 @@ A list per external account, grouped by day like the transactions list:
   arrived. Values that disagree are marked ("Notification said 23.00").
 - **In Cashcaval**: the linked Cashcaval entry (§9): a transaction row, or a composite's header row with its
   items (a tap opens it), and how it was linked: "Linked automatically: same amount, same day, names
-  agree" or "You linked it on Dec 3". Actions: Change, Unlink.
+  agree" or "You linked it on Dec 3". Actions: Change, Unlink. A row without a link shows its
+  suggestion card from the review queue, when it has one, above Add or Link….
 - **Menu**: Ignore; Split sources (move rows that were merged by mistake into a new external
   transaction); Merge with… (another external transaction that is the same purchase); Rename
   merchant (rename plan).

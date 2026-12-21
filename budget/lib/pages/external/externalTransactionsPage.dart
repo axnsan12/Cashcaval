@@ -17,16 +17,14 @@ import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-// The filter chips of the list: every row, those to review, the unmatched ones, those awaiting the
-// next statement, the pending ones, or those that a source of one kind saw.
+// The filter chips of the list: every row, those awaiting the next statement, the pending ones, or
+// those that a source of one kind saw. Rows to review are the review queue's.
 const String _allFilter = "all";
-const String _reviewFilter = "review";
-const String _unmatchedFilter = "unmatched";
 const String _awaitingFilter = "awaiting";
 const String _pendingFilter = "pending";
 
 // Returns whether `transaction` passes the filter chip `filter`. `states` holds the match states the
-// review filters read.
+// awaiting filter reads.
 bool externalFilterMatches(
   ExternalTransaction transaction,
   String filter, {
@@ -34,10 +32,6 @@ bool externalFilterMatches(
 }) {
   String pk = transaction.externalTransactionPk;
   if (filter == _allFilter) return true;
-  if (filter == _reviewFilter) return states.toReview(pk);
-  if (filter == _unmatchedFilter) {
-    return states.states[pk] == ExternalMatchState.unmatched;
-  }
   if (filter == _awaitingFilter) return states.awaiting.contains(pk);
   if (filter == _pendingFilter)
     return transaction.status == ExternalRowStatus.pending;
@@ -157,8 +151,6 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
     );
     List<String> filters = [
       _allFilter,
-      _reviewFilter,
-      _unmatchedFilter,
       _awaitingFilter,
       _pendingFilter,
       for (ExternalSourceKind k in kinds) k.name,
@@ -215,8 +207,6 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
       onSelected: (item) => setState(() => filter = item),
       getLabel: (item) => switch (item) {
         _allFilter => "all".tr(),
-        _reviewFilter => "external-transactions-filter-review".tr(),
-        _unmatchedFilter => "external-transactions-filter-unmatched".tr(),
         _awaitingFilter => "external-transactions-filter-awaiting".tr(),
         _pendingFilter => "external-transactions-filter-pending".tr(),
         _ => externalSourceKindName(ExternalSourceKind.values.byName(item)),

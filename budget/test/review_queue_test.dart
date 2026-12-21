@@ -274,7 +274,7 @@ void main() {
     appStateSettings["pendingReimbursementsWalletPk"] = null;
   });
 
-  testWidgets('the list shows match states and filters, the detail shows the link', (tester) async {
+  testWidgets('the list shows match states, the detail shows the suggestion and the link', (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
     await dbWork(tester, () async {
       await f.notify([
@@ -303,17 +303,20 @@ void main() {
     expect(stateOf(cafe), "? Suggested");
     expect(stateOf(fee), "• Unmatched");
 
-    await tester.tap(find.widgetWithText(ChoiceChip, "To Review").last);
-    await settleLong(tester, rounds: 3);
-    expect(rowOf(zip), findsNothing);
-    expect(rowOf(cafe), findsOneWidget);
-    expect(rowOf(fee), findsOneWidget);
-    await tester.tap(find.widgetWithText(ChoiceChip, "Unmatched").last);
-    await settleLong(tester, rounds: 3);
-    expect(rowOf(cafe), findsNothing);
-    expect(rowOf(fee), findsOneWidget);
-    await tester.tap(find.widgetWithText(ChoiceChip, "All").last);
-    await settleLong(tester, rounds: 3);
+    // Rows to review are the review queue's, so the list has no filter for them.
+    expect(find.widgetWithText(ChoiceChip, "To Review"), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, "Unmatched"), findsNothing);
+
+    // A suggested row's detail shows its suggestion card above Add or Link.
+    await tester.tap(rowOf(cafe));
+    await settleLong(tester);
+    Finder suggestion = find.byKey(ValueKey("external-row-suggestion-" + cafe.externalTransactionPk));
+    Finder actions = find.byKey(const ValueKey("external-in-cashcaval-actions"));
+    expect(suggestion, findsOneWidget);
+    expect(actions, findsOneWidget);
+    expect(tester.getTopLeft(suggestion).dy, lessThan(tester.getTopLeft(actions).dy));
+    Navigator.of(tester.element(find.byType(ExternalTransactionPage))).pop();
+    await settleLong(tester);
 
     await tester.tap(rowOf(zip));
     await settleLong(tester);

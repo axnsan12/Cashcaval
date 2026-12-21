@@ -7,6 +7,7 @@ import 'package:budget/pages/external/externalAccountCards.dart'
     show ExternalButtonRow;
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/reviewQueuePage.dart' show ExternalRowSuggestion;
 import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/pages/addTransactionPage.dart' show AddTransactionPage;
 import 'package:budget/pages/compositeTransactionPage.dart'
@@ -874,6 +875,7 @@ class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection>
       key: const ValueKey("external-in-cashcaval-none"),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ExternalRowSuggestion(account: account, externalTransactionPk: x.externalTransactionPk),
         text(
           data.entryGone
               ? "review-conflict-entry-deleted-description".tr()

@@ -186,21 +186,22 @@ String balanceTypeName(ExternalBalanceType type) => switch (type) {
       ExternalBalanceType.other => "balance-type-other".tr(),
     };
 
-// "app showed 3,715.40 available − limit 5,000.00" for a shown value, or null for a balance.
-String? balanceShownText(
+// The faded "In bank app" row: what the bank's app shows for `balance` on `day`, such as the available
+// credit of a card. Shows nothing when the app shows the balance itself.
+Widget balanceInAppRow(
   BuildContext context,
   ExternalAccount account,
   ShownBalance shown,
-  BalanceRowInput row,
+  double balance,
+  DateTime day,
 ) {
-  if (!shown.isShownType(row.type) || shown.mode == ExternalShownBalanceMode.balance) {
-    return null;
-  }
-  String value = balanceMoney(context, account, row.amount);
-  String offset = balanceMoney(context, account, shown.offsetAt(row.referenceDate));
-  return shown.mode == ExternalShownBalanceMode.availableCredit
-      ? "balance-app-showed-available".tr(args: [value, offset])
-      : "balance-app-showed-plus".tr(args: [value, offset]);
+  if (shown.mode == ExternalShownBalanceMode.balance) return SizedBox.shrink();
+  return BalanceValueRow(
+    key: const ValueKey("balance-in-app"),
+    label: "balance-in-bank-app".tr(),
+    value: balanceMoney(context, account, balance + shown.offsetAt(day)),
+    color: externalSecondaryText(context).withValues(alpha: 0.7),
+  );
 }
 
 // "Northbank shows 12.50 more spent." for a difference of bank − Cashcaval.
@@ -426,10 +427,6 @@ List<Widget> balanceResultLines(BuildContext context, BalanceCheckData data) {
         line("balance-timing-note".tr(), fontSize: 13),
       ];
     case BalanceCheckKind.difference:
-      // The app's value explains the bank's side only while no rows came after it.
-      String? shown = check.rowsSince == 0
-          ? balanceShownText(context, account, data.input.shown, check.basis!)
-          : null;
       return [
         line(
           "⚠ " +
@@ -440,10 +437,17 @@ List<Widget> balanceResultLines(BuildContext context, BalanceCheckData data) {
         ),
         SizedBox(height: 4),
         BalanceValueRow(
-          label: balanceBankName(account) + (shown == null ? "" : " (" + shown + ")"),
+          label: balanceBankName(account),
           value: balanceMoney(context, account, check.bank!),
         ),
         BalanceValueRow(label: "Cashcaval", value: balanceMoney(context, account, check.cashcaval!)),
+        balanceInAppRow(
+          context,
+          account,
+          data.input.shown,
+          check.bank!,
+          check.comparedAt ?? DateTime.now(),
+        ),
       ];
     case BalanceCheckKind.cantCheck:
       return [
@@ -623,7 +627,6 @@ class _BalanceCheckDetail extends StatelessWidget {
     BalanceRowInput basis = check.basis!;
     String? walletName =
         Provider.of<AllWallets>(context).indexedByPk[account.walletFk]?.name;
-    String? shown = balanceShownText(context, account, data.input.shown, basis);
     Color color = _resultColor(context, check.kind);
     String basisLabel = basis.type == ExternalBalanceType.reading
         ? "balance-your-reading".tr()
@@ -648,14 +651,13 @@ class _BalanceCheckDetail extends StatelessWidget {
             value: balanceMoney(context, account, check.basisBalance!),
             bold: true,
           ),
-          if (shown != null)
-            TextFont(
-              text: shown,
-              fontSize: 12,
-              maxLines: 3,
-              textAlign: TextAlign.end,
-              textColor: externalSecondaryText(context),
-            ),
+          balanceInAppRow(
+            context,
+            account,
+            data.input.shown,
+            check.basisBalance!,
+            basis.referenceDate,
+          ),
           if (check.carried && check.rowsSince > 0)
             BalanceValueRow(
               label: "balance-expected-now".tr(),

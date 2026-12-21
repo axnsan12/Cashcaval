@@ -27,8 +27,10 @@ import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:drift/drift.dart' show OrderingTerm;
-import 'package:easy_localization/easy_localization.dart';
+import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:provider/provider.dart';
 
 // The cards of the review queue (docs/features/external-accounts.md §5.6): suggestions that pair a
@@ -107,24 +109,22 @@ class ReviewPairLine extends StatelessWidget {
     String text = account == null
         ? amount.toStringAsFixed(2)
         : externalAmountText(context, amount, account: account);
-    // The badge and the amount each take at most a share of the width, and the name and the date
-    // share the rest, the name on up to two lines, so large text wraps the name rather than
-    // overflow.
+    ReviewColumnWidths? columns = ReviewColumns.of(context);
+    // The badge, the date and the amount each take the width of the widest of their kind in the
+    // list, at most a share of the row, so they line up across cards and the amounts end at the
+    // right edge. The name takes the rest, on up to two lines, so large text wraps the name rather
+    // than overflow.
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
       child: LayoutBuilder(
         builder: (context, constraints) => Row(
           children: [
             ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: min(48, constraints.maxWidth * 0.25),
-                maxWidth: constraints.maxWidth * 0.25,
-              ),
-              child: Align(alignment: AlignmentDirectional.centerStart, child: badge),
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.25),
+              child: _ColumnSlot(column: columns?.badge, child: badge),
             ),
             SizedBox(width: 6),
             Expanded(
-              flex: 5,
               child: TextFont(
                 text: name,
                 fontSize: 14,
@@ -133,35 +133,222 @@ class ReviewPairLine extends StatelessWidget {
               ),
             ),
             SizedBox(width: 6),
-            Flexible(
-              flex: 2,
-              child: TextFont(
-                text: date,
-                fontSize: 12,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textColor: getColor(context, "textLight"),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.2),
+              child: _ColumnSlot(
+                column: columns?.date,
+                child: TextFont(
+                  text: date,
+                  fontSize: 12,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textColor: getColor(context, "textLight"),
+                ),
               ),
             ),
             SizedBox(width: 8),
             ConstrainedBox(
               constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.4),
-              child: TextFont(
-                text: text,
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                textAlign: TextAlign.end,
-                maxLines: 2,
-                textColor: faintAmount
-                    ? getColor(context, "textLight")
-                    : amount < 0
-                    ? getColor(context, "expenseAmount")
-                    : getColor(context, "incomeAmount"),
+              child: _ColumnSlot(
+                column: columns?.amount,
+                alignEnd: true,
+                child: TextFont(
+                  text: text,
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  textAlign: TextAlign.end,
+                  maxLines: 2,
+                  textColor: faintAmount
+                      ? getColor(context, "textLight")
+                      : amount < 0
+                      ? getColor(context, "expenseAmount")
+                      : getColor(context, "incomeAmount"),
+                ),
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+// The columns of the review cards below it: the badge, the date and the amount columns, each as
+// wide as the widest of its cells laid out under it. When `resetKey` changes, such as when the list
+// shows other cards, the columns measure their cells again. A card without columns above it makes
+// its own, so its lines still align.
+class ReviewColumns extends StatefulWidget {
+  const ReviewColumns({required this.child, this.resetKey, super.key});
+
+  final Widget child;
+  final Object? resetKey;
+
+  // Returns the columns above `context`, or null outside them.
+  static ReviewColumnWidths? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_ReviewColumnsScope>()?.widths;
+
+  @override
+  State<ReviewColumns> createState() => _ReviewColumnsState();
+}
+
+class ReviewColumnWidths {
+  final ReviewColumnWidth badge = ReviewColumnWidth();
+  final ReviewColumnWidth date = ReviewColumnWidth();
+  final ReviewColumnWidth amount = ReviewColumnWidth();
+
+  List<ReviewColumnWidth> get all => [badge, date, amount];
+}
+
+class _ReviewColumnsState extends State<ReviewColumns> {
+  final ReviewColumnWidths widths = ReviewColumnWidths();
+
+  @override
+  void didUpdateWidget(ReviewColumns oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.resetKey != widget.resetKey) {
+      for (ReviewColumnWidth w in widths.all) {
+        w.remeasure();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    for (ReviewColumnWidth w in widths.all) {
+      w.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _ReviewColumnsScope(widths: widths, child: widget.child);
+}
+
+class _ReviewColumnsScope extends InheritedWidget {
+  const _ReviewColumnsScope({required this.widths, required super.child});
+
+  final ReviewColumnWidths widths;
+
+  @override
+  bool updateShouldNotify(_ReviewColumnsScope oldWidget) => oldWidget.widths != widths;
+}
+
+// The width of one column. Cells report their widths as they lay out, and the widest one becomes the
+// width after the frame, so layout never changes it midway.
+class ReviewColumnWidth extends ChangeNotifier {
+  double value = 0;
+  // The widest cell reported since the last remeasure.
+  double _widest = 0;
+  bool _commitScheduled = false;
+  bool _disposed = false;
+
+  void report(double width) {
+    if (width <= _widest) return;
+    _widest = width;
+    _scheduleCommit();
+  }
+
+  // Has every cell lay out and report again; the width keeps its value until they have.
+  void remeasure() {
+    _widest = 0;
+    notifyListeners();
+    _scheduleCommit();
+  }
+
+  void _scheduleCommit() {
+    if (_commitScheduled) return;
+    _commitScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _commitScheduled = false;
+      if (_disposed || _widest == value) return;
+      value = _widest;
+      notifyListeners();
+    });
+    SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
+
+// Lays out a cell at its own width and takes its column's width, at most the incoming maximum. The
+// cell sits at the start, or at the end with `alignEnd`.
+class _ColumnSlot extends SingleChildRenderObjectWidget {
+  const _ColumnSlot({required this.column, this.alignEnd = false, required super.child});
+
+  final ReviewColumnWidth? column;
+  final bool alignEnd;
+
+  @override
+  _RenderColumnSlot createRenderObject(BuildContext context) =>
+      _RenderColumnSlot(column, alignEnd, Directionality.of(context));
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderColumnSlot renderObject) {
+    renderObject
+      ..column = column
+      ..alignEnd = alignEnd
+      ..textDirection = Directionality.of(context);
+  }
+}
+
+class _RenderColumnSlot extends RenderShiftedBox {
+  _RenderColumnSlot(this._column, this._alignEnd, this._textDirection) : super(null);
+
+  ReviewColumnWidth? _column;
+  bool _alignEnd;
+  TextDirection _textDirection;
+
+  set column(ReviewColumnWidth? value) {
+    if (value == _column) return;
+    if (attached) _column?.removeListener(markNeedsLayout);
+    _column = value;
+    if (attached) _column?.addListener(markNeedsLayout);
+    markNeedsLayout();
+  }
+
+  set alignEnd(bool value) {
+    if (value == _alignEnd) return;
+    _alignEnd = value;
+    markNeedsLayout();
+  }
+
+  set textDirection(TextDirection value) {
+    if (value == _textDirection) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _column?.addListener(markNeedsLayout);
+  }
+
+  @override
+  void detach() {
+    _column?.removeListener(markNeedsLayout);
+    super.detach();
+  }
+
+  @override
+  void performLayout() {
+    RenderBox? cell = child;
+    if (cell == null) {
+      size = constraints.smallest;
+      return;
+    }
+    cell.layout(constraints.loosen(), parentUsesSize: true);
+    double own = cell.size.width;
+    _column?.report(own);
+    size = constraints.constrain(Size(max(own, _column?.value ?? 0), cell.size.height));
+    bool atRight = _alignEnd != (_textDirection == TextDirection.rtl);
+    (cell.parentData as BoxParentData).offset = Offset(
+      atRight ? size.width - cell.size.width : 0,
+      (size.height - cell.size.height) / 2,
     );
   }
 }
@@ -216,7 +403,7 @@ class ReviewCardFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Color faint = getColor(context, "textLight");
-    return _ReviewCardScope(
+    Widget card = _ReviewCardScope(
       account: account,
       child: ExternalCard(
         child: Column(
@@ -278,6 +465,7 @@ class ReviewCardFrame extends StatelessWidget {
         ),
       ),
     );
+    return ReviewColumns.of(context) == null ? ReviewColumns(child: card) : card;
   }
 }
 
