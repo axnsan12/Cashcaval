@@ -18,7 +18,8 @@ name: Deploy site
 # of the job that builds them and of the local actions, so a deploy that changes neither reuses them
 # instead of building them again. A tag whose release exists deploys the APK of that release again,
 # so each tag stands for one APK. The APK job checks the signature of a reused APK just like a new
-# one.
+# one. The APK is named cashcaval-<version>.apk, with the version from budget/pubspec.yaml. A release
+# made before that has cashcaval.apk, which a deploy of its tag keeps using under that name.
 
 on:
   push:
@@ -220,16 +221,33 @@ jobs:
             cat .github/actions/*/action.yml
           } | sha256sum | cut -c 1-16)
           echo "key=$GITHUB_JOB-$(git rev-parse HEAD:budget)-$recipe" >> "$GITHUB_OUTPUT"
-      # A tag whose release exists deploys the APK of that release again.
+      # APK_FILE is the name of the APK in the release and in the later steps' files.
+      - name: Name the APK
+        run: |
+          version=$(sed -n 's/^version: *//p' pubspec.yaml)
+          version=${version%%+*}
+          if [ -z "$version" ]; then
+            echo "::error::budget/pubspec.yaml has no version."
+            exit 1
+          fi
+          echo "APK_FILE=cashcaval-$version.apk" >> "$GITHUB_ENV"
+      # A tag whose release exists deploys the APK of that release again, under the name it has there.
+      # A release made before the APK carried the version holds cashcaval.apk.
       - name: Fetch the APK of the tag's release
         id: released
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern cashcaval.apk \
+          if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'cashcaval*.apk' \
               --dir "$RUNNER_TEMP/download" 2>/dev/null; then
-            echo "The release $TAG exists. This deploy uses its APK."
+            files=("$RUNNER_TEMP"/download/cashcaval*.apk)
+            if [ ${#files[@]} -ne 1 ]; then
+              echo "::error::The release $TAG holds ${#files[@]} APKs: ${files[*]##*/}"
+              exit 1
+            fi
+            echo "APK_FILE=${files[0]##*/}" >> "$GITHUB_ENV"
+            echo "The release $TAG exists. This deploy uses its APK, ${files[0]##*/}."
             echo "found=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Restore the APK of this source
@@ -237,7 +255,7 @@ jobs:
         if: steps.released.outputs.found != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/download/cashcaval.apk
+          path: ${{ runner.temp }}/download/${{ env.APK_FILE }}
           key: ${{ steps.build.outputs.key }}
       - name: Decide whether to build
         if: steps.released.outputs.found != 'true' && steps.cached.outputs.cache-hit != 'true'
@@ -292,7 +310,7 @@ jobs:
         run: |
           flutter build apk --release --target-platform android-arm64
           mkdir -p "$RUNNER_TEMP/download"
-          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/download/cashcaval.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/download/$APK_FILE"
       # Saves the Gradle caches as soon as the build succeeds, so a later failing step doesn't
       # cost them.
       - name: Keep the Gradle caches
@@ -308,7 +326,7 @@ jobs:
         run: rm -f android/key.properties "$RUNNER_TEMP/cashcaval-upload.jks"
       - name: Check the signature
         run: |
-          apk="$RUNNER_TEMP/download/cashcaval.apk"
+          apk="$RUNNER_TEMP/download/$APK_FILE"
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
           # apksigner names the signer "Signer #1" or "V2 Signer", depending on its version and on
           # the signature schemes of the APK. Every signer must carry the release certificate.
@@ -327,7 +345,7 @@ jobs:
         if: env.BUILD == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/download/cashcaval.apk
+          path: ${{ runner.temp }}/download/${{ env.APK_FILE }}
           key: ${{ steps.build.outputs.key }}
       # latest.json describes the release for the site, which shows it under the download button.
       - name: Describe the release
@@ -335,20 +353,20 @@ jobs:
           TAG: ${{ github.ref_name }}
           COMMIT: ${{ needs.authorize.outputs.commit }}
         run: |
-          apk="$RUNNER_TEMP/download/cashcaval.apk"
+          apk="$RUNNER_TEMP/download/$APK_FILE"
           version=$(sed -n 's/^version: *//p' pubspec.yaml)
           mkdir -p "$RUNNER_TEMP/latest"
           jq --null-input --arg version "${version%%+*}" --arg tag "$TAG" \
             --argjson size "$(stat -c %s "$apk")" --arg sha256 "$(sha256sum "$apk" | cut -d ' ' -f 1)" \
-            --arg commit "$COMMIT" \
-            --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/cashcaval.apk" \
+            --arg commit "$COMMIT" --arg file "$APK_FILE" \
+            --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$APK_FILE" \
             --arg page "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" \
-            '{$version, $tag, $size, $sha256, $commit, $url, $page}' > "$RUNNER_TEMP/latest/latest.json"
+            '{$version, $tag, $size, $sha256, $commit, $file, $url, $page}' > "$RUNNER_TEMP/latest/latest.json"
           cat "$RUNNER_TEMP/latest/latest.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: apk
-          path: ${{ runner.temp }}/download/cashcaval.apk
+          path: ${{ runner.temp }}/download/${{ env.APK_FILE }}
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -387,10 +405,11 @@ jobs:
           dir="$RUNNER_TEMP/release"
           sha256=$(jq -r .sha256 "$dir/latest.json")
           version=$(jq -r .version "$dir/latest.json")
+          file=$(jq -r .file "$dir/latest.json")
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern cashcaval.apk \
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$file" \
               --dir "$RUNNER_TEMP/released"
-            released=$(sha256sum "$RUNNER_TEMP/released/cashcaval.apk" | cut -d ' ' -f 1)
+            released=$(sha256sum "$RUNNER_TEMP/released/$file" | cut -d ' ' -f 1)
             if [ "$released" != "$sha256" ]; then
               echo "::error::The release $TAG holds another APK, with the SHA-256 $released."
               exit 1
@@ -401,9 +420,9 @@ jobs:
           {
             echo "Cashcaval $version for Android phones with 64-bit ARM processors."
             echo
-            echo "SHA-256 of \`cashcaval.apk\`: \`$sha256\`"
+            echo "SHA-256 of \`$file\`: \`$sha256\`"
           } > "$RUNNER_TEMP/notes.md"
-          gh release create "$TAG" "$dir/cashcaval.apk" --repo "$GITHUB_REPOSITORY" --verify-tag \
+          gh release create "$TAG" "$dir/$file" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --draft --title "Cashcaval $version" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
           echo "Published $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"

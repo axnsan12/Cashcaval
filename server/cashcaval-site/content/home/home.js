@@ -1,6 +1,7 @@
 // Shows the version, size and SHA-256 of the release under the download button, and points the
-// button at that release's APK on GitHub. The deploy writes /download/latest.json. Without it the
-// line stays hidden and the button keeps its link to the latest release.
+// button at that release's APK on GitHub, whose file name carries the version. The deploy writes
+// /download/latest.json. Without it the line stays hidden and the button keeps its link to the page
+// of the latest release.
 fetch("/download/latest.json", { cache: "no-cache" })
   .then((response) => (response.ok ? response.json() : null))
   .then((release) => {

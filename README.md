@@ -11,7 +11,7 @@ front.
 - App id: `me.cvjd.cashcaval`
 - Website: <https://cashcaval.cvjd.me>, with the web app at <https://cashcaval.cvjd.me/app/>
 - Android APK: [Releases](https://github.com/axnsan12/Cashcaval/releases). Each tag `v<version>` on
-  `main` publishes one ([docs/google-cloud-setup.md §6](docs/google-cloud-setup.md#deployment-from-github))
+  `main` publishes one, as `cashcaval-<version>.apk` ([docs/google-cloud-setup.md §6](docs/google-cloud-setup.md#deployment-from-github))
 - License: GPL-3.0, the same as Cashew (see [LICENSE](LICENSE)); third-party assets are listed in
   [NOTICE.md](NOTICE.md)
 

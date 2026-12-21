@@ -270,7 +270,10 @@ titles of the pull requests merged since the previous tag, which is why a pull r
 what it delivers (§7).
 
 The Deploy site workflow then builds the web app and the APK, checks the signing certificate,
-publishes the GitHub release and pushes the images. It runs only for the repository owner, and it
+publishes the GitHub release and pushes the images. The release's APK is named
+`cashcaval-<version>.apk`, such as `cashcaval-7.0.1.apk`, after the version in `pubspec.yaml`
+without its build number. A local `flutter build apk --release` keeps Flutter's own file name,
+`app-release.apk`. It runs only for the repository owner, and it
 refuses a tag that doesn't match the version or isn't on `main`. Agents start it only when asked.
 
 ## 9. What never goes in the repository

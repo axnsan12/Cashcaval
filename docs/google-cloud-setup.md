@@ -207,7 +207,7 @@ content/download/    latest.json, which the deploy workflow adds
 | `/`, `/policy.html`, `/faq.html` | The pages in `home/`, with a Content-Security-Policy that allows requests to the site only. `policy.html` holds the privacy policy and the terms of use, under Cashew's name for that page. The OAuth consent screen links the home page and both parts of the policy (§2), and the app links the policy and the FAQ |
 | `/privacy.html` | `301` to `/policy.html` |
 | `/app/` | The web build, built with `--base-href /app/`, with `try_files` falling back to `/app/index.html` and `Cache-Control: no-cache`. `/app` redirects to `/app/` |
-| `/download/latest.json` | The release of the last deploy (below): its version, tag, size, SHA-256 and commit, and the URLs of its APK and its page on GitHub, with `Cache-Control: no-cache`. The home page shows them under its download button and points the button at that APK. Without the file the button leads to the latest release |
+| `/download/latest.json` | The release of the last deploy (below): its version, tag, size, SHA-256 and commit, the APK's file name and URL, and the URL of its page on GitHub, with `Cache-Control: no-cache`. The home page shows them under its download button and points the button at that APK, whose name carries the version, so the page reads it from this file. Without the file the button leads to the page of the latest release |
 | `/<route>` of an automation link | `302` to `/app/<route>` with the query, so a link opens the web app where Cashcaval isn't installed ([automation-links.md](automation-links.md)). The list matches `AppLinkRoute`, which `test/app_links_test.dart` checks |
 | `/.well-known/assetlinks.json` | `well-known/assetlinks.json` as `application/json` (§5) |
 | `/eb/callback` | `eb/callback/index.html` with `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and a Content-Security-Policy that allows the page no requests |
@@ -337,11 +337,14 @@ server under `/api/`.
      (`--target-platform android-arm64`, about 48 MB instead of 125 MB with 32-bit ARM and x86_64)
      and deletes the keystore and the file. Either way it refuses the APK unless `apksigner` reports
      the release certificate's SHA-256 for every signer, and writes `latest.json`.
-  4. `release` publishes the APK as `cashcaval.apk` in the GitHub release of the tag, titled
+  4. `release` publishes the APK as `cashcaval-<version>.apk` (the version from `budget/pubspec.yaml`
+     without its build number, such as `cashcaval-7.0.1.apk`) in the GitHub release of the tag, titled
      "Cashcaval <version>", with its SHA-256 and notes that GitHub generates from the changes since
      the previous release, and marks it as the latest release. It creates the release as a draft,
      attaches the APK and then publishes it, as a repository with immutable releases requires. A
-     release that exists already must hold the same APK. This job alone has `contents: write`.
+     release that exists already must hold the same APK. A release made while the APK was still called
+     `cashcaval.apk` keeps that name, and a deploy of its tag reuses it under that name. This job alone
+     has `contents: write`.
   5. `publish` builds the site image with the web app and `latest.json`, and the server image, runs
      `test-image.sh --full --api` on them, and pushes both as `latest`, `v<version>` and
      `sha-<commit>` with the workflow's own token (`packages: write`, in this job only). The first
