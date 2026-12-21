@@ -205,7 +205,10 @@ class ExternalImporter {
       List<(String, ParsedRow)> incoming = [
         for (int i = 0; i < rows.length; i++) (refs[i], rows[i]),
       ];
-      ReplacementPlan plan = source.kind == ExternalSourceKind.statement &&
+      // A scan covers the days it showed, like a statement its period (§7.3). A scan that skipped rows
+      // asks for no replacement, because it does not know which days it missed.
+      ReplacementPlan plan = (source.kind == ExternalSourceKind.statement ||
+                  (source.kind == ExternalSourceKind.scan && request.complete)) &&
               request.periodStart != null &&
               request.periodEnd != null
           ? planStatementReplacement(

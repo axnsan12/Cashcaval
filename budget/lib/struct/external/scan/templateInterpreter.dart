@@ -190,11 +190,11 @@ class ScanTemplate implements ScanRowReader {
         ScanDate? date = dateText == null
             ? null
             : readScanDate(dateText, context.today, dayFirst: context.dayFirst);
-        if (date != null) {
+        if (date != null || (context.maskedSamples && dateText != null)) {
           return ScanRow(
             texts: texts,
             kind: ScanRowKind.heading,
-            headingDate: DateTime(date.date.year, date.date.month, date.date.day),
+            headingDate: date == null ? null : DateTime(date.date.year, date.date.month, date.date.day),
             headingText: dateText,
             top: top,
           );
@@ -324,7 +324,7 @@ class ExpectedScanRow {
   const ExpectedScanRow({
     required this.index,
     required this.kind,
-    this.date,
+    this.dateText,
     this.amount,
     this.currency,
     this.merchant,
@@ -335,7 +335,9 @@ class ExpectedScanRow {
   final int index;
   // "transaction", "heading" or "noise".
   final String kind;
-  final DateTime? date;
+  // The date as the row prints it. With masked digits a date is no real date, so the check compares
+  // the text the template captured, not a parsed day.
+  final String? dateText;
   final double? amount;
   final String? currency;
   final String? merchant;
@@ -345,7 +347,7 @@ class ExpectedScanRow {
   Map<String, Object?> toJson() => {
         "row": index,
         "kind": kind,
-        if (date != null) "date": "${date!.year.toString().padLeft(4, '0')}-${date!.month.toString().padLeft(2, '0')}-${date!.day.toString().padLeft(2, '0')}",
+        if (dateText != null) "date_text": dateText,
         if (amount != null) "amount": amount,
         if (currency != null) "currency": currency,
         if (merchant != null) "merchant": merchant,
@@ -367,9 +369,6 @@ class ScanDisagreement {
   @override
   String toString() => "Row ${index + 1}: $field should be $expected, the template gave $actual.";
 }
-
-String _day(DateTime d) =>
-    "${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}";
 
 // Runs `template` on the sample rows and compares each with what Gemini said it is. Returns every
 // field that disagrees: the row's kind, then its date, amount, currency, merchant and status. A
@@ -400,23 +399,18 @@ List<ScanDisagreement> checkScanTemplate(
       continue;
     }
     if (want.kind == "heading") {
-      if (want.date != null && got.headingDate != null && _day(want.date!) != _day(got.headingDate!)) {
+      if (want.dateText != null && foldScanText(got.headingText ?? "") != foldScanText(want.dateText!)) {
         out.add(ScanDisagreement(
-            index: i, field: "date", expected: _day(want.date!), actual: _day(got.headingDate!)));
+            index: i, field: "date", expected: want.dateText!, actual: got.headingText ?? "none"));
       }
       continue;
     }
     if (want.kind != "transaction") continue;
     ScanFields f = got.fields!;
-    if (want.date != null) {
-      DateTime? own = f.date ?? got.headingDate;
-      if (own == null || _day(own) != _day(want.date!)) {
-        out.add(ScanDisagreement(
-            index: i,
-            field: "date",
-            expected: _day(want.date!),
-            actual: own == null ? "none" : _day(own)));
-      }
+    if (want.dateText != null &&
+        foldScanText(f.dateText ?? got.headingText ?? "") != foldScanText(want.dateText!)) {
+      out.add(ScanDisagreement(
+          index: i, field: "date", expected: want.dateText!, actual: f.dateText ?? "none"));
     }
     if (want.amount != null && (f.amount == null || (f.amount! - want.amount!).abs() > 0.005)) {
       out.add(ScanDisagreement(

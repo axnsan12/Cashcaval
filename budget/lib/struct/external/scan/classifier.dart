@@ -10,7 +10,12 @@ import 'package:budget/struct/merchantNames.dart';
 
 // What a reader needs to know about the scan.
 class ScanContext {
-  const ScanContext({required this.today, this.dayFirst = true, this.accountCurrency});
+  const ScanContext({
+    required this.today,
+    this.dayFirst = true,
+    this.accountCurrency,
+    this.maskedSamples = false,
+  });
 
   // The day the scan runs, which resolves "Today" and dates without a year.
   final DateTime today;
@@ -18,6 +23,9 @@ class ScanContext {
   // The lower-case currency code of the external account, which tells a row's own amount from its
   // original amount in a foreign currency.
   final String? accountCurrency;
+  // True when the rows are samples whose digits were masked: a date can then be impossible, such as
+  // day 37, and a template is checked on its patterns without needing a valid date.
+  final bool maskedSamples;
 }
 
 // Turns the texts of one row into a ScanRow. The generic reader works by shape; a template reader

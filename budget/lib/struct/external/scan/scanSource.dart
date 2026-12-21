@@ -1,0 +1,195 @@
+import 'dart:convert';
+
+import 'package:budget/database/externalEnums.dart';
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/external/externalImporter.dart';
+import 'package:budget/struct/external/matchRunner.dart';
+import 'package:budget/struct/external/parsedRow.dart';
+import 'package:budget/struct/external/scan/classifier.dart';
+import 'package:budget/struct/external/scan/scanRows.dart' show ScanBalance;
+import 'package:budget/struct/external/scan/scanSession.dart';
+import 'package:budget/struct/external/scan/templateInterpreter.dart';
+
+// The scan source of an external account (docs/features/external-accounts.md §5.4): which app it
+// reads, which template that app's rows use, and how a finished scan becomes rows.
+//
+// A scan source's config: {"package": "<app>", "appLabel": "<name>", "templatePk": "<template>"}.
+// Without a template the generic rules read the app's rows.
+
+class ScanSourceConfig {
+  const ScanSourceConfig({this.package, this.appLabel, this.templatePk});
+
+  factory ScanSourceConfig.of(Map<String, dynamic> config) => ScanSourceConfig(
+        package: config["package"] as String?,
+        appLabel: config["appLabel"] as String?,
+        templatePk: config["templatePk"] as String?,
+      );
+
+  final String? package;
+  final String? appLabel;
+  final String? templatePk;
+
+  bool get hasApp => package != null && package!.isNotEmpty;
+}
+
+// A stored scan template with the app version it was built for.
+class StoredScanTemplate {
+  const StoredScanTemplate({required this.pk, required this.template, this.appVersion, this.origin});
+
+  final String pk;
+  final ScanTemplate template;
+  final String? appVersion;
+  final ExternalTemplateOrigin? origin;
+}
+
+const String _versionKey = "appVersion";
+
+// Returns the definition to store for `template`: its JSON with the app version.
+Map<String, Object?> scanTemplateDefinition(ScanTemplate template, {String? appVersion}) => {
+      ...template.toJson(),
+      if (appVersion != null) _versionKey: appVersion,
+    };
+
+// Reads a stored scan template. Returns null when its definition is not a usable scan template.
+StoredScanTemplate? storedScanTemplate(ExternalParseTemplate row) {
+  try {
+    Object? json = jsonDecode(row.definition);
+    ScanTemplate? template = ScanTemplate.fromJson(json);
+    if (template == null || !template.isValid) return null;
+    return StoredScanTemplate(
+      pk: row.externalParseTemplatePk,
+      template: template,
+      appVersion: (json as Map)[_versionKey] as String?,
+      origin: row.origin,
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
+// Returns the template a scan of `source` uses: the one its config names, else the newest stored
+// for the app. Null when the app has none, so the generic rules apply.
+Future<StoredScanTemplate?> scanTemplateOfSource(FinanceDatabase db, ExternalSource source) async {
+  Map<String, dynamic> config = db.externalAccountsDao.configOf(source);
+  ScanSourceConfig scan = ScanSourceConfig.of(config);
+  if (scan.templatePk != null) {
+    ExternalParseTemplate? row = await db.externalAccountsDao.getTemplate(scan.templatePk!);
+    StoredScanTemplate? stored = row == null ? null : storedScanTemplate(row);
+    if (stored != null) return stored;
+  }
+  if (!scan.hasApp) return null;
+  for (ExternalParseTemplate row in await db.externalAccountsDao.scanTemplatesOf(scan.package!)) {
+    StoredScanTemplate? stored = storedScanTemplate(row);
+    if (stored != null) return stored;
+  }
+  return null;
+}
+
+// Saves a confirmed template for the source's app and makes the source use it. Returns its key.
+Future<String> useScanTemplate(
+  FinanceDatabase db,
+  ExternalSource source, {
+  required ScanTemplate template,
+  required String? appVersion,
+  required List<List<String>> samples,
+  ExternalTemplateOrigin origin = ExternalTemplateOrigin.gemini,
+}) async {
+  ExternalAccountsDao dao = db.externalAccountsDao;
+  ScanSourceConfig scan = ScanSourceConfig.of(dao.configOf(source));
+  String pk = await dao.saveScanTemplate(
+    name: scan.appLabel ?? scan.package ?? "",
+    appPackage: scan.package ?? "",
+    definition: scanTemplateDefinition(template, appVersion: appVersion),
+    samples: [for (List<String> row in samples) row.join(scanRowSeparator)],
+    origin: origin,
+  );
+  await dao.setSourceConfig(source.externalSourcePk, "templatePk", pk);
+  return pk;
+}
+
+// Whether the preview offers to ask Gemini again: more than 20 % of the rows did not parse, and the
+// app is not at the version its template was built for.
+bool offerScanTemplateRefresh(ScanOutcome outcome, StoredScanTemplate? template, String? appVersion) =>
+    template != null &&
+    template.appVersion != null &&
+    appVersion != null &&
+    template.appVersion != appVersion &&
+    outcome.unparsedShare > 0.2;
+
+// Whether the preview offers a template from Gemini: more than 20 % of the rows of the transaction
+// lists did not parse, or the scan read screens that look like lists and got no row.
+bool offerScanTemplate(ScanOutcome outcome) =>
+    outcome.rejected.isNotEmpty && (outcome.unparsedShare > 0.2 || outcome.transactions.isEmpty);
+
+// What the preview shows of a finished scan.
+class ScanPreview {
+  const ScanPreview({
+    required this.outcome,
+    required this.rows,
+    required this.replacedRows,
+    this.template,
+  });
+
+  final ScanOutcome outcome;
+  final List<ParsedRow> rows;
+  // How many of the source's rows lie in the days the scan covered: the import replaces them.
+  final int replacedRows;
+  final StoredScanTemplate? template;
+}
+
+// Builds the preview of a scan for the account.
+Future<ScanPreview> previewScan(
+  FinanceDatabase db, {
+  required ExternalAccount account,
+  required ExternalSource source,
+  required ScanOutcome outcome,
+  StoredScanTemplate? template,
+}) async {
+  List<ParsedRow> rows = scanParsedRows(
+    outcome,
+    accountCurrency: account.currency,
+    parserVersion: template?.pk ?? scanClassifierVersion,
+  );
+  int replaced = outcome.firstDay == null || outcome.lastDay == null || outcome.gaps > 0
+      ? 0
+      : await db.externalAccountsDao.sourceRowsPostedIn(
+          source.externalSourcePk, outcome.firstDay!, outcome.lastDay!);
+  return ScanPreview(outcome: outcome, rows: rows, replacedRows: replaced, template: template);
+}
+
+// Imports a previewed scan: the rows replace the source's rows on the days the scan covered, unless
+// the scan skipped rows. The account's balance that the screens showed is saved as an app-screen
+// balance. Matching runs afterwards.
+Future<ExternalImportResult> importScan(
+  FinanceDatabase db, {
+  required ExternalAccount account,
+  required ExternalSource source,
+  required ScanPreview preview,
+  ExternalImporter? importer,
+}) async {
+  ScanOutcome outcome = preview.outcome;
+  ExternalImportResult result = await (importer ?? ExternalImporter(db, convert: datedConverter(account.currency)))
+      .apply(
+    ExternalImportRequest(
+      accountPk: account.externalAccountPk,
+      sourcePk: source.externalSourcePk,
+      rows: preview.rows,
+      periodStart: outcome.firstDay,
+      periodEnd: outcome.lastDay,
+      complete: outcome.gaps == 0,
+      parserId: preview.template?.pk ?? scanClassifierVersion,
+    ),
+  );
+  ScanBalance? balance = outcome.balance;
+  if (balance != null && balance.currency == account.currency.toLowerCase()) {
+    await db.externalAccountsDao.saveSourceBalance(
+      accountPk: account.externalAccountPk,
+      sourcePk: source.externalSourcePk,
+      type: ExternalBalanceType.appScreen,
+      amount: balance.amount,
+      referenceDate: outcome.balanceAt ?? DateTime.now(),
+    );
+  }
+  if (result.importPk != null) await runMatchingForAccount(db, account.externalAccountPk);
+  return result;
+}

@@ -118,20 +118,20 @@ void main() {
       ["Kaufland", "11 dec", "+140.00 RON"],
     ];
     List<ExpectedScanRow> expected = [
-      const ExpectedScanRow(index: 0, kind: "heading"),
-      ExpectedScanRow(
+      const ExpectedScanRow(index: 0, kind: "heading", dateText: "Azi"),
+      const ExpectedScanRow(
         index: 1,
         kind: "transaction",
-        date: DateTime(2026, 12, 12),
+        dateText: "12 dec",
         amount: -12.4,
         currency: "ron",
         merchant: "Starbucks",
         status: "pending",
       ),
-      ExpectedScanRow(
+      const ExpectedScanRow(
         index: 2,
         kind: "transaction",
-        date: DateTime(2026, 12, 11),
+        dateText: "11 dec",
         amount: 140,
         currency: "RON",
         merchant: "KAUFLAND",
@@ -146,10 +146,10 @@ void main() {
     test("lists every disagreeing field", () {
       List<ExpectedScanRow> wrong = [
         expected[0],
-        ExpectedScanRow(
+        const ExpectedScanRow(
           index: 1,
           kind: "transaction",
-          date: DateTime(2026, 12, 13),
+          dateText: "13 dec",
           amount: 12.4,
           merchant: "Starbucks",
           status: "booked",
@@ -159,6 +159,30 @@ void main() {
       List<ScanDisagreement> d = checkScanTemplate(meridianTemplate(), samples, wrong, context);
       expect(d.map((e) => "${e.index}:${e.field}").toList(), ["1:date", "1:amount", "1:status", "2:kind"]);
       expect(d.first.toString(), contains("Row 2"));
+    });
+
+    test("checks masked samples whose dates are impossible", () {
+      ScanContext masked = ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron", maskedSamples: true);
+      List<List<String>> maskedSamples = [
+        ["37 dec"],
+        ["Starbucks", "58 dec", "-73.40 RON"],
+      ];
+      ScanTemplate t = ScanTemplate(
+        fields: {
+          "merchant": r"^(?<merchant>[^|]+?) \|",
+          "amount": r"(?<sign>[-+])?(?<amount>[\d.,]+) (?<currency>[A-Z]{3})",
+          "date": r"\| (?<date>\d{1,2} \w+) \|",
+        },
+        headingPattern: r"^(?<date>\d{1,2} \w+)$",
+        decimalSeparator: ".",
+      );
+      List<ExpectedScanRow> want = const [
+        ExpectedScanRow(index: 0, kind: "heading", dateText: "37 dec"),
+        ExpectedScanRow(
+            index: 1, kind: "transaction", dateText: "58 dec", amount: -73.4, currency: "RON", merchant: "Starbucks"),
+      ];
+      expect(checkScanTemplate(t, maskedSamples, want, masked), isEmpty);
+      expect(checkScanTemplate(t, maskedSamples, want, context), isNotEmpty);
     });
 
     test("reports a sample that Gemini did not parse", () {

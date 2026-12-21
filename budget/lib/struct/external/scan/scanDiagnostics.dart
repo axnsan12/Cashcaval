@@ -1,0 +1,527 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:budget/struct/external/scan/scanRows.dart';
+import 'package:budget/struct/external/scan/scanSession.dart';
+import 'package:budget/struct/external/scan/scanSnapshot.dart';
+import 'package:budget/struct/external/scan/snapshotAligner.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
+// Diagnostics of the scan (docs/diagnostics.md, docs/features/external-accounts.md §5.4). While a scan
+// runs, the recorder keeps what the scan saw and decided, so a scan that misreads an app can be
+// explained: the raw accessibility trees of the screens it looked at, what the classifier decided
+// for each screen and row, what the aligner did, how a template fared and how long it took.
+//
+// Recording starts with the scan and ends with it: nothing is recorded outside a scan session. The
+// sessions stay on the device, in a ring buffer that is capped by count, by size and by age, and the
+// user can clear it. Nothing leaves the device unless the user sends or saves a bundle.
+
+const int scanDiagnosticsFormat = 1;
+
+// How a session ended up, in one word, for the list on the diagnostics page.
+enum ScanSessionVerdict {
+  // Rows were read and few were left out.
+  ok,
+  // The scan saw no screen it could use.
+  noScreens,
+  // Screens were read but no transaction rows came out.
+  noRows,
+  // More than 20 % of the rows of the transaction lists did not parse.
+  someUnparsed,
+  // The app hides its rows from the scan.
+  hidden,
+  // A Gemini template failed its self-check.
+  templateFailed,
+}
+
+// The limits of the ring buffer.
+class ScanDiagnosticsLimits {
+  const ScanDiagnosticsLimits({
+    this.maxSnapshotsPerSession = 80,
+    this.maxBytesPerSession = 3 << 20,
+    this.maxSessions = 10,
+    this.maxTotalBytes = 20 << 20,
+    this.maxAge = const Duration(days: 5),
+  });
+
+  // Raw snapshots kept in one session; the oldest go first.
+  final int maxSnapshotsPerSession;
+  final int maxBytesPerSession;
+  final int maxSessions;
+  final int maxTotalBytes;
+  // Sessions older than this are deleted.
+  final Duration maxAge;
+}
+
+// What the list shows of a stored session.
+class ScanSessionMeta {
+  const ScanSessionMeta({
+    required this.id,
+    required this.startedAt,
+    required this.package,
+    this.appLabel,
+    this.appVersion,
+    this.cashcavalVersion,
+    this.rows = 0,
+    this.rejected = 0,
+    this.snapshots = 0,
+    this.transactionScreens = 0,
+    this.otherScreens = 0,
+    this.gaps = 0,
+    this.verdict = ScanSessionVerdict.ok,
+    this.flagged = false,
+    this.sizeBytes = 0,
+    this.usedTemplate = false,
+  });
+
+  final String id;
+  final DateTime startedAt;
+  final String package;
+  final String? appLabel;
+  final String? appVersion;
+  final String? cashcavalVersion;
+  final int rows;
+  final int rejected;
+  final int snapshots;
+  final int transactionScreens;
+  final int otherScreens;
+  final int gaps;
+  final ScanSessionVerdict verdict;
+  // The user said this scan did not parse properly.
+  final bool flagged;
+  final int sizeBytes;
+  final bool usedTemplate;
+
+  Map<String, Object?> toJson() => {
+        "id": id,
+        "startedAt": startedAt.toIso8601String(),
+        "package": package,
+        if (appLabel != null) "appLabel": appLabel,
+        if (appVersion != null) "appVersion": appVersion,
+        if (cashcavalVersion != null) "cashcavalVersion": cashcavalVersion,
+        "rows": rows,
+        "rejected": rejected,
+        "snapshots": snapshots,
+        "transactionScreens": transactionScreens,
+        "otherScreens": otherScreens,
+        "gaps": gaps,
+        "verdict": verdict.name,
+        "flagged": flagged,
+        "sizeBytes": sizeBytes,
+        "usedTemplate": usedTemplate,
+      };
+
+  static ScanSessionMeta fromJson(Map json) => ScanSessionMeta(
+        id: json["id"] as String,
+        startedAt: DateTime.parse(json["startedAt"] as String),
+        package: json["package"] as String? ?? "",
+        appLabel: json["appLabel"] as String?,
+        appVersion: json["appVersion"] as String?,
+        cashcavalVersion: json["cashcavalVersion"] as String?,
+        rows: (json["rows"] as num?)?.toInt() ?? 0,
+        rejected: (json["rejected"] as num?)?.toInt() ?? 0,
+        snapshots: (json["snapshots"] as num?)?.toInt() ?? 0,
+        transactionScreens: (json["transactionScreens"] as num?)?.toInt() ?? 0,
+        otherScreens: (json["otherScreens"] as num?)?.toInt() ?? 0,
+        gaps: (json["gaps"] as num?)?.toInt() ?? 0,
+        verdict: ScanSessionVerdict.values.asNameMap()[json["verdict"]] ?? ScanSessionVerdict.ok,
+        flagged: json["flagged"] == true,
+        sizeBytes: (json["sizeBytes"] as num?)?.toInt() ?? 0,
+        usedTemplate: json["usedTemplate"] == true,
+      );
+
+  ScanSessionMeta copyWith({bool? flagged, int? sizeBytes}) => ScanSessionMeta(
+        id: id,
+        startedAt: startedAt,
+        package: package,
+        appLabel: appLabel,
+        appVersion: appVersion,
+        cashcavalVersion: cashcavalVersion,
+        rows: rows,
+        rejected: rejected,
+        snapshots: snapshots,
+        transactionScreens: transactionScreens,
+        otherScreens: otherScreens,
+        gaps: gaps,
+        verdict: verdict,
+        flagged: flagged ?? this.flagged,
+        sizeBytes: sizeBytes ?? this.sizeBytes,
+        usedTemplate: usedTemplate,
+      );
+}
+
+// Returns the verdict of a finished scan.
+ScanSessionVerdict scanSessionVerdict(ScanOutcome outcome, {bool templateFailed = false}) {
+  if (templateFailed) return ScanSessionVerdict.templateFailed;
+  if (outcome.hidden) return ScanSessionVerdict.hidden;
+  if (outcome.snapshots == 0 || (outcome.transactionScreens == 0 && outcome.transactions.isEmpty)) {
+    return outcome.otherScreens > 0 || outcome.snapshots > 0
+        ? ScanSessionVerdict.noRows
+        : ScanSessionVerdict.noScreens;
+  }
+  if (outcome.transactions.isEmpty) return ScanSessionVerdict.noRows;
+  if (outcome.unparsedShare > 0.2) return ScanSessionVerdict.someUnparsed;
+  return ScanSessionVerdict.ok;
+}
+
+class _Entry {
+  _Entry(this.type, this.atMs, this.json, this.size);
+  final String type;
+  final int atMs;
+  // The entry as JSON text, encoded once.
+  final String json;
+  final int size;
+}
+
+// Records one scan session. Attach it to a ScanSession as its trace when the scan starts and
+// finish it when the scan ends. Never create one outside a scan.
+class ScanDiagnosticsRecorder extends ScanTrace {
+  ScanDiagnosticsRecorder({
+    required this.id,
+    required this.package,
+    this.appLabel,
+    this.appVersion,
+    this.cashcavalVersion,
+    this.limits = const ScanDiagnosticsLimits(),
+    DateTime? startedAt,
+    int Function()? nowMs,
+  })  : startedAt = startedAt ?? DateTime.now(),
+        _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch) {
+    _startMs = _nowMs();
+  }
+
+  final String id;
+  final String package;
+  final String? appLabel;
+  final String? appVersion;
+  final String? cashcavalVersion;
+  final ScanDiagnosticsLimits limits;
+  final DateTime startedAt;
+  final int Function() _nowMs;
+  late final int _startMs;
+
+  final Queue<_Entry> _entries = Queue();
+  int _bytes = 0;
+  int _snapshotCount = 0;
+  int _dropped = 0;
+  bool templateFailed = false;
+  bool usedTemplate = false;
+
+  // How many entries are held, for tests.
+  int get length => _entries.length;
+  int get snapshotCount => _snapshotCount;
+  int get bytes => _bytes;
+  int get dropped => _dropped;
+
+  void _add(String type, Map<String, Object?> data) {
+    String json = jsonEncode(data);
+    _Entry entry = _Entry(type, _nowMs() - _startMs, json, json.length);
+    _entries.addLast(entry);
+    _bytes += entry.size;
+    if (type == "snapshot") _snapshotCount++;
+    _trim();
+  }
+
+  // Drops the oldest raw snapshots first, so the decisions that explain a scan outlast the trees
+  // they were made on. Only when no snapshot is left does an old decision go.
+  void _trim() {
+    while (_snapshotCount > limits.maxSnapshotsPerSession ||
+        (_bytes > limits.maxBytesPerSession && _snapshotCount > 0)) {
+      _Entry? oldest = _entries.cast<_Entry?>().firstWhere((e) => e!.type == "snapshot", orElse: () => null);
+      if (oldest == null) break;
+      _entries.remove(oldest);
+      _bytes -= oldest.size;
+      _snapshotCount--;
+      _dropped++;
+    }
+    while (_bytes > limits.maxBytesPerSession && _entries.length > 1) {
+      _Entry first = _entries.removeFirst();
+      _bytes -= first.size;
+      _dropped++;
+    }
+  }
+
+  @override
+  void snapshot(ScanSnapshot snapshot) => _add("snapshot", snapshot.toJson());
+
+  @override
+  void reading(ScreenReading reading) => _add("reading", reading.toJson());
+
+  @override
+  void alignment(int sequence, AlignDecision decision) =>
+      _add("alignment", {"seq": sequence, ...decision.toJson()});
+
+  // Records the result of the template interpreter on a screen's rows: how many rows it read and
+  // how many it could not.
+  void templateRun({required String templateId, required int rows, required int rejected}) {
+    usedTemplate = true;
+    _add("template", {"template": templateId, "rows": rows, "rejected": rejected});
+  }
+
+  // Records one step of a Gemini template request: the attempt number, whether it passed the
+  // self-check and the disagreements. The data holds no key and no password.
+  void geminiAttempt({
+    required int attempt,
+    required bool passed,
+    List<Map<String, Object?>> disagreements = const [],
+    String? problem,
+  }) {
+    if (!passed) templateFailed = true;
+    _add("gemini", {
+      "attempt": attempt,
+      "passed": passed,
+      if (disagreements.isNotEmpty) "disagreements": disagreements,
+      if (problem != null) "problem": problem,
+    });
+  }
+
+  // Records a note: a timing or an event of the scan, such as "started" or "done".
+  void note(String text, [Map<String, Object?> data = const {}]) =>
+      _add("note", {"text": text, ...data});
+
+  // Returns the session as JSON, with the outcome's summary.
+  Map<String, Object?> toJson(ScanOutcome outcome, {bool flagged = false}) {
+    ScanSessionVerdict verdict = scanSessionVerdict(outcome, templateFailed: templateFailed);
+    return {
+      "format": scanDiagnosticsFormat,
+      "id": id,
+      "startedAt": startedAt.toIso8601String(),
+      "endedAt": DateTime.now().toIso8601String(),
+      "package": package,
+      if (appLabel != null) "appLabel": appLabel,
+      if (appVersion != null) "appVersion": appVersion,
+      if (cashcavalVersion != null) "cashcavalVersion": cashcavalVersion,
+      "usedTemplate": usedTemplate,
+      "flagged": flagged,
+      "verdict": verdict.name,
+      "summary": {
+        "rows": outcome.rowCount,
+        "rejected": outcome.rejected.length,
+        "snapshots": outcome.snapshots,
+        "transactionScreens": outcome.transactionScreens,
+        "otherScreens": outcome.otherScreens,
+        "gaps": outcome.gaps,
+        "unparsedShare": outcome.unparsedShare,
+        "hidden": outcome.hidden,
+        if (outcome.firstDay != null) "firstDay": outcome.firstDay!.toIso8601String(),
+        if (outcome.lastDay != null) "lastDay": outcome.lastDay!.toIso8601String(),
+        if (outcome.balance != null) "balance": outcome.balance!.toJson(),
+        "droppedEntries": _dropped,
+      },
+      "result": {
+        "accepted": [for (ScanRow r in outcome.transactions) r.toJson()],
+        "rejected": [for (ScanRow r in outcome.rejected) r.toJson()],
+      },
+      "events": [
+        for (_Entry e in _entries)
+          {"t": e.atMs, "type": e.type, "data": jsonDecode(e.json)},
+      ],
+    };
+  }
+
+  ScanSessionMeta meta(ScanOutcome outcome, {bool flagged = false}) => ScanSessionMeta(
+        id: id,
+        startedAt: startedAt,
+        package: package,
+        appLabel: appLabel,
+        appVersion: appVersion,
+        cashcavalVersion: cashcavalVersion,
+        rows: outcome.rowCount,
+        rejected: outcome.rejected.length,
+        snapshots: outcome.snapshots,
+        transactionScreens: outcome.transactionScreens,
+        otherScreens: outcome.otherScreens,
+        gaps: outcome.gaps,
+        verdict: scanSessionVerdict(outcome, templateFailed: templateFailed),
+        flagged: flagged,
+        usedTemplate: usedTemplate,
+      );
+}
+
+// Stores finished sessions in a directory: `<id>.json` for the session and `<id>.meta.json` for
+// what the list shows, so the list does not read the trees.
+class ScanDiagnosticsStore {
+  ScanDiagnosticsStore(this.directory, {this.limits = const ScanDiagnosticsLimits(), DateTime Function()? now})
+      : _now = now ?? DateTime.now;
+
+  final Directory directory;
+  final ScanDiagnosticsLimits limits;
+  final DateTime Function() _now;
+
+  // The store in the app's support directory.
+  static Future<ScanDiagnosticsStore> open({ScanDiagnosticsLimits limits = const ScanDiagnosticsLimits()}) async {
+    Directory support = await getApplicationSupportDirectory();
+    return ScanDiagnosticsStore(Directory("${support.path}/scan_diagnostics"), limits: limits);
+  }
+
+  File _session(String id) => File("${directory.path}/$id.json");
+  File _meta(String id) => File("${directory.path}/$id.meta.json");
+
+  // Saves a finished session and applies the limits. Never throws: a full disk loses the
+  // diagnostics, not the scan.
+  Future<void> save(ScanDiagnosticsRecorder recorder, ScanOutcome outcome, {bool flagged = false}) async {
+    if (kIsWeb) return;
+    try {
+      await directory.create(recursive: true);
+      String json = jsonEncode(recorder.toJson(outcome, flagged: flagged));
+      await _session(recorder.id).writeAsString(json, flush: true);
+      ScanSessionMeta meta = recorder.meta(outcome, flagged: flagged).copyWith(sizeBytes: json.length);
+      await _meta(recorder.id).writeAsString(jsonEncode(meta.toJson()), flush: true);
+      await prune();
+    } catch (e) {
+      debugPrint("Scan diagnostics: $e");
+    }
+  }
+
+  // Lists the stored sessions, the newest first. Deletes the ones past their age first.
+  Future<List<ScanSessionMeta>> list() async {
+    if (!await directory.exists()) return [];
+    await prune();
+    List<ScanSessionMeta> out = [];
+    await for (FileSystemEntity entity in directory.list()) {
+      if (entity is! File || !entity.path.endsWith(".meta.json")) continue;
+      try {
+        out.add(ScanSessionMeta.fromJson(jsonDecode(await entity.readAsString()) as Map));
+      } catch (_) {}
+    }
+    out.sort((a, b) => b.startedAt.compareTo(a.startedAt));
+    return out;
+  }
+
+  // Returns a session's full JSON, or null when it is gone.
+  Future<Map<String, Object?>?> read(String id) async {
+    File file = _session(id);
+    if (!await file.exists()) return null;
+    return (jsonDecode(await file.readAsString()) as Map).cast<String, Object?>();
+  }
+
+  // Marks a session as one that did not parse properly, or clears the mark.
+  Future<void> flag(String id, bool flagged) async {
+    Map<String, Object?>? session = await read(id);
+    if (session == null) return;
+    session["flagged"] = flagged;
+    await _session(id).writeAsString(jsonEncode(session), flush: true);
+    File meta = _meta(id);
+    if (await meta.exists()) {
+      ScanSessionMeta m = ScanSessionMeta.fromJson(jsonDecode(await meta.readAsString()) as Map);
+      await meta.writeAsString(jsonEncode(m.copyWith(flagged: flagged).toJson()), flush: true);
+    }
+  }
+
+  // Adds an event to a stored session: what happened after the scan ended, such as a Gemini
+  // template attempt.
+  Future<void> appendEvent(String id, String type, Map<String, Object?> data, {bool templateFailed = false}) async {
+    try {
+      Map<String, Object?>? session = await read(id);
+      if (session == null) return;
+      List events = (session["events"] as List?) ?? [];
+      DateTime started = DateTime.parse(session["startedAt"] as String);
+      events.add({"t": _now().difference(started).inMilliseconds, "type": type, "data": data});
+      session["events"] = events;
+      if (templateFailed) session["verdict"] = ScanSessionVerdict.templateFailed.name;
+      String json = jsonEncode(session);
+      await _session(id).writeAsString(json, flush: true);
+      File meta = _meta(id);
+      if (await meta.exists()) {
+        ScanSessionMeta m = ScanSessionMeta.fromJson(jsonDecode(await meta.readAsString()) as Map);
+        Map<String, Object?> updated = {
+          ...m.copyWith(sizeBytes: json.length).toJson(),
+          if (templateFailed) "verdict": ScanSessionVerdict.templateFailed.name,
+        };
+        await meta.writeAsString(jsonEncode(updated), flush: true);
+      }
+    } catch (e) {
+      debugPrint("Scan diagnostics: $e");
+    }
+  }
+
+  Future<void> delete(String id) async {
+    for (File file in [_session(id), _meta(id)]) {
+      if (await file.exists()) await file.delete();
+    }
+  }
+
+  // Deletes every stored session.
+  Future<void> clear() async {
+    if (!await directory.exists()) return;
+    await for (FileSystemEntity entity in directory.list()) {
+      if (entity is File) await entity.delete();
+    }
+  }
+
+  // Applies the limits: sessions past the age cap go, then the oldest until the count and the total
+  // size fit. A flagged session goes after the unflagged ones.
+  Future<void> prune() async {
+    if (!await directory.exists()) return;
+    List<ScanSessionMeta> metas = [];
+    await for (FileSystemEntity entity in directory.list()) {
+      if (entity is! File) continue;
+      if (!entity.path.endsWith(".meta.json")) continue;
+      try {
+        metas.add(ScanSessionMeta.fromJson(jsonDecode(await entity.readAsString()) as Map));
+      } catch (_) {
+        await entity.delete();
+      }
+    }
+    DateTime cutoff = _now().subtract(limits.maxAge);
+    for (ScanSessionMeta m in List.of(metas)) {
+      if (m.startedAt.isBefore(cutoff)) {
+        await delete(m.id);
+        metas.remove(m);
+      }
+    }
+    // Oldest first, unflagged before flagged.
+    metas.sort((a, b) {
+      if (a.flagged != b.flagged) return a.flagged ? 1 : -1;
+      return a.startedAt.compareTo(b.startedAt);
+    });
+    int total = metas.fold(0, (sum, m) => sum + m.sizeBytes);
+    while (metas.length > limits.maxSessions || (total > limits.maxTotalBytes && metas.length > 1)) {
+      ScanSessionMeta victim = metas.removeAt(0);
+      total -= victim.sizeBytes;
+      await delete(victim.id);
+    }
+  }
+}
+
+// A group of rejected rows that share a reason, for the page that explains why rows were left out.
+class ScanRejectionGroup {
+  const ScanRejectionGroup({required this.reason, required this.count, required this.examples});
+
+  final ScanRejectReason reason;
+  final int count;
+  // The texts of up to three rows, joined with " | ".
+  final List<String> examples;
+}
+
+// Groups the rejected rows of a stored session by reason, the most frequent first.
+List<ScanRejectionGroup> scanRejectionGroups(Map<String, Object?> session) {
+  Map<ScanRejectReason, List<String>> by = {};
+  List rejected = ((session["result"] as Map?)?["rejected"] as List?) ?? const [];
+  for (Object? row in rejected) {
+    if (row is! Map) continue;
+    ScanRejectReason? reason = ScanRejectReason.values.asNameMap()[row["reason"]];
+    if (reason == null) continue;
+    by.putIfAbsent(reason, () => []).add(((row["texts"] as List?) ?? const []).join(" | "));
+  }
+  List<ScanRejectionGroup> groups = [
+    for (MapEntry<ScanRejectReason, List<String>> e in by.entries)
+      ScanRejectionGroup(reason: e.key, count: e.value.length, examples: e.value.take(3).toList()),
+  ];
+  groups.sort((a, b) => b.count.compareTo(a.count));
+  return groups;
+}
+
+// Returns the verdicts of the screens of a stored session, as counts by verdict name.
+Map<String, int> scanScreenVerdictCounts(Map<String, Object?> session) {
+  Map<String, int> counts = {};
+  for (Object? event in (session["events"] as List?) ?? const []) {
+    if (event is! Map || event["type"] != "reading") continue;
+    String? verdict = (event["data"] as Map?)?["verdict"] as String?;
+    if (verdict != null) counts[verdict] = (counts[verdict] ?? 0) + 1;
+  }
+  return counts;
+}

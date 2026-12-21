@@ -201,8 +201,8 @@ void main() {
       await setGeminiPrompt(GeminiPurpose.receipt, customPrompt);
       await pumpExternalApp(tester, GeminiPromptsPage());
       expect(find.textContaining("Your own prompt"), findsOneWidget);
-      // Only the statement prompt is left as the built-in one.
-      expect(find.textContaining("Built-in prompt"), findsOneWidget);
+      // The statement and scan prompts are left as built-in ones.
+      expect(find.textContaining("Built-in prompt"), findsNWidgets(2));
       expect(
         find.descendant(
           of: find.ancestor(

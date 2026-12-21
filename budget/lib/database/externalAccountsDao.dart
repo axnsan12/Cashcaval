@@ -292,6 +292,47 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
     return pk;
   }
 
+  // Returns the scan templates saved for an app package, the newest first.
+  Future<List<ExternalParseTemplate>> scanTemplatesOf(String appPackage) => (select(externalParseTemplates)
+        ..where((t) =>
+            t.kind.equalsValue(ExternalTemplateKind.scan) & t.appPackage.equals(appPackage))
+        ..orderBy([(t) => OrderingTerm.desc(t.dateCreated)]))
+      .get();
+
+  // Saves a scan template for an app package and version: a new one, or an update of `templatePk`.
+  // The version and the template go together in `definition`, so a later scan can tell which app
+  // version a template was built for. Returns its key.
+  Future<String> saveScanTemplate({
+    String? templatePk,
+    required String name,
+    required String appPackage,
+    required Map<String, Object?> definition,
+    List<String> samples = const [],
+    ExternalTemplateOrigin origin = ExternalTemplateOrigin.gemini,
+  }) async {
+    DateTime now = DateTime.now();
+    ExternalParseTemplate? old = templatePk == null ? null : await getTemplate(templatePk);
+    String pk = templatePk ?? uuid.v4();
+    await into(externalParseTemplates).insertOnConflictUpdate(ExternalParseTemplatesCompanion.insert(
+      externalParseTemplatePk: Value(pk),
+      kind: ExternalTemplateKind.scan,
+      name: name,
+      appPackage: Value(appPackage),
+      definition: jsonEncode(definition),
+      samples: Value(samples.isEmpty ? old?.samples : jsonEncode(samples)),
+      origin: origin,
+      dateCreated: Value(old?.dateCreated ?? now),
+      dateTimeModified: Value(now),
+    ));
+    return pk;
+  }
+
+  // Deletes a template with a delete log, for a scan template the user removes.
+  Future<void> deleteTemplate(String templatePk) async {
+    await db.createDeleteLog(DeleteLogType.ExternalParseTemplate, templatePk);
+    await (delete(externalParseTemplates)..where((t) => t.externalParseTemplatePk.equals(templatePk))).go();
+  }
+
   // Returns the statement table templates saved for a statement source, the newest first.
   Future<List<ExternalParseTemplate>> tableTemplatesOf(ExternalSource source) async {
     List<String> pks = [

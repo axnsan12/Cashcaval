@@ -1,3 +1,4 @@
+import 'package:budget/struct/external/scan/scanTemplateSession.dart' show scanTemplateInstructions;
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -96,6 +97,12 @@ const List<BuiltInGeminiPrompt> builtInGeminiPrompts = [
     text: statementTemplateInstructions,
     titleKey: "gemini-statement-template",
     descriptionKey: "gemini-prompt-statement-template-description",
+  ),
+  BuiltInGeminiPrompt(
+    purpose: GeminiPurpose.scanTemplate,
+    text: scanTemplateInstructions,
+    titleKey: "gemini-scan-template",
+    descriptionKey: "gemini-prompt-scan-template-description",
   ),
 ];
 
