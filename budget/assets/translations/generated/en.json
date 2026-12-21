@@ -2813,6 +2813,8 @@
   "changelog-photo-compression-description": "Attached photos can be scaled down and saved without their location, with a Compress box on each upload",
   "changelog-scrolling-screenshots": "Scrolling Screenshots",
   "changelog-scrolling-screenshots-description": "Capture more in Android's screenshot takes a whole list as one long image",
+  "changelog-gemini-prompts": "Gemini Prompts",
+  "changelog-gemini-prompts-description": "Edit the instructions Cashcaval sends Gemini for each kind of request, such as receipt scans, or go back to the built-in ones",
   "changelog-left-out": "Not in Cashcaval",
   "changelog-left-out-description": "Adding a transaction from a sentence, the extra icon packs and the Mailbox",
   "compress-photos": "Compress photos",
