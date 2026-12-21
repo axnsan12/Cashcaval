@@ -1,11 +1,9 @@
 import 'dart:convert';
 
-import 'package:budget/database/externalEnums.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/external/parsedRow.dart';
-import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanRows.dart' show ScanBalance;
 import 'package:budget/struct/external/scan/scanSession.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';

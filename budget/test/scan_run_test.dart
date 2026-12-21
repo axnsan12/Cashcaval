@@ -94,7 +94,8 @@ void main() {
     ]));
     await Future<void>.delayed(Duration.zero);
     ScanRunResult result = await run.finish();
-    expect(result.snapshots, 2);
+    expect(result.snapshots.map((s) => s.sequence), [1, 2]);
+    expect(result.readings.length, 2);
     expect(result.outcome.transactions.map((r) => r.fields!.merchant),
         ["Cafe Luna", "Sushi Bar", "Kaufland", "Pharmacy"]);
     expect(result.recorder.id, "s1");

@@ -280,20 +280,25 @@ class ScanTemplateSession {
       attempts.isNotEmpty && attempts.last.accepted ? attempts.last : null;
 
   // Returns the request for the next round, with the built-in or the user's prompt.
-  GeminiRequest buildRequest({required String model, String? instructions}) {
+  //
+  // `labels` names the data parts in the sheet and the Prompt Preview, in the order: the sample
+  // rows, the previous template, what was wrong with it. They are never sent.
+  GeminiRequest buildRequest({
+    required String model,
+    String? instructions,
+    List<String> labels = const ["Sample rows", "Previous template", "What was wrong"],
+  }) {
     List<List<String>> shown = samples;
     List<String> data = [scanSamplesData(shown, accountCurrency: accountCurrency, masked: mask)];
-    List<String> labels = ["Sample rows"];
     if (repairing) {
       data.add("Previous template\n${const JsonEncoder.withIndent("  ").convert(attempts.last.answer)}");
       data.add("What was wrong with it\n${_repairReport(attempts.last)}");
-      labels.addAll(["Previous template", "What was wrong"]);
     }
     return GeminiRequest(
       purpose: GeminiPurpose.scanTemplate,
       instructions: instructions ?? geminiPrompt(GeminiPurpose.scanTemplate),
       data: data,
-      dataLabels: labels,
+      dataLabels: labels.take(data.length).toList(),
       responseSchema: scanTemplateResponseSchema(),
       model: model,
     );

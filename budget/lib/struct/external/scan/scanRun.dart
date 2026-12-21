@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanBridge.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
+import 'package:budget/struct/external/scan/scanRows.dart';
 import 'package:budget/struct/external/scan/scanSession.dart';
 import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
@@ -19,12 +20,20 @@ const int scanRunSnapshotLimit = 400;
 
 // What a finished run gives the preview.
 class ScanRunResult {
-  const ScanRunResult({required this.outcome, required this.recorder, required this.snapshots});
+  const ScanRunResult({
+    required this.outcome,
+    required this.recorder,
+    required this.snapshots,
+    required this.readings,
+  });
 
   final ScanOutcome outcome;
   // The diagnostics of the scan, not yet saved.
   final ScanDiagnosticsRecorder recorder;
-  final int snapshots;
+  // The snapshots in the order the service took them, for reading the scan again with a template.
+  final List<ScanSnapshot> snapshots;
+  // What the classifier made of each snapshot.
+  final List<ScreenReading> readings;
 }
 
 class ScanRun {
@@ -143,9 +152,9 @@ class ScanRun {
       trace: recorder,
     );
     List<int> order = _snapshots.keys.toList()..sort();
-    for (int sequence in order) {
-      session.add(_snapshots[sequence]!);
-    }
+    List<ScreenReading> readings = [
+      for (int sequence in order) session.add(_snapshots[sequence]!),
+    ];
     ScanOutcome outcome = session.outcome;
     if (template != null) {
       recorder.templateRun(
@@ -155,7 +164,12 @@ class ScanRun {
       );
     }
     recorder.note("done", {"snapshots": order.length, "rows": outcome.transactions.length});
-    return ScanRunResult(outcome: outcome, recorder: recorder, snapshots: order.length);
+    return ScanRunResult(
+      outcome: outcome,
+      recorder: recorder,
+      snapshots: [for (int sequence in order) _snapshots[sequence]!],
+      readings: readings,
+    );
   }
 
   // Stops without a result: the user left the scan.
@@ -167,4 +181,13 @@ class ScanRun {
     } catch (_) {}
     await _close();
   }
+}
+
+// Reads a finished scan again with `template`, from the snapshots it took. Nothing is recorded.
+ScanOutcome readScanAgain(ScanRunResult result, ScanContext context, ScanTemplate template) {
+  ScanSession session = ScanSession(context: context, reader: template);
+  for (ScanSnapshot snapshot in result.snapshots) {
+    session.add(snapshot);
+  }
+  return session.outcome;
 }
