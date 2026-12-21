@@ -181,7 +181,7 @@ class ActionButton extends StatelessWidget {
               onTap: onTap,
               borderRadius: 100,
               child: Padding(
-                padding: EdgeInsetsDirectional.all(compact ? 3.5 : 6),
+                padding: EdgeInsetsDirectional.all(compact ? 4.5 : 6),
                 child: Icon(
                   iconData,
                   color: dealtWith
@@ -189,7 +189,7 @@ class ActionButton extends StatelessWidget {
                           ? Theme.of(context).colorScheme.background
                           : containerColor)
                       : iconColor.withOpacity(0.8),
-                  size: compact ? 16 : 23,
+                  size: compact ? 20 : 23,
                 ),
               ),
             ),

@@ -556,7 +556,7 @@ class TransactionEntry extends StatelessWidget {
         transaction: transaction,
         showOtherCurrency: showOtherCurrency,
         unsetCustomCurrency: unsetCustomCurrency,
-        fontSize: transferLegRow ? 17 : 19,
+        fontSize: transferLegRow ? 15 : 19,
       );
       // The time of the transaction sits in small text above the amount.
       // Transfer legs leave the time to the pair's header.
