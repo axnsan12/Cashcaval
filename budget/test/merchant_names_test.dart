@@ -162,6 +162,105 @@ void main() {
     });
   });
 
+  group('web addresses', () {
+    // Each entry is the raw text, its merchant key and its fallback name.
+    const List<(String, String, String)> cases = [
+      // A processor or terminal code before the address: the address is the merchant.
+      ('EA*BARSHAKER.RO', 'EA*BARSHAKER.RO', 'Barshaker.ro'),
+      ('EA *BARSHAKER.RO', 'EA *BARSHAKER.RO', 'Barshaker.ro'),
+      ('EA * BARSHAKER.RO', 'EA * BARSHAKER.RO', 'Barshaker.ro'),
+      ('ea*barshaker.ro', 'EA*BARSHAKER.RO', 'Barshaker.ro'),
+      ('SP *BEANBAG.COM', 'SP *BEANBAG.COM', 'Beanbag.com'),
+      ('TST*BEANBAG.IO', 'TST*BEANBAG.IO', 'Beanbag.io'),
+      ('POS*BEANBAG.IO', 'POS*BEANBAG.IO', 'Beanbag.io'),
+      ('PAYU*LEMONSTAND.RO', 'PAYU*LEMONSTAND.RO', 'Lemonstand.ro'),
+      ('PAYU LEMONSTAND.RO', 'PAYU LEMONSTAND.RO', 'Lemonstand.ro'),
+      ('PAYPAL *EA*LEMONSTAND.RO', 'PAYPAL *EA*LEMONSTAND.RO', 'Lemonstand.ro'),
+      ('PAYFLOW*GADGETHUB.RO', 'PAYFLOW*GADGETHUB.RO', 'Gadgethub.ro'),
+      // The address alone, in either case, with a subdomain, a path or a second-level domain.
+      ('BARSHAKER.RO', 'BARSHAKER.RO', 'Barshaker.ro'),
+      ('barshaker.ro', 'BARSHAKER.RO', 'Barshaker.ro'),
+      ('Barshaker.ro', 'BARSHAKER.RO', 'Barshaker.ro'),
+      ('BarShaker.ro', 'BARSHAKER.RO', 'BarShaker.ro'),
+      ('WWW.BARSHAKER.RO', 'WWW.BARSHAKER.RO', 'Barshaker.ro'),
+      ('www.barshaker.ro', 'WWW.BARSHAKER.RO', 'Barshaker.ro'),
+      ('PAY.BOOKNOOK.IO', 'PAY.BOOKNOOK.IO', 'Booknook.io'),
+      ('SHOP.HELP.BOOKNOOK.COM', 'SHOP.HELP.BOOKNOOK.COM', 'Booknook.com'),
+      ('DOMAINHUB.COM/BILL', 'DOMAINHUB.COM/BILL', 'Domainhub.com'),
+      ('domainhub.com/bill?id=7', 'DOMAINHUB.COM/BILL?ID 7', 'Domainhub.com'),
+      ('WEBSHOP.CO.UK', 'WEBSHOP.CO.UK', 'Webshop.co.uk'),
+      ('PAYPAL *WEBSHOP.CO.UK', 'PAYPAL *WEBSHOP.CO.UK', 'Webshop.co.uk'),
+      ('WEBSHOP.COM.RO', 'WEBSHOP.COM.RO', 'Webshop.com.ro'),
+      ('KIOSK.CO', 'KIOSK.CO', 'Kiosk.co'),
+      ('CAFÉ-LUNA.RO', 'CAFE-LUNA.RO', 'Café-luna.ro'),
+      // Noise after the address goes, a place that no rule has learned stays.
+      ('EA*BARSHAKER.RO 4411', 'EA*BARSHAKER.RO', 'Barshaker.ro'),
+      ('EA*BARSHAKER.RO RO', 'EA*BARSHAKER.RO', 'Barshaker.ro'),
+      ('POS 03/11/2026 EA*BARSHAKER.RO', 'EA*BARSHAKER.RO', 'Barshaker.ro'),
+      ('BOOKNOOK.IO AMSTERDAM NL', 'BOOKNOOK.IO AMSTERDAM', 'Booknook.io Amsterdam'),
+      ('TG*GADGETHUB.RO BUCURESTI RO', 'TG*GADGETHUB.RO BUCURESTI', 'Gadgethub.ro Bucuresti'),
+      // A merchant name before the address: the address is noise, as before.
+      ('ZIPRIDE *TRIP HELP.ZIPRIDE.COM NL', 'ZIPRIDE *TRIP', 'Zipride'),
+      ('FRESHMART SHOP.FRESHMART.COM/ORDERS RO', 'FRESHMART', 'Freshmart'),
+      ('Café Luna www.cafeluna.ro', 'CAFE LUNA', 'Café Luna'),
+      // Words around the address that are not a prefix leave the text alone.
+      ('Paid at GADGETHUB.RO today', 'PAID AT GADGETHUB.RO TODAY', 'Paid at GADGETHUB.RO today'),
+      ('ZIPRIDE*EATS.ZIPRIDE.COM', 'ZIPRIDE*EATS.ZIPRIDE.COM', 'Zipride'),
+      // Words of 1 to 3 letters before an address stand for a longer text, so the address is the
+      // merchant. A word of 4 letters or more, or one with a digit, is a merchant name.
+      ('EA BARSHAKER.RO', 'EA BARSHAKER.RO', 'Barshaker.ro'),
+      ('EA SP BEANBAG.COM', 'EA SP BEANBAG.COM', 'Beanbag.com'),
+      ('BAR SHOP.RO', 'BAR SHOP.RO', 'Shop.ro'),
+      ('ZIPRIDE BARSHAKER.RO', 'ZIPRIDE', 'Zipride'),
+      ('EA1 BARSHAKER.RO', 'EA1', 'Ea1'),
+    ];
+
+    test('give the keys and names of the table', () {
+      for (var (raw, key, name) in cases) {
+        expect(normalizeMerchant(raw), key, reason: 'key of $raw');
+        expect(fallbackMerchantName(raw), name, reason: 'name of $raw');
+      }
+    });
+
+    test('keep two domains apart in the key', () {
+      expect(normalizeMerchant('EA*BARSHAKER.RO'), isNot(normalizeMerchant('EA*BEANBAG.RO')));
+      expect(normalizeMerchant('PAYU BARSHAKER.RO'), isNot(normalizeMerchant('PAYU BEANBAG.RO')));
+      expect(normalizeMerchant('BARSHAKER.RO'), isNot(normalizeMerchant('BARSHAKER.COM')));
+    });
+
+    test('keep the key of a text with a merchant name in front of the address', () {
+      expect(normalizeMerchant('FRESHMART SHOP.FRESHMART.COM'), 'FRESHMART');
+      expect(normalizeMerchant('PAYU FRESHMART SHOP.FRESHMART.COM'), 'PAYU FRESHMART');
+    });
+
+    test('a location token after the address goes', () {
+      expect(
+        fallbackMerchantName('BOOKNOOK.IO AMSTERDAM NL', locationTokens: {'AMSTERDAM'}),
+        'Booknook.io',
+      );
+      expect(
+        normalizeMerchant('EA*BARSHAKER.RO LAKESIDE', locationTokens: {'LAKESIDE'}),
+        'EA*BARSHAKER.RO',
+      );
+    });
+
+    test('a facilitator or a code that stands alone stays', () {
+      expect(fallbackMerchantName('EA*'), 'Ea');
+      expect(normalizeMerchant('PAYU'), 'PAYU');
+    });
+  });
+
+  group('textSimilarity of web addresses', () {
+    test('compares the merchant label and not the domain suffix', () {
+      expect(similarityWords('EA*BARSHAKER.RO'), {'barshaker'});
+      expect(similarityWords('SHOP.BEANBAG.COM'), {'shop', 'beanbag'});
+      expect(textSimilarity('EA*BARSHAKER.RO', 'BARSHAKER.RO'), 1);
+      expect(textSimilarity('Barshaker', 'EA*BARSHAKER.RO'), 1);
+      expect(textSimilarity('BARSHAKER.COM', 'BEANBAG.COM'), 0);
+      expect(textSimilarity('WWW.BARSHAKER.NET', 'WWW.BEANBAG.ORG'), 0);
+    });
+  });
+
   group('textSimilarity', () {
     test('scores the pairs of external plan §7.6 example 5', () {
       String x1 = 'ILINCA BRAD november';
@@ -195,6 +294,9 @@ void main() {
   test('containsWebAddress finds host names', () {
     expect(containsWebAddress('help.zipride.com'), isTrue);
     expect(containsWebAddress('Paid at GADGETHUB.RO'), isTrue);
+    expect(containsWebAddress('EA*BARSHAKER.RO'), isTrue);
+    expect(containsWebAddress('SP *BEANBAG.COM'), isTrue);
+    expect(containsWebAddress('ZIPRIDE*EATS'), isFalse);
     expect(containsWebAddress('Café Luna'), isFalse);
     expect(containsWebAddress('03.11.2026'), isFalse);
   });

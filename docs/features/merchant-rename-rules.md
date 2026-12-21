@@ -325,7 +325,8 @@ cut the merchant out of the surrounding text; this step cleans what is left.
    - dates (`03/11`, `03.11.2026`, `2026-11-03`) and times (`18:42`);
    - numbers of 3 or more digits, `#123`, terminal and reference tokens (`TID:…`, `RRN…`);
    - card masks (`****4821`, `XX4821`);
-   - web addresses that are not the first token (`HELP.ZIPRIDE.COM`);
+   - web addresses that are not the first token (`HELP.ZIPRIDE.COM`), unless only a processor prefix
+     stands before them (see "Web addresses" below);
    - ISO 3166 country codes of 2 or 3 letters (`NL`, `ROU`);
    - location tokens: a token that ends the keys of at least 3 different merchants in the user's data
      and never starts one. These are learned on the device each time and not stored.
@@ -339,6 +340,37 @@ cut the merchant out of the surrounding text; this step cleans what is left.
 | `PAYFLOW*GADGETHUB.RO` | `PAYFLOW*GADGETHUB.RO` (the first token is never stripped) |
 | `Caf? Luna SRL` | `CAF? LUNA SRL` |
 | `EPOS 03/11/2026 CAFE LUNA` | `CAFE LUNA` |
+| `EA*BARSHAKER.RO` | `EA*BARSHAKER.RO` |
+| `PAYU BARSHAKER.RO` | `PAYU BARSHAKER.RO` (the address is the merchant) |
+
+**Web addresses.** A web address is a word that ends in a two-letter domain or in `COM`, `NET`, `ORG`,
+`INFO`, `BIZ`, `APP`, `SHOP`, `STORE`, `ONLINE` or `SITE`, with an optional path. A `*` ends a word when
+Cashcaval looks for one, so `EA*BARSHAKER.RO` holds one. Whether it is noise or the merchant depends on
+what stands before it:
+
+- **Noise** when a merchant name stands before it. `ZIPRIDE *TRIP HELP.ZIPRIDE.COM NL` keeps
+  `ZIPRIDE *TRIP`. The merchant name has said who was paid, and the address only repeats it.
+- **The merchant** when nothing stands before it, or only a processor or terminal prefix does. Such a
+  prefix is a known facilitator (`PAYU`, `SUMUP`, `SQ`, `PAYPAL`, `GOOGLE`, `ZTL`, `PAYFLOW`) or payment
+  word (`POS`, `EPOS`, `PURCHASE`, `CARD`), each with or without a `*` or `/` after it; a code of 1 to
+  3 letters followed by `*` (`EA*`, `SP *`, `TST*`); or a lone `*`; and any run of these
+  (`PAYPAL *EA*SHOP.RO`). The address is then not stripped from the key.
+- **The merchant** also when only words of 1 to 3 letters stand before it and no `*` follows them
+  (`EA BARSHAKER.RO`, `EA SP BEANBAG.COM`). A name that short would stand for a much longer text, so
+  the longer address is the better name. A word of 4 letters or more (`ZIPRIDE BARSHAKER.RO`) or one
+  with a digit is a merchant name, and the address stays noise.
+
+The key stays compatible with the one stored before: a text with a `*` before the address
+(`EA*BARSHAKER.RO`, `SP *BEANBAG.COM`) and an address alone (`BARSHAKER.RO`) already kept it, because
+the first token is never stripped and `*BEANBAG.COM` is not a web address. The key changes only for a
+facilitator, payment word or short code separated from the address by a space, as in `PAYU BARSHAKER.RO`
+and `EA BARSHAKER.RO`, which used to give the key `PAYU` and `EA` for every such merchant. The key keeps every part of the text it kept
+before, so two domains never share a key. Variants of one domain (`EA*BARSHAKER.RO`, `BARSHAKER.RO`,
+`WWW.BARSHAKER.RO`) have different keys, as they had. Neither rules nor matching need them equal: the
+pattern §6.4 learns, `*BARSHAKER*`, matches all of them, and the text similarity of §6.7 scores them 1.
+A merchant key identifies a row in the scan references (`a:<date>|<amount>|<merchantKey>`, external plan
+§7.1.2) and in refund matching, so a key that changed for stored rows would duplicate scan rows and
+unlink refunds. Nothing is migrated.
 
 ### 6.2 Patterns
 
@@ -498,10 +530,46 @@ A sync that brings rule changes from another device refreshes the display names 
 the consolidation that follows every sync (external plan §7.2.3).
 
 **Fallback name** when no rule matches: take the raw counterparty with its original case and
-diacritics, apply the stripping of §6.1 steps 3–5, drop a known facilitator prefix, keep the text up
-to the first `*` or `/`, and drop a trailing legal form (SRL, SA, LTD, GMBH, INC). Text in capitals is
-title-cased. `ZIPRIDE *TRIP …` gives "Zipride", `Café Luna SRL` gives "Café Luna",
-`PAYFLOW*GADGETHUB.RO` gives "Gadgethub.ro".
+diacritics, apply the stripping of §6.1 steps 3–5, turn a web address that is the merchant (§6.1) into
+its registered domain, drop a known facilitator prefix, keep the text up to the first `*` or `/`, and
+drop a trailing legal form (SRL, SA, LTD, GMBH, INC). Text in capitals is title-cased.
+`ZIPRIDE *TRIP …` gives "Zipride", `Café Luna SRL` gives "Café Luna", `PAYFLOW*GADGETHUB.RO` gives
+"Gadgethub.ro".
+
+The registered domain is the label before the domain suffix, and the suffix: `WWW.`, `HELP.`, `PAY.`,
+`SHOP.` and every other subdomain go, and so does a path. The suffix is a second-level label
+(`CO`, `COM`, `NET`, `ORG`, `GOV`, `EDU`, `AC`) and a country domain together, or one domain. The name
+keeps the suffix, for these reasons:
+
+- A name that reads as the address tells the user what the row is, and `barshaker.ro` and
+  `barshaker.com` stay two merchants.
+- It matches what the plan already showed for `PAYFLOW*GADGETHUB.RO`.
+- A name without it ("Gadgethub") equals a name the user types in another case ("GadgetHub"). Text
+  comparison ignores case (§6.4 step 1), so such a rename counts as no rename and suggestions from
+  history (§6.5) never offer the rule.
+
+A lower-case address is capitalised, and a mixed-case one keeps its case (`BarShaker.ro`). Text after
+the address stays: `BOOKNOOK.IO AMSTERDAM NL` gives "Booknook.io Amsterdam" until "AMSTERDAM" is a
+learned location token. Text around an address that is not a prefix is left as it is: `Paid at
+GADGETHUB.RO today` gives itself, because the parsers have already cut the merchant out of a longer
+sentence.
+
+| Raw text | Fallback name |
+|---|---|
+| `EA*BARSHAKER.RO` | Barshaker.ro |
+| `SP *BEANBAG.COM` | Beanbag.com |
+| `PAYU BARSHAKER.RO` | Barshaker.ro |
+| `www.barshaker.ro` | Barshaker.ro |
+| `PAY.BOOKNOOK.IO` | Booknook.io |
+| `PAYPAL *WEBSHOP.CO.UK` | Webshop.co.uk |
+| `DOMAINHUB.COM/BILL` | Domainhub.com |
+| `ZIPRIDE *TRIP HELP.ZIPRIDE.COM NL` | Zipride |
+| `EA BARSHAKER.RO` | Barshaker.ro |
+| `ZIPRIDE BARSHAKER.RO` | Zipride |
+
+**Similarity.** `textSimilarity` compares runs of 3 or more letters, so the `RO` of an address never
+counts and `BARSHAKER` does. `WWW`, `COM`, `NET`, `ORG`, `INFO` and `BIZ` are stop words, so two
+unrelated `.COM` merchants don't share a word.
 
 ### 6.8 Worked examples
 

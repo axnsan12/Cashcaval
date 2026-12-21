@@ -103,6 +103,15 @@ final RegExp _cardMaskPattern = RegExp(r'^[*X]{2,}\d{2,4}$');
 final RegExp _webAddressPattern = RegExp(
   r'^(?:[A-Z0-9-]+\.)+(?:[A-Z]{2}|COM|NET|ORG|INFO|BIZ|APP|SHOP|STORE|ONLINE|SITE)(?:/\S*)?$',
 );
+// Labels that sit under a country domain as a second level, as in "shop.co.uk" or "shop.com.ro".
+const Set<String> _secondLevelDomains = {'CO', 'COM', 'NET', 'ORG', 'GOV', 'EDU', 'AC'};
+// Text that only names a payment processor or a terminal, written before the merchant: a
+// facilitator or payment word, optionally followed by '*' or '/', a code of 1 to 3 letters followed
+// by '*' ("EA*", "SP *"), or a lone '*'. Matches folded text, and the empty text does not match.
+final RegExp _processorPrefix = RegExp(
+  '^(?:(?:${[...paymentFacilitators, ..._paymentWords].join('|')})\\s*[*/]?\\s*'
+  '|[A-Z]{1,3}\\s*\\*\\s*|\\*\\s*)+\$',
+);
 
 // Returns the text with diacritics removed and its case kept: "Café Luna" gives "Cafe Luna". Drops
 // combining marks too, so decomposed text folds the same way.
@@ -166,10 +175,30 @@ bool _isTrailingNoise(String token, Set<String> locationTokens) =>
     _countryCodes.contains(token) ||
     locationTokens.contains(token);
 
+final RegExp _shortCodePattern = RegExp(r'^[A-Z]{1,3}$');
+
+// Returns whether folded text that stands before a web address leaves the address as the merchant.
+// That is so for nothing, for a processor or terminal prefix (`_processorPrefix`), and for words of
+// 1 to 3 letters only, such as "EA" in "EA BARSHAKER.RO": a name that short would stand for a much
+// longer text, so the longer address is the better name.
+bool _isOnlyPrefix(String before) =>
+    before.isEmpty ||
+    _processorPrefix.hasMatch(before) ||
+    _words(before).every(_shortCodePattern.hasMatch);
+
+// Returns whether the last word of `parts[start..end)` is a web address that names the merchant:
+// only a prefix (`_isOnlyPrefix`) stands before it. A web address after a merchant name is trailing
+// noise, as in "ZIPRIDE *TRIP HELP.ZIPRIDE.COM".
+bool _domainIsMerchant(List<List<String>> parts, int start, int end) {
+  List<String> last = parts[end - 1];
+  if (last.length != 1 || !_webAddressPattern.hasMatch(last.first)) return false;
+  return _isOnlyPrefix(parts.sublist(start, end - 1).expand((tokens) => tokens).join(' '));
+}
+
 // Returns the range of words that stays after §6.1 steps 3 and 5. Leading payment words, and the
-// dates, times and card masks among them, go first. Trailing noise goes next, one word at a time.
-// Both stop while one word is left. `parts` holds the key tokens of each word, and a word without
-// any counts as noise.
+// dates, times and card masks among them, go first. Trailing noise goes next, one word at a time,
+// except a web address that names the merchant. Both stop while one word is left. `parts` holds the
+// key tokens of each word, and a word without any counts as noise.
 (int, int) _keptRange(List<List<String>> parts, Set<String> locationTokens) {
   int start = 0;
   int end = parts.length;
@@ -177,7 +206,8 @@ bool _isTrailingNoise(String token, Set<String> locationTokens) =>
     start++;
   }
   while (end - start > 1 &&
-      parts[end - 1].every((token) => _isTrailingNoise(token, locationTokens))) {
+      parts[end - 1].every((token) => _isTrailingNoise(token, locationTokens)) &&
+      !_domainIsMerchant(parts, start, end)) {
     end--;
   }
   return (start, end);
@@ -226,16 +256,50 @@ final RegExp _facilitatorPrefix = RegExp(
   caseSensitive: false,
 );
 
+// Returns the registered domain of a web address: the label before the domain suffix and the
+// suffix, without subdomains such as "www", "help" or "shop" and without a path.
+// "help.zipride.com/orders" gives "zipride.com" and "www.shop.co.uk" gives "shop.co.uk". The text
+// keeps its case and diacritics.
+String _registeredDomain(String address) {
+  List<String> labels = address.split('/').first.split('.');
+  int suffixLength = 1;
+  if (labels.length > 2 &&
+      _secondLevelDomains.contains(foldMerchantText(labels[labels.length - 2]))) {
+    suffixLength = 2;
+  }
+  return labels.sublist(labels.length - suffixLength - 1).join('.');
+}
+
+// Returns the text with its first web address replaced by the address's registered domain when the
+// address names the merchant, and the text itself otherwise. The address names the merchant when
+// only a prefix stands before it (`_isOnlyPrefix`, "EA*BARSHAKER.RO"). The flag is null when
+// the text is unchanged, and otherwise tells whether the domain was written in lower case, which the
+// caller capitalises.
+(String, bool?) _withRegisteredDomain(String text) {
+  for (RegExpMatch piece in RegExp(r'[^\s*]+').allMatches(text)) {
+    List<String> folded = _words(foldMerchantText(piece[0]!));
+    if (folded.isEmpty || !_webAddressPattern.hasMatch(folded.first)) continue;
+    String before = _words(foldMerchantText(text.substring(0, piece.start))).join(' ');
+    if (!_isOnlyPrefix(before)) return (text, null);
+    String domain = _registeredDomain(piece[0]!);
+    return (domain + text.substring(piece.end), domain == domain.toLowerCase());
+  }
+  return (text, null);
+}
+
 // Returns the name shown for a merchant when no rule matches (§6.7). It keeps the counterparty's
-// case and diacritics and applies the stripping of §6.1 steps 3–5. It then drops a facilitator
-// prefix, cuts the text at the first '*' or '/', and drops a trailing legal form. Text in capitals
-// is title-cased: "ZIPRIDE *TRIP HELP.ZIPRIDE.COM NL" gives "Zipride".
+// case and diacritics and applies the stripping of §6.1 steps 3–5. A web address that names the
+// merchant becomes its registered domain. It then drops a facilitator prefix, cuts the text at the
+// first '*' or '/', and drops a trailing legal form. Text in capitals is title-cased:
+// "ZIPRIDE *TRIP HELP.ZIPRIDE.COM NL" gives "Zipride", and "EA*BARSHAKER.RO" gives "Barshaker.ro".
 String fallbackMerchantName(String counterparty, {Set<String> locationTokens = const {}}) {
   List<String> words = _words(counterparty.replaceAll(RegExp(r'\s'), ' '));
   var (start, end) = _keptRange([
     for (String word in words) _words(foldMerchantText(word)),
   ], locationTokens);
   String text = words.sublist(start, end).join(' ');
+  var (withDomain, domainIsLower) = _withRegisteredDomain(text);
+  text = withDomain;
   String withoutFacilitator = text.replaceFirst(_facilitatorPrefix, '');
   if (withoutFacilitator.trim().isNotEmpty) text = withoutFacilitator;
   text = text
@@ -248,6 +312,9 @@ String fallbackMerchantName(String counterparty, {Set<String> locationTokens = c
     text = nameWords.join(' ').replaceFirst(RegExp(r'[\s,;-]+$'), '');
   }
   if (text == text.toUpperCase() && text != text.toLowerCase()) text = _titleCase(text);
+  if (domainIsLower == true && text.isNotEmpty) {
+    text = text[0].toUpperCase() + text.substring(1);
+  }
   return text;
 }
 
@@ -256,13 +323,20 @@ String _titleCase(String text) => text
     .map((word) => word.isEmpty ? word : word[0].toUpperCase() + word.substring(1).toLowerCase())
     .join(' ');
 
-// Returns whether the text holds a web address, such as "help.zipride.com" or "GADGETHUB.RO".
+// Returns whether the text holds a web address, such as "help.zipride.com" or "GADGETHUB.RO". A
+// '*' ends a word, so "EA*BARSHAKER.RO" holds one.
 bool containsWebAddress(String text) =>
-    _words(foldMerchantText(text)).any(_webAddressPattern.hasMatch);
+    _words(foldMerchantText(text).replaceAll('*', ' ')).any(_webAddressPattern.hasMatch);
 
 // Words that occur in so many bank texts that they say nothing about who was paid: transfer,
-// balance, currency codes and legal forms.
+// balance, currency codes, legal forms and the parts of a web address that no merchant owns.
 const Set<String> _similarityStopWords = {
+  'www',
+  'com',
+  'net',
+  'org',
+  'info',
+  'biz',
   'transfer',
   'balance',
   'srl',
