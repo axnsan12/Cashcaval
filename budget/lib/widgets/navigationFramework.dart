@@ -21,7 +21,7 @@ import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/homePage/homePage.dart';
 import 'package:budget/pages/notificationsPage.dart';
 import 'package:budget/pages/objectivesListPage.dart';
-import 'package:budget/pages/onBoardingPage.dart';
+import 'package:budget/pages/moveFromCashewPage.dart';
 import 'package:budget/pages/pinnedTransactionsPage.dart';
 import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/pages/subscriptionsPage.dart';
@@ -123,8 +123,9 @@ class InitialPageRouteNavigator extends StatelessWidget {
               );
             }
           },
-          child: appStateSettings["hasOnboarded"] != true
-              ? OnBoardingPage(key: ValueKey("Onboarding"))
+          child: appStateSettings["hasOnboarded"] != true ||
+                  firstStartImportAwaitsRestart
+              ? FirstStartPage(key: ValueKey("Onboarding"))
               : PageNavigationFrameworkSafeArea(
                   child: PageNavigationFramework(
                     key: pageNavigationFrameworkKey,

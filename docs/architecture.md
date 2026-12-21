@@ -41,8 +41,9 @@ In 5.4.3:
 
 Cashcaval keeps this order without Firebase and DevicePreview. On the web it loads Google's sign-in
 script early, so the sign-in popup can open right from a tap, and restores the web sign-in. After the
-settings it starts three services that run for the app's lifetime: external-account matching, the
-notification source (Android) and the bank connections, which fetch on start and resume when due.
+settings it checks whether a first start shows the guide for moving from Cashew, then starts three
+services that run for the app's lifetime: external-account matching, the notification source (Android)
+and the bank connections, which fetch on start and resume when due.
 Android also starts a separate entry point, `cashcavalBackgroundMain`, in an engine without a UI for
 background jobs while Cashcaval is closed: reading queued notifications and fetching banks.
 
@@ -89,8 +90,10 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
 
 ## 4. Navigation
 
-- `InitialPageRouteNavigator` is a nested `Navigator(key: navigatorKey)`. It shows `OnBoardingPage` until
-  `hasOnboarded` is set, then `PageNavigationFramework`.
+- `InitialPageRouteNavigator` is a nested `Navigator(key: navigatorKey)`. It shows `FirstStartPage` until
+  `hasOnboarded` is set, then `PageNavigationFramework`. On Android with Cashew installed, `FirstStartPage`
+  opens on `MoveFromCashewPage`, a guide that imports Cashew's exported data file, and otherwise on
+  `OnBoardingPage`.
 - `PageNavigationFramework` is a `FadeIndexedStack` of about 18 page slots:
   - 0 Home, 1 Transactions, 2 Budgets, 3 More
   - Subscriptions, Notifications, All Spending, Accounts, the edit lists, About

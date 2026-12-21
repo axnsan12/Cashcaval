@@ -2755,5 +2755,15 @@
   "google-drive-access-refused": "Este necesar accesul la Google Drive",
   "google-drive-access-refused-description": "Cashcaval își păstrează backupurile și datele de sincronizare în Google Drive. Atinge pentru a te conecta din nou și bifează toate căsuțele afișate de Google.",
   "based-on-cashew-by": "Bazat pe Cashew, creat de",
-  "made-in-romania": "Făcut în România"
+  "made-in-romania": "Făcut în România",
+  "move-from-cashew-title": "Vii de la Cashew?",
+  "move-from-cashew-description": "Cashcaval are la bază Cashew, așa că îți poate prelua toate datele din Cashew: conturi, tranzacții, bugete și setări. Durează trei pași.",
+  "move-from-cashew-step-1": "Deschide Cashew.",
+  "move-from-cashew-step-2": "În Cashew, mergi la Mai mult → Setări și personalizare → Import Export și atinge Exportați fișier de date. Cashew salvează fișierul în Descărcări.",
+  "move-from-cashew-step-3": "Revino aici și alege cel mai nou fișier al cărui nume începe cu cashew- și se termină cu .sql.",
+  "move-from-cashew-note": "În Cashew nu se schimbă nimic: Cashcaval importă o copie a datelor.",
+  "open-cashew": "Deschide Cashew",
+  "choose-cashew-file": "Alege fișierul",
+  "cashew-could-not-open": "Cashew nu s-a deschis. Deschide-l din ecranul principal.",
+  "start-without-importing": "Începe fără import"
 }

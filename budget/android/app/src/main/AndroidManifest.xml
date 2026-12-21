@@ -25,6 +25,8 @@
       <action android:name="android.intent.action.SEND" />
       <data android:mimeType="*/*" />
     </intent>
+    <!-- Cashew: on the first start, Cashcaval offers to move the data of an installed Cashew -->
+    <package android:name="com.budget.tracker_app" />
   </queries>
     <application
         android:requestLegacyExternalStorage="true"

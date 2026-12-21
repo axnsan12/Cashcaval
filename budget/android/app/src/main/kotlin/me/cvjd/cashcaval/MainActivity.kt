@@ -9,11 +9,13 @@ class MainActivity: FlutterFragmentActivity() {
     private var notifications: CashcavalNotifications? = null
     private var keystore: KeystoreSigner? = null
     private var backgroundSchedule: CashcavalBackgroundSchedule? = null
+    private var cashewApp: CashewApp? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AutomationQueue.attach(this, flutterEngine.dartExecutor.binaryMessenger)
         drivePicker = DrivePicker(this, flutterEngine.dartExecutor.binaryMessenger)
+        cashewApp = CashewApp(this, flutterEngine.dartExecutor.binaryMessenger)
         scheduledAlarms = ScheduledAlarms(this, flutterEngine.dartExecutor.binaryMessenger)
         notifications = CashcavalNotifications(this, flutterEngine.dartExecutor.binaryMessenger, withEvents = true)
         keystore = KeystoreSigner(this, flutterEngine.dartExecutor.binaryMessenger)
@@ -27,6 +29,8 @@ class MainActivity: FlutterFragmentActivity() {
         AutomationQueue.detach(flutterEngine.dartExecutor.binaryMessenger)
         drivePicker?.detach()
         drivePicker = null
+        cashewApp?.detach()
+        cashewApp = null
         scheduledAlarms?.detach()
         scheduledAlarms = null
         notifications?.detach()

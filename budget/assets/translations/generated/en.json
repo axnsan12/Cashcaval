@@ -2755,5 +2755,15 @@
   "google-drive-access-refused": "Google Drive Access Needed",
   "google-drive-access-refused-description": "Cashcaval keeps its backups and sync data in your Google Drive. Tap to sign in again, and tick every box Google shows.",
   "based-on-cashew-by": "Based on Cashew by",
-  "made-in-romania": "Made in Romania"
+  "made-in-romania": "Made in Romania",
+  "move-from-cashew-title": "Moving from Cashew?",
+  "move-from-cashew-description": "Cashcaval is built on Cashew, so it can bring along all your Cashew data: accounts, transactions, budgets and settings. It takes three steps.",
+  "move-from-cashew-step-1": "Open Cashew.",
+  "move-from-cashew-step-2": "In Cashew, go to More → Settings & Customization → Import & Export Data and tap Export Cashew Data File. Cashew saves the file in Downloads.",
+  "move-from-cashew-step-3": "Come back here and choose the newest file whose name starts with cashew- and ends in .sql.",
+  "move-from-cashew-note": "Nothing changes in Cashew: Cashcaval imports a copy of its data.",
+  "open-cashew": "Open Cashew",
+  "choose-cashew-file": "Choose the File",
+  "cashew-could-not-open": "Cashew didn't open. Open it from your home screen.",
+  "start-without-importing": "Start Without Importing"
 }

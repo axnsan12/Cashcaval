@@ -11,9 +11,29 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 
-Future<String?> importDBFileFromDevice(BuildContext context) async {
+// A database file the user picked: its name and its contents.
+class PickedDatabaseFile {
+  const PickedDatabaseFile(this.name, this.bytes);
+  final String name;
+  final Uint8List bytes;
+}
+
+// Asks for a file with the system's file picker. Returns null when the user cancels.
+Future<PickedDatabaseFile?> pickDatabaseFile() async {
   // Avoid using a file filter: PlatformException(FilePicker, Unsupported filter....
   PlatformFile? pickedFile = await FilePicker.pickFile();
+  if (pickedFile == null) return null;
+  return PickedDatabaseFile(pickedFile.name, await pickedFile.readAsBytes());
+}
+
+// Asks for a backup with pickFile, by default the system's file picker, and replaces the database with
+// it. Returns the file's name, or null when the user picked nothing. Throws the problem's message when
+// the file is not a backup Cashcaval can import.
+Future<String?> importDBFileFromDevice(
+  BuildContext context, {
+  Future<PickedDatabaseFile?> Function() pickFile = pickDatabaseFile,
+}) async {
+  PickedDatabaseFile? pickedFile = await pickFile();
   if (pickedFile == null) {
     openSnackbar(SnackbarMessage(
       title: "error-importing".tr(),
@@ -37,7 +57,7 @@ Future<String?> importDBFileFromDevice(BuildContext context) async {
     ));
   }
 
-  Uint8List fileBytes = await pickedFile.readAsBytes();
+  Uint8List fileBytes = pickedFile.bytes;
   String? problem = databaseFileProblem(fileBytes);
   if (problem != null) throw (problem);
 
@@ -46,7 +66,7 @@ Future<String?> importDBFileFromDevice(BuildContext context) async {
   await resetLanguageToSystem(context);
   await updateSettings("databaseJustImported", true,
       pagesNeedingRefresh: [], updateGlobalState: false);
-  return pickedFile.name;
+  return fileName;
 }
 
 Future importDB(BuildContext context, {ignoreOverwriteWarning = false}) async {

@@ -1,6 +1,7 @@
 import 'package:budget/functions.dart';
 import 'package:budget/pages/accountsPage.dart';
 import 'package:budget/struct/external/matchRunner.dart' show startExternalMatching;
+import 'package:budget/struct/cashewApp.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/fonts.dart';
 import 'package:budget/struct/iconObjects.dart';
@@ -73,6 +74,9 @@ void main() async {
     await loadCurrencyJSON();
     await loadLanguageNamesJSON();
     await initializeSettings();
+    // Cashcaval: a first start next to an installed Cashew shows the guide for moving its data.
+    showMoveFromCashewGuide =
+        await shouldShowMoveFromCashewGuide(appStateSettings);
     // Cashcaval: pairs bank rows with Cashcaval transactions in the background.
     startExternalMatching(database);
     // Cashcaval: reads the notifications of bank and wallet apps on Android, without holding up the start.

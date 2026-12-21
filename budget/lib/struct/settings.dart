@@ -377,10 +377,11 @@ Map<String, dynamic> withoutSecretSettings(Map<String, dynamic> settings) {
     ..removeWhere((key, value) => secretSettingsKeys.contains(key));
 }
 
-// Settings a restored backup does not overwrite: this device's sign-in state, the Automation Apps
-// switch, which lets other apps on this device add transactions, and the Gemini consent given on
-// this device.
+// Settings a restored backup does not overwrite: whether this device has onboarded, its sign-in
+// state, the Automation Apps switch, which lets other apps on this device add transactions, and the
+// Gemini consent given on this device.
 const List<String> restoreKeepsDeviceKeys = [
+  "hasOnboarded",
   "hasSignedIn",
   "currentUserEmail",
   "allowAutomationBroadcasts",
