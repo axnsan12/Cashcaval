@@ -18,6 +18,7 @@ import 'package:budget/struct/addTransactionPrompts.dart';
 import 'package:budget/struct/cashewAttachments.dart';
 import 'package:budget/struct/cashewSupport.dart';
 import 'package:budget/struct/defaultPreferences.dart';
+import 'package:budget/struct/homeLayoutDefaults.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/gemini/geminiSettings.dart';
@@ -57,6 +58,8 @@ Future<bool> initializeSettings() async {
       //Set to defaults if a new setting is added, but no entry saved
       Map<String, dynamic> userPreferencesDefault =
           await getDefaultPreferences();
+      userSettings =
+          withReviewQueueHomeDefault(userSettings, userPreferencesDefault);
       userPreferencesDefault.forEach((key, value) {
         userSettings = attemptToMigrateCyclePreferences(userSettings, key);
         if (userSettings[key] == null) {
@@ -283,6 +286,8 @@ Future<Map<String, dynamic>> getUserSettings() async {
 
     Map<String, dynamic> userSettingsJSON = json.decode(userSettings);
     userSettingsJSON = migrateLineGraphPreferences(userSettingsJSON);
+    userSettingsJSON =
+        withReviewQueueHomeDefault(userSettingsJSON, userPreferencesDefault);
 
     //Set to defaults if a new setting is added, but no entry saved
     userPreferencesDefault.forEach((key, value) {
@@ -458,6 +463,7 @@ Future<void> restoreSyncedSettings(String settingsJSON) async {
   Map<String, dynamic> restored = migrateLineGraphPreferences(
       withoutSecretSettings(json.decode(settingsJSON)));
   Map<String, dynamic> userPreferencesDefault = await getDefaultPreferences();
+  restored = withReviewQueueHomeDefault(restored, userPreferencesDefault);
   userPreferencesDefault.forEach((key, value) {
     restored = attemptToMigrateCyclePreferences(restored, key);
     if (restored[key] == null) restored[key] = value;

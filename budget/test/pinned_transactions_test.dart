@@ -167,7 +167,7 @@ void main() {
       expect(order.indexOf("pinnedTransactions"),
           order.indexOf("transactionsList") + 1);
     });
-    test('inserts pinnedTransactions after wallets in an older Cashcaval order',
+    test('inserts pinnedTransactions after reviewQueue in an older Cashcaval order',
         () async {
       Map<String, dynamic> defaults = await getDefaultPreferences();
       List<String> older = List<String>.from(defaults["homePageOrder"])
@@ -182,11 +182,11 @@ void main() {
       fixHomePageOrder(defaults, "homePageOrder");
       fixHomePageOrder(defaults, "homePageOrderFullScreen");
       List<String> order = List<String>.from(appStateSettings["homePageOrder"]);
-      expect(order.sublist(0, 2), ["wallets", "pinnedTransactions"]);
+      expect(order.sublist(0, 3), ["wallets", "reviewQueue", "pinnedTransactions"]);
       List<String> fullScreen =
           List<String>.from(appStateSettings["homePageOrderFullScreen"]);
       expect(fullScreen.indexOf("pinnedTransactions"),
-          fullScreen.indexOf("ORDER:RIGHT") + 1);
+          fullScreen.indexOf("reviewQueue") + 1);
     });
   });
 

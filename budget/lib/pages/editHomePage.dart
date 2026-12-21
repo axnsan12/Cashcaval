@@ -12,6 +12,7 @@ import 'package:budget/pages/homePage/homePageNetWorth.dart';
 import 'package:budget/pages/homePage/homePageObjectives.dart';
 import 'package:budget/pages/homePage/homePageUpcomingTransactions.dart';
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
+import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/pinnedTransactionsPage.dart';
 import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -99,6 +100,19 @@ class _EditHomePageState extends State<EditHomePage> {
                 ),
                 useCustomController: true,
               );
+            },
+          ),
+          "reviewQueue": EditHomePageItem(
+            icon: appStateSettings["outlinedIcons"]
+                ? Icons.fact_check_outlined
+                : Icons.fact_check_rounded,
+            name: "review-queue".tr(),
+            isEnabled: isHomeScreenSectionEnabled(context, "showReviewQueue"),
+            onSwitched: (value) {
+              switchHomeScreenSection(context, "showReviewQueue", value);
+            },
+            onTap: () {
+              pushRoute(context, ReviewQueuePage());
             },
           ),
           "pinnedTransactions": EditHomePageItem(

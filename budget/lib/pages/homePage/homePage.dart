@@ -16,6 +16,7 @@ import 'package:budget/pages/homePage/homePageRatesByDateCard.dart';
 import 'package:budget/pages/homePage/homePageOverdueBanner.dart';
 import 'package:budget/struct/backupRetention.dart';
 import 'package:budget/pages/homePage/homePagePinnedTransactions.dart';
+import 'package:budget/pages/homePage/homePageReviewQueue.dart';
 import 'package:budget/pages/homePage/homePageUsername.dart';
 import 'package:budget/pages/homePage/homePageBudgets.dart';
 import 'package:budget/pages/homePage/homePageUpcomingTransactions.dart';
@@ -154,6 +155,9 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
     Map<String, Widget?> homePageSections = {
       "wallets": isHomeScreenSectionEnabled(context, "showWalletSwitcher")
           ? HomePageWalletSwitcher()
+          : null,
+      "reviewQueue": isHomeScreenSectionEnabled(context, "showReviewQueue")
+          ? HomePageReviewQueue()
           : null,
       "pinnedTransactions":
           isHomeScreenSectionEnabled(context, "showPinnedTransactions")

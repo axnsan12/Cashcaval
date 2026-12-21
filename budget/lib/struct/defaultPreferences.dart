@@ -78,7 +78,11 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "homePageTransactionsListIncomeAndExpenseOnly": true,
     "showWalletSwitcher": true,
     "showWalletSwitcherFullScreen": true,
-    "showPinnedTransactions": true,
+    // The review queue takes the place Pinned Transactions had among the
+    // default sections. It takes no space while nothing waits for review.
+    "showReviewQueue": true,
+    "showReviewQueueFullScreen": true,
+    "showPinnedTransactions": false,
     "showPinnedTransactionsFullScreen": false,
     "showWalletList": false,
     "showWalletListFullScreen": false,
@@ -115,6 +119,7 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "showOverdueTransactionsWarning": true,
     "homePageOrder": [
       "wallets",
+      "reviewQueue",
       "pinnedTransactions",
       "walletsList",
       "budgets",
@@ -146,6 +151,7 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
       "stackedBarGraph",
       "heatMap",
       "ORDER:RIGHT",
+      "reviewQueue",
       "pinnedTransactions",
       "transactionsList",
     ],

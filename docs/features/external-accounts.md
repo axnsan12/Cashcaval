@@ -162,6 +162,12 @@ of a statement, a period or a balance.
 
 ### 5.1 Entry points
 
+- **Home page**: the Review Queue section, on by default in place of Pinned Transactions (which stays in
+  Customize home). It shows "N to review in M accounts" with the counts per segment and Review All, and under
+  them the newest suggestion card, with the same Link and Not this actions as the queue. It takes no space
+  while no account is linked or nothing needs review. A home layout that was customized before the section
+  existed keeps what it shows, with the section off; a layout that still equals the old defaults gets the
+  new ones.
 - **Account page** (`pages/walletDetailsPage.dart`): when the account is linked, a status card sits
   under the totals (EA-01). It shows the external account, its sources as badges, the balance check
   and "N to review". A tap opens the external account page.
@@ -2342,6 +2348,8 @@ reconciliation follows. API sources come last, each after its service's terms ar
   `postingDelay.dart` (D, the awaiting and not-confirmed states of §7.7),
   `matchRunner.dart` (triggers, debounce, writes on change, isolate for large runs),
   `pages/external/reviewQueuePage.dart` (EA-24, EA-25, EA-27, EA-28, EA-29),
+  `pages/homePage/homePageReviewQueue.dart` (the home section, §5.1), `struct/homeLayoutDefaults.dart` (its
+  default for settings stored before it existed),
   `widgets/externalMatchCard.dart`, `widgets/externalTransactionChip.dart` (EA-30).
 - The statement preview gains its match states and the awaiting line (EA-08, EA-42);
   `statementSourcePage.dart` gains the posting delay.
