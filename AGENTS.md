@@ -23,8 +23,8 @@ an untracked local file. This file holds only what applies to everyone.
    update the plan in the same pull request.
 2. **Branch from `main`.** One build step, or one coherent part of one, per pull request.
 3. **Write the code** (§2), with tests (§3).
-4. **Run it** on the Android emulator and on the web build (§5), and check the screens against the
-   UI quality bar in `docs/features/README.md`.
+4. **Run it** on the web build first and on the Android emulator last (§5), and check the screens
+   against the UI quality bar in `docs/features/README.md`.
 5. **Take a screenshot set** of every visible change (§6).
 6. **Open the pull request** (§7) and keep CI green. The maintainer merges.
 
@@ -128,11 +128,32 @@ flutter test
 
 ## 5. Running the app
 
+Check a change on the web build first and on the Android emulator last. Web builds run side by side,
+one per session, while the emulators are shared.
+
+### Web build
+
+- Each session serves its own build on a port of its own, so several sessions can test at once:
+  `flutter run -d chrome --web-hostname localhost --web-port <port>`, or `flutter build web --release`
+  and serve `build/web` on that port.
+- Google sign-in, Drive and sync work only at `http://localhost:8765`, because the web OAuth client
+  accepts no other local port. A session that needs them checks that no other session is serving on
+  8765 before taking it. Other checks use another port, such as 8766 or 8767.
+- To drive it with a browser tool, first turn on Flutter's semantics tree with
+  `document.querySelector('flt-semantics-placeholder').click()`. Then find and click elements by
+  their accessibility reference rather than by coordinates.
+- The browser tool can't see the native file dialog. Stub `HTMLInputElement.prototype.click` for file
+  inputs, set the file on the input that stays in the page, then reload.
+- A viewport 360 to 412 px wide gives phone-sized screenshots.
+
 ### Android emulator
 
-- Use an emulator for day-to-day checks. Change its settings and data freely.
+- Use the emulator for what the web build can't show, such as Android-only features, notifications
+  and the system file picker. Change its settings and data freely.
+- At most two emulators run at once. Use one that is already running rather than starting another.
+- Two agents tapping on one emulator clash. Before installing or tapping, ask the other sessions
+  working on the repository which emulator they are using, and tell them when you are done.
 - Load the anonymized test dataset through Import & Export, never real data.
-- When two agents share one emulator, their taps clash. The second one uses the web build.
 - When every DNS lookup in the emulator fails after the host's network changed, restart the emulator
   with `-dns-server` set to the host's current resolvers.
 - Stop the app with `adb shell run-as me.cvjd.cashcaval kill -9 <pid>`. `am force-stop` and
@@ -147,18 +168,6 @@ flutter test
   for that occasion.
 - Debug and release builds share the application id but not the signing key. Switching between them
   on one device needs an uninstall, which deletes the app's data: back it up to Drive first.
-
-### Web build
-
-- Run it at `http://localhost:8765`. The web OAuth client accepts no other local port:
-  `flutter run -d chrome --web-hostname localhost --web-port 8765`, or `flutter build web --release`
-  and serve `build/web` on that port.
-- To drive it with a browser tool, first turn on Flutter's semantics tree with
-  `document.querySelector('flt-semantics-placeholder').click()`. Then find and click elements by
-  their accessibility reference rather than by coordinates.
-- The browser tool can't see the native file dialog. Stub `HTMLInputElement.prototype.click` for file
-  inputs, set the file on the input that stays in the page, then reload.
-- A viewport 360 to 412 px wide gives phone-sized screenshots.
 
 ### Accounts and keys
 
@@ -175,8 +184,8 @@ flutter test
 
 Every change a user can see gets a captioned screenshot set: a new screen, a reworked layout, a new
 dialog, sheet or flow, or a layout fix. A change to wording alone needs one shot or none. Give the
-page (see "The page") to the user with the report on the change. It is a local file, so the pull
-request names what was captured and doesn't link to it.
+page (see "The page") to the user with the report on the change. The pull request description
+neither posts nor mentions the set.
 
 ### What to capture
 
@@ -233,6 +242,9 @@ repository.
   milestones it covers. Then come short sections per area, with bullets that name screens by their
   IDs. It ends with a "Tests:" paragraph: the new tests, the full suite's result, and what was
   checked by hand on the emulator and the web build. List anything left undone or unchecked.
+- Leave screenshots and screenshot sets out of the description: no images, links or mentions.
+- Never post a claude.ai link to GitHub: not in a pull request, a comment, an issue, a commit message
+  or a file.
 - Keep CI green. Fix failures, and answer review comments with changes or a reason.
 - Agents don't merge, don't push to `main` and don't push tags unless the maintainer asks.
 
