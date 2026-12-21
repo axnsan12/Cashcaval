@@ -48,6 +48,7 @@ Future<GeminiRequest?> confirmGeminiRequest(
   String? attachmentsNote,
   List<GeminiSendOption> options = const [],
   bool offerDontAskAgain = false,
+  Widget Function(BuildContext context, GeminiRequest request)? detailsBuilder,
 }) async {
   GeminiRequest initial = buildRequest(_initialOptions(options));
   if (offerDontAskAgain &&
@@ -65,6 +66,7 @@ Future<GeminiRequest?> confirmGeminiRequest(
       attachmentsNote: attachmentsNote,
       options: options,
       offerDontAskAgain: offerDontAskAgain,
+      detailsBuilder: detailsBuilder,
     ),
   );
   return result is GeminiRequest ? result : null;
@@ -80,6 +82,7 @@ class AskGeminiSheet extends StatefulWidget {
     this.attachmentsNote,
     this.options = const [],
     this.offerDontAskAgain = false,
+    this.detailsBuilder,
     super.key,
   });
 
@@ -91,6 +94,9 @@ class AskGeminiSheet extends StatefulWidget {
   final String? attachmentsNote;
   final List<GeminiSendOption> options;
   final bool offerDontAskAgain;
+  // Shows what the request carries in more detail than its one-line rows, such as the sample rows.
+  // Called again when an option changes the request.
+  final Widget Function(BuildContext context, GeminiRequest request)? detailsBuilder;
 
   @override
   State<AskGeminiSheet> createState() => _AskGeminiSheetState();
@@ -163,6 +169,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
                 instructionsSummary: widget.instructionsSummary,
                 attachmentsNote: widget.attachmentsNote,
               ),
+              if (widget.detailsBuilder != null) widget.detailsBuilder!(context, current),
               for (GeminiSendOption option in widget.options)
                 _OptionRow(
                   option: option,

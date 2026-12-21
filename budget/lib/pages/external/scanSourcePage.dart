@@ -61,19 +61,16 @@ Future<bool> openScanSource(BuildContext context, ExternalSource source) async {
 }
 
 class ScanSourcePage extends StatefulWidget {
-  const ScanSourcePage({required this.account, this.bridge, this.storeOverride, super.key});
+  const ScanSourcePage({required this.account, super.key});
 
   final ExternalAccount account;
-  // Replaces the bridge and the diagnostics store, for tests.
-  final ScanBridge? bridge;
-  final ScanDiagnosticsStore? storeOverride;
 
   @override
   State<ScanSourcePage> createState() => _ScanSourcePageState();
 }
 
 class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObserver {
-  ScanBridge get bridge => widget.bridge ?? scanBridge;
+  ScanBridge get bridge => scanBridge;
   ScanServiceStatus? status;
   ExternalSource? source;
   ScanDiagnosticsStore? store;
@@ -109,7 +106,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
   }
 
   Future<void> load() async {
-    ScanDiagnosticsStore opened = widget.storeOverride ?? await ScanDiagnosticsStore.open();
+    ScanDiagnosticsStore opened = await openScanDiagnosticsStore();
     ExternalSource? found = (await dao.getSources(widget.account.externalAccountPk))
         .where((s) => s.kind == ExternalSourceKind.scan)
         .firstOrNull;
@@ -215,7 +212,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
     if (current == null || finishing || current.finished) return;
     setState(() => finishing = true);
     ScanRunResult result = await current.finish();
-    ScanDiagnosticsStore diagnostics = store ?? await ScanDiagnosticsStore.open();
+    ScanDiagnosticsStore diagnostics = store ?? await openScanDiagnosticsStore();
     await diagnostics.save(result.recorder, result.outcome);
     if (!mounted) return;
     ExternalSource? scanSource = source;

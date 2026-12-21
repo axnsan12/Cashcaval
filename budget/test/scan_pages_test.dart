@@ -1,0 +1,356 @@
+import 'dart:io';
+
+import 'package:budget/database/tables.dart';
+import 'package:budget/pages/external/scanDiagnosticsPage.dart';
+import 'package:budget/pages/external/scanPreviewPage.dart';
+import 'package:budget/pages/external/scanSourcePage.dart';
+import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/scan/classifier.dart';
+import 'package:budget/struct/external/scan/scanBridge.dart';
+import 'package:budget/struct/external/scan/scanDiagnostics.dart';
+import 'package:budget/struct/external/scan/scanRun.dart';
+import 'package:budget/widgets/button.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers/external_pages_harness.dart';
+import 'helpers/fake_scan_bridge.dart';
+import 'helpers/scan_fixtures.dart';
+import 'helpers/widget_harness.dart';
+
+// The scan screens of EA9b: the disclosure and setup (EA-18), the scan and its preview (EA-19), the
+// template offer and the diagnostics. Every screen is invented.
+// Like settle, with more rounds: the store reads and writes files, and each awaited file call needs
+// the real event loop and then a frame.
+Future<void> settleIo(WidgetTester tester) async {
+  for (int i = 0; i < 40; i++) {
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 10)));
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  late FakeScanBridge bridge;
+  late Directory dir;
+  late ScanDiagnosticsStore store;
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    global.sharedPreferences = await SharedPreferences.getInstance();
+    await EasyLocalization.ensureInitialized();
+    await initializeDateFormatting("en");
+  });
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    global.sharedPreferences = await SharedPreferences.getInstance();
+    await loadTestSettings({"selectedWalletPk": "card"});
+    bridge = FakeScanBridge();
+    scanBridge = bridge;
+    dir = Directory.systemTemp.createTempSync("scan_pages");
+    store = ScanDiagnosticsStore(Directory("${dir.path}/d"));
+    openScanDiagnosticsStore = () async => store;
+  });
+
+  tearDown(() {
+    try {
+      dir.deleteSync(recursive: true);
+    } catch (_) {
+      // Windows can hold a file of the store for a moment longer; the system cleans the temp folder.
+    }
+  });
+
+  Future<ExternalAccount> seed(WidgetTester tester, FinanceDatabase db) => dbRun(
+        tester,
+        () => db.externalAccountsDao.createAccount(
+          walletPk: "card",
+          currency: "ron",
+          name: "Meridian Card",
+          kind: ExternalAccountKind.card,
+          matchFrom: DateTime(2026, 10, 1),
+        ),
+      );
+
+  Future<void> accept() async => global.sharedPreferences.setBool(scanConsentSetting, true);
+
+  Widget page(ExternalAccount account) => ScanSourcePage(account: account);
+
+  testWidgets('the disclosure comes first and Turn on records the consent', (tester) async {
+    phoneScreen(tester, width: 360, height: 2400);
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    await pumpExternalApp(tester, page(account), textScale: 1.5);
+
+    expect(find.byKey(const ValueKey("scan-disclosure")), findsOneWidget);
+    expect(find.text("What Cashcaval reads"), findsOneWidget);
+    expect(find.text("What it does not read"), findsOneWidget);
+    expect(find.text("Where the data goes"), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-start")), findsNothing);
+    expect(bridge.openedSettings, 0);
+
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-disclosure-turn-on")));
+    await tester.tap(find.byKey(const ValueKey("scan-disclosure-turn-on")));
+    await settleIo(tester);
+    expect(bridge.openedSettings, 1);
+    expect(hasScanConsent(), true);
+    expect(find.byKey(const ValueKey("scan-service-off")), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Not now closes the page without consent', (tester) async {
+    phoneScreen(tester, width: 360, height: 2400);
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    await pumpAndOpen(tester, (context) => openScanSetup(context, account));
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-disclosure-not-now")));
+    await tester.tap(find.byKey(const ValueKey("scan-disclosure-not-now")));
+    await settleIo(tester);
+    expect(find.byKey(const ValueKey("scan-disclosure")), findsNothing);
+    expect(hasScanConsent(), false);
+    expect(bridge.openedSettings, 0);
+  });
+
+  testWidgets('a file install on Android 13 or later explains Allow restricted settings', (tester) async {
+    phoneScreen(tester, width: 360, height: 2400);
+    await accept();
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, sdk: 34);
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    await pumpExternalApp(tester, page(account), textScale: 1.5);
+
+    expect(find.byKey(const ValueKey("scan-restricted-title")), findsOneWidget);
+    expect(find.textContaining("Allow restricted settings"), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-open-app-info")));
+    await tester.tap(find.byKey(const ValueKey("scan-open-app-info")));
+    await tester.pump();
+    expect(bridge.openedDetails, 1);
+    expect(find.byKey(const ValueKey("scan-start")), findsOneWidget);
+    expect(tester.widget<Button>(find.byKey(const ValueKey("scan-start"))).disabled, true);
+  });
+
+  testWidgets('a store install has no restricted-settings help', (tester) async {
+    phoneScreen(tester, width: 360, height: 2400);
+    await accept();
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, sdk: 34, installer: "com.android.vending");
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    await pumpExternalApp(tester, page(account));
+    expect(find.byKey(const ValueKey("scan-restricted-title")), findsNothing);
+    expect(find.byKey(const ValueKey("scan-service-off")), findsOneWidget);
+  });
+
+  testWidgets('choosing an app, scanning and Done lead to the preview and the import', (tester) async {
+    phoneScreen(tester, width: 360, height: 2600);
+    await accept();
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    await pumpExternalApp(tester, page(account), textScale: 1.5);
+
+    await tester.tap(find.byKey(const ValueKey("scan-choose-app")));
+    await settleIo(tester);
+    await tester.tap(find.byKey(const ValueKey("scan-app-ro.example.meridian")));
+    await settleIo(tester);
+    expect(find.text("Meridian Pay"), findsWidgets);
+
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-start")));
+    await tester.tap(find.byKey(const ValueKey("scan-start")));
+    await settleIo(tester);
+    expect(bridge.startedPackage, "ro.example.meridian");
+    expect(find.byKey(const ValueKey("scan-running")), findsOneWidget);
+
+    bridge.push(listScreen(1, [
+      ["Azi"],
+      ["Cafe Luna", "-9,50 RON"],
+      ["Sushi Bar", "-61,00 RON"],
+      ["Ieri"],
+      ["Kaufland", "-140,00 RON"],
+    ]));
+    await settleIo(tester);
+    expect(find.text("Scanning Meridian Pay · 3 rows"), findsOneWidget);
+
+    bridge.tapDone();
+    await settleIo(tester);
+    expect(find.byKey(const ValueKey("scan-preview-summary")), findsOneWidget);
+    expect(find.textContaining("3 rows"), findsWidgets);
+    expect(find.text("Cafe Luna"), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-preview-send-diagnostics")), findsNothing);
+    expect(bridge.stops, 1);
+    expect((await dbRun(tester, store.list)).single.rows, 3);
+
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-import")));
+    await tester.tap(find.byKey(const ValueKey("scan-preview-import")));
+    await settleIo(tester);
+    List<ExternalSource> sources = await dbRun(tester, () => db.externalAccountsDao.getSources(account.externalAccountPk));
+    await tester.pump(const Duration(seconds: 8));
+    expect(sources.single.kind, ExternalSourceKind.scan);
+    expect(await dbRun(tester, () => db.externalAccountsDao.rowsOfSource(sources.single.externalSourcePk)), hasLength(3));
+    expect(tester.takeException(), isNull);
+  });
+
+  Future<(ScanRunResult, ExternalSource)> finishedScan(
+    WidgetTester tester,
+    FinanceDatabase db,
+    ExternalAccount account,
+    List<List<List<String>>> screens,
+  ) async {
+    ExternalSource source = await dbRun(
+      tester,
+      () => db.externalAccountsDao.sourceOfKind(account.externalAccountPk, ExternalSourceKind.scan, label: "Scan"),
+    );
+    ScanContext context = ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron");
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
+    ScanRun run = ScanRun(
+      package: "ro.example.meridian",
+      appLabel: "Meridian Pay",
+      context: context,
+      labels: const ScanOverlayLabels(reading: "reading", rows: "rows", done: "Done"),
+      bridge: bridge,
+      newId: () => "s1",
+    );
+    ScanRunResult result = (await tester.runAsync(() async {
+      await run.start();
+      for (int i = 0; i < screens.length; i++) {
+        bridge.push(listScreen(i + 1, screens[i]));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      return run.finish();
+    }))!;
+    await dbRun(tester, () => store.save(result.recorder, result.outcome));
+    return (result, source);
+  }
+
+  testWidgets('a scan with no rows offers to send the diagnostics and cannot be imported', (tester) async {
+    phoneScreen(tester, width: 360, height: 2600);
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    var (ScanRunResult result, ExternalSource source) = await finishedScan(tester, db, account, [
+      [
+        ["Settings"],
+        ["Notifications"],
+      ],
+    ]);
+    await pumpExternalApp(
+      tester,
+      ScanPreviewPage(
+        account: account,
+        source: source,
+        result: result,
+        scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+        store: store,
+      ),
+      textScale: 1.5,
+    );
+    expect(find.text("No rows read"), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-preview-send-diagnostics")), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-preview-diagnostics")), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-import")));
+    expect(tester.widget<Button>(find.byKey(const ValueKey("scan-preview-import"))).disabled, true);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('rows that did not parse are listed with their reasons and Gemini is offered', (tester) async {
+    phoneScreen(tester, width: 360, height: 2800);
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    var (ScanRunResult result, ExternalSource source) = await finishedScan(tester, db, account, [
+      [
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON"],
+        ["Sushi Bar", "-61,00 RON"],
+        ["Pharmacy", "-20,00 RON"],
+        ["Kaufland", "-140,00 RON"],
+        ["Bolt", "-18,00 RON"],
+        ["Plata Alfa", "numai text 12"],
+        ["Plata Beta", "ceva 7"],
+      ],
+    ]);
+    await pumpExternalApp(
+      tester,
+      ScanPreviewPage(
+        account: account,
+        source: source,
+        result: result,
+        scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+        store: store,
+      ),
+    );
+    expect(find.byKey(const ValueKey("scan-preview-ask-gemini")), findsOneWidget);
+    expect(find.textContaining("did not parse"), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-preview-unparsed-noAmount")), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the diagnostics list shows the verdicts, and a session explains the rejected rows', (tester) async {
+    phoneScreen(tester, width: 360, height: 2800);
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    await finishedScan(tester, db, account, [
+      [
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON"],
+        ["Sushi Bar", "-61,00 RON"],
+        ["Pharmacy", "-20,00 RON"],
+        ["Kaufland", "-140,00 RON"],
+        ["Bolt", "-18,00 RON"],
+        ["Plata Alfa", "numai text 12"],
+        ["Plata Beta", "ceva 7"],
+      ],
+    ]);
+    await pumpExternalApp(tester, ScanDiagnosticsPage(store: store), textScale: 1.5);
+    await settleIo(tester);
+    expect(find.byKey(const ValueKey("scan-session-s1")), findsOneWidget);
+    expect(find.textContaining("did not parse"), findsOneWidget);
+    expect(find.textContaining("Meridian Pay"), findsWidgets);
+
+    await tester.tap(find.byKey(const ValueKey("scan-session-s1")));
+    await settleIo(tester);
+    expect(find.byKey(const ValueKey("scan-reason-noAmount")), findsOneWidget);
+    expect(find.text("2 × No amount in the row"), findsOneWidget);
+    expect(find.textContaining("a transaction list"), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-session-flag")));
+    Finder flagSwitch = find.descendant(of: find.byKey(const ValueKey("scan-session-flag")), matching: find.byType(Switch));
+    expect(tester.widget<Switch>(flagSwitch).value, false);
+    await tester.tap(flagSwitch);
+    await settleIo(tester);
+    expect(tester.widget<Switch>(flagSwitch).value, true);
+    expect((await dbRun(tester, store.list)).single.flagged, true);
+
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-session-delete")));
+    await tester.tap(find.byKey(const ValueKey("scan-session-delete")));
+    await settleIo(tester);
+    expect(await dbRun(tester, store.list), isEmpty);
+    expect(find.byKey(const ValueKey("scan-diagnostics-empty")), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Delete all recordings asks first', (tester) async {
+    phoneScreen(tester, width: 360, height: 2800);
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    await finishedScan(tester, db, account, [
+      [
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON"],
+        ["Sushi Bar", "-61,00 RON"],
+      ],
+    ]);
+    await pumpExternalApp(tester, ScanDiagnosticsPage(store: store));
+    await settleIo(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-diagnostics-clear")));
+    await tester.tap(find.byKey(const ValueKey("scan-diagnostics-clear")));
+    await settleIo(tester);
+    expect(find.text("Delete all scan recordings?"), findsOneWidget);
+    expect(await dbRun(tester, store.list), hasLength(1));
+    await tester.tap(find.text("Cancel"));
+    await settleIo(tester);
+    expect(await dbRun(tester, store.list), hasLength(1));
+  });
+}

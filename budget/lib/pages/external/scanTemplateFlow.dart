@@ -9,6 +9,7 @@ import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/widgets/askGeminiSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -72,6 +73,7 @@ Future<ScanTemplateResult?> askGeminiForScanTemplate(
                 description: "scan-template-mask-description".tr(),
               ),
             ],
+      detailsBuilder: (context, request) => _SampleRows(request: request),
       buildRequest: (options) {
         chosenMask = options[_maskOption] ?? mask;
         return build(chosenMask).buildRequest(
@@ -182,4 +184,33 @@ Future<void> _showError(BuildContext context, Object error, GeminiRequest reques
     onCancelLabel: settings ? "cancel".tr() : null,
     onCancel: settings ? () => popRoute(context) : null,
   );
+}
+
+// The sample rows of a request as text, one per line, as they are sent.
+class _SampleRows extends StatelessWidget {
+  const _SampleRows({required this.request});
+
+  final GeminiRequest request;
+
+  @override
+  Widget build(BuildContext context) {
+    List<String> lines = request.data.first.split("\n");
+    return Padding(
+      key: const ValueKey("scan-template-sample-rows"),
+      padding: const EdgeInsetsDirectional.only(top: 10),
+      child: Container(
+        padding: const EdgeInsetsDirectional.all(10),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.4),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (String line in lines) TextFont(text: line, fontSize: 12.5, maxLines: 3),
+          ],
+        ),
+      ),
+    );
+  }
 }

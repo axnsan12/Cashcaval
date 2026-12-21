@@ -525,3 +525,6 @@ Map<String, int> scanScreenVerdictCounts(Map<String, Object?> session) {
   }
   return counts;
 }
+
+// Opens the store the app uses. Tests replace it with one in a temporary directory.
+Future<ScanDiagnosticsStore> Function() openScanDiagnosticsStore = ScanDiagnosticsStore.open;

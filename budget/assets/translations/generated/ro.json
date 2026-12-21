@@ -2967,7 +2967,7 @@
   "scan-template-repair-title": "Șablonul nu s-a potrivit",
   "scan-template-repair-disagrees": "Rulat pe rândurile-exemplu, a citit {} câmpuri altfel decât propria citire a lui Gemini. Gemini poate încerca încă o dată.",
   "scan-template-repair-format": "Șablonul nu a putut fi folosit așa cum a fost scris. Gemini poate încerca încă o dată.",
-  "scan-template-repair-button": "Cere-i lui Gemini să-l corecteze",
+  "scan-template-repair-button": "Încearcă din nou",
   "scan-template-error": "Nu s-a putut obține un șablon",
   "scan-template-failed-title": "Șablonul de la Gemini nu a mers",
   "scan-template-failed-description": "A citit în continuare unele rânduri-exemplu altfel decât propria citire a lui Gemini, deci Cashcaval nu l-a folosit. Nu s-a importat nimic.",

@@ -2967,7 +2967,7 @@
   "scan-template-repair-title": "The template didn't match",
   "scan-template-repair-disagrees": "Run on the sample rows, it read {} fields differently from Gemini's own reading. Gemini can try once more.",
   "scan-template-repair-format": "The template could not be used as written. Gemini can try once more.",
-  "scan-template-repair-button": "Ask Gemini to fix it",
+  "scan-template-repair-button": "Try again",
   "scan-template-error": "Couldn't get a template",
   "scan-template-failed-title": "Gemini's template didn't work",
   "scan-template-failed-description": "It still read some sample rows differently from Gemini's own reading, so Cashcaval didn't use it. Nothing was imported.",
