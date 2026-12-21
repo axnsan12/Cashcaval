@@ -1625,7 +1625,7 @@ Each pass uses a Cashcaval entry at most once. Within a pass the cheapest pair w
 | 0 | Keep earlier automatic links that still pass pass 1's test | −4 to +4 | `autoLinked` |
 | 1 | Exact amount | −4 to +4 | `autoLinked` when §7.4.3 holds, else `suggested` |
 | 2 | Exact amount | −12 to +12 | `suggested` |
-| 3 | 2–3 external transactions sum to one Cashcaval transaction. Mixed signs only when all were booked the same day. Rows that share a `groupRef` go first. Skipped above 14 candidates in the window | ±3 around the Cashcaval date | `groupSuggested`: one match row per external transaction, with one `groupId` |
+| 3 | 2–3 external transactions sum to one Cashcaval transaction. Mixed signs only when all were booked the same day. Rows that share a `groupRef` go first. Skipped above 14 candidates in the window | ±3 around the Cashcaval date; ±12 when all were booked the same day, such as interest and its tax | `groupSuggested`: one match row per external transaction, with one `groupId` |
 | 4 | One external transaction equals 2–4 plain transactions of W, transfer legs included | ±3 | `splitSuggested`, only once composite transactions exist. "Combine" calls `combineIntoComposite` (§9) |
 | 5 | Same direction, amount within 5 % (at least 1.00) | −2 to +2 | `suggested`, "amount differs" |
 | 6 | Exact amount in another wallet | −4 to +4 | `otherAccountSuggested` |

@@ -177,6 +177,40 @@ void main() {
     expect(result["X5"]!.kind, ExternalMatchKind.none);
   });
 
+  test("rows booked on one day make a group up to 12 days from the entry", () {
+    // Interest and its tax, booked on Nov 27, and the monthly interest the user records on Dec 1.
+    Map<String, MatchOutcome> result = runMatching(MatchInput(
+      account: current,
+      externals: [
+        x("X1", 11, 27, 139.66, name: "Dobanda Aplicata Contului"),
+        x("X2", 11, 27, -13.97, name: "Impozit Dob"),
+        x("X3", 11, 25, 20, name: "Transfer"),
+        x("X4", 11, 20, -6.03, name: "Fee"),
+      ],
+      entries: [t("T1", 12, 1, 125.69, "Dobândă")],
+    ));
+    expect(result["X1"]!.kind, ExternalMatchKind.groupSuggested);
+    expect(result["X2"]!.kind, ExternalMatchKind.groupSuggested);
+    expect(result["X1"]!.groupId, result["X2"]!.groupId);
+    expect(result["X1"]!.entryKey, "t:T1");
+    expect(MatchReason.decode(result["X2"]!.reason).gap, 4);
+    expect(result["X3"]!.kind, ExternalMatchKind.none);
+    expect(result["X4"]!.kind, ExternalMatchKind.none);
+  });
+
+  test("rows of different days still need to be within 3 days", () {
+    Map<String, MatchOutcome> result = runMatching(MatchInput(
+      account: current,
+      externals: [
+        x("X1", 11, 26, -40, name: "Grocer"),
+        x("X2", 11, 27, -60, name: "Grocer"),
+      ],
+      entries: [t("T1", 12, 1, -100, "Groceries")],
+    ));
+    expect(result["X1"]!.kind, ExternalMatchKind.none);
+    expect(result["X2"]!.kind, ExternalMatchKind.none);
+  });
+
   test("mixed signs need the same booking day", () {
     Map<String, MatchOutcome> result = runMatching(MatchInput(
       account: current,

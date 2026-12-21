@@ -443,13 +443,17 @@ class _Engine {
     };
   }
 
-  bool sameBookingDay(List<MatchExternal> rows) {
-    DateTime day(MatchExternal x) => x.bookingDate ?? x.eventDate;
-    return rows.every((x) => dayGap(day(rows.first), day(x)) == 0);
+  DateTime bookingDay(MatchExternal x) {
+    DateTime day = x.bookingDate ?? x.eventDate;
+    return DateTime(day.year, day.month, day.day);
   }
 
-  // Pass 3: 2–3 external transactions that sum to one entry. Rows that share a group reference go
-  // first, then smaller groups, then smaller gaps.
+  bool sameBookingDay(List<MatchExternal> rows) =>
+      rows.every((x) => bookingDay(x) == bookingDay(rows.first));
+
+  // Pass 3: 2–3 external transactions that sum to one entry, within 3 days of it. Rows booked on
+  // the same day, such as interest and its tax or a payment and its fee, may be as far as pass 2
+  // reaches. Rows that share a group reference go first, then smaller groups, then smaller gaps.
   void groupPass() {
     List<MatchEntry> entries = [...input.entries]..sort((a, b) {
         int byDate = a.date.compareTo(b.date);
@@ -457,15 +461,19 @@ class _Engine {
       });
     for (MatchEntry e in entries) {
       if (usedEntries.contains(e.key)) continue;
+      bool candidate(MatchExternal x, int days) =>
+          !done(x) &&
+          x.amount != null &&
+          !x.rejected.contains(e.key) &&
+          dayGap(x.eventDate, e.date).abs() <= days;
       List<MatchExternal> window = [
         for (MatchExternal x in externals)
-          if (!done(x) &&
-              x.amount != null &&
-              !x.rejected.contains(e.key) &&
-              dayGap(x.eventDate, e.date).abs() <= groupDays)
-            x,
+          if (candidate(x, groupDays)) x,
       ];
-      if (window.length < 2 || window.length > subsetSearchLimit) continue;
+      Map<DateTime, List<MatchExternal>> sameDay = {};
+      for (MatchExternal x in externals) {
+        if (candidate(x, exactFarDays)) sameDay.putIfAbsent(bookingDay(x), () => []).add(x);
+      }
       List<MatchExternal>? best;
       (int, int, int)? bestRank;
       void consider(List<MatchExternal> group) {
@@ -486,13 +494,21 @@ class _Engine {
         }
       }
 
-      for (int i = 0; i < window.length; i++) {
-        for (int j = i + 1; j < window.length; j++) {
-          consider([window[i], window[j]]);
-          for (int k = j + 1; k < window.length; k++) {
-            consider([window[i], window[j], window[k]]);
+      void search(List<MatchExternal> rows) {
+        if (rows.length < 2 || rows.length > subsetSearchLimit) return;
+        for (int i = 0; i < rows.length; i++) {
+          for (int j = i + 1; j < rows.length; j++) {
+            consider([rows[i], rows[j]]);
+            for (int k = j + 1; k < rows.length; k++) {
+              consider([rows[i], rows[j], rows[k]]);
+            }
           }
         }
+      }
+
+      search(window);
+      for (List<MatchExternal> rows in sameDay.values) {
+        search(rows);
       }
       if (best == null) continue;
       usedEntries.add(e.key);
