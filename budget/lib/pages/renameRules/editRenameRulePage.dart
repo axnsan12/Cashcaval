@@ -6,13 +6,16 @@ import 'package:budget/pages/addTransactionPage.dart'
     show MainAndSubcategory, selectCategorySequence;
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/renameRules/renameNameField.dart';
 import 'package:budget/pages/renameRules/renameRuleConflictPage.dart';
 import 'package:budget/pages/renameRules/renameRuleEditorParts.dart';
 import 'package:budget/pages/renameRules/renameRuleWidgets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/externalImporter.dart' show renameRuleOf;
 import 'package:budget/struct/renameRuleService.dart';
+import 'package:budget/struct/merchantNames.dart' show merchantNameChoices;
 import 'package:budget/struct/renameRules.dart';
+import 'package:budget/struct/titleSuggestions.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -74,6 +77,8 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
   );
 
   RenameRuleScreenData? screen;
+  // The names the field suggests, built once per load.
+  TitleSuggestionIndex suggestions = TitleSuggestionIndex();
   MerchantRenameRule? stored;
   bool filled = false;
   bool missing = false;
@@ -81,6 +86,9 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
 
   TransactionCategory? category;
   TransactionCategory? subCategory;
+  // Whether the category was filled in by picking a name, so that picking another name may replace
+  // it. A category the user chose is kept.
+  bool categoryFromName = false;
   String? accountPk;
   int appliesTo =
       renameRuleAppliesToExternalRows | renameRuleAppliesToCsvImport;
@@ -118,6 +126,24 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
     MerchantRenameRule? row = next.rows[pk];
     setState(() {
       screen = next;
+      suggestions = TitleSuggestionIndex(
+        ruleNames: [
+          for (RenameRule r in next.data.rules)
+            if (r.pk != pk) r.displayName,
+        ],
+        titles: [for (PastTitle t in next.data.titles) (t.title, t.date)],
+        associatedTitles: next.associatedTitles,
+        ruleCategories: {
+          for (RenameRule r in next.data.rules)
+            if (r.pk != pk && r.categoryFk != null)
+              r.displayName: (main: r.categoryFk!, sub: r.subCategoryFk),
+        },
+        titleCategories: [
+          for (PastTitle t in next.data.titles)
+            if (t.categoryFk != null) (t.title, (main: t.categoryFk!, sub: t.subCategoryFk)),
+        ],
+        associatedCategories: next.associatedCategories,
+      );
       if (widget.rulePk != null && row == null && !filled) missing = true;
       if (row != null) stored = row;
       if (!filled) fill(row, next);
@@ -396,6 +422,22 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
     setState(() {
       category = picked.main;
       subCategory = picked.sub;
+      categoryFromName = false;
+    });
+  }
+
+  // Fills the category of a picked name when none is set, or when the last pick set it. A name
+  // without a category leaves the field as it is.
+  void fillCategoryOf(TitleSuggestion suggestion) {
+    TitleCategory? wanted = suggestion.category;
+    Map<String, TransactionCategory>? known = screen?.categories;
+    if (wanted == null || known == null) return;
+    TransactionCategory? main = known[wanted.main];
+    if (main == null || (category != null && !categoryFromName)) return;
+    setState(() {
+      category = main;
+      subCategory = known[wanted.sub];
+      categoryFromName = true;
     });
   }
 
@@ -447,6 +489,22 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
     );
   }
 
+  // Returns the names the merchants the rule matches show without a rule, the busiest merchant
+  // first, then those of the texts the rule was learned from.
+  List<String> merchantNamesOf(RenameRule rule, RenameRuleData data) {
+    List<RenameMerchant> merchants = rule.pattern.isEmpty
+        ? []
+        : (data.merchantsMatching(rule)..sort((a, b) => b.rows.compareTo(a.rows)));
+    return [
+      for (String text in [
+        for (RenameMerchant m in merchants.take(3))
+          if (m.counterparty != null) m.counterparty!,
+        ...examples,
+      ])
+        ...merchantNameChoices(text, locationTokens: data.locationTokens),
+    ];
+  }
+
   Widget form(RenameRuleScreenData current) {
     RenameRule rule = draft;
     _DraftFacts known = factsOf(rule, current.data);
@@ -469,12 +527,14 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
           showTooBroad: broadWarningFor == rule.pattern,
         ),
         SizedBox(height: 12),
-        TextInput(
+        RenameNameField(
           key: const ValueKey("rename-rule-name"),
           labelText: "name-placeholder".tr(),
           controller: name,
-          textCapitalization: TextCapitalization.words,
-          onChanged: (_) => setState(() {}),
+          index: suggestions,
+          merchantNames: merchantNamesOf(rule, current.data),
+          onPicked: fillCategoryOf,
+          onChanged: () => setState(() {}),
         ),
         SizedBox(height: 8),
         RenameRuleCategoryField(
@@ -484,6 +544,7 @@ class _EditRenameRulePageState extends State<EditRenameRulePage> {
           onClear: () => setState(() {
             category = null;
             subCategory = null;
+            categoryFromName = false;
           }),
           onSubCategory: (sub) => setState(
             () => subCategory = sub.categoryPk == subCategory?.categoryPk

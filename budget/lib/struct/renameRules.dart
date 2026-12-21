@@ -611,12 +611,24 @@ List<RenameRuleConflict> conflicts(Iterable<RenameRule> rules, Iterable<String> 
 
 // A Cashcaval transaction's title, as renaming past transactions sees it.
 class PastTitle {
-  const PastTitle({required this.pk, required this.title, required this.walletPk});
+  const PastTitle({
+    required this.pk,
+    required this.title,
+    required this.walletPk,
+    this.date,
+    this.categoryFk,
+    this.subCategoryFk,
+  });
 
   final String pk;
   final String title;
+  // The transaction's date, when the loader knows it.
+  final DateTime? date;
   // The Cashcaval account the transaction belongs to.
   final String walletPk;
+  // The transaction's category and subcategory, when the loader knows them.
+  final String? categoryFk;
+  final String? subCategoryFk;
 }
 
 // The merchant text of an external transaction.

@@ -130,7 +130,7 @@ stores a declined rule (§5), so no device asks again.
 
 - **Pattern**, with help text: "`*` matches anything. Without `*` at the start, the merchant must
   start with this text." Typed text is normalised as it is typed (upper case, no diacritics).
-- **Name**, the output.
+- **Name**, the output, with suggestions under it while the field has focus (see "Name suggestions").
 - **Category** (optional) and subcategory. The rule's category wins over associated titles. Left
   empty, associated titles pick the category from the new name (§6.7).
 - **Account**: All accounts, or one external account.
@@ -145,6 +145,38 @@ stores a declined rule (§5), so no device asks again.
 - **Save**. Back on the rule list, a snackbar offers to rename past transactions when any qualify,
   also after a save that changed nothing (§4.9).
 - Delete, in the app bar. It asks first.
+
+**Name suggestions.** The name field suggests existing names as the user types, in the look of the
+add-transaction page's title field. Taking a suggestion fills the field, puts the cursor at its end and
+keeps the focus, so the keyboard stays and the user can edit the text. The list then stays hidden
+until the text changes again.
+
+- **Sources**, in this order: the names of the user's other rules; the titles of the user's Cashcaval
+  transactions, which the editor already loads for its checks; and the associated titles of the
+  add-transaction page (`getAllAssociatedTitles`, the data behind that page's suggestions). Titles
+  that hold a `*` or a web address are merchant text and never suggested.
+- **Matching** ignores case, diacritics (`foldDiacritics`) and extra spaces. Titles that differ only in
+  those are one entry, shown in the spelling that transactions use most.
+- **Ranking:** names that start with the typed text come before names that only contain it. Within each
+  group the sources keep their order above; transaction titles go by number of uses, then by the date
+  of their last use, and the rest alphabetically. A rule's name outranks a more used transaction
+  title because the user chose it for a merchant, and reusing it keeps one spelling for one merchant.
+- **Left out:** a name that equals the typed text exactly. One that differs only in case stays, so the
+  user can fix a spelling.
+- **Cap:** 6 rows, and fewer when the keyboard leaves little room: the rows that fit above it, at least
+  3. The page scrolls so that the last row sits above the keyboard.
+- **Speed:** the index (folded titles, counts, dates) is built once when the editor loads. A keystroke
+  filters its distinct titles and sorts the matches; nothing queries the database.
+- **Category:** a name goes with a category when it has one, and picking it fills the category field
+  (RR-05) with that category and subcategory. A rule name takes the category of its rule. A transaction
+  title takes the category most of its transactions use. An associated title takes its own category.
+  A name from the empty-field list has none. The category is filled only while the field is empty or
+  holds what an earlier pick filled, so a category the user chose or the rule already had stays. Typing
+  or picking another name afterwards does not clear it.
+- **Empty field:** the field suggests the names the merchants that the pattern matches would show
+  without the rule, busiest merchant first, then the texts the rule was learned from: for
+  `EA*BARSHAKER.RO`, "Barshaker.ro" and "Barshaker" (a domain with and without its suffix). The user
+  picks one or types another name.
 
 **Test** (RR-06): a field prefilled with a recent merchant text, with a picker of recent external
 transactions. Under it:
@@ -667,13 +699,17 @@ exist (build step 8). R4 and R6 need the links of external plan EA5 and come wit
   `pages/renamePastTransactionsPage.dart` (RR-12: ticks, one bulk update, one Undo),
   `widgets/renameRuleTester.dart` (RR-06), `pages/renameRuleConflictPage.dart` (RR-07); the guard
   messages (RR-11).
+  The name field's suggestions are `pages/renameRules/renameNameField.dart` and the pure
+  `struct/titleSuggestions.dart`.
 - `pages/settingsPage.dart`: the entry under Tools and extras.
 - Tests: widget tests for saving a rule, the too-short refusal, the too-broad warning, the tester
   output, and picking a conflict winner (priority written). Renaming past transactions: the preview
   lists only raw-looking titles; only ticked rows change; the rule's category is set when it has one
   and left alone when it has none; Undo restores every title and category;
   "Save and rename" saves the edited rule first; a save that changes nothing still shows the snackbar
-  when titles qualify, and no snackbar shows when none do.
+  when titles qualify, and no snackbar shows when none do. Name suggestions: the ranking, folding,
+  case variants, the exact match, the cap and the empty field, the field at 360 dp with the keyboard
+  up and text scale 1.3 and 1.5, and the editor's suggestions for a merchant.
 
 ### R4 Learning from edits
 

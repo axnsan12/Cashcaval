@@ -7,6 +7,7 @@ import 'package:budget/pages/renameRules/renameRuleLabels.dart';
 import 'package:budget/pages/renameRules/renameRuleTesterPage.dart';
 import 'package:budget/struct/renameRuleService.dart';
 import 'package:budget/struct/renameRules.dart';
+import 'package:budget/struct/titleSuggestions.dart' show TitleCategory;
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
@@ -56,6 +57,8 @@ class RenameRuleScreenData {
     required this.data,
     required this.accountList,
     required this.categories,
+    this.associatedTitles = const [],
+    this.associatedCategories = const {},
   }) : accounts = {
          for (ExternalAccount a in accountList) a.externalAccountPk: a,
        };
@@ -65,6 +68,10 @@ class RenameRuleScreenData {
   final List<ExternalAccount> accountList;
   final Map<String, ExternalAccount> accounts;
   final Map<String, TransactionCategory> categories;
+  // The associated titles of the add-transaction page, which the name field suggests too.
+  final List<String> associatedTitles;
+  // The category of each associated title, by title.
+  final Map<String, TitleCategory> associatedCategories;
 
   // The names of the external accounts by primary key.
   late final Map<String, String> accountNames = {
@@ -84,6 +91,7 @@ Future<RenameRuleScreenData> loadRenameRuleScreenData(
   FinanceDatabase db,
 ) async {
   RenameRuleData data = await loadRenameRuleData(db);
+  List<TransactionAssociatedTitle> associated = await db.getAllAssociatedTitles();
   return RenameRuleScreenData(
     rows: {
       for (MerchantRenameRule r in await db.externalAccountsDao.getRules())
@@ -94,6 +102,14 @@ Future<RenameRuleScreenData> loadRenameRuleScreenData(
     categories: {
       for (TransactionCategory c in await db.select(db.categories).get())
         c.categoryPk: c,
+    },
+    associatedTitles: [
+      for (TransactionAssociatedTitle t in associated)
+        if (!t.archived) t.title,
+    ],
+    associatedCategories: {
+      for (TransactionAssociatedTitle t in associated)
+        if (!t.archived) t.title: (main: t.categoryFk, sub: null),
     },
   );
 }

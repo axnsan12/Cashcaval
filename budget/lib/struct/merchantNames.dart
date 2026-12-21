@@ -323,6 +323,19 @@ String _titleCase(String text) => text
     .map((word) => word.isEmpty ? word : word[0].toUpperCase() + word.substring(1).toLowerCase())
     .join(' ');
 
+// Returns the names worth offering for a merchant text: its fallback name, and when that starts with
+// a web address, the same name without the domain suffix. "EA*BARSHAKER.RO" gives "Barshaker.ro"
+// and "Barshaker".
+List<String> merchantNameChoices(String counterparty, {Set<String> locationTokens = const {}}) {
+  String name = fallbackMerchantName(counterparty, locationTokens: locationTokens);
+  List<String> words = _words(name);
+  if (words.isEmpty) return [];
+  String first = words.first;
+  if (!_webAddressPattern.hasMatch(foldMerchantText(first).trim())) return [name];
+  words[0] = first.substring(0, first.indexOf('.'));
+  return [name, words.join(' ')];
+}
+
 // Returns whether the text holds a web address, such as "help.zipride.com" or "GADGETHUB.RO". A
 // '*' ends a word, so "EA*BARSHAKER.RO" holds one.
 bool containsWebAddress(String text) =>

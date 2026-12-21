@@ -190,7 +190,14 @@ Future<RenameRuleData> loadRenameRuleData(FinanceDatabase db) async {
     for (Transaction t in await (db.select(db.transactions)
           ..where((t) => t.compositeFk.isNull()))
         .get())
-      PastTitle(pk: t.transactionPk, title: t.name, walletPk: t.walletFk),
+      PastTitle(
+        pk: t.transactionPk,
+        title: t.name,
+        walletPk: t.walletFk,
+        date: t.dateCreated,
+        categoryFk: t.categoryFk,
+        subCategoryFk: t.subCategoryFk,
+      ),
   ];
   return RenameRuleData(
     rules: rules,
