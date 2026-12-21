@@ -38,6 +38,12 @@ A bundle is a kind (such as `statement`), the app version, the build number and 
 | `text.txt` | The extracted text, one row per line |
 | `layout.json` | The pages, rows and cell positions of the extracted text |
 
+The `reconcile` kind (EA10) adds `request.txt`, the reconciliation request exactly as it was sent to
+Gemini (names replaced, long numbers masked), and `answer.json`, Gemini's answer as it came. Its
+report holds the row counts and the outcome of each check. It is offered when the checks dropped
+suggestions or the answer was not readable, and the sheet says that a person reads the file.
+`struct/external/geminiReconcileDiagnostics.dart` builds it.
+
 Never in the bundle: the statement's password, the Gemini key, any token, and the data of other
 accounts. The report is built from facts the parser states, and the tests check that the password appears
 nowhere in it.

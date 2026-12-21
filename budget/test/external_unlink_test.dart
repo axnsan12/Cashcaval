@@ -1,6 +1,7 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/external/unlinkSheets.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/geminiSuggestionStore.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -24,7 +25,11 @@ void main() {
     await initializeDateFormatting("en");
   });
 
-  setUp(() => loadTestSettings({"selectedWalletPk": "card"}));
+  setUp(() async {
+    await loadTestSettings({"selectedWalletPk": "card"});
+    // Unlinking clears the account from this store, and real file access hangs under fake async.
+    geminiSuggestionStore = GeminiSuggestionStore(storage: MemorySuggestionStorage());
+  });
 
   // Adds a Cashcaval transaction on Card, created from the external transaction `fromPk`, and an
   // account rename rule.

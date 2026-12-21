@@ -79,7 +79,8 @@ Future<void> linkExternal(FinanceDatabase db, String externalTransactionPk, Cash
 }
 
 // Links several external transactions to one entry: a group suggestion's "Link all".
-Future<void> linkGroup(FinanceDatabase db, List<String> externalTransactionPks, CashcavalEntryRef ref) async {
+Future<void> linkGroup(FinanceDatabase db, List<String> externalTransactionPks, CashcavalEntryRef ref,
+    {String? note}) async {
   String? accountPk;
   for (String pk in externalTransactionPks) {
     ExternalTransaction x = await _externalOf(db, pk);
@@ -88,7 +89,8 @@ Future<void> linkGroup(FinanceDatabase db, List<String> externalTransactionPks, 
     await _writeDecision(db, x,
         kind: ExternalDecisionKind.confirmed,
         entryRef: Value(ref),
-        rejected: [...?current?.rejectedEntryRefs]..remove(entryKey(ref)));
+        rejected: [...?current?.rejectedEntryRefs]..remove(entryKey(ref)),
+        note: note == null ? const Value.absent() : Value(note));
   }
   if (accountPk != null) await _rerun(db, accountPk);
 }
@@ -96,9 +98,12 @@ Future<void> linkGroup(FinanceDatabase db, List<String> externalTransactionPks, 
 // Records that the user created a Cashcaval entry from an external transaction: Add, Add and edit,
 // Settle-up, Split… and the refund actions.
 Future<void> recordCreated(FinanceDatabase db, String externalTransactionPk, CashcavalEntryRef ref,
-    {bool rerun = true}) async {
+    {bool rerun = true, String? note}) async {
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);
-  await _writeDecision(db, x, kind: ExternalDecisionKind.created, entryRef: Value(ref));
+  await _writeDecision(db, x,
+      kind: ExternalDecisionKind.created,
+      entryRef: Value(ref),
+      note: note == null ? const Value.absent() : Value(note));
   await syncStatementRate(db, externalTransactionPk);
   if (rerun) await _rerun(db, x.externalAccountFk);
 }
@@ -288,7 +293,7 @@ Future<ExternalDraft?> draftFromExternal(FinanceDatabase db, String externalTran
 // Adds a Cashcaval transaction for an external transaction (Add, "Add 5") and records it as created.
 // Returns its key, or null when no category is known and none was given.
 Future<String?> quickAddExternal(FinanceDatabase db, String externalTransactionPk,
-    {String? categoryPk, String? subCategoryPk, String? title}) async {
+    {String? categoryPk, String? subCategoryPk, String? title, String? note}) async {
   ExternalDraft? draft = await draftFromExternal(db, externalTransactionPk);
   if (draft == null) return null;
   String? category = categoryPk ?? draft.categoryPk;
@@ -309,13 +314,14 @@ Future<String?> quickAddExternal(FinanceDatabase db, String externalTransactionP
       skipPaid: false,
     ),
   );
-  await recordCreated(db, externalTransactionPk, CashcavalEntryRef(transactionPk: pk));
+  await recordCreated(db, externalTransactionPk, CashcavalEntryRef(transactionPk: pk), note: note);
   return pk;
 }
 
 // Moves a transaction that Cashcaval has under another account into this one and links it ("Move to
 // Card and link").
-Future<void> moveAndLink(FinanceDatabase db, String externalTransactionPk, CashcavalEntryRef ref) async {
+Future<void> moveAndLink(FinanceDatabase db, String externalTransactionPk, CashcavalEntryRef ref,
+    {String? note}) async {
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);
   ExternalAccount? account = await db.externalAccountsDao.getAccount(x.externalAccountFk);
   if (account == null || ref.transactionPk == null) return;
@@ -325,7 +331,7 @@ Future<void> moveAndLink(FinanceDatabase db, String externalTransactionPk, Cashc
     t.copyWith(walletFk: account.walletFk, dateTimeModified: Value(DateTime.now())),
     originalTransaction: t,
   );
-  await linkExternal(db, externalTransactionPk, ref);
+  await linkExternal(db, externalTransactionPk, ref, note: note);
 }
 
 // Writes the two legs of a transfer and returns their keys, source first. Each leg is a Balance

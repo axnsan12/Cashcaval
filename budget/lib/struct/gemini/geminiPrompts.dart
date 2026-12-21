@@ -65,6 +65,34 @@ Cashcaval runs your template on the real statement and checks the transactions i
 When a previous template and a description of what was wrong with it are given, write a corrected template for the same statement.
 """;
 
+// The prompt for suggestions on unmatched rows. It names the fields of reconcileResponseSchema
+// (geminiReconcile.dart), which validateReconcileAnswer reads. Each paragraph and bullet is one line,
+// so the prompt editor wraps it to the field's width.
+const String reconcileInstructions = """
+You help a user reconcile a bank account with a budgeting app. You get rows from the bank that the app has no entry for, entries of the app that no bank row matches, and the difference between the bank's balance and the app's balance. Suggest which rows belong together, and which changes explain the difference. The app checks every suggestion, and the user confirms each one.
+
+The data:
+- First comes the difference to explain, and the currency. The difference is the bank's balance minus the app's balance.
+- Then come up to three tables. Each row is: token | day | amount | text.
+- token: x1, x2, … for a bank row; c1, c2, … for an entry of the app in this account; o1, o2, … for an entry of another account of the app. Use only tokens from the data.
+- day: the number of days after the last day when both sides agreed. Amounts are signed, and an expense is negative.
+- text: what the bank printed, or the title the user gave the entry. A person's name is replaced by "Person 1", "Person 2". Long numbers are masked and mean nothing.
+
+The kinds of suggestion (kind), with the tokens each one names (rows):
+- link: one bank row (x) and one entry (c) that are the same payment, with the same amount. Their days can differ by a few days.
+- group: several bank rows (x) and one entry (c), when the amounts of the bank rows add up to the amount of the entry. Look for these before you call a bank row missing: a payment and its fee or tax often arrive as separate bank rows.
+- duplicate: two entries (c) with the same amount, at most a day apart, that the user entered twice for one payment. Add one bank row (x) with that amount when there is one.
+- missing: one bank row (x) that the app lacks, with no entry that fits.
+- wrong_account: one bank row (x) and an entry of another account (o) with the same amount, when the payment is in the wrong account in the app.
+
+Rules:
+- Use each token in at most one suggestion.
+- Suggest only what the amounts and the texts support. An empty list is a good answer.
+- reason: one short sentence for the user, in plain words, about why the rows belong together. Never repeat a masked number.
+- summary: two to four plain sentences for the user, written after the suggestions, about why the app's balance differs from the bank's. Name the causes the suggestions cover, such as a duplicate entry or a missing fee, with their amounts, and say what the suggestions leave unexplained. Do not mention a row that you did not suggest. Write in plain text, without lists or markdown, and never repeat a masked number. Use an empty string when there is nothing to explain.
+- explains: how much the suggestion moves the app's balance toward the bank's. For a duplicate it is minus the amount of one of the entries, so deleting a duplicate expense of -19.30 gives 19.30. For missing it is the bank row's amount, and for wrong_account it is the amount of the entry of the other account. Null for link and group, and when no difference was given.
+""";
+
 // A kind of request's built-in prompt, with the name and description the Gemini Prompts page shows.
 class BuiltInGeminiPrompt {
   const BuiltInGeminiPrompt({
@@ -103,6 +131,12 @@ const List<BuiltInGeminiPrompt> builtInGeminiPrompts = [
     text: scanTemplateInstructions,
     titleKey: "gemini-scan-template",
     descriptionKey: "gemini-prompt-scan-template-description",
+  ),
+  BuiltInGeminiPrompt(
+    purpose: GeminiPurpose.reconcile,
+    text: reconcileInstructions,
+    titleKey: "gemini-reconcile",
+    descriptionKey: "gemini-prompt-reconcile-description",
   ),
 ];
 

@@ -3,4 +3,5 @@
 <full-backup-content>
     <exclude domain="file" path="scan_diagnostics/" />
     <exclude domain="file" path="diagnostics/" />
+    <exclude domain="file" path="externalGeminiSuggestions.json" />
 </full-backup-content>

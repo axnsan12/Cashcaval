@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/geminiReconcileDiagnostics.dart' show reconcileAttempts;
+import 'package:budget/struct/external/geminiSuggestionStore.dart' show geminiSuggestionStore;
 import 'package:budget/struct/external/reconcile.dart' show defaultOffsetAppliesTo;
 import 'package:budget/struct/external/statementPasswords.dart' show statementPasswords;
 import 'package:drift/drift.dart';
@@ -728,8 +730,11 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
         dateTimeModified: Value(DateTime.now()),
       ));
     });
-    // The account's saved statement password goes with it on this device.
+    // What this device keeps about the account outside the database goes with it: the saved
+    // statement password, Gemini's suggestions and the latest request to Gemini.
     await statementPasswords.remove(accountPk);
+    reconcileAttempts.forget(accountPk);
+    await geminiSuggestionStore.forgetAccount(accountPk);
   }
 
   // Unlinks every external account of a wallet, before the wallet goes.

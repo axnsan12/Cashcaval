@@ -44,6 +44,41 @@ Future<Set<String>> existingEntryKeys(FinanceDatabase db, Iterable<String> keys)
   return found;
 }
 
+// Returns the keys of the entries that a bank row of any external account links, by the user's
+// decision or by an automatic match.
+Future<Set<String>> linkedEntryKeys(FinanceDatabase db) async {
+  Map<String, ExternalMatchDecision> decisions = {
+    for (ExternalMatchDecision d in await db.select(db.externalMatchDecisions).get())
+      d.externalTransactionFk: d,
+  };
+  Map<String, ExternalMatch> matches = {
+    for (ExternalMatch m in await (db.select(db.externalMatches)
+          ..where((m) => m.kind.equalsValue(ExternalMatchKind.autoLinked)))
+        .get())
+      m.externalTransactionFk: m,
+  };
+  Set<String> existing = await existingEntryKeys(db, {
+    for (ExternalMatchDecision d in decisions.values)
+      if (d.entryRef != null) entryKey(d.entryRef!),
+    for (ExternalMatch m in matches.values)
+      if (m.entryRef != null) entryKey(m.entryRef!),
+  });
+  Set<String> linked = {};
+  for (String pk in {...decisions.keys, ...matches.keys}) {
+    EffectiveLink? link =
+        effectiveLink(decisions[pk], matches[pk], (ref) => existing.contains(entryKey(ref)));
+    if (link != null) linked.add(link.key);
+  }
+  return linked;
+}
+
+// Returns the keys of the Cashcaval accounts in `currency`, ignoring case. Only their transactions can
+// move into an external account of that currency: a move keeps the number and not its value.
+Future<Set<String>> walletsInCurrency(FinanceDatabase db, String currency) async => {
+      for (TransactionWallet w in await db.select(db.wallets).get())
+        if (w.currency?.toLowerCase() == currency.toLowerCase()) w.walletPk,
+    };
+
 // Returns the event and booking dates of the account's statement and bank rows of the last 12
 // months that have both, for the learned posting delay.
 Future<List<(DateTime, DateTime)>> postingDelayPairs(FinanceDatabase db, String accountPk) async {

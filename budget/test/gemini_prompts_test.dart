@@ -166,8 +166,12 @@ void main() {
 
     test('a kind of request without a built-in prompt has no prompt to look up',
         () {
-      expect(builtInGeminiPrompt(GeminiPurpose.reconcile), isNull);
-      expect(() => geminiPrompt(GeminiPurpose.reconcile), throwsArgumentError);
+      Iterable<GeminiPurpose> without = GeminiPurpose.values.where(
+          (purpose) => !builtInGeminiPrompts.any((prompt) => prompt.purpose == purpose));
+      for (GeminiPurpose purpose in without) {
+        expect(builtInGeminiPrompt(purpose), isNull);
+        expect(() => geminiPrompt(purpose), throwsArgumentError);
+      }
     });
 
     test('the prompts travel with backups and settings sync', () {
@@ -201,8 +205,9 @@ void main() {
       await setGeminiPrompt(GeminiPurpose.receipt, customPrompt);
       await pumpExternalApp(tester, GeminiPromptsPage());
       expect(find.textContaining("Your own prompt"), findsOneWidget);
-      // The statement and scan prompts are left as built-in ones.
-      expect(find.textContaining("Built-in prompt"), findsNWidgets(2));
+      // The other built-in prompts are left as they are.
+      expect(find.textContaining("Built-in prompt"),
+          findsNWidgets(builtInGeminiPrompts.length - 1));
       expect(
         find.descendant(
           of: find.ancestor(

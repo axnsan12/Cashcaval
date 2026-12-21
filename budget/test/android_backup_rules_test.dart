@@ -1,12 +1,18 @@
 import 'dart:io';
 
+import 'package:budget/struct/external/geminiSuggestionStore.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-// The recordings of bank screens and notifications stay on the phone, so Android's own backup and its
-// phone-to-phone transfer leave them out (docs/features/external-accounts.md §5.4).
+// The recordings of bank screens and notifications and Gemini's suggestions stay on the phone, so
+// Android's own backup and its phone-to-phone transfer leave them out
+// (docs/features/external-accounts.md §5.4, §6.6).
 
 const String _main = "android/app/src/main";
-const List<String> _private = ["scan_diagnostics/", "diagnostics/"];
+const List<String> _private = [
+  "scan_diagnostics/",
+  "diagnostics/",
+  FileSuggestionStorage.fileName,
+];
 
 String _section(String xml, String tag) => RegExp("<$tag>(.*?)</$tag>", dotAll: true).firstMatch(xml)![1]!;
 
@@ -17,7 +23,7 @@ void main() {
     expect(manifest, contains('android:fullBackupContent="@xml/backup_rules"'));
   });
 
-  test("the diagnostics folders are excluded everywhere, and nothing is limited to a list", () {
+  test("the diagnostics and Gemini's suggestions are excluded everywhere, and nothing is limited to a list", () {
     String rules = File("$_main/res/xml/data_extraction_rules.xml").readAsStringSync();
     String older = File("$_main/res/xml/backup_rules.xml").readAsStringSync();
     for (String section in [
@@ -32,10 +38,12 @@ void main() {
     }
   });
 
-  test("the rules name the folders that the code writes to", () {
+  test("the rules name the paths that the code writes to", () {
     expect(File("lib/struct/external/scan/scanDiagnostics.dart").readAsStringSync(),
         contains(r'"${support.path}/scan_diagnostics"'));
     expect(File("lib/struct/external/notificationDiagnostics.dart").readAsStringSync(),
         contains(r'getApplicationSupportDirectory()).path}/diagnostics"'));
+    expect(File("lib/struct/external/geminiSuggestionStore.dart").readAsStringSync(),
+        contains(r'getApplicationSupportDirectory()).path}/$fileName"'));
   });
 }

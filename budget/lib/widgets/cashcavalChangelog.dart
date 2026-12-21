@@ -120,6 +120,11 @@ const List<CashcavalChange> cashcavalChanges = [
     Icons.document_scanner_rounded,
   ),
   CashcavalChange(
+    "changelog-gemini-reconcile",
+    "changelog-gemini-reconcile-description",
+    Icons.tips_and_updates_rounded,
+  ),
+  CashcavalChange(
     "changelog-left-out",
     "changelog-left-out-description",
     Icons.remove_circle_outline_rounded,

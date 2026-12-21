@@ -1,6 +1,10 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/geminiReconcile.dart';
+import 'package:budget/struct/external/geminiReconcileDiagnostics.dart';
+import 'package:budget/struct/external/geminiSuggestionStore.dart';
+import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -175,6 +179,92 @@ void main() {
     expect([rule.pattern, rule.externalAccountFk], ["ZIPRIDE*", null]);
   });
 
+  group('what the device keeps for Gemini', () {
+    late MemorySuggestionStorage storage;
+
+    setUp(() {
+      storage = MemorySuggestionStorage();
+      geminiSuggestionStore = GeminiSuggestionStore(storage: storage);
+      reconcileAttempts = ReconcileAttempts();
+    });
+    tearDown(() {
+      geminiSuggestionStore = GeminiSuggestionStore();
+      reconcileAttempts = ReconcileAttempts();
+    });
+
+    // Stores a suggestion, a run and an attempt for an account, as a request leaves them.
+    Future<void> asked(String accountPk) async {
+      DateTime now = DateTime.now();
+      await geminiSuggestionStore.replacePending(
+        accountPk,
+        [
+          GeminiSuggestion(
+              kind: ReconcileKind.missing,
+              accountPk: accountPk,
+              reason: "The card fee is missing.",
+              createdAt: now,
+              externalPks: ["e-$accountPk"]),
+        ],
+        ReconcileRun(at: now, bankRows: 1, cashcavalRows: 0, dropped: 0, summary: "A fee."),
+      );
+      reconcileAttempts.record(
+        accountPk,
+        ReconcileAttempt(
+          request: const GeminiRequest(
+              purpose: GeminiPurpose.reconcile, instructions: "", data: [], model: "m"),
+          bankRows: 1,
+          cashcavalRows: 0,
+          otherRows: 0,
+          hadDifference: false,
+          at: now,
+        ),
+      );
+    }
+
+    Future<ExternalAccount> cash() => dao.createAccount(
+          walletPk: "cash",
+          currency: "RON",
+          name: "Northbank Cash",
+          kind: ExternalAccountKind.card,
+          institution: "Northbank",
+          matchFrom: DateTime(2026, 10, 1),
+        );
+
+    test('goes with an unlinked account, and stays for the others', () async {
+      String unlinked = (await card()).externalAccountPk;
+      String kept = (await cash()).externalAccountPk;
+      await asked(unlinked);
+      await asked(kept);
+      await dao.unlinkAccount(unlinked);
+      expect(await geminiSuggestionStore.pending(unlinked), isEmpty);
+      expect(await geminiSuggestionStore.runOf(unlinked), isNull);
+      expect(reconcileAttempts.of(unlinked), isNull);
+      expect(storage.json, isNot(contains(unlinked)));
+      expect(await geminiSuggestionStore.pending(kept), hasLength(1));
+      expect(reconcileAttempts.of(kept), isNotNull);
+    });
+
+    test('goes with the external account of a deleted wallet', () async {
+      String accountPk = (await cash()).externalAccountPk;
+      await asked(accountPk);
+      await dao.unlinkAccountsOfWallet("cash");
+      expect(await dao.getAccount(accountPk), isNull);
+      expect(storage.json, isNot(contains(accountPk)));
+      expect(reconcileAttempts.of(accountPk), isNull);
+    });
+
+    test('a store that can\'t be written does not fail the unlink', () async {
+      _ReadOnlyStorage readOnly = _ReadOnlyStorage();
+      String accountPk = (await card()).externalAccountPk;
+      await asked(accountPk);
+      readOnly.json = storage.json;
+      geminiSuggestionStore = GeminiSuggestionStore(storage: readOnly);
+      await dao.unlinkAccount(accountPk);
+      expect(await dao.getAccount(accountPk), isNull);
+      expect(readOnly.writes, 1);
+    });
+  });
+
   test('removing a source keeps what other sources saw and deletes what only it saw', () async {
     ExternalAccount account = await card();
     ExternalSource statement = await dao.sourceOfKind(
@@ -274,4 +364,15 @@ void main() {
     expect(await dao.getAccounts(), isEmpty);
     expect((await logs()).single.entryPk, account.externalAccountPk);
   });
+}
+
+// Holds a store's JSON and refuses every write.
+class _ReadOnlyStorage extends MemorySuggestionStorage {
+  int writes = 0;
+
+  @override
+  Future<void> write(String value) async {
+    writes++;
+    throw StateError("read-only");
+  }
 }

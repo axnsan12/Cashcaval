@@ -170,12 +170,13 @@ class DiagnosticsBundle {
     required this.environment,
     required this.report,
     required List<DiagnosticsFile> files,
+    String reportDescription = "diagnostics-file-report-description",
     DateTime? createdAt,
   }) : files = List.unmodifiable([
          DiagnosticsFile.json(
            name: reportFileName,
            json: report.toJson(),
-           description: "diagnostics-file-report-description",
+           description: reportDescription,
          ),
          ...files,
        ]),

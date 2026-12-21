@@ -11,6 +11,7 @@ import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/geminiReconcileFlow.dart' show askGeminiToReconcile;
 import 'package:budget/pages/external/recordBalanceSheet.dart';
 import 'package:budget/pages/external/reviewActions.dart' show openReviewRowActions;
 import 'package:budget/pages/external/reviewQueuePage.dart' show ReviewQueuePage;
@@ -105,6 +106,11 @@ Future<void> openCorrectBalanceFor(
   );
 }
 
+// Asks Gemini about the account's unmatched rows and the balance difference (EA-46).
+Future<void> askGeminiAboutBalance(BuildContext context, ExternalAccount account) async {
+  await askGeminiToReconcile(context, account);
+}
+
 // What the balance check's buttons do. The defaults open the existing pages.
 class BalanceCheckActions {
   const BalanceCheckActions({
@@ -115,7 +121,7 @@ class BalanceCheckActions {
     this.correctBalance = openCorrectBalanceFor,
     this.recordBalance = openRecordBalanceSheet,
     this.uploadStatement = uploadStatementTo,
-    this.askGemini,
+    this.askGemini = askGeminiAboutBalance,
   });
 
   // Add on a bank row that isn't in Cashcaval.
@@ -131,7 +137,7 @@ class BalanceCheckActions {
       correctBalance;
   final Future<void> Function(BuildContext context, ExternalAccount account) recordBalance;
   final Future<void> Function(BuildContext context, ExternalAccount account) uploadStatement;
-  // Hidden while null.
+  // Hidden while null. Opens the Ask Gemini sheet by default.
   final Future<void> Function(BuildContext context, ExternalAccount account)? askGemini;
 }
 

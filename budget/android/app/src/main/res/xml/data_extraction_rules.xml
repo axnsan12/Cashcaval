@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 and later. The diagnostics hold raw bank screens and notifications, and they stay on the
-     phone. Everything else is backed up. backup_rules.xml holds the same rules for older versions. -->
+<!-- Android 12 and later. The diagnostics hold raw bank screens and notifications, and Gemini's
+     suggestions hold bank text and people's names. Both stay on the phone. Everything else is backed
+     up. backup_rules.xml holds the same rules for older versions. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="scan_diagnostics/" />
         <exclude domain="file" path="diagnostics/" />
+        <exclude domain="file" path="externalGeminiSuggestions.json" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="scan_diagnostics/" />
         <exclude domain="file" path="diagnostics/" />
+        <exclude domain="file" path="externalGeminiSuggestions.json" />
     </device-transfer>
 </data-extraction-rules>
