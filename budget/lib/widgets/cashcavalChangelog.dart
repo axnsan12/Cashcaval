@@ -1,8 +1,10 @@
+import 'package:budget/colors.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/listItem.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
 import 'package:budget/widgets/showChangelog.dart';
+import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -15,72 +17,72 @@ class CashcavalChange {
   final IconData icon;
 }
 
-/// Cashcaval's recent features, newest first.
+/// Cashcaval 7.0.0 compared with Cashew 6.8.4: what it adds and changes, then what it leaves out.
 const List<CashcavalChange> cashcavalChanges = [
   CashcavalChange(
-    "stacked-bar-graph",
-    "changelog-stacked-bar-description",
-    Icons.stacked_bar_chart_rounded,
+    "changelog-receipts",
+    "changelog-receipts-description",
+    Icons.receipt_long_rounded,
   ),
   CashcavalChange(
-    "changelog-settings",
-    "changelog-settings-description",
-    Icons.settings_rounded,
+    "changelog-links",
+    "changelog-links-description",
+    Icons.link_rounded,
   ),
   CashcavalChange(
-    "changelog-theme-style",
-    "changelog-theme-style-description",
-    Icons.palette_rounded,
+    "changelog-rates",
+    "changelog-rates-description",
+    Icons.currency_exchange_rounded,
   ),
   CashcavalChange(
-    "changelog-dates-numbers",
-    "changelog-dates-numbers-description",
-    Icons.event_note_rounded,
+    "changelog-statements",
+    "changelog-statements-description",
+    Icons.request_page_rounded,
   ),
   CashcavalChange(
-    "changelog-lock-haptics",
-    "changelog-lock-haptics-description",
-    Icons.fingerprint_rounded,
+    "changelog-balances",
+    "changelog-balances-description",
+    Icons.balance_rounded,
   ),
   CashcavalChange(
-    "calendar",
-    "changelog-calendar-description",
-    Icons.calendar_month_rounded,
+    "changelog-bank",
+    "changelog-bank-description",
+    Icons.account_balance_rounded,
   ),
   CashcavalChange(
-    "changelog-summary",
-    "changelog-summary-description",
-    Icons.insights_rounded,
+    "changelog-rename",
+    "changelog-rename-description",
+    Icons.drive_file_rename_outline_rounded,
   ),
   CashcavalChange(
-    "changelog-budget-types",
-    "changelog-budget-types-description",
-    Icons.donut_small_rounded,
+    "changelog-backups",
+    "changelog-backups-description",
+    Icons.cloud_done_rounded,
   ),
   CashcavalChange(
-    "changelog-loans",
-    "changelog-loans-description",
-    Icons.av_timer_rounded,
+    "changelog-web",
+    "changelog-web-description",
+    Icons.public_rounded,
   ),
   CashcavalChange(
-    "add-transaction-steps",
-    "changelog-add-steps-description",
-    Icons.format_list_numbered_rounded,
+    "changelog-cashew",
+    "changelog-cashew-description",
+    Icons.move_down_rounded,
   ),
   CashcavalChange(
-    "pinned-transactions",
-    "changelog-pinned-description",
-    Icons.push_pin_rounded,
+    "changelog-free",
+    "changelog-free-description",
+    Icons.volunteer_activism_rounded,
   ),
   CashcavalChange(
-    "edit-transactions",
-    "changelog-bulk-edit-description",
-    Icons.edit_note_rounded,
+    "changelog-fonts",
+    "changelog-fonts-description",
+    Icons.text_fields_rounded,
   ),
   CashcavalChange(
-    "data-recovery",
-    "changelog-data-recovery-description",
-    Icons.restore_page_rounded,
+    "changelog-left-out",
+    "changelog-left-out-description",
+    Icons.remove_circle_outline_rounded,
   ),
 ];
 
@@ -89,8 +91,8 @@ Future openCashcavalChangelog(BuildContext context) {
   return openBottomSheet(context, CashcavalChangelogSheet(), showScrollbar: true);
 }
 
-/// The changelog sheet: Cashcaval's version line, then one card per feature in
-/// [changes].
+/// The changelog sheet: Cashcaval's version line, a line that names Cashew 6.8.4 as the
+/// comparison, then one card per entry in [changes].
 class CashcavalChangelogSheet extends StatelessWidget {
   const CashcavalChangelogSheet({this.changes = cashcavalChanges, super.key});
   final List<CashcavalChange> changes;
@@ -103,6 +105,16 @@ class CashcavalChangelogSheet extends StatelessWidget {
       showCloseButton: true,
       child: Column(
         children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(bottom: 10),
+            child: TextFont(
+              text: "changelog-compared-with-cashew".tr(),
+              fontSize: 16,
+              maxLines: 3,
+              textAlign: TextAlign.center,
+              textColor: getColor(context, "textLight"),
+            ),
+          ),
           for (CashcavalChange change in changes)
             Padding(
               padding: const EdgeInsetsDirectional.symmetric(vertical: 5),

@@ -67,6 +67,7 @@ void main() {
     expect(find.text("Changelog"), findsOneWidget);
     expect(find.text(getVersionString()), findsOneWidget);
     expect(find.text("view-detailed-changelog"), findsNothing);
+    expect(find.text("changelog-compared-with-cashew"), findsOneWidget);
     for (CashcavalChange change in cashcavalChanges) {
       expect(
         find.text(change.titleKey),
