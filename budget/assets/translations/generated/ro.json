@@ -2775,7 +2775,7 @@
   "changelog-statements": "Extrase bancare",
   "changelog-statements-description": "Importă extrase CSV, Excel și PDF, potrivește-le cu tranzacțiile tale din oricare parte și verifică ce lipsește",
   "changelog-balances": "Verificarea soldurilor",
-  "changelog-balances-description": "Compară soldul fiecărui cont cu cel de la bancă, cu un istoric al citirilor",
+  "changelog-balances-description": "Compară soldul fiecărui cont cu cel de la bancă, cu un istoric al citirilor și un semn pe pagina principală când diferă",
   "changelog-bank": "Conexiune bancară",
   "changelog-bank-description": "Pe Android, preia tranzacțiile și soldurile prin Enable Banking, cu propria aplicație și o cheie care rămâne pe telefon",
   "changelog-rename": "Numele comercianților",
@@ -2790,6 +2790,8 @@
   "changelog-free-description": "Toate funcțiile sunt gratuite, fără abonament",
   "changelog-fonts": "Fonturi noi",
   "changelog-fonts-description": "Nunito Sans e noul font implicit, iar Figtree și Mulish pot fi alese",
+  "changelog-account-taps": "Cardurile conturilor",
+  "changelog-account-taps-description": "Atinge un cont pe pagina principală ca să-l deschizi și atinge-l de două ori ca să devină contul principal",
   "changelog-left-out": "Ce nu există în Cashcaval",
   "changelog-left-out-description": "Adăugarea unei tranzacții dintr-o propoziție, pachetele suplimentare de pictograme și Mailbox"
 }

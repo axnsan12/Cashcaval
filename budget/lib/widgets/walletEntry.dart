@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addWalletPage.dart';
@@ -6,6 +8,7 @@ import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
+import 'package:budget/widgets/balanceCheckCard.dart' show BalanceMismatchMark;
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -17,10 +20,39 @@ import 'package:budget/widgets/transactionEntry/incomeAmountArrow.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:budget/pages/walletDetailsPage.dart';
 import 'package:budget/colors.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/widgets/countNumber.dart';
+
+// How long an account waits for a second tap before a tap counts as a single one.
+const Duration accountDoubleTapWindow = Duration(milliseconds: 280);
+
+// Tells a tap on an account from a double tap. A single tap runs `single` once no second tap on
+// the same account follows within accountDoubleTapWindow; a second tap in that time runs `double`
+// instead, so the account's details don't open on the way to making it the primary account.
+class AccountTaps {
+  static final Map<String, Timer> _pending = {};
+
+  static void tap(
+    String key, {
+    required VoidCallback single,
+    required VoidCallback double,
+  }) {
+    Timer? pending = _pending.remove(key);
+    if (pending != null && pending.isActive) {
+      pending.cancel();
+      HapticFeedback.selectionClick();
+      double();
+      return;
+    }
+    _pending[key] = Timer(accountDoubleTapWindow, () {
+      _pending.remove(key);
+      single();
+    });
+  }
+}
 
 class WalletEntry extends StatelessWidget {
   const WalletEntry(
@@ -91,10 +123,24 @@ class WalletEntry extends StatelessWidget {
                               fontWeight: FontWeight.bold,
                             ),
                           ),
-                          AmountAccount(
-                            walletWithDetails: walletWithDetails,
-                            textAlign: TextAlign.start,
-                            fontSize: 17,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: AmountAccount(
+                                  walletWithDetails: walletWithDetails,
+                                  textAlign: TextAlign.start,
+                                  fontSize: 17,
+                                ),
+                              ),
+                              Padding(
+                                padding:
+                                    const EdgeInsetsDirectional.only(start: 4),
+                                child: BalanceMismatchMark(
+                                  walletPk: walletWithDetails.wallet.walletPk,
+                                ),
+                              ),
+                            ],
                           ),
                           TextFont(
                             textAlign: TextAlign.start,
@@ -115,15 +161,12 @@ class WalletEntry extends StatelessWidget {
                 ),
               ),
             ),
-            onTap: () async {
-              if (selected) {
-                openContainer();
-              } else {
-                setPrimaryWallet(walletWithDetails.wallet.walletPk,
-                    allWallets:
-                        Provider.of<AllWallets>(context, listen: false));
-              }
-            },
+            onTap: () => AccountTaps.tap(
+              walletWithDetails.wallet.walletPk,
+              single: openContainer,
+              double: () => setPrimaryWallet(walletWithDetails.wallet.walletPk,
+                  allWallets: Provider.of<AllWallets>(context, listen: false)),
+            ),
             onLongPress: () {
               pushRoute(
                 context,
@@ -284,6 +327,14 @@ class WalletEntryRow extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (!isSummaryRow)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 5),
+                      child: BalanceMismatchMark(
+                        walletPk: walletWithDetails.wallet.walletPk,
+                        size: 18,
+                      ),
+                    ),
                   AmountAccount(
                     walletWithDetails: walletWithDetails,
                     textAlign: TextAlign.end,
@@ -293,13 +344,17 @@ class WalletEntryRow extends StatelessWidget {
               ),
             ),
           ),
-          onTap: () async {
-            if (selected || isSummaryRow) {
+          onTap: () {
+            if (isSummaryRow) {
               openContainer();
-            } else {
-              setPrimaryWallet(walletWithDetails.wallet.walletPk,
-                  allWallets: Provider.of<AllWallets>(context, listen: false));
+              return;
             }
+            AccountTaps.tap(
+              walletWithDetails.wallet.walletPk,
+              single: openContainer,
+              double: () => setPrimaryWallet(walletWithDetails.wallet.walletPk,
+                  allWallets: Provider.of<AllWallets>(context, listen: false)),
+            );
           },
           onLongPress: () async {
             if (isSummaryRow) {

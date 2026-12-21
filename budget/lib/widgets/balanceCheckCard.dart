@@ -504,6 +504,60 @@ class BalanceCheckLine extends StatelessWidget {
   }
 }
 
+// A warning mark for a Cashcaval account whose external account's balance differs from Cashcaval's,
+// for the account cards and rows of the home page. Shows nothing for an account without an external
+// account, or whose balance matches or differs only by timing.
+class BalanceMismatchMark extends StatefulWidget {
+  const BalanceMismatchMark({required this.walletPk, this.size = 17, super.key});
+
+  final String walletPk;
+  final double size;
+
+  @override
+  State<BalanceMismatchMark> createState() => _BalanceMismatchMarkState();
+}
+
+class _BalanceMismatchMarkState extends State<BalanceMismatchMark> {
+  late Stream<ExternalAccount?> account = watchLinkedAccount(widget.walletPk);
+
+  @override
+  void didUpdateWidget(BalanceMismatchMark oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.walletPk != widget.walletPk) account = watchLinkedAccount(widget.walletPk);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<ExternalAccount?>(
+      stream: account,
+      builder: (context, snapshot) {
+        ExternalAccount? linked = snapshot.data;
+        if (linked == null) return SizedBox.shrink();
+        return BalanceCheckWatch(
+          accountPk: linked.externalAccountPk,
+          builder: (context, data) {
+            BalanceCheck? check = data?.check;
+            if (check == null || check.kind != BalanceCheckKind.difference) {
+              return SizedBox.shrink();
+            }
+            return Tooltip(
+              message: "balance-line-differs".tr(
+                args: [balanceDifferenceMoney(context, linked, check.difference)],
+              ),
+              child: Icon(
+                key: ValueKey("balance-mismatch-mark-" + widget.walletPk),
+                Icons.warning_amber_rounded,
+                size: widget.size,
+                color: getColor(context, "warningOrange"),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
 Future<void> openBalanceCheckPage(
   BuildContext context,
   ExternalAccount account, {
