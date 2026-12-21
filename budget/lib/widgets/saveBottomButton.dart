@@ -23,16 +23,21 @@ class SaveBottomButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // print(getKeyboardHeight(context));
+    // Leaves a gap above the system navigation bar, so the button doesn't touch its buttons.
     return AddGradientOnTop(
-      child: Button(
-        label: label,
-        disabled: disabled,
-        onTap: onTap,
-        hasBottomExtraSafeArea: true,
-        expandToFillBottomExtraSafeArea: false,
-        color: color,
-        textColor: labelColor,
+      child: Padding(
+        padding: EdgeInsetsDirectional.only(
+          bottom: MediaQuery.viewPaddingOf(context).bottom > 0 ? 8 : 0,
+        ),
+        child: Button(
+          label: label,
+          disabled: disabled,
+          onTap: onTap,
+          hasBottomExtraSafeArea: true,
+          expandToFillBottomExtraSafeArea: false,
+          color: color,
+          textColor: labelColor,
+        ),
       ),
     );
   }

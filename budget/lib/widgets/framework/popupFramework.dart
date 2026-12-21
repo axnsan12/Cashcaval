@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -147,27 +149,12 @@ class PopupFramework extends StatelessWidget {
               ),
               if (bottomSafeAreaExtraPadding == true)
                 // Bottom safe area extra padding
+                // Clears the system navigation bar, whose three buttons take the whole inset, and
+                // leaves at least 10 below the content where there is no bar.
                 Builder(
-                  builder: (context) {
-                    // At least (initialBottomPadding) bottom padding
-
-                    double initialBottomPadding = 10;
-                    double bottomSafeAreaPadding =
-                        MediaQuery.paddingOf(context).bottom;
-
-                    bottomSafeAreaPadding =
-                        bottomSafeAreaPadding - initialBottomPadding;
-
-                    if (bottomSafeAreaPadding < initialBottomPadding) {
-                      bottomSafeAreaPadding = initialBottomPadding;
-                    }
-
-                    // print(MediaQuery.paddingOf(context).bottom);
-                    // print(bottomSafeAreaPadding);
-                    return SizedBox(
-                      height: bottomSafeAreaPadding,
-                    );
-                  },
+                  builder: (context) => SizedBox(
+                    height: max(MediaQuery.paddingOf(context).bottom, 10),
+                  ),
                 ),
               SizedBox(height: 8),
             ],
