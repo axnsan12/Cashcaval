@@ -6,7 +6,6 @@ import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
-import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/dateDivider.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/noResults.dart';
@@ -341,7 +340,7 @@ class ExternalStruckText extends StatelessWidget {
             color: color,
             decoration: TextDecoration.lineThrough,
             decorationColor: color,
-            fontFamily: appStateSettings["font"],
+            fontFamily: textFontFamily(),
             fontFamilyFallback: const ['Inter'],
           ),
         ),

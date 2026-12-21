@@ -3,6 +3,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/textWidgets.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -45,7 +46,7 @@ class TransactionEntryNote extends StatelessWidget {
             ),
             textStyle: TextStyle(
               color: getColor(context, "black"),
-              fontFamily: appStateSettings["font"],
+              fontFamily: textFontFamily(),
               fontFamilyFallback: ['Inter'],
             ),
             triggerMode: TooltipTriggerMode.tap,

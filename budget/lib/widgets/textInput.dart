@@ -203,7 +203,7 @@ class TextInput extends StatelessWidget {
                         ? 1.7
                         : 1.3,
                 fontWeight: fontWeight,
-                fontFamily: appStateSettings["font"],
+                fontFamily: textFontFamily(),
                 fontFamilyFallback: ['Inter'],
               ),
               cursorColor: dynamicPastel(

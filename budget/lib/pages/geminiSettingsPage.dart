@@ -160,7 +160,7 @@ class _GeminiSettingsState extends State<GeminiSettings> {
                 text: "gemini-settings-intro".tr() + " ",
                 style: TextStyle(
                   color: geminiSecondaryText(context),
-                  fontFamily: appStateSettings["font"],
+                  fontFamily: textFontFamily(),
                   fontFamilyFallback: ['Inter'],
                 ),
               ),
@@ -169,7 +169,7 @@ class _GeminiSettingsState extends State<GeminiSettings> {
                 style: TextStyle(
                   color: Theme.of(context).colorScheme.primary,
                   fontWeight: FontWeight.bold,
-                  fontFamily: appStateSettings["font"],
+                  fontFamily: textFontFamily(),
                   fontFamilyFallback: ['Inter'],
                 ),
                 recognizer: keyLinkRecognizer,

@@ -931,8 +931,8 @@ class PageFrameworkSliverAppBar extends StatelessWidget {
         // the header's bottom. Before the lift, the title's bottom sits
         // [titleVerticalPadding] above the header's bottom. The expanded
         // title is drawn [expandedTitleScale] times larger, and so is its
-        // lift. The gap covers TextFont drawing Avenir text a tenth of its
-        // font size below its box.
+        // lift. The gap also covers TextFont drawing the glyphs of some fonts
+        // up to a fortieth of their font size below their box.
         const double titleVerticalPadding = 15;
         const double expandedTitleScale = 1.5;
         const double subtitleLift = 4;

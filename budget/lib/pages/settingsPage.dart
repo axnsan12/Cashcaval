@@ -6,6 +6,7 @@ import 'package:budget/database/tables.dart' hide AppSettings;
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/defaultPreferences.dart';
+import 'package:budget/struct/fonts.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
@@ -1011,10 +1012,12 @@ void openFontPicker(BuildContext context) {
       child: RadioItems(
         itemsAreFonts: true,
         items: [
-          // These values match that of pubspec font family
-          "Avenir",
+          // The default font's setting value, then the pubspec font families
+          defaultFontSetting,
           "DMSans",
+          "Figtree",
           "Metropolis",
+          "Mulish",
           // SF Pro removed - users on iOS can just select Platform font
           // Inter is the font family fallback
           "RobotoCondensed",
@@ -1023,6 +1026,9 @@ void openFontPicker(BuildContext context) {
         ],
         initial: appStateSettings["font"].toString(),
         displayFilter: fontNameDisplayFilter,
+        getEndInfo: (font) => font == defaultFontSetting
+            ? "default".tr().capitalizeFirst
+            : "",
         onChanged: (value) async {
           updateSettings("font", value, updateGlobalState: true);
           await Future.delayed(Duration(milliseconds: 50));
@@ -1034,8 +1040,8 @@ void openFontPicker(BuildContext context) {
 }
 
 String fontNameDisplayFilter(String value) {
-  if (value == "Avenir") {
-    return "default".tr().capitalizeFirst;
+  if (value == defaultFontSetting) {
+    return "Nunito Sans";
   } else if (value == "(Platform)") {
     return "platform".tr().capitalizeFirst;
   } else if (value == "DMSans") {

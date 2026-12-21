@@ -1,5 +1,6 @@
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/textWidgets.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -642,7 +643,7 @@ ThemeData getLightTheme() {
     //       : ZoomPageTransitionsBuilder(),
     //   TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
     // }),
-    fontFamily: appStateSettings["font"],
+    fontFamily: textFontFamily(),
     fontFamilyFallback: ['Inter'],
     colorScheme: getColorScheme(brightness),
     useMaterial3: true,
@@ -676,7 +677,7 @@ ThemeData getDarkTheme() {
     //       : ZoomPageTransitionsBuilder(),
     //   TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
     // }),
-    fontFamily: appStateSettings["font"],
+    fontFamily: textFontFamily(),
     fontFamilyFallback: ['Inter'],
     colorScheme: getColorScheme(brightness),
     useMaterial3: true,

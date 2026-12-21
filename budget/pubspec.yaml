@@ -150,6 +150,7 @@ flutter:
   # https://flutter.dev/assets-and-images/#from-packages
 
   assets:
+    # Holds the font licence texts that the licences page shows
     - assets/fonts/
     - assets/categories/
     - assets/icon/
@@ -183,10 +184,21 @@ flutter:
   # see https://flutter.dev/custom-fonts/#from-packages
 
   fonts:
-    - family: Avenir
+    # Nunito Sans is the default font, stored in the "font" setting as "Avenir"
+    - family: NunitoSans
       fonts:
-        - asset: assets/fonts/AvenirLTStd-Roman.otf
-        - asset: assets/fonts/AvenirLTStd-Black.otf
+        - asset: assets/fonts/NunitoSans-Regular.ttf
+        - asset: assets/fonts/NunitoSans-ExtraBold.ttf
+          weight: 700
+    - family: Figtree
+      fonts:
+        - asset: assets/fonts/Figtree-Regular.ttf
+        - asset: assets/fonts/Figtree-Bold.ttf
+          weight: 700
+    - family: Mulish
+      fonts:
+        - asset: assets/fonts/Mulish-Regular.ttf
+        - asset: assets/fonts/Mulish-ExtraBold.ttf
           weight: 700
     # Inter is the font family fallback
     - family: Inter

@@ -137,10 +137,10 @@ Future<bool> initializeSettings() async {
   // Instead we now check for web with the setting appStateSettings["syncEveryChange"]
 
   // Load iOS font when iOS
-  // Disable iOS font for now... Avenir looks better
+  // Disable iOS font for now... the default font looks better
   // if (getPlatform() == PlatformOS.isIOS) {
   //   // appStateSettings["font"] = "SFProText";
-  //   appStateSettings["font"] = "Avenir";
+  //   appStateSettings["font"] = defaultFontSetting;
   // }
 
   if (appStateSettings["hasOnboarded"] == true) {
@@ -545,7 +545,7 @@ class TranslationsHelp extends StatelessWidget {
                     text: "translations-help".tr() + " ",
                     style: TextStyle(
                       color: getColor(context, "black"),
-                      fontFamily: appStateSettings["font"],
+                      fontFamily: textFontFamily(),
                       fontFamilyFallback: ['Inter'],
                     ),
                   ),
@@ -558,7 +558,7 @@ class TranslationsHelp extends StatelessWidget {
                           getColor(context, "unPaidOverdue").withOpacity(0.8),
                       color:
                           getColor(context, "unPaidOverdue").withOpacity(0.8),
-                      fontFamily: appStateSettings["font"],
+                      fontFamily: textFontFamily(),
                       fontFamilyFallback: ['Inter'],
                     ),
                   ),

@@ -28,15 +28,24 @@ Widget cashcavalTestApp(Widget child) {
   );
 }
 
-/// Registers Avenir, the default app font, and Inter, its fallback, from the
-/// app's assets, and the icon fonts. Widget tests otherwise draw every glyph
-/// and icon as a square, so layout tests that care about real text widths and
-/// screenshots call this first.
+/// Registers Nunito Sans, the default app font, Figtree and Mulish, the other
+/// fonts Cashcaval adds, and Inter, the fallback, from the app's assets, and
+/// the icon fonts. Widget tests otherwise draw every glyph and icon as a
+/// square, so layout tests that care about real text widths and screenshots
+/// call this first.
 Future<void> loadAppFonts() async {
   Map<String, List<String>> families = {
-    "Avenir": [
-      "assets/fonts/AvenirLTStd-Roman.otf",
-      "assets/fonts/AvenirLTStd-Black.otf",
+    "NunitoSans": [
+      "assets/fonts/NunitoSans-Regular.ttf",
+      "assets/fonts/NunitoSans-ExtraBold.ttf",
+    ],
+    "Figtree": [
+      "assets/fonts/Figtree-Regular.ttf",
+      "assets/fonts/Figtree-Bold.ttf",
+    ],
+    "Mulish": [
+      "assets/fonts/Mulish-Regular.ttf",
+      "assets/fonts/Mulish-ExtraBold.ttf",
     ],
     "Inter": [
       "assets/fonts/Inter-Regular.ttf",

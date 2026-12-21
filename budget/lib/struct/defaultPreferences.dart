@@ -5,6 +5,7 @@ import 'package:budget/pages/homePage/homePageLineGraph.dart';
 import 'package:budget/struct/addTransactionPrompts.dart';
 import 'package:budget/struct/morePageEntries.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/fonts.dart';
 import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/styleSettings.dart';
@@ -266,7 +267,7 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "lastSynced": null,
     // Set on sign-in: the next sync restores the settings stored in the shared sync database.
     "shouldSyncSettings": false,
-    "font": "Avenir",
+    "font": defaultFontSetting,
     "forceSmallHeader": false,
     // Scroll Behavior (Cashew's key): "default", "simple", "stretch" or
     // "bounce".

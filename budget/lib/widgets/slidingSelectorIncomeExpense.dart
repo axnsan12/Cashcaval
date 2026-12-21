@@ -3,6 +3,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -88,7 +89,7 @@ class SlidingSelectorIncomeExpense extends StatelessWidget {
                                 "all".tr(),
                                 style: TextStyle(
                                   fontSize: 14,
-                                  fontFamily: appStateSettings["font"],
+                                  fontFamily: textFontFamily(),
                                   fontFamilyFallback: ['Inter'],
                                 ),
                               ),
@@ -104,7 +105,7 @@ class SlidingSelectorIncomeExpense extends StatelessWidget {
                                 "expense".tr(),
                                 style: TextStyle(
                                   fontSize: 14,
-                                  fontFamily: appStateSettings["font"],
+                                  fontFamily: textFontFamily(),
                                   fontFamilyFallback: ['Inter'],
                                 ),
                               ),
@@ -120,7 +121,7 @@ class SlidingSelectorIncomeExpense extends StatelessWidget {
                                 "income".tr(),
                                 style: TextStyle(
                                   fontSize: 14,
-                                  fontFamily: appStateSettings["font"],
+                                  fontFamily: textFontFamily(),
                                   fontFamilyFallback: ['Inter'],
                                 ),
                               ),
@@ -139,7 +140,7 @@ class SlidingSelectorIncomeExpense extends StatelessWidget {
                                   option.tr(),
                                   style: TextStyle(
                                     fontSize: 14,
-                                    fontFamily: appStateSettings["font"],
+                                    fontFamily: textFontFamily(),
                                     fontFamilyFallback: ['Inter'],
                                   ),
                                 ),

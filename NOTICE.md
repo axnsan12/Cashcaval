@@ -8,6 +8,9 @@ from other authors and keep their own licences.
 
 | Files | Font | Licence |
 |---|---|---|
+| `NunitoSans-*.ttf` | Nunito Sans, the default font | SIL Open Font License 1.1 |
+| `Figtree-*.ttf` | Figtree | SIL Open Font License 1.1 |
+| `Mulish-*.ttf` | Mulish | SIL Open Font License 1.1 |
 | `DMSans-*.ttf` | DM Sans | SIL Open Font License 1.1 |
 | `Inter-*.ttf` | Inter | SIL Open Font License 1.1 |
 | `Inconsolata-*.ttf` | Inconsolata | SIL Open Font License 1.1 |

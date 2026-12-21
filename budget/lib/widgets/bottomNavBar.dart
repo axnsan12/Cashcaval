@@ -410,7 +410,7 @@ class BottomNavBarState extends State<BottomNavBar> {
         labelTextStyle: MaterialStateProperty.resolveWith((states) {
           if (states.contains(MaterialState.selected)) {
             return TextStyle(
-              fontFamily: appStateSettings["font"],
+              fontFamily: textFontFamily(),
               fontFamilyFallback: ['Inter'],
               fontSize: 13,
               fontWeight: FontWeight.bold,
@@ -418,7 +418,7 @@ class BottomNavBarState extends State<BottomNavBar> {
             );
           } else {
             return TextStyle(
-              fontFamily: appStateSettings["font"],
+              fontFamily: textFontFamily(),
               fontFamilyFallback: ['Inter'],
               fontSize: 13,
               overflow: TextOverflow.clip,

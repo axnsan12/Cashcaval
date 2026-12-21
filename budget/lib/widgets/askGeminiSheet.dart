@@ -181,7 +181,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
                     text: "gemini-privacy-line".tr() + " ",
                     style: TextStyle(
                       color: geminiSecondaryText(context),
-                      fontFamily: appStateSettings["font"],
+                      fontFamily: textFontFamily(),
                       fontFamilyFallback: ['Inter'],
                     ),
                   ),
@@ -190,7 +190,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.primary,
                       fontWeight: FontWeight.bold,
-                      fontFamily: appStateSettings["font"],
+                      fontFamily: textFontFamily(),
                       fontFamilyFallback: ['Inter'],
                     ),
                     recognizer: seePromptRecognizer,

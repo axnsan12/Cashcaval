@@ -1,7 +1,6 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/renameRules.dart';
-import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -29,11 +28,7 @@ TextStyle renameTextStyle(
   fontSize: fontSize,
   fontWeight: fontWeight,
   color: color ?? getColor(context, "black"),
-  fontFamily:
-      fallbackFontLocales.contains(appStateSettings["locale"]) &&
-          appStateSettings["font"] == "Avenir"
-      ? "DMSans"
-      : appStateSettings["font"],
+  fontFamily: textFontFamily(),
   fontFamilyFallback: const ["Inter"],
 );
 

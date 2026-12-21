@@ -1,47 +1,72 @@
 import 'package:budget/colors.dart';
+import 'package:budget/struct/fonts.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/util/contextMenu.dart';
 import 'package:flutter/material.dart';
 import 'package:auto_size_text/auto_size_text.dart';
 
-// Don't use Inter or the offset
+// Locales whose text TextFont draws in DM Sans when the default font is selected.
 Set<String> fallbackFontLocales = {
   "zh",
   "zh_Hant",
   "ja",
 };
 
-// Returns the font family TextFont draws with.
+// Returns the font family to draw the app's text with, from the "font" setting and the locale.
+// Every widget that draws text in the app's font takes its family from here.
 String? textFontFamily() =>
     fallbackFontLocales.contains(appStateSettings["locale"]) &&
-            appStateSettings["font"] == "Avenir"
+            appStateSettings["font"] == defaultFontSetting
         ? "DMSans"
-        : appStateSettings["font"];
+        : fontFamilyOfSetting(appStateSettings["font"]);
 
-// Returns how far TextFont draws its glyphs below where the text layout puts them: a tenth of the
-// font size for Avenir, and nothing for other fonts.
-double _textFontGlyphShift(double fontSize) =>
-    fallbackFontLocales.contains(appStateSettings["locale"]) ||
-            appStateSettings["font"] != "Avenir"
-        ? 0
-        : fontSize * 0.1;
+// How far TextFont draws the glyphs of each family below where the text layout puts them, as a
+// fraction of the font size. Each shift moves the middle of the capital letters to the middle of
+// the line. The line's middle lies (descent - ascent) / 2 below the baseline, with the ascent and
+// descent the font files declare. A capital's middle lies capHeight / 2 above the baseline, so the
+// shift is (capHeight + descent - ascent) / 2. Nunito Sans sets its capitals high in a tall line,
+// and Mulish sets them a little low. TextFont draws other families where the layout puts them.
+const Map<String, double> _glyphShifts = {
+  "NunitoSans": 0.0235,
+  "Mulish": -0.025,
+};
+
+// Returns how far TextFont draws its glyphs below where the text layout puts them, for text drawn at
+// [scaledFontSize], the font size after the text scale.
+double _textFontGlyphShift(double scaledFontSize) =>
+    scaledFontSize * (_glyphShifts[textFontFamily()] ?? 0);
+
+// The height of a capital letter in each bundled family, as a fraction of the font size, from the
+// OS/2 table of the font files.
+const Map<String, double> _capHeights = {
+  "NunitoSans": 0.705,
+  "Figtree": 0.7,
+  "Mulish": 0.705,
+  "DMSans": 0.7,
+  "Inter": 0.727,
+  "Metropolis": 0.687,
+  "RobotoCondensed": 0.711,
+  "Inconsolata": 0.623,
+};
 
 // Returns how far below the middle of its line TextFont draws the middle of its capital letters.
 // A widget centered beside the text, such as a colored dot, moves down by this amount to sit
 // level with the capitals. The offset changes with the font, its size and the text scale, by up
 // to a logical pixel either way, because the text engine draws glyphs on the baseline rounded to
 // a whole logical pixel. It lays out a capital letter in TextFont's style to read the line's
-// height and baseline, and takes a capital letter as 0.71 of the font size.
+// height and baseline, and takes the capital's height from the family, or as 0.71 of the font size
+// in a family it doesn't know.
 double textFontCapOffset(BuildContext context, double fontSize,
     {FontWeight fontWeight = FontWeight.normal}) {
   TextScaler scaler = MediaQuery.textScalerOf(context);
+  String? family = textFontFamily();
   TextPainter painter = TextPainter(
     text: TextSpan(
       text: "H",
       style: TextStyle(
         fontSize: fontSize,
         fontWeight: fontWeight,
-        fontFamily: textFontFamily(),
+        fontFamily: family,
         fontFamilyFallback: const ['Inter'],
       ),
     ),
@@ -51,9 +76,11 @@ double textFontCapOffset(BuildContext context, double fontSize,
   double baseline = painter
       .computeDistanceToActualBaseline(TextBaseline.alphabetic)
       .roundToDouble();
-  double capMiddle = baseline - 0.71 * scaler.scale(fontSize) / 2;
-  double offset =
-      capMiddle - painter.height / 2 + _textFontGlyphShift(fontSize);
+  double capHeight = _capHeights[family] ?? 0.71;
+  double capMiddle = baseline - capHeight * scaler.scale(fontSize) / 2;
+  double offset = capMiddle -
+      painter.height / 2 +
+      _textFontGlyphShift(scaler.scale(fontSize));
   painter.dispose();
   return offset;
 }
@@ -135,7 +162,10 @@ class TextFont extends StatelessWidget {
         duration: Duration(milliseconds: 200),
         style: textStyle,
         child: Transform.translate(
-          offset: Offset(0, _textFontGlyphShift(this.fontSize)),
+          offset: Offset(
+              0,
+              _textFontGlyphShift(
+                  MediaQuery.textScalerOf(context).scale(this.fontSize))),
           child: selectableText == true
               ? SelectableText(
                   textPassed,
@@ -198,7 +228,7 @@ List<TextSpan> generateSpans({
 
   TextStyle textStyle = TextStyle(
     color: getColor(context, "black"),
-    fontFamily: appStateSettings["font"],
+    fontFamily: textFontFamily(),
     fontFamilyFallback: ['Inter'],
     fontSize: fontSize,
   );

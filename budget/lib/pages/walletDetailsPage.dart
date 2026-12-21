@@ -3109,8 +3109,7 @@ class AmountSpentEntryRow extends StatelessWidget {
                                             style: TextStyle(
                                               fontSize: 18,
                                               color: getColor(context, "black"),
-                                              fontFamily:
-                                                  appStateSettings["font"],
+                                              fontFamily: textFontFamily(),
                                               fontFamilyFallback: ['Inter'],
                                               fontWeight: FontWeight.bold,
                                             ),
@@ -3123,8 +3122,7 @@ class AmountSpentEntryRow extends StatelessWidget {
                                               fontSize: 15,
                                               color: getColor(
                                                   context, "textLight"),
-                                              fontFamily:
-                                                  appStateSettings["font"],
+                                              fontFamily: textFontFamily(),
                                               fontFamilyFallback: ['Inter'],
                                             ),
                                           ),

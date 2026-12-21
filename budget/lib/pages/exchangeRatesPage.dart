@@ -329,8 +329,7 @@ class _ExchangeRatesPageState extends State<ExchangeRatesPage> {
                                                 calculatedExchangeRateString,
                                             style: TextStyle(
                                               color: getColor(context, "black"),
-                                              fontFamily:
-                                                  appStateSettings["font"],
+                                              fontFamily: textFontFamily(),
                                               fontFamilyFallback: ['Inter'],
                                               fontSize: 16,
                                             ),
@@ -339,8 +338,7 @@ class _ExchangeRatesPageState extends State<ExchangeRatesPage> {
                                             text: " " + key.allCaps,
                                             style: TextStyle(
                                               fontWeight: FontWeight.bold,
-                                              fontFamily:
-                                                  appStateSettings["font"],
+                                              fontFamily: textFontFamily(),
                                               fontFamilyFallback: ['Inter'],
                                               color: getColor(context, "black"),
                                               fontSize: 16,

@@ -686,7 +686,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
           style: TextStyle(
             fontSize: 14,
             color: getColor(context, "textLight"),
-            fontFamily: appStateSettings["font"],
+            fontFamily: textFontFamily(),
           ),
           children: [
             TextSpan(text: text),
@@ -710,7 +710,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                     style: TextStyle(
                       fontSize: 14,
                       color: Theme.of(context).colorScheme.primary,
-                      fontFamily: appStateSettings["font"],
+                      fontFamily: textFontFamily(),
                     ),
                   ),
                 ),

@@ -2,6 +2,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/accountsPage.dart';
 import 'package:budget/struct/external/matchRunner.dart' show startExternalMatching;
 import 'package:budget/struct/currencyFunctions.dart';
+import 'package:budget/struct/fonts.dart';
 import 'package:budget/struct/iconObjects.dart';
 import 'package:budget/struct/keyboardIntents.dart';
 import 'package:budget/struct/logging.dart';
@@ -58,6 +59,7 @@ Future<void> cashcavalBackgroundMain() async {
 void main() async {
   captureLogs(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    registerFontLicenses();
     await EasyLocalization.ensureInitialized();
     sharedPreferences = await SharedPreferences.getInstance();
     database = await constructDb('db');

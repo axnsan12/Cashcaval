@@ -72,7 +72,7 @@ class HomePageRatesByDateCard extends StatelessWidget {
                       text: "rates-by-date-explained".tr() + " ",
                       style: TextStyle(
                         color: getColor(context, "black"),
-                        fontFamily: appStateSettings["font"],
+                        fontFamily: textFontFamily(),
                         fontFamilyFallback: ['Inter'],
                       ),
                     ),
@@ -81,7 +81,7 @@ class HomePageRatesByDateCard extends StatelessWidget {
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.primary,
                         fontWeight: FontWeight.bold,
-                        fontFamily: appStateSettings["font"],
+                        fontFamily: textFontFamily(),
                         fontFamilyFallback: ['Inter'],
                       ),
                       recognizer: TapGestureRecognizer()

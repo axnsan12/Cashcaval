@@ -162,7 +162,7 @@ class ScrollingPickerBody extends StatelessWidget {
                 dateTimePickerTextStyle: TextStyle(
                   color: getColor(context, "black"),
                   fontSize: 21,
-                  fontFamily: appStateSettings["font"],
+                  fontFamily: textFontFamily(),
                   fontFamilyFallback: ['Inter'],
                 ),
               ),

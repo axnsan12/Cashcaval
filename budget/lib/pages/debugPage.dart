@@ -5,6 +5,7 @@ import 'package:budget/main.dart';
 import 'package:budget/pages/aboutPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/fonts.dart';
 import 'package:budget/struct/logging.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
@@ -297,10 +298,11 @@ class DebugPage extends StatelessWidget {
           description: "Enables scroll behaviour and icons from iOS",
           onSwitched: (value) {
             if (value == true) {
-              // Disable iOS font for now... Avenir looks better
+              // Disable iOS font for now... the default font looks better
               // updateSettings("font", "SFProText", updateGlobalState: false);
             } else {
-              updateSettings("font", "Avenir", updateGlobalState: false);
+              updateSettings("font", defaultFontSetting,
+                  updateGlobalState: false);
             }
             updateSettings("iOSEmulate", value,
                 pagesNeedingRefresh: [], updateGlobalState: true);

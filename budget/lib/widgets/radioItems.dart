@@ -1,4 +1,5 @@
 import 'package:budget/functions.dart';
+import 'package:budget/struct/fonts.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -117,20 +118,23 @@ class _RadioItemsState<T> extends State<RadioItems<T>> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             if (widget.itemsAreFonts == true &&
-                                (item != "Avenir" ||
-                                    appStateSettings["font"] != "Avenir"))
+                                (item != defaultFontSetting ||
+                                    appStateSettings["font"] !=
+                                        defaultFontSetting))
                               Text(
                                 widget.displayFilter == null
                                     ? item.toString()
                                     : widget.displayFilter!(item),
                                 style: TextStyle(
                                   fontSize: noDescription ? 18 : 16,
-                                  fontFamily: item.toString(),
+                                  fontFamily:
+                                      fontFamilyOfSetting(item.toString()),
                                 ),
                               ),
                             if (widget.itemsAreFonts == false ||
-                                (item == "Avenir" &&
-                                    appStateSettings["font"] == "Avenir"))
+                                (item == defaultFontSetting &&
+                                    appStateSettings["font"] ==
+                                        defaultFontSetting))
                               TextFont(
                                 fontSize: noDescription ? 18 : 16,
                                 text: widget.displayFilter == null
