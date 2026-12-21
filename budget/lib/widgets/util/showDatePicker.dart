@@ -54,23 +54,29 @@ Future<DateTime?> showCustomDatePicker(
     cancelText: cancelText,
     confirmText: confirmText,
     builder: (BuildContext context, Widget? child) {
-      return ApplyStartOfTheWeekSetting(
-        child: Theme(
-          data: Theme.of(context).copyWith(
-            // ignore: deprecated_member_use
-            useMaterial3: appStateSettings["materialYou"],
-            datePickerTheme: DatePickerTheme.of(context).copyWith(
-              headerHeadlineStyle: const TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.bold,
+      // The dialog scales its size with the text, but its header and buttons keep a fixed height,
+      // so text smaller than 100 % squeezes the date field of the input mode. The text never goes
+      // below 100 % here.
+      return MediaQuery.withClampedTextScaling(
+        minScaleFactor: 1,
+        child: ApplyStartOfTheWeekSetting(
+          child: Theme(
+            data: Theme.of(context).copyWith(
+              // ignore: deprecated_member_use
+              useMaterial3: appStateSettings["materialYou"],
+              datePickerTheme: DatePickerTheme.of(context).copyWith(
+                headerHeadlineStyle: const TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
+              shadowColor: getPlatform() == PlatformOS.isIOS &&
+                      appStateSettings["materialYou"]
+                  ? Theme.of(context).colorScheme.secondaryContainer
+                  : null,
             ),
-            shadowColor: getPlatform() == PlatformOS.isIOS &&
-                    appStateSettings["materialYou"]
-                ? Theme.of(context).colorScheme.secondaryContainer
-                : null,
+            child: child ?? SizedBox.shrink(),
           ),
-          child: child ?? SizedBox.shrink(),
         ),
       );
     },
