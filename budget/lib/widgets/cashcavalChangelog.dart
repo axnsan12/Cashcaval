@@ -17,7 +17,7 @@ class CashcavalChange {
   final IconData icon;
 }
 
-/// Cashcaval 7.0.0 compared with Cashew 6.8.4: what it adds and changes, then what it leaves out.
+/// Cashcaval compared with Cashew 6.8.4: what it adds and changes, then what it leaves out.
 const List<CashcavalChange> cashcavalChanges = [
   CashcavalChange(
     "changelog-receipts",
