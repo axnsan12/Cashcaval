@@ -55,14 +55,15 @@ WatchAllLinks`.
 Work after the first frame happens in `PageNavigationFrameworkState.initState`
 (`lib/widgets/navigationFramework.dart`):
 
-- database-corrupted popup, notification permission, changelog or rating popup
+- database-corrupted popup, notification permission, changelog or rating popup. When neither shows,
+  Cashcaval shows its dialog about supporting Cashew when one is due (`openCashewSupportPromptCheck`)
 - daily notifications, default categories and wallet
 - notification and quick-action payloads
 - a local backup when one is due (Cashcaval)
 - **`runAllCloudFunctions`**: Google sign-in, Drive sync, auto backup, exchange rates. 5.4.3 also runs
   Gmail parsing, the shared-budget queue, and store and purchase restore. Cashcaval asks before the first
   sync after a restore, and backfills historical exchange rates
-- backup reminder
+- backup reminder, unless a popup showed earlier in the startup
 - auto-pay subscriptions and upcoming transactions, upcoming-transaction notifications
 - DB cleanup
 - `entireAppLoaded = true`, then `database.watchAllForAutoSync()`

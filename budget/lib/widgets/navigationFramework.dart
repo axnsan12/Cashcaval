@@ -43,6 +43,7 @@ import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/bottomNavBar.dart';
+import 'package:budget/widgets/cashewSupportDialogs.dart';
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/iconButtonScaled.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
@@ -449,6 +450,11 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       if (isChangelogShown == false) {
         isRatingPopupShown = openRatingPopupCheck(context);
       }
+      // A startup that showed the changelog or the rating popup leaves the Cashew dialogs for the next.
+      bool isCashewSupportShown = false;
+      if (isChangelogShown == false && isRatingPopupShown == false) {
+        isCashewSupportShown = openCashewSupportPromptCheck(context);
+      }
 
       await setDailyNotifications(context);
       await initializeDefaultDatabase();
@@ -462,7 +468,9 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       }
 
       // Do this after cloud functions attempt (i.e. if user is not signed in we can show it)
-      if (isRatingPopupShown == false && isChangelogShown == false) {
+      if (isRatingPopupShown == false &&
+          isChangelogShown == false &&
+          isCashewSupportShown == false) {
         openBackupReminderPopupCheck(context);
       }
 

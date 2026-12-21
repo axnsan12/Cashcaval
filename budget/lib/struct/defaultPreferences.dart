@@ -3,6 +3,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/homePage/homePageLineGraph.dart';
 import 'package:budget/struct/addTransactionPrompts.dart';
+import 'package:budget/struct/cashewSupport.dart';
 import 'package:budget/struct/morePageEntries.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/fonts.dart';
@@ -224,6 +225,10 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "openedStoreRating": false,
     "dismissedStoreRating": false,
     "submittedFeedback": false,
+    // The dialogs that ask to support Cashew and thank those who do (struct/cashewSupport.dart)
+    cashewSupporterSetting: false,
+    cashewThanksShownSetting: false,
+    cashewSupportLastShownSetting: "",
     "canShowBackupReminderPopup": true,
     "canShowTransactionActionButtonTip": true,
     "forceAutoLogin": false,

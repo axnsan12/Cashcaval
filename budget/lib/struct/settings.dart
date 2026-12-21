@@ -15,6 +15,7 @@ import 'package:drift/isolate.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/addTransactionPrompts.dart';
+import 'package:budget/struct/cashewSupport.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
@@ -378,8 +379,8 @@ Map<String, dynamic> withoutSecretSettings(Map<String, dynamic> settings) {
 }
 
 // Settings a restored backup does not overwrite: whether this device has onboarded, its sign-in
-// state, the Automation Apps switch, which lets other apps on this device add transactions, and the
-// Gemini consent given on this device.
+// state, the Automation Apps switch, which lets other apps on this device add transactions, the Gemini
+// consent given on this device, and when this device last asked to support Cashew.
 const List<String> restoreKeepsDeviceKeys = [
   "hasOnboarded",
   "hasSignedIn",
@@ -387,7 +388,23 @@ const List<String> restoreKeepsDeviceKeys = [
   "allowAutomationBroadcasts",
   geminiConsentSetting,
   geminiSheetSkippedSetting,
+  cashewSupportLastShownSetting,
 ];
+
+// Settings that stay true once this device has set them. A restored backup or the shared sync database
+// can turn them on but never off, so a user who supports Cashew is not asked again.
+const List<String> keepTrueSettingsKeys = [
+  cashewSupporterSetting,
+  cashewThanksShownSetting,
+];
+
+// Sets the keepTrueSettingsKeys that are true in deviceSettings to true in restored.
+void keepTrueSettings(
+    Map<String, dynamic> restored, Map<String, dynamic> deviceSettings) {
+  for (String key in keepTrueSettingsKeys) {
+    if (deviceSettings[key] == true) restored[key] = true;
+  }
+}
 
 // Returns the settings of a restored backup without its secrets. The backup may come from a device
 // that was signed in, so this device keeps its own sign-in state and its own secrets.
@@ -401,6 +418,7 @@ Map<String, dynamic> settingsAfterRestore(
       restored.remove(key);
     }
   }
+  keepTrueSettings(restored, deviceSettings);
   return restored;
 }
 
@@ -428,6 +446,7 @@ const List<String> deviceSettingsKeys = [
   "cloudBackupNeedsSignIn",
   geminiConsentSetting,
   geminiSheetSkippedSetting,
+  cashewSupportLastShownSetting,
 ];
 
 // Replaces the settings with the ones another device stored in the shared sync database, keeping this
@@ -447,6 +466,7 @@ Future<void> restoreSyncedSettings(String settingsJSON) async {
       restored.remove(key);
     }
   }
+  keepTrueSettings(restored, appStateSettings);
   appStateSettings = restored;
   await resolveAccentColorSetting();
   await sharedPreferences.setString(

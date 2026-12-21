@@ -2765,5 +2765,12 @@
   "open-cashew": "Open Cashew",
   "choose-cashew-file": "Choose the File",
   "cashew-could-not-open": "Cashew didn't open. Open it from your home screen.",
-  "start-without-importing": "Start Without Importing"
+  "start-without-importing": "Start Without Importing",
+  "cashew-support-title": "Cashcaval Is Built on Cashew",
+  "cashew-support-description": "Cashew is made by James Kokoska, and Cashcaval started from its source code. If Cashcaval is useful to you, consider supporting Cashew by getting Cashew Pro.",
+  "get-cashew": "Get Cashew",
+  "already-support-cashew": "I Already Support Cashew",
+  "not-now": "Not Now",
+  "cashew-thanks-title": "Thank You!",
+  "cashew-thanks-description": "Thank you for supporting James Kokoska, Cashew's developer. Cashcaval wouldn't exist without his work."
 }

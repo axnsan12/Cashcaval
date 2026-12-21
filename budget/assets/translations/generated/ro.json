@@ -2765,5 +2765,12 @@
   "open-cashew": "Deschide Cashew",
   "choose-cashew-file": "Alege fișierul",
   "cashew-could-not-open": "Cashew nu s-a deschis. Deschide-l din ecranul principal.",
-  "start-without-importing": "Începe fără import"
+  "start-without-importing": "Începe fără import",
+  "cashew-support-title": "Cashcaval are la bază Cashew",
+  "cashew-support-description": "Cashew este creat de James Kokoska, iar Cashcaval a pornit de la codul său sursă. Dacă Cashcaval îți este de folos, gândește-te să sprijini Cashew cumpărând Cashew Pro.",
+  "get-cashew": "Obține Cashew",
+  "already-support-cashew": "Sprijin deja Cashew",
+  "not-now": "Nu acum",
+  "cashew-thanks-title": "Îți mulțumim!",
+  "cashew-thanks-description": "Îți mulțumim că îl sprijini pe James Kokoska, dezvoltatorul Cashew. Fără munca lui, Cashcaval nu ar exista."
 }
