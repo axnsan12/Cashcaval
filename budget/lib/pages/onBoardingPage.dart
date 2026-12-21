@@ -192,41 +192,6 @@ class OnBoardingPageBodyState extends State<OnBoardingPageBody> {
   Widget build(BuildContext context) {
     _focusAttachment.reparent();
     final List<Widget> children = [
-      // OnBoardPage(
-      //   widgets: [
-      //     Container(
-      //       constraints: BoxConstraints(
-      //           maxWidth: MediaQuery.sizeOf(context).height <=
-      //                   MediaQuery.sizeOf(context).width
-      //               ? MediaQuery.sizeOf(context).height * 0.5
-      //               : 300),
-      //       child: Image(
-      //         image: AssetImage("assets/landing/DepressedMan.png"),
-      //       ),
-      //     ),
-      //     SizedBox(height: 15),
-      //     Padding(
-      //       padding: const EdgeInsetsDirectional.symmetric(horizontal: 25),
-      //       child: TextFont(
-      //         text: "Losing track of your spending?",
-      //         fontWeight: FontWeight.bold,
-      //         textAlign: TextAlign.center,
-      //         fontSize: 25,
-      //         maxLines: 5,
-      //       ),
-      //     ),
-      //     SizedBox(height: 15),
-      //     Padding(
-      //       padding: const EdgeInsetsDirectional.symmetric(horizontal: 25),
-      //       child: TextFont(
-      //         text: "It's important to be mindful of your purchases.",
-      //         textAlign: TextAlign.center,
-      //         fontSize: 16,
-      //         maxLines: 5,
-      //       ),
-      //     ),
-      //   ],
-      // ),
       OnBoardPage(
         widgets: [
           Container(
@@ -679,6 +644,20 @@ class OnBoardingPageBodyState extends State<OnBoardingPageBody> {
             ),
           ),
         ),
+        // Opened from the About page, the introduction closes without saving
+        // anything.
+        if (widget.popNavigationWhenDone)
+          PositionedDirectional(
+            top: MediaQuery.viewPaddingOf(context).top + 10,
+            start: 13,
+            child: ButtonIcon(
+              key: ValueKey("onboarding-close"),
+              onTap: () => popRoute(context),
+              icon: appStateSettings["outlinedIcons"]
+                  ? Icons.close_outlined
+                  : Icons.close_rounded,
+            ),
+          ),
       ],
     );
   }

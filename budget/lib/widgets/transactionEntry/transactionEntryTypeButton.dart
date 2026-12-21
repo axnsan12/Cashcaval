@@ -50,55 +50,89 @@ class TransactionEntryActionButton extends StatelessWidget {
             padding: padding,
             dealtWith: false,
             message: "loan".tr(),
-            onTap: allowOpenIntoObjectiveLoanPage
-                ? () => pushRoute(context,
-                    ObjectivePage(objectivePk: transaction.objectiveLoanFk!))
-                : () async {
-                    Objective loanObjective = await database
-                        .getObjectiveInstance(transaction.objectiveLoanFk!);
-                    if (getIsDifferenceOnlyLoan(loanObjective)) {
-                      database.createOrUpdateTransaction(
-                        transaction.copyWith(
-                          income: !transaction.income,
-                          amount: transaction.amount * -1,
-                          dateCreated: DateTime.now(),
-                        ),
-                        insert: true,
-                      );
-                      String transactionLabel =
-                          await getTransactionLabel(transaction);
-                      openSnackbar(
-                        SnackbarMessage(
-                          title: "paid".tr(),
-                          description: transactionLabel,
-                          icon: appStateSettings["outlinedIcons"]
-                              ? Icons.check_circle_outlined
-                              : Icons.check_circle_rounded,
-                          timeout: Duration(milliseconds: 2500),
-                        ),
-                      );
-                    } else {
-                      pushRoute(
-                        context,
-                        AddTransactionPage(
-                          routesToPopAfterDelete: RoutesToPopAfterDelete.None,
-                          selectedObjective: loanObjective,
-                          selectedIncome: loanObjective.income,
-                        ),
-                      );
-                    }
-                  },
+            onTap: () => openTransactionLoanAction(
+              context,
+              transaction,
+              allowOpenIntoObjectiveLoanPage: allowOpenIntoObjectiveLoanPage,
+            ),
             containerColor: containerColor,
             iconColor: iconColor,
-            iconData: getTransactionTypeIcon(
-              transaction.income
-                  ? TransactionSpecialType.debt
-                  : TransactionSpecialType.credit,
-            ),
+            iconData: getTransactionLoanIcon(transaction),
           ),
       ],
     );
   }
+}
+
+/// Returns the icon of the loan a transaction belongs to: lent for an expense,
+/// borrowed for income.
+IconData getTransactionLoanIcon(Transaction transaction) {
+  return getTransactionTypeIcon(
+    transaction.income
+        ? TransactionSpecialType.debt
+        : TransactionSpecialType.credit,
+  );
+}
+
+/// Runs the action of a transaction that belongs to a loan. With
+/// [allowOpenIntoObjectiveLoanPage] it opens the loan's page. Otherwise a
+/// difference-only loan gets the opposite transaction dated now, and any other
+/// loan opens the add page for a new transaction in it.
+Future<void> openTransactionLoanAction(
+  BuildContext context,
+  Transaction transaction, {
+  required bool allowOpenIntoObjectiveLoanPage,
+}) async {
+  if (allowOpenIntoObjectiveLoanPage) {
+    pushRoute(
+        context, ObjectivePage(objectivePk: transaction.objectiveLoanFk!));
+    return;
+  }
+  Objective loanObjective =
+      await database.getObjectiveInstance(transaction.objectiveLoanFk!);
+  if (getIsDifferenceOnlyLoan(loanObjective)) {
+    database.createOrUpdateTransaction(
+      transaction.copyWith(
+        income: !transaction.income,
+        amount: transaction.amount * -1,
+        dateCreated: DateTime.now(),
+      ),
+      insert: true,
+    );
+    String transactionLabel = await getTransactionLabel(transaction);
+    openSnackbar(
+      SnackbarMessage(
+        title: "paid".tr(),
+        description: transactionLabel,
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.check_circle_outlined
+            : Icons.check_circle_rounded,
+        timeout: Duration(milliseconds: 2500),
+      ),
+    );
+  } else {
+    pushRoute(
+      context,
+      AddTransactionPage(
+        routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+        selectedObjective: loanObjective,
+        selectedIncome: loanObjective.income,
+      ),
+    );
+  }
+}
+
+/// Returns how many occurrences of a repeating transaction remain before its
+/// end date, or null when it has no end or has already created the next one.
+int? transactionRepeatsLeft(Transaction transaction) {
+  if (transaction.createdAnotherFutureTransaction == true) return null;
+  return countTransactionOccurrences(
+    type: transaction.type,
+    reoccurrence: transaction.reoccurrence,
+    periodLength: transaction.periodLength,
+    dateCreated: transaction.dateCreated,
+    endDate: transaction.endDate,
+  );
 }
 
 class ActionButton extends StatelessWidget {

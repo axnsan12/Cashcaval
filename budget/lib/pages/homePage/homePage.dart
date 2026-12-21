@@ -7,9 +7,15 @@ import 'package:budget/pages/homePage/homePageLineGraph.dart';
 import 'package:budget/pages/homePage/homePageNetWorth.dart';
 import 'package:budget/pages/homePage/homePageObjectives.dart';
 import 'package:budget/pages/homePage/homePagePieChart.dart';
+import 'package:budget/pages/homePage/homePageStackedBarGraph.dart';
 import 'package:budget/pages/homePage/homePageWalletList.dart';
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
 import 'package:budget/pages/homePage/homeTransactions.dart';
+import 'package:budget/pages/homePage/homePageBackupBanner.dart';
+import 'package:budget/pages/homePage/homePageRatesByDateCard.dart';
+import 'package:budget/pages/homePage/homePageOverdueBanner.dart';
+import 'package:budget/struct/backupRetention.dart';
+import 'package:budget/pages/homePage/homePagePinnedTransactions.dart';
 import 'package:budget/pages/homePage/homePageUsername.dart';
 import 'package:budget/pages/homePage/homePageBudgets.dart';
 import 'package:budget/pages/homePage/homePageUpcomingTransactions.dart';
@@ -21,8 +27,6 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
-import 'package:budget/widgets/navigationFramework.dart';
-import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/ratingPopup.dart';
 import 'package:budget/widgets/selectedTransactionsAppBar.dart';
 import 'package:budget/widgets/util/keepAliveClientMixin.dart';
@@ -33,11 +37,9 @@ import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/widgets/scrollbarWrap.dart';
-import 'package:budget/widgets/slidingSelectorIncomeExpense.dart';
 import 'package:budget/widgets/linearGradientFadedEdges.dart';
 import 'package:budget/widgets/pullDownToRefreshSync.dart';
 import 'package:budget/widgets/util/rightSideClipper.dart';
-import 'package:flutter/services.dart';
 import 'package:budget/widgets/util/checkWidgetLaunch.dart';
 import 'package:flutter/foundation.dart';
 
@@ -75,7 +77,6 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
   late ScrollController _scrollController;
   late AnimationController _animationControllerHeader;
   late AnimationController _animationControllerHeader2;
-  int selectedSlidingSelector = 1;
 
   void initState() {
     super.initState();
@@ -122,28 +123,6 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     bool showUsername = appStateSettings["username"] != "";
     bool showGreeting = appStateSettings["enableGreetingMessage"] == true;
-    Widget slidingSelector = GestureDetector(
-      onLongPress: () async {
-        HapticFeedback.heavyImpact();
-        await openBottomSheet(
-          context,
-          TransactionsListHomePageBottomSheetSettings(),
-        );
-        homePageStateKey.currentState?.refreshState();
-      },
-      child: SlidingSelectorIncomeExpense(
-          options: appStateSettings[
-                      "homePageTransactionsListIncomeAndExpenseOnly"] ==
-                  true
-              ? null
-              : ["all", "outgoing", "incoming"],
-          useHorizontalPaddingConstrained: false,
-          onSelected: (index) {
-            setState(() {
-              selectedSlidingSelector = index;
-            });
-          }),
-    );
     Widget? homePageTransactionsList =
         isHomeScreenSectionEnabled(context, "showTransactionsList") == true
             ? Column(
@@ -151,10 +130,7 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  slidingSelector,
-                  SizedBox(height: 8),
-                  HomeTransactions(
-                      selectedSlidingSelector: selectedSlidingSelector),
+                  HomeTransactions(),
                   SizedBox(height: 7),
                   Center(
                     child: ViewAllTransactionsButton(),
@@ -179,6 +155,10 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
       "wallets": isHomeScreenSectionEnabled(context, "showWalletSwitcher")
           ? HomePageWalletSwitcher()
           : null,
+      "pinnedTransactions":
+          isHomeScreenSectionEnabled(context, "showPinnedTransactions")
+              ? HomePagePinnedTransactions()
+              : null,
       "walletsList": isHomeScreenSectionEnabled(context, "showWalletList")
           ? HomePageWalletList()
           : null,
@@ -207,11 +187,15 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
               ? HomePageObjectives(objectiveType: ObjectiveType.loan)
               : null,
       "spendingGraph": isHomeScreenSectionEnabled(context, "showSpendingGraph")
-          ? HomePageLineGraph(selectedSlidingSelector: selectedSlidingSelector)
+          ? HomePageLineGraph()
           : null,
       "pieChart": isHomeScreenSectionEnabled(context, "showPieChart")
           ? HomePagePieChart()
           : null,
+      "stackedBarGraph":
+          isHomeScreenSectionEnabled(context, "showStackedBarGraph")
+              ? HomePageStackedBarGraph()
+              : null,
       "heatMap": isHomeScreenSectionEnabled(context, "showHeatMap")
           ? HomePageHeatMap()
           : null,
@@ -257,6 +241,10 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 child: ListView(
                   controller: _scrollController,
                   children: [
+                    HomePageBackupBanner(),
+                    HomePageOverdueBanner(
+                        includeTopInset: currentBackupWarning() ==
+                            BackupWarning.none),
                     PreviewDemoWarning(),
                     if (useSmallBanner) SizedBox(height: 13),
                     Row(
@@ -267,9 +255,7 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
                         useSmallBanner
                             ? Expanded(
                                 child: HomePageWelcomeBannerSmall(
-                                  showUsername: showUsername,
                                   showGreeting: showGreeting,
-                                  username: appStateSettings["username"] ?? "",
                                 ),
                               )
                             : SizedBox.shrink(),
@@ -327,6 +313,7 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
                             ),
                           )
                         : SizedBox(height: 5),
+                    HomePageRatesByDateCard(),
                     // Not full screen
                     if (enableDoubleColumn(context) != true) ...[
                       KeepAliveClientMixin(child: HomePageRatingBox()),

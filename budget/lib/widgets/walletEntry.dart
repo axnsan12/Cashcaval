@@ -4,6 +4,7 @@ import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
 import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/navigationFramework.dart';
@@ -146,30 +147,42 @@ class WalletEntryRow extends StatelessWidget {
     required this.selected,
     this.isCurrencyRow = false,
     this.percent,
+    this.colorGroupWalletPks,
   });
   final WalletWithDetails walletWithDetails;
   final bool selected;
   final bool isCurrencyRow;
   final double? percent;
+  // Set for a row that stands for the accounts of one colour (Group by Color). The row then shows
+  // walletWithDetails as given and opens the details of these accounts.
+  final List<String>? colorGroupWalletPks;
 
   @override
   Widget build(BuildContext context) {
+    bool isSummaryRow = isCurrencyRow || colorGroupWalletPks != null;
     return OpenContainerNavigation(
       borderRadius: 0,
-      openPage: isCurrencyRow
+      openPage: colorGroupWalletPks != null
           ? WalletDetailsPage(
               wallet: null,
-              initialSearchFilters: SearchFilters(
-                walletPks: Provider.of<AllWallets>(context)
-                    .list
-                    .where((wallet) =>
-                        wallet.currency == walletWithDetails.wallet.currency)
-                    .map((e) => e.walletPk)
-                    .toList(),
-              ),
+              initialSearchFilters:
+                  SearchFilters(walletPks: colorGroupWalletPks!),
             )
-          : WatchedWalletDetailsPage(
-              walletPk: walletWithDetails.wallet.walletPk),
+          : isCurrencyRow
+              ? WalletDetailsPage(
+                  wallet: null,
+                  initialSearchFilters: SearchFilters(
+                    walletPks: Provider.of<AllWallets>(context)
+                        .list
+                        .where((wallet) =>
+                            wallet.currency ==
+                            walletWithDetails.wallet.currency)
+                        .map((e) => e.walletPk)
+                        .toList(),
+                  ),
+                )
+              : WatchedWalletDetailsPage(
+                  walletPk: walletWithDetails.wallet.walletPk),
       closedColor: getColor(context, "lightDarkAccentHeavyLight"),
       button: (openContainer) {
         return Tappable(
@@ -281,7 +294,7 @@ class WalletEntryRow extends StatelessWidget {
             ),
           ),
           onTap: () async {
-            if (selected || isCurrencyRow) {
+            if (selected || isSummaryRow) {
               openContainer();
             } else {
               setPrimaryWallet(walletWithDetails.wallet.walletPk,
@@ -289,7 +302,7 @@ class WalletEntryRow extends StatelessWidget {
             }
           },
           onLongPress: () async {
-            if (isCurrencyRow) {
+            if (isSummaryRow) {
               await openBottomSheet(
                 context,
                 EditHomePagePinnedWalletsPopup(
@@ -333,7 +346,7 @@ class AmountAccount extends StatelessWidget {
         absoluteZero(walletWithDetails.totalSpent ?? 0)
             .toStringAsFixed(walletWithDetails.wallet.decimals)));
     Color textColor =
-        appStateSettings["accountColorfulAmountsWithArrows"] == true
+        colorfulTotals()
             ? roundedWalletWithTotal == 0
                 ? getColor(context, "black")
                 : (walletWithDetails.totalSpent ?? 0) > 0
@@ -341,13 +354,13 @@ class AmountAccount extends StatelessWidget {
                     : getColor(context, "expenseAmount")
             : getColor(context, "black");
     double finalTotal =
-        appStateSettings["accountColorfulAmountsWithArrows"] == true
+        colorfulTotals()
             ? (walletWithDetails.totalSpent ?? 0).abs()
             : (absoluteZero(walletWithDetails.totalSpent ?? 0));
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (appStateSettings["accountColorfulAmountsWithArrows"] == true)
+        if (colorfulTotals())
           AnimatedSizeSwitcher(
             child: roundedWalletWithTotal == 0
                 ? Container(

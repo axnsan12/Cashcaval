@@ -1,0 +1,374 @@
+import 'package:budget/database/externalEnums.dart';
+import 'package:budget/struct/external/matching.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+// The matching engine's passes on plain inputs (docs/features/external-accounts.md §7.4). Data is
+// invented. external_match_runner_test.dart covers loading the inputs from the database.
+void main() {
+  const MatchAccount current =
+      MatchAccount(pk: "a", walletPk: "w", currency: "ron", autoLink: true, decimals: 2);
+
+  MatchExternal x(String pk, int month, int day, double amount,
+          {String? name,
+          String? counterparty,
+          String? note,
+          String? merchantKey,
+          String? groupRef,
+          String? kindHint,
+          DateTime? booked,
+          Set<String> rejected = const {}}) =>
+      MatchExternal(
+        pk: pk,
+        eventDate: DateTime(2026, month, day),
+        amount: amount,
+        bookingDate: booked,
+        displayName: name,
+        counterparty: counterparty,
+        note: note,
+        merchantKey: merchantKey,
+        groupRef: groupRef,
+        kindHint: kindHint,
+        rejected: rejected,
+      );
+
+  MatchEntry t(String pk, int month, int day, double total, String name,
+          {String wallet = "w", bool composite = false, String note = ""}) =>
+      MatchEntry(
+        key: (composite ? "c:" : "t:") + pk,
+        walletPk: wallet,
+        date: DateTime(2026, month, day, 12),
+        total: total,
+        name: name,
+        note: note,
+        composite: composite,
+      );
+
+  group("example 5: round amounts", () {
+    MatchInput input({Map<String, MatchPrevious> previous = const {}}) => MatchInput(
+          account: current,
+          externals: [
+            x("X1", 11, 2, -1500,
+                name: "Ilinca Brad", counterparty: "ILINCA BRAD", note: "november"),
+            x("X2", 11, 2, -1500,
+                name: "Autofix Service", counterparty: "AUTOFIX SERVICE SRL"),
+          ],
+          entries: [
+            t("T1", 11, 1, -1500, "Rent Ilinca"),
+            t("T2", 11, 2, -1500, "Car service"),
+          ],
+          previous: previous,
+        );
+
+    test("pairs by name and links only the unique pair", () {
+      Map<String, MatchOutcome> result = runMatching(input());
+      expect(result["X2"]!.kind, ExternalMatchKind.autoLinked);
+      expect(result["X2"]!.entryKey, "t:T2");
+      expect(result["X2"]!.cost, closeTo(-1.5, 1e-9));
+      expect(result["X1"]!.kind, ExternalMatchKind.suggested);
+      expect(result["X1"]!.entryKey, "t:T1");
+      expect(result["X1"]!.cost, closeTo(-0.5, 1e-9));
+      MatchReason reason = MatchReason.decode(result["X1"]!.reason);
+      expect(reason.gap, -1);
+      expect(reason.similarity, closeTo(0.5, 1e-9));
+    });
+
+    test("an automatic link stays when a cheaper candidate arrives", () {
+      Map<String, MatchOutcome> first = runMatching(input());
+      MatchInput later = MatchInput(
+        account: current,
+        externals: input().externals,
+        entries: [...input().entries, t("T9", 11, 2, -1500, "Autofix service")],
+        previous: {
+          for (MapEntry<String, MatchOutcome> e in first.entries)
+            e.key: MatchPrevious(kind: e.value.kind, entryKey: e.value.entryKey),
+        },
+      );
+      Map<String, MatchOutcome> result = runMatching(later);
+      expect(result["X2"]!.kind, ExternalMatchKind.autoLinked);
+      expect(result["X2"]!.entryKey, "t:T2");
+    });
+
+    test("a rejected candidate is never proposed again", () {
+      MatchInput rejected = MatchInput(
+        account: current,
+        externals: [
+          x("X2", 11, 2, -1500,
+              name: "Autofix Service", counterparty: "AUTOFIX SERVICE SRL", rejected: {"t:T2"}),
+        ],
+        entries: input().entries,
+      );
+      Map<String, MatchOutcome> result = runMatching(rejected);
+      expect(result["X2"]!.entryKey, "t:T1");
+      expect(result["X2"]!.kind, ExternalMatchKind.suggested);
+    });
+
+    test("nothing links automatically when the account's switch is off", () {
+      MatchInput off = MatchInput(
+        account:
+            const MatchAccount(pk: "a", walletPk: "w", currency: "ron", autoLink: false, decimals: 2),
+        externals: input().externals,
+        entries: input().entries,
+      );
+      expect(runMatching(off).values.map((o) => o.kind),
+          everyElement(ExternalMatchKind.suggested));
+    });
+  });
+
+  group("the automatic rule", () {
+    MatchOutcome single(MatchExternal external, MatchEntry entry) => runMatching(
+        MatchInput(account: current, externals: [external], entries: [entry]))[external.pk]!;
+
+    test("gap window is −3 to +2 days", () {
+      expect(single(x("X", 11, 10, -23.4, name: "ZipRide"), t("T", 11, 7, -23.4, "ZipRide")).kind,
+          ExternalMatchKind.autoLinked);
+      expect(single(x("X", 11, 10, -23.4, name: "ZipRide"), t("T", 11, 6, -23.4, "ZipRide")).kind,
+          ExternalMatchKind.suggested);
+      expect(single(x("X", 11, 10, -23.4, name: "ZipRide"), t("T", 11, 12, -23.4, "ZipRide")).kind,
+          ExternalMatchKind.autoLinked);
+      expect(single(x("X", 11, 10, -23.4, name: "ZipRide"), t("T", 11, 13, -23.4, "ZipRide")).kind,
+          ExternalMatchKind.suggested);
+    });
+
+    test("names must agree", () {
+      expect(single(x("X", 12, 14, -9.5, name: "Café Luna"), t("T", 12, 14, -9.5, "Coffee")).kind,
+          ExternalMatchKind.suggested);
+      expect(single(x("X", 12, 14, -9.5, name: "Café Luna"), t("T", 12, 14, -9.5, "café luna")).kind,
+          ExternalMatchKind.autoLinked);
+    });
+
+    test("a competitor within the margin keeps it a suggestion", () {
+      Map<String, MatchOutcome> result = runMatching(MatchInput(
+        account: current,
+        externals: [x("X", 12, 14, -9.5, name: "Café Luna")],
+        entries: [
+          t("T1", 12, 14, -9.5, "Cafe Luna"),
+          t("T2", 12, 14, -9.5, "Cafe Luna"),
+        ],
+      ));
+      expect(result["X"]!.kind, ExternalMatchKind.suggested);
+      expect(result["X"]!.entryKey, "t:T1");
+    });
+
+    test("exact amounts within 12 days are suggestions from pass 2", () {
+      MatchOutcome outcome =
+          single(x("X", 11, 20, -52.1, name: "Telco Plus"), t("T", 11, 10, -52.1, "Telco Plus"));
+      expect(outcome.kind, ExternalMatchKind.suggested);
+      expect(outcome.pass, 2);
+      expect(single(x("X", 11, 23, -52.1), t("T", 11, 10, -52.1, "Telco")).kind,
+          ExternalMatchKind.none);
+    });
+  });
+
+  test("example 6: interest and its tax make one group", () {
+    DateTime booked = DateTime(2026, 11, 30);
+    Map<String, MatchOutcome> result = runMatching(MatchInput(
+      account: current,
+      externals: [
+        x("X3", 11, 30, 10, name: "Interest Credit", groupRef: "R1", booked: booked),
+        x("X4", 11, 30, -1.5, name: "Interest Tax", groupRef: "R1", booked: booked),
+        x("X5", 11, 30, -1.5, name: "Card fee", booked: DateTime(2026, 12, 1)),
+      ],
+      entries: [t("T3", 11, 30, 8.5, "Interest")],
+    ));
+    expect(result["X3"]!.kind, ExternalMatchKind.groupSuggested);
+    expect(result["X4"]!.kind, ExternalMatchKind.groupSuggested);
+    expect(result["X3"]!.groupId, result["X4"]!.groupId);
+    expect(result["X3"]!.entryKey, "t:T3");
+    expect(result["X5"]!.kind, ExternalMatchKind.none);
+  });
+
+  test("mixed signs need the same booking day", () {
+    Map<String, MatchOutcome> result = runMatching(MatchInput(
+      account: current,
+      externals: [
+        x("X3", 11, 30, 10, name: "Interest", booked: DateTime(2026, 11, 30)),
+        x("X4", 11, 30, -1.5, name: "Interest tax", booked: DateTime(2026, 12, 1)),
+      ],
+      entries: [t("T3", 11, 30, 8.5, "Interest")],
+    ));
+    expect(result["X3"]!.kind, isNot(ExternalMatchKind.groupSuggested));
+  });
+
+  test("a composite is one candidate with its total", () {
+    Map<String, MatchOutcome> result = runMatching(MatchInput(
+      account: current,
+      externals: [x("X", 12, 6, -90, name: "Pizzeria")],
+      entries: [t("C1", 12, 6, -90, "Pizzeria", composite: true)],
+    ));
+    expect(result["X"]!.entryKey, "c:C1");
+    expect(result["X"]!.kind, ExternalMatchKind.autoLinked);
+  });
+
+  test("pass 4 suggests combining 2–4 plain transactions", () {
+    Map<String, MatchOutcome> result = runMatching(MatchInput(
+      account: current,
+      externals: [x("X", 12, 6, -90, name: "Pizzeria")],
+      entries: [
+        t("T1", 12, 6, -30, "Pizza"),
+        t("T2", 12, 6, -60, "Friends' share"),
+        t("T3", 12, 6, -45, "Groceries"),
+      ],
+    ));
+    expect(result["X"]!.kind, ExternalMatchKind.splitSuggested);
+    expect(result["X"]!.entryKeys, ["t:T1", "t:T2"]);
+  });
+
+  test("a composite's items never combine again", () {
+    Map<String, MatchOutcome> result = runMatching(MatchInput(
+      account: current,
+      externals: [x("X", 12, 6, -120, name: "Pizzeria")],
+      entries: [
+        t("C1", 12, 6, -90, "Pizzeria", composite: true),
+        t("T2", 12, 6, -30, "Drinks"),
+      ],
+    ));
+    expect(result["X"]!.kind, ExternalMatchKind.none);
+  });
+
+  test("pass 5 suggests a close amount on nearly the same day", () {
+    Map<String, MatchOutcome> result = runMatching(MatchInput(
+      account: current,
+      externals: [x("X", 12, 12, -61.18, name: "BookNook")],
+      entries: [t("T", 12, 12, -59.64, "BookNook")],
+    ));
+    expect(result["X"]!.kind, ExternalMatchKind.suggested);
+    expect(result["X"]!.pass, 5);
+    expect(MatchReason.decode(result["X"]!.reason).amountDifference, closeTo(-1.54, 1e-9));
+  });
+
+  test("pass 6 finds the amount in another wallet", () {
+    Map<String, MatchOutcome> result = runMatching(MatchInput(
+      account: current,
+      externals: [x("X", 12, 9, -84, name: "FreshMart")],
+      entries: [],
+      otherEntries: [t("T", 12, 9, -84, "FreshMart", wallet: "cash")],
+    ));
+    expect(result["X"]!.kind, ExternalMatchKind.otherAccountSuggested);
+    expect(result["X"]!.entryKey, "t:T");
+    expect(MatchReason.decode(result["X"]!.reason).walletPk, "cash");
+  });
+
+  group("a friend's payment", () {
+    MatchExternal payment = x("X", 12, 8, 60,
+        name: "Tudor Sava",
+        counterparty: "TUDOR SAVA",
+        note: "pizza friday",
+        merchantKey: "TUDOR SAVA",
+        kindHint: "transfer");
+    List<MatchPastDebit> earlier = [
+      MatchPastDebit(
+          merchantKey: "TUDOR SAVA", eventDate: DateTime(2026, 11, 20), amount: -100, entryKey: "t:P"),
+    ];
+
+    test("matches the settle-up transfer entered earlier", () {
+      Map<String, MatchOutcome> result = runMatching(MatchInput(
+        account: current,
+        externals: [payment],
+        entries: [t("L", 12, 8, 60, "Settle up", note: "Tudor pizza")],
+        pastDebits: earlier,
+      ));
+      expect(result["X"]!.kind, ExternalMatchKind.autoLinked);
+      expect(result["X"]!.entryKey, "t:L");
+    });
+
+    test("never becomes a refund suggestion", () {
+      Map<String, MatchOutcome> result = runMatching(MatchInput(
+        account: current,
+        externals: [payment],
+        entries: [],
+        pastDebits: earlier,
+      ));
+      expect(result["X"]!.kind, ExternalMatchKind.none);
+    });
+  });
+
+  group("pass 7", () {
+    test("opposite amounts in two linked accounts look like a transfer", () {
+      Map<String, MatchOutcome> result = runMatching(MatchInput(
+        account: current,
+        externals: [x("X", 12, 1, -500, name: "Transfer")],
+        entries: [],
+        otherExternals: [
+          MatchOtherExternal(
+              pk: "Y", accountPk: "b", currency: "ron", eventDate: DateTime(2026, 12, 1), amount: 500),
+        ],
+      ));
+      expect(result["X"]!.kind, ExternalMatchKind.transferSuggested);
+      expect(MatchReason.decode(result["X"]!.reason).otherExternal, "Y");
+    });
+
+    test("the bank paid an unpaid bill", () {
+      Map<String, MatchOutcome> result = runMatching(MatchInput(
+        account: current,
+        externals: [x("X", 12, 3, -52.1, name: "Telco Plus")],
+        entries: [],
+        dues: [MatchDue(key: "t:D", date: DateTime(2026, 12, 3), amount: -50, name: "Phone bill")],
+      ));
+      expect(result["X"]!.kind, ExternalMatchKind.markPaidSuggested);
+      expect(result["X"]!.entryKey, "t:D");
+    });
+
+    test("a credit from a merchant paid earlier looks like a refund", () {
+      Map<String, MatchOutcome> result = runMatching(MatchInput(
+        account: current,
+        externals: [x("X", 12, 2, 49, name: "GadgetHub", merchantKey: "PAYFLOW*GADGETHUB.RO")],
+        entries: [],
+        pastDebits: [
+          MatchPastDebit(
+              merchantKey: "PAYFLOW*GADGETHUB.RO",
+              eventDate: DateTime(2026, 11, 20),
+              amount: -249,
+              entryKey: "t:P"),
+        ],
+      ));
+      expect(result["X"]!.kind, ExternalMatchKind.refundSuggested);
+      expect(result["X"]!.entryKey, "t:P");
+    });
+
+    test("a refund larger than the purchase is not one", () {
+      Map<String, MatchOutcome> result = runMatching(MatchInput(
+        account: current,
+        externals: [x("X", 12, 2, 300, name: "GadgetHub", merchantKey: "PAYFLOW*GADGETHUB.RO")],
+        entries: [],
+        pastDebits: [
+          MatchPastDebit(
+              merchantKey: "PAYFLOW*GADGETHUB.RO",
+              eventDate: DateTime(2026, 11, 20),
+              amount: -249,
+              entryKey: "t:P"),
+        ],
+      ));
+      expect(result["X"]!.kind, ExternalMatchKind.none);
+    });
+  });
+
+  test("each entry is used once across passes", () {
+    Map<String, MatchOutcome> result = runMatching(MatchInput(
+      account: current,
+      externals: [
+        x("X1", 11, 3, -23.4, name: "ZipRide"),
+        x("X2", 11, 3, -23.4, name: "ZipRide"),
+      ],
+      entries: [t("T", 11, 3, -23.4, "ZipRide")],
+    ));
+    expect(result.values.where((o) => o.entryKey == "t:T"), hasLength(1));
+  });
+
+  test("results are the same in any input order", () {
+    List<MatchExternal> externals = [
+      x("X1", 11, 4, -9.5, name: "Cafe Luna"),
+      x("X2", 11, 4, -9.5, name: "Cafe Luna"),
+    ];
+    List<MatchEntry> entries = [
+      t("T1", 11, 4, -9.5, "Cafe Luna"),
+      t("T2", 11, 4, -9.5, "Cafe Luna"),
+    ];
+    Map<String, MatchOutcome> a =
+        runMatching(MatchInput(account: current, externals: externals, entries: entries));
+    Map<String, MatchOutcome> b = runMatching(MatchInput(
+        account: current,
+        externals: externals.reversed.toList(),
+        entries: entries.reversed.toList()));
+    expect(a, b);
+  });
+}

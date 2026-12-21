@@ -1,27 +1,26 @@
 ---
 name: Bug Report
-about: Submit a bug report if something isn't quite right
+about: Report something that isn't working right
 title: "[Bug]"
 labels: bug
 assignees: ''
 
 ---
 
-**Describe the bug**
-[Enter a clear and concise description of what is wrong]
+**What went wrong**
+[A clear description of the problem]
 
 **How to reproduce**
-[Enter the steps to reproduce the bug]
+[The steps that lead to the problem]
 
-**Screenshots/videos**
-[Screenshots/videos are always helpful]
+**Screenshots or videos**
+[Optional, but they help a lot]
 
 **Details**
- - Device: 
- - App Version: [e.g. 4.9.4+256]
+ - Platform: [Android / web], device and Android version or browser
+ - App version: [from Settings › About]
 
-**Additional notes**
-[Any additional information can go here]
+**Anything else**
+[Anything else that helps, such as what you did right before the problem]
 
-NOTE TO THE SUBMITTER
-Reporting bugs is important for maintaining the app. Thank you for helping make the app a better experience for all!
+Please leave out personal data, such as real transactions or account numbers, from screenshots and logs.

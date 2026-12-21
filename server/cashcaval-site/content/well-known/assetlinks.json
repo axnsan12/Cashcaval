@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "me.cvjd.cashcaval",
+      "sha256_cert_fingerprints": [
+        "0E:7F:72:D2:E1:F2:59:68:81:64:5A:BF:57:1A:9E:F1:21:CB:A3:D9:F1:07:18:EF:2F:61:60:30:90:32:63:41"
+      ]
+    }
+  }
+]

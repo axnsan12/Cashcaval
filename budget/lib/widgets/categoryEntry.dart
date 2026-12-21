@@ -48,6 +48,9 @@ class CategoryEntry extends StatelessWidget {
     this.useHorizontalPaddingConstrained = true,
     this.getPercentageAfterText,
     this.percentageOffset = 0,
+    this.isIncomeBudget = false,
+    this.currencyKey,
+    this.limitRateDate,
   }) : super(key: key);
 
   final TransactionCategory category;
@@ -77,6 +80,13 @@ class CategoryEntry extends StatelessWidget {
   final bool useHorizontalPaddingConstrained;
   final String Function(double categorySpent)? getPercentageAfterText;
   final double percentageOffset;
+  // Words the over-limit text of the Remaining display for a savings budget.
+  final bool isIncomeBudget;
+  // The currency of the amounts, such as a budget's own currency. Null is the primary currency.
+  final String? currencyKey;
+  // The day whose rate converts a category limit in another currency: the period's last day, or
+  // today for the current period. Null is today.
+  final DateTime? limitRateDate;
 
   @override
   Widget build(BuildContext context) {
@@ -85,9 +95,13 @@ class CategoryEntry extends StatelessWidget {
     double categoryLimitAmount = categoryBudgetLimit == null
         ? 0
         : isAbsoluteSpendingLimit
-            ? categoryBudgetLimitToPrimaryCurrency(
-                Provider.of<AllWallets>(context, listen: true),
-                categoryBudgetLimit!)
+            ? categoryBudgetLimit!.amount *
+                amountRatioToPrimaryCurrencyGivenPk(
+                  Provider.of<AllWallets>(context, listen: true),
+                  categoryBudgetLimit!.walletFk,
+                  to: currencyKey,
+                  on: limitRateDate,
+                )
             : categoryBudgetLimit!.amount;
 
     List<CategoryWithTotal> subCategoriesWithTotal =
@@ -131,6 +145,30 @@ class CategoryEntry extends StatelessWidget {
         : isAbsoluteSpendingLimit
             ? categorySpent.abs() > categoryLimitAmount
             : categorySpent.abs() > (categoryLimitAmount / 100 * budgetLimit);
+    // Limit Total Type: with Remaining, a row with a limit shows what is left
+    // of the limit, or how far past it the category went.
+    bool showRemaining = categoryBudgetLimit != null &&
+        appStateSettings["showTotalSpentForCategoryLimits"] == false;
+    double shownAmount =
+        showRemaining ? (spendingLimit - amountSpent).abs() : amountSpent;
+    String limitText = categoryBudgetLimit == null
+        ? ""
+        : showRemaining
+            ? " " +
+                (isOverspent
+                        ? isIncomeBudget
+                            ? "over-saved-amount-of"
+                            : "overspent-amount-of"
+                        : "remaining-amount-of")
+                    .tr() +
+                " " +
+                convertToMoney(
+                    currencyKey: currencyKey,
+                    Provider.of<AllWallets>(context), spendingLimit)
+            : " / " +
+                convertToMoney(
+                    currencyKey: currencyKey,
+                    Provider.of<AllWallets>(context), spendingLimit);
     component = Padding(
       padding: EdgeInsetsDirectional.symmetric(
         horizontal: isSubcategory == false
@@ -208,8 +246,9 @@ class CategoryEntry extends StatelessWidget {
                                 TextFont(
                                   fontWeight: FontWeight.bold,
                                   text: convertToMoney(
+                                      currencyKey: currencyKey,
                                       Provider.of<AllWallets>(context),
-                                      amountSpent),
+                                      shownAmount),
                                   fontSize: 20,
                                   textColor: isOverspent
                                       ? overSpentColor ??
@@ -230,11 +269,7 @@ class CategoryEntry extends StatelessWidget {
                                             const EdgeInsetsDirectional.only(
                                                 bottom: 1),
                                         child: TextFont(
-                                          text: " / " +
-                                              convertToMoney(
-                                                  Provider.of<AllWallets>(
-                                                      context),
-                                                  spendingLimit),
+                                          text: limitText,
                                           fontSize: 14,
                                           textColor: isOverspent
                                               ? overSpentColor ??
@@ -364,6 +399,8 @@ class CategoryEntry extends StatelessWidget {
                       .forEach((index, subcategoryWithTotal) {
                     categoryEntries.add(
                       CategoryEntry(
+                        currencyKey: currencyKey,
+                        limitRateDate: limitRateDate,
                         percentageOffset: totalSpentPercent,
                         onTap: onTap,
                         todayPercent: todayPercent,
@@ -395,6 +432,7 @@ class CategoryEntry extends StatelessWidget {
                         alwaysHide: alwaysHide,
                         isSubcategory: true,
                         mainCategorySpentIfSubcategory: amountSpent,
+                        isIncomeBudget: isIncomeBudget,
                       ),
                     );
                     if (amountSpent != 0)

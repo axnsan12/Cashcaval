@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shortcuts: four buttons in a row. Also the widget picker's preview. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_container"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/widget_background"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_background"
+        android:tint="@color/widget_preview_background" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal"
+        android:padding="6dp">
+
+        <FrameLayout
+            android:id="@+id/shortcut_add"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:contentDescription="@string/shortcut_add_transaction">
+
+            <ImageView
+                android:id="@+id/shortcut_add_background"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_button_background"
+                android:tint="@color/widget_preview_button" />
+
+            <ImageView
+                android:id="@+id/shortcut_add_icon"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/plus"
+                android:tint="@color/widget_preview_text" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/shortcut_transfer"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:contentDescription="@string/shortcut_transfer">
+
+            <ImageView
+                android:id="@+id/shortcut_transfer_background"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_button_background"
+                android:tint="@color/widget_preview_button" />
+
+            <ImageView
+                android:id="@+id/shortcut_transfer_icon"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/transfer"
+                android:tint="@color/widget_preview_text" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/shortcut_search"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:contentDescription="@string/shortcut_search">
+
+            <ImageView
+                android:id="@+id/shortcut_search_background"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_button_background"
+                android:tint="@color/widget_preview_button" />
+
+            <ImageView
+                android:id="@+id/shortcut_search_icon"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_widget_search"
+                android:tint="@color/widget_preview_text" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/shortcut_summary"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:contentDescription="@string/shortcut_summary">
+
+            <ImageView
+                android:id="@+id/shortcut_summary_background"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_button_background"
+                android:tint="@color/widget_preview_button" />
+
+            <ImageView
+                android:id="@+id/shortcut_summary_icon"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_widget_receipt"
+                android:tint="@color/widget_preview_text" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

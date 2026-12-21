@@ -85,6 +85,9 @@ Future openBottomSheet(
           SheetState sheetState)?
       customBuilder,
   bool useParentContextForTheme = true,
+  // Builds a footer that stays at the bottom of the sheet while its content scrolls, such as the
+  // sheet's buttons under a long list.
+  Widget Function(BuildContext context)? footer,
 }) async {
   //minimize keyboard when open
   minimizeKeyboard(context);
@@ -172,6 +175,15 @@ Future openBottomSheet(
               : [0.95, 1],
           positioning: SnapPositioning.relativeToAvailableSpace,
         ),
+        footerBuilder: footer == null
+            ? null
+            : (context, state) => Material(
+                  color: bottomPaddingColor,
+                  child: Theme(
+                    data: Theme.of(themeContext ?? context),
+                    child: footer(context),
+                  ),
+                ),
         customBuilder: customBuilder != null
             ? (context, controller, state) {
                 if (checkIfDefaultThemeData(themeContext)) themeContext = null;

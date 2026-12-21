@@ -1,0 +1,193 @@
+import 'package:budget/colors.dart';
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart';
+import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/recordBalanceSheet.dart';
+import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/widgets/balanceCheckCard.dart';
+import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/noResults.dart';
+import 'package:budget/widgets/tappable.dart';
+import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+
+// The balance history (EA-40): the readings the user recorded and the balances sources reported,
+// the newest first, each with Cashcaval's balance at that time and ✓ or the difference. A tap on a
+// reading opens it to change or delete; balances from sources are read-only.
+
+Future<void> openBalanceHistoryPage(BuildContext context, ExternalAccount account) async {
+  await pushRoute(context, BalanceHistoryPage(externalAccountPk: account.externalAccountPk));
+}
+
+class BalanceHistoryPage extends StatelessWidget {
+  const BalanceHistoryPage({required this.externalAccountPk, super.key});
+
+  final String externalAccountPk;
+
+  @override
+  Widget build(BuildContext context) {
+    return BalanceCheckWatch(
+      accountPk: externalAccountPk,
+      builder: (context, data) => PageFramework(
+        title: "balance-history".tr(),
+        dragDownToDismiss: true,
+        horizontalPaddingConstrained: true,
+        listWidgets: [
+          if (data != null) _BalanceHistoryList(data: data),
+        ],
+      ),
+    );
+  }
+}
+
+class _BalanceHistoryList extends StatelessWidget {
+  const _BalanceHistoryList({required this.data});
+
+  final BalanceCheckData data;
+
+  @override
+  Widget build(BuildContext context) {
+    BalanceCheck check = data.check;
+    List<BalanceRowInput> rows = [...data.input.balances]
+      ..sort((a, b) {
+        int byTime = b.time.compareTo(a.time);
+        return byTime != 0 ? byTime : a.key.compareTo(b.key);
+      });
+    BalanceRowInput? basis = check.basis;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (basis != null && check.carried && basis.type == ExternalBalanceType.reading)
+          ExternalCard(
+            key: const ValueKey("balance-history-summary"),
+            borderColor: Theme.of(context).colorScheme.primary,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFont(
+                  text: "balance-history-as-of".tr(args: [balanceWhenText(basis)]),
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  maxLines: 2,
+                ),
+                SizedBox(height: 4),
+                BalanceValueRow(
+                  label: "balance-history-change-since".tr(),
+                  value: externalAmountText(
+                    context,
+                    check.bank! - check.basisBalance!,
+                    account: data.account,
+                  ),
+                ),
+                BalanceValueRow(
+                  label: "balance-expected-now".tr(),
+                  value: balanceMoney(context, data.account, check.bank!),
+                  bold: true,
+                ),
+              ],
+            ),
+          ),
+        if (rows.isEmpty) NoResults(message: "balance-history-empty".tr()),
+        for (BalanceRowInput row in rows) BalanceHistoryRow(data: data, row: row),
+        Padding(
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 10),
+          child: Button(
+            key: const ValueKey("balance-history-record"),
+            label: "balance-record".tr(),
+            expandedLayout: true,
+            onTap: () => openRecordBalanceSheet(context, data.account),
+          ),
+        ),
+        SizedBox(height: 20),
+      ],
+    );
+  }
+}
+
+// One balance of the history: when it was true, who reported it, ✓ or the difference, the value with
+// its conversion, and Cashcaval's balance then.
+class BalanceHistoryRow extends StatelessWidget {
+  const BalanceHistoryRow({required this.data, required this.row, super.key});
+
+  final BalanceCheckData data;
+  final BalanceRowInput row;
+
+  @override
+  Widget build(BuildContext context) {
+    ExternalAccount account = data.account;
+    ShownBalance shown = data.input.shown;
+    BalancePoint point = data.reconciler.pointAt(row);
+    bool agrees = data.reconciler.agrees(point.bank, point.cashcaval);
+    ExternalBalance? stored = data.balanceRows[row.key];
+    bool editable = stored != null && stored.enteredByUser;
+    bool converted = shown.isShownType(row.type) && shown.mode != ExternalShownBalanceMode.balance;
+    ExternalSourceKind? kind = data.sourceKindOf(row);
+    ExternalImport? import = data.statementImports[row.key];
+    Widget badge = editable || kind == null
+        ? TransactionTag(
+            color: Colors.grey,
+            name: editable ? "balance-history-you".tr() : balanceTypeName(row.type),
+            margin: EdgeInsetsDirectional.zero,
+          )
+        : ExternalSourceBadge(kind: kind, statementExtension: statementExtensionOf(import));
+    return Tappable(
+      key: ValueKey("balance-history-" + row.key),
+      color: Colors.transparent,
+      onTap: editable
+          ? () => openRecordBalanceSheet(context, account, reading: stored)
+          : null,
+      child: ExternalCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ExternalAmountRow(
+              trailingShare: 0.35,
+              leading: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextFont(
+                    text: balanceWhenText(row),
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    maxLines: 2,
+                  ),
+                  badge,
+                ],
+              ),
+              trailing: TextFont(
+                key: const ValueKey("balance-history-mark"),
+                text: agrees ? "✓" : balanceDifferenceMoney(context, account, point.difference),
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+                maxLines: 2,
+                textAlign: TextAlign.end,
+                textColor: agrees
+                    ? getColor(context, "incomeAmount")
+                    : getColor(context, "warningOrange"),
+              ),
+            ),
+            SizedBox(height: 4),
+            BalanceValueRow(
+              label: converted
+                  ? "balance-history-app-to-balance"
+                      .tr(args: [balanceMoney(context, account, row.amount)])
+                  : balanceTypeName(row.type),
+              value: balanceMoney(context, account, point.bank),
+            ),
+            BalanceValueRow(
+              label: point.leftOut == 0
+                  ? "balance-history-cashcaval-then".tr()
+                  : "balance-history-cashcaval-then-unposted".tr(),
+              value: balanceMoney(context, account, point.cashcaval),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

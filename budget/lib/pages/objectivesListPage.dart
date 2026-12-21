@@ -6,7 +6,6 @@ import 'package:budget/pages/editObjectivesPage.dart';
 import 'package:budget/pages/objectivePage.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/struct/randomConstants.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/budgetContainer.dart';
 import 'package:budget/widgets/categoryIcon.dart';
@@ -111,6 +110,66 @@ class ObjectivesListPageState extends State<ObjectivesListPage> {
   }
 }
 
+/// A sample goal of the empty Goals page, with the progress its card shows.
+class ExampleGoal {
+  const ExampleGoal({
+    required this.objective,
+    required this.totalAmount,
+    required this.numberTransactions,
+  });
+
+  final Objective objective;
+  final double totalAmount;
+  final int numberTransactions;
+}
+
+/// Returns the two sample goals the Goals page shows while there are none: a
+/// savings goal and a loan payment goal, dated back from [now]. They belong
+/// to the primary account, so their amounts show in the primary currency
+/// without conversion.
+List<ExampleGoal> exampleGoals({DateTime? now}) {
+  DateTime today = now ?? DateTime.now();
+  String walletPk = appStateSettings["selectedWalletPk"] ?? "0";
+  return [
+    ExampleGoal(
+      objective: Objective(
+        objectivePk: "-3",
+        type: ObjectiveType.goal,
+        name: "example-goal-savings".tr(),
+        amount: 3000,
+        order: 0,
+        dateCreated: today.subtract(Duration(days: 120)),
+        income: true,
+        pinned: false,
+        archived: false,
+        iconName: "umbrella.png",
+        colour: toHexString(Colors.tealAccent),
+        walletFk: walletPk,
+      ),
+      totalAmount: 1860,
+      numberTransactions: 24,
+    ),
+    ExampleGoal(
+      objective: Objective(
+        objectivePk: "-2",
+        type: ObjectiveType.goal,
+        name: "example-goal-loan".tr(),
+        amount: 6000,
+        order: 1,
+        dateCreated: today.subtract(Duration(days: 240)),
+        income: false,
+        pinned: false,
+        archived: false,
+        iconName: "graduation.png",
+        colour: toHexString(Colors.orangeAccent),
+        walletFk: walletPk,
+      ),
+      totalAmount: 2400,
+      numberTransactions: 8,
+    ),
+  ];
+}
+
 class ObjectiveList extends StatelessWidget {
   const ObjectiveList({
     required this.showExamplesIfEmpty,
@@ -118,6 +177,7 @@ class ObjectiveList extends StatelessWidget {
     this.showAddButton = true,
     this.searchFor,
     this.isIncome,
+    this.arrange,
     super.key,
   });
   final bool showExamplesIfEmpty;
@@ -125,6 +185,10 @@ class ObjectiveList extends StatelessWidget {
   final bool showAddButton;
   final String? searchFor;
   final bool? isIncome;
+
+  /// Filters and orders the objectives once they load. Null keeps every
+  /// loaded objective in the stored order.
+  final List<Objective> Function(List<Objective> objectives)? arrange;
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<Objective>>(
@@ -137,42 +201,17 @@ class ObjectiveList extends StatelessWidget {
       ),
       builder: (context, snapshot) {
         bool showDemoObjectives = false;
+        List<ExampleGoal> examples = [];
         // Need to use spread operator or else demo objectives glitches in and out when first loaded
         List<Objective> objectivesList = [...(snapshot.data ?? [])];
+        if (arrange != null) objectivesList = arrange!(objectivesList);
         if (showExamplesIfEmpty &&
             (snapshot.hasData == false ||
                 (objectivesList.length <= 0 && snapshot.hasData))) {
           showDemoObjectives = true;
-          objectivesList.add(
-            Objective(
-                objectivePk: "-3",
-                name: "example-goals-1".tr(),
-                amount: 1500,
-                order: 0,
-                dateCreated: DateTime.now().subtract(Duration(days: 40)),
-                income: false,
-                pinned: false,
-                iconName: "coconut-tree.png",
-                colour: toHexString(Colors.greenAccent),
-                walletFk: "0",
-                archived: false,
-                type: ObjectiveType.goal),
-          );
-          objectivesList.add(
-            Objective(
-                objectivePk: "-2",
-                name: "example-goals-2".tr(),
-                amount: 2000,
-                order: 0,
-                dateCreated: DateTime.now().subtract(Duration(days: 10)),
-                income: false,
-                pinned: false,
-                iconName: "car(1).png",
-                colour: toHexString(Colors.orangeAccent),
-                walletFk: "0",
-                archived: false,
-                type: ObjectiveType.goal),
-          );
+          examples = exampleGoals();
+          objectivesList.addAll(
+              [for (ExampleGoal example in examples) example.objective]);
         }
         Widget addButton = showAddButton == false
             ? SizedBox.shrink()
@@ -253,19 +292,15 @@ class ObjectiveList extends StatelessWidget {
                       } else {
                         Objective objective = objectivesList[
                             index - (showDemoObjectives ? 1 : 0)];
+                        ExampleGoal? example =
+                            showDemoObjectives ? examples[index - 1] : null;
                         return ObjectiveContainer(
                           index: index,
                           objective: objective,
                           demoObjective: showDemoObjectives,
                           isGridView: true,
-                          forcedTotalAmount: showDemoObjectives
-                              ? (objective.income
-                                      ? randomInt[index].toDouble() * -1
-                                      : randomInt[index].toDouble()) *
-                                  15
-                              : null,
-                          forcedNumberTransactions:
-                              showDemoObjectives ? randomInt[index] : null,
+                          forcedTotalAmount: example?.totalAmount,
+                          forcedNumberTransactions: example?.numberTransactions,
                         );
                       }
                     },
@@ -282,6 +317,8 @@ class ObjectiveList extends StatelessWidget {
                       } else {
                         Objective objective = objectivesList[
                             index - (showDemoObjectives ? 1 : 0)];
+                        ExampleGoal? example =
+                            showDemoObjectives ? examples[index - 1] : null;
                         return Padding(
                           padding: EdgeInsetsDirectional.only(
                             bottom:
@@ -291,14 +328,9 @@ class ObjectiveList extends StatelessWidget {
                             index: index,
                             objective: objective,
                             demoObjective: showDemoObjectives,
-                            forcedTotalAmount: showDemoObjectives
-                                ? (objective.income
-                                        ? randomInt[index].toDouble() * -1
-                                        : randomInt[index].toDouble()) *
-                                    15
-                                : null,
+                            forcedTotalAmount: example?.totalAmount,
                             forcedNumberTransactions:
-                                showDemoObjectives ? randomInt[index] : null,
+                                example?.numberTransactions,
                           ),
                         );
                       }
@@ -516,6 +548,7 @@ class ObjectiveContainer extends StatelessWidget {
                               CategoryIcon(
                                 categoryPk: "-1",
                                 category: TransactionCategory(
+                                  archived: false,
                                   categoryPk: "-1",
                                   name: "",
                                   dateCreated: DateTime.now(),
@@ -819,6 +852,7 @@ class ObjectiveContainerDifferenceLoan extends StatelessWidget {
                             CategoryIcon(
                               categoryPk: "-1",
                               category: TransactionCategory(
+                                archived: false,
                                 categoryPk: "-1",
                                 name: "",
                                 dateCreated: DateTime.now(),

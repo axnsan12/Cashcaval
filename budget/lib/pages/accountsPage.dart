@@ -6,14 +6,12 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
-import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/iconButtonScaled.dart';
 import 'package:budget/widgets/moreIcons.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
-import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -21,7 +19,6 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:transparent_image/transparent_image.dart';
-import 'package:budget/widgets/extraInfoBoxes.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
 
 class AccountsPage extends StatefulWidget {
@@ -73,42 +70,6 @@ class AccountsPageState extends State<AccountsPage> {
           ? null
           : Theme.of(context).colorScheme.secondaryContainer,
       bottomPadding: false,
-      actions: [
-        // Show the tip if it was dissmissed
-        if (kIsWeb && appStateSettings["autoLoginDisabledOnWebTip"] == false)
-          CustomPopupMenuButton(
-            showButtons: true,
-            keepOutFirst: true,
-            items: [
-              DropdownItemMenu(
-                id: "auto-login-disabled-info",
-                label: "info".tr(),
-                icon: appStateSettings["outlinedIcons"]
-                    ? Icons.info_outlined
-                    : Icons.info_outline_rounded,
-                action: () {
-                  openPopup(
-                    context,
-                    icon: appStateSettings["outlinedIcons"]
-                        ? Icons.lightbulb_outlined
-                        : Icons.lightbulb_outline_rounded,
-                    title: "auto-login-disabled-on-web".tr(),
-                    description: "why-is-auto-login-disabled-on-web".tr(),
-                    onExtraLabel2: "read-more-here".tr(),
-                    onExtra2: () {
-                      openUrl(
-                          "https://pub.dev/packages/google_sign_in_web#differences-between-google-identity-services-sdk-and-google-sign-in-for-web-sdk");
-                    },
-                    onSubmit: () {
-                      popRoute(context);
-                    },
-                    onSubmitLabel: "ok".tr(),
-                  );
-                },
-              ),
-            ],
-          ),
-      ],
       slivers: [
         SliverFillRemaining(
           hasScrollBody: false,
@@ -282,42 +243,6 @@ class AccountsPageState extends State<AccountsPage> {
                           ],
                         ),
                       ),
-                      if (kIsWeb)
-                        TipBox(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                              vertical: 20, horizontal: 7),
-                          settingsString: "autoLoginDisabledOnWebTip",
-                          onTap: () {
-                            openUrl(
-                                "https://pub.dev/packages/google_sign_in_web#differences-between-google-identity-services-sdk-and-google-sign-in-for-web-sdk");
-                          },
-                          text: "",
-                          richTextSpan: [
-                            TextSpan(
-                              text: "why-is-auto-login-disabled-on-web".tr() +
-                                  " ",
-                              style: TextStyle(
-                                color: getColor(context, "black"),
-                                fontFamily: appStateSettings["font"],
-                                fontFamilyFallback: ['Inter'],
-                              ),
-                            ),
-                            TextSpan(
-                              text: "read-more-here".tr() + ".",
-                              style: TextStyle(
-                                decoration: TextDecoration.underline,
-                                decorationStyle: TextDecorationStyle.solid,
-                                decorationColor:
-                                    getColor(context, "unPaidOverdue")
-                                        .withOpacity(0.8),
-                                color: getColor(context, "unPaidOverdue")
-                                    .withOpacity(0.8),
-                                fontFamily: appStateSettings["font"],
-                                fontFamilyFallback: ['Inter'],
-                              ),
-                            ),
-                          ],
-                        ),
                       // if (kIsWeb)
                       //   Padding(
                       //     padding: const EdgeInsetsDirectional.symmetric(
@@ -351,7 +276,7 @@ class AccountsPageState extends State<AccountsPage> {
                                 borderRadius: 15,
                                 onTap: () {
                                   openUrl(
-                                      "https://cashewapp.web.app/policy.html");
+                                      "https://cashcaval.cvjd.me/policy.html");
                                 },
                                 child: Padding(
                                   padding:

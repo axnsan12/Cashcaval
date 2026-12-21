@@ -1,162 +1,262 @@
 // web.dart
+import 'dart:async';
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
-import 'package:budget/database/binary_string_conversion.dart';
-import 'package:budget/struct/databaseGlobal.dart';
-import 'package:drift/web.dart';
+
 import 'package:budget/database/tables.dart';
-import 'package:universal_html/html.dart' as html;
+import 'package:budget/struct/databaseGlobal.dart';
+import 'package:drift/wasm.dart';
+import 'package:sqlite3/wasm.dart';
+import 'package:web/web.dart' as web;
+
+// The IndexedDB database that stores the SQLite files, split into blocks.
+const String _indexedDbName = 'cashcaval';
+
+// The Web Lock that keeps a single tab using the database.
+const String _tabLockName = 'cashcaval-database';
+
+class _WebSqlite {
+  _WebSqlite(this.sqlite3, this.fileSystem, this.downloads);
+
+  final WasmSqlite3 sqlite3;
+
+  // The default file system. It keeps every file in memory and writes changed blocks to IndexedDB.
+  final IndexedDbFileSystem fileSystem;
+
+  // Holds databases downloaded for sync. They are read in memory and never persisted.
+  final InMemoryFileSystem downloads;
+}
+
+Future<_WebSqlite>? _webSqlite;
+
+// Loads sqlite3.wasm and the file systems on the first database access. Later calls return the same
+// future.
+Future<_WebSqlite> _loadWebSqlite() {
+  return _webSqlite ??= () async {
+    await _holdTabLock();
+    WasmSqlite3 sqlite3 =
+        await WasmSqlite3.loadFromUrl(Uri.parse('sqlite3.wasm'));
+    IndexedDbFileSystem fileSystem =
+        await IndexedDbFileSystem.open(dbName: _indexedDbName);
+    InMemoryFileSystem downloads = InMemoryFileSystem(name: 'downloads');
+    sqlite3.registerVirtualFileSystem(fileSystem, makeDefault: true);
+    sqlite3.registerVirtualFileSystem(downloads);
+    return _WebSqlite(sqlite3, fileSystem, downloads);
+  }();
+}
+
+// The channel tabs use to hand the database over.
+const String _tabChannelName = 'cashcaval-tabs';
+const String _takeOverMessage = 'take-over';
+const String _releasedMessage = 'released';
+
+// Takes an exclusive Web Lock and holds it until the page closes or another tab takes over. Each tab
+// keeps its own copy of the files in memory and writes changed blocks back, so two tabs writing the
+// same database would corrupt it. A second tab shows a notice and waits for the first one to close,
+// or takes the database over when the user presses "Use here".
+Future<void> _holdTabLock() async {
+  // Web Locks need a secure context (https or localhost).
+  if (!web.window.navigator.has('locks')) return;
+  web.BroadcastChannel channel = web.BroadcastChannel(_tabChannelName);
+
+  // A granted lock stays held until the page closes, because this future never completes.
+  Completer<void> heldForever = Completer<void>();
+
+  // Requests the lock and returns whether it was granted. When another tab takes the lock over later,
+  // this page reloads and then waits for its turn.
+  Future<bool> request(
+      {bool ifAvailable = false, bool steal = false, web.AbortSignal? signal}) {
+    Completer<bool> granted = Completer<bool>();
+    web.LockOptions options = signal == null
+        ? web.LockOptions(ifAvailable: ifAvailable, steal: steal)
+        : web.LockOptions(ifAvailable: ifAvailable, steal: steal, signal: signal);
+    web.window.navigator.locks
+        .request(
+          _tabLockName,
+          options,
+          ((web.Lock? lock) {
+            granted.complete(lock != null);
+            return lock == null ? null : heldForever.future.toJS;
+          }).toJS,
+        )
+        .toDart
+        .then((_) {}, onError: (Object error) {
+      if (!granted.isCompleted) {
+        // The wait was cancelled.
+        granted.complete(false);
+      } else {
+        // Another tab took the lock.
+        web.window.location.reload();
+      }
+    });
+    return granted.future;
+  }
+
+  void giveWayOnRequest() {
+    channel.onmessage = ((web.MessageEvent event) {
+      if (event.data.dartify() == _takeOverMessage) _giveWay(channel);
+    }).toJS;
+  }
+
+  if (await request(ifAvailable: true)) {
+    giveWayOnRequest();
+    return;
+  }
+
+  Completer<void> acquired = Completer<void>();
+  web.AbortController waiting = web.AbortController();
+  web.HTMLButtonElement useHere = web.HTMLButtonElement()..textContent = 'Use here';
+  useHere.style.cssText = 'padding: 10px 24px; border: none; border-radius: 20px; '
+      'background: #3d7af0; color: white; font: 16px sans-serif; cursor: pointer;';
+  web.HTMLDivElement notice =
+      _showNotice('Cashcaval is open in another tab.', action: useHere);
+
+  // Asks the tab that holds the lock to close its database, then takes the lock. A tab that does not
+  // answer in time, for example one the browser froze, is not writing either.
+  Future<void> takeOver() async {
+    if (acquired.isCompleted) return;
+    useHere.disabled = true;
+    Completer<void> released = Completer<void>();
+    channel.onmessage = ((web.MessageEvent event) {
+      if (event.data.dartify() == _releasedMessage && !released.isCompleted) {
+        released.complete();
+      }
+    }).toJS;
+    channel.postMessage(_takeOverMessage.toJS);
+    await released.future.timeout(Duration(seconds: 3), onTimeout: () {});
+    if (acquired.isCompleted) return;
+    waiting.abort();
+    if (await request(steal: true) && !acquired.isCompleted) acquired.complete();
+  }
+
+  useHere.onclick = ((web.Event event) {
+    takeOver();
+  }).toJS;
+  request(signal: waiting.signal).then((bool granted) {
+    if (granted && !acquired.isCompleted) acquired.complete();
+  });
+  await acquired.future;
+  notice.remove();
+  giveWayOnRequest();
+}
+
+// Closes the database for the tab that takes over. The page reloads once that tab holds the lock, or
+// after 5 seconds if it never takes it.
+Future<void> _giveWay(web.BroadcastChannel channel) async {
+  _showNotice('Cashcaval is now open in another tab.');
+  try {
+    await database.close();
+    await (await _webSqlite)?.fileSystem.flush();
+  } catch (e) {
+    print("Error closing the database for another tab: " + e.toString());
+  }
+  channel.postMessage(_releasedMessage.toJS);
+  Timer(Duration(seconds: 5), () => web.window.location.reload());
+}
+
+// Covers the page with a message and an optional button.
+web.HTMLDivElement _showNotice(String text, {web.HTMLElement? action}) {
+  web.HTMLDivElement message = web.HTMLDivElement()..textContent = text;
+  web.HTMLDivElement notice = web.HTMLDivElement()..append(message);
+  if (action != null) notice.append(action);
+  notice.style.cssText = 'position: fixed; inset: 0; z-index: 2147483647; display: flex; '
+      'flex-direction: column; gap: 20px; align-items: center; justify-content: center; '
+      'padding: 24px; text-align: center; font: 18px sans-serif; '
+      'color-scheme: light dark; background: Canvas; color: GrayText;';
+  web.document.body?.append(notice);
+  return notice;
+}
+
+String _filePath(String dbName) => '/' + dbName + '.sqlite';
+
+Uint8List _readFile(VirtualFileSystem fileSystem, String path) {
+  if (fileSystem.xAccess(path, 0) == 0) return Uint8List(0);
+  VirtualFileSystemFile file = fileSystem
+      .xOpen(Sqlite3Filename(path),
+          SqlFlag.SQLITE_OPEN_READONLY | SqlFlag.SQLITE_OPEN_MAIN_DB)
+      .file;
+  try {
+    Uint8List bytes = Uint8List(file.xFileSize());
+    file.xRead(bytes, 0);
+    return bytes;
+  } finally {
+    file.xClose();
+  }
+}
+
+void _writeFile(VirtualFileSystem fileSystem, String path, Uint8List bytes) {
+  VirtualFileSystemFile file = fileSystem
+      .xOpen(
+          Sqlite3Filename(path),
+          SqlFlag.SQLITE_OPEN_CREATE |
+              SqlFlag.SQLITE_OPEN_READWRITE |
+              SqlFlag.SQLITE_OPEN_MAIN_DB)
+      .file;
+  try {
+    file.xTruncate(0);
+    file.xWrite(bytes, 0);
+    file.xSync(0);
+  } finally {
+    file.xClose();
+  }
+}
 
 Future<FinanceDatabase> constructDb(String dbName,
     {Uint8List? initialDataWeb}) async {
-  if (initialDataWeb != null)
-    return FinanceDatabase(
-        WebDatabase.withStorage(InMemoryWebStorage(initialDataWeb)));
+  _WebSqlite webSqlite = await _loadWebSqlite();
 
-  return FinanceDatabase(
-    WebDatabase.withStorage(
-      await DriftWebStorage.indexedDbIfSupported(dbName),
-      logStatements: false,
-    ),
-  );
-}
-
-Future<DBFileInfo> getCurrentDBFileInfo() async {
-  Uint8List dbFileBytes;
-  late Stream<List<int>> mediaStream;
-  bool supportIndexedDb = await DriftWebStorage.supportsIndexedDb();
-
-  if (supportIndexedDb) {
-    DriftWebStorage storage = await DriftWebStorage.indexedDbIfSupported('db');
-    await storage.open();
-    dbFileBytes = (await storage.restore()) ?? Uint8List.fromList([]);
-    mediaStream = Stream.value(List<int>.from(dbFileBytes));
-  } else {
-    final html.Storage localStorage = html.window.localStorage;
-    dbFileBytes = bin2str.decode(localStorage["moor_db_str_db"] ?? "");
-    mediaStream = Stream.value(dbFileBytes);
+  if (initialDataWeb != null) {
+    // Sync opens one downloaded database at a time and closes it before the next download, so each
+    // download replaces the previous file.
+    String path = _filePath(dbName);
+    _writeFile(webSqlite.downloads, path, initialDataWeb);
+    CommonDatabase downloaded =
+        webSqlite.sqlite3.open(path, vfs: webSqlite.downloads.name);
+    return FinanceDatabase(WasmDatabase.opened(downloaded));
   }
 
-  return DBFileInfo(dbFileBytes, mediaStream);
+  // Passing the file system makes drift wait for IndexedDB after each write.
+  return FinanceDatabase(WasmDatabase(
+    sqlite3: webSqlite.sqlite3,
+    path: _filePath(dbName),
+    fileSystem: webSqlite.fileSystem,
+  ));
+}
+
+// Returns a snapshot of the main database for backups, exports and sync uploads. The copy is prepared
+// in memory, so the stored files stay untouched. `transform` changes the snapshot before it is
+// compacted, as Export to Cashew does.
+Future<DBFileInfo> getCurrentDBFileInfo(
+    {void Function(CommonDatabase snapshot)? transform}) async {
+  _WebSqlite webSqlite = await _loadWebSqlite();
+  const String snapshotPath = '/snapshot.sqlite';
+  _writeFile(webSqlite.downloads, snapshotPath,
+      _readFile(webSqlite.fileSystem, _filePath('db')));
+  try {
+    prepareExportSnapshot(
+        webSqlite.sqlite3.open(snapshotPath, vfs: webSqlite.downloads.name),
+        database.localIndexes.map((index) => index.entityName),
+        transform: transform);
+    Uint8List dbFileBytes = _readFile(webSqlite.downloads, snapshotPath);
+    return DBFileInfo(dbFileBytes, Stream.value(dbFileBytes));
+  } finally {
+    webSqlite.downloads.xDelete(snapshotPath, 0);
+  }
 }
 
 Future overwriteDefaultDB(Uint8List dataStore) async {
-  bool supportIndexedDb = await DriftWebStorage.supportsIndexedDb();
-  if (supportIndexedDb) {
-    DriftWebStorage storage = await DriftWebStorage.indexedDbIfSupported('db');
-    await storage.open();
-    await storage.store(dataStore);
-  } else {
-    final html.Storage localStorage = html.window.localStorage;
-    localStorage.clear();
-    localStorage["moor_db_str_db"] =
-        bin2str.encode(Uint8List.fromList(dataStore));
-  }
-  // we need to be able to sync with others after the restore
-  await sharedPreferences.setString("dateOfLastSyncedWithClient", "{}");
+  _WebSqlite webSqlite = await _loadWebSqlite();
+  _writeFile(webSqlite.fileSystem, _filePath('db'), dataStore);
+  await webSqlite.fileSystem.flush();
 }
 
-// Similar to DriftWebStorage.volatile, except we can load an initial db
-// https://github.com/simolus3/drift/discussions/1082
-class InMemoryWebStorage implements DriftWebStorage {
-  Uint8List? _storedData;
-
-  InMemoryWebStorage([Uint8List? initialData]) : _storedData = initialData;
-
-  @override
-  Future<void> close() => Future.value();
-
-  @override
-  Future<void> open() => Future.value();
-
-  @override
-  Future<Uint8List?> restore() => Future.value(_storedData);
-
-  @override
-  Future<void> store(Uint8List data) {
-    _storedData = data;
-    return Future.value();
+Future deleteDefaultDB() async {
+  _WebSqlite webSqlite = await _loadWebSqlite();
+  for (String path in [_filePath('db'), _filePath('db') + '-journal']) {
+    if (webSqlite.fileSystem.xAccess(path, 0) != 0) {
+      webSqlite.fileSystem.xDelete(path, 0);
+    }
   }
+  await webSqlite.fileSystem.flush();
 }
-
-
-// Notes:
-// While looking for a solution to sync the web database without making a copy in local storage
-// https://github.com/simolus3/drift/discussions/1082
-// InMemoryWebStorage is the solution!
-// And 
-// https://github.com/simolus3/drift/discussions/2120
-// DriftWebStorage storage = await DriftWebStorage.indexedDbIfSupported('db');
-// await storage.open();
-// dbFileBytes = (await storage.restore()) ?? Uint8List.fromList([]);
-// mediaStream = Stream.value(List<int>.from(dbFileBytes));
-// ---------------------------------------------------
-// These are the brainstorming/research notes of this migration:
-// ---------------------------------------------------
-// We want to support indexed DB in the future -> smaller file size since syncing will have its limits
-// However, we would need to implement a way to get the 'bytes' of the current SQL
-// When uploading sync backups from web
-// There are also issues with putting a sync db in a temp
-// indexedDb from the bin2str.encode(Uint8List.fromList(dataStore))
-// when loading a file from GDrive
-// https://github.com/simolus3/drift/issues/207
-//
-// Some things to try? When loading a sync backup, use the indexedDb only for sync backups
-// Therefore we do not hit the file limit?
-//
-// Or do we just redo the way syncing works?
-// When syncing, create a separate temporary db with ONLY the changes
-// Can use queries to find the changes that occurred, add to temp db and upload
-// But we don't know when these changes are processed by who?
-//
-// return FinanceDatabase(
-//   WebDatabase.withStorage(
-//     await DriftWebStorage.indexedDbIfSupported(dbName),
-//     logStatements: false,
-//   ),
-// );
-
-// For some reason using an indexed DB doesnt seem to work for restoring data?
-// If uncommenting this for tests, make sure to comment constructDb!
-// databaseSync = FinanceDatabase(
-//   WebDatabase.withStorage(
-//     await DriftWebStorage.indexedDbIfSupported("syncdb"),
-//     logStatements: false,
-//     initializer: () => bin2str.decode(dataEncoded),
-//   ),
-// );
-
-//print("Constructing web database");
-//DriftWebStorage storage =
-//    await DriftWebStorage.indexedDbIfSupported("syncdb");
-//databaseSync = FinanceDatabase(
-//  WebDatabase.withStorage(
-//    storage,
-//    logStatements: false,
-//    initializer: () async {
-//      await storage.store(Uint8List.fromList(dataStore));
-//      return Uint8List.fromList(dataStore);
-//    },
-//  ),
-//);
-
-// How to get the file bytes of the current db?
-// DriftWebStorage storage = await DriftWebStorage.indexedDbIfSupported("db");
-// FinanceDatabase _database = FinanceDatabase(
-//   WebDatabase.withStorage(
-//     await DriftWebStorage.indexedDbIfSupported("db"),
-//     logStatements: false,
-//   ),
-// );
-// final html.Storage localStorage = html.window.localStorage;
-// dbFileBytes = bin2str.decode(localStorage["moor_db_str_db"] ?? "");
-// dbFileBytes = (await storage.restore()) ?? Uint8List.fromList([]);
-// mediaStream = Stream.value(dbFileBytes);
-
-// final html.Storage localStorage = html.window.localStorage;
-// localStorage["moor_db_str_syncdb"] = dataEncoded;
-
-// databaseSync =
-//     await FinanceDatabase(WebDatabase('syncdb', logStatements: false));
-
-// print("QUERY TEST " + (await databaseSync.getAllBudgets()).toString());
-// print(Uint8List.fromList(dataStore).length);

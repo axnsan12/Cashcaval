@@ -1,26 +1,43 @@
 import 'dart:async';
-import 'dart:convert';
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/addEmailTemplate.dart';
+import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/autoTransactionsPageEmail.dart';
+import 'package:budget/pages/addWalletPage.dart';
+import 'package:budget/pages/budgetPage.dart';
+import 'package:budget/pages/budgetsListPage.dart';
+import 'package:budget/pages/external/bankConsentPage.dart' show openBankCallback;
+import 'package:budget/pages/correctBalancePage.dart';
+import 'package:budget/pages/homePage/homePageAllSpendingSummary.dart';
+import 'package:budget/pages/notificationsPage.dart';
+import 'package:budget/pages/transactionFilters.dart';
+import 'package:budget/pages/transactionsSearchPage.dart';
+import 'package:budget/pages/transferBalancePage.dart';
+import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
+import 'package:budget/pages/walletDetailsPage.dart';
+import 'package:budget/struct/appLinkRoutes.dart';
+import 'package:budget/struct/automationReceiver.dart';
+import 'package:budget/struct/balanceTransfer.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/notificationDiagnostics.dart';
+import 'package:budget/struct/external/notificationSource.dart';
+import 'package:budget/struct/homeScreenWidgets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/throttler.dart';
+import 'package:budget/struct/webBasePath.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
-import 'package:budget/widgets/importCSV.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionLabel.dart';
+import 'package:budget/widgets/util/onAppResume.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:budget/struct/commonDateFormats.dart';
 import 'package:budget/widgets/tableEntry.dart';
 import 'package:provider/provider.dart';
 
@@ -64,6 +81,8 @@ class _AppLinksWebState extends State<AppLinksWeb> {
   }
 }
 
+/// Runs the links Android opens Cashcaval with, and the links automation apps send
+/// to the receiver: at start, when the receiver queues one, and on resume.
 class AppLinksNative extends StatefulWidget {
   const AppLinksNative({required this.child, super.key});
   final Widget child;
@@ -72,7 +91,8 @@ class AppLinksNative extends StatefulWidget {
   State<AppLinksNative> createState() => _AppLinksNativeState();
 }
 
-class _AppLinksNativeState extends State<AppLinksNative> {
+class _AppLinksNativeState extends State<AppLinksNative>
+    with WidgetsBindingObserver {
   AppLinks _appLinks = AppLinks();
   StreamSubscription<Uri>? _linkSubscription;
 
@@ -80,12 +100,35 @@ class _AppLinksNativeState extends State<AppLinksNative> {
   void initState() {
     super.initState();
     initAppLinks();
+    if (automationReceiverSupported) {
+      WidgetsBinding.instance.addObserver(this);
+      listenForAutomationLinks(processAutomationQueue);
+      Future.delayed(Duration(milliseconds: 0), () async {
+        await setAutomationReceiverEnabled(
+          appStateSettings[automationReceiverSettingKey] == true,
+        );
+        // Waits for a built frame, so the navigator's context exists.
+        await WidgetsBinding.instance.endOfFrame;
+        await processAutomationQueue();
+      });
+    }
   }
 
   @override
   void dispose() {
     _linkSubscription?.cancel();
+    // The channel handler stays: it calls a top-level function, and a new
+    // state built in this one's place registers the same handler before this
+    // dispose runs.
+    if (automationReceiverSupported) {
+      WidgetsBinding.instance.removeObserver(this);
+    }
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) processAutomationQueue();
   }
 
   Future<void> initAppLinks() async {
@@ -109,443 +152,861 @@ class _AppLinksNativeState extends State<AppLinksNative> {
   }
 }
 
-// Supported params in order of parsing - some take precedence over others
-//
-// messageToParse (standalone, however supports date and dateCreated)
-//
-// JSON (standalone)
-//
-// subcategoryPk, subcategory (name), categoryPk, category (name),
-// walletPk, account (name), wallet (name),
-// date, dateCreated
-// amount
-// title, name
-// notes, note
-//
-// Don't forget to update the README if this changed
-
-Future<Transaction?> processAddTransactionFromParams(
-    BuildContext context, Map<String, String?> params) async {
-  MainAndSubcategory mainAndSubCategory =
-      await getMainAndSubcategoryFromParams(params);
-  TransactionWallet? wallet = await getWalletFromParams(params);
-  String walletPk = wallet?.walletPk ?? appStateSettings["selectedWalletPk"];
-  DateTime? dateCreated = await getDateTimeFromParams(params, context);
-  double amount = getAmountFromParams(params);
-  String title = params["title"] ?? params["name"] ?? "";
-  String note = params["note"] ?? params["notes"] ?? "";
-
-  if (mainAndSubCategory.main == null) {
-    Future.delayed(Duration(milliseconds: 100), () {
-      bottomSheetControllerGlobal.snapToExtent(0);
-    });
-    mainAndSubCategory = await selectCategorySequence(
-      context,
-      selectedCategory: null,
-      setSelectedCategory: (_) {},
-      selectedSubCategory: null,
-      setSelectedSubCategory: (_) {},
-      selectedIncomeInitial: null,
-      allowReorder: false,
-      extraWidgetBefore: Padding(
-        padding: const EdgeInsetsDirectional.only(bottom: 18),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.start,
-          children: [
-            Expanded(
-              child: TableEntry(
-                padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
-                firstEntry: [
-                  convertToMoney(
-                      Provider.of<AllWallets>(context, listen: false), amount,
-                      currencyKey:
-                          Provider.of<AllWallets>(context, listen: false)
-                              .indexedByPk[walletPk]
-                              ?.currency),
-                  if (dateCreated != null) getWordedDate(dateCreated),
-                  if (title != "") title,
-                  if (note != "") note,
-                  if (wallet != null) wallet.name,
-                ],
-                headers: [
-                  "amount".tr(),
-                  if (dateCreated != null) "date".tr(),
-                  if (title != "") "title".tr(),
-                  if (note != "") "note".tr(),
-                  if (wallet != null) "account".tr(),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+/// Runs a link Cashcaval was opened with. Only https links on cashcaval.cvjd.me count
+/// (any host on the web, which reads its own address); other URIs, such as
+/// home-screen widget taps, are ignored.
+Future executeAppLink(
+  BuildContext? context,
+  Uri uri, {
+  Function(dynamic)? onDebug,
+}) async {
+  if (appStateSettings["hasOnboarded"] != true) return;
+  if (!appLinksThrottler.canProceed()) return;
+  if (context == null) return;
+  if (isCashcavalLinkHost(uri) && uri.path == "/eb/callback") {
+    await openBankCallback(context, uri.queryParameters);
+    return;
   }
-  if (mainAndSubCategory.main?.categoryPk == null) {
-    openSnackbar(SnackbarMessage(
-      title: "category-not-selected".tr(),
-      description: "all-transactions-require-a-category".tr(),
+  AppLink? link = parseCashcavalLink(
+    uri,
+    anyHost: kIsWeb,
+    basePath: kIsWeb ? webBasePath() : "/",
+  );
+  if (link == null) return;
+  await runAppLink(context, link, onDebug: onDebug);
+}
+
+bool _automationQueueRunning = false;
+bool _automationQueueAgain = false;
+
+/// Takes the links the automation receiver holds and runs them. A transaction
+/// whose category no parameter decides waits in the queue while Cashcaval is in
+/// the background, and asks for its category once Cashcaval is in front.
+Future<void> processAutomationQueue() async {
+  if (!automationReceiverSupported) return;
+  if (appStateSettings["hasOnboarded"] != true) return;
+  if (appStateSettings[automationReceiverSettingKey] != true) return;
+  if (_automationQueueRunning) {
+    _automationQueueAgain = true;
+    return;
+  }
+  _automationQueueRunning = true;
+  List<String> keep = [];
+  try {
+    do {
+      _automationQueueAgain = false;
+      List<String> links = await takeQueuedAutomationLinks();
+      if (links.isEmpty) continue;
+      bool interactive = appLifecycleState == AppLifecycleState.resumed;
+      keep.addAll(
+        await runAutomationLinks(
+          links,
+          (AppLink link) async {
+            BuildContext? context = navigatorKey.currentContext;
+            if (context == null) return AppLinkOutcome.deferred;
+            return runAppLink(
+              context,
+              link,
+              interactive: interactive,
+              fromAutomation: true,
+            );
+          },
+          onRejected: (reason) {
+            print("Automation link not run: " + reason);
+          },
+        ),
+      );
+    } while (_automationQueueAgain);
+  } finally {
+    if (keep.isNotEmpty) await requeueAutomationLinks(keep);
+    _automationQueueRunning = false;
+  }
+}
+
+/// Runs a parsed link. With [interactive] off, a transaction that needs the
+/// category picker is deferred instead. Links from the automation receiver
+/// ([fromAutomation]) only add transactions or correct a balance; they never
+/// open a page.
+Future<AppLinkOutcome> runAppLink(
+  BuildContext context,
+  AppLink link, {
+  bool interactive = true,
+  bool fromAutomation = false,
+  Function(dynamic)? onDebug,
+}) async {
+  if (fromAutomation && !automationRoutes.contains(link.route)) {
+    return AppLinkOutcome.failed;
+  }
+  switch (link.route) {
+    case AppLinkRoute.addTransaction:
+      if (!fromAutomation && _isMessageLink(link)) {
+        await processMessageToParse(context, link.params);
+        return AppLinkOutcome.done;
+      }
+      String? jsonText = link.params["json"];
+      if (jsonText != null) {
+        return _addJsonTransactions(
+          context,
+          jsonText,
+          interactive: interactive,
+          onDebug: onDebug,
+        );
+      }
+      return (await _addTransactionNow(
+        context,
+        LinkTransactionFields.fromParams(link.params),
+        interactive: interactive,
+        onDebug: onDebug,
+      )).$1;
+    case AppLinkRoute.addTransactionRoute:
+    case AppLinkRoute.addTransactionPage:
+      if (!fromAutomation && _isMessageLink(link)) {
+        await processMessageToParse(context, link.params);
+        return AppLinkOutcome.done;
+      }
+      String? jsonText = link.params["json"];
+      if (jsonText != null) {
+        List<Map<String, String>>? entries = parseLinkJsonTransactions(
+          jsonText,
+        );
+        if (entries == null) {
+          _showJsonError();
+          return AppLinkOutcome.failed;
+        }
+        for (Map<String, String> entry in entries) {
+          await _openAddTransactionPage(
+            context,
+            LinkTransactionFields.fromParams(entry),
+          );
+          if (onDebug != null) onDebug(entry);
+        }
+        return AppLinkOutcome.done;
+      }
+      await _openAddTransactionPage(
+        context,
+        LinkTransactionFields.fromParams(link.params),
+      );
+      return AppLinkOutcome.done;
+    case AppLinkRoute.addTransferRoute:
+    case AppLinkRoute.addTransferPage:
+      return _openTransferPage(
+        context,
+        LinkTransferFields.fromParams(link.params),
+      );
+    case AppLinkRoute.correctTotalBalance:
+      return _correctBalanceNow(
+        context,
+        LinkCorrectionFields.fromParams(link.params),
+        fromAutomation: fromAutomation,
+        onDebug: onDebug,
+      );
+    case AppLinkRoute.correctTotalBalanceRoute:
+      return _openCorrectBalancePage(
+        context,
+        LinkCorrectionFields.fromParams(link.params),
+      );
+    case AppLinkRoute.addBudgetPage:
+      pushRoute(
+        context,
+        AddBudgetPage(routesToPopAfterDelete: RoutesToPopAfterDelete.None),
+      );
+      return AppLinkOutcome.done;
+    case AppLinkRoute.searchTransactionsPage:
+      pushRoute(
+        context,
+        TransactionsSearchPage(initialSearchQuery: link.name(["query"])),
+      );
+      return AppLinkOutcome.done;
+    case AppLinkRoute.notificationSettingsPage:
+      pushRoute(context, NotificationsPage());
+      return AppLinkOutcome.done;
+    case AppLinkRoute.allSpendingPage:
+      pushRoute(context, WalletDetailsPage(wallet: null));
+      if (parseLinkBool(link.params["showwidgetconfig"]) == true) {
+        Future.delayed(Duration(milliseconds: 400), () {
+          BuildContext? current = navigatorKey.currentContext;
+          if (current != null) openAllSpendingSettings(current);
+        });
+      }
+      return AppLinkOutcome.done;
+    case AppLinkRoute.allSpendingPageNetWorthFiltered:
+      List<TransactionWallet> pinned = await database
+          .getAllPinnedWallets(HomePageWidgetDisplay.NetWorth)
+          .$2;
+      if (!context.mounted) return AppLinkOutcome.failed;
+      pushRoute(
+        context,
+        WalletDetailsPage(
+          wallet: null,
+          initialSearchFilters: SearchFilters(
+            dateTimeRange: getDateTimeRangeForPassedSearchFilters(
+              cycleSettingsExtension: "NetWorth",
+            ),
+            walletPks:
+                selectedWalletPksForSection(pinned, "netWorthAllWallets") ?? [],
+          ),
+        ),
+      );
+      return AppLinkOutcome.done;
+    case AppLinkRoute.budgetPage:
+      Budget? budget = await resolveLinkBudget(
+        name: link.name(["budget"]),
+        budgetPk: link.name(["budgetpk"]),
+        addableOnly: false,
+      );
+      if (!context.mounted) return AppLinkOutcome.failed;
+      pushRoute(
+        context,
+        budget == null
+            ? BudgetsListPage(enableBackButton: true)
+            : BudgetPage(budgetPk: budget.budgetPk),
+      );
+      return AppLinkOutcome.done;
+    case AppLinkRoute.transactionPage:
+      String? transactionPk = link.name(["transactionpk"]);
+      Transaction? transaction = transactionPk == null
+          ? null
+          : await database.tryGetTransactionFromPk(transactionPk);
+      if (transaction == null) {
+        _showNotFound("transaction-not-found".tr(), transactionPk);
+        return AppLinkOutcome.failed;
+      }
+      if (!context.mounted) return AppLinkOutcome.failed;
+      pushRoute(
+        context,
+        AddTransactionPage(
+          transaction: transaction,
+          routesToPopAfterDelete: RoutesToPopAfterDelete.One,
+        ),
+      );
+      return AppLinkOutcome.done;
+    case AppLinkRoute.upcomingOverdueTransactionsPage:
+      String? transactionPk = link.name(["transactionpk"]);
+      Transaction? transaction = transactionPk == null
+          ? null
+          : await database.tryGetTransactionFromPk(transactionPk);
+      if (!context.mounted) return AppLinkOutcome.failed;
+      pushRoute(
+        context,
+        UpcomingOverdueTransactions(
+          overdueTransactions: transaction == null
+              ? null
+              : transaction.dateCreated.isBefore(DateTime.now()),
+        ),
+      );
+      if (transaction != null) {
+        Future.delayed(Duration(milliseconds: 500), () {
+          flashTransaction(transaction.transactionPk);
+        });
+      }
+      return AppLinkOutcome.done;
+    case AppLinkRoute.walletPage:
+      String? name = link.name(["account", "wallet"]);
+      String? walletPk = link.name(["walletpk"]);
+      TransactionWallet? wallet = await resolveLinkWallet(
+        name: name,
+        walletPk: walletPk,
+      );
+      if (wallet == null) {
+        _showNotFound("account-not-found".tr(), name ?? walletPk);
+        return AppLinkOutcome.failed;
+      }
+      if (!context.mounted) return AppLinkOutcome.failed;
+      pushRoute(context, WalletDetailsPage(wallet: wallet));
+      return AppLinkOutcome.done;
+  }
+}
+
+// A link that hands Cashcaval a notification's text, which the notification templates read.
+bool _isMessageLink(AppLink link) => link.params["messagetoparse"] != null;
+
+void _showJsonError([String? description]) {
+  openSnackbar(
+    SnackbarMessage(
+      title: "error-parsing-json".tr(),
+      description: description,
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.warning_outlined
+          : Icons.warning_rounded,
+    ),
+  );
+}
+
+void _showNotFound(String title, String? searchedFor) {
+  openSnackbar(
+    SnackbarMessage(
+      title: title,
+      description: searchedFor,
       icon: appStateSettings["outlinedIcons"]
           ? Icons.warning_amber_outlined
           : Icons.warning_amber_rounded,
-    ));
-    return null;
-  }
+    ),
+  );
+}
 
-  final int? rowId = await database.createOrUpdateTransaction(
-    Transaction(
+/// The records a link's transaction fields name, found in the database.
+class ResolvedLinkTransaction {
+  ResolvedLinkTransaction({
+    required this.fields,
+    required this.category,
+    this.wallet,
+    this.budget,
+    this.goal,
+  });
+
+  final LinkTransactionFields fields;
+  MainAndSubcategory category;
+  final TransactionWallet? wallet;
+  final Budget? budget;
+  final Objective? goal;
+
+  bool get hasCategory => category.main != null;
+
+  /// Builds the transaction to insert, in [wallet] or else [defaultWalletPk].
+  /// The amount's sign decides income, unless the link asks for the
+  /// category's type (`categoryPolarity`).
+  Transaction toTransaction({required String defaultWalletPk}) {
+    double amount = fields.amount ?? 0;
+    bool income = amount > 0;
+    TransactionCategory? main = category.main;
+    if (fields.categoryPolarity && main != null) {
+      income = main.income;
+      amount = income ? amount.abs() : -amount.abs();
+    }
+    return Transaction(
       transactionPk: "-1",
-      name: title,
+      name: fields.title ?? "",
       amount: amount,
-      note: note,
-      categoryFk: mainAndSubCategory.main?.categoryPk ?? "",
-      subCategoryFk: mainAndSubCategory.sub?.categoryPk,
-      walletFk: walletPk,
-      dateCreated: dateCreated ?? DateTime.now(),
-      income: amount > 0,
+      note: fields.note ?? "",
+      categoryFk: main?.categoryPk ?? "",
+      subCategoryFk: category.sub?.categoryPk,
+      walletFk: wallet?.walletPk ?? defaultWalletPk,
+      dateCreated: fields.date ?? DateTime.now(),
+      income: income,
       paid: true,
       skipPaid: false,
       methodAdded: MethodAdded.appLink,
+      sharedReferenceBudgetPk: budget?.budgetPk,
+      objectiveFk: goal?.objectivePk,
+    );
+  }
+}
+
+/// Finds the category, account, budget and goal a link's transaction names.
+Future<ResolvedLinkTransaction> resolveLinkTransaction(
+  LinkTransactionFields fields,
+) async {
+  return ResolvedLinkTransaction(
+    fields: fields,
+    category: await resolveLinkCategory(fields),
+    wallet: await resolveLinkWallet(
+      name: fields.account,
+      walletPk: fields.walletPk,
     ),
-    insert: true,
+    budget: await resolveLinkBudget(
+      name: fields.budget,
+      budgetPk: fields.budgetPk,
+    ),
+    goal: await resolveLinkGoal(name: fields.goal, goalPk: fields.goalPk),
   );
-  if (title != "" && mainAndSubCategory.main != null) {
-    await addAssociatedTitles(title, mainAndSubCategory.main!);
-  }
-
-  if (rowId != null) {
-    final Transaction transactionJustAdded =
-        await database.getTransactionFromRowId(rowId);
-    flashTransaction(transactionJustAdded.transactionPk);
-    openSnackbar(SnackbarMessage(
-      title: "added-transaction".tr(),
-      description: await getTransactionLabel(transactionJustAdded),
-      icon: appStateSettings["outlinedIcons"]
-          ? Icons.post_add_outlined
-          : Icons.post_add_rounded,
-    ));
-    return transactionJustAdded;
-  }
-  return null;
 }
 
-Future processAddTransactionRouteFromParams(
-    BuildContext context, Map<String, String?> params) async {
-  MainAndSubcategory mainAndSubCategory =
-      await getMainAndSubcategoryFromParams(params);
-  TransactionWallet? wallet = await getWalletFromParams(params);
-  DateTime? dateCreated = await getDateTimeFromParams(params, context);
-  double amount = getAmountFromParams(params);
-  // Add a delay so the keyboard can focus
-  await Future.delayed(Duration(milliseconds: 50), () async {
-    await pushRoute(
-      context,
-      AddTransactionPage(
-        routesToPopAfterDelete: RoutesToPopAfterDelete.None,
-        selectedAmount: amount,
-        selectedCategory: mainAndSubCategory.main,
-        selectedSubCategory: mainAndSubCategory.sub,
-        selectedWallet: wallet,
-        selectedDate: dateCreated,
-        selectedTitle: params["title"],
-        selectedNotes: params["notes"],
-      ),
-    );
-  });
-}
+/// Finds a link's category. In order: a category with a subcategory of its
+/// own, a subcategory alone (which brings its main category), the category, a
+/// main category remembered with the title, then `FallbackCategory`.
+/// Category names match exactly, then ignoring case, then as part of a name.
+Future<MainAndSubcategory> resolveLinkCategory(
+  LinkTransactionFields fields,
+) async {
+  MainAndSubcategory result = MainAndSubcategory();
+  bool namesMain = fields.category != null || fields.categoryPk != null;
+  bool namesSub = fields.subcategory != null || fields.subcategoryPk != null;
 
-Future processMessageToParse(
-    BuildContext context, Map<String, String?> params) async {
-  String messageString = params["messageToParse"].toString();
-  recentCapturedNotifications.insert(0, messageString);
-  recentCapturedNotifications.take(50);
-  dynamic result = await queueTransactionFromMessage(
-    messageString,
-    willPushRoute: true,
-    dateTime: await getDateTimeFromParams(params, context),
-  );
-  if (result == false) {
-    pushRoute(
-      null,
-      AddEmailTemplate(
-        messagesList: recentCapturedNotifications,
-      ),
-    );
-  }
-}
-
-Future executeAppLink(BuildContext? context, Uri uri,
-    {Function(dynamic)? onDebug}) async {
-  if (appStateSettings["hasOnboarded"] != true) return;
-  if (!appLinksThrottler.canProceed()) return;
-
-  String endPoint = getApiEndpoint(uri);
-  Map<String, String> params = parseAppLink(uri);
-
-  // Note these URIs must be unique from the launch from widget URIs!
-  switch (endPoint) {
-    case "addTransaction":
-      if (context != null) {
-        if (params["messageToParse"] != null &&
-            appStateSettings["notificationScanningDebug"] == true) {
-          processMessageToParse(context, params);
-        } else if (params["JSON"] != null) {
-          try {
-            Map<String, dynamic> jsonData = json.decode(params["JSON"] ?? "");
-            for (dynamic transactionObject in jsonData["transactions"]) {
-              Map<String, String> currentObject = {};
-              transactionObject.forEach((key, value) {
-                currentObject[key] = value.toString();
-              });
-              dynamic res =
-                  await processAddTransactionFromParams(context, currentObject);
-              if (onDebug != null) onDebug(res);
-            }
-          } catch (e) {
-            openSnackbar(SnackbarMessage(
-              title: "error-parsing-json".tr(),
-              description: e.toString(),
-              icon: appStateSettings["outlinedIcons"]
-                  ? Icons.warning_outlined
-                  : Icons.warning_rounded,
-            ));
-          }
-        } else {
-          dynamic res = await processAddTransactionFromParams(context, params);
-          if (onDebug != null) onDebug(res);
-        }
-      }
-      break;
-    case "addTransactionRoute":
-      if (context != null) {
-        if (params["messageToParse"] != null &&
-            appStateSettings["notificationScanningDebug"] == true) {
-          processMessageToParse(context, params);
-        } else if (params["JSON"] != null) {
-          try {
-            Map<String, dynamic> jsonData = json.decode(params["JSON"] ?? "");
-            for (dynamic transactionObject in jsonData["transactions"]) {
-              Map<String, String> currentObject = {};
-              transactionObject.forEach((key, value) {
-                currentObject[key] = value.toString();
-              });
-              dynamic res = await processAddTransactionRouteFromParams(
-                  context, currentObject);
-              if (onDebug != null) onDebug(res);
-            }
-          } catch (e) {
-            openSnackbar(SnackbarMessage(
-              title: "error-parsing-json".tr(),
-              description: e.toString(),
-              icon: appStateSettings["outlinedIcons"]
-                  ? Icons.warning_outlined
-                  : Icons.warning_rounded,
-            ));
-          }
-        } else {
-          dynamic res =
-              await processAddTransactionRouteFromParams(context, params);
-          if (onDebug != null) onDebug(res);
-        }
-      }
-      break;
-
-    // Ensures we can see other pages of the Cashew website
-    // Such as the FAQ
-    // default:
-    //   if (context != null)
-    //     pushRoute(
-    //       context,
-    //       WebView(initialPageUri: uri),
-    //     );
-  }
-}
-
-// class WebView extends StatefulWidget {
-//   const WebView({super.key, required this.initialPageUri});
-//   final Uri initialPageUri;
-
-//   @override
-//   State<WebView> createState() => _WebViewState();
-// }
-
-// class _WebViewState extends State<WebView> {
-//   late final WebViewController controller;
-
-//   @override
-//   void initState() {
-//     super.initState();
-//     controller = WebViewController()
-//       ..setNavigationDelegate(
-//         NavigationDelegate(
-//           onPageStarted: (String url) {
-//             loadingIndeterminateKey.currentState?.setVisibility(true);
-//           },
-//           onPageFinished: (String url) {
-//             loadingIndeterminateKey.currentState?.setVisibility(false);
-//           },
-//           onNavigationRequest: (NavigationRequest request) {
-//             if (request.url.startsWith('https://cashewapp.web.app/')) {
-//               return NavigationDecision.navigate;
-//             } else {
-//               openUrl(request.url);
-//               return NavigationDecision.prevent;
-//             }
-//           },
-//         ),
-//       )
-//       ..loadRequest(
-//         widget.initialPageUri,
-//       );
-//   }
-
-//   @override
-//   Widget build(BuildContext context) {
-//     return Scaffold(
-//       appBar: AppBar(),
-//       body: WebViewWidget(controller: controller),
-//     );
-//   }
-// }
-
-double getAmountFromParams(Map<String, String?> params) {
-  return double.tryParse(params["amount"] ?? "0") ?? 0;
-}
-
-DateTime? getDateTimeFromParams(
-    Map<String, String?> params, BuildContext context) {
-  DateTime? dateCreated;
-  String? dateToParse = params["date"] ?? params["dateCreated"];
-  if (dateToParse != null) {
-    try {
-      dateCreated = DateTime.parse(dateToParse);
-      dateCreated = DateTime(
-        dateCreated.year,
-        dateCreated.month,
-        dateCreated.day,
-        dateCreated.hour,
-        dateCreated.minute,
-        dateCreated.second,
-      );
-    } catch (e) {
-      DateTime? result;
-      for (String commonFormat in getCommonDateFormats()) {
-        result = tryDateFormatting(context, commonFormat, dateToParse);
-        if (result != null) break;
-      }
-      dateCreated = result;
+  Future<TransactionCategory?> findMain() async {
+    TransactionCategory? main;
+    if (fields.categoryPk != null) {
+      main = await database.getCategoryInstanceOrNull(fields.categoryPk!);
     }
-  }
-
-  return dateCreated;
-}
-
-Future<MainAndSubcategory> getMainAndSubcategoryFromParams(
-    Map<String, String?> params) async {
-  MainAndSubcategory mainAndSubcategory = MainAndSubcategory();
-
-  // Handle case where a category AND subcategory is passed in
-  // Check for a main category, then find a subcategory in that main category
-  // else use default subcategory takes precedence behavior
-  if ((params.containsKey("category") || params.containsKey("categoryPk")) &&
-      (params.containsKey("subcategory") ||
-          params.containsKey("subcategoryPk"))) {
-    if (params.containsKey("categoryPk")) {
-      mainAndSubcategory.main = await database
-          .getCategoryInstanceOrNull(params["categoryPk"].toString());
-    }
-    if (mainAndSubcategory.main == null && params.containsKey("category")) {
-      mainAndSubcategory.main = await database.getRelatingCategory(
-        params["category"] ?? "",
+    if (main == null && fields.category != null) {
+      main = await database.getRelatingCategory(
+        fields.category!,
         onlySubCategories: false,
       );
     }
-    if (mainAndSubcategory.main != null) {
-      if (params.containsKey("subcategoryPk")) {
-        mainAndSubcategory.sub = await database
-            .getCategoryInstanceOrNull(params["subcategoryPk"].toString());
-        // Try again if the subcategories main category is not the same
-        if (mainAndSubcategory.sub?.mainCategoryPk !=
-            mainAndSubcategory.main?.categoryPk) {
-          mainAndSubcategory.sub = null;
-        }
+    return main;
+  }
+
+  if (namesMain && namesSub) {
+    TransactionCategory? main = await findMain();
+    if (main != null) {
+      TransactionCategory? sub;
+      if (fields.subcategoryPk != null) {
+        sub = await database.getCategoryInstanceOrNull(fields.subcategoryPk!);
+        if (sub?.mainCategoryPk != main.categoryPk) sub = null;
       }
-      if (mainAndSubcategory.sub == null && params.containsKey("subcategory")) {
-        mainAndSubcategory.sub = await database.getRelatingCategory(
-          params["subcategory"] ?? "",
+      if (sub == null && fields.subcategory != null) {
+        sub = await database.getRelatingCategory(
+          fields.subcategory!,
           onlySubCategories: true,
-          mainCategoryPkMustBe: mainAndSubcategory.main?.categoryPk,
+          mainCategoryPkMustBe: main.categoryPk,
         );
       }
-      // Return only if we found a subcategory (since this only runs with subcategory param)
-      if (mainAndSubcategory.sub != null) {
-        return mainAndSubcategory;
-      }
+      if (sub != null) return MainAndSubcategory(main: main, sub: sub);
     }
   }
 
-  // Subcategory takes precedence
-  if (params.containsKey("subcategoryPk")) {
-    mainAndSubcategory.sub = await database
-        .getCategoryInstanceOrNull(params["subcategoryPk"].toString());
+  TransactionCategory? sub;
+  if (fields.subcategoryPk != null) {
+    sub = await database.getCategoryInstanceOrNull(fields.subcategoryPk!);
   }
-  if (mainAndSubcategory.sub == null && params.containsKey("subcategory")) {
-    mainAndSubcategory.sub = await database.getRelatingCategory(
-      params["subcategory"] ?? "",
+  if (sub == null && fields.subcategory != null) {
+    sub = await database.getRelatingCategory(
+      fields.subcategory!,
       onlySubCategories: true,
     );
   }
-  if (mainAndSubcategory.sub?.mainCategoryPk != null) {
-    mainAndSubcategory.main =
-        await database.getCategory(mainAndSubcategory.sub!.mainCategoryPk!).$2;
-    return mainAndSubcategory;
+  if (sub?.mainCategoryPk != null) {
+    TransactionCategory? main = await database.getCategoryInstanceOrNull(
+      sub!.mainCategoryPk!,
+    );
+    if (main != null) return MainAndSubcategory(main: main, sub: sub);
   }
 
-  if (params.containsKey("categoryPk")) {
-    mainAndSubcategory.main = await database
-        .getCategoryInstanceOrNull(params["categoryPk"].toString());
+  result.main = await findMain();
+  if (result.main == null && fields.title != null) {
+    TransactionAssociatedTitleWithCategory? foundTitle =
+        (await database.getSimilarAssociatedTitles(
+          title: fields.title!,
+          limit: 1,
+        )).firstOrNull;
+    result.main = foundTitle?.category;
   }
-  if (mainAndSubcategory.main == null && params.containsKey("category")) {
-    mainAndSubcategory.main = await database.getRelatingCategory(
-      params["category"] ?? "",
+  if (result.main == null && fields.fallbackCategory != null) {
+    result.main = await database.getRelatingCategory(
+      fields.fallbackCategory!,
       onlySubCategories: false,
     );
-  }
-  if (mainAndSubcategory.main == null && params["title"] != null) {
-    TransactionAssociatedTitleWithCategory? foundTitle = (await database
-            .getSimilarAssociatedTitles(title: params["title"] ?? "", limit: 1))
-        .firstOrNull;
-    mainAndSubcategory.main = foundTitle?.category;
-  }
-  return mainAndSubcategory;
-}
-
-Future<TransactionWallet?> getWalletFromParams(
-    Map<String, String?> params) async {
-  TransactionWallet? result;
-  if (params.containsKey("walletPk")) {
-    result =
-        await database.getWalletInstanceOrNull(params["walletPk"].toString());
-  }
-  if (result == null && params.containsKey("account")) {
-    return await database.getRelatingWallet(params["account"] ?? "");
-  }
-  if (result == null && params.containsKey("wallet")) {
-    return await database.getRelatingWallet(params["wallet"] ?? "");
   }
   return result;
 }
 
-String getApiEndpoint(Uri uri) {
-  return uri.pathSegments.isNotEmpty ? uri.pathSegments.first : '';
+/// Finds an account by key, else by name. Names match exactly, then ignoring
+/// case; without [strict], also as part of a name.
+Future<TransactionWallet?> resolveLinkWallet({
+  String? name,
+  String? walletPk,
+  bool strict = false,
+}) async {
+  if (name == null && walletPk == null) return null;
+  if (strict) {
+    return findLinkEntry(
+      await database.getAllWallets(),
+      key: walletPk,
+      name: name,
+      keyOf: (TransactionWallet wallet) => wallet.walletPk,
+      nameOf: (TransactionWallet wallet) => wallet.name,
+    );
+  }
+  TransactionWallet? wallet;
+  if (walletPk != null) {
+    wallet = await database.getWalletInstanceOrNull(walletPk);
+  }
+  if (wallet == null && name != null) {
+    wallet = await database.getRelatingWallet(name);
+  }
+  return wallet;
 }
 
-Map<String, String> parseAppLink(Uri uri) {
-  Map<String, String> params = {};
+/// Finds a budget by key, else by name, archived budgets last. With
+/// [addableOnly] only manual budgets that are not shared count: the ones a
+/// transaction can be added to.
+Future<Budget?> resolveLinkBudget({
+  String? name,
+  String? budgetPk,
+  bool addableOnly = true,
+}) async {
+  if (name == null && budgetPk == null) return null;
+  List<Budget> budgets = await database.getAllBudgets();
+  if (addableOnly) {
+    budgets = budgets
+        .where(
+          (budget) => budget.addedTransactionsOnly && budget.sharedKey == null,
+        )
+        .toList();
+  }
+  return findLinkEntry(
+    [...budgets.where((b) => !b.archived), ...budgets.where((b) => b.archived)],
+    key: budgetPk,
+    name: name,
+    keyOf: (Budget budget) => budget.budgetPk,
+    nameOf: (Budget budget) => budget.name,
+  );
+}
 
-  uri.queryParameters.forEach((key, value) {
-    params[key] = Uri.decodeComponent(value);
+/// Finds a goal by key, else by name, archived goals last.
+Future<Objective?> resolveLinkGoal({String? name, String? goalPk}) async {
+  if (name == null && goalPk == null) return null;
+  List<Objective> goals = await database.getAllObjectives(
+    objectiveType: ObjectiveType.goal,
+  );
+  return findLinkEntry(
+    [...goals.where((g) => !g.archived), ...goals.where((g) => g.archived)],
+    key: goalPk,
+    name: name,
+    keyOf: (Objective goal) => goal.objectivePk,
+    nameOf: (Objective goal) => goal.name,
+  );
+}
+
+/// Inserts a resolved transaction, remembers its title with its category, and
+/// returns the inserted row.
+Future<Transaction?> saveLinkTransaction(
+  ResolvedLinkTransaction resolved,
+) async {
+  final int? rowId = await database.createOrUpdateTransaction(
+    resolved.toTransaction(
+      defaultWalletPk: appStateSettings["selectedWalletPk"] ?? "0",
+    ),
+    insert: true,
+  );
+  String title = resolved.fields.title ?? "";
+  if (title != "" && resolved.category.main != null) {
+    await addAssociatedTitles(title, resolved.category.main!);
+  }
+  if (rowId == null) return null;
+  return database.getTransactionFromRowId(rowId);
+}
+
+// Supported parameters, in lower case (links may use any case): amount
+// (positive is income), title or name, note or notes, date or dateCreated,
+// category, categoryPk, subcategory, subcategoryPk (none or - for no
+// subcategory), FallbackCategory, account, wallet, walletPk, budget, budgetPk,
+// goal, goalPk, categoryPolarity, JSON (a list of transactions) and
+// messageToParse (debug). docs/automation-links.md lists them for users.
+
+/// Adds the transaction [params] describe, asking for a category when no
+/// parameter decides it. Returns the added transaction.
+Future<Transaction?> processAddTransactionFromParams(
+  BuildContext context,
+  Map<String, String?> params,
+) async {
+  return (await _addTransactionNow(
+    context,
+    LinkTransactionFields.fromParams(normalizeLinkParams(params)),
+    interactive: true,
+  )).$2;
+}
+
+Future<(AppLinkOutcome, Transaction?)> _addTransactionNow(
+  BuildContext context,
+  LinkTransactionFields fields, {
+  required bool interactive,
+  Function(dynamic)? onDebug,
+}) async {
+  ResolvedLinkTransaction resolved = await resolveLinkTransaction(fields);
+  return _saveWithCategory(
+    context,
+    resolved,
+    interactive: interactive,
+    onDebug: onDebug,
+  );
+}
+
+Future<(AppLinkOutcome, Transaction?)> _saveWithCategory(
+  BuildContext context,
+  ResolvedLinkTransaction resolved, {
+  required bool interactive,
+  Function(dynamic)? onDebug,
+}) async {
+  if (!resolved.hasCategory) {
+    if (!interactive) return (AppLinkOutcome.deferred, null);
+    if (!context.mounted) return (AppLinkOutcome.failed, null);
+    resolved.category = await _pickCategoryForLink(context, resolved);
+  }
+  if (!resolved.hasCategory) {
+    openSnackbar(
+      SnackbarMessage(
+        title: "category-not-selected".tr(),
+        description: "all-transactions-require-a-category".tr(),
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.warning_amber_outlined
+            : Icons.warning_amber_rounded,
+      ),
+    );
+    return (AppLinkOutcome.failed, null);
+  }
+  Transaction? added = await saveLinkTransaction(resolved);
+  if (onDebug != null) onDebug(added);
+  if (added == null) return (AppLinkOutcome.failed, null);
+  flashTransaction(added.transactionPk);
+  openSnackbar(
+    SnackbarMessage(
+      title: "added-transaction".tr(),
+      description: await getTransactionLabel(added),
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.post_add_outlined
+          : Icons.post_add_rounded,
+    ),
+  );
+  return (AppLinkOutcome.done, added);
+}
+
+// Adds each transaction of a JSON list. Without [interactive], a list in which
+// any transaction needs the category picker waits whole, so none is added
+// twice.
+Future<AppLinkOutcome> _addJsonTransactions(
+  BuildContext context,
+  String jsonText, {
+  required bool interactive,
+  Function(dynamic)? onDebug,
+}) async {
+  List<Map<String, String>>? entries = parseLinkJsonTransactions(jsonText);
+  if (entries == null) {
+    _showJsonError();
+    return AppLinkOutcome.failed;
+  }
+  List<ResolvedLinkTransaction> resolved = [
+    for (Map<String, String> entry in entries)
+      await resolveLinkTransaction(LinkTransactionFields.fromParams(entry)),
+  ];
+  if (!interactive && resolved.any((item) => !item.hasCategory)) {
+    return AppLinkOutcome.deferred;
+  }
+  for (ResolvedLinkTransaction item in resolved) {
+    if (!context.mounted) return AppLinkOutcome.failed;
+    await _saveWithCategory(
+      context,
+      item,
+      interactive: interactive,
+      onDebug: onDebug,
+    );
+  }
+  return AppLinkOutcome.done;
+}
+
+Future<MainAndSubcategory> _pickCategoryForLink(
+  BuildContext context,
+  ResolvedLinkTransaction resolved,
+) async {
+  LinkTransactionFields fields = resolved.fields;
+  AllWallets allWallets = Provider.of<AllWallets>(context, listen: false);
+  String walletPk =
+      resolved.wallet?.walletPk ?? appStateSettings["selectedWalletPk"];
+  String title = fields.title ?? "";
+  String note = fields.note ?? "";
+  Future.delayed(Duration(milliseconds: 100), () {
+    bottomSheetControllerGlobal.snapToExtent(0);
   });
+  return selectCategorySequence(
+    context,
+    selectedCategory: null,
+    setSelectedCategory: (_) {},
+    selectedSubCategory: null,
+    setSelectedSubCategory: (_) {},
+    selectedIncomeInitial: null,
+    allowReorder: false,
+    extraWidgetBefore: Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: 18),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.start,
+        children: [
+          Expanded(
+            child: TableEntry(
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
+              firstEntry: [
+                convertToMoney(
+                  allWallets,
+                  fields.amount ?? 0,
+                  currencyKey: allWallets.indexedByPk[walletPk]?.currency,
+                ),
+                if (fields.date != null) getWordedDate(fields.date!),
+                if (title != "") title,
+                if (note != "") note,
+                if (resolved.wallet != null) resolved.wallet!.name,
+              ],
+              headers: [
+                "amount".tr(),
+                if (fields.date != null) "date".tr(),
+                if (title != "") "title".tr(),
+                if (note != "") "note".tr(),
+                if (resolved.wallet != null) "account".tr(),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
 
-  return params;
+Future<void> _openAddTransactionPage(
+  BuildContext context,
+  LinkTransactionFields fields,
+) async {
+  ResolvedLinkTransaction resolved = await resolveLinkTransaction(fields);
+  // Add a delay so the keyboard can focus
+  await Future.delayed(Duration(milliseconds: 50), () async {
+    if (!context.mounted) return;
+    await pushRoute(
+      context,
+      AddTransactionPage(
+        routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+        selectedAmount: fields.amount,
+        useCategorySelectedIncome: fields.categoryPolarity,
+        selectedCategory: resolved.category.main,
+        selectedSubCategory: resolved.category.sub,
+        selectedWallet: resolved.wallet,
+        selectedDate: fields.date,
+        selectedTitle: fields.title,
+        selectedNotes: fields.note,
+        selectedBudget: resolved.budget,
+        selectedObjective: resolved.goal,
+        startInitialAddTransactionSequence: fields.prompt,
+      ),
+    );
+  });
+}
+
+Future<AppLinkOutcome> _openTransferPage(
+  BuildContext context,
+  LinkTransferFields fields,
+) async {
+  TransactionWallet? from = await resolveLinkWallet(
+    name: fields.accountFrom,
+    walletPk: fields.walletFromPk,
+  );
+  TransactionWallet? to = await resolveLinkWallet(
+    name: fields.accountTo,
+    walletPk: fields.walletToPk,
+  );
+  TransactionWallet? source =
+      from ??
+      (context.mounted
+          ? Provider.of<AllWallets>(
+              context,
+              listen: false,
+            ).indexedByPk[appStateSettings["selectedWalletPk"]]
+          : null);
+  ({double? amount, double? rate}) amounts = linkTransferAmounts(
+    amountFrom: fields.amountFrom,
+    amountTo: fields.amountTo,
+    defaultRate: source == null || to == null
+        ? null
+        : defaultTransferRate(source.currency, to.currency),
+    differentCurrencies:
+        source != null && to != null && source.currency != to.currency,
+    sourceDecimals: source?.decimals ?? 2,
+  );
+  if (!context.mounted) return AppLinkOutcome.failed;
+  openTransferBalancePage(
+    context,
+    walletFrom: from,
+    initialWalletTo: to,
+    initialAmount: amounts.amount,
+    initialRate: amounts.rate,
+    initialDate: fields.date,
+    initialTitle: fields.title,
+  );
+  return AppLinkOutcome.done;
+}
+
+// Finds the account a correction names, matching names exactly or ignoring
+// case only. Without a named account it is the primary account. Shows a
+// snackbar and returns null when the named account does not exist.
+Future<TransactionWallet?> _correctionWallet(
+  LinkCorrectionFields fields,
+) async {
+  if (!fields.namesAccount) {
+    return database.getWalletInstanceOrNull(
+      appStateSettings["selectedWalletPk"] ?? "0",
+    );
+  }
+  TransactionWallet? wallet = await resolveLinkWallet(
+    name: fields.account,
+    walletPk: fields.walletPk,
+    strict: true,
+  );
+  if (wallet == null) {
+    _showNotFound("account-not-found".tr(), fields.account ?? fields.walletPk);
+  }
+  return wallet;
+}
+
+Future<AppLinkOutcome> _correctBalanceNow(
+  BuildContext context,
+  LinkCorrectionFields fields, {
+  required bool fromAutomation,
+  Function(dynamic)? onDebug,
+}) async {
+  if (fields.newTotal == null) {
+    if (fromAutomation) return AppLinkOutcome.failed;
+    return _openCorrectBalancePage(context, fields);
+  }
+  TransactionWallet? wallet = await _correctionWallet(fields);
+  if (wallet == null) return AppLinkOutcome.failed;
+  double currentTotal =
+      await database.watchTotalOfWalletNoConversion(wallet.walletPk).first ?? 0;
+  double? difference = linkCorrectionDifference(
+    currentTotal,
+    fields.newTotal!,
+    wallet.decimals,
+  );
+  if (onDebug != null) onDebug(difference);
+  if (!context.mounted) return AppLinkOutcome.failed;
+  await correctWalletBalance(
+    context,
+    difference,
+    fields.newTotal!,
+    wallet,
+    fields.date,
+    (fields.title ?? "").trim(),
+    methodAdded: MethodAdded.appLink,
+  );
+  return AppLinkOutcome.done;
+}
+
+Future<AppLinkOutcome> _openCorrectBalancePage(
+  BuildContext context,
+  LinkCorrectionFields fields,
+) async {
+  TransactionWallet? wallet = await _correctionWallet(fields);
+  if (wallet == null || !context.mounted) return AppLinkOutcome.failed;
+  pushRoute(
+    context,
+    CorrectBalancePage(
+      wallet: wallet,
+      initialNewTotal: fields.newTotal,
+      initialDate: fields.date,
+      initialTitle: fields.title,
+    ),
+  );
+  return AppLinkOutcome.done;
+}
+
+Future<void> processMessageToParse(
+  BuildContext context,
+  Map<String, String?> params,
+) async {
+  String message =
+      (params["messagetoparse"] ?? params["messageToParse"] ?? "").toString();
+  NotificationDrainResult result = await importManualNotification(
+    database,
+    message,
+    deviceId: clientID,
+    failures: NotificationFailures(sharedPreferences),
+    diagnostics: FileNotificationDiagnostics(),
+    package: params["package"],
+    title: params["title"] ?? "",
+    postTime: parseLinkDate(
+      params["date"] ?? params["datecreated"] ?? params["dateCreated"],
+    ),
+  );
+  openSnackbar(
+    SnackbarMessage(
+      title: result.read > 0
+          ? "notification-message-read".tr()
+          : "notification-message-not-read".tr(),
+      description: result.read > 0 ? null : message,
+    ),
+  );
 }

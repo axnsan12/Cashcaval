@@ -685,13 +685,15 @@ DateTimeRange getBudgetDate(Budget budget, DateTime currentDate) {
 }
 
 String getWordedNumber(
-    BuildContext context, AllWallets allWallets, double value) {
+    BuildContext context, AllWallets allWallets, double value,
+    {String? currencyKey}) {
   if (removeTrailingZeroes(value.toStringAsFixed(10)) == "0") {
-    return getCurrencyString(allWallets) + "0";
+    return getCurrencyString(allWallets, currencyKey: currencyKey) + "0";
   }
   return convertToMoney(
     allWallets,
     value,
+    currencyKey: currencyKey,
     forceHideCurrencyName: true,
     addCurrencyName: false,
     getCustomNumberFormat: (decimalDigits, locale, currencySymbol) {
@@ -721,6 +723,14 @@ double getPercentBetweenDates(DateTimeRange timeRange, DateTime currentTime) {
           timeRange.start.millisecondsSinceEpoch) /
       millisecondDifference;
   return percent * 100;
+}
+
+/// Returns how many calendar days [to] falls after [from], ignoring the time of
+/// day. Counts in UTC, so a daylight saving change cannot shift the result.
+int calendarDayDifference(DateTime from, DateTime to) {
+  return DateTime.utc(to.year, to.month, to.day)
+      .difference(DateTime.utc(from.year, from.month, from.day))
+      .inDays;
 }
 
 int daysBetween(DateTime from, DateTime to) {

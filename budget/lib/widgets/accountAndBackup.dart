@@ -1,16 +1,18 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:budget/colors.dart';
 import 'package:budget/database/generatePreviewData.dart';
 import 'package:budget/database/tables.dart';
-import 'package:budget/firebase_options.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/main.dart';
 import 'package:budget/pages/aboutPage.dart';
 import 'package:budget/pages/accountsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/googleDriveAccessRefused.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/struct/shareBudget.dart';
+import 'package:budget/struct/sharedSync.dart';
 import 'package:budget/struct/syncClient.dart';
+import 'package:budget/struct/webGoogleToken.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/exportCSV.dart';
@@ -32,16 +34,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:googleapis/abusiveexperiencereport/v1.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:path/path.dart' as p;
 import 'package:googleapis/drive/v3.dart' as drive;
-import 'package:googleapis/gmail/v1.dart' as gMail;
 import 'package:google_sign_in/google_sign_in.dart' as signIn;
 import 'package:http/http.dart' as http;
 import 'package:shimmer/shimmer.dart';
-import 'package:universal_html/html.dart' as html;
 import 'dart:io';
 import 'package:budget/struct/randomConstants.dart';
+import 'package:budget/struct/cloudBackups.dart';
+import 'package:budget/struct/driveFolders.dart';
 
 Future<bool> checkConnection() async {
   late bool isConnected;
@@ -70,103 +70,344 @@ class GoogleAuthClient extends http.BaseClient {
   }
 }
 
-signIn.GoogleSignIn? googleSignIn;
-signIn.GoogleSignInAccount? googleUser;
+// The iOS OAuth client id of the Cashcaval Google Cloud project (see docs/google-cloud-setup.md). It stays
+// null until an iOS client exists; google_sign_in then reads GIDClientID from Info.plist.
+const String? googleIosClientId = null;
+
+// The web OAuth client id of the Cashcaval Google Cloud project (see docs/google-cloud-setup.md). The web
+// build signs in with it. Android and iOS pass it as the server client id, which google_sign_in
+// requires on Android because Cashcaval has no google-services.json.
+const String googleWebClientId =
+    "347228924455-on92c5o2msbuml55151rjnihp1d59pk8.apps.googleusercontent.com";
+
+List<String> googleBaseScopes = [
+  "https://www.googleapis.com/auth/userinfo.profile",
+  "https://www.googleapis.com/auth/userinfo.email",
+  drive.DriveApi.driveAppdataScope,
+];
+
+// Scopes this session has been authorized for. Attachments add the drive.file scope on first use.
+List<String> googleScopes = [...googleBaseScopes];
+
+// The signed-in Google account.
+class GoogleUser {
+  GoogleUser({required this.email, this.displayName, this.photoUrl, this.account});
+
+  GoogleUser.fromAccount(signIn.GoogleSignInAccount account)
+      : this(
+          email: account.email,
+          displayName: account.displayName,
+          photoUrl: account.photoUrl,
+          account: account,
+        );
+
+  final String email;
+  final String? displayName;
+  final String? photoUrl;
+
+  // The google_sign_in account where authenticate() is supported. It is null on web, where Cashcaval
+  // signs in through authorization alone.
+  final signIn.GoogleSignInAccount? account;
+
+  signIn.GoogleSignInAuthorizationClient get authorizationClient =>
+      account?.authorizationClient ??
+      signIn.GoogleSignIn.instance.authorizationClient;
+}
+
+GoogleUser? googleUser;
+
+Future<void>? _googleSignInInitialization;
+
+// Initializes google_sign_in once per process. Every call after the first returns the same future,
+// until an initialization fails; the next call then tries again.
+Future<void> initializeGoogleSignIn() {
+  return _googleSignInInitialization ??= signIn.GoogleSignIn.instance
+      .initialize(
+    clientId: kIsWeb
+        ? googleWebClientId
+        : getPlatform() == PlatformOS.isIOS
+            ? googleIosClientId
+            : null,
+    serverClientId: kIsWeb ? null : googleWebClientId,
+  )
+      .catchError((Object error) {
+    _googleSignInInitialization = null;
+    throw error;
+  });
+}
+
+// Returns the Authorization headers for Google API calls with the scopes this session uses. Throws
+// when the user is not signed in or has not granted the scopes.
+Future<Map<String, String>> googleAuthHeaders(
+    {bool promptIfNecessary = false}) async {
+  if (googleUser == null) throw ("Not signed in to Google");
+  if (kIsWeb) {
+    WebGoogleToken? token =
+        await _webGoogleTokenFor(googleScopes, interactive: promptIfNecessary);
+    if (token == null) throw ("Google Drive access was not granted");
+    return {"Authorization": "Bearer " + token.accessToken};
+  }
+  Map<String, String>? headers = await googleUser!.authorizationClient
+      .authorizationHeaders(googleScopes, promptIfNecessary: promptIfNecessary);
+  if (headers == null) throw ("Google Drive access was not granted");
+  return headers;
+}
+
+// Makes sure this session may use the drive.file scope, which cloud backups and attachments need.
+// Without the scope, asks the user only when `interactive`; otherwise returns false.
+Future<bool> ensureDriveFileAccess({bool interactive = false}) async {
+  if (googleScopes.contains(drive.DriveApi.driveFileScope)) return true;
+  if (interactive) {
+    try {
+      return await signInGoogle(drivePermissionsAttachments: true);
+    } catch (e) {
+      return false;
+    }
+  }
+  if (googleUser == null) return false;
+  List<String> scopes = [...googleScopes, drive.DriveApi.driveFileScope];
+  if (kIsWeb) {
+    if (await _webGoogleTokenFor(scopes, interactive: false) == null) {
+      return false;
+    }
+  } else if (await googleUser!.authorizationClient
+          .authorizationForScopes(scopes) ==
+      null) {
+    return false;
+  }
+  googleScopes = scopes;
+  return true;
+}
+
+// The Google access token of this page on web (see webGoogleToken.dart).
+WebGoogleToken? _webGoogleToken;
+
+// Returns a web token that grants the scopes: the one this page holds, then the stored one, then a
+// fresh one that Cashcaval's server renews from this browser's session. When none does and interactive
+// is true, opens Google's popup with the stored email as the hint: through the server where the
+// site has one, so the server keeps a session, and with the browser token flow otherwise.
+Future<WebGoogleToken?> _webGoogleTokenFor(List<String> scopes,
+    {required bool interactive}) async {
+  WebGoogleToken? token = _webGoogleToken ?? storedWebGoogleToken();
+  if (token != null && token.covers(scopes)) return _webGoogleToken = token;
+  bool server = await webGoogleServerAvailable();
+  if (server) {
+    WebGoogleToken? renewed = await renewWebGoogleTokenThroughServer();
+    if (renewed != null) {
+      storeWebGoogleToken(renewed, session: true);
+      if (renewed.covers(scopes)) return _webGoogleToken = renewed;
+    }
+  }
+  if (!interactive) return null;
+  await initializeGoogleSignIn();
+  String? loginHint = storedWebGoogleProfile()?.email;
+  if (server) {
+    WebGoogleSignIn signIn = await signInWebGoogleThroughServer(
+        googleWebClientId, scopes,
+        loginHint: loginHint);
+    storeWebGoogleToken(signIn.token, session: signIn.session);
+    _webGoogleToken = signIn.token;
+    if (!signIn.session) unawaited(_offerWebGoogleSession(scopes));
+    return signIn.token;
+  }
+  token = await requestWebGoogleToken(googleWebClientId, scopes,
+      loginHint: loginHint);
+  storeWebGoogleToken(token);
+  return _webGoogleToken = token;
+}
+
+// When a sign-in on web got no lasting session, because Google issues a refresh token only when the
+// user consents and this user consented before, asks once whether to consent again. Consenting
+// again means revoking the grant first, which signs Cashcaval out of Google on the user's other devices
+// too, so the user decides. "Later" holds for 30 days in this browser.
+Future<void> _offerWebGoogleSession(List<String> scopes) async {
+  DateTime? declined = webGoogleSessionDeclinedAt();
+  if (declined != null &&
+      DateTime.now().difference(declined) < const Duration(days: 30)) {
+    return;
+  }
+  BuildContext? context = navigatorKey.currentContext;
+  if (context == null) return;
+  bool? accepted = await openPopup<bool>(
+    context,
+    title: "web-google-session-title".tr(),
+    description: "web-google-session-description".tr(),
+    icon: appStateSettings["outlinedIcons"]
+        ? Icons.lock_clock_outlined
+        : Icons.lock_clock_rounded,
+    onCancel: () => popRoute(context, false),
+    onCancelLabel: "later".tr(),
+    onSubmit: () => popRoute(context, true),
+    onSubmitLabel: "continue".tr(),
+  );
+  if (accepted != true) {
+    markWebGoogleSessionDeclined();
+    return;
+  }
+  WebGoogleToken? current = _webGoogleToken ?? storedWebGoogleToken();
+  if (current != null) await revokeWebGoogleGrant(current.accessToken);
+  _webGoogleToken = null;
+  clearWebGoogleToken(keepAccount: true);
+  try {
+    WebGoogleSignIn signIn = await signInWebGoogleThroughServer(
+        googleWebClientId, scopes,
+        loginHint: storedWebGoogleProfile()?.email);
+    storeWebGoogleToken(signIn.token, session: signIn.session);
+    _webGoogleToken = signIn.token;
+    openSnackbar(SnackbarMessage(
+      title: signIn.session
+          ? "web-google-session-kept".tr()
+          : "web-google-session-failed".tr(),
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.lock_clock_outlined
+          : Icons.lock_clock_rounded,
+    ));
+  } catch (e) {
+    openSnackbar(SnackbarMessage(
+      title: "web-google-session-failed".tr(),
+      description: e.toString(),
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.warning_outlined
+          : Icons.warning_rounded,
+    ));
+  }
+}
+
+// Whether a sign-in on web can finish without the user, because a stored token is still valid.
+bool canSignInSilentlyOnWeb() =>
+    (_webGoogleToken ?? storedWebGoogleToken())?.covers(googleScopes) == true;
+
+Future<http.Response> _getGoogleUserInfo(WebGoogleToken token) => http.get(
+      Uri.parse("https://www.googleapis.com/oauth2/v3/userinfo"),
+      headers: {"Authorization": "Bearer " + token.accessToken},
+    );
+
+// Signs in on web, where google_sign_in cannot run authenticate() without Google's own button. Cashcaval
+// requests the scopes instead: Google's popup asks for the account and the consent together. The
+// account details then come from the userinfo endpoint.
+Future<GoogleUser> _signInGoogleWeb(List<String> scopes,
+    {required bool interactive}) async {
+  WebGoogleToken? token =
+      await _webGoogleTokenFor(scopes, interactive: interactive);
+  if (token == null) throw ("Google sign-in needs the user on web");
+  http.Response response = await _getGoogleUserInfo(token);
+  if (response.statusCode == 401) {
+    // Google revoked the stored token or it expired early.
+    _webGoogleToken = null;
+    clearWebGoogleToken(keepAccount: true);
+    if (!interactive) throw ("Google sign-in needs the user on web");
+    token = (await _webGoogleTokenFor(scopes, interactive: true))!;
+    response = await _getGoogleUserInfo(token);
+  }
+  if (response.statusCode != 200) {
+    throw ("Reading the Google account failed: " +
+        response.statusCode.toString());
+  }
+  Map<String, dynamic> userInfo = json.decode(response.body);
+  WebGoogleProfile profile = WebGoogleProfile(
+    email: userInfo["email"],
+    name: userInfo["name"],
+    photoUrl: userInfo["picture"],
+  );
+  storeWebGoogleToken(token, profile: profile);
+  return GoogleUser(
+    email: profile.email,
+    displayName: profile.name,
+    photoUrl: profile.photoUrl,
+  );
+}
+
+// Restores the signed-in account on web from a stored token that is still valid, or from a session
+// that Cashcaval's server renews. Runs before the first frame, so a reload shows the account right away
+// instead of the sign-in button; with an expired token, the first Drive request renews it.
+void restoreWebGoogleSignIn() {
+  if (!kIsWeb || googleUser != null) return;
+  if (appStateSettings["hasSignedIn"] != true) return;
+  WebGoogleToken? token = storedWebGoogleToken();
+  WebGoogleProfile? profile = storedWebGoogleProfile();
+  bool valid = token != null && token.covers(googleBaseScopes);
+  // A profile without a name comes from an earlier version; the first sync then signs in instead.
+  if (profile?.name == null || (!valid && !storedWebGoogleSession())) {
+    return;
+  }
+  if (valid) _webGoogleToken = token;
+  googleUser = GoogleUser(
+    email: profile!.email,
+    displayName: profile.name,
+    photoUrl: profile.photoUrl,
+  );
+}
 
 Future<bool> signInGoogle(
     {BuildContext? context,
     bool? waitForCompletion,
-    bool? gMailPermissions,
     bool? drivePermissionsAttachments,
     bool? silentSignIn,
     Function()? next}) async {
-  // bool isConnected = false;
   if (await checkLockedFeatureIfInDemoMode(context) == false) return false;
-  if (appStateSettings["emailScanning"] == false) gMailPermissions = false;
 
+  bool wasSignedIn = googleUser != null;
   try {
-    if (gMailPermissions == true &&
-        googleUser != null &&
-        !(await testIfHasGmailAccess())) {
-      await signOutGoogle();
-      googleSignIn = null;
-      settingsPageStateKey.currentState?.refreshState();
-    } else if (googleUser == null) {
-      googleSignIn = null;
+    if (googleUser == null) {
       settingsPageStateKey.currentState?.refreshState();
     }
-    //Check connection
-    // isConnected = await checkConnection().timeout(Duration(milliseconds: 2500),
-    //     onTimeout: () {
-    //   throw ("There was an error checking your connection");
-    // });
-    // if (isConnected == false) {
-    //   if (context != null) {
-    //     openSnackbar(context, "Could not connect to network",
-    //         backgroundColor: lightenPastel(Theme.of(context).colorScheme.error,
-    //             amount: 0.6));
-    //   }
-    //   return false;
-    // }
 
     if (waitForCompletion == true && context != null) openLoadingPopup(context);
+    await initializeGoogleSignIn();
+
+    List<String> scopes = [
+      ...googleBaseScopes,
+      if (drivePermissionsAttachments == true ||
+          googleScopes.contains(drive.DriveApi.driveFileScope))
+        drive.DriveApi.driveFileScope,
+    ];
+
     if (googleUser == null) {
-      List<String> scopes = [
-        // See https://github.com/flutter/flutter/issues/155490 and https://github.com/flutter/flutter/issues/155429
-        // Once an account is logged in with these scopes, they are not needed
-        // So we will keep these to apply for all users to prevent errors, especially on silent sign in
-        "https://www.googleapis.com/auth/userinfo.profile",
-        "https://www.googleapis.com/auth/userinfo.email",
-        drive.DriveApi.driveAppdataScope,
-        ...(drivePermissionsAttachments == true
-            ? [drive.DriveApi.driveFileScope]
-            : []),
-        ...(gMailPermissions == true
-            ? [
-                gMail.GmailApi.gmailReadonlyScope,
-                gMail.GmailApi
-                    .gmailModifyScope //We do this so the emails can be marked read
-              ]
-            : [])
-      ];
-      googleSignIn = getPlatform() == PlatformOS.isIOS
-          ? signIn.GoogleSignIn(
-              clientId: DefaultFirebaseOptions.currentPlatform.iosClientId,
-              scopes: scopes)
-          : signIn.GoogleSignIn.standard(scopes: scopes);
-      // googleSignIn?.currentUser?.clearAuthCache();
-
-      final signIn.GoogleSignInAccount? account = silentSignIn == true
-          ?
-          // kIsWeb
-          //     ? await googleSignIn?.signInSilently()
-          // Google Sign-in silent on web no longer gives access to the scopes
-          // https://pub.dev/packages/google_sign_in_web#differences-between-google-identity-services-sdk-and-google-sign-in-for-web-sdk
-          // await googleSignIn?.signInSilently().then((value) async {
-          //     return await googleSignIn?.signIn();
-          //   })
-          // Currently we do not use silent sign in anymore, as it does not allow any access
-          // to GDrive or other tools, so there is no point to get the username/email form silent
-          kIsWeb
-              ? await googleSignIn?.signIn()
-              : await googleSignIn?.signInSilently()
-          : await googleSignIn?.signIn();
-
-      if (account != null) {
-        // print("ACCOUNT");
-        // print(account);
-        googleUser = account;
-        await updateSettings("currentUserEmail", googleUser?.email ?? "",
-            updateGlobalState: false);
+      if (kIsWeb) {
+        googleUser =
+            await _signInGoogleWeb(scopes, interactive: silentSignIn != true);
       } else {
-        throw ("Login failed");
+        signIn.GoogleSignIn instance = signIn.GoogleSignIn.instance;
+        signIn.GoogleSignInAccount? account =
+            silentSignIn != true && instance.supportsAuthenticate()
+                ? await instance.authenticate(scopeHint: scopes)
+                : await instance.attemptLightweightAuthentication();
+        if (account == null) throw ("Login failed");
+        googleUser = GoogleUser.fromAccount(account);
+      }
+      await updateSettings("currentUserEmail", googleUser?.email ?? "",
+          updateGlobalState: false);
+    }
+
+    // Authorization is separate from authentication: request the Drive scopes, and only show a
+    // prompt when the sign-in was user initiated.
+    if (kIsWeb) {
+      if (await _webGoogleTokenFor(scopes, interactive: silentSignIn != true) ==
+          null) throw ("Google Drive access needs consent");
+    } else {
+      signIn.GoogleSignInClientAuthorization? authorization =
+          await googleUser!.authorizationClient.authorizationForScopes(scopes);
+      if (authorization == null) {
+        if (silentSignIn == true) throw ("Google Drive access needs consent");
+        await googleUser!.authorizationClient.authorizeScopes(scopes);
+        // authorizeScopes() succeeds when the user unticks a scope on Google's consent screen, and
+        // it doesn't report which scopes were granted. Asking again without a prompt returns null
+        // unless every scope was granted.
+        if (await googleUser!.authorizationClient
+                .authorizationForScopes(scopes) ==
+            null) {
+          throw GoogleDriveAccessRefused();
+        }
       }
     }
+    googleScopes = scopes;
+
     if (waitForCompletion == true && context != null) popRoute(context);
     if (next != null) next();
 
     if (appStateSettings["hasSignedIn"] == false) {
       await updateSettings("hasSignedIn", true, updateGlobalState: false);
+      await updateSettings("shouldSyncSettings", true, updateGlobalState: false);
     }
 
     refreshUIAfterLoginChange();
@@ -174,24 +415,29 @@ Future<bool> signInGoogle(
   } catch (e) {
     print(e);
     if (waitForCompletion == true && context != null) popRoute(context);
+    bool refused = e is GoogleDriveAccessRefused;
     openSnackbar(
       SnackbarMessage(
-        title: "sign-in-error".tr(),
-        description: "sign-in-error-description".tr(),
+        title: refused ? "google-drive-access-refused".tr() : "sign-in-error".tr(),
+        description: refused
+            ? "google-drive-access-refused-description".tr()
+            : "sign-in-error-description".tr(),
         icon: appStateSettings["outlinedIcons"]
             ? Icons.error_outlined
             : Icons.error_rounded,
-        timeout: Duration(milliseconds: 3400),
+        timeout: Duration(milliseconds: refused ? 6000 : 3400),
         onTap: () => signInGoogle(
           context: context,
           drivePermissionsAttachments: drivePermissionsAttachments,
-          gMailPermissions: gMailPermissions,
           next: next,
           silentSignIn: false,
           waitForCompletion: waitForCompletion,
         ),
       ),
     );
+    // A refused scope on top of an existing sign-in, such as the one for attachments, leaves the
+    // account signed in with the scopes it had.
+    if (refused && wasSignedIn) throw ("Error signing in");
     googleUser = null;
     await updateSettings("currentUserEmail", "", updateGlobalState: false);
     if (runningCloudFunctions) {
@@ -210,34 +456,28 @@ void refreshUIAfterLoginChange() {
   settingsGoogleAccountLoginButtonKey.currentState?.refreshState();
 }
 
-Future<bool> testIfHasGmailAccess() async {
-  print("TESTING GMAIL");
-  try {
-    final authHeaders = await googleUser!.authHeaders;
-    final authenticateClient = GoogleAuthClient(authHeaders);
-    gMail.GmailApi gmailApi = gMail.GmailApi(authenticateClient);
-    gMail.ListMessagesResponse results = await gmailApi.users.messages
-        .list(googleUser!.id.toString(), maxResults: 1);
-  } catch (e) {
-    print(e.toString());
-    print("NO GMAIL");
-    return false;
-  }
-  return true;
-}
-
-Future<bool> signOutGoogle() async {
-  await googleSignIn?.signOut();
+// Signs out of Google. With forgetAccount false, the account stays signed in for Cashcaval and its email
+// stays the hint for the sign-in that follows, so that sign-in does not count as a first one.
+Future<bool> signOutGoogle({bool forgetAccount = true}) async {
+  await initializeGoogleSignIn();
+  await signIn.GoogleSignIn.instance.signOut();
+  if (kIsWeb && forgetAccount) await signOutWebGoogleOnServer();
   googleUser = null;
-  await updateSettings("currentUserEmail", "", updateGlobalState: false);
-  await updateSettings("hasSignedIn", false, updateGlobalState: false);
+  _webGoogleToken = null;
+  clearWebGoogleToken(keepAccount: !forgetAccount);
+  googleScopes = [...googleBaseScopes];
+  if (forgetAccount) {
+    await updateSettings("currentUserEmail", "", updateGlobalState: false);
+    await updateSettings("hasSignedIn", false, updateGlobalState: false);
+  }
   refreshUIAfterLoginChange();
   print("Signedout");
   return true;
 }
 
+// Signs in again after Google refused the current credentials.
 Future<bool> refreshGoogleSignIn() async {
-  await signOutGoogle();
+  await signOutGoogle(forgetAccount: false);
   await signInGoogle(silentSignIn: kIsWeb ? false : true);
   return true;
 }
@@ -281,10 +521,6 @@ Future<bool> signInAndSync(BuildContext context,
       loadingIndeterminateKey.currentState?.setVisibility(true);
       await syncData(context);
       loadingIndeterminateKey.currentState?.setVisibility(true);
-      await syncPendingQueueOnServer();
-      loadingIndeterminateKey.currentState?.setVisibility(true);
-      await getCloudBudgets();
-      loadingIndeterminateKey.currentState?.setVisibility(true);
       await createBackupInBackground(context);
     } else {
       throw ("cannot sync data - user not logged in");
@@ -309,10 +545,10 @@ Future<void> createBackupInBackground(context) async {
   // Update: Does this still run when global state changes? I don't think so...
   // If the entire app is loaded and we want to do an auto backup, lets do it no matter what!
   // if (entireAppLoaded == false || entireAppLoaded) {
+  // One automatic cloud backup a day; rotation keeps them in tiers (backupRetention.dart).
   if (appStateSettings["autoBackups"] == true) {
     DateTime lastUpdate = DateTime.parse(appStateSettings["lastBackup"]);
-    DateTime nextPlannedBackup = lastUpdate
-        .add(Duration(days: appStateSettings["autoBackupsFrequency"]));
+    DateTime nextPlannedBackup = lastUpdate.add(Duration(days: 1));
     print("next backup planned on " + nextPlannedBackup.toString());
     if (DateTime.now().millisecondsSinceEpoch >=
         nextPlannedBackup.millisecondsSinceEpoch) {
@@ -322,7 +558,6 @@ Future<void> createBackupInBackground(context) async {
       if (googleUser == null) {
         hasSignedIn = await signInGoogle(
             context: context,
-            gMailPermissions: false,
             waitForCompletion: false,
             silentSignIn: true);
       } else {
@@ -341,14 +576,7 @@ Future<void> createBackupInBackground(context) async {
 }
 
 Future forceDeleteDB() async {
-  if (kIsWeb) {
-    final html.Storage localStorage = html.window.localStorage;
-    localStorage.clear();
-  } else {
-    final dbFolder = await getApplicationDocumentsDirectory();
-    final dbFile = File(p.join(dbFolder.path, 'db.sqlite'));
-    await dbFile.delete();
-  }
+  await deleteDefaultDB();
 }
 
 bool openDatabaseCorruptedPopup(BuildContext context) {
@@ -391,7 +619,6 @@ Future<void> createBackup(
   context, {
   bool? silentBackup,
   bool deleteOldBackups = false,
-  String? clientIDForSync,
 }) async {
   try {
     if (silentBackup == false || silentBackup == null) {
@@ -412,46 +639,35 @@ Future<void> createBackup(
   }
 
   try {
-    if (deleteOldBackups)
-      await deleteRecentBackups(context, appStateSettings["backupLimit"],
-          silentDelete: true);
-
+    // Backups go to a folder in My Drive, which needs the drive.file scope. An automatic backup
+    // cannot ask for it, so it stops and the home page asks the user to sign in.
+    if (!await ensureDriveFileAccess(interactive: silentBackup != true)) {
+      throw DriveFileAccessMissing();
+    }
     DBFileInfo currentDBFileInfo = await getCurrentDBFileInfo();
 
-    final authHeaders = await googleUser!.authHeaders;
+    final authHeaders = await googleAuthHeaders();
     final authenticateClient = GoogleAuthClient(authHeaders);
     final driveApi = drive.DriveApi(authenticateClient);
+    CloudBackups backups = CloudBackups(DriveApiFiles(driveApi));
 
-    var media = new drive.Media(
-        currentDBFileInfo.mediaStream, currentDBFileInfo.dbFileBytes.length);
+    DateTime now = DateTime.now();
+    String name = cloudBackupName(
+        now, getCurrentDeviceName(), schemaVersionGlobal,
+        manual: silentBackup != true);
+    await backups.upload(name, currentDBFileInfo.dbFileBytes, now: now);
+    if (deleteOldBackups) await backups.rotate(now);
 
-    var driveFile = new drive.File();
-    final timestamp =
-        DateFormat("yyyy-MM-dd-hhmmss").format(DateTime.now().toUtc());
-    // -$timestamp
-    driveFile.name =
-        "db-v$schemaVersionGlobal-${getCurrentDeviceName()}.sqlite";
-    if (clientIDForSync != null)
-      driveFile.name =
-          getCurrentDeviceSyncBackupFileName(clientIDForSync: clientIDForSync);
-    driveFile.modifiedTime = DateTime.now().toUtc();
-    driveFile.parents = ["appDataFolder"];
-
-    await driveApi.files.create(driveFile, uploadMedia: media);
-
-    if (clientIDForSync == null)
-      openSnackbar(
-        SnackbarMessage(
-          title: "backup-created".tr(),
-          description: driveFile.name,
-          icon: appStateSettings["outlinedIcons"]
-              ? Icons.backup_outlined
-              : Icons.backup_rounded,
-        ),
-      );
-    if (clientIDForSync == null)
-      await updateSettings("lastBackup", DateTime.now().toString(),
-          pagesNeedingRefresh: [], updateGlobalState: false);
+    openSnackbar(
+      SnackbarMessage(
+        title: "backup-created".tr(),
+        description: name,
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.backup_outlined
+            : Icons.backup_rounded,
+      ),
+    );
+    await recordCloudBackupResult(succeededAt: now);
 
     if (silentBackup == false || silentBackup == null) {
       loadingIndeterminateKey.currentState?.setVisibility(false);
@@ -460,11 +676,14 @@ Future<void> createBackup(
     if (silentBackup == false || silentBackup == null) {
       loadingIndeterminateKey.currentState?.setVisibility(false);
     }
-    if (e is DetailedApiRequestError && e.status == 401) {
+    bool expired = (e is DetailedApiRequestError && e.status == 401) ||
+        e is PlatformException;
+    await recordCloudBackupResult(
+        error: e.toString(),
+        needsSignIn: expired || e is DriveFileAccessMissing);
+    if (expired) {
       await refreshGoogleSignIn();
-    } else if (e is PlatformException) {
-      await refreshGoogleSignIn();
-    } else {
+    } else if (e is! DriveFileAccessMissing || silentBackup != true) {
       openSnackbar(
         SnackbarMessage(
             title: e.toString(),
@@ -476,50 +695,22 @@ Future<void> createBackup(
   }
 }
 
-Future<void> deleteRecentBackups(context, amountToKeep,
-    {bool? silentDelete}) async {
-  try {
-    if (silentDelete == false || silentDelete == null) {
-      loadingIndeterminateKey.currentState?.setVisibility(true);
-    }
+class DriveFileAccessMissing implements Exception {
+  @override
+  String toString() => "cloud-backup-needs-drive-access".tr();
+}
 
-    final authHeaders = await googleUser!.authHeaders;
-    final authenticateClient = GoogleAuthClient(authHeaders);
-    final driveApi = drive.DriveApi(authenticateClient);
-
-    drive.FileList fileList = await driveApi.files.list(
-      spaces: 'appDataFolder',
-      $fields: 'files(id, name, modifiedTime, size)',
-    );
-    List<drive.File>? files = fileList.files;
-    if (files == null) {
-      throw "No backups found.";
-    }
-
-    int index = 0;
-    files.forEach((file) {
-      // subtract 1 because we just made a backup
-      if (index >= amountToKeep - 1) {
-        // only delete excess backups that don't belong to a client sync
-        if (!isSyncBackupFile(file.name)) deleteBackup(driveApi, file.id ?? "");
-      }
-      if (!isSyncBackupFile(file.name)) index++;
-    });
-    if (silentDelete == false || silentDelete == null) {
-      loadingIndeterminateKey.currentState?.setVisibility(false);
-    }
-  } catch (e) {
-    if (silentDelete == false || silentDelete == null) {
-      loadingIndeterminateKey.currentState?.setVisibility(false);
-    }
-    openSnackbar(
-      SnackbarMessage(
-          title: e.toString(),
-          icon: appStateSettings["outlinedIcons"]
-              ? Icons.error_outlined
-              : Icons.error_rounded),
-    );
+// Records how the last cloud backup went, for the Backups section and the home page warning.
+Future<void> recordCloudBackupResult(
+    {DateTime? succeededAt, String? error, bool needsSignIn = false}) async {
+  if (succeededAt != null) {
+    await updateSettings("lastBackup", succeededAt.toString(),
+        pagesNeedingRefresh: [0], updateGlobalState: false);
   }
+  await updateSettings("lastCloudBackupError", error ?? "",
+      updateGlobalState: false);
+  await updateSettings("cloudBackupNeedsSignIn", needsSignIn,
+      pagesNeedingRefresh: [0], updateGlobalState: false);
 }
 
 Future<void> deleteBackup(drive.DriveApi driveApi, String fileId) async {
@@ -571,6 +762,21 @@ Future<void> loadBackup(
         dataStore.insertAll(dataStore.length, data);
       },
       onDone: () async {
+        String? problem = databaseFileProblem(Uint8List.fromList(dataStore));
+        if (problem != null) {
+          popRoute(context);
+          openPopup(
+            context,
+            title: "an-error-occured".tr(),
+            description: problem,
+            icon: appStateSettings["outlinedIcons"]
+                ? Icons.error_outlined
+                : Icons.error_rounded,
+            onSubmit: () => popRoute(context),
+            onSubmitLabel: "ok".tr(),
+          );
+          return;
+        }
         await overwriteDefaultDB(Uint8List.fromList(dataStore));
 
         // if this is added, it doesn't restore the database properly on web
@@ -762,14 +968,20 @@ class GoogleAccountLoginButtonState extends State<GoogleAccountLoginButton> {
   }
 }
 
+// Lists the files of the appDataFolder, including the ones in the sync folder, but not the folder.
+const String appDataFilesQuery =
+    "mimeType != 'application/vnd.google-apps.folder' and trashed = false";
+
 Future<(drive.DriveApi? driveApi, List<drive.File>?)> getDriveFiles() async {
   try {
-    final authHeaders = await googleUser!.authHeaders;
+    final authHeaders = await googleAuthHeaders();
     final authenticateClient = GoogleAuthClient(authHeaders);
     drive.DriveApi driveApi = drive.DriveApi(authenticateClient);
 
     drive.FileList fileList = await driveApi.files.list(
         spaces: 'appDataFolder',
+        q: appDataFilesQuery,
+        orderBy: 'modifiedTime desc',
         $fields: 'files(id, name, modifiedTime, size)');
     return (driveApi, fileList.files);
   } catch (e) {
@@ -792,6 +1004,51 @@ Future<(drive.DriveApi? driveApi, List<drive.File>?)> getDriveFiles() async {
   return (null, null);
 }
 
+// The cloud backups for the restore and manage lists: the Backups folder first, then the older backups
+// of the app-data folder, whose ids the set holds. Without the drive.file scope Cashcaval cannot see the
+// Backups folder; the last field is then false and the list holds the older backups only.
+Future<(drive.DriveApi?, List<drive.File>?, Set<String>, bool)>
+    getCloudBackupFiles() async {
+  try {
+    bool folderVisible = await ensureDriveFileAccess();
+    drive.DriveApi driveApi =
+        drive.DriveApi(GoogleAuthClient(await googleAuthHeaders()));
+    CloudBackups backups = CloudBackups(DriveApiFiles(driveApi));
+    List<drive.File> current = folderVisible ? await backups.list() : [];
+    List<drive.File> older = await backups.listOlder(isSyncBackupFile);
+    return (
+      driveApi,
+      [...current, ...older],
+      {for (drive.File file in older) file.id ?? ""},
+      folderVisible,
+    );
+  } catch (e) {
+    print("Error listing cloud backups: " + e.toString());
+    if ((e is DetailedApiRequestError && e.status == 401) ||
+        e is PlatformException) {
+      await refreshGoogleSignIn();
+      return await getCloudBackupFiles();
+    }
+    openSnackbar(
+      SnackbarMessage(
+          title: e.toString(),
+          icon: appStateSettings["outlinedIcons"]
+              ? Icons.error_outlined
+              : Icons.error_rounded),
+    );
+  }
+  return (null, null, <String>{}, false);
+}
+
+// The status line of the Backups section: when the last cloud backup succeeded, or why it failed.
+String cloudBackupStatusText() {
+  String error = appStateSettings["lastCloudBackupError"] ?? "";
+  if (error != "") return "last-cloud-backup-failed".tr() + "\n" + error;
+  DateTime? last = DateTime.tryParse(appStateSettings["lastBackup"] ?? "");
+  if (last == null || appStateSettings["hasSignedIn"] != true) return "";
+  return "last-cloud-backup".tr() + " " + getTimeAgo(last);
+}
+
 class BackupManagement extends StatefulWidget {
   const BackupManagement({
     Key? key,
@@ -810,6 +1067,10 @@ class BackupManagement extends StatefulWidget {
 
 class _BackupManagementState extends State<BackupManagement> {
   List<drive.File> filesState = [];
+  // The older backups, from the app-data folder.
+  Set<String> olderBackupIds = {};
+  // Whether Cashcaval may see the Backups folder in My Drive.
+  bool backupsFolderVisible = true;
   List<int> deletedIndices = [];
   late drive.DriveApi driveApiState;
   UniqueKey dropDownKey = UniqueKey();
@@ -821,7 +1082,15 @@ class _BackupManagementState extends State<BackupManagement> {
   void initState() {
     super.initState();
     Future.delayed(Duration.zero, () async {
-      (drive.DriveApi?, List<drive.File>?) result = await getDriveFiles();
+      (drive.DriveApi?, List<drive.File>?) result;
+      if (widget.isClientSync) {
+        result = await getDriveFiles();
+      } else {
+        var backups = await getCloudBackupFiles();
+        result = (backups.$1, backups.$2);
+        olderBackupIds = backups.$3;
+        backupsFolderVisible = backups.$4;
+      }
       drive.DriveApi? driveApi = result.$1;
       List<drive.File>? files = result.$2;
       if (files == null || driveApi == null) {
@@ -844,9 +1113,10 @@ class _BackupManagementState extends State<BackupManagement> {
   Widget build(BuildContext context) {
     if (widget.isClientSync) {
       if (filesState.length > 0) {
-        print(appStateSettings["devicesHaveBeenSynced"]);
-        filesState =
-            filesState.where((file) => isSyncBackupFile(file.name)).toList();
+        filesState = filesState
+            .where((file) =>
+                file.name == syncDatabaseName || isLegacySyncFile(file.name))
+            .toList();
         updateSettings("devicesHaveBeenSynced", filesState.length,
             updateGlobalState: false);
       }
@@ -868,9 +1138,7 @@ class _BackupManagementState extends State<BackupManagement> {
       subtitle: widget.isClientSync
           ? "manage-syncing-info".tr()
           : widget.isManaging
-              ? appStateSettings["backupLimit"].toString() +
-                  " " +
-                  "stored-backups".tr()
+              ? "cloud-backups-location".tr()
               : "overwrite-warning".tr(),
       child: Column(
         children: [
@@ -880,7 +1148,7 @@ class _BackupManagementState extends State<BackupManagement> {
                     Expanded(
                       child: AboutInfoBox(
                         title: "web-app".tr(),
-                        link: "https://budget-track.web.app/",
+                        link: "https://cashcaval.cvjd.me/",
                         color: appStateSettings["materialYou"]
                             ? Theme.of(context).colorScheme.secondaryContainer
                             : getColor(context, "lightDarkAccentHeavyLight"),
@@ -907,10 +1175,40 @@ class _BackupManagementState extends State<BackupManagement> {
                   },
                   initialValue: appStateSettings["autoBackups"],
                   title: "auto-backups".tr(),
-                  description: "auto-backups-description".tr(),
+                  description: "auto-backups-tiers-description".tr(),
                   icon: appStateSettings["outlinedIcons"]
                       ? Icons.cloud_done_outlined
                       : Icons.cloud_done_rounded,
+                )
+              : SizedBox.shrink(),
+          widget.isClientSync == false && backupsFolderVisible == false
+              ? SettingsContainer(
+                  enableBorderRadius: true,
+                  title: "cloud-backups-need-access".tr(),
+                  description: "cloud-backup-needs-drive-access".tr(),
+                  icon: appStateSettings["outlinedIcons"]
+                      ? Icons.folder_off_outlined
+                      : Icons.folder_off_rounded,
+                  onTap: () async {
+                    if (await ensureDriveFileAccess(interactive: true)) {
+                      popRoute(context);
+                      chooseBackup(context, isManaging: widget.isManaging);
+                    }
+                  },
+                )
+              : SizedBox.shrink(),
+          widget.isManaging &&
+                  widget.isClientSync == false &&
+                  cloudBackupStatusText() != ""
+              ? Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 10, vertical: 6),
+                  child: TextFont(
+                    text: cloudBackupStatusText(),
+                    fontSize: 14,
+                    maxLines: 5,
+                    textColor: getColor(context, "textLight"),
+                  ),
                 )
               : SizedBox.shrink(),
           widget.isClientSync
@@ -958,68 +1256,6 @@ class _BackupManagementState extends State<BackupManagement> {
                         ? Icons.all_inbox_outlined
                         : Icons.all_inbox_rounded,
                   ),
-                )
-              : SizedBox.shrink(),
-          widget.isManaging && widget.isClientSync == false
-              ? AnimatedExpanded(
-                  expand: autoBackups,
-                  child: SettingsContainerDropdown(
-                    enableBorderRadius: true,
-                    items: ["1", "2", "3", "7", "10", "14"],
-                    onChanged: (value) async {
-                      await updateSettings(
-                          "autoBackupsFrequency", int.parse(value),
-                          pagesNeedingRefresh: [], updateGlobalState: false);
-                    },
-                    initial:
-                        appStateSettings["autoBackupsFrequency"].toString(),
-                    title: "backup-frequency".tr(),
-                    description: "number-of-days".tr(),
-                    icon: appStateSettings["outlinedIcons"]
-                        ? Icons.event_repeat_outlined
-                        : Icons.event_repeat_rounded,
-                  ),
-                )
-              : SizedBox.shrink(),
-          widget.isManaging &&
-                  widget.isClientSync == false &&
-                  appStateSettings["showBackupLimit"]
-              ? SettingsContainerDropdown(
-                  enableBorderRadius: true,
-                  key: dropDownKey,
-                  verticalPadding: 5,
-                  title: "backup-limit".tr(),
-                  icon: Icons.format_list_numbered_rtl_outlined,
-                  initial: appStateSettings["backupLimit"].toString(),
-                  items: ["10", "15", "20", "30"],
-                  onChanged: (value) async {
-                    if (int.parse(value) < appStateSettings["backupLimit"]) {
-                      openPopup(
-                        context,
-                        icon: appStateSettings["outlinedIcons"]
-                            ? Icons.delete_outlined
-                            : Icons.delete_rounded,
-                        title: "change-limit".tr(),
-                        description: "change-limit-warning".tr(),
-                        onSubmit: () async {
-                          await updateSettings("backupLimit", int.parse(value),
-                              updateGlobalState: false);
-                          popRoute(context);
-                        },
-                        onSubmitLabel: "change".tr(),
-                        onCancel: () {
-                          popRoute(context);
-                          setState(() {
-                            dropDownKey = UniqueKey();
-                          });
-                        },
-                        onCancelLabel: "cancel".tr(),
-                      );
-                    } else {
-                      await updateSettings("backupLimit", int.parse(value),
-                          updateGlobalState: false);
-                    }
-                  },
                 )
               : SizedBox.shrink(),
           if ((widget.isManaging == false && widget.isClientSync == false) ==
@@ -1114,8 +1350,7 @@ class _BackupManagementState extends State<BackupManagement> {
                             },
                             borderRadius: 15,
                             color: widget.isClientSync &&
-                                    isCurrentDeviceSyncBackupFile(
-                                        file.value.name)
+                                    file.value.name == syncDatabaseName
                                 ? Theme.of(context)
                                     .colorScheme
                                     .primary
@@ -1168,16 +1403,30 @@ class _BackupManagementState extends State<BackupManagement> {
                                                 maxLines: 2,
                                               ),
                                               TextFont(
-                                                text: (isSyncBackupFile(
-                                                        file.value.name)
-                                                    ? getDeviceFromSyncBackupFileName(
-                                                            file.value.name) +
-                                                        " " +
-                                                        "sync"
-                                                    : file.value.name ??
-                                                        "No name"),
+                                                text: (file.value.name ==
+                                                        syncDatabaseName
+                                                    ? "shared-sync-database"
+                                                        .tr()
+                                                    : isLegacySyncFile(
+                                                            file.value.name)
+                                                        ? getDeviceFromSyncBackupFileName(
+                                                                file.value
+                                                                    .name) +
+                                                            " " +
+                                                            "old-sync-file"
+                                                                .tr()
+                                                        : (file.value.name ??
+                                                                "No name") +
+                                                            (olderBackupIds
+                                                                    .contains(
+                                                                        file.value
+                                                                            .id)
+                                                                ? "\n" +
+                                                                    "older-backup"
+                                                                        .tr()
+                                                                : "")),
                                                 fontSize: 14,
-                                                maxLines: 2,
+                                                maxLines: 3,
                                               ),
                                               // isSyncBackupFile(
                                               //         file.value.name)
@@ -1306,8 +1555,10 @@ class _BackupManagementState extends State<BackupManagement> {
                                                       ),
                                                     ),
                                                     description: (widget
-                                                            .isClientSync
-                                                        ? "delete-sync-backup-warning"
+                                                                .isClientSync &&
+                                                            file.value.name ==
+                                                                syncDatabaseName
+                                                        ? "reset-sync-description"
                                                             .tr()
                                                         : null),
                                                     onSubmit: () async {
@@ -1515,7 +1766,7 @@ Future<bool> saveDriveFileToDevice({
   await for (var data in response.stream) {
     dataStore.insertAll(dataStore.length, data);
   }
-  String fileName = "cashew-" +
+  String fileName = "cashcaval-" +
       ((fileToSave.name ?? "") +
               cleanFileNameString(
                   (fileToSave.modifiedTime ?? DateTime.now()).toString()))

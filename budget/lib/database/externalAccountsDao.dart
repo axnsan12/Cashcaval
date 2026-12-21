@@ -1,0 +1,880 @@
+import 'dart:convert';
+
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/reconcile.dart' show defaultOffsetAppliesTo;
+import 'package:budget/struct/external/statementPasswords.dart' show statementPasswords;
+import 'package:drift/drift.dart';
+
+part 'externalAccountsDao.g.dart';
+
+// What unlinking an external account removes and keeps, for the sheet that asks first.
+class ExternalUnlinkCounts {
+  const ExternalUnlinkCounts({
+    required this.sources,
+    required this.externalTransactions,
+    required this.readings,
+    required this.offsets,
+    required this.createdTransactions,
+    required this.accountRules,
+  });
+  final int sources;
+  final int externalTransactions;
+  final int readings;
+  final int offsets;
+  // Cashcaval transactions made from the account's external transactions. They stay.
+  final int createdTransactions;
+  // Rename rules limited to the account. They become global.
+  final List<MerchantRenameRule> accountRules;
+}
+
+// What removing one source removes, for the sheet that asks first.
+class ExternalSourceRemovalCounts {
+  const ExternalSourceRemovalCounts({required this.rows, required this.onlyThisSource});
+  final int rows;
+  // External transactions that only this source saw. They go, with their links.
+  final int onlyThisSource;
+}
+
+// What removing one import removes, for the confirmation of the statement source page (EA-41).
+class ExternalImportRemovalCounts {
+  const ExternalImportRemovalCounts({required this.rows, required this.onlyThisImport});
+  // The rows the import last wrote.
+  final int rows;
+  // External transactions with no rows from anywhere else. They go, with their links.
+  final int onlyThisImport;
+}
+
+// Queries and writes of the external account tables and the rename rules. Deleting a parent writes
+// one delete log; its children go with it on every device through the sync's parent tombstones.
+@DriftAccessor(tables: [
+  ExternalAccounts,
+  ExternalSources,
+  ExternalSourceStates,
+  ExternalImports,
+  ExternalSourceRows,
+  ExternalTransactions,
+  ExternalMatches,
+  ExternalMatchDecisions,
+  ExternalBalances,
+  ExternalBalanceOffsets,
+  ExternalParseTemplates,
+  MerchantRenameRules,
+])
+class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
+    with _$ExternalAccountsDaoMixin {
+  ExternalAccountsDao(FinanceDatabase db) : super(db);
+
+  // Accounts
+
+  Stream<List<ExternalAccount>> watchAccounts() => (select(externalAccounts)
+        ..orderBy([(a) => OrderingTerm.asc(a.order)]))
+      .watch();
+
+  Future<List<ExternalAccount>> getAccounts() => (select(externalAccounts)
+        ..orderBy([(a) => OrderingTerm.asc(a.order)]))
+      .get();
+
+  Future<ExternalAccount?> getAccount(String accountPk) => (select(externalAccounts)
+        ..where((a) => a.externalAccountPk.equals(accountPk)))
+      .getSingleOrNull();
+
+  // Emits the account on every change, and null once it is unlinked.
+  Stream<ExternalAccount?> watchAccount(String accountPk) => (select(externalAccounts)
+        ..where((a) => a.externalAccountPk.equals(accountPk)))
+      .watchSingleOrNull();
+
+  // Returns the external account linked to a wallet. A sync can bring two; the one created first
+  // wins.
+  Stream<ExternalAccount?> watchAccountOfWallet(String walletPk) =>
+      (select(externalAccounts)
+            ..where((a) => a.walletFk.equals(walletPk))
+            ..orderBy([
+              (a) => OrderingTerm.asc(a.dateCreated),
+              (a) => OrderingTerm.asc(a.externalAccountPk),
+            ])
+            ..limit(1))
+          .watchSingleOrNull();
+
+  Future<ExternalAccount?> accountOfWallet(String walletPk) =>
+      watchAccountOfWallet(walletPk).first;
+
+  // Creates an external account for a wallet, in the wallet's currency, after the existing ones.
+  Future<ExternalAccount> createAccount({
+    required String walletPk,
+    required String currency,
+    required String name,
+    required ExternalAccountKind kind,
+    String? institution,
+    required DateTime matchFrom,
+  }) async {
+    int order = (await getAccounts()).length;
+    ExternalAccountsCompanion row = ExternalAccountsCompanion.insert(
+      name: name,
+      kind: kind,
+      institution: Value(institution),
+      currency: currency.toLowerCase(),
+      walletFk: walletPk,
+      matchFrom: matchFrom,
+      order: order,
+      // A card's app usually shows the credit left, not what is owed. The limit then applies to
+      // readings, app scans and the bank connection's available balance. Other accounts show the
+      // balance; their readings and app scans still count as shown values, so "Includes pending
+      // payments" decides whether they already subtract unbooked card payments.
+      shownBalanceMode: Value(kind == ExternalAccountKind.card
+          ? ExternalShownBalanceMode.availableCredit
+          : ExternalShownBalanceMode.balance),
+      offsetAppliesTo:
+          Value(defaultOffsetAppliesTo(card: kind == ExternalAccountKind.card)),
+      dateTimeModified: Value(DateTime.now()),
+    );
+    String pk = (await into(externalAccounts).insertReturning(row)).externalAccountPk;
+    return (await getAccount(pk))!;
+  }
+
+  Future<void> updateAccount(ExternalAccount account) => into(externalAccounts)
+      .insertOnConflictUpdate(account.copyWith(dateTimeModified: Value(DateTime.now())));
+
+  // Sources
+
+  Stream<List<ExternalSource>> watchSources(String accountPk) => (select(externalSources)
+        ..where((s) => s.externalAccountFk.equals(accountPk))
+        ..orderBy([(s) => OrderingTerm.asc(s.dateCreated)]))
+      .watch();
+
+  Future<List<ExternalSource>> getSources(String accountPk) =>
+      watchSources(accountPk).first;
+
+  Future<ExternalSource?> getSource(String sourcePk) => (select(externalSources)
+        ..where((s) => s.externalSourcePk.equals(sourcePk)))
+      .getSingleOrNull();
+
+  // Emits the source on every change, and null once it is removed.
+  Stream<ExternalSource?> watchSource(String sourcePk) => (select(externalSources)
+        ..where((s) => s.externalSourcePk.equals(sourcePk)))
+      .watchSingleOrNull();
+
+  // Returns the account's source of a kind, adding it when the account has none: an external
+  // account has at most one source of each kind.
+  Future<ExternalSource> sourceOfKind(
+    String accountPk,
+    ExternalSourceKind kind, {
+    required String label,
+    Map<String, Object?> config = const {},
+  }) async {
+    ExternalSource? found = (await getSources(accountPk))
+        .where((s) => s.kind == kind)
+        .firstOrNull;
+    if (found != null) return found;
+    String pk = (await into(externalSources).insertReturning(
+      ExternalSourcesCompanion.insert(
+        externalAccountFk: accountPk,
+        kind: kind,
+        label: label,
+        config: Value(jsonEncode(config)),
+        dateTimeModified: Value(DateTime.now()),
+      ),
+    ))
+        .externalSourcePk;
+    return (await getSource(pk))!;
+  }
+
+  Future<void> updateSource(ExternalSource source) => into(externalSources)
+      .insertOnConflictUpdate(source.copyWith(dateTimeModified: Value(DateTime.now())));
+
+  // Returns a source's settings. A config that doesn't parse reads as empty.
+  Map<String, dynamic> configOf(ExternalSource source) {
+    try {
+      Object? config = jsonDecode(source.config);
+      if (config is Map<String, dynamic>) return config;
+    } catch (_) {}
+    return {};
+  }
+
+  // Writes one setting of a source; a null value removes it.
+  Future<void> setSourceConfig(String sourcePk, String key, Object? value) async {
+    ExternalSource? source = await getSource(sourcePk);
+    if (source == null) return;
+    Map<String, dynamic> config = configOf(source);
+    if (value == null) {
+      config.remove(key);
+    } else {
+      config[key] = value;
+    }
+    await updateSource(source.copyWith(config: jsonEncode(config)));
+  }
+
+  // Returns every source of `kind`, of every account.
+  Future<List<ExternalSource>> sourcesOfKind(ExternalSourceKind kind) =>
+      (select(externalSources)..where((s) => s.kind.equalsValue(kind))).get();
+
+  Stream<ExternalSourceState?> watchSourceState(String sourcePk) => (select(externalSourceStates)
+        ..where((s) => s.externalSourceFk.equals(sourcePk)))
+      .watchSingleOrNull();
+
+  Future<ExternalSourceState?> getSourceState(String sourcePk) => (select(externalSourceStates)
+        ..where((s) => s.externalSourceFk.equals(sourcePk)))
+      .getSingleOrNull();
+
+  // Records a run of a source: its status, when it ran, and either success or the error code. The
+  // consent's end date stays as it was unless `consentValidUntil` is given.
+  Future<void> recordSourceRun(
+    String sourcePk, {
+    required ExternalSourceStatus status,
+    String? errorCode,
+    DateTime? at,
+    DateTime? consentValidUntil,
+  }) async {
+    DateTime now = at ?? DateTime.now();
+    ExternalSourceState? old = await getSourceState(sourcePk);
+    await into(externalSourceStates).insertOnConflictUpdate(ExternalSourceStatesCompanion.insert(
+      externalSourceFk: sourcePk,
+      status: status,
+      consentValidUntil: Value(consentValidUntil ?? old?.consentValidUntil),
+      lastAttempt: Value(now),
+      lastSuccess: Value(errorCode == null ? now : old?.lastSuccess),
+      lastErrorCode: Value(errorCode),
+      dateTimeModified: Value(now),
+    ));
+  }
+
+  // Records when a source's access ends, keeping its status and last run.
+  Future<void> setConsentValidUntil(String sourcePk, DateTime? validUntil) async {
+    ExternalSourceState? old = await getSourceState(sourcePk);
+    await into(externalSourceStates).insertOnConflictUpdate(ExternalSourceStatesCompanion.insert(
+      externalSourceFk: sourcePk,
+      status: old?.status ?? ExternalSourceStatus.active,
+      consentValidUntil: Value(validUntil),
+      lastAttempt: Value(old?.lastAttempt),
+      lastSuccess: Value(old?.lastSuccess),
+      lastErrorCode: Value(old?.lastErrorCode),
+      dateTimeModified: Value(DateTime.now()),
+    ));
+  }
+
+  // Templates
+
+  // Returns a template by its key.
+  Future<ExternalParseTemplate?> getTemplate(String templatePk) => (select(externalParseTemplates)
+        ..where((t) => t.externalParseTemplatePk.equals(templatePk)))
+      .getSingleOrNull();
+
+  // Returns the notification templates, Cashew's converted configurations included.
+  Future<List<ExternalParseTemplate>> notificationTemplates() => (select(externalParseTemplates)
+        ..where((t) => t.kind.equalsValue(ExternalTemplateKind.notification))
+        ..orderBy([(t) => OrderingTerm.desc(t.dateCreated)]))
+      .get();
+
+  // Saves a notification template: a new one when `templatePk` is null, else an update of it.
+  // Returns its key.
+  Future<String> saveNotificationTemplate({
+    String? templatePk,
+    required String name,
+    required String appPackage,
+    required Map<String, Object?> definition,
+    List<String> samples = const [],
+  }) async {
+    DateTime now = DateTime.now();
+    ExternalParseTemplate? old = templatePk == null ? null : await getTemplate(templatePk);
+    String pk = templatePk ?? uuid.v4();
+    await into(externalParseTemplates).insertOnConflictUpdate(ExternalParseTemplatesCompanion.insert(
+      externalParseTemplatePk: Value(pk),
+      kind: ExternalTemplateKind.notification,
+      name: name,
+      appPackage: Value(appPackage),
+      definition: jsonEncode(definition),
+      samples: Value(samples.isEmpty ? old?.samples : jsonEncode(samples)),
+      origin: old?.origin ?? ExternalTemplateOrigin.user,
+      scannerTemplateFk: Value(old?.scannerTemplateFk),
+      dateCreated: Value(old?.dateCreated ?? now),
+      dateTimeModified: Value(now),
+    ));
+    return pk;
+  }
+
+  // Returns the statement table templates saved for a statement source, the newest first.
+  Future<List<ExternalParseTemplate>> tableTemplatesOf(ExternalSource source) async {
+    List<String> pks = [
+      for (Object? pk in (configOf(source)["templatePks"] as List?) ?? const []) "$pk",
+    ];
+    if (pks.isEmpty) return [];
+    List<ExternalParseTemplate> found = await (select(externalParseTemplates)
+          ..where((t) =>
+              t.externalParseTemplatePk.isIn(pks) &
+              t.kind.equalsValue(ExternalTemplateKind.statementTable)))
+        .get();
+    return [
+      for (String pk in pks) ...found.where((t) => t.externalParseTemplatePk == pk),
+    ];
+  }
+
+  // Saves a statement table template for a source: `templatePk` names one to replace. The saved
+  // template moves to the front of the source's list. Returns its key.
+  Future<String> saveTableTemplate(
+    String sourcePk, {
+    String? templatePk,
+    required String name,
+    required Map<String, Object?> definition,
+  }) async {
+    String pk = templatePk ?? uuid.v4();
+    DateTime now = DateTime.now();
+    await into(externalParseTemplates).insertOnConflictUpdate(
+      ExternalParseTemplatesCompanion.insert(
+        externalParseTemplatePk: Value(pk),
+        kind: ExternalTemplateKind.statementTable,
+        name: name,
+        definition: jsonEncode(definition),
+        origin: ExternalTemplateOrigin.user,
+        dateTimeModified: Value(now),
+      ),
+    );
+    ExternalSource? source = await getSource(sourcePk);
+    if (source != null) {
+      List<String> pks = [
+        pk,
+        for (Object? other in (configOf(source)["templatePks"] as List?) ?? const [])
+          if ("$other" != pk) "$other",
+      ];
+      await setSourceConfig(sourcePk, "templatePks", pks);
+    }
+    return pk;
+  }
+
+  // Imports
+
+  Stream<List<ExternalImport>> watchImports(String sourcePk) => (select(externalImports)
+        ..where((i) => i.externalSourceFk.equals(sourcePk))
+        ..orderBy([(i) => OrderingTerm.desc(i.periodEnd)]))
+      .watch();
+
+  // Emits the applied imports of every source of an account, the latest period first.
+  Stream<List<ExternalImport>> watchAccountImports(String accountPk) => (select(externalImports)
+        ..where((i) =>
+            i.externalAccountFk.equals(accountPk) &
+            i.status.equalsValue(ExternalImportStatus.applied))
+        ..orderBy([
+          (i) => OrderingTerm.desc(i.periodEnd),
+          (i) => OrderingTerm.desc(i.dateCreated),
+        ]))
+      .watch();
+
+  // Counts what removing an import takes away: the rows it last wrote, and the external
+  // transactions whose every row came from it.
+  Future<ExternalImportRemovalCounts> importRemovalCounts(String importPk) async {
+    List<ExternalSourceRow> rows = await (select(externalSourceRows)
+          ..where((r) => r.externalImportFk.equals(importPk)))
+        .get();
+    int only = 0;
+    for (String pk in rows.map((r) => r.externalTransactionFk).whereType<String>().toSet()) {
+      bool others = await (select(externalSourceRows)
+                ..where((r) =>
+                    r.externalTransactionFk.equals(pk) &
+                    (r.externalImportFk.isNull() | r.externalImportFk.equals(importPk).not()))
+                ..limit(1))
+              .getSingleOrNull() !=
+          null;
+      if (!others) only++;
+    }
+    return ExternalImportRemovalCounts(rows: rows.length, onlyThisImport: only);
+  }
+
+  Future<ExternalImport?> importWithFile(String sourcePk, String sha256) =>
+      (select(externalImports)
+            ..where((i) =>
+                i.externalSourceFk.equals(sourcePk) &
+                i.fileSha256.equals(sha256) &
+                i.status.equalsValue(ExternalImportStatus.applied))
+            ..orderBy([(i) => OrderingTerm.desc(i.dateCreated)])
+            ..limit(1))
+          .getSingleOrNull();
+
+  // Records the copy of an import's statement file that Cashcaval saved in Drive.
+  Future<void> setImportFile(
+    String importPk, {
+    required String? driveFileId,
+    required ExternalKeptCopy keptCopy,
+  }) =>
+      (update(externalImports)..where((i) => i.externalImportPk.equals(importPk)))
+          .write(ExternalImportsCompanion(
+        driveFileId: Value(driveFileId),
+        keptCopy: Value(keptCopy),
+        dateTimeModified: Value(DateTime.now()),
+      ));
+
+  // Returns the latest import of a source that ended before `day`: the statement before the one
+  // being imported.
+  Future<ExternalImport?> importBefore(String sourcePk, DateTime day) =>
+      (select(externalImports)
+            ..where((i) =>
+                i.externalSourceFk.equals(sourcePk) &
+                i.periodEnd.isSmallerThanValue(day) &
+                i.status.equalsValue(ExternalImportStatus.applied))
+            ..orderBy([(i) => OrderingTerm.desc(i.periodEnd)])
+            ..limit(1))
+          .getSingleOrNull();
+
+  // Counts a source's rows posted from `start` to `end`, both days included: the rows a statement
+  // of that period replaces.
+  Future<int> sourceRowsPostedIn(String sourcePk, DateTime start, DateTime end) async {
+    DateTime from = DateTime(start.year, start.month, start.day);
+    DateTime until = DateTime(end.year, end.month, end.day + 1);
+    return [
+      for (ExternalSourceRow r in await rowsOfSource(sourcePk))
+        if (!(r.bookingDate ?? r.eventDate).isBefore(from) &&
+            (r.bookingDate ?? r.eventDate).isBefore(until))
+          r,
+    ].length;
+  }
+
+  // External transactions
+
+  Stream<List<ExternalTransaction>> watchTransactions(String accountPk) =>
+      (select(externalTransactions)
+            ..where((t) => t.externalAccountFk.equals(accountPk))
+            ..orderBy([
+              (t) => OrderingTerm.desc(t.eventDate),
+              (t) => OrderingTerm.asc(t.externalTransactionPk),
+            ]))
+          .watch();
+
+  // Emits how many external transactions an account holds.
+  Stream<int> watchTransactionCount(String accountPk) => (selectOnly(externalTransactions)
+        ..addColumns([countAll()])
+        ..where(externalTransactions.externalAccountFk.equals(accountPk)))
+      .map((row) => row.read(countAll()) ?? 0)
+      .watchSingle();
+
+  Future<ExternalTransaction?> getTransaction(String externalTransactionPk) =>
+      (select(externalTransactions)
+            ..where((t) => t.externalTransactionPk.equals(externalTransactionPk)))
+          .getSingleOrNull();
+
+  Stream<ExternalTransaction?> watchTransaction(String externalTransactionPk) =>
+      (select(externalTransactions)
+            ..where((t) => t.externalTransactionPk.equals(externalTransactionPk)))
+          .watchSingleOrNull();
+
+  // Returns the account's newest applied import from its source of `kind`, such as the last
+  // statement upload, whose file type the statement badge shows.
+  Stream<ExternalImport?> watchLastImportOfKind(String accountPk, ExternalSourceKind kind) =>
+      (select(externalImports)
+            ..where((i) =>
+                i.externalAccountFk.equals(accountPk) &
+                i.status.equalsValue(ExternalImportStatus.applied) &
+                i.externalSourceFk.isInQuery(selectOnly(externalSources)
+                  ..addColumns([externalSources.externalSourcePk])
+                  ..where(externalSources.externalAccountFk.equals(accountPk) &
+                      externalSources.kind.equalsValue(kind))))
+            ..orderBy([(i) => OrderingTerm.desc(i.dateCreated)])
+            ..limit(1))
+          .watchSingleOrNull();
+
+  // Returns the imports of `importPks` by key, for the file names on the source rows they wrote.
+  Future<Map<String, ExternalImport>> importsByPk(Iterable<String> importPks) async => {
+        for (ExternalImport i in await (select(externalImports)
+              ..where((i) => i.externalImportPk.isIn(importPks.toSet())))
+            .get())
+          i.externalImportPk: i,
+      };
+
+  Stream<List<ExternalSourceRow>> watchRowsOf(String externalTransactionPk) =>
+      (select(externalSourceRows)
+            ..where((r) => r.externalTransactionFk.equals(externalTransactionPk))
+            ..orderBy([(r) => OrderingTerm.asc(r.firstSeen)]))
+          .watch();
+
+  Future<List<ExternalSourceRow>> rowsOfSource(String sourcePk) =>
+      (select(externalSourceRows)..where((r) => r.externalSourceFk.equals(sourcePk))).get();
+
+  Future<ExternalMatchDecision?> decisionOf(String externalTransactionPk) =>
+      (select(externalMatchDecisions)
+            ..where((d) => d.externalTransactionFk.equals(externalTransactionPk)))
+          .getSingleOrNull();
+
+  // Balances and offsets
+
+  // Emits the account's stored balances, the newest first.
+  Stream<List<ExternalBalance>> watchBalances(String accountPk) => (select(externalBalances)
+        ..where((b) => b.externalAccountFk.equals(accountPk))
+        ..orderBy([
+          (b) => OrderingTerm.desc(b.referenceDate),
+          (b) => OrderingTerm.asc(b.externalBalancePk),
+        ]))
+      .watch();
+
+  Future<ExternalBalance?> getBalance(String balancePk) => (select(externalBalances)
+        ..where((b) => b.externalBalancePk.equals(balancePk)))
+      .getSingleOrNull();
+
+  // Saves a balance the user read in the bank's app: a new reading, or a new value and time for
+  // `balancePk`. `amount` is the value as the app shows it. Returns the reading's key.
+  Future<String> saveReading({
+    String? balancePk,
+    required String accountPk,
+    required double amount,
+    required DateTime referenceDate,
+  }) async {
+    String pk = balancePk ?? uuid.v4();
+    await into(externalBalances).insertOnConflictUpdate(
+      ExternalBalancesCompanion.insert(
+        externalBalancePk: Value(pk),
+        externalAccountFk: accountPk,
+        externalSourceFk: const Value(null),
+        type: ExternalBalanceType.reading,
+        amount: amount,
+        referenceDate: referenceDate,
+        enteredByUser: const Value(true),
+        dateTimeModified: Value(DateTime.now()),
+      ),
+    );
+    return pk;
+  }
+
+  // Saves a balance a source reported. Each source keeps one balance per type and day: a later
+  // report on the same day replaces it, and earlier days stay as history.
+  Future<void> saveSourceBalance({
+    required String accountPk,
+    required String sourcePk,
+    required ExternalBalanceType type,
+    required double amount,
+    required DateTime referenceDate,
+  }) async {
+    String day = "${referenceDate.year}-${referenceDate.month}-${referenceDate.day}";
+    await into(externalBalances).insertOnConflictUpdate(
+      ExternalBalancesCompanion.insert(
+        externalBalancePk: Value("$sourcePk|${type.name}|$day"),
+        externalAccountFk: accountPk,
+        externalSourceFk: Value(sourcePk),
+        type: type,
+        amount: amount,
+        referenceDate: referenceDate,
+        dateTimeModified: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  // Deletes one of the user's readings with a delete log. Balances that sources reported stay.
+  Future<void> deleteReading(String balancePk) async {
+    ExternalBalance? reading = await getBalance(balancePk);
+    if (reading == null || !reading.enteredByUser) return;
+    await transaction(() async {
+      await db.createDeleteLog(DeleteLogType.ExternalBalance, balancePk);
+      await (delete(externalBalances)..where((b) => b.externalBalancePk.equals(balancePk)))
+          .go();
+    });
+  }
+
+  // Emits the account's offsets: the limit history, the newest first.
+  Stream<List<ExternalBalanceOffset>> watchOffsets(String accountPk) =>
+      (select(externalBalanceOffsets)
+            ..where((o) => o.externalAccountFk.equals(accountPk))
+            ..orderBy([(o) => OrderingTerm.desc(o.effectiveFrom)]))
+          .watch();
+
+  // Saves the amount the bank's app adds from a day on: a new one, or `offsetPk`'s new amount and
+  // day. Returns its key.
+  Future<String> saveOffset({
+    String? offsetPk,
+    required String accountPk,
+    required DateTime effectiveFrom,
+    required double amount,
+  }) async {
+    String pk = offsetPk ?? uuid.v4();
+    await into(externalBalanceOffsets).insertOnConflictUpdate(
+      ExternalBalanceOffsetsCompanion.insert(
+        externalBalanceOffsetPk: Value(pk),
+        externalAccountFk: accountPk,
+        effectiveFrom: DateTime(effectiveFrom.year, effectiveFrom.month, effectiveFrom.day),
+        amount: amount,
+        dateTimeModified: Value(DateTime.now()),
+      ),
+    );
+    return pk;
+  }
+
+  Future<void> deleteOffset(String offsetPk) async {
+    await transaction(() async {
+      await db.createDeleteLog(DeleteLogType.ExternalBalanceOffset, offsetPk);
+      await (delete(externalBalanceOffsets)
+            ..where((o) => o.externalBalanceOffsetPk.equals(offsetPk)))
+          .go();
+    });
+  }
+
+  // Unlinking
+
+  Future<ExternalUnlinkCounts> unlinkCounts(String accountPk) async {
+    Future<int> count(TableInfo table, Expression<bool> where) async =>
+        (await (selectOnly(table)
+                  ..addColumns([countAll()])
+                  ..where(where))
+                .map((row) => row.read(countAll()))
+                .getSingle()) ??
+        0;
+    return ExternalUnlinkCounts(
+      sources: await count(
+          externalSources, externalSources.externalAccountFk.equals(accountPk)),
+      externalTransactions: await count(externalTransactions,
+          externalTransactions.externalAccountFk.equals(accountPk)),
+      readings: await count(
+          externalBalances,
+          externalBalances.externalAccountFk.equals(accountPk) &
+              externalBalances.enteredByUser.equals(true)),
+      offsets: await count(externalBalanceOffsets,
+          externalBalanceOffsets.externalAccountFk.equals(accountPk)),
+      createdTransactions: await count(
+          externalMatchDecisions,
+          externalMatchDecisions.kind.equalsValue(ExternalDecisionKind.created) &
+              externalMatchDecisions.externalAccountFk.equals(accountPk)),
+      accountRules: await accountRules(accountPk),
+    );
+  }
+
+  // Removes an external account and everything below it with one delete log. Cashcaval transactions
+  // stay, and the account's rename rules become global.
+  Future<void> unlinkAccount(String accountPk) async {
+    await transaction(() async {
+      await db.createDeleteLog(DeleteLogType.ExternalAccount, accountPk);
+      await _deleteAccountChildren(accountPk);
+      await (delete(externalAccounts)..where((a) => a.externalAccountPk.equals(accountPk)))
+          .go();
+      await (update(merchantRenameRules)
+            ..where((r) => r.externalAccountFk.equals(accountPk)))
+          .write(MerchantRenameRulesCompanion(
+        externalAccountFk: const Value(null),
+        dateTimeModified: Value(DateTime.now()),
+      ));
+    });
+    // The account's saved statement password goes with it on this device.
+    await statementPasswords.remove(accountPk);
+  }
+
+  // Unlinks every external account of a wallet, before the wallet goes.
+  Future<void> unlinkAccountsOfWallet(String walletPk) async {
+    for (ExternalAccount account in await (select(externalAccounts)
+          ..where((a) => a.walletFk.equals(walletPk)))
+        .get()) {
+      await unlinkAccount(account.externalAccountPk);
+    }
+  }
+
+  // Moves the external account of `fromWalletPk` to `toWalletPk`, as merging accounts does. When the
+  // target has one already, `keepMoved` picks which of the two stays; the other is unlinked. An
+  // account whose currency differs from the target's is unlinked, since an external account mirrors
+  // a Cashcaval account of its own currency.
+  Future<void> moveAccountsToWallet(
+    String fromWalletPk,
+    String toWalletPk, {
+    bool keepMoved = false,
+  }) async {
+    if (fromWalletPk == toWalletPk) return;
+    ExternalAccount? target = await accountOfWallet(toWalletPk);
+    String? targetCurrency = (await (select(db.wallets)
+              ..where((w) => w.walletPk.equals(toWalletPk)))
+            .getSingleOrNull())
+        ?.currency
+        ?.toLowerCase();
+    for (ExternalAccount account in await (select(externalAccounts)
+          ..where((a) => a.walletFk.equals(fromWalletPk)))
+        .get()) {
+      if (account.currency != targetCurrency || (target != null && !keepMoved)) {
+        await unlinkAccount(account.externalAccountPk);
+        continue;
+      }
+      if (target != null) await unlinkAccount(target.externalAccountPk);
+      await updateAccount(account.copyWith(walletFk: toWalletPk));
+      target = account;
+      keepMoved = false;
+    }
+  }
+
+  // Deletes the rows below an account without logs of their own.
+  Future<void> _deleteAccountChildren(String accountPk) async {
+    await (delete(externalMatches)..where((m) => m.externalAccountFk.equals(accountPk))).go();
+    await (delete(externalMatchDecisions)
+          ..where((d) => d.externalAccountFk.equals(accountPk)))
+        .go();
+    await (delete(externalSourceStates)
+          ..where((s) => s.externalSourceFk.isInQuery(selectOnly(externalSources)
+            ..addColumns([externalSources.externalSourcePk])
+            ..where(externalSources.externalAccountFk.equals(accountPk)))))
+        .go();
+    await (delete(externalSourceRows)..where((r) => r.externalAccountFk.equals(accountPk)))
+        .go();
+    await (delete(externalTransactions)
+          ..where((t) => t.externalAccountFk.equals(accountPk)))
+        .go();
+    await (delete(externalImports)..where((i) => i.externalAccountFk.equals(accountPk)))
+        .go();
+    await (delete(externalBalances)..where((b) => b.externalAccountFk.equals(accountPk)))
+        .go();
+    await (delete(externalBalanceOffsets)
+          ..where((o) => o.externalAccountFk.equals(accountPk)))
+        .go();
+    await (delete(externalSources)..where((s) => s.externalAccountFk.equals(accountPk)))
+        .go();
+  }
+
+  Future<ExternalSourceRemovalCounts> sourceRemovalCounts(String sourcePk) async {
+    List<ExternalSourceRow> rows = await rowsOfSource(sourcePk);
+    int only = 0;
+    for (String pk in rows.map((r) => r.externalTransactionFk).whereType<String>().toSet()) {
+      bool others = await (select(externalSourceRows)
+                ..where((r) =>
+                    r.externalTransactionFk.equals(pk) &
+                    r.externalSourceFk.equals(sourcePk).not())
+                ..limit(1))
+              .getSingleOrNull() !=
+          null;
+      if (!others) only++;
+    }
+    return ExternalSourceRemovalCounts(rows: rows.length, onlyThisSource: only);
+  }
+
+  // Removes one source with one delete log. External transactions left without rows go with their
+  // own logs; their match and decision go with them. Returns the external transactions that kept
+  // other rows, which the caller merges again.
+  Future<Set<String>> removeSource(String sourcePk) async {
+    Set<String> touched = {};
+    await transaction(() async {
+      ExternalSource? source = await getSource(sourcePk);
+      if (source == null) return;
+      List<ExternalSourceRow> rows = await rowsOfSource(sourcePk);
+      touched = rows.map((r) => r.externalTransactionFk).whereType<String>().toSet();
+      await db.createDeleteLog(DeleteLogType.ExternalSource, sourcePk);
+      await (delete(externalSourceRows)..where((r) => r.externalSourceFk.equals(sourcePk)))
+          .go();
+      await (delete(externalImports)..where((i) => i.externalSourceFk.equals(sourcePk))).go();
+      await (delete(externalBalances)..where((b) => b.externalSourceFk.equals(sourcePk)))
+          .go();
+      await (delete(externalSourceStates)
+            ..where((s) => s.externalSourceFk.equals(sourcePk)))
+          .go();
+      await (delete(externalSources)..where((s) => s.externalSourcePk.equals(sourcePk))).go();
+      Set<String> emptied = await deleteEmptyTransactions(touched);
+      touched = touched.difference(emptied);
+    });
+    return touched;
+  }
+
+  // Deletes those of `externalTransactionPks` that have no rows left, each with a delete log, and
+  // their matches and decisions without logs. Returns the deleted keys.
+  Future<Set<String>> deleteEmptyTransactions(Iterable<String> externalTransactionPks) async {
+    Set<String> deleted = {};
+    for (String pk in externalTransactionPks) {
+      bool hasRows = await (select(externalSourceRows)
+                ..where((r) => r.externalTransactionFk.equals(pk))
+                ..limit(1))
+              .getSingleOrNull() !=
+          null;
+      if (hasRows) continue;
+      await db.createDeleteLog(DeleteLogType.ExternalTransaction, pk);
+      await (delete(externalMatches)..where((m) => m.externalTransactionFk.equals(pk))).go();
+      await (delete(externalMatchDecisions)..where((d) => d.externalTransactionFk.equals(pk)))
+          .go();
+      await (delete(externalTransactions)..where((t) => t.externalTransactionPk.equals(pk)))
+          .go();
+      deleted.add(pk);
+    }
+    return deleted;
+  }
+
+  // Rename rules
+
+  Stream<List<MerchantRenameRule>> watchRules() => (select(merchantRenameRules)
+        ..orderBy([(r) => OrderingTerm.asc(r.dateCreated)]))
+      .watch();
+
+  Future<List<MerchantRenameRule>> getRules() => watchRules().first;
+
+  Future<List<MerchantRenameRule>> accountRules(String accountPk) =>
+      (select(merchantRenameRules)..where((r) => r.externalAccountFk.equals(accountPk))).get();
+
+  Future<void> saveRule(MerchantRenameRulesCompanion rule) => into(merchantRenameRules)
+      .insertOnConflictUpdate(rule.copyWith(dateTimeModified: Value(DateTime.now())));
+
+  Future<void> deleteRule(String rulePk) async {
+    await db.createDeleteLog(DeleteLogType.MerchantRenameRule, rulePk);
+    await (delete(merchantRenameRules)..where((r) => r.merchantRenameRulePk.equals(rulePk)))
+        .go();
+  }
+
+  // Cashew's notification configurations
+
+  // Returns the key of the notification template converted from a Cashew scanner template. Every
+  // device derives the same key, so sync merges their conversions into one row.
+  static String cashewTemplatePk(String scannerTemplatePk) => "cashew-$scannerTemplatePk";
+
+  // Converts each scanner template that has no Cashcaval notification template yet into one, with
+  // Cashew's fields in a "delimiters" definition. Running it again adds nothing. Then it removes
+  // other copies of a scanner template's conversion, such as ones that sync brought from devices
+  // that converted it under another key: sources that use a copy move to the derived template, and
+  // the copy goes with a delete log. A migration passes `removeCopies: false`, since its tables
+  // follow an older schema and hold no copies yet. Returns how many templates it added.
+  Future<int> convertCashewScannerTemplates({bool removeCopies = true}) async {
+    List<QueryRow> rows = await customSelect(
+      "SELECT * FROM scanner_templates WHERE 'cashew-' || scanner_template_pk NOT IN "
+      "(SELECT external_parse_template_pk FROM external_parse_templates)",
+    ).get();
+    DateTime now = DateTime.now();
+    for (QueryRow row in rows) {
+      Map<String, Object?> data = row.data;
+      Map<String, Object?> definition = {
+        "type": "delimiters",
+        "contains": data["contains"],
+        "titleBefore": data["title_transaction_before"],
+        "titleAfter": data["title_transaction_after"],
+        "amountBefore": data["amount_transaction_before"],
+        "amountAfter": data["amount_transaction_after"],
+        "defaultTitle": data["default_title"],
+        "defaultCategoryFk": data["default_category_fk"],
+        "walletFk": data["wallet_fk"],
+      };
+      await customStatement(
+        "INSERT OR IGNORE INTO external_parse_templates (external_parse_template_pk, kind, name, "
+        "definition, origin, scanner_template_fk, date_created, date_time_modified) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+          cashewTemplatePk(data["scanner_template_pk"] as String),
+          ExternalTemplateKind.notification.index,
+          data["template_name"],
+          jsonEncode(definition),
+          ExternalTemplateOrigin.cashewImport.index,
+          data["scanner_template_pk"],
+          now.millisecondsSinceEpoch ~/ 1000,
+          now.millisecondsSinceEpoch ~/ 1000,
+        ],
+      );
+    }
+    if (removeCopies) await _removeCashewCopies();
+    return rows.length;
+  }
+
+  Future<void> _removeCashewCopies() async {
+    List<ExternalParseTemplate> copies = await (select(externalParseTemplates)
+          ..where((t) =>
+              t.scannerTemplateFk.isNotNull() &
+              t.origin.equalsValue(ExternalTemplateOrigin.cashewImport)))
+        .get();
+    Set<String> keys = {for (ExternalParseTemplate t in copies) t.externalParseTemplatePk};
+    copies.removeWhere((t) =>
+        t.externalParseTemplatePk == cashewTemplatePk(t.scannerTemplateFk!) ||
+        !keys.contains(cashewTemplatePk(t.scannerTemplateFk!)));
+    if (copies.isEmpty) return;
+    List<ExternalSource> sources = await select(externalSources).get();
+    for (ExternalParseTemplate copy in copies) {
+      String derived = cashewTemplatePk(copy.scannerTemplateFk!);
+      for (ExternalSource source in sources) {
+        if (configOf(source)["templatePk"] == copy.externalParseTemplatePk) {
+          await setSourceConfig(source.externalSourcePk, "templatePk", derived);
+        }
+      }
+      await transaction(() async {
+        await db.createDeleteLog(DeleteLogType.ExternalParseTemplate, copy.externalParseTemplatePk);
+        await (delete(externalParseTemplates)
+              ..where((t) => t.externalParseTemplatePk.equals(copy.externalParseTemplatePk)))
+            .go();
+      });
+    }
+  }
+}

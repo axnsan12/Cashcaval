@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The compact budget widget's arc in the widget picker preview; the provider draws the real one. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="140dp"
+    android:height="89dp"
+    android:viewportWidth="420"
+    android:viewportHeight="267">
+    <path
+        android:pathData="M27.81,242.12 A185,185 0 1,1 392.19,242.12"
+        android:strokeColor="#1F000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="38" />
+    <path
+        android:pathData="M27.81,242.12 A185,185 0 0,1 338.51,76.92"
+        android:strokeColor="#FF5D6FB0"
+        android:strokeLineCap="round"
+        android:strokeWidth="38" />
+</vector>

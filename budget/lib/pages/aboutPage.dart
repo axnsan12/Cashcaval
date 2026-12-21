@@ -4,13 +4,13 @@ import 'package:budget/main.dart';
 import 'package:budget/pages/accountsPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/debugPage.dart';
-import 'package:budget/pages/detailedChangelogPage.dart';
 import 'package:budget/pages/onBoardingPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/languageMap.dart';
+import 'package:budget/struct/logging.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
+import 'package:budget/widgets/cashcavalChangelog.dart';
 import 'package:budget/widgets/moreIcons.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -113,10 +113,7 @@ class AboutPageState extends State<AboutPage> {
             const EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 5),
         child: Tappable(
           onTap: () {
-            openUrl('mailto:dapperappdeveloper@gmail.com');
-          },
-          onLongPress: () {
-            copyToClipboard("dapperappdeveloper@gmail.com");
+            openUrl("https://github.com/axnsan12/Cashcaval");
           },
           color: containerColor,
           borderRadius: getPlatform() == PlatformOS.isIOS ? 10 : 15,
@@ -133,19 +130,12 @@ class AboutPageState extends State<AboutPage> {
                   maxLines: 5,
                 ),
                 TextFont(
-                  text: "James",
+                  text: "Cristian Vîjdea",
                   fontSize: 29,
                   fontWeight: FontWeight.bold,
                   textColor: Theme.of(context).colorScheme.onPrimaryContainer,
                   textAlign: TextAlign.center,
                   maxLines: 5,
-                ),
-                TextFont(
-                  text: "dapperappdeveloper@gmail.com",
-                  fontSize: 16,
-                  textAlign: TextAlign.center,
-                  maxLines: 5,
-                  textColor: getColor(context, "textLight"),
                 ),
               ],
             ),
@@ -156,7 +146,9 @@ class AboutPageState extends State<AboutPage> {
         padding:
             const EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 5),
         child: Tappable(
-          onTap: () {},
+          onTap: () {
+            openUrl("https://github.com/jameskokoska/Cashew");
+          },
           color: containerColor,
           borderRadius: getPlatform() == PlatformOS.isIOS ? 10 : 15,
           child: Padding(
@@ -165,19 +157,32 @@ class AboutPageState extends State<AboutPage> {
             child: Column(
               children: [
                 TextFont(
-                  text: "database-designer".tr(),
+                  text: "based-on-cashew-by".tr(),
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                   textAlign: TextAlign.center,
                   maxLines: 5,
                 ),
                 TextFont(
-                  text: "YuYing",
+                  text: "James Kokoska",
                   fontSize: 29,
                   fontWeight: FontWeight.bold,
                   textColor: Theme.of(context).colorScheme.onPrimaryContainer,
                   textAlign: TextAlign.center,
                   maxLines: 5,
+                ),
+                TextFont(
+                  text: "database-designer".tr() + ": YuYing",
+                  fontSize: 16,
+                  textAlign: TextAlign.center,
+                  maxLines: 5,
+                ),
+                TextFont(
+                  text: "github.com/jameskokoska/Cashew",
+                  fontSize: 16,
+                  textAlign: TextAlign.center,
+                  maxLines: 5,
+                  textColor: getColor(context, "textLight"),
                 ),
               ],
             ),
@@ -190,7 +195,7 @@ class AboutPageState extends State<AboutPage> {
             const EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 7),
         child: Center(
           child: TextFont(
-            text: "made-in-canada".tr() + " " + "🍁",
+            text: "made-in-romania".tr() + " " + "🇷🇴",
             fontSize: 14,
             textAlign: TextAlign.center,
             maxLines: 5,
@@ -712,26 +717,6 @@ class SpreadExpandFlex extends StatelessWidget {
   }
 }
 
-void showChangelogForce(BuildContext context) {
-  showChangelog(
-    context,
-    forceShow: true,
-    majorChangesOnly: true,
-    extraWidget: Padding(
-      padding: const EdgeInsetsDirectional.only(
-        bottom: 10,
-      ),
-      child: Button(
-        label: "view-detailed-changelog".tr(),
-        onTap: () {
-          popRoute(context);
-          pushRoute(context, DetailedChangelogPage());
-        },
-      ),
-    ),
-  );
-}
-
 void openOnBoarding(BuildContext context) {
   pushRoute(
     context,
@@ -742,14 +727,21 @@ void openOnBoarding(BuildContext context) {
   );
 }
 
+/// Returns the text above the package licences: Cashcaval's licence and
+/// warranty notice, then the exchange-rate disclaimer.
+String cashcavalLegalese() {
+  return "legalese-license".tr(namedArgs: {"app": globalAppName}) +
+      "\n\n" +
+      "legalese-exchange-rates".tr(namedArgs: {"app": globalAppName});
+}
+
 void openLicensesPage(BuildContext context) {
   showLicensePage(
-      context: context,
-      applicationVersion: getVersionString(),
-      applicationLegalese:
-          "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE." +
-              "\n\n" +
-              "exchange-rate-notice-description".tr());
+    context: context,
+    applicationName: globalAppName,
+    applicationVersion: getVersionString(),
+    applicationLegalese: cashcavalLegalese(),
+  );
 }
 
 void deleteAllDataFlow(BuildContext context) {
@@ -855,15 +847,7 @@ class AboutLinks extends StatelessWidget {
             _buildTappable(
               context: context,
               isExternalLink: true,
-              onTap: () => openUrl("https://github.com/jameskokoska/Cashew"),
-              icon: MoreIcons.github,
-              text: "app-is-open-source".tr(namedArgs: {"app": globalAppName}),
-            ),
-            const HorizontalBreak(padding: EdgeInsetsDirectional.zero),
-            _buildTappable(
-              context: context,
-              isExternalLink: true,
-              onTap: () => openUrl("https://cashewapp.web.app/faq.html"),
+              onTap: () => openUrl("https://cashcaval.cvjd.me/faq.html"),
               icon: appStateSettings["outlinedIcons"]
                   ? Icons.live_help_outlined
                   : Icons.live_help_rounded,
@@ -884,7 +868,7 @@ class AboutLinks extends StatelessWidget {
             _buildTappable(
               context: context,
               isExternalLink: false,
-              onTap: () => showChangelogForce(context),
+              onTap: () => openCashcavalChangelog(context),
               icon: appStateSettings["outlinedIcons"]
                   ? Icons.list_alt_outlined
                   : Icons.list_alt_rounded,
@@ -904,11 +888,19 @@ class AboutLinks extends StatelessWidget {
             _buildTappable(
               context: context,
               isExternalLink: true,
-              onTap: () => openUrl("http://cashewapp.web.app/policy.html"),
+              onTap: () => openUrl("https://cashcaval.cvjd.me/policy.html"),
               icon: appStateSettings["outlinedIcons"]
                   ? Icons.policy_outlined
                   : Icons.policy_rounded,
               text: "privacy-policy".tr(),
+            ),
+            const HorizontalBreak(padding: EdgeInsetsDirectional.zero),
+            _buildTappable(
+              context: context,
+              isExternalLink: true,
+              onTap: () => openUrl("https://github.com/axnsan12/Cashcaval"),
+              icon: MoreIcons.github,
+              text: "app-is-open-source".tr(namedArgs: {"app": globalAppName}),
             ),
             const HorizontalBreak(padding: EdgeInsetsDirectional.zero),
             _buildTappable(
@@ -919,6 +911,16 @@ class AboutLinks extends StatelessWidget {
                   ? Icons.account_balance_outlined
                   : Icons.account_balance_rounded,
               text: "view-licenses-and-legalese".tr(),
+            ),
+            const HorizontalBreak(padding: EdgeInsetsDirectional.zero),
+            _buildTappable(
+              context: context,
+              isExternalLink: false,
+              onTap: () => pushRoute(context, LogPage()),
+              icon: appStateSettings["outlinedIcons"]
+                  ? Icons.terminal_outlined
+                  : Icons.terminal_rounded,
+              text: "debug-logging".tr(),
             ),
             const HorizontalBreak(padding: EdgeInsetsDirectional.zero),
             _buildTappable(
@@ -993,7 +995,7 @@ class AboutDeepLinking extends StatelessWidget {
       title: "deep-linking".tr(),
       showLink: false,
       link:
-          "https://github.com/jameskokoska/Cashew?tab=readme-ov-file#app-links",
+          "https://cashcaval.cvjd.me/faq.html#app-links",
       list: [
         "deep-linking-description".tr(),
       ],

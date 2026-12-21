@@ -1,0 +1,185 @@
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
+import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/postingDelay.dart';
+import 'package:drift/drift.dart';
+
+// What the review queue, the balance check and the transaction chips read about one external
+// account: the effective links, the posting delay and the posting state of each external
+// transaction. Everything is computed on read from synced rows.
+
+// Returns which of the stored entry keys still resolve to a transaction or a composite with items.
+Future<Set<String>> existingEntryKeys(FinanceDatabase db, Iterable<String> keys) async {
+  Set<String> transactionPks = {};
+  Set<String> compositePks = {};
+  for (String key in keys) {
+    CashcavalEntryRef ref = entryRefOfKey(key);
+    if (ref.compositePk != null) {
+      compositePks.add(ref.compositePk!);
+    } else {
+      transactionPks.add(ref.transactionPk!);
+    }
+  }
+  Set<String> found = {};
+  if (transactionPks.isNotEmpty) {
+    for (Transaction t in await (db.select(db.transactions)
+          ..where((t) => t.transactionPk.isIn(transactionPks)))
+        .get()) {
+      found.add("t:" + t.transactionPk);
+    }
+  }
+  if (compositePks.isNotEmpty) {
+    Set<String> withHeader = {
+      for (CompositeTransaction c in await (db.select(db.compositeTransactions)
+            ..where((c) => c.compositePk.isIn(compositePks)))
+          .get())
+        c.compositePk,
+    };
+    for (Transaction t in await (db.select(db.transactions)
+          ..where((t) => t.compositeFk.isIn(withHeader)))
+        .get()) {
+      found.add("c:" + t.compositeFk!);
+    }
+  }
+  return found;
+}
+
+// Returns the event and booking dates of the account's statement and bank rows of the last 12
+// months that have both, for the learned posting delay.
+Future<List<(DateTime, DateTime)>> postingDelayPairs(FinanceDatabase db, String accountPk) async {
+  DateTime since = DateTime.now().subtract(const Duration(days: 365));
+  return [
+    for (ExternalSourceRow row in await (db.select(db.externalSourceRows)
+          ..where((r) =>
+              r.externalAccountFk.equals(accountPk) &
+              r.bookingDate.isNotNull() &
+              r.eventDateFromBooking.equals(false) &
+              r.eventDate.isBiggerOrEqualValue(since)))
+        .get())
+      (row.eventDate, row.bookingDate!),
+  ];
+}
+
+Future<int> postingDelayOf(FinanceDatabase db, ExternalAccount account) async => postingDelay(
+    userDays: account.postingDelayDays,
+    pairs: await postingDelayPairs(db, account.externalAccountPk));
+
+// Returns the periods of the account's applied, complete imports with their source kinds.
+Future<List<CompletePeriod>> completePeriodsOf(FinanceDatabase db, String accountPk) async {
+  Map<String, ExternalSourceKind> kinds = {
+    for (ExternalSource s in await db.externalAccountsDao.getSources(accountPk))
+      s.externalSourcePk: s.kind,
+  };
+  return [
+    for (ExternalImport i in await (db.select(db.externalImports)
+          ..where((i) =>
+              i.externalAccountFk.equals(accountPk) &
+              i.complete.equals(true) &
+              i.status.equalsValue(ExternalImportStatus.applied)))
+        .get())
+      if (kinds[i.externalSourceFk] != null)
+        CompletePeriod(i.periodStart, i.periodEnd, kinds[i.externalSourceFk]!),
+  ];
+}
+
+// Whether a statement row or a booked bank row confirms an external transaction.
+bool confirmedByCompleteSource(ExternalTransaction x) {
+  bool has(ExternalSourceKind kind) => x.sourceKinds & (1 << kind.index) != 0;
+  return has(ExternalSourceKind.statement) ||
+      (has(ExternalSourceKind.psd2) && x.status == ExternalRowStatus.booked);
+}
+
+class AccountLinkState {
+  AccountLinkState({
+    required this.account,
+    required this.transactions,
+    required this.matches,
+    required this.decisions,
+    required this.links,
+    required this.existingKeys,
+    required this.postingDelay,
+    required this.posting,
+  });
+
+  final ExternalAccount account;
+  // Every external transaction of the account, by key.
+  final Map<String, ExternalTransaction> transactions;
+  final Map<String, ExternalMatch> matches;
+  final Map<String, ExternalMatchDecision> decisions;
+  // The effective link of each linked external transaction.
+  final Map<String, EffectiveLink> links;
+  // The entry keys named by matches and decisions that still resolve.
+  final Set<String> existingKeys;
+  final int postingDelay;
+  // The posting state of each external transaction that has one other than none.
+  final Map<String, PostingStatus> posting;
+
+  // The external transactions linked to each entry key.
+  late final Map<String, List<String>> externalsByEntry = () {
+    Map<String, List<String>> result = {};
+    links.forEach((pk, link) => result.putIfAbsent(link.key, () => []).add(pk));
+    return result;
+  }();
+
+  bool isAwaiting(String externalTransactionPk) =>
+      posting[externalTransactionPk]?.state == PostingState.awaiting;
+}
+
+// Loads the link state of an account.
+Future<AccountLinkState> loadLinkState(FinanceDatabase db, ExternalAccount account) async {
+  String accountPk = account.externalAccountPk;
+  Map<String, ExternalTransaction> transactions = {
+    for (ExternalTransaction x in await (db.select(db.externalTransactions)
+          ..where((x) => x.externalAccountFk.equals(accountPk)))
+        .get())
+      x.externalTransactionPk: x,
+  };
+  Map<String, ExternalMatch> matches = {
+    for (ExternalMatch m in await (db.select(db.externalMatches)
+          ..where((m) => m.externalAccountFk.equals(accountPk)))
+        .get())
+      m.externalTransactionFk: m,
+  };
+  Map<String, ExternalMatchDecision> decisions = {
+    for (ExternalMatchDecision d in await (db.select(db.externalMatchDecisions)
+          ..where((d) => d.externalAccountFk.equals(accountPk)))
+        .get())
+      d.externalTransactionFk: d,
+  };
+  Set<String> named = {
+    for (ExternalMatch m in matches.values)
+      if (m.entryRef != null) entryKey(m.entryRef!),
+    for (ExternalMatchDecision d in decisions.values)
+      if (d.entryRef != null) entryKey(d.entryRef!),
+  };
+  Set<String> existing = await existingEntryKeys(db, named);
+  bool exists(CashcavalEntryRef ref) => existing.contains(entryKey(ref));
+  Map<String, EffectiveLink> links = {};
+  for (String pk in transactions.keys) {
+    EffectiveLink? link = effectiveLink(decisions[pk], matches[pk], exists);
+    if (link != null) links[pk] = link;
+  }
+  int delay = await postingDelayOf(db, account);
+  List<CompletePeriod> periods = await completePeriodsOf(db, accountPk);
+  Map<String, PostingStatus> posting = {};
+  for (ExternalTransaction x in transactions.values) {
+    if (x.status == ExternalRowStatus.voided) continue;
+    PostingStatus status = postingStatus(
+      eventDate: x.eventDate,
+      delay: delay,
+      confirmed: confirmedByCompleteSource(x),
+      periods: periods,
+    );
+    if (status.state != PostingState.none) posting[x.externalTransactionPk] = status;
+  }
+  return AccountLinkState(
+    account: account,
+    transactions: transactions,
+    matches: matches,
+    decisions: decisions,
+    links: links,
+    existingKeys: existing,
+    postingDelay: delay,
+    posting: posting,
+  );
+}

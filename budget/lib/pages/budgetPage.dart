@@ -6,13 +6,14 @@ import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/editBudgetLimitsPage.dart';
 import 'package:budget/pages/homePage/homePageLineGraph.dart';
 import 'package:budget/pages/pastBudgetsPage.dart';
-import 'package:budget/pages/premiumPage.dart';
 import 'package:budget/pages/transactionFilters.dart';
+import 'package:budget/pages/transactionsListPage.dart';
 import 'package:budget/pages/walletDetailsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/spendingSummaryHelper.dart';
+import 'package:budget/struct/transactionSort.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/extraInfoBoxes.dart';
@@ -28,6 +29,7 @@ import 'package:budget/widgets/lineGraph.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/pieChart.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntries.dart';
@@ -41,6 +43,8 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/widgets/countNumber.dart';
 import 'package:budget/struct/currencyFunctions.dart';
+import 'package:budget/widgets/totalConversionSheet.dart';
+import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:sliver_tools/sliver_tools.dart';
 
 class BudgetPage extends StatelessWidget {
@@ -108,32 +112,46 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
   late int dateForRangeIndex = widget.dateForRangeIndex;
   late DateTime dateForRange =
       widget.dateForRange == null ? DateTime.now() : widget.dateForRange!;
-  bool budgetHistoryDismissedPremium = false;
   bool get isPastBudget => dateForRangeIndex != 0;
   bool get isPastBudgetButCurrentPeriod => dateForRangeIndex == 0;
 
-  @override
-  void initState() {
-    Future.delayed(Duration.zero, () {
-      if (isPastBudget == true) premiumPopupPastBudgets(context);
-    });
-    super.initState();
+  // Budget History lists the periods of a recurring budget. A page opened
+  // from that list does not offer it again.
+  bool get showBudgetHistory =>
+      widget.budget.reoccurrence != BudgetReoccurence.custom &&
+      widget.openedFromHistory == false;
+
+  TransactionSort get transactionSort => TransactionSort.ofBudgetPages();
+
+  Future<void> selectSort(BuildContext context) async {
+    await openBottomSheet(
+      context,
+      PopupFramework(
+        title: "sort-transactions".tr(),
+        hasPadding: false,
+        child: TransactionSortSheet(
+          initial: transactionSort,
+          onApply: (TransactionSort sort) {
+            updateSettings(
+                TransactionSort.budgetPagesSettingsKey, sort.encode(),
+                updateGlobalState: false);
+            setState(() {});
+          },
+        ),
+      ),
+    );
   }
 
   void changeSelectedDateRange(int delta) async {
     int index = (dateForRangeIndex) - delta;
     if (index >= 0) {
-      if (budgetHistoryDismissedPremium == false)
-        budgetHistoryDismissedPremium = await premiumPopupPastBudgets(context);
-      if (budgetHistoryDismissedPremium) {
-        setState(() {
-          dateForRangeIndex = index;
-          dateForRange = getDatePastToDetermineBudgetDate(
-            index,
-            widget.budget,
-          );
-        });
-      }
+      setState(() {
+        dateForRangeIndex = index;
+        dateForRange = getDatePastToDetermineBudgetDate(
+          index,
+          widget.budget,
+        );
+      });
     }
   }
 
@@ -227,8 +245,7 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
 
   @override
   Widget build(BuildContext context) {
-    double budgetAmount = budgetAmountToPrimaryCurrency(
-        Provider.of<AllWallets>(context, listen: true), widget.budget);
+    double budgetAmount = widget.budget.amount;
     DateTimeRange budgetRange = getBudgetDate(widget.budget, dateForRange);
     String pageId = budgetRange.start.millisecondsSinceEpoch.toString() +
         widget.budget.name +
@@ -289,6 +306,7 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
                     ? widget.budget.budgetPk
                     : null,
             budget: widget.budget,
+            toCurrency: budgetCurrencyOf(context, widget.budget),
           ),
           builder: (context, snapshot) {
             double totalSpent = 0;
@@ -300,9 +318,50 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
             }
 
             if (snapshot.hasData) {
-              return TotalSpent(
-                budget: widget.budget,
-                totalSpent: totalSpent,
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Shrinks the total on one line when it is wider than the header, at large text
+                  // sizes or with the ⓘ beside it.
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TotalSpent(
+                        budget: widget.budget,
+                        totalSpent: totalSpent,
+                      ),
+                    ),
+                  ),
+                  TotalConversionInfoButton(
+                    to: budgetCurrencyOf(context, widget.budget) ?? "",
+                    limit: widget.budget.amount,
+                    polarity: determineBudgetPolarity(widget.budget),
+                    // The budget's rows, without balance corrections, as its total counts them.
+                    rows: database
+                        .getTransactionsInTimeRangeFromCategories(
+                          budgetRange.start,
+                          budgetRange.end,
+                          widget.budget.categoryFks,
+                          widget.budget.categoryFksExclude,
+                          true,
+                          null,
+                          widget.budget.budgetTransactionFilters,
+                          widget.budget.memberTransactionFilters,
+                          member: selectedMember,
+                          onlyShowTransactionsBelongingToBudgetPk:
+                              widget.budget.sharedKey != null ||
+                                      widget.budget.addedTransactionsOnly ==
+                                          true
+                                  ? widget.budget.budgetPk
+                                  : null,
+                          budget: widget.budget,
+                        )
+                        .map((rows) => rows
+                            .where((row) => row.categoryFk != "0")
+                            .toList()),
+                  ),
+                ],
               );
             } else {
               return SizedBox.shrink();
@@ -330,7 +389,7 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
         actions: [
           CustomPopupMenuButton(
             showButtons: enableDoubleColumn(context),
-            keepOutFirst: true,
+            keepOutFirst: false,
             items: [
               DropdownItemMenu(
                 id: "edit-budget",
@@ -348,9 +407,24 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
                   );
                 },
               ),
-              if (widget.budget.reoccurrence != BudgetReoccurence.custom &&
-                  isPastBudget == false &&
-                  isPastBudgetButCurrentPeriod == false)
+              DropdownItemMenu(
+                id: "spending-goals",
+                label: widget.budget.income == true
+                    ? "saving-goals".tr()
+                    : "spending-goals".tr(),
+                icon: appStateSettings["outlinedIcons"]
+                    ? Icons.fact_check_outlined
+                    : Icons.fact_check_rounded,
+                action: () {
+                  pushRoute(
+                    context,
+                    EditBudgetLimitsPage(
+                      budget: widget.budget,
+                    ),
+                  );
+                },
+              ),
+              if (showBudgetHistory)
                 DropdownItemMenu(
                   id: "budget-history",
                   label: "budget-history".tr(),
@@ -364,23 +438,15 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
                     );
                   },
                 ),
-              // DropdownItemMenu(
-              //   id: "spending-goals",
-              //   label: widget.budget.income == true
-              //    ? "saving-goals".tr()
-              //    : "spending-goals".tr(),
-              //   icon: appStateSettings["outlinedIcons"]
-              //       ? Icons.fact_check_outlined
-              //       : Icons.fact_check_rounded,
-              //   action: () {
-              //     pushRoute(
-              //       context,
-              //       EditBudgetLimitsPage(
-              //         budget: widget.budget,
-              //       ),
-              //     );
-              //   },
-              // ),
+              DropdownItemMenu(
+                id: "sort-transactions",
+                label: "sort-transactions".tr(),
+                icon: appStateSettings["outlinedIcons"]
+                    ? Icons.sort_outlined
+                    : Icons.sort_rounded,
+                selected: transactionSort != TransactionSort.defaultSort,
+                action: () => selectSort(context),
+              ),
             ],
           ),
         ],
@@ -416,6 +482,7 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
                             ? widget.budget.budgetPk
                             : null,
                     budget: widget.budget,
+                    toCurrency: budgetCurrencyOf(context, widget.budget),
                     // Set to countUnassignedTransactons: false for the pie chart
                     //  includeAllSubCategories: showAllSubcategories,
                     // If implementing pie chart summary for subcategories, also need to implement ability to tap a subcategory from the pie chart
@@ -465,6 +532,11 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
                       (index, category) {
                         categoryEntries.add(
                           CategoryEntry(
+                            currencyKey:
+                                budgetCurrencyOf(context, widget.budget),
+                            limitRateDate: budgetRange.end.isBefore(DateTime.now())
+                                ? budgetRange.end
+                                : null,
                             alwaysHide:
                                 showAllCategoriesWithCategoryLimit == false &&
                                     category.transactionCount == -1,
@@ -508,6 +580,7 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
                             },
                             isAbsoluteSpendingLimit:
                                 widget.budget.isAbsoluteSpendingLimit,
+                            isIncomeBudget: widget.budget.income,
                             budgetLimit: budgetAmount,
                             categoryBudgetLimit: category.categoryBudgetLimit,
                             category: category.category,
@@ -620,6 +693,7 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
                                                 ? widget.budget.budgetPk
                                                 : null,
                                         budget: widget.budget,
+                                        toCurrency: budgetCurrencyOf(context, widget.budget),
                                         searchFilters: SearchFilters(
                                             paidStatus: [PaidStatus.notPaid]),
                                         paidOnly: false,
@@ -647,6 +721,22 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
                                                   100,
                                         );
                                       },
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: EdgeInsetsDirectional.only(
+                                      top: 6,
+                                      start: getHorizontalPaddingConstrained(
+                                              context) +
+                                          20,
+                                      end: getHorizontalPaddingConstrained(
+                                              context) +
+                                          20,
+                                    ),
+                                    child: BudgetLinkedBackLine(
+                                      budget: widget.budget,
+                                      budgetRange: budgetRange,
+                                      totalSpent: s.totalSpent,
                                     ),
                                   ),
                                   isPastBudget == true
@@ -892,48 +982,46 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
             dateDividerColor: pageBackgroundColor,
             transactionBackgroundColor: pageBackgroundColor,
             categoryTintColor: Theme.of(context).colorScheme.primary,
-            noResultsExtraWidget:
-                widget.budget.reoccurrence != BudgetReoccurence.custom &&
-                        isPastBudget == false &&
-                        isPastBudgetButCurrentPeriod == false
-                    ? Padding(
-                        padding: const EdgeInsetsDirectional.only(top: 20),
-                        child: ExtraInfoButton(
-                          onTap: () {
-                            pushRoute(
-                              context,
-                              PastBudgetsPage(budgetPk: widget.budget.budgetPk),
-                            );
-                          },
-                          text: "view-previous-budget-periods".tr(),
-                          icon: appStateSettings["outlinedIcons"]
-                              ? Icons.history_outlined
-                              : Icons.history_rounded,
-                          color: dynamicPastel(
-                            context,
-                            Theme.of(context).colorScheme.secondaryContainer,
-                            amountLight:
-                                appStateSettings["materialYou"] ? 0.25 : 0.4,
-                            amountDark:
-                                appStateSettings["materialYou"] ? 0.4 : 0.55,
-                          ),
-                          buttonIconColor: dynamicPastel(
-                              context,
-                              HexColor(widget.budget.colour,
-                                  defaultColor:
-                                      Theme.of(context).colorScheme.primary),
-                              amount: 0.5),
-                          buttonIconColorIcon: dynamicPastel(
-                              context,
-                              HexColor(widget.budget.colour,
-                                  defaultColor:
-                                      Theme.of(context).colorScheme.primary),
-                              amount: 0.7,
-                              inverse: true),
-                        ),
-                      )
-                    : SizedBox.shrink(),
+            noResultsExtraWidget: showBudgetHistory
+                ? Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 20),
+                    child: ExtraInfoButton(
+                      onTap: () {
+                        pushRoute(
+                          context,
+                          PastBudgetsPage(budgetPk: widget.budget.budgetPk),
+                        );
+                      },
+                      text: "view-previous-budget-periods".tr(),
+                      icon: appStateSettings["outlinedIcons"]
+                          ? Icons.history_outlined
+                          : Icons.history_rounded,
+                      color: dynamicPastel(
+                        context,
+                        Theme.of(context).colorScheme.secondaryContainer,
+                        amountLight:
+                            appStateSettings["materialYou"] ? 0.25 : 0.4,
+                        amountDark:
+                            appStateSettings["materialYou"] ? 0.4 : 0.55,
+                      ),
+                      buttonIconColor: dynamicPastel(
+                          context,
+                          HexColor(widget.budget.colour,
+                              defaultColor:
+                                  Theme.of(context).colorScheme.primary),
+                          amount: 0.5),
+                      buttonIconColorIcon: dynamicPastel(
+                          context,
+                          HexColor(widget.budget.colour,
+                              defaultColor:
+                                  Theme.of(context).colorScheme.primary),
+                          amount: 0.7,
+                          inverse: true),
+                    ),
+                  )
+                : SizedBox.shrink(),
             showTotalCashFlow: true,
+            sort: transactionSort,
             showExcludedBudgetTag: (Transaction transaction) =>
                 transaction.budgetFksExclude
                     ?.contains(widget.budget.budgetPk) ==
@@ -1138,8 +1226,7 @@ class _BudgetLineGraphState extends State<BudgetLineGraph> {
 
   @override
   Widget build(BuildContext context) {
-    double budgetAmount = budgetAmountToPrimaryCurrency(
-        Provider.of<AllWallets>(context, listen: true), widget.budget);
+    double budgetAmount = widget.budget.amount;
 
     return StreamBuilder<List<List<Transaction>>>(
       stream: mergedStreamsPastSpendingTotals,
@@ -1170,6 +1257,8 @@ class _BudgetLineGraphState extends State<BudgetLineGraph> {
               invertPolarity:
                   determineBudgetPolarity(widget.budget) == -1 ? true : false,
               appStateSettingsPassed: appStateSettings,
+              rates: watchDatedRatesOf(context),
+              toCurrency: budgetCurrencyOf(context, widget.budget),
             );
             List<Pair> points = calculatePoints(p);
 
@@ -1195,6 +1284,7 @@ class _BudgetLineGraphState extends State<BudgetLineGraph> {
               Padding(
                 padding: widget.padding,
                 child: LineChartWrapper(
+                  currencyKey: budgetCurrencyOf(context, widget.budget),
                   keepHorizontalLineInView:
                       widget.selectedCategory == null ? true : false,
                   color: lineColor,
@@ -1318,8 +1408,7 @@ class _TotalSpentState extends State<TotalSpent> {
 
   @override
   Widget build(BuildContext context) {
-    double budgetAmount = budgetAmountToPrimaryCurrency(
-        Provider.of<AllWallets>(context, listen: true), widget.budget);
+    double budgetAmount = widget.budget.amount;
 
     return GestureDetector(
       onTap: () {
@@ -1331,11 +1420,12 @@ class _TotalSpentState extends State<TotalSpent> {
       },
       child: AnimatedSwitcher(
         duration: Duration(milliseconds: 200),
+        // The budget amount moves under the total when both don't fit on one
+        // line.
         child: IntrinsicWidth(
           child: budgetAmount - widget.totalSpent >= 0
-              ? Row(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  crossAxisAlignment: CrossAxisAlignment.end,
+              ? Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.end,
                   children: [
                     Container(
                       child: CountNumber(
@@ -1347,6 +1437,7 @@ class _TotalSpentState extends State<TotalSpent> {
                         textBuilder: (number) {
                           return TextFont(
                             text: convertToMoney(
+                                currencyKey: budgetCurrencyOf(context, widget.budget),
                                 Provider.of<AllWallets>(context), number,
                                 finalNumber: showTotalSpent
                                     ? widget.totalSpent
@@ -1366,6 +1457,7 @@ class _TotalSpentState extends State<TotalSpent> {
                       child: TextFont(
                         text: getBudgetSpentText(widget.budget.income) +
                             convertToMoney(
+                                currencyKey: budgetCurrencyOf(context, widget.budget),
                                 Provider.of<AllWallets>(context), budgetAmount),
                         fontSize: 15,
                         textAlign: TextAlign.start,
@@ -1375,9 +1467,8 @@ class _TotalSpentState extends State<TotalSpent> {
                     ),
                   ],
                 )
-              : Row(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  crossAxisAlignment: CrossAxisAlignment.end,
+              : Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.end,
                   children: [
                     Container(
                       child: CountNumber(
@@ -1389,6 +1480,7 @@ class _TotalSpentState extends State<TotalSpent> {
                         textBuilder: (number) {
                           return TextFont(
                             text: convertToMoney(
+                                currencyKey: budgetCurrencyOf(context, widget.budget),
                                 Provider.of<AllWallets>(context), number,
                                 finalNumber: showTotalSpent
                                     ? widget.totalSpent
@@ -1408,6 +1500,7 @@ class _TotalSpentState extends State<TotalSpent> {
                       child: TextFont(
                         text: getBudgetOverSpentText(widget.budget.income) +
                             convertToMoney(
+                                currencyKey: budgetCurrencyOf(context, widget.budget),
                                 Provider.of<AllWallets>(context), budgetAmount),
                         fontSize: 15,
                         textAlign: TextAlign.start,

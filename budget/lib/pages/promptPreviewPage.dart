@@ -1,0 +1,408 @@
+import 'dart:convert';
+
+import 'package:budget/colors.dart';
+import 'package:budget/functions.dart';
+import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/saveBottomButton.dart';
+import 'package:budget/widgets/tappable.dart';
+import 'package:budget/widgets/textWidgets.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+
+// Returns the colour of secondary text on the Gemini screens: the text colour at 70 %, which stays
+// readable on their cards in both themes.
+Color geminiSecondaryText(BuildContext context) =>
+    getColor(context, "black").withValues(alpha: 0.7);
+
+// Returns a file size as people read it: "980 B", "412 KB", "1.2 MB". A no-break space keeps the
+// number and the unit on one line.
+String formatByteSize(int bytes) {
+  if (bytes < 1024) return bytes.toString() + "\u00A0B";
+  if (bytes < 1024 * 1024) {
+    return (bytes / 1024).round().toString() + "\u00A0KB";
+  }
+  return (bytes / (1024 * 1024)).toStringAsFixed(1) + "\u00A0MB";
+}
+
+// Returns an attachment's description: its type, its size as sent and, for an image, its pixel size.
+String attachmentDescription(GeminiAttachment attachment) {
+  List<String> parts = [attachment.mimeType];
+  if (attachment.width != null && attachment.height != null) {
+    parts.add(attachment.width.toString() +
+        " × " +
+        attachment.height.toString() +
+        " px");
+  }
+  parts.add("gemini-size-as-sent".tr(args: [formatByteSize(attachment.size)]));
+  return parts.join(" · ");
+}
+
+String geminiImageCount(int count) => count == 1
+    ? "gemini-image-one".tr()
+    : "gemini-images".tr(args: [count.toString()]);
+
+String geminiFileCount(int count) => count == 1
+    ? "gemini-file-one".tr()
+    : "gemini-files".tr(args: [count.toString()]);
+
+String _modelLine(GeminiRequest request) => "gemini-model-line".tr(args: [
+      request.model,
+      request.temperature.toString(),
+    ]);
+
+String _prettySchema(Map<String, Object?> schema) =>
+    JsonEncoder.withIndent("  ").convert(schema);
+
+// Returns the whole request as plain text, for Copy Text.
+String promptPreviewText(GeminiRequest request) {
+  StringBuffer text = StringBuffer();
+  text.writeln(_modelLine(request));
+  text.writeln();
+  text.writeln("gemini-instructions".tr());
+  text.writeln(request.instructions);
+  text.writeln();
+  text.writeln("gemini-data".tr());
+  if (request.data.isEmpty) text.writeln("gemini-none".tr());
+  for (int i = 0; i < request.data.length; i++) {
+    String? label = request.dataLabel(i);
+    if (label != null) text.writeln(label + ":");
+    text.writeln(request.data[i]);
+    text.writeln();
+  }
+  if (request.data.isEmpty) text.writeln();
+  text.writeln("gemini-attachments".tr());
+  if (request.attachments.isEmpty) text.writeln("gemini-none".tr());
+  for (GeminiAttachment attachment in request.attachments) {
+    text.writeln(attachment.name + " · " + attachmentDescription(attachment));
+  }
+  text.writeln();
+  text.writeln("gemini-response-format".tr());
+  text.write(request.responseSchema == null
+      ? "gemini-plain-text".tr()
+      : _prettySchema(request.responseSchema!));
+  return text.toString();
+}
+
+// The exact request a Gemini call sends: Instructions, Data, Attachments and the response format.
+// It renders the same GeminiRequest object that GeminiClient encodes.
+class PromptPreviewPage extends StatelessWidget {
+  const PromptPreviewPage({required this.request, this.sendLabel, super.key});
+
+  final GeminiRequest request;
+  // The send button's label when the page opens from the Ask Gemini sheet. The page then pops true
+  // when the user presses it. Without a label the page only shows the request.
+  final String? sendLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return PageFramework(
+      title: "prompt-preview".tr(),
+      dragDownToDismiss: true,
+      horizontalPaddingConstrained: true,
+      staticOverlay: Align(
+        alignment: AlignmentDirectional.bottomCenter,
+        child: AddGradientOnTop(
+          child: Padding(
+            padding: EdgeInsetsDirectional.only(
+              start: 13,
+              end: 13,
+              bottom: 10 + MediaQuery.viewPaddingOf(context).bottom,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Button(
+                    label: "gemini-copy-text".tr(),
+                    expandedLayout: true,
+                    color: sendLabel == null
+                        ? null
+                        : Theme.of(context).colorScheme.tertiaryContainer,
+                    textColor: sendLabel == null
+                        ? null
+                        : Theme.of(context).colorScheme.onTertiaryContainer,
+                    onTap: () => copyToClipboard(promptPreviewText(request),
+                        customSnackbarDescription: "prompt-preview".tr()),
+                  ),
+                ),
+                if (sendLabel != null) ...[
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Button(
+                      label: sendLabel!,
+                      expandedLayout: true,
+                      onTap: () => popRoute(context, true),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+      listWidgets: [
+        PromptPreviewContent(request: request),
+        SizedBox(height: 110),
+      ],
+    );
+  }
+}
+
+class PromptPreviewContent extends StatelessWidget {
+  const PromptPreviewContent({required this.request, super.key});
+
+  final GeminiRequest request;
+
+  @override
+  Widget build(BuildContext context) {
+    int imageCount = request.attachments.where((a) => a.isImage).length;
+    int fileCount = request.attachments.length - imageCount;
+    List<String> attachmentCounts = [
+      if (imageCount > 0) geminiImageCount(imageCount),
+      if (fileCount > 0) geminiFileCount(fileCount),
+    ];
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFont(
+            text: _modelLine(request),
+            fontSize: 14,
+            maxLines: 3,
+            textColor: geminiSecondaryText(context),
+          ),
+          _SectionHeader(
+            title: "gemini-instructions".tr(),
+            note: "gemini-characters"
+                .tr(args: [request.instructions.length.toString()]),
+          ),
+          PromptSentText(text: request.instructions),
+          _SectionHeader(
+            title: "gemini-data".tr(),
+            note: request.data.isEmpty
+                ? "gemini-none".tr()
+                : "gemini-sent-as-text".tr(),
+          ),
+          for (int i = 0; i < request.data.length; i++) ...[
+            if (request.dataLabel(i) != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(bottom: 4, top: 2),
+                child: TextFont(
+                  text: request.dataLabel(i)!,
+                  fontSize: 13,
+                  maxLines: 3,
+                  textColor: geminiSecondaryText(context),
+                ),
+              ),
+            PromptSentText(text: request.data[i]),
+            SizedBox(height: 8),
+          ],
+          _SectionHeader(
+            title: "gemini-attachments".tr(),
+            note: request.attachments.isEmpty
+                ? "gemini-none".tr()
+                : attachmentCounts.join(", "),
+          ),
+          for (GeminiAttachment attachment in request.attachments)
+            PromptPreviewAttachmentRow(attachment: attachment),
+          _SectionHeader(
+            title: "gemini-response-format".tr(),
+            note: request.responseSchema == null
+                ? "gemini-plain-text".tr()
+                : "gemini-json-schema".tr(),
+          ),
+          if (request.responseSchema != null)
+            _SchemaBlock(schema: request.responseSchema!),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.title, required this.note});
+
+  final String title;
+  final String note;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(top: 18, bottom: 6),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.end,
+        spacing: 12,
+        children: [
+          TextFont(
+            text: title,
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            textColor: Theme.of(context).colorScheme.primary,
+          ),
+          TextFont(
+            text: note,
+            fontSize: 13,
+            textColor: geminiSecondaryText(context),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// A block of text that the request sends exactly as shown.
+class PromptSentText extends StatelessWidget {
+  const PromptSentText({required this.text, super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: getColor(context, "lightDarkAccentHeavyLight"),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: SelectableText(
+        text,
+        style: TextStyle(
+          fontFamily: "monospace",
+          fontFamilyFallback: ["Courier New", "Courier"],
+          fontSize: 13,
+          height: 1.45,
+          color: getColor(context, "black"),
+        ),
+      ),
+    );
+  }
+}
+
+// One attachment as it is sent: name, type, size and, for an image, its pixel size.
+class PromptPreviewAttachmentRow extends StatelessWidget {
+  const PromptPreviewAttachmentRow({required this.attachment, super.key});
+
+  final GeminiAttachment attachment;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsetsDirectional.only(bottom: 8),
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: getColor(context, "lightDarkAccentHeavyLight"),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 28,
+            child: Icon(
+              attachment.isImage
+                  ? (appStateSettings["outlinedIcons"]
+                      ? Icons.image_outlined
+                      : Icons.image_rounded)
+                  : (appStateSettings["outlinedIcons"]
+                      ? Icons.insert_drive_file_outlined
+                      : Icons.insert_drive_file_rounded),
+              size: 22,
+              color: Theme.of(context).colorScheme.secondary,
+            ),
+          ),
+          SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextFont(text: attachment.name, fontSize: 15, maxLines: 3),
+                SizedBox(height: 2),
+                TextFont(
+                  text: attachmentDescription(attachment),
+                  fontSize: 13,
+                  maxLines: 3,
+                  textColor: geminiSecondaryText(context),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// The answer's JSON schema, folded until the user opens it.
+class _SchemaBlock extends StatefulWidget {
+  const _SchemaBlock({required this.schema});
+
+  final Map<String, Object?> schema;
+
+  @override
+  State<_SchemaBlock> createState() => _SchemaBlockState();
+}
+
+class _SchemaBlockState extends State<_SchemaBlock> {
+  bool open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Tappable(
+          onTap: () => setState(() => open = !open),
+          borderRadius: 10,
+          color: getColor(context, "lightDarkAccentHeavyLight"),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 12, vertical: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextFont(
+                    text: open
+                        ? "gemini-hide-schema".tr()
+                        : "gemini-show-schema".tr(),
+                    fontSize: 15,
+                    maxLines: 2,
+                  ),
+                ),
+                Icon(
+                  open
+                      ? Icons.expand_less_rounded
+                      : Icons.expand_more_rounded,
+                  color: Theme.of(context).colorScheme.secondary,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (open) ...[
+          SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: getColor(context, "lightDarkAccentHeavyLight"),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: SelectableText(
+              _prettySchema(widget.schema),
+              style: TextStyle(
+                fontFamily: "monospace",
+                fontFamilyFallback: ["Courier New", "Courier"],
+                fontSize: 12,
+                height: 1.4,
+                color: getColor(context, "black"),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}

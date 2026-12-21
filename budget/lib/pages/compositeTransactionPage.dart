@@ -1,0 +1,1178 @@
+import 'dart:convert';
+
+import 'package:budget/colors.dart';
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart';
+import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/pages/editTagsPage.dart';
+import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionLinks.dart' show refundItemsDraft;
+import 'package:budget/struct/uploadAttachment.dart';
+import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/categoryIcon.dart';
+import 'package:budget/widgets/compositeItemSheet.dart';
+import 'package:budget/widgets/dropdownSelect.dart';
+import 'package:budget/widgets/externalTransactionChip.dart';
+import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/framework/popupFramework.dart';
+import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/linkPickerSheet.dart' show openRefundItemsSheet;
+import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/saveBottomButton.dart';
+import 'package:budget/widgets/selectAmount.dart';
+import 'package:budget/widgets/selectCategory.dart';
+import 'package:budget/widgets/selectChips.dart';
+import 'package:budget/widgets/openSnackbar.dart';
+import 'package:budget/widgets/receiptScanFlow.dart';
+import 'package:budget/widgets/tappable.dart';
+import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionEntry/compositeRows.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
+import 'package:budget/widgets/transactionExchangeRate.dart';
+import 'package:budget/widgets/transactionLinksSection.dart' show openAddRefund;
+import 'package:budget/widgets/watchAllWallets.dart' show allLinksOf;
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+// Opens the editor of a saved composite, with the sheet of item `itemPk` open when it is given.
+Future<void> openCompositeEditor(BuildContext context, String compositePk,
+    {String? itemPk}) async {
+  CompositeDraft? draft = await loadCompositeDraft(database, compositePk);
+  if (draft == null || !context.mounted) return;
+  await pushRoute(
+      context, CompositeTransactionPage(draft: draft, openItemPk: itemPk));
+}
+
+// Opens the editor on a transaction to split it into items. Nothing is saved until the user saves.
+// Without a context the page opens on the app's navigator. With `scan`, the editor starts a receipt
+// scan as it opens.
+Future<void> openSplitEditor(BuildContext? context, Transaction transaction,
+    {bool scan = false}) async {
+  if (!canSplit(transaction)) return;
+  Map<String, List<String>> tags =
+      await database.getTagPksOfTransactions([transaction.transactionPk]);
+  if (context != null && !context.mounted) return;
+  await pushRoute(
+    context,
+    CompositeTransactionPage(
+      draft: draftFromTransaction(transaction,
+          tagPks: tags[transaction.transactionPk]),
+      splitting: true,
+      startWithScan: scan,
+    ),
+  );
+}
+
+// Describes everything the user can change in a draft, so the editor can tell whether there is
+// anything to discard.
+String draftSignature(CompositeDraft d) => jsonEncode({
+      "name": d.name,
+      "note": d.note,
+      "wallet": d.walletPk,
+      "date": d.date.toIso8601String(),
+      "paid": d.paid,
+      "total": d.total,
+      "rate": [d.exchangeRate, d.exchangeRateCurrency, d.exchangeRateOrigin?.index],
+      "rest": [d.restCategoryPk, d.restSubCategoryPk],
+      "items": [
+        for (CompositeItemDraft i in d.items)
+          [
+            i.transactionPk,
+            i.name,
+            i.amount,
+            i.kind.index,
+            i.categoryPk,
+            i.subCategoryPk,
+            i.note,
+            i.tagPks,
+            i.objectiveFk,
+            i.budgetFksExclude,
+            i.quantity,
+            i.quantityUnit,
+            i.unitPrice,
+            i.transferWalletPk,
+            i.legAmount,
+            i.linkedTransactionFk,
+            i.linkType?.index,
+          ]
+      ],
+    });
+
+// The editor of a composite transaction: its total, title, date, account and shared tags and note,
+// and its items, each edited in a sheet of its own.
+class CompositeTransactionPage extends StatefulWidget {
+  const CompositeTransactionPage({
+    required this.draft,
+    this.openItemPk,
+    this.splitting = false,
+    this.startWithScan = false,
+    super.key,
+  });
+  final CompositeDraft draft;
+  // The item whose sheet opens with the page.
+  final String? openItemPk;
+  // Whether the page splits a plain transaction: nothing is saved yet.
+  final bool splitting;
+  // Whether the page starts a receipt scan as it opens.
+  final bool startWithScan;
+
+  @override
+  State<CompositeTransactionPage> createState() =>
+      _CompositeTransactionPageState();
+}
+
+class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
+  late CompositeDraft draft = widget.draft;
+  late String savedSignature = draftSignature(draft);
+  late TextEditingController titleController =
+      TextEditingController(text: draft.name);
+  late TextEditingController noteController =
+      TextEditingController(text: draft.note);
+  bool saving = false;
+  // Receipt photos that upload to Drive when the composite is saved, their links going in the note.
+  List<GeminiAttachment> receiptPhotos = [];
+
+  bool get isNew => draft.compositePk == null;
+
+  // The transactions the items give money back for, by key.
+  Map<String, Transaction> linkTargets = {};
+
+  Future<void> loadLinkTargets() async {
+    List<String> pks = [
+      for (CompositeItemDraft item in draft.items)
+        if (item.linkedTransactionFk != null) item.linkedTransactionFk!
+    ];
+    if (pks.isEmpty) return;
+    List<Transaction> rows = await database.getTransactionsFromPk(pks);
+    if (!mounted) return;
+    setState(() => linkTargets = {for (Transaction t in rows) t.transactionPk: t});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    loadLinkTargets();
+    if (widget.openItemPk != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        int index =
+            draft.items.indexWhere((i) => i.transactionPk == widget.openItemPk);
+        if (index >= 0) editItem(index);
+      });
+    }
+    if (widget.startWithScan) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => scanReceipt());
+    }
+  }
+
+  @override
+  void dispose() {
+    titleController.dispose();
+    noteController.dispose();
+    super.dispose();
+  }
+
+  TransactionWallet? get account =>
+      Provider.of<AllWallets>(context, listen: false).indexedByPk[draft.walletPk];
+
+  double get shownTotal => draft.keepTotal ? draft.total! : draft.itemsSum;
+
+  // The total as a transaction, for the rate line and the amount colours.
+  Transaction summaryRow(String? categoryPk) => Transaction(
+        transactionPk: draft.compositePk ?? "-1",
+        name: draft.name,
+        amount: shownTotal,
+        note: "",
+        categoryFk: categoryPk ?? balanceCorrectionCategoryPk,
+        walletFk: draft.walletPk,
+        dateCreated: draft.date,
+        income: shownTotal > 0,
+        paid: draft.paid,
+        skipPaid: draft.skipPaid,
+        exchangeRate: draft.exchangeRate,
+        exchangeRateCurrency: draft.exchangeRateCurrency,
+        exchangeRateOrigin: draft.exchangeRateOrigin,
+      );
+
+  void leave() {
+    draft.name = titleController.text.trim();
+    draft.note = noteController.text;
+    if (draftSignature(draft) == savedSignature) {
+      popRoute(context);
+    } else {
+      discardChangesPopup(context, forceShow: true);
+    }
+  }
+
+  Future<void> setTotal() async {
+    double? entered;
+    await openBottomSheet(
+      context,
+      fullSnap: true,
+      PopupFramework(
+        title: "enter-amount".tr(),
+        hasPadding: false,
+        underTitleSpace: false,
+        child: SelectAmount(
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
+          walletPkForCurrency: draft.walletPk,
+          onlyShowCurrencyIcon: true,
+          amountPassed: shownTotal == 0
+              ? ""
+              : removeTrailingZeroes(shownTotal.abs().toString()),
+          setSelectedAmount: (amount, _) => entered = amount,
+          next: () => popRoute(context),
+          nextLabel: "set-amount".tr(),
+        ),
+      ),
+    );
+    if (entered == null) return;
+    setState(() {
+      bool income = draft.itemsSum > 0 || (draft.total ?? 0) > 0;
+      draft.total = income ? entered!.abs() : -entered!.abs();
+      applyKeepTotal(draft, null);
+    });
+  }
+
+  void setKeepTotal(bool on) {
+    setState(() {
+      if (on) {
+        draft.total = draft.itemsSum;
+      } else {
+        // The Not itemized difference becomes part of the total that the items make up.
+        draft.total = null;
+      }
+    });
+  }
+
+  Future<void> editItem(int? index) async {
+    bool isNewItem = index == null;
+    CompositeItemDraft item = isNewItem
+        ? CompositeItemDraft(
+            amount: draft.notItemized != 0 ? draft.notItemized : 0,
+            kind: draft.notItemized > 0
+                ? CompositeItemKind.income
+                : CompositeItemKind.expense,
+            tagPks: [...sharedTags(draft.items), ...draft.newItemTagPks],
+          )
+        : draft.items[index];
+    CompositeItemSheetResult? result = await openCompositeItemSheet(
+      context,
+      item: item,
+      draft: draft,
+      isNew: isNewItem,
+    );
+    if (result == null || !mounted) return;
+    int? rest;
+    setState(() {
+      if (result.deleted) {
+        draft.items.removeAt(index!);
+        applyKeepTotal(draft, null);
+      } else if (isNewItem) {
+        draft.items.add(result.item!);
+        applyKeepTotal(draft, draft.items.length - 1);
+      } else {
+        draft.items[index] = result.item!;
+        applyKeepTotal(draft, index);
+      }
+      rest = draft.restIndex;
+    });
+    if (draft.keepTotal && rest != null && !result.deleted) {
+      openSnackbar(SnackbarMessage(
+        title: "rest-amount".tr(args: [
+          convertToMoney(Provider.of<AllWallets>(context, listen: false),
+              draft.items[rest!].amount,
+              currencyKey: account?.currency)
+        ]),
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.receipt_long_outlined
+            : Icons.receipt_long_rounded,
+      ));
+    }
+  }
+
+  void setSharedTags(List<String> tagPks) =>
+      setState(() => setSharedTagsOf(draft, tagPks));
+
+  Future<void> save() async {
+    if (saving) return;
+    draft.name = titleController.text.trim();
+    draft.note = noteController.text;
+    setState(() => saving = true);
+    try {
+      if (receiptPhotos.isNotEmpty) await attachReceiptPhotos();
+      String? compositePk = await saveComposite(database, draft);
+      // Pops the saved entry: the composite, or the transaction it dissolved into.
+      CashcavalEntryRef? saved = compositePk != null
+          ? CashcavalEntryRef(compositePk: compositePk)
+          : draft.items.length == 1
+              ? CashcavalEntryRef(transactionPk: draft.items.single.transactionPk)
+              : null;
+      if (mounted) popRoute(context, saved);
+    } on CompositeError catch (e) {
+      openSnackbar(SnackbarMessage(
+        title: e.reason.tr(),
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.warning_outlined
+            : Icons.warning_rounded,
+      ));
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  // Fills the items from a receipt scan. Items already there are replaced once the user agrees.
+  Future<void> scanReceipt() async {
+    draft.name = titleController.text.trim();
+    draft.note = noteController.text;
+    if (draft.items.isNotEmpty) {
+      bool replace = false;
+      await openPopup(
+        context,
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.document_scanner_outlined
+            : Icons.document_scanner_rounded,
+        title: "replace-items-question"
+            .tr(args: [draft.items.length.toString()]),
+        description: "replace-items-description".tr(),
+        onSubmitLabel: "replace".tr(),
+        onSubmit: () {
+          replace = true;
+          popRoute(context);
+        },
+        onCancelLabel: "cancel".tr(),
+        onCancel: () => popRoute(context),
+      );
+      if (!replace || !mounted) return;
+    }
+    ReceiptScanOutcome? outcome = await scanReceiptInto(context, draft);
+    if (outcome == null || !mounted) return;
+    setState(() {
+      titleController.text = draft.name;
+      receiptPhotos = outcome.photos;
+    });
+  }
+
+  // Uploads the receipt photos and adds their links to the note. A failed upload leaves the note as
+  // it is and says so; the composite still saves.
+  Future<void> attachReceiptPhotos() async {
+    List<GeminiAttachment> photos = receiptPhotos;
+    Object? failure;
+    dynamic links = await openLoadingPopupTryCatch(
+      () => uploadReceiptPhotos(photos),
+      context: context,
+      onError: (e) => failure = e,
+    );
+    if (links is List<String> && links.isNotEmpty) {
+      draft.note = [
+        if (draft.note.trim().isNotEmpty) draft.note.trimRight(),
+        ...links,
+      ].join("\n");
+      noteController.text = draft.note;
+      receiptPhotos = [];
+    } else if (failure != null) {
+      openSnackbar(SnackbarMessage(
+        title: "error-attaching-file".tr(),
+        description: failure.toString(),
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.warning_outlined
+            : Icons.warning_rounded,
+      ));
+    }
+  }
+
+  Future<void> mergeItems() async {
+    if (draft.compositePk == null) return;
+    List<CompositeItemDraft> flows =
+        draft.items.where((i) => !i.isTransfer).toList();
+    List<CompositeItemDraft> transfers =
+        draft.items.where((i) => i.isTransfer).toList();
+    String? largest = (flows.toList()
+          ..sort((a, b) => b.amount.abs().compareTo(a.amount.abs())))
+        .firstOrNull
+        ?.categoryPk;
+    TransactionCategory? selected =
+        largest == null ? null : await database.getCategoryInstanceOrNull(largest);
+    if (!mounted) return;
+    AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
+    await openBottomSheet(
+      context,
+      StatefulBuilder(builder: (context, setSheetState) {
+        return PopupFramework(
+          title: "merge-items-question".tr(args: [flows.length.toString()]),
+          subtitle: "merge-items-category".tr(),
+          child: Column(
+            children: [
+              SelectCategory(
+                horizontalList: true,
+                popRoute: false,
+                selectedCategory: selected,
+                hideCategoryFks: const [balanceCorrectionCategoryPk],
+                setSelectedCategory: (c) => setSheetState(() => selected = c),
+              ),
+              for (CompositeItemDraft t in transfers)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(top: 10),
+                  child: TextFont(
+                    text: "merge-transfer-stays".tr(args: [
+                      wallets.indexedByPk[t.transferWalletPk]?.name ?? "",
+                      convertToMoney(wallets, t.amount,
+                          currencyKey: account?.currency),
+                    ]),
+                    fontSize: 14,
+                    maxLines: 3,
+                    textColor: getColor(context, "textLight"),
+                  ),
+                ),
+              SizedBox(height: 15),
+              Button(
+                label: "merge-items".tr(),
+                expandedLayout: true,
+                disabled: selected == null,
+                onTap: () async {
+                  await mergeComposite(
+                      database, draft.compositePk!, selected!.categoryPk);
+                  popRoute(context);
+                  if (mounted) popRoute(this.context);
+                },
+              ),
+            ],
+          ),
+        );
+      }),
+    );
+  }
+
+  Future<void> deleteAll() async {
+    if (draft.compositePk == null) return;
+    AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
+    List<String> legs = [
+      for (CompositeItemDraft t in draft.items)
+        if (t.isTransfer && t.transferWalletPk != null)
+          "and-amount-in-account".tr(args: [
+            convertToMoney(wallets, -t.amount,
+                currencyKey: wallets.indexedByPk[t.transferWalletPk]?.currency),
+            wallets.indexedByPk[t.transferWalletPk]?.name ?? "",
+          ])
+    ];
+    await openPopup(
+      context,
+      title: "delete-composite-question"
+          .tr(args: [draft.items.length.toString()]),
+      description: legs.isEmpty ? null : legs.join("\n"),
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.delete_outlined
+          : Icons.delete_rounded,
+      onSubmitLabel: "delete".tr(),
+      onSubmit: () async {
+        await deleteComposite(database, draft.compositePk!);
+        popRoute(context);
+        if (mounted) popRoute(context);
+      },
+      onCancelLabel: "cancel".tr(),
+      onCancel: () => popRoute(context),
+    );
+  }
+
+  // Asks which items came back and opens the refund for them: the add page for one item, a new
+  // receipt with a linked item each for more.
+  Future<void> refundItems() async {
+    List<Transaction>? chosen =
+        await openRefundItemsSheet(context, draft.compositePk!);
+    if (chosen == null || chosen.isEmpty || !mounted) return;
+    if (chosen.length == 1) {
+      await openAddRefund(context, chosen.first);
+      return;
+    }
+    CompositeDraft refund =
+        await refundItemsDraft(database, chosen, name: draft.name);
+    if (!mounted) return;
+    await pushRoute(context, CompositeTransactionPage(draft: refund));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    AllWallets wallets = Provider.of<AllWallets>(context);
+    String? blocker = saveBlocker(draft);
+    return WillPopScope(
+      onWillPop: () async {
+        leave();
+        return false;
+      },
+      child: StreamBuilder<List<TransactionCategory>>(
+        stream: database.watchAllCategories(),
+        builder: (context, snapshot) {
+          Map<String, TransactionCategory> categories = {
+            for (TransactionCategory c in snapshot.data ?? []) c.categoryPk: c
+          };
+          String? mainCategoryPk = mainCategoryOf(draft);
+          return PageFramework(
+            belowAppBarPaddingWhenCenteredTitleSmall: 0,
+            resizeToAvoidBottomInset: true,
+            title: widget.splitting
+                ? "split-into-items".tr()
+                : isNew
+                    ? "add-transaction".tr()
+                    : "edit-transaction".tr(),
+            dragDownToDismiss: true,
+            onBackButton: leave,
+            onDragDownToDismiss: leave,
+            actions: [
+              if (!isNew)
+                CustomPopupMenuButton(
+                  showButtons: false,
+                  keepOutFirst: false,
+                  items: [
+                    if (draft.items.any((i) => !i.isTransfer))
+                      DropdownItemMenu(
+                        id: "merge-items",
+                        label: "merge-items".tr(),
+                        icon: appStateSettings["outlinedIcons"]
+                            ? Icons.merge_outlined
+                            : Icons.merge_rounded,
+                        action: mergeItems,
+                      ),
+                    if (draft.items.any((i) =>
+                        !i.isTransfer &&
+                        i.amount < 0 &&
+                        i.linkedTransactionFk == null))
+                      DropdownItemMenu(
+                        id: "refund-items",
+                        label: "refund-items".tr(),
+                        icon: appStateSettings["outlinedIcons"]
+                            ? Icons.undo_outlined
+                            : Icons.undo_rounded,
+                        action: refundItems,
+                      ),
+                    DropdownItemMenu(
+                      id: "delete",
+                      label: "delete".tr(),
+                      icon: appStateSettings["outlinedIcons"]
+                          ? Icons.delete_outlined
+                          : Icons.delete_rounded,
+                      action: deleteAll,
+                    ),
+                  ],
+                ),
+            ],
+            staticOverlay: Align(
+              alignment: AlignmentDirectional.bottomCenter,
+              child: AddGradientOnTop(
+                child: Button(
+                  key: const ValueKey("composite-save"),
+                  hasBottomExtraSafeArea: true,
+                  expandToFillBottomExtraSafeArea: true,
+                  customBorderRadius: bottomBarBorderRadius,
+                  disabled: blocker != null || saving,
+                  label: blocker != null
+                      ? blocker.tr()
+                      : isNew && !widget.splitting
+                          ? "add-transaction".tr()
+                          : "save-changes".tr(),
+                  onTap: save,
+                ),
+              ),
+            ),
+            listWidgets: [
+              totalHeader(wallets, categories[mainCategoryPk]),
+              SizedBox(height: 10),
+              TitleInput(
+                titleInputController: titleController,
+                clearWhenUnfocused: true,
+                alsoSearchCategories: false,
+                setSelectedTitle: (title) => draft.name = title,
+                setSelectedCategory: (_) {},
+                setSelectedSubCategory: (_) {},
+              ),
+              SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
+                child: DateButton(
+                  key: ValueKey(draft.date.toString()),
+                  internalPadding: const EdgeInsetsDirectional.only(
+                      start: 12, bottom: 6, top: 6, end: 8),
+                  initialSelectedDate: draft.date,
+                  initialSelectedTime:
+                      TimeOfDay(hour: draft.date.hour, minute: draft.date.minute),
+                  setSelectedDate: (date) => setState(() => draft.date = date),
+                  setSelectedTime: (time) => setState(() => draft.date = draft
+                      .date
+                      .copyWith(hour: time.hour, minute: time.minute)),
+                ),
+              ),
+              if (wallets.activeWith(draft.walletPk).length > 1)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(top: 5),
+                  child: SelectChips(
+                    allowMultipleSelected: false,
+                    items: wallets.activeWith(draft.walletPk),
+                    getLabel: (TransactionWallet w) =>
+                        getWalletStringName(wallets, w),
+                    getSelected: (TransactionWallet w) =>
+                        w.walletPk == draft.walletPk,
+                    onSelected: (TransactionWallet w) => setState(() {
+                      if (wallets.indexedByPk[draft.walletPk]?.currency !=
+                          w.currency) {
+                        draft.exchangeRate = null;
+                        draft.exchangeRateCurrency = null;
+                        draft.exchangeRateOrigin = null;
+                      }
+                      draft.walletPk = w.walletPk;
+                    }),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsetsDirectional.only(
+                    start: 22, end: 22, top: 8, bottom: 4),
+                child: SelectIncludeAmount(
+                  selectedPaid: draft.paid,
+                  onSwitched: (value) => setState(() => draft.paid = value),
+                ),
+              ),
+              // The bank rows that saw the composite (EA-30).
+              if (!isNew)
+                ExternalTransactionChip(
+                  entry: CashcavalEntryRef(compositePk: draft.compositePk!),
+                ),
+              itemsCard(wallets, categories, mainCategoryPk),
+              SizedBox(height: 12),
+              TagPicker(
+                selectedTagPks: draft.items.isEmpty
+                    ? draft.newItemTagPks
+                    : sharedTags(draft.items),
+                onChanged: setSharedTags,
+              ),
+              SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsetsDirectional.symmetric(horizontal: 22),
+                child: TransactionNotesTextInput(
+                  noteInputController: noteController,
+                  setNotesInputFocused: (_) {},
+                  setSelectedNoteController: (note, {setInput = true}) {
+                    draft.note = note;
+                    if (setInput) noteController.text = note;
+                  },
+                ),
+              ),
+              SizedBox(height: 120),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget totalHeader(AllWallets wallets, TransactionCategory? mainCategory) {
+    Color tint = dynamicPastel(
+      context,
+      HexColor(
+        mainCategory?.colour,
+        defaultColor: dynamicPastel(
+          context,
+          Theme.of(context).colorScheme.primary,
+          amount: appStateSettings["materialYou"] ? 0.55 : 0.2,
+        ),
+      ),
+      amount: 0.35,
+    );
+    double total = shownTotal;
+    return Container(
+      color: tint,
+      child: Column(
+        children: [
+          Tappable(
+            key: const ValueKey("composite-total"),
+            color: Colors.transparent,
+            onTap: setTotal,
+            child: Container(
+              height: 110,
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 22),
+              child: Row(
+                children: [
+                  CategoryIcon(
+                    categoryPk: "-1",
+                    category: TransactionCategory(
+                      categoryPk: "-1",
+                      name: "",
+                      colour: mainCategory?.colour,
+                      iconName: "bill.png",
+                      dateCreated: draft.date,
+                      order: 0,
+                      income: total > 0,
+                      archived: false,
+                    ),
+                    size: 50,
+                    noBackground: true,
+                    tintEnabled: false,
+                    canEditByLongPress: false,
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: TextFont(
+                      text: (total < 0 ? "−" : total > 0 ? "+" : "") +
+                          convertToMoney(wallets, total.abs(),
+                              currencyKey: account?.currency,
+                              decimals: account?.decimals),
+                      fontSize: 32,
+                      fontWeight: FontWeight.bold,
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      autoSizeText: true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          TransactionRateLine(
+            transaction: summaryRow(mainCategory?.categoryPk),
+            onChanged: (FixedRateChoice choice) => setState(() {
+              draft.exchangeRate = choice.rate;
+              draft.exchangeRateCurrency = choice.currency;
+              draft.exchangeRateOrigin = choice.origin;
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget itemsCard(AllWallets wallets, Map<String, TransactionCategory> categories,
+      String? mainCategoryPk) {
+    int? rest = draft.restIndex;
+    int categoryCount = draft.categoryPks.length;
+    List<String> counts = [
+      draft.items.length == 1
+          ? "one-item".tr()
+          : "n-items".tr(args: [draft.items.length.toString()]),
+      if (categoryCount > 0)
+        categoryCount == 1
+            ? "one-category".tr()
+            : "n-categories".tr(args: [categoryCount.toString()]),
+      if (draft.transferCount > 0)
+        draft.transferCount == 1
+            ? "one-transfer".tr()
+            : "n-transfers".tr(args: [draft.transferCount.toString()]),
+    ];
+    double notItemized = draft.notItemized;
+    return Container(
+      margin: const EdgeInsetsDirectional.symmetric(horizontal: 13),
+      decoration: BoxDecoration(
+        color: appStateSettings["materialYou"]
+            ? Theme.of(context).colorScheme.secondaryContainer.withOpacity(0.5)
+            : getColor(context, "canvasContainer"),
+        borderRadius: BorderRadius.circular(15),
+      ),
+      padding: const EdgeInsetsDirectional.only(top: 10, bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 15, end: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextFont(
+                          text: "items".tr(),
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold),
+                      TextFont(
+                        text: counts.join(" · "),
+                        fontSize: 13,
+                        maxLines: 2,
+                        textColor: getColor(context, "textLight"),
+                      ),
+                    ],
+                  ),
+                ),
+                TextFont(text: "keep-total".tr(), fontSize: 14),
+                Switch(
+                  key: const ValueKey("keep-total"),
+                  value: draft.keepTotal,
+                  onChanged: setKeepTotal,
+                ),
+              ],
+            ),
+          ),
+          SizedBox(height: 4),
+          ReorderableListView(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            buildDefaultDragHandles: false,
+            onReorder: (from, to) => setState(() {
+              if (to > from) to--;
+              draft.items.insert(to, draft.items.removeAt(from));
+            }),
+            children: [
+              for (int i = 0; i < draft.items.length; i++)
+                _EditorItemRow(
+                  key: ValueKey("item-$i-${draft.items[i].transactionPk}"),
+                  index: i,
+                  item: draft.items[i],
+                  category: categories[draft.items[i].categoryPk ??
+                      balanceCorrectionCategoryPk],
+                  mainCategoryPk: mainCategoryPk,
+                  isRest: draft.keepTotal && rest == i,
+                  account: account,
+                  linkTarget: linkTargets[draft.items[i].linkedTransactionFk],
+                  back: allLinksOf(context)
+                      .backByTarget[draft.items[i].transactionPk],
+                  onTap: () => editItem(i),
+                ),
+            ],
+          ),
+          if (notItemized != 0)
+            _NotItemizedRow(
+              amount: notItemized,
+              exceeds: draft.itemsExceedTotal,
+              category: categories[draft.restCategoryPk ??
+                  draft.items.where((i) => !i.isTransfer).firstOrNull?.categoryPk],
+              account: account,
+              onTap: () async {
+                MainAndSubcategory selected = await selectCategorySequence(
+                  context,
+                  selectedCategory: categories[draft.restCategoryPk],
+                  setSelectedCategory: (_) {},
+                  selectedSubCategory: null,
+                  setSelectedSubCategory: (_) {},
+                  skipIfSet: false,
+                  selectedIncomeInitial: notItemized > 0,
+                );
+                if (selected.main != null) {
+                  setState(() {
+                    draft.restCategoryPk = selected.main!.categoryPk;
+                    draft.restSubCategoryPk = selected.sub?.categoryPk;
+                  });
+                }
+              },
+            ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 10, end: 10, top: 6),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                Button(
+                  key: const ValueKey("add-item"),
+                  label: "add-item".tr(),
+                  icon: appStateSettings["outlinedIcons"]
+                      ? Icons.add_outlined
+                      : Icons.add_rounded,
+                  flexibleLayout: true,
+                  color: Theme.of(context).colorScheme.secondaryContainer,
+                  textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+                  onTap: () => editItem(null),
+                ),
+                Button(
+                  key: const ValueKey("scan-receipt"),
+                  label: "scan-receipt".tr(),
+                  icon: appStateSettings["outlinedIcons"]
+                      ? Icons.document_scanner_outlined
+                      : Icons.document_scanner_rounded,
+                  flexibleLayout: true,
+                  color: Theme.of(context).colorScheme.secondaryContainer,
+                  textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+                  onTap: scanReceipt,
+                ),
+              ],
+            ),
+          ),
+          if (receiptPhotos.isNotEmpty)
+            Padding(
+              padding:
+                  const EdgeInsetsDirectional.only(start: 15, end: 15, top: 8),
+              child: TextFont(
+                key: const ValueKey("receipt-photos-pending"),
+                text: (receiptPhotos.length == 1
+                        ? "receipt-photo-attaches-on-save"
+                        : "receipt-photos-attach-on-save")
+                    .tr(args: [receiptPhotos.length.toString()]),
+                fontSize: 13,
+                maxLines: 3,
+                textColor: getColor(context, "textLight"),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// The category of a composite's largest expense or income items, summed per category. The Not
+// itemized difference counts in its category.
+String? mainCategoryOf(CompositeDraft draft) {
+  Map<String, double> sizes = {};
+  for (CompositeItemDraft item in draft.items) {
+    if (item.isTransfer || item.categoryPk == null) continue;
+    sizes[item.categoryPk!] = (sizes[item.categoryPk!] ?? 0) + item.amount.abs();
+  }
+  String? restCategory = draft.restCategoryPk ??
+      draft.items.where((i) => !i.isTransfer).firstOrNull?.categoryPk;
+  if (draft.notItemized != 0 && restCategory != null) {
+    sizes[restCategory] = (sizes[restCategory] ?? 0) + draft.notItemized.abs();
+  }
+  if (sizes.isEmpty) return null;
+  return (sizes.entries.toList()..sort((a, b) => b.value.compareTo(a.value)))
+      .first
+      .key;
+}
+
+// One item in the editor's Items card: drag handle, icon, name and meta line, and amount.
+class _EditorItemRow extends StatelessWidget {
+  const _EditorItemRow({
+    required this.index,
+    required this.item,
+    required this.category,
+    required this.mainCategoryPk,
+    required this.isRest,
+    required this.account,
+    required this.onTap,
+    this.linkTarget,
+    this.back,
+    super.key,
+  });
+  final int index;
+  // The transaction the item gives money back for.
+  final Transaction? linkTarget;
+  // The money that came back for the item, signed, when rows are linked to it.
+  final double? back;
+  final CompositeItemDraft item;
+  final TransactionCategory? category;
+  final String? mainCategoryPk;
+  final bool isRest;
+  final TransactionWallet? account;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    AllWallets wallets = Provider.of<AllWallets>(context);
+    bool unnamed = item.name.trim() == "";
+    String? transferAccount = wallets.indexedByPk[item.transferWalletPk]?.name;
+    bool outgoing = item.amount <= 0;
+    String title = !unnamed
+        ? item.name
+        : item.isTransfer
+            ? (transferAccount == null
+                ? "transfer".tr()
+                : (outgoing ? "to-account" : "from-account")
+                    .tr(args: [transferAccount]))
+            : category?.name ?? "";
+    List<Widget> chips = [
+      if (isRest)
+        TransactionTag(
+          color: Theme.of(context).colorScheme.tertiary,
+          name: "rest".tr(),
+        ),
+      if (item.isTransfer && transferAccount != null && !unnamed)
+        TransactionTag(
+          color: Theme.of(context).colorScheme.secondary,
+          name: (outgoing ? "→ " : "← ") + transferAccount,
+        ),
+      if (!item.isTransfer &&
+          category != null &&
+          !unnamed &&
+          item.categoryPk != mainCategoryPk)
+        TransactionTag(
+          color: HexColor(category!.colour,
+              defaultColor: Theme.of(context).colorScheme.primary),
+          name: category!.name,
+        ),
+      if (linkTarget != null)
+        KeyedSubtree(
+          key: const ValueKey("item-link-chip"),
+          child: TransactionTag(
+            color: getColor(context, "incomeAmount"),
+            name: linkChipName(linkTarget!, item.name),
+          ),
+        ),
+      if (back != null && back != 0)
+        KeyedSubtree(
+          key: const ValueKey("item-back-chip"),
+          child: TransactionTag(
+            color: getColor(context, "incomeAmount"),
+            name: backChipName(convertToMoney(wallets, back!.abs(),
+                currencyKey: account?.currency, decimals: account?.decimals)),
+          ),
+        ),
+      if (item.quantity != null && item.unitPrice != null)
+        TransactionTag(
+          color: Colors.grey,
+          name: formatQuantity(item.quantity!, item.quantityUnit) +
+              " × " +
+              convertToMoney(wallets, item.unitPrice!,
+                  currencyKey: account?.currency,
+                  addCurrencyName: false,
+                  allDecimals: true),
+        ),
+      for (Tag tag in Provider.of<AllTags>(context)
+          .list
+          .where((t) => item.tagPks.contains(t.tagPk)))
+        UserTagChip(tag: tag),
+    ];
+    return Tappable(
+      color: Colors.transparent,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(end: 15, top: 4, bottom: 4),
+        child: Row(
+          children: [
+            ReorderableDragStartListener(
+              index: index,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
+                child: Icon(
+                  Icons.drag_indicator_rounded,
+                  size: 20,
+                  color: getColor(context, "textLight").withOpacity(0.5),
+                ),
+              ),
+            ),
+            CategoryIcon(
+              categoryPk: item.categoryPk ?? balanceCorrectionCategoryPk,
+              category: category,
+              size: 22,
+              sizePadding: 14,
+              margin: EdgeInsetsDirectional.zero,
+              borderRadius: 100,
+              canEditByLongPress: false,
+              onTap: onTap,
+            ),
+            SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextFont(
+                    text: title,
+                    fontSize: 15,
+                    maxLines: 1,
+                    textColor: unnamed ? getColor(context, "textLight") : null,
+                  ),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 2),
+                    child: chips.isEmpty
+                        ? const ChipLinePlaceholder()
+                        : Wrap(runSpacing: 2, children: chips),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(width: 8),
+            TextFont(
+              text: (item.amount < 0 ? "−" : "+") +
+                  convertToMoney(wallets, item.amount.abs(),
+                      currencyKey: account?.currency, decimals: account?.decimals),
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              textColor: item.amount < 0
+                  ? getColor(context, "expenseAmount")
+                  : getColor(context, "incomeAmount"),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// The line for the part of a kept total that no item covers yet. It turns amber when the items add
+// up to more than the total. A tap picks the category the difference is saved in.
+class _NotItemizedRow extends StatelessWidget {
+  const _NotItemizedRow({
+    required this.amount,
+    required this.exceeds,
+    required this.category,
+    required this.account,
+    required this.onTap,
+  });
+  final double amount;
+  final bool exceeds;
+  final TransactionCategory? category;
+  final TransactionWallet? account;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    AllWallets wallets = Provider.of<AllWallets>(context);
+    Color warning = getColor(context, "warningOrange");
+    String money = convertToMoney(wallets, amount.abs(),
+        currencyKey: account?.currency, decimals: account?.decimals);
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 6),
+      child: Tappable(
+        key: const ValueKey("not-itemized"),
+        color: Colors.transparent,
+        borderRadius: 12,
+        onTap: exceeds ? null : onTap,
+        child: Container(
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: exceeds
+                  ? warning
+                  : getColor(context, "textLight").withOpacity(0.4),
+              width: 1.2,
+            ),
+          ),
+          child: Row(
+            children: [
+              if (!exceeds && category != null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 10),
+                  child: CategoryIcon(
+                    categoryPk: category!.categoryPk,
+                    category: category,
+                    size: 22,
+                    sizePadding: 14,
+                    margin: EdgeInsetsDirectional.zero,
+                    borderRadius: 100,
+                    canEditByLongPress: false,
+                  ),
+                ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextFont(
+                      text: exceeds
+                          ? "items-exceed-total-by".tr(args: [money])
+                          : "not-itemized".tr(),
+                      fontSize: 15,
+                      maxLines: 2,
+                      textColor: exceeds ? warning : null,
+                    ),
+                    if (!exceeds)
+                      TextFont(
+                        text: (category?.name ?? "select-category".tr()) +
+                            " · " +
+                            "tap-to-change".tr(),
+                        fontSize: 12,
+                        textColor: getColor(context, "textLight"),
+                      ),
+                  ],
+                ),
+              ),
+              if (!exceeds)
+                TextFont(
+                  text: (amount < 0 ? "−" : "+") + money,
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  textColor: amount < 0
+                      ? getColor(context, "expenseAmount")
+                      : getColor(context, "incomeAmount"),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

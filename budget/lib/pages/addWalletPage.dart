@@ -1,13 +1,14 @@
+import 'package:budget/pages/correctBalancePage.dart';
+import 'package:budget/pages/transferBalancePage.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/addCategoryPage.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/editWalletsPage.dart';
+import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/animatedExpanded.dart';
-import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
@@ -25,7 +26,6 @@ import 'package:budget/widgets/tappableTextEntry.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/currencyPicker.dart';
-import 'package:budget/widgets/transactionEntry/incomeAmountArrow.dart';
 import 'package:budget/widgets/util/widgetSize.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
@@ -115,6 +115,8 @@ class _AddWalletPageState extends State<AddWalletPage> {
   Future<TransactionWallet> createTransactionWallet() async {
     int numberOfWallets = (await database.getTotalCountOfWallets())[0] ?? 0;
     return TransactionWallet(
+      archived: widget.wallet?.archived ?? false,
+      emojiIconName: widget.wallet?.emojiIconName,
       walletPk: widget.wallet != null ? widget.wallet!.walletPk : "-1",
       name: selectedTitle ?? "",
       colour: toHexString(selectedColor),
@@ -525,11 +527,7 @@ class _AddWalletPageState extends State<AddWalletPage> {
                                 await addWallet(popContext: false);
                                 TransactionWallet wallet =
                                     await createTransactionWallet();
-                                openBottomSheet(
-                                  context,
-                                  fullSnap: true,
-                                  CorrectBalancePopup(wallet: wallet),
-                                );
+                                openCorrectBalancePage(context, wallet);
                               },
                               title: "correct-total-balance".tr(),
                               icon: appStateSettings["outlinedIcons"]
@@ -559,14 +557,8 @@ class _AddWalletPageState extends State<AddWalletPage> {
                                     await addWallet(popContext: false);
                                     TransactionWallet wallet =
                                         await createTransactionWallet();
-                                    openBottomSheet(
-                                      context,
-                                      fullSnap: true,
-                                      TransferBalancePopup(
-                                        wallet: wallet,
-                                        allowEditWallet: false,
-                                      ),
-                                    );
+                                    openTransferBalancePage(context,
+                                        walletFrom: wallet);
                                   }
                                 },
                                 title: "transfer-balance".tr(),
@@ -603,6 +595,17 @@ class _AddWalletPageState extends State<AddWalletPage> {
                     ),
                   );
                 }),
+              ),
+            ),
+          // Cashcaval: the external account row (EA-02).
+          if (widget.wallet != null)
+            SliverToBoxAdapter(
+              child: ExternalAccountWalletRow(
+                walletPk: widget.wallet!.walletPk,
+                saveWallet: () async {
+                  await addWallet(popContext: false);
+                  return await createTransactionWallet();
+                },
               ),
             ),
           if (widget.wallet == null)
@@ -704,225 +707,17 @@ class _AddWalletPageState extends State<AddWalletPage> {
   }
 }
 
-class CorrectBalancePopup extends StatefulWidget {
-  const CorrectBalancePopup({
-    required this.wallet,
-    this.showAllEditDetails = false,
-    super.key,
-  });
-  final TransactionWallet wallet;
-  final bool showAllEditDetails;
-
-  @override
-  State<CorrectBalancePopup> createState() => _CorrectBalancePopupState();
-}
-
-class _CorrectBalancePopupState extends State<CorrectBalancePopup> {
-  double enteredAmount = 0;
-  bool isNegative = false;
-  TimeOfDay? selectedTime = null;
-  DateTime? selectedDateTime = null;
-  String selectedTitle = "";
-
-  @override
-  Widget build(BuildContext context) {
-    Widget editTransferDetails = Column(
-      children: [
-        TextInput(
-          icon: appStateSettings["outlinedIcons"]
-              ? Icons.title_outlined
-              : Icons.title_rounded,
-          autoFocus: widget.showAllEditDetails == false,
-          onChanged: (text) async {
-            selectedTitle = text;
-          },
-          onEditingComplete: widget.showAllEditDetails == true
-              ? null
-              : () {
-                  if (widget.showAllEditDetails) maybePopRoute(context);
-                },
-          initialValue: selectedTitle,
-          labelText: "transfer-balance".tr(),
-          padding: EdgeInsetsDirectional.only(bottom: 13),
-        ),
-        DateButton(
-          internalPadding: EdgeInsetsDirectional.only(end: 5),
-          initialSelectedDate: selectedDateTime ?? DateTime.now(),
-          initialSelectedTime: TimeOfDay(
-              hour: selectedDateTime?.hour ?? TimeOfDay.now().hour,
-              minute: selectedDateTime?.minute ?? TimeOfDay.now().minute),
-          setSelectedDate: (date) {
-            selectedDateTime = date;
-          },
-          setSelectedTime: (time) {
-            selectedDateTime = (selectedDateTime ?? DateTime.now())
-                .copyWith(hour: time.hour, minute: time.minute);
-          },
-        ),
-      ],
-    );
-
-    return PopupFramework(
-      title: "correct-balance".tr(),
-      subtitle: widget.wallet.name,
-      underTitleSpace: false,
-      outsideExtraWidget: widget.showAllEditDetails
-          ? null
-          : OutsideExtraWidgetIconButton(
-              iconData: appStateSettings["outlinedIcons"]
-                  ? Icons.edit_outlined
-                  : Icons.edit_rounded,
-              onPressed: () async {
-                await openBottomSheet(
-                  context,
-                  popupWithKeyboard: true,
-                  PopupFramework(
-                    child: editTransferDetails,
-                    title: "transaction-details".tr(),
-                  ),
-                );
-                setState(() {});
-              },
-            ),
-      child: StreamBuilder<double?>(
-        stream: database.watchTotalOfWalletNoConversion(
-          widget.wallet.walletPk,
-        ),
-        builder: (context, snapshot) {
-          double totalWalletAmount = snapshot.data ?? 0;
-          return Column(
-            children: [
-              if (widget.showAllEditDetails)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(bottom: 15),
-                  child: editTransferDetails,
-                ),
-              Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  TextFont(
-                    autoSizeText: true,
-                    maxLines: 1,
-                    minFontSize: 16,
-                    text: convertToMoney(
-                      Provider.of<AllWallets>(context),
-                      totalWalletAmount,
-                      currencyKey: widget.wallet.currency,
-                      decimals: widget.wallet.decimals,
-                    ),
-                    textAlign: TextAlign.center,
-                    fontSize: 30,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  Padding(
-                    padding:
-                        const EdgeInsetsDirectional.symmetric(horizontal: 10),
-                    child: Icon(
-                      appStateSettings["outlinedIcons"]
-                          ? Icons.arrow_forward_outlined
-                          : Icons.arrow_forward_rounded,
-                    ),
-                  ),
-                  AnimatedSizeSwitcher(
-                    clipBehavior: Clip.none,
-                    child: TextFont(
-                      key: ValueKey(enteredAmount.toString()),
-                      autoSizeText: true,
-                      maxLines: 1,
-                      minFontSize: 16,
-                      text: convertToMoney(
-                        Provider.of<AllWallets>(context),
-                        enteredAmount,
-                        currencyKey: widget.wallet.currency,
-                        decimals: widget.wallet.decimals,
-                        forceAbsoluteZero: false,
-                      ),
-                      textAlign: TextAlign.center,
-                      fontSize: 30,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: 5),
-              Builder(builder: (context) {
-                double difference = (enteredAmount - totalWalletAmount);
-                return AmountWithColorAndArrow(
-                  showIncomeArrow: true,
-                  totalSpent: difference,
-                  fontSize: 20,
-                  iconSize: 24,
-                  iconWidth: 15,
-                  countNumberDuration: Duration(milliseconds: 300),
-                  currencyKey: widget.wallet.currency,
-                );
-              }),
-              SizedBox(height: 8),
-              SelectAmount(
-                // Rerender when has data, so that the initialValue of negative-amount if correct
-                // Also render if no data, because that means the wallet is empty
-                // We still want users to be able to correct the amount
-                key: ValueKey(snapshot.hasData == false),
-                extraWidgetAboveNumbers: SettingsContainerSwitch(
-                  title: "negative-amount".tr(),
-                  onSwitched: (value) {
-                    setState(() {
-                      isNegative = value;
-                      if (isNegative == true)
-                        enteredAmount = enteredAmount.abs() * -1;
-                      else
-                        enteredAmount = enteredAmount.abs();
-                    });
-                  },
-                  enableBorderRadius: true,
-                  initialValue: totalWalletAmount < 0,
-                  syncWithInitialValue: false,
-                  runOnSwitchedInitially: true,
-                  icon: appStateSettings["outlinedIcons"]
-                      ? Icons.exposure_outlined
-                      : Icons.exposure_rounded,
-                ),
-                showEnteredNumber: false,
-                amountPassed: "0",
-                setSelectedAmount: (amount, calculation) {
-                  setState(() {
-                    if (isNegative == true)
-                      enteredAmount = amount.abs() * -1;
-                    else
-                      enteredAmount = amount.abs();
-                  });
-                },
-                allowZero: true,
-                next: () async {
-                  await correctWalletBalance(
-                    context,
-                    enteredAmount - totalWalletAmount,
-                    enteredAmount,
-                    widget.wallet,
-                    selectedDateTime,
-                    selectedTitle,
-                  );
-                  savingHapticFeedback();
-                  popRoute(context);
-                },
-                nextLabel: "update-total-balance".tr(),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
+/// Adds a Balance Correction of [differenceAmount] to [wallet] so its total
+/// reads [newAmount], then shows a snackbar. A null [differenceAmount] (the
+/// total already matches) shows the snackbar without adding a transaction.
 Future<bool> correctWalletBalance(
     BuildContext context,
-    double differenceAmount,
+    double? differenceAmount,
     double newAmount,
     TransactionWallet wallet,
     DateTime? dateTime,
-    String title) async {
+    String title,
+    {MethodAdded? methodAdded}) async {
   String transferString = wallet.name +
       ": " +
       convertToMoney(
@@ -934,13 +729,16 @@ Future<bool> correctWalletBalance(
 
   String note = "updated-total-balance".tr() + "\n" + transferString;
 
-  await createCorrectionTransaction(
-    differenceAmount,
-    wallet,
-    note: note,
-    dateTime: dateTime,
-    title: title,
-  );
+  if (differenceAmount != null) {
+    await createCorrectionTransaction(
+      differenceAmount,
+      wallet,
+      note: note,
+      dateTime: dateTime,
+      title: title,
+      methodAdded: methodAdded,
+    );
+  }
 
   openSnackbar(
     SnackbarMessage(
@@ -953,6 +751,18 @@ Future<bool> correctWalletBalance(
   );
 
   return true;
+}
+
+/// Opens the Balance Correction category, creating it first if needed.
+Future<void> openBalanceCorrectionCategory(BuildContext context) async {
+  TransactionCategory category = await initializeBalanceCorrectionCategory();
+  pushRoute(
+    context,
+    AddCategoryPage(
+      category: category,
+      routesToPopAfterDelete: RoutesToPopAfterDelete.One,
+    ),
+  );
 }
 
 Future<TransactionCategory> initializeBalanceCorrectionCategory() async {
@@ -968,6 +778,7 @@ Future<TransactionCategory> initializeBalanceCorrectionCategory() async {
       insert: false,
       updateSharedEntry: false,
       TransactionCategory(
+        archived: false,
         categoryPk: "0",
         name: "default-category-account-amount-balancing".tr(),
         colour: toHexString(Colors.blueGrey),
@@ -990,6 +801,7 @@ Future<String?> createCorrectionTransaction(
   String? title,
   String? pairedTransactionFk,
   String? objectiveLoanPk,
+  MethodAdded? methodAdded,
 }) async {
   await initializeBalanceCorrectionCategory();
 
@@ -1009,6 +821,7 @@ Future<String?> createCorrectionTransaction(
       paid: true,
       skipPaid: false,
       objectiveLoanFk: objectiveLoanPk,
+      methodAdded: methodAdded,
     ),
   );
   if (rowId != null) {
@@ -1017,529 +830,4 @@ Future<String?> createCorrectionTransaction(
     return transactionJustAdded.transactionPk;
   }
   return null;
-}
-
-class TransferBalancePopup extends StatefulWidget {
-  const TransferBalancePopup({
-    required this.wallet,
-    required this.allowEditWallet,
-    this.showAllEditDetails = false,
-    this.initialAmount,
-    this.initialDate,
-    this.initialTitle,
-    this.initialObjectiveLoanPk,
-    this.initialIsNegative,
-    super.key,
-  });
-  final TransactionWallet? wallet;
-  final bool allowEditWallet;
-  final bool showAllEditDetails;
-  final double? initialAmount;
-  final DateTime? initialDate;
-  final String? initialTitle;
-  final String? initialObjectiveLoanPk;
-  final bool? initialIsNegative;
-
-  @override
-  State<TransferBalancePopup> createState() => _TransferBalancePopupState();
-}
-
-class _TransferBalancePopupState extends State<TransferBalancePopup> {
-  DateTime dateInitialized = DateTime.now();
-  late double enteredAmount = widget.initialAmount ?? 0;
-  late bool isNegative = widget.initialIsNegative ?? false;
-  late TransactionWallet? walletFrom = widget.wallet;
-  TransactionWallet? walletTo;
-  late TimeOfDay? selectedTime = widget.initialDate != null
-      ? TimeOfDay(
-          hour: widget.initialDate!.hour, minute: widget.initialDate!.minute)
-      : null;
-  late DateTime? selectedDateTime = widget.initialDate ?? null;
-  late String selectedTitle = widget.initialTitle ?? "";
-  late TransactionWallet? walletForCurrency =
-      Provider.of<AllWallets>(context, listen: false)
-                  .indexedByPk[appStateSettings["selectedWalletPk"]]
-                  ?.currency ==
-              widget.wallet?.currency
-          ? widget.wallet
-          : Provider.of<AllWallets>(context, listen: false)
-              .indexedByPk[appStateSettings["selectedWalletPk"]];
-
-  // double transferFee = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    Future.delayed(Duration.zero, () async {
-      if (widget.wallet == null) {
-        walletFrom = await database
-            .getWalletInstance(appStateSettings["selectedWalletPk"]);
-        setState(() {});
-      }
-    });
-  }
-
-  Widget walletSelector(TransactionWallet? wallet,
-      Function(TransactionWallet wallet) onSelected) {
-    return Opacity(
-      opacity: wallet == null ? 0.5 : 1,
-      child: AnimatedSizeSwitcher(
-        clipBehavior: Clip.none,
-        child: Tappable(
-          key: ValueKey(wallet?.walletPk),
-          color: getColor(context, "lightDarkAccentHeavyLight"),
-          borderRadius: 12,
-          child: Container(
-            decoration: BoxDecoration(
-              border: Border.all(
-                color: HexColor(wallet?.colour,
-                        defaultColor: Theme.of(context).colorScheme.primary)
-                    .withOpacity(0.7),
-                width: 2,
-              ),
-              borderRadius: BorderRadiusDirectional.all(Radius.circular(12)),
-            ),
-            padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 12, vertical: 8),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(bottom: 2),
-              child: TextFont(
-                text: (wallet?.name ?? "select-account".tr()) +
-                    (wallet != null
-                        ? "\n" + (wallet.currency ?? "").toUpperCase()
-                        : ""),
-                fontSize: 17,
-                textAlign: TextAlign.center,
-                maxLines: 3,
-              ),
-            ),
-          ),
-          onTap: () async {
-            dynamic result = await selectWalletPopup(
-              context,
-              selectedWallet: wallet,
-              allowEditWallet: widget.allowEditWallet,
-            );
-            if (result is TransactionWallet) {
-              onSelected(result);
-            }
-          },
-        ),
-      ),
-    );
-  }
-
-  Future<void> transferBalance() async {
-    AllWallets allWallets = Provider.of<AllWallets>(context, listen: false);
-
-    // Convert the entered amount to the primary currency, then create transactions
-    if (walletForCurrency != null) {
-      enteredAmount = enteredAmount *
-          amountRatioToPrimaryCurrencyGivenPk(
-              allWallets, walletForCurrency!.walletPk);
-    }
-
-    TransactionWallet walletFrom = this.walletFrom ??
-        Provider.of<AllWallets>(context, listen: false)
-            .indexedByPk[appStateSettings["selectedWalletPk"]]!;
-    if (walletTo == null) {
-      dynamic result = await selectWalletPopup(
-        context,
-        selectedWallet: walletTo,
-        allowEditWallet: widget.allowEditWallet,
-      );
-      if (result is TransactionWallet) {
-        setState(() {
-          walletTo = result;
-        });
-      }
-      return;
-    }
-
-    if (walletFrom.walletPk == walletTo?.walletPk) {
-      openSnackbar(
-        SnackbarMessage(
-          icon: appStateSettings["outlinedIcons"]
-              ? Icons.warning_outlined
-              : Icons.warning_rounded,
-          title: "same-accounts".tr(),
-          description: "select-2-different-accounts".tr(),
-        ),
-      );
-      return;
-    }
-
-    String transferString = getWalletStringName(allWallets, walletFrom) +
-        (isNegative ? " ← " : " → ") +
-        getWalletStringName(allWallets, walletTo);
-
-    String note = "transferred-balance".tr() + "\n" + transferString;
-
-    // Want these times to be the same so we know the pairing of balance corrections
-    DateTime selectedDateTimeSetToNow = selectedDateTime ?? DateTime.now();
-
-    String? transactionPk = await createCorrectionTransaction(
-      enteredAmount *
-          getAmountRatioWalletTransferTo(allWallets, walletTo!.walletPk),
-      walletTo!,
-      note: note,
-      dateTime: selectedDateTimeSetToNow.add(Duration(seconds: 1)),
-      title: selectedTitle == ""
-          ? (allWallets.indexedByPk[walletTo!.walletPk]!.name +
-              " " +
-              (isNegative ? "transfer-out".tr() : "transfer-in".tr()))
-          : selectedTitle,
-    );
-
-    await createCorrectionTransaction(
-      objectiveLoanPk: widget.initialObjectiveLoanPk,
-      pairedTransactionFk: transactionPk,
-      enteredAmount *
-          getAmountRatioWalletTransferFrom(allWallets, walletFrom.walletPk),
-      walletFrom,
-      note: note,
-      dateTime: selectedDateTimeSetToNow,
-      title: selectedTitle == ""
-          ? (allWallets.indexedByPk[walletFrom.walletPk]!.name +
-              " " +
-              (isNegative == false ? "transfer-out".tr() : "transfer-in".tr()))
-          : selectedTitle,
-    );
-    // Deal with transfer fee
-    // if (transferFee != 0) {
-    //   String transferFeeNote = "transfer-fee".tr() +
-    //       "\n" +
-    //       "from".tr().capitalizeFirst +
-    //       " " +
-    //       walletFrom.name;
-    //   await createCorrectionTransaction(
-    //     (transferFee *
-    //                 getAmountRatioWalletTransferFrom(
-    //                     allWallets, walletFrom.walletPk))
-    //             .abs() *
-    //         -1,
-    //     walletFrom,
-    //     note: transferFeeNote,
-    //     // Subtract 2 seconds so it's not in close proximity to the other paired balance correction
-    //     // This is because getCloselyRelatedBalanceCorrectionTransaction relies on the time...
-    //     dateTime: selectedDateTimeSetToNow
-    //         .subtract(Duration(seconds: 2)),
-    //     title: selectedTitle == ""
-    //         ? "transfer-fee".tr()
-    //         : selectedTitle,
-    //   );
-    // }
-
-    openSnackbar(
-      SnackbarMessage(
-        title: "transferred-balance".tr(),
-        description: transferString,
-        icon: appStateSettings["outlinedIcons"]
-            ? Icons.compare_arrows_outlined
-            : Icons.compare_arrows_rounded,
-      ),
-    );
-    savingHapticFeedback();
-    popRoute(context, true);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    Widget editTransferDetails = Column(
-      children: [
-        TextInput(
-          icon: appStateSettings["outlinedIcons"]
-              ? Icons.title_outlined
-              : Icons.title_rounded,
-          autoFocus: widget.showAllEditDetails == false,
-          onChanged: (text) async {
-            selectedTitle = text;
-          },
-          initialValue: selectedTitle,
-          labelText: "transfer-balance".tr(),
-          padding: EdgeInsetsDirectional.zero,
-        ),
-        SizedBox(height: 13),
-        DateButton(
-          internalPadding: EdgeInsetsDirectional.only(end: 5),
-          initialSelectedDate: selectedDateTime ?? DateTime.now(),
-          initialSelectedTime: TimeOfDay(
-              hour: selectedDateTime?.hour ?? TimeOfDay.now().hour,
-              minute: selectedDateTime?.minute ?? TimeOfDay.now().minute),
-          setSelectedDate: (date) {
-            selectedDateTime = date;
-          },
-          setSelectedTime: (time) {
-            selectedDateTime = (selectedDateTime ?? DateTime.now())
-                .copyWith(hour: time.hour, minute: time.minute);
-          },
-        ),
-      ],
-    );
-    return PopupFramework(
-      title: "transfer-balance".tr(),
-      underTitleSpace: false,
-      outsideExtraWidget: widget.showAllEditDetails
-          ? null
-          : OutsideExtraWidgetIconButton(
-              iconData: null,
-              customIconWidget: SelectedIconForIconButton(
-                iconData: appStateSettings["outlinedIcons"]
-                    ? Icons.edit_outlined
-                    : Icons.edit_rounded,
-                isSelected:
-                    selectedDateTime != null || selectedTitle.trim() != "",
-              ),
-              onPressed: () async {
-                await openBottomSheet(
-                  context,
-                  popupWithKeyboard: true,
-                  PopupFramework(
-                    child: Column(
-                      children: [
-                        editTransferDetails,
-                        SizedBox(height: 13),
-                        Button(
-                          label: "set-details".tr(),
-                          onTap: () {
-                            popRoute(context);
-                          },
-                        ),
-                      ],
-                    ),
-                    title: "transaction-details".tr(),
-                  ),
-                );
-                setState(() {});
-              }),
-      child: Column(
-        children: [
-          if (widget.showAllEditDetails)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(bottom: 10),
-              child: editTransferDetails,
-            ),
-          SizedBox(height: 13),
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            runSpacing: 10,
-            children: [
-              walletSelector(walletFrom, (wallet) {
-                setState(() {
-                  walletFrom = wallet;
-                });
-              }),
-              Padding(
-                padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
-                child: Tappable(
-                  color: dynamicPastel(
-                    context,
-                    Theme.of(context)
-                        .colorScheme
-                        .secondaryContainer
-                        .withOpacity(0.5),
-                    inverse: true,
-                  ),
-                  borderRadius: 100,
-                  onTap: () {
-                    setState(() {
-                      isNegative = !isNegative;
-                      if (isNegative == true)
-                        enteredAmount = enteredAmount.abs() * -1;
-                      else
-                        enteredAmount = enteredAmount.abs();
-                    });
-                  },
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.all(8.0),
-                    child: AnimatedRotation(
-                      duration: Duration(milliseconds: 1200),
-                      turns: isNegative ? 0.5 : 1,
-                      curve: ElasticOutCurve(0.6),
-                      child: Icon(
-                        appStateSettings["outlinedIcons"]
-                            ? Icons.arrow_forward_outlined
-                            : Icons.arrow_forward_rounded,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              walletSelector(walletTo, (wallet) {
-                setState(() {
-                  walletTo = wallet;
-                });
-              }),
-            ],
-          ),
-          SelectAmount(
-            amountTappableBuilder: (onLongPress, amountConverted) {
-              return Padding(
-                padding: const EdgeInsetsDirectional.only(bottom: 3, top: 6),
-                child: Center(
-                  child: Tappable(
-                    onLongPress: onLongPress,
-                    color: Colors.transparent,
-                    borderRadius: 15,
-                    onTap: Provider.of<AllWallets>(context)
-                            .allContainSameCurrency()
-                        ? null
-                        : () async {
-                            // Always ensure that the current widget.wallet appears in the list!
-
-                            Set<String> uniqueCurrencies = {
-                              widget.wallet?.currency ?? ""
-                            };
-                            List<TransactionWallet> duplicateCurrencyWallets =
-                                [];
-
-                            for (TransactionWallet wallet
-                                in Provider.of<AllWallets>(context,
-                                        listen: false)
-                                    .list) {
-                              if (!uniqueCurrencies
-                                  .add(wallet.currency ?? "")) {
-                                duplicateCurrencyWallets.add(wallet);
-                              }
-                            }
-
-                            duplicateCurrencyWallets.removeWhere(
-                                (w) => w.walletPk == widget.wallet?.walletPk);
-
-                            dynamic result = await selectWalletPopup(
-                              context,
-                              removeWalletPks: duplicateCurrencyWallets
-                                  .map((wallet) => wallet.walletPk)
-                                  .toList(),
-                              title: "select-currency".tr(),
-                              selectedWallet: walletForCurrency,
-                              allowEditWallet: false,
-                              currencyOnly: true,
-                            );
-                            if (result is TransactionWallet)
-                              setState(() {
-                                walletForCurrency = result;
-                              });
-                          },
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                          vertical: 7, horizontal: 11),
-                      child: AnimatedSizeSwitcher(
-                        clipBehavior: Clip.none,
-                        child: TextFont(
-                          key: ValueKey(enteredAmount.toString() +
-                              (walletForCurrency?.currency ?? "")),
-                          autoSizeText: true,
-                          maxLines: 1,
-                          minFontSize: 16,
-                          text: convertToMoney(
-                            Provider.of<AllWallets>(context),
-                            enteredAmount
-                                .abs(), //We flip the arrow instead of showing negative
-                            addCurrencyName: true,
-                            currencyKey: walletForCurrency?.currency ?? null,
-                          ),
-                          textAlign: TextAlign.center,
-                          fontSize: 30,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-            // extraWidgetAboveNumbers: SettingsContainerSwitch(
-            //   title: "withdraw-amount".tr(),
-            //   onSwitched: (value) {
-            //     setState(() {
-            //       isNegative = value;
-            //       if (isNegative == true)
-            //         enteredAmount = enteredAmount.abs() * -1;
-            //       else
-            //         enteredAmount = enteredAmount.abs();
-            //     });
-            //   },
-            //   enableBorderRadius: true,
-            //   initialValue: false,
-            //   syncWithInitialValue: false,
-            //   runOnSwitchedInitially: true,
-            // ),
-            hideNextButton: true,
-            showCalculation: false,
-            amountPassed: enteredAmount.toString(),
-            setSelectedAmount: (amount, calculation) {
-              setState(() {
-                if (isNegative == true)
-                  enteredAmount = amount.abs() * -1;
-                else
-                  enteredAmount = amount.abs();
-              });
-            },
-            allowZero: true,
-          ),
-          Row(
-            children: [
-              // Padding(
-              //   padding: const EdgeInsetsDirectional.only(end: 5),
-              //   child: Button(
-              //     label: transferFee == 0
-              //         ? "transfer-fee".tr()
-              //         : convertToMoney(
-              //             Provider.of<AllWallets>(context),
-              //             transferFee.abs(),
-              //             addCurrencyName: true,
-              //           ),
-              //     onTap: () async {
-              //       await openBottomSheet(
-              //         context,
-              //         fullSnap: true,
-              //         PopupFramework(
-              //           title: "transfer-fee".tr(),
-              //           subtitle: "deducted-from".tr().capitalizeFirst +
-              //               " " +
-              //               walletFrom.name,
-              //           hasPadding: false,
-              //           underTitleSpace: false,
-              //           child: SelectAmount(
-              //             padding: EdgeInsetsDirectional.symmetric(horizontal: 18),
-              //             onlyShowCurrencyIcon: true,
-              //             allowZero: true,
-              //             allDecimals: true,
-              //             convertToMoney: true,
-              //             setSelectedAmount: (amount, __) {
-              //               transferFee = amount;
-              //             },
-              //             amountPassed: transferFee.toString(),
-              //             next: () {
-              //               popRoute(context);
-              //             },
-              //             nextLabel: "set-amount".tr(),
-              //             currencyKey: null,
-              //             enableWalletPicker: false,
-              //           ),
-              //         ),
-              //       );
-              //       setState(() {});
-              //     },
-              //     color: Theme.of(context).colorScheme.tertiaryContainer,
-              //     textColor: Theme.of(context).colorScheme.onTertiaryContainer,
-              //   ),
-              // ),
-              Expanded(
-                child: Button(
-                  expandedLayout: true,
-                  label: walletTo == null
-                      ? "select-account".tr()
-                      : "transfer-amount".tr(),
-                  onTap: transferBalance,
-                ),
-              ),
-            ],
-          )
-        ],
-      ),
-    );
-  }
 }

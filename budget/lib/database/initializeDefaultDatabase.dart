@@ -4,6 +4,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/defaultCategories.dart';
+import 'package:budget/struct/depositsCategory.dart';
 
 //Initialize default values in database
 Future<bool> initializeDefaultDatabase() async {
@@ -12,6 +13,7 @@ Future<bool> initializeDefaultDatabase() async {
       (await database.getAllCategories()).length <= 0) {
     await createDefaultCategories();
   }
+  await createDepositsCategoryOnce(database);
 
   if ((await database.getAllWallets()).length <= 0) {
     await database.createOrUpdateWallet(
@@ -39,6 +41,7 @@ Future<bool> createDefaultCategories() async {
 
 TransactionWallet defaultWallet() {
   return TransactionWallet(
+    archived: false,
     walletPk: "0",
     name: "default-account-name".tr(),
     dateCreated: DateTime.now(),

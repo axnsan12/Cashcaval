@@ -1,11 +1,11 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/listenableSelector.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/struct/upcomingTransactionsFunctions.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/breathingAnimation.dart';
 import 'package:budget/widgets/categoryIcon.dart';
@@ -14,6 +14,7 @@ import 'package:budget/widgets/openContainerNavigation.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTypeButton.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryExpandedActions.dart';
 import 'package:budget/widgets/transactionEntry/transactionLabel.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -34,6 +35,38 @@ ValueNotifier<Map<String, List<String>>> globalSelectedID =
 
 ValueNotifier<Map<String, bool>> globalCollapsedFutureID =
     ValueNotifier<Map<String, bool>>({});
+
+// Holds the key of each list's expanded row, by list ID. Rows expand on tap
+// when transactionActionType is 1.
+ValueNotifier<Map<String, String?>> globalExpandedTransactionID =
+    ValueNotifier<Map<String, String?>>({});
+
+/// Expands the row of [transactionPk] in the list [listID] and collapses the
+/// list's other expanded row. A tap on the expanded row collapses it.
+void toggleExpandedTransaction(String? listID, String transactionPk) {
+  String key = listID ?? "0";
+  globalExpandedTransactionID.value = {
+    ...globalExpandedTransactionID.value,
+    key: globalExpandedTransactionID.value[key] == transactionPk
+        ? null
+        : transactionPk,
+  };
+}
+
+/// Collapses the expanded row of the list [listID].
+void collapseExpandedTransaction(String? listID) {
+  String key = listID ?? "0";
+  if (globalExpandedTransactionID.value[key] == null) return;
+  globalExpandedTransactionID.value = {
+    ...globalExpandedTransactionID.value,
+    key: null,
+  };
+}
+
+/// Collapses the expanded rows of every list.
+void collapseAllExpandedTransactions() {
+  globalExpandedTransactionID.value = {};
+}
 
 int maxSelectableTransactionsListedOnPage = 1000;
 Map<String, List<String>> globalTransactionsListedOnPageID = {};
@@ -113,7 +146,19 @@ class TransactionEntry extends StatelessWidget {
     this.showExcludedBudgetTag,
     this.enableFutureTransactionsDivider = false,
     this.aboveWidget,
+    this.transferLegRow = false,
+    this.layoutTypeOverride,
+    this.actionTypeOverride,
+    this.expandedOverride,
+    this.transferPartner,
+    this.onTap,
+    this.onLongPress,
+    this.receiptChip,
+    this.onOpen,
+    this.nestedUnderTarget = false,
   }) : super(key: key);
+  // Whether the row hangs under the transaction it is linked to, which then needs no chip.
+  final bool nestedUnderTarget;
 
   final Widget openPage;
   final Transaction transaction;
@@ -137,6 +182,31 @@ class TransactionEntry extends StatelessWidget {
   final bool Function(Transaction transaction)? showExcludedBudgetTag;
   final bool enableFutureTransactionsDivider;
   final Widget? aboveWidget;
+  // Draws the row as one leg of a grouped transfer: no category icon and no
+  // title, which the pair's header shows instead.
+  final bool transferLegRow;
+  // Draws the row in this layout instead of transactionEntryLayoutType, for
+  // previews of each layout.
+  final int? layoutTypeOverride;
+  // Draws the row with this transactionActionType instead of the setting, for
+  // previews of each action type.
+  final int? actionTypeOverride;
+  // Draws the row expanded, or collapsed, regardless of taps. The preview of
+  // Expand on Tap uses it.
+  final bool? expandedOverride;
+  // Names the other leg of a grouped transfer. Duplicate and Delete in the
+  // expanded row then act on both legs.
+  final Transaction? transferPartner;
+  // Labels a chip with a receipt icon, ahead of the row's tags. A lone item of a composite, or a
+  // leg of one, names its composite this way.
+  final String? receiptChip;
+  // Opens the row in place of openPage, as the composite editor does for an item or a leg of a
+  // composite. A tap during selection still selects.
+  final VoidCallback? onOpen;
+  // When set, onTap runs instead of opening the transaction, and onLongPress
+  // instead of selecting it.
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 
   final double fabSize = 50;
 
@@ -292,8 +362,29 @@ class TransactionEntry extends StatelessWidget {
             appStateSettings["customCurrencyAmounts"][transactionCurrency] ==
                 null);
 
+    // Rows expand on tap to show their actions when transactionActionType is
+    // 1. Rows with their own tap handler, and rows that highlight their action
+    // button, keep the action button.
+    bool expandOnTap = onTap == null &&
+        highlightActionButton == false &&
+        (actionTypeOverride ?? appStateSettings["transactionActionType"]) == 1;
+
+    // Builds with whether the row is expanded, and builds again when the row
+    // expands or collapses.
+    Widget expansionBuilder(Widget Function(bool expanded) builder) {
+      if (expandOnTap == false) return builder(false);
+      if (expandedOverride != null) return builder(expandedOverride!);
+      return ValueListenableBuilder<bool>(
+        valueListenable: globalExpandedTransactionID.select((controller) =>
+            controller.value[listID ?? "0"] == transaction.transactionPk),
+        builder: (context, expanded, _) => builder(expanded),
+      );
+    }
+
     Widget transactionContents(
         {required VoidCallback openContainer,
+        required VoidCallback onRowTap,
+        required bool expanded,
         required bool selected,
         required bool? areTransactionsBeingSelected}) {
       Widget transactionSelectionCheck = enableSelectionCheckmark
@@ -305,17 +396,50 @@ class TransactionEntry extends StatelessWidget {
               selectTransaction: selectTransaction,
             )
           : SizedBox.shrink();
-      Widget categoryIcon = CategoryIcon(
+      bool useSubcategoryIcon =
+          appStateSettings["useSubcategoryIcon"] == true && subCategory != null;
+      Widget categoryIcon = transferLegRow
+          ? SizedBox(width: 47)
+          : CategoryIcon(
         cacheImage: true,
-        category: category,
-        categoryPk: transaction.categoryFk,
+        category: useSubcategoryIcon ? subCategory : category,
+        categoryPk: useSubcategoryIcon
+            ? subCategory!.categoryPk
+            : transaction.categoryFk,
         size: 27,
         sizePadding: 20,
         margin: EdgeInsetsDirectional.zero,
         borderRadius: 100,
-        onTap: openContainer,
+        onTap: onRowTap,
       );
+      // Rows that expand on tap mark their type with a badge on the category
+      // icon. A transfer leg has no category icon and shows the badge alone.
+      if (expandOnTap &&
+          (transaction.type != null || transaction.objectiveLoanFk != null)) {
+        Widget badge = IgnorePointer(
+          child: TransactionEntryTypeBadge(
+            transaction: transaction,
+            iconColor: iconColor,
+          ),
+        );
+        categoryIcon = transferLegRow
+            ? SizedBox(
+                width: 47,
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: badge,
+                ),
+              )
+            : Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  categoryIcon,
+                  PositionedDirectional(end: -3, bottom: -3, child: badge),
+                ],
+              );
+      }
       Widget actionButton(EdgeInsetsDirectional padding) {
+        if (expandOnTap) return SizedBox.shrink();
         Widget actionButton = TransactionEntryActionButton(
           padding: padding,
           transaction: transaction,
@@ -346,16 +470,7 @@ class TransactionEntry extends StatelessWidget {
                 start: -2,
                 child: IgnorePointer(
                   child: Builder(builder: (context) {
-                    int? numberRepeats =
-                        transaction.createdAnotherFutureTransaction == true
-                            ? null
-                            : countTransactionOccurrences(
-                                type: transaction.type,
-                                reoccurrence: transaction.reoccurrence,
-                                periodLength: transaction.periodLength,
-                                dateCreated: transaction.dateCreated,
-                                endDate: transaction.endDate,
-                              );
+                    int? numberRepeats = transactionRepeatsLeft(transaction);
                     if (numberRepeats == null) return SizedBox.shrink();
                     return Container(
                       transform: Matrix4.translationValues(
@@ -400,6 +515,9 @@ class TransactionEntry extends StatelessWidget {
         objective: objective,
         objectiveLoan: objectiveLoan,
         showExcludedBudgetTag: showExcludedBudgetTag,
+        shrinkWrap: transferLegRow,
+        receiptChip: receiptChip,
+        nestedUnderTarget: nestedUnderTarget,
       );
       Widget noteIcon = TransactionEntryNote(
         transaction: transaction,
@@ -429,12 +547,29 @@ class TransactionEntry extends StatelessWidget {
         showOtherCurrency: showOtherCurrency,
         unsetCustomCurrency: unsetCustomCurrency,
       );
-      Widget transactionActionLabelButton = TransactionEntryTypeButton(
-        transaction: transaction,
-      );
-      Widget finalTransactionContainer = appStateSettings[
-                  "nonCompactTransactions"] ==
-              true
+      // The time of the transaction sits in small text above the amount.
+      // Transfer legs leave the time to the pair's header.
+      if (appStateSettings["transactionEntryShowTime"] != false &&
+          transferLegRow == false)
+        amount = Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFont(
+              text: getWordedTime(null, transaction.dateCreated),
+              fontSize: 10.5,
+              textColor: getColor(context, "textLight"),
+            ),
+            amount,
+          ],
+        );
+      // Rows that expand on tap show the type action in the expanded row only.
+      Widget transactionActionLabelButton = expandOnTap
+          ? SizedBox.shrink()
+          : TransactionEntryTypeButton(transaction: transaction);
+      Widget finalTransactionContainer = (layoutTypeOverride ??
+                  appStateSettings["transactionEntryLayoutType"]) ==
+              1
           ? Padding(
               padding: enableSelectionCheckmark
                   ? const EdgeInsetsDirectional.only(end: 5)
@@ -473,7 +608,9 @@ class TransactionEntry extends StatelessWidget {
                                             MainAxisAlignment.center,
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
-                                        children: transaction.name.trim() != ""
+                                        children: transferLegRow
+                                            ? [tags]
+                                            : transaction.name.trim() != ""
                                             ? [
                                                 transactionName,
                                                 transactionCategoryName,
@@ -510,7 +647,7 @@ class TransactionEntry extends StatelessWidget {
                                       ),
                                     ],
                                   ),
-                                tags,
+                                if (transferLegRow == false) tags,
                               ],
                             ),
                           )
@@ -531,26 +668,60 @@ class TransactionEntry extends StatelessWidget {
                   categoryIcon,
                   SizedBox(width: 5),
                   actionButton(
-                    const EdgeInsetsDirectional.only(
+                    EdgeInsetsDirectional.only(
                       start: 3,
-                      top: 5.5,
-                      bottom: 5.5,
+                      top: transferLegRow ? 1 : 5.5,
+                      bottom: transferLegRow ? 1 : 5.5,
                       end: 0,
                     ),
                   ),
                   SizedBox(width: 5),
                   Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(start: 3),
-                          child: transactionLabel,
-                        ),
-                        tags,
-                      ],
-                    ),
+                    child: transferLegRow
+                        // The tags take their own width and leave at least a
+                        // 24 pixel line. The line runs from them to the row's
+                        // buttons, with the same 10 pixel gap at both ends:
+                        // the 7 pixel spacer and the type button's 3 pixel
+                        // padding make the gap at the end.
+                        ? LayoutBuilder(builder: (context, constraints) {
+                            return Row(
+                            children: [
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                    maxWidth: math.max(
+                                        0, constraints.maxWidth - 10 - 24)),
+                                child: tags,
+                              ),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsetsDirectional.only(
+                                      start: 10),
+                                  child: Container(
+                                    key: const ValueKey("transfer-leg-line"),
+                                    height: 1.5,
+                                    decoration: BoxDecoration(
+                                      color: getColor(
+                                          context, "lightDarkAccentHeavy"),
+                                      borderRadius: BorderRadius.circular(5),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                          })
+                        : Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding:
+                                    const EdgeInsetsDirectional.only(start: 3),
+                                child: transactionLabel,
+                              ),
+                              tags,
+                            ],
+                          ),
                   ),
                   SizedBox(
                     width: 7,
@@ -562,14 +733,49 @@ class TransactionEntry extends StatelessWidget {
               ),
             );
 
+      if (expandOnTap)
+        finalTransactionContainer = Column(
+          children: [
+            finalTransactionContainer,
+            AnimatedSizeSwitcher(
+              sizeDuration: Duration(milliseconds: 350),
+              sizeCurve: Curves.easeInOutCubic,
+              sizeAlignment: AlignmentDirectional.topCenter,
+              child: expanded
+                  ? TransactionEntryExpandedActions(
+                      key: ValueKey("expanded"),
+                      transaction: transaction,
+                      transferPartner: transferPartner,
+                      listID: listID,
+                      iconColor: iconColor,
+                      allowOpenIntoObjectiveLoanPage:
+                          allowOpenIntoObjectiveLoanPage,
+                      onEdit: onOpen ?? openContainer,
+                    )
+                  : SizedBox(
+                      key: ValueKey("collapsed"),
+                      width: double.infinity,
+                    ),
+            ),
+          ],
+        );
+
+      // The widget above the row starts with a hidden copy of the selection
+      // check, so its icon lines up with the category icons of other rows.
       if (aboveWidget != null)
         return Column(
           children: [
-            Padding(
-              padding: EdgeInsetsDirectional.only(
-                start: getPlatform() == PlatformOS.isIOS ? 10 : 0,
-              ),
-              child: aboveWidget ?? SizedBox.shrink(),
+            Row(
+              children: [
+                Visibility(
+                  visible: false,
+                  maintainSize: true,
+                  maintainAnimation: true,
+                  maintainState: true,
+                  child: transactionSelectionCheck,
+                ),
+                Expanded(child: aboveWidget!),
+              ],
             ),
             finalTransactionContainer,
           ],
@@ -618,7 +824,7 @@ class TransactionEntry extends StatelessWidget {
                   globalSelectedID.value[listID ?? "0"]!
                       .contains(transactionAfter?.transactionPk);
               double borderRadius = getPlatform() == PlatformOS.isIOS ? 7 : 12;
-              return ValueListenableBuilder(
+              return expansionBuilder((expanded) => ValueListenableBuilder(
                 valueListenable: recentlyAddedTransactionInfo,
                 builder: (context, _, __) {
                   Color selectedColor = appStateSettings["materialYou"]
@@ -659,6 +865,31 @@ class TransactionEntry extends StatelessWidget {
                           ? Theme.of(context).colorScheme.background
                           : containerColor,
                       button: (openContainer) {
+                        // While rows of this list are selected, a tap adds or
+                        // removes the row, so only the first selection needs
+                        // a long press. The selection is read at tap time:
+                        // this row doesn't rebuild when another row changes.
+                        VoidCallback onRowTap = onTap ??
+                            () {
+                              List<String> selectedIDs =
+                                  globalSelectedID.value[listID ?? "0"] ?? [];
+                              if (allowSelect != false &&
+                                  selectedIDs.isNotEmpty) {
+                                selectTransaction(
+                                  transaction,
+                                  selectedIDs
+                                      .contains(transaction.transactionPk),
+                                  false,
+                                );
+                              } else if (expandOnTap) {
+                                toggleExpandedTransaction(
+                                    listID, transaction.transactionPk);
+                              } else if (onOpen != null) {
+                                onOpen!();
+                              } else {
+                                openContainer();
+                              }
+                            };
                         return FlashingContainer(
                           loopCount: loopCount,
                           isAnimating: triggerAnimation,
@@ -677,12 +908,12 @@ class TransactionEntry extends StatelessWidget {
                             color: Colors.transparent,
                             borderRadius:
                                 enableSelectionCheckmark ? 0 : borderRadius,
-                            onLongPress: () {
-                              selectTransaction(transaction, selected, true);
-                            },
-                            onTap: () async {
-                              openContainer();
-                            },
+                            onLongPress: onLongPress ??
+                                () {
+                                  selectTransaction(
+                                      transaction, selected, true);
+                                },
+                            onTap: onRowTap,
                             child: AnimatedContainer(
                               clipBehavior: Clip.none,
                               duration: const Duration(seconds: 1),
@@ -700,17 +931,23 @@ class TransactionEntry extends StatelessWidget {
                                         selected &&
                                         isTransactionBeforeSelected == false
                                     ? 6
-                                    : 4,
+                                    : transferLegRow ? 1 : 4,
                                 bottom: !enableSelectionCheckmark &&
                                         selected &&
                                         isTransactionAfterSelected == false
                                     ? 6
-                                    : 4,
+                                    : transferLegRow ? 1 : 4,
                               ),
                               decoration: BoxDecoration(
+                                // An expanded row takes half the selection
+                                // tint. The tint groups the row with its
+                                // actions.
                                 color: selected
                                     ? selectedColor
-                                    : Colors.transparent,
+                                    : expanded
+                                        ? selectedColor.withValues(
+                                            alpha: selectedColor.a / 2)
+                                        : Colors.transparent,
                                 borderRadius: BorderRadiusDirectional.vertical(
                                   top: Radius.circular(
                                     isTransactionBeforeSelected
@@ -726,6 +963,8 @@ class TransactionEntry extends StatelessWidget {
                               ),
                               child: transactionContents(
                                 openContainer: openContainer,
+                                onRowTap: onRowTap,
+                                expanded: expanded,
                                 selected: selected,
                                 areTransactionsBeingSelected:
                                     areTransactionsBeingSelected,
@@ -757,7 +996,7 @@ class TransactionEntry extends StatelessWidget {
                   }
                   return transactionEntryWidget;
                 },
-              );
+              ));
             },
           ),
         ),

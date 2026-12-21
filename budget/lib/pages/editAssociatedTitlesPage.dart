@@ -1,7 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addAssociatedTitlePage.dart';
-import 'package:budget/pages/editBudgetPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
@@ -195,6 +194,11 @@ class _EditAssociatedTitlesPageState extends State<EditAssociatedTitlesPage> {
                       );
                     };
                     return EditRowEntry(
+                      archived: associatedTitle.archived,
+                      onToggleArchived: () =>
+                          database.createOrUpdateAssociatedTitle(associatedTitle
+                              .copyWith(archived: !associatedTitle.archived)),
+                      opacity: associatedTitle.archived ? 0.5 : 1,
                       canReorder: searchValue == "" &&
                           (snapshot.data ?? []).length != 1,
                       onTap: onTap,
@@ -399,7 +403,6 @@ class TitlesSettings extends StatelessWidget {
     return Column(
       children: [
         AskForTitlesToggle(),
-        AutoTitlesToggle(),
       ],
     );
   }

@@ -1,0 +1,17 @@
+name: cashcaval_server
+description: >-
+  Cashcaval's server behind cashcaval.cvjd.me/api. It renews the web app's Google sign-in, so the web app
+  stays signed in past the hour that a browser token lasts.
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  cryptography: ^2.7.0
+  http: ^1.2.0
+  shelf: ^1.4.0
+  shelf_router: ^1.1.0
+
+dev_dependencies:
+  test: ^1.25.0

@@ -7,12 +7,18 @@ import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/globalLoadingProgress.dart';
+import 'package:budget/widgets/periodCyclePicker.dart';
 import 'package:budget/widgets/util/keepAliveClientMixin.dart';
 import 'package:budget/widgets/lineGraph.dart';
 import 'package:flutter/foundation.dart';
+import 'package:budget/struct/datedRates.dart';
+import 'package:budget/widgets/watchAllWallets.dart';
+import 'package:budget/struct/settingsTables.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+// Values of lineGraphDisplayType. Budget shows the budget line graph. The others show all
+// transactions, and migrateLineGraphPreferences turns each into a LineGraph period.
 enum LineGraphDisplay {
   Default30Days,
   CustomStartDate,
@@ -20,30 +26,15 @@ enum LineGraphDisplay {
   AllTime,
 }
 
+// Returns whether the home line graph shows its reference budget. Any other display type shows all
+// transactions.
+bool lineGraphShowsBudget(Map<String, dynamic> settings) =>
+    settings["lineGraphDisplayType"] == LineGraphDisplay.Budget.index;
+
 class HomePageLineGraph extends StatelessWidget {
-  const HomePageLineGraph({super.key, required this.selectedSlidingSelector});
-  final int selectedSlidingSelector;
+  const HomePageLineGraph({super.key});
   @override
   Widget build(BuildContext context) {
-    SearchFilters searchFilters = SearchFilters(
-      expenseIncome:
-          appStateSettings["homePageTransactionsListIncomeAndExpenseOnly"] ==
-                  true
-              ? [
-                  if (selectedSlidingSelector == 2) ExpenseIncome.expense,
-                  if (selectedSlidingSelector == 3) ExpenseIncome.income
-                ]
-              : [],
-      positiveCashFlow:
-          appStateSettings["homePageTransactionsListIncomeAndExpenseOnly"] ==
-                  false
-              ? selectedSlidingSelector == 2
-                  ? false
-                  : selectedSlidingSelector == 3
-                      ? true
-                      : null
-              : null,
-    );
     return KeepAliveClientMixin(
       child: Padding(
         padding: const EdgeInsetsDirectional.only(bottom: 13),
@@ -54,50 +45,70 @@ class HomePageLineGraph extends StatelessWidget {
             color: getColor(context, "lightDarkAccentHeavyLight"),
             boxShadow: boxShadowCheck(boxShadowGeneral(context)),
           ),
-          child: appStateSettings["lineGraphDisplayType"] ==
-                  LineGraphDisplay.Default30Days.index
-              ? PastSpendingGraph(
-                  isIncome: null,
-                  searchFilters: searchFilters,
+          child: lineGraphShowsBudget(appStateSettings)
+              ? StreamBuilder<Budget>(
+                  stream: database.getBudget(
+                      appStateSettings["lineGraphReferenceBudgetPk"]
+                          .toString()),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasData && snapshot.data != null) {
+                      Budget budget = snapshot.data!;
+                      return BudgetLineGraph(
+                        key: ValueKey(budget.budgetPk),
+                        budget: budget,
+                        dateForRange: DateTime.now(),
+                        budgetRange: getBudgetDate(budget, DateTime.now()),
+                        isPastBudget: false,
+                        selectedCategory: null,
+                        showPastSpending: false,
+                      );
+                    }
+                    return SizedBox.shrink();
+                  },
                 )
-              : appStateSettings["lineGraphDisplayType"] ==
-                      LineGraphDisplay.AllTime.index
-                  ? PastSpendingGraph(
-                      isIncome: null,
-                      searchFilters: searchFilters,
-                      allTimeUpToFirstTransaction: true,
-                    )
-                  : appStateSettings["lineGraphDisplayType"] ==
-                          LineGraphDisplay.CustomStartDate.index
-                      ? PastSpendingGraph(
-                          isIncome: null,
-                          searchFilters: searchFilters,
-                          customStartDate: DateTime.parse(
-                              appStateSettings["lineGraphStartDate"]),
-                        )
-                      : StreamBuilder<Budget>(
-                          stream: database.getBudget(
-                              appStateSettings["lineGraphReferenceBudgetPk"]
-                                  .toString()),
-                          builder: (context, snapshot) {
-                            if (snapshot.hasData && snapshot.data != null) {
-                              Budget budget = snapshot.data!;
-                              return BudgetLineGraph(
-                                key: ValueKey(budget.budgetPk),
-                                budget: budget,
-                                dateForRange: DateTime.now(),
-                                budgetRange:
-                                    getBudgetDate(budget, DateTime.now()),
-                                isPastBudget: false,
-                                selectedCategory: null,
-                                showPastSpending: false,
-                              );
-                            }
-                            return SizedBox.shrink();
-                          },
-                        ),
+              : HomePageAllTransactionsLineGraph(),
         ),
       ),
+    );
+  }
+}
+
+// Draws every transaction over the LineGraph period. It covers the accounts pinned to the line
+// graph, or every account while lineGraphAllWallets is on or nothing is pinned.
+class HomePageAllTransactionsLineGraph extends StatelessWidget {
+  const HomePageAllTransactionsLineGraph({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<TransactionWallet>>(
+      stream: database.getAllPinnedWallets(HomePageWidgetDisplay.LineGraph).$1,
+      builder: (context, snapshot) {
+        bool allWallets = appStateSettings["lineGraphAllWallets"] == true;
+        if (snapshot.hasData == false && allWallets == false) {
+          return SizedBox.shrink();
+        }
+        List<String>? walletPks =
+            (snapshot.data ?? []).map((wallet) => wallet.walletPk).toList();
+        if (walletPks.isEmpty || allWallets) walletPks = null;
+        DateTime? startDate = getStartDateOfSelectedCustomPeriod("LineGraph");
+        if (startDate == null) {
+          return PastSpendingGraph(
+            isIncome: null,
+            walletPks: walletPks,
+            searchFilters: SearchFilters(walletPks: walletPks ?? []),
+            allTimeUpToFirstTransaction: true,
+          );
+        }
+        // The graph stops at today, also when the period ends later.
+        DateTime? endDate = getEndDateOfSelectedCustomPeriod("LineGraph");
+        if (endDate != null && endDate.isAfter(DateTime.now())) endDate = null;
+        return PastSpendingGraph(
+          isIncome: null,
+          walletPks: walletPks,
+          customStartDate: startDate,
+          customEndDate: endDate,
+        );
+      },
     );
   }
 }
@@ -157,6 +168,31 @@ class PastSpendingGraph extends StatelessWidget {
     //       customEndDateChecked.subtract(Duration(days: daysLimit));
     // }
 
+    // The running net total with past amounts is the net worth graph: it values each currency's
+    // balance at each point's date, so its last point is today's net worth.
+    bool netWorthMode = exchangeRatesByDateOn() &&
+        appStateSettings["showCumulativeSpending"] == true &&
+        appStateSettings["ignorePastAmountSpent"] != true &&
+        isIncome == null;
+    DatedRates rates = watchDatedRatesOf(context);
+    Stream<Map<String, double>?> balancesBeforeStart = netWorthMode
+        ? database.watchBalancesBeforeDateByCurrency(
+            customStartDateChecked,
+            [],
+            true,
+            true,
+            isIncome,
+            null,
+            null,
+            walletPks: walletPks,
+            allWallets: Provider.of<AllWallets>(context),
+            followCustomPeriodCycle: followCustomPeriodCycle,
+            cycleSettingsExtension: cycleSettingsExtension,
+            searchFilters: searchFilters,
+            forcedDateTimeRange: forcedDateTimeRange,
+          )
+        : Stream.value(null);
+
     return StreamBuilder<double?>(
       stream: database.getTotalBeforeStartDateInTimeRangeFromCategories(
         customStartDateChecked,
@@ -196,6 +232,12 @@ class PastSpendingGraph extends StatelessWidget {
             ),
             builder: (context, snapshot) {
               if (snapshot.hasData) {
+                return StreamBuilder<Map<String, double>?>(
+                  stream: balancesBeforeStart,
+                  builder: (context, snapshotBalances) {
+                if (netWorthMode && snapshotBalances.hasData == false) {
+                  return SizedBox.shrink();
+                }
                 return FutureBuilder<List<Pair>>(
                   future: compute(
                     calculatePoints,
@@ -210,6 +252,9 @@ class PastSpendingGraph extends StatelessWidget {
                       showCumulativeSpending:
                           appStateSettings["showCumulativeSpending"],
                       appStateSettingsPassed: appStateSettings,
+                      rates: rates,
+                      balancesBeforeStart:
+                          netWorthMode ? snapshotBalances.data : null,
                     ),
                   ),
                   builder: (context, snapshotPoints) {
@@ -234,6 +279,8 @@ class PastSpendingGraph extends StatelessWidget {
                     } else {
                       return lineChartWidget;
                     }
+                  },
+                );
                   },
                 );
               }
@@ -279,6 +326,13 @@ class CalculatePointsParams {
   final bool invertPolarity;
   final bool cycleThroughAllDays;
   final bool isPaidOnly;
+  // The rates that convert each row at its day's rate.
+  final DatedRates? rates;
+  // The currency of the points: a budget's own currency, else the primary currency.
+  final String? toCurrency;
+  // The balance of each currency before the start. When given, the graph is the net worth graph:
+  // each point values every currency's running balance at that point's date.
+  final Map<String, double>? balancesBeforeStart;
 
   CalculatePointsParams({
     required this.transactions,
@@ -293,6 +347,9 @@ class CalculatePointsParams {
     this.invertPolarity = false,
     this.cycleThroughAllDays = false,
     this.isPaidOnly = false,
+    this.rates,
+    this.toCurrency,
+    this.balancesBeforeStart,
   });
 }
 
@@ -302,6 +359,12 @@ List<Pair> calculatePoints(CalculatePointsParams p) {
   Map<DateTime, double> dailyTotals = {};
   double transactionsBeforeStartDateTotal = 0;
   int invertPolarity = p.invertPolarity ? -1 : 1;
+  String? to = p.toCurrency ??
+      primaryCurrency(p.allWallets, appStateSettingsPassed: p.appStateSettingsPassed);
+  // Net worth mode keeps a running balance per currency, unconverted.
+  bool netWorthMode = p.balancesBeforeStart != null && to != null;
+  Map<String, double> balances = {...(p.balancesBeforeStart ?? {})};
+  Map<DateTime, Map<String, double>> dailyByCurrency = {};
 
   for (Transaction transaction in p.transactions) {
     // Remove balance correction transactions if not showing all transactions
@@ -313,26 +376,42 @@ List<Pair> calculatePoints(CalculatePointsParams p) {
     if (p.isPaidOnly && transaction.paid == false) continue;
 
     DateTime day = transaction.dateCreated.justDay();
-    double amount = transaction.amount *
-        amountRatioToPrimaryCurrencyGivenPk(
-          p.allWallets,
-          transaction.walletFk,
+    double amount = transactionAmountIn(
+          transaction,
+          accountCurrency:
+              p.allWallets.indexedByPk[transaction.walletFk]?.currency,
+          to: to,
           appStateSettingsPassed: p.appStateSettingsPassed,
+          rates: p.rates,
         ) *
         invertPolarity;
+    String currency =
+        p.allWallets.indexedByPk[transaction.walletFk]?.currency ?? "";
 
     if (p.customStartDate.millisecondsSinceEpoch >
         transaction.dateCreated.millisecondsSinceEpoch) {
-      transactionsBeforeStartDateTotal += (transaction.amount *
-              (amountRatioToPrimaryCurrencyGivenPk(
-                p.allWallets,
-                transaction.walletFk,
-                appStateSettingsPassed: p.appStateSettingsPassed,
-              ))) *
-          invertPolarity;
+      transactionsBeforeStartDateTotal += amount;
+      balances[currency] =
+          (balances[currency] ?? 0) + transaction.amount * invertPolarity;
     }
 
     dailyTotals[day] = (dailyTotals[day] ?? 0) + amount;
+    Map<String, double> dayBalances = dailyByCurrency[day] ??= {};
+    dayBalances[currency] =
+        (dayBalances[currency] ?? 0) + transaction.amount * invertPolarity;
+  }
+
+  // Values the running balances of every currency at a day's rates.
+  double netWorthOn(DateTime day) {
+    String dayKey = dayOf(day);
+    double total = 0;
+    balances.forEach((currency, balance) {
+      total += currency == to || currency == ""
+          ? balance
+          : balance *
+              (p.rates ?? DatedRates.empty()).rateOn(dayKey, currency, to!);
+    });
+    return total;
   }
 
   cumulativeTotal += transactionsBeforeStartDateTotal;
@@ -388,13 +467,22 @@ List<Pair> calculatePoints(CalculatePointsParams p) {
       int index = indexDay.difference(customStartDateStatic).inDays;
       double totalForDay = dailyTotals[indexDay] ?? 0;
       cumulativeTotal += totalForDay;
+      if (netWorthMode) {
+        dailyByCurrency[indexDay]?.forEach((currency, amount) {
+          balances[currency] = (balances[currency] ?? 0) + amount;
+        });
+      }
       if (indexDay != customStartDateStatic &&
           indexDay != customEndDateStatic &&
           index % resolution >= 1) continue;
       points.add(
         Pair(
           index.toDouble(),
-          p.showCumulativeSpending ? cumulativeTotal : totalForDay,
+          netWorthMode
+              ? netWorthOn(indexDay)
+              : p.showCumulativeSpending
+                  ? cumulativeTotal
+                  : totalForDay,
           dateTime: indexDay,
         ),
       );

@@ -1,0 +1,71 @@
+name: Write the release signing key
+description: >-
+  Decodes the release keystore into the runner's temporary folder and writes
+  budget/android/key.properties, which Gradle signs release builds with. It first checks that the
+  keystore holds the key "upload" with the release certificate and that the password opens both the
+  keystore and the key, so a missing or wrong secret fails the job before any build starts.
+
+inputs:
+  keystore:
+    description: The keystore, base64-encoded (the secret CASHCAVAL_UPLOAD_KEYSTORE)
+    required: true
+  password:
+    description: The password of the keystore and of its key (the secret CASHCAVAL_UPLOAD_KEYSTORE_PASSWORD)
+    required: true
+  certificate-sha256:
+    description: The SHA-256 of the release signing certificate, in lowercase hex
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Check and write the signing key
+      shell: bash
+      env:
+        KEYSTORE: ${{ inputs.keystore }}
+        KEYSTORE_PASSWORD: ${{ inputs.password }}
+        CERTIFICATE_SHA256: ${{ inputs.certificate-sha256 }}
+      run: |
+        if [ -z "$KEYSTORE" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+          echo "::error::The repository needs the secrets CASHCAVAL_UPLOAD_KEYSTORE and CASHCAVAL_UPLOAD_KEYSTORE_PASSWORD."
+          exit 1
+        fi
+        umask 077
+        keystore="$RUNNER_TEMP/cashcaval-upload.jks"
+        if ! printf '%s' "$KEYSTORE" | base64 --decode > "$keystore" 2>/dev/null; then
+          echo "::error::CASHCAVAL_UPLOAD_KEYSTORE isn't base64. Encode the keystore file with base64 -w 0."
+          exit 1
+        fi
+
+        # keytool writes the certificate in DER, and the SHA-256 of the DER bytes is the digest that
+        # apksigner prints for a signed APK.
+        certificate="$RUNNER_TEMP/cashcaval-upload.cer"
+        if ! keytool -exportcert -keystore "$keystore" -storepass:env KEYSTORE_PASSWORD \
+          -alias upload -file "$certificate" >/dev/null; then
+          echo "::error::CASHCAVAL_UPLOAD_KEYSTORE_PASSWORD doesn't open the keystore, or the keystore has no key named upload."
+          exit 1
+        fi
+        digest=$(sha256sum "$certificate" | cut -d ' ' -f 1)
+        rm -f "$certificate"
+        if [ "$digest" != "$CERTIFICATE_SHA256" ]; then
+          echo "::error::The keystore's key upload has the certificate $digest, not the release certificate $CERTIFICATE_SHA256."
+          exit 1
+        fi
+        # A certificate request needs the private key, so it fails when the password doesn't open
+        # the key itself.
+        if ! keytool -certreq -keystore "$keystore" -storepass:env KEYSTORE_PASSWORD \
+          -alias upload -keypass:env KEYSTORE_PASSWORD -file /dev/null >/dev/null; then
+          echo "::error::CASHCAVAL_UPLOAD_KEYSTORE_PASSWORD opens the keystore but not the key upload."
+          exit 1
+        fi
+        echo "The keystore holds the release key upload, and the password opens it."
+
+        # A properties file reads a backslash as an escape, so the password's backslashes are
+        # doubled.
+        password=$(printf '%s' "$KEYSTORE_PASSWORD" | sed 's/\\/\\\\/g')
+        {
+          echo "storeFile=$keystore"
+          echo "storePassword=$password"
+          echo "keyAlias=upload"
+          echo "keyPassword=$password"
+        } > "$GITHUB_WORKSPACE/budget/android/key.properties"

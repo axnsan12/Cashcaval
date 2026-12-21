@@ -1,0 +1,506 @@
+# Storage format
+
+This document describes where Cashcaval keeps its data and in what format. Cashcaval inherits its storage
+from Cashew 5.4.3 and imports and exports Cashew backup files, including those of Cashew 6.x
+(database schema v47–v49), for compatibility. It covers:
+
+| Part | Source |
+|---|---|
+| Cashew **5.4.3+416** | The `upstream` remote, `main` at `9cfbe50c` (last public source, `budget/pubspec.yaml`), read directly |
+| Cashew backup files | Four files confirm the on-disk format: one at schema v46, one at v48, one legacy sync file, and one at v49. Only their schema, key names and aggregate counts were read |
+| Cashcaval | Its own source in this repository: schema versions from 1000, backups, sync and web storage |
+
+Claims about Cashew are tagged with where they come from:
+
+- **[src]**: read in the 5.4.3 source.
+- **[bak]**: observed in a Cashew backup file.
+- **[inf]**: inferred from the above; verify before relying on it.
+
+---
+
+## 1. Where everything lives
+
+Cashew 5.4.3:
+
+| Data | Location | Format | Notes |
+|---|---|---|---|
+| Main database | App documents dir: `db.sqlite` | SQLite, managed by drift | [src] `database/platform/native.dart` |
+| User settings (live copy) | SharedPreferences key `userSettings` | JSON object as a string | [src] `struct/settings.dart` |
+| User settings (backup copy) | DB table `app_settings`, row `settings_pk = 0` | Same JSON string | Written by `backupSettings()` before each backup [src] |
+| Other app prefs | SharedPreferences: `clientID`, `dateOfLastSyncedWithClient`, `globalCollapsedFutureID`, … | Strings / JSON strings | [src] |
+| Home-screen widget data | Android SharedPreferences `HomeWidgetPreferences` (the `home_widget` plugin's store) | Strings written from Dart via `home_widget` | [src] `widgets/util/checkWidgetLaunch.dart` |
+| Sync scratch DB | App documents dir: `syncdb.sqlite` | SQLite | Downloaded copy of a remote sync DB [src] |
+| Cloud backups | Google Drive **appDataFolder** (hidden, per-app), root level | `db-v<schema>-<deviceName>.sqlite` | [src] |
+| Cloud sync | Google Drive appDataFolder, root level | `sync-<clientID>.sqlite`, one per device | [src], see §5.1 |
+| Attachments (photos, files) | User's **visible** Google Drive, folder `Cashew` in My Drive | Original file named `yyyy-MM-dd-hhmmss<originalName>`; its `webViewLink` is appended to the transaction **note** | [src] `struct/uploadAttachment.dart`; a v48 backup note contains a `drive.google.com` link [bak] |
+| Manual export | User-chosen location via share/save dialog | `cashew-<timestamp>.sql`. This is the raw SQLite file despite the `.sql` extension. | [src] `widgets/accountAndBackup.dart:1518` |
+| CSV export | User-chosen location | CSV, see §6 | [src] |
+| Web build | Browser IndexedDB `db` via drift `WebDatabase` (fallback: localStorage key `moor_db_str_db`) | SQLite bytes | [src] `database/platform/web.dart`. Syncs with the apps through the same Drive appDataFolder (§5.2) |
+| Android OS backup | Google One / Android Auto Backup | Whole app data dir | [src][inf] The 5.4.3 manifest sets no `allowBackup`, so the default (`true`) applies and the OS may back up `db.sqlite` and prefs on its own. |
+
+**Photos are never stored in the database or in appDataFolder.** They are uploaded to the visible
+`Cashew` folder in the signed-in user's Drive, and only a link is kept inside the transaction's
+`note` text. A transaction carries no attachment column.
+
+Cashcaval keeps the database, the settings and the widget data in the same places. It differs in these
+points:
+
+| Data | Cashcaval |
+|---|---|
+| Cloud backups | My Drive › Cashcaval › Backups, visible to the user, named `cashcaval-<yyyy-MM-dd-HHmmss>-<device>-v<schema>.sqlite` with `-manual` before the extension for a backup the user started (`struct/cloudBackups.dart`). Automatic backups are kept in tiers: the newest of each of the last 7 days, 8 ISO weeks and 12 months. Manual backups are never deleted automatically (`struct/backupRetention.dart`). Backups from Cashcaval builds that wrote to appDataFolder are listed as older backups |
+| Local backups | "Data Recovery" snapshots in the app's private storage (`cashcaval-recovery-…`), removed on uninstall. Safety snapshots (`cashcaval-safety-…`, at most 5) before deleting 20 or more transactions at once, before a sync merge that deletes 20 or more local rows, and before a schema upgrade (`struct/localBackups.dart`). The web build has none |
+| Cloud sync | One shared database in the `sync` folder of appDataFolder (§5.3) |
+| Attachments | Folder `Cashcaval` in My Drive |
+| Manual export | `cashcaval-<timestamp>.sql`, Cashcaval's own format (§4). **Export to Cashew** writes `cashew-<timestamp>.sql` at schema v49 |
+| Secrets | The Gemini API key lives in secure storage: Keystore-backed on Android, browser storage encrypted with WebCrypto on the web (`struct/secureSecrets.dart`). It never enters the settings JSON, the database, backups, exports or sync |
+| Web build | sqlite3 WASM over IndexedDB (§5.2) |
+
+### Is there a server?
+
+Cashew has **no first-party backend for user data**. All user data stays on the device or in the
+user's own Google Drive. The network services Cashew 5.4.3 talks to are [src]:
+
+| Endpoint | Purpose | Data sent | Notes |
+|---|---|---|---|
+| Google Sign-In + Drive v3 (`drive.appdata`, `drive.file`, `userinfo.email`, `userinfo.profile`) | Backups, sync, attachments | Whole DB file, attachment files | |
+| Gmail API (`gmail.readonly`, `gmail.modify`) | Auto-create transactions from bank e-mails (scanner templates) | Reads mail | Only behind the debug-only `emailScanning` flag |
+| Firebase project `budget-app-flutter`: Firestore + Auth | Shared budgets (behind the debug-only `sharedBudgets` flag, so off in release builds); **feedback** submissions | Shared budget entries; feedback text | FlutterFire SDK |
+| Firebase Hosting `cashewapp.web.app` | Marketing site, FAQ, privacy policy, and the verified App Links domain (`/addTransaction…` etc.) | none | Not in the repo |
+| Firebase Hosting `budget-track.web.app` | The Flutter **web build** of the app (`budget/firebase.json`, site `budget-track`) | none (data stays in the browser and the user's Drive) | |
+| `docs.google.com/spreadsheets/d/<id>/gviz/tq?tqx=out:csv` | Import a public Google Sheet as CSV | none | |
+| `cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.min.json` | Exchange rates (third-party, free) | none | |
+| Google Play Billing / StoreKit | Cashew Pro | Purchase | |
+
+Consequences for Cashcaval:
+
+1. **A Drive appDataFolder belongs to the Google Cloud project of the OAuth client.** Cashcaval has
+   its own OAuth clients and project, so it **cannot read Cashew's cloud backups or sync
+   folder**. Data moves from Cashew to Cashcaval only through an exported backup file (§4). Cashew's
+   attachment files are out of reach at first too, because `drive.file` only covers files the app
+   itself created or the user opened with it. The attachment links stored in notes still open in a
+   browser. Files the user picks in the Google Picker join what `drive.file` covers, so Cashcaval gets
+   access to them that way (step K0 of the
+   [composite transactions plan](features/composite-transactions.md#k0--cashcaval-schema-plumbing-shared)).
+2. The feedback endpoint and the App Links domain belong to the original author. Cashcaval has no
+   feedback endpoint, no Firebase and no Pro tier, and uses its own domain, `cashcaval.cvjd.me`, with its
+   own `assetlinks.json` ([google-cloud-setup.md §5](google-cloud-setup.md#5-app-links-assetlinksjson)).
+
+---
+
+## 2. The database
+
+### 2.1 Conventions
+
+- Engine: SQLite (`sqlite3` + `drift` Dart packages). [src]
+- `PRAGMA user_version` is the drift **schema version**: **46** in source 5.4.3, **47–49** in Cashew
+  6.x backup files (a v49 export carries `user_version = 49`), and **1000** and up in Cashcaval (§2.5).
+  [src][bak]
+- `PRAGMA application_id` is 0 in Cashew's files and `0x4343564C` ("CCVL") in Cashcaval's. Cashcaval
+  writes it each time it opens a database, so an imported Cashew file carries it from then on.
+- Cashew 6.x exports use `page_size 4096`, `journal_mode delete`, and no free pages (compacted).
+  Cashcaval's exports are compacted the same way. [bak]
+- Primary keys are `TEXT` UUID v4 strings (`uuid.v4()` client default). The seeded defaults use short
+  ids: the default wallet is `"0"` and the default categories are `"1"`… [src][bak]
+- `DateTime` columns are `INTEGER` **Unix seconds** (drift default encoding). [bak]
+- Booleans are `INTEGER 0/1` with `CHECK (x IN (0,1))`. [bak]
+- Enums are `INTEGER` = Dart enum **index**, so declaration order is part of the format (§2.4).
+- Lists are `TEXT` holding JSON arrays: string lists (`["uuid", …]`) or index lists (`[1,0,2]`). [src][bak]
+- `amount` is a signed `REAL`: expenses are negative and income positive, consistent with the
+  `income` flag. Floating point is used and no minor-unit integer is stored. [src][bak]
+- `date_time_modified` (where present) drives sync conflict resolution: the latest wins (§5).
+- Artifact: drift `withDefault(Constant(DateTime.now()))` is evaluated **when the table is created**,
+  so the `DEFAULT` of `date_time_modified` / `original_date_due` is a frozen timestamp from the
+  device's first install or migration. Never rely on it.
+- Foreign keys are declared but drift only enforces them if `PRAGMA foreign_keys = ON`.
+
+### 2.2 Tables (schema v49)
+
+The tables of a v49 export are **identical** to v48 (`budget/test/fixtures/cashew_schema_v49.sql`,
+from a Cashew v49 export). Columns marked **(v47–48)** are not in source 5.4.3.
+
+**`wallets`** (accounts). Dart class `TransactionWallet`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `wallet_pk` | TEXT PK | UUID; `"0"` = default/primary-seed account |
+| `name` | TEXT | ≤250 chars |
+| `colour` | TEXT? | Hex colour string; null means theme colour |
+| `icon_name` | TEXT? | Asset icon name |
+| `emoji_icon_name` | TEXT? | **(v47–48)** emoji used as the icon |
+| `date_created`, `date_time_modified` | INTEGER | Unix seconds |
+| `order` | INTEGER | Display order |
+| `currency` | TEXT? | Currency code (lower-case keys of the exchange-rate map, e.g. `usd`) |
+| `currency_format` | TEXT? | Custom number format for the account |
+| `decimals` | INTEGER | Default 2. Decimal places for the account |
+| `home_page_widget_display` | TEXT? | JSON index list of `HomePageWidgetDisplay` |
+| `archived` | INTEGER bool | **(v47–48)** hidden account |
+
+**`categories`**. Dart class `TransactionCategory`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `category_pk` | TEXT PK | UUID or seeded `"1"`… |
+| `name`, `colour`, `icon_name`, `emoji_icon_name` | | as above |
+| `date_created`, `date_time_modified`, `order` | | |
+| `income` | bool | Category defaults new transactions to income |
+| `method_added` | INTEGER? | `MethodAdded` |
+| `main_category_pk` | TEXT? FK→categories | null = main category; otherwise this row is a subcategory |
+| `archived` | bool | **(v47–48)** hidden category |
+
+**`transactions`**
+
+| Column | Type | Meaning |
+|---|---|---|
+| `transaction_pk` | TEXT PK | UUID |
+| `paired_transaction_fk` | TEXT? FK→transactions | The other half of a transfer |
+| `name` | TEXT | Title, ≤250 |
+| `amount` | REAL | Signed (expense < 0) |
+| `note` | TEXT | ≤500. Attachment links are appended here |
+| `category_fk` | TEXT FK | Required |
+| `sub_category_fk` | TEXT? FK | |
+| `wallet_fk` | TEXT FK | Default `"0"` |
+| `date_created` | INTEGER | **The transaction date**, not the row creation time |
+| `date_time_modified` | INTEGER? | Last edit; sync key |
+| `original_date_due` | INTEGER? | For scheduled items: due date before being paid |
+| `income` | bool | |
+| `period_length`, `reoccurrence` | INTEGER? | Repeat every `period_length` × `BudgetReoccurence` |
+| `end_date` | INTEGER? | Repeat end |
+| `upcoming_transaction_notification` | bool? | |
+| `type` | INTEGER? | `TransactionSpecialType` (null = normal) |
+| `paid` | bool | For credit/debt the semantics are inverted (paid=true until settled) |
+| `created_another_future_transaction` | bool? | Next instance already generated |
+| `skip_paid` | bool | Skipped instance |
+| `method_added` | INTEGER? | `MethodAdded` |
+| `transaction_owner_email`, `transaction_original_owner_email`, `shared_key`, `shared_old_key`, `shared_status`, `shared_date_updated`, `shared_reference_budget_pk` | | Firestore shared-budget fields. Unused, but **still present in v49 files and part of an index**; keep them |
+| `objective_fk` | TEXT? FK→objectives | Goal the transaction contributes to |
+| `objective_loan_fk` | TEXT? FK→objectives | Long-term loan |
+| `budget_fks_exclude` | TEXT? | JSON string list of budget pks this transaction is excluded from |
+
+**`budgets`**
+
+| Column | Type | Meaning |
+|---|---|---|
+| `budget_pk` | TEXT PK | |
+| `name`, `amount`, `colour` | | |
+| `start_date`, `end_date` | INTEGER | |
+| `wallet_fks`, `category_fks`, `category_fks_exclude` | TEXT? | JSON string lists |
+| `income` | bool | Savings budget (true) vs expense budget |
+| `archived`, `pinned` | bool | |
+| `added_transactions_only` | bool | "Added only" budgets: only transactions added to the budget count |
+| `period_length`, `reoccurrence` | INTEGER | Cycle (`period_length` × `BudgetReoccurence`) |
+| `date_created`, `date_time_modified`, `order` | | |
+| `wallet_fk` | TEXT | Currency/base account |
+| `budget_transaction_filters` | TEXT? | JSON index list of `BudgetTransactionFilters` (null = defaults) |
+| `member_transaction_filters` | TEXT? | JSON string list (shared budgets) |
+| `shared_key`, `shared_owner_member`, `shared_date_updated`, `shared_members`, `shared_all_members_ever` | | Shared-budget leftovers |
+| `is_absolute_spending_limit` | bool | Category limits are absolute amounts rather than percentages |
+
+**`category_budget_limits`**: `category_limit_pk` PK, `category_fk`, `budget_fk`, `amount` REAL,
+`date_time_modified`, `wallet_fk`.
+
+**`associated_titles`** (title → category autocomplete): `associated_title_pk` PK, `category_fk`, `title`,
+`date_created`, `date_time_modified`, `order`, `is_exact_match` bool, `archived` bool **(v47–48)**.
+
+**`objectives`** (goals and long-term loans): `objective_pk` PK, `type` (`ObjectiveType`), `name`, `amount`,
+`order`, `colour`, `date_created`, `end_date`, `date_time_modified`, `icon_name`, `emoji_icon_name`,
+`income` (for loans: true = lent, false = borrowed), `pinned`, `archived`, `wallet_fk`.
+
+**`scanner_templates`** (notification/e-mail parsing rules): `scanner_template_pk` PK, `date_created`,
+`date_time_modified`, `template_name`, `contains` (match text), `title_transaction_before/after`,
+`amount_transaction_before/after` (delimiters around the value), `default_category_fk`, `wallet_fk`,
+`ignore` bool, `default_title` TEXT? **(v47–48)**. In 5.x these drove Gmail scanning. Cashcaval converts
+them into its own notification templates (schema 1004, §2.5) and keeps the rows as imported.
+
+**`delete_logs`** (sync tombstones): `delete_log_pk` PK, `entry_pk` (pk of the deleted row), `type`
+(`DeleteLogType`), `date_time_modified`.
+
+**`app_settings`**: `settings_pk` INTEGER PK AUTOINCREMENT (always 0), `settings_j_s_o_n` TEXT, `date_updated`
+INTEGER. Note the column name `settings_j_s_o_n` (drift snake-cased `settingsJSON`).
+
+**`tags`** **(v47–48)**: `tag_pk` TEXT PK, `name`, `colour`, `icon_name`, `emoji_icon_name`, `order`,
+`archived`, `date_created`, `date_time_modified`.
+
+**`transaction_to_tag_links`** **(v47–48)**: (`transaction_pk` FK→transactions, `tag_pk` FK→tags), composite PK.
+This table has no `date_time_modified`.
+
+### 2.3 Schema history
+
+| Version | Change | Evidence |
+|---|---|---|
+| ≤46 | Everything in `budget/drift_schemas/drift_schema_v33…v46.json` and the migrations in `tables.dart` | [src] |
+| 47–48 | `archived` on `wallets`, `categories`, `associated_titles`. `emoji_icon_name` on `wallets`. `default_title` on `scanner_templates`. New tables `tags` and `transaction_to_tag_links`. (Which change landed in v47 and which in v48 cannot be told apart from the backups.) | [bak] diff of the v46 and v48 backups (`cashew_schema_v46.sql`, `cashew_schema_v48.sql` in `budget/test/fixtures/`) |
+| 49 | No table or column change: the v49 export has exactly the v48 tables. Version 49 adds five indexes on `transactions` (`budget/test/fixtures/cashew_schema_v49_indexes.sql`) that live only in the app's own database: the export contains **none** of them, only SQLite's automatic PK indexes | [bak] |
+
+```sql
+CREATE INDEX transactions_category_date      ON transactions (category_fk, date_created);
+CREATE INDEX transactions_subcategory_date   ON transactions (sub_category_fk, date_created);
+CREATE INDEX transactions_date_time_modified ON transactions (date_time_modified);
+CREATE INDEX transactions_wallet_date_totals ON transactions (wallet_fk, date_created, paid, amount, category_fk, sub_category_fk, income, type, skip_paid, objective_fk, objective_loan_fk, shared_reference_budget_pk, transaction_pk);
+CREATE INDEX transactions_date_wallet_totals ON transactions (date_created, wallet_fk, paid, amount, category_fk, sub_category_fk, income, type, skip_paid, objective_fk, objective_loan_fk, shared_reference_budget_pk, transaction_pk);
+```
+
+Cashcaval treats these indexes, and the ones its own schema versions add, as **local-only**: it creates
+them with `IF NOT EXISTS` whenever a database is opened or restored (`createLocalIndexes`), never
+expects them in an imported file, and drops them from export snapshots
+(`database/platform/shared.dart`).
+
+### 2.4 Enums (stored as index)
+
+Source 5.4.3 [src] compared with the values in Cashew v47–v49 files.
+
+| Enum | 5.4.3 (index order) | v47–v49 files | Used in |
+|---|---|---|---|
+| `BudgetReoccurence` | custom, daily, weekly, monthly, yearly | same | `transactions.reoccurrence`, `budgets.reoccurrence` |
+| `TransactionSpecialType` | upcoming, subscription, repetitive, credit (lent), debt (borrowed) | same | `transactions.type` |
+| `ObjectiveType` | goal, loan | same | `objectives.type` |
+| `MethodAdded` | email, shared, csv, preview, appLink | same | `transactions.method_added`, `categories.method_added` |
+| `SharedStatus` | waiting, shared, error | same | `transactions.shared_status` |
+| `SharedOwnerMember` | owner, member | same | `budgets.shared_owner_member` |
+| `BudgetTransactionFilters` | addedToOtherBudget, sharedToOtherBudget, includeIncome, includeDebtAndCredit, addedToObjective, defaultBudgetTransactionFilters, includeBalanceCorrection | same | `budgets.budget_transaction_filters` |
+| `HomePageWidgetDisplay` | WalletSwitcher, WalletList, NetWorth, AllSpendingSummary, PieChart | **+5 StackedBarGraph, +6 LineGraph** | `wallets.home_page_widget_display` |
+| `DeleteLogType` / `UpdateLogType` | 0 TransactionWallet, 1 TransactionCategory, 2 Budget, 3 CategoryBudgetLimit, 4 Transaction, 5 TransactionAssociatedTitle, **6 ScannerTemplate, 7 Objective, 8 Unused** | 0–5 same, **6 Objective, 7 Unused, 8 Tag**. ScannerTemplate is gone | `delete_logs.type` |
+
+**`delete_logs.type` was renumbered after 5.4.3.** The v47+ numbering drops `ScannerTemplate`, so
+`Objective` moved from 7 to 6, and the placeholder `Unused` (added in Aug 2024 by upstream commit
+`53a79b58`, "Fix sync client missing enum") moved from 8 to 7. `Tag` takes 8. A tombstone written by
+≤ 5.4.3 therefore reads differently in a v47+ database: 6 (scanner template) reads as an objective
+deletion, which is a harmless no-op because no objective has that key; 7 (objective) reads as
+`Unused` and is ignored.
+
+Cashcaval uses the v47+ numbering. Its v47 migration, which runs on a file with `user_version ≤ 46`,
+deletes rows of type 6 and moves types 7 and 8 down by one. Tombstones only matter for sync, so this is
+a safety measure rather than a compatibility requirement. Cashcaval's own types follow `Tag`: 9
+`CustomCurrency`, 10 `CustomRate`, 11 `PinnedTransaction`, 12 `ScannerTemplate` (Cashcaval syncs scanner
+templates again), 13 `CompositeTransaction`, then the external-account tables and 25
+`MerchantRenameRule` (`DeleteLogType` in `tables.dart`). Export to Cashew removes delete logs of these
+types.
+
+Biweekly and quarterly repeats are 2 × weekly and 3 × monthly through `period_length`, not separate
+enum values. [inf]
+
+### 2.5 Cashcaval's schema versions
+
+Cashcaval's schema versions start at **1000**, so a Cashew file is never taken for a Cashcaval one. Each
+version migrates from the one before; a Cashew file migrates through v47–v49 first.
+
+| Version | Change |
+|---|---|
+| 1000 | Tables `custom_currencies`, `custom_rates` and `pinned_transactions`: data that Cashew keeps in its settings JSON (§3) moves into synced tables |
+| 1001 | Historical exchange rates: table `exchange_rates` (a cache of daily rates) and columns `exchange_rate`, `exchange_rate_currency` and `exchange_rate_origin` on `transactions` (a rate fixed per transaction) |
+| 1002 | Composite transactions: table `composite_transactions` and columns `composite_fk`, `composite_order`, `quantity`, `quantity_unit` and `unit_price` on `transactions` |
+| 1003 | Linked transactions: columns `linked_transaction_fk` and `link_type` on `transactions` |
+| 1004 | External accounts and merchant rename rules: tables `external_accounts`, `external_sources`, `external_source_states`, `external_imports`, `external_source_rows`, `external_transactions`, `external_matches`, `external_match_decisions`, `external_balances`, `external_balance_offsets`, `external_parse_templates` and `merchant_rename_rules`. Cashew's `scanner_templates` rows are converted into notification templates |
+
+The feature plans in [features/](features/README.md) describe each table. The migrations are in
+`tables.dart` (`from49To1000` onwards).
+
+**Import.** `databaseFileProblem` in `tables.dart` reads `user_version` from the SQLite header. A
+version below 1000 is a Cashew file, accepted up to v49 (`newestCashewSchemaVersion`); a version from
+1000 is a Cashcaval file, accepted up to the app's own version. A newer file is refused with a message
+for the user.
+
+---
+
+## 3. Settings JSON
+
+`appStateSettings` is one flat JSON object. It lives in SharedPreferences under `userSettings`, and a copy
+goes into `app_settings` before every backup or sync upload. On restore, `databaseJustImported = true`
+makes the next launch load the JSON from the DB, fill in missing keys from `getDefaultPreferences()`,
+run key migrations, and reset `locale` to `"System"`. [src]
+
+- Source 5.4.3 defines **217** default keys (`struct/defaultPreferences.dart`).
+- The v48 backup holds **372** keys: **158 new**, and 3 dropped (`emailScanning`,
+  `emailScanningPullToRefresh`, `colorTintCategoryIcon`).
+- The v49 export holds **423** keys: 51 more than the v48 backup, none removed. [bak]
+  Notable additions:
+  - Local backups: `autoBackupsLocal(Backup)`, `autoBackupsFrequencyLocal(Backup)`, `backupLimitLocal(Backup)`,
+    `numBackupsLocal(Backup)`, `lastAutoLocalBackup`, `lastManualLocalBackup`, `lastLocalBackup`,
+    `lastCloudBackup`. Each exists in two spellings, which suggests a rename with a migration.
+  - Sync and data: `shouldSyncSettings` (whether settings travel with sync), `customExchangeRatesAPI`,
+    `cachedCurrencyExchangeRetrievedDate`.
+  - Intelligence provider toggles: `intelligenceGemini`, `intelligenceAppleIntelligence`,
+    `intelligenceAndroidAICore`, `appleIntelligenceConfigured`, `autoRecommendCategoryOnlyForNewTransactions`.
+  - Mailbox: `outboxFeature`, `addInboxToHomePage`.
+  - Layout: `leftHandedFAB`, `leftHandedNavbar`, `leftHandedTabBar`, `tabBarLabels`, `alwaysShowMoreOptions`,
+    `walletsListPageStackedBarGraph`, `walletsListPageCurrencyBreakdown`, `heatmapIncomeAndExpenseOnly`,
+    `allSpendingAverageHistoryStats`, `customPeriodNextDaysOverdueUpcoming`.
+  - Widgets: `widgetAccentColor`, `widgetAppColor`.
+  - Bookkeeping: `firstLoginDate`, `appOpenedDateTime`, `lastChangelogVersion`, and several tips plus
+    `*Debug` flags.
+
+Groups of new keys (v48 backup):
+
+| Feature | Keys |
+|---|---|
+| Add-transaction flow | `addTransactionOrder`, `addTransactionAfterPrompts`, `askForTransaction{Amount,Title,Category,Account,Date,Time,Budget,Goal,Loan,NoteSeparate}`, `askForDateTimeWith{Title,NoteSeparate}`, `askForOptionalParams`, `autoDecimals`, `transactionTypingTitleDelay` |
+| Intelligence (Gemini) | `intelligenceFeature`, **`apiKey`**, `nextGenModelId`, `nextGenChosenDefaultModelId`, `nextGenEditBeforeAdding`, `extraRules`, `autoRecommendCategory`, `share{Account,Category,Budget,Goal,Loan}Names` |
+| Mailbox | `mailboxFeature`, `mailboxDriveLink` |
+| Notification parsing | `notificationScanningEditBeforeAdding` (plus `notificationScanning*` from 5.x) |
+| Pinned transactions | `pinnedTransactionPks`, `pinnedTransactionsDisplayType`, `pinnedTransactionsEditBeforeAdding`, `pinnedTransactionsShowFrequent`, `showPinnedTransactions*` |
+| Security | `authType` (0 disabled, then: on launch, after 1 min, after 5 min), `initialBiometricDelay` |
+| Look & feel | `categoryIconPack`, `categoryBackgroundShape`, `fontScale`, `scrollBehavior`, `linearProgressBarStyle`, `amountTotalsStyle`, `transactionEntry{LayoutType,Compact,ShowTime,ShowTagIcon,ShowObjectivePercentage}`, `iOSModern*`, `androidFloatingTabBar`, `bouncyButtons`, `animatedBudgetBackground` |
+| Navigation customisation | `morePage*` (order and visibility of each More-page shortcut), `sidebar*`, `homePageEditState` |
+| Date/time | `dateFormat`, `dateOrder`, `datePickerType`, `timePickerType` |
+| Graph periods | `*LineGraph`, `*StackedBarGraph` variants of the `cycle*` / `customPeriod*` / `selectedPeriodCycleType*` family |
+| Onboarding tips | `*Tip`, `hasOnboarded*` |
+| Widgets | `widgetBudgetPk` |
+
+**Secrets.** `apiKey` holds the user's Gemini key in plain text in these files, so a Cashew backup
+carries it into every copy of the file. Cashcaval moves `apiKey` out of imported settings into secure
+storage (§1) and writes no secrets into the settings JSON (`moveSecretsOutOfSettings` in
+`struct/secureSecrets.dart`).
+
+**Table-backed keys.** In Cashcaval, `customCurrencies`, `customCurrencyAmounts` and
+`pinnedTransactionPks` live in the tables of schema 1000 (§2.5). The settings keep a copy for code
+that reads them synchronously, but the copy never goes into the `app_settings` row. Import copies
+the keys of a Cashew file into the tables, and Export to Cashew writes them back
+(`struct/settingsTables.dart`).
+
+---
+
+## 4. Backup files
+
+- **Format:** a byte copy of the SQLite database (`db.sqlite`), with the settings JSON in
+  `app_settings`. Manual exports use the extension `.sql`; Drive copies use `.sqlite`. Both are the
+  same binary format. [src][bak]
+- **Cashew 5.x creation:** reads the live `db.sqlite` file into memory and uploads or shares it. [src]
+- **Cashew 6.x exports** are consistent, compacted snapshots with no free pages (§2.1), not byte
+  copies of the live file. [bak]
+- **Cashew cloud backup naming:** `db-v<schemaVersion>-<deviceName>.sqlite` in appDataFolder root,
+  where `deviceName = clientID.split("-")[0]`. A time-based rotation keeps `backupLimit` files and
+  never deletes sync files. Auto backups run every `autoBackupsFrequency` days when `autoBackups` is
+  on. [src]
+- **Restore:** overwrite `db.sqlite`, set `databaseJustImported`, clear `dateOfLastSyncedWithClient`,
+  then restart. On next launch drift migrates the file up to the app's schema version. [src]
+- **Compatibility rule:** drift migrates **up** but cannot open a file whose `user_version` is
+  **higher** than its own `schemaVersion`.
+- **Cashcaval's backups** are compacted snapshots, with the local indexes dropped, of its whole
+  database at its own schema version, with `application_id` "CCVL". They round-trip every Cashcaval
+  table.
+  Cashew cannot open them, because their version is above 49.
+- **Export to Cashew** turns a snapshot into a file Cashew 6.x can import (`prepareCashewExport` in
+  `struct/cashewExport.dart`). Each Cashcaval feature first folds what it can into Cashew's tables
+  (linked transactions and fixed rates become note lines, composites become their items, table-backed
+  settings go back into the settings row). Then the export drops the tables Cashew lacks, rebuilds
+  the Cashew tables that gained columns from their v49 definitions (`database/cashewSchemaV49.dart`),
+  removes delete logs of Cashcaval's own types, and sets `user_version = 49` and `application_id = 0`.
+  The export popup lists what Cashew's format cannot hold.
+
+---
+
+## 5. Sync
+
+Sync merges rows by `date_time_modified` and applies `delete_logs` tombstones (`processSyncLogs` in
+5.4.3). Cashew 5.4.3 and Cashcaval differ in what is stored remotely.
+
+### 5.1 Cashew 5.x: per-device snapshots [src]
+
+1. Each device has a `clientID` = first 17 chars of the device model with `-` replaced by `_`, then `-`,
+   then the epoch ms at first launch. It is stored in SharedPreferences.
+2. On sync, a device deletes its own `sync-<clientID>.sqlite` from appDataFolder and uploads a fresh full
+   copy of its DB under that name.
+3. It lists all `sync-*.sqlite` files. For every other device's file whose Drive `modifiedTime` is
+   newer than the last time it merged that device (`dateOfLastSyncedWithClient[deviceId]`), it downloads
+   the file to `syncdb.sqlite` and collects:
+   - every row in wallets, categories, budgets, category limits, transactions, associated titles,
+     scanner templates and objectives with `date_time_modified > lastSynced`, and
+   - every `delete_logs` row newer than `lastSynced`.
+4. `processSyncLogs` applies them in timestamp order. Upserts win when they are newer than the local
+   row. Deletes remove the row with that pk.
+5. Triggers: app start, pull-to-refresh, and on web optionally every change (5 s debounce).
+   `app_settings` is not merged.
+
+### 5.2 Web ↔ app sync
+
+**By design, the web app and the mobile apps sync with each other.**
+
+- The Drive appDataFolder belongs to the Google Cloud **project**, not to one OAuth client. In Cashew,
+  the web client ID in `web/index.html`, the Android client in `google-services.json` and the iOS
+  client in `firebase_options.dart` all carry the same project number. All three platforms therefore
+  see the same backups and sync files. [src]
+- The sync code is shared Dart, with web-specific branches [src]:
+  - The browser has no file system, so a downloaded sync DB is opened in memory (`InMemoryWebStorage`
+    with `initialDataWeb`).
+  - The local DB lives in IndexedDB and is read out as bytes for uploads.
+  - `syncEveryChange` defaults to `true` on web only. Every change triggers an upload after a 5 s
+    debounce, because a browser tab can close at any moment.
+  - Silent Google sign-in on web no longer grants Drive access, so the web build always uses the
+    interactive sign-in.
+  - In 5.x the web device id is built from the browser's user agent, so each browser counts as its own
+    "device" with its own `sync-<clientID>.sqlite`.
+
+The Cashcaval web build syncs with the Cashcaval apps on the same terms, because its web OAuth
+client and the Android clients belong to the same Cloud project. It cannot sync with Cashew's web
+app (§1). Cashcaval's web storage differs from Cashew's:
+
+- The database runs on the page with sqlite3 WASM (drift `WasmDatabase`) over the sqlite3 package's
+  `IndexedDbFileSystem`. It lives in the IndexedDB database `cashcaval`, stores `files` and `blocks`, as
+  file `/db.sqlite` in 4 KiB blocks keyed `[fileId, offset]`.
+- The file is still a plain SQLite database. Uploads and backups read it out whole, and a restore
+  writes it whole.
+- A Web Lock named `cashcaval-database` keeps the database to one tab. A second tab waits with a notice
+  until the first one closes, or takes the database over with "Use here": it asks the first tab over
+  the BroadcastChannel `cashcaval-tabs` to close its database, then steals the lock. The first tab reloads
+  and waits in turn.
+- Downloaded sync databases open in an in-memory file system and are never persisted.
+- Web sign-in requests the scopes through Google's authorization popup (Google Identity Services
+  token model, called directly). Google gives the browser a token for about an hour and no refresh
+  token. Cashcaval keeps the token in local storage under `cashcaval.googleAuth` until it expires, so a reload
+  within the hour signs in silently, and keeps the email as `login_hint` so that the next popup skips
+  the account chooser. Sign-out clears it. Where Cashcaval's server is reachable, it renews the token
+  for longer ([google-cloud-setup.md §6](google-cloud-setup.md#cashcavals-server)).
+
+### 5.3 Cashcaval's sync
+
+Cashcaval devices share one database in the `sync` folder of the Drive appDataFolder. The code is
+`budget/lib/struct/sharedSync.dart` (protocol and merge), `driveSyncRemote.dart` (Drive) and
+`syncClient.dart` (app wiring).
+
+**Remote layout.**
+
+| File | Purpose |
+|---|---|
+| `syncdb.sqlite` | The shared database: a full copy of the database of the last device that uploaded |
+| `syncdb.sqlite.pending::<sessionId>::<startedAtMs>` | A staged upload, renamed to `syncdb.sqlite` when it commits |
+| `current::<sessionId>::<yyyyMMdd_HHmmss>.txt` | A lock. `sessionId` is a fresh UUID per sync run |
+
+**Protocol.**
+
+- **Locking.** A device first deletes locks older than 60 seconds, refuses to start while a live lock
+  exists, then uploads its own lock and lists again. When two devices lock at the same moment, the
+  oldest lock wins (then the lowest name) and the other device deletes its lock and gives way. The
+  lock is touched every 20 seconds, so a long sync does not go stale. The upload checks again that
+  this device still holds the winning lock.
+- **Leftovers.** Pending uploads are cleaned up only after this device holds the lock. A pending upload
+  with no `syncdb.sqlite` left is the end of a commit that stopped between the delete and the rename, so
+  it becomes the shared database instead of being thrown away.
+- **Merge.** Every synced table is compared row by row through a registry (`syncedTables` in
+  `syncRegistry.dart`: table, primary key, log types, parent tables). A remote row replaces the local
+  one when its `date_time_modified` is newer, or when the local row is missing and no local delete
+  log is at least as new. Remote delete logs are applied and copied into the local database, so the
+  next upload carries them on. No last-sync time is kept per device.
+- **Upload.** A device uploads only when its database holds a row or delete log that the shared one
+  lacks, or when there is no shared database yet. It uploads the merged database as a pending file,
+  deletes the old `syncdb.sqlite`, renames the pending file and deletes its lock.
+- **What syncs.** Cashew's tables, tags and tag links (a transaction's tags travel with the
+  transaction row), and every Cashcaval table except the exchange-rate cache: custom currencies, custom
+  rates, pinned transactions, scanner templates, composites and the external-account and rename-rule
+  tables.
+- **Settings.** The upload carries the settings row without secrets (§3). A device restores the
+  shared settings on its first sync after signing in (`shouldSyncSettings`), and keeps its own values
+  for device settings such as theme, locale, sign-in state and sync switches.
+- **Sync every change.** A change starts a sync after 5 seconds without further changes. Each sync
+  downloads the whole shared database.
+- **Reset.** Deleting `syncdb.sqlite` in the sync sheet resets sync. Cashew 5.x style
+  `sync-<clientID>.sqlite` files are not read or written; the sync sheet lists them so the user can
+  delete them.
+
+Backup listings exclude the sync folder and its files. See also
+[features/backup-and-sync.md](features/backup-and-sync.md).
+
+---
+
+## 6. CSV
+
+Export columns in 5.4.3 [src] (`widgets/exportCSV.dart`): `account, amount, currency, title, note, date,
+income, type, category name, subcategory name, color, icon, emoji, budget, objective`.

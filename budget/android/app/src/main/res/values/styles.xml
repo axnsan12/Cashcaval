@@ -15,4 +15,6 @@
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">?android:colorBackground</item>
     </style>
+    <!-- The budget widget's configure dialog; values-night holds the dark one. -->
+    <style name="WidgetConfigureTheme" parent="@android:style/Theme.DeviceDefault.Light.Dialog.MinWidth" />
 </resources>

@@ -1,5 +1,4 @@
 import 'package:budget/database/tables.dart';
-import 'package:budget/pages/sharedBudgetSettings.dart';
 import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/defaultPreferences.dart';
@@ -26,6 +25,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:async/async.dart' show StreamZip;
 import 'package:budget/struct/randomConstants.dart';
+import 'package:budget/widgets/wavyProgress.dart';
 
 class BudgetContainer extends StatelessWidget {
   BudgetContainer({
@@ -36,6 +36,7 @@ class BudgetContainer extends StatelessWidget {
     this.longPressToEdit = true,
     this.intermediatePadding = true,
     this.squishInactiveBudgetContainerHeight = false,
+    this.animatedBackground = true,
   }) : super(key: key);
 
   final Budget budget;
@@ -44,11 +45,13 @@ class BudgetContainer extends StatelessWidget {
   final bool longPressToEdit;
   final bool intermediatePadding;
   final bool squishInactiveBudgetContainerHeight;
+  // False draws the plain background even when the settings allow the
+  // animated one.
+  final bool animatedBackground;
 
   @override
   Widget build(BuildContext context) {
-    double budgetAmount = budgetAmountToPrimaryCurrency(
-        Provider.of<AllWallets>(context, listen: true), budget);
+    double budgetAmount = budget.amount;
     DateTime dateForRangeLocal =
         dateForRange == null ? DateTime.now() : dateForRange!;
     DateTimeRange budgetRange = getBudgetDate(budget, dateForRangeLocal);
@@ -68,6 +71,7 @@ class BudgetContainer extends StatelessWidget {
                 ? budget.budgetPk
                 : null,
         budget: budget,
+        toCurrency: budgetCurrency(Provider.of<AllWallets>(context), budget),
       ),
       builder: (context, snapshot) {
         if (snapshot.hasData) {
@@ -88,6 +92,7 @@ class BudgetContainer extends StatelessWidget {
                     children: [
                       Positioned.fill(
                         child: AnimatedGooBackground(
+                          animate: animatedBackground,
                           randomOffset: budget.name.length,
                           color: HexColor(budget.colour,
                                   defaultColor:
@@ -129,7 +134,8 @@ class BudgetContainer extends StatelessWidget {
                                           textBuilder: (number) {
                                             return TextFont(
                                               text: convertToMoney(
-                                                Provider.of<AllWallets>(
+                                                  currencyKey: budgetCurrencyOf(context, budget),
+                                                  Provider.of<AllWallets>(
                                                     context),
                                                 number,
                                                 finalNumber: appStateSettings[
@@ -154,6 +160,7 @@ class BudgetContainer extends StatelessWidget {
                                               text: getBudgetSpentText(
                                                       budget.income) +
                                                   convertToMoney(
+                                                      currencyKey: budgetCurrencyOf(context, budget),
                                                       Provider.of<AllWallets>(
                                                           context),
                                                       budgetAmount),
@@ -180,6 +187,7 @@ class BudgetContainer extends StatelessWidget {
                                           textBuilder: (number) {
                                             return TextFont(
                                               text: convertToMoney(
+                                                  currencyKey: budgetCurrencyOf(context, budget),
                                                   Provider.of<AllWallets>(
                                                       context),
                                                   number,
@@ -204,6 +212,7 @@ class BudgetContainer extends StatelessWidget {
                                             text: getBudgetOverSpentText(
                                                     budget.income) +
                                                 convertToMoney(
+                                                    currencyKey: budgetCurrencyOf(context, budget),
                                                     Provider.of<AllWallets>(
                                                         context),
                                                     budgetAmount),
@@ -214,6 +223,11 @@ class BudgetContainer extends StatelessWidget {
                                       ),
                                     ],
                                   ),
+                            BudgetLinkedBackLine(
+                              budget: budget,
+                              budgetRange: budgetRange,
+                              totalSpent: totalSpent,
+                            ),
                           ],
                         ),
                       ),
@@ -290,6 +304,8 @@ class BudgetContainer extends StatelessWidget {
                                   ? budget.budgetPk
                                   : null,
                           budget: budget,
+                          toCurrency: budgetCurrency(
+                              Provider.of<AllWallets>(context), budget),
                           searchFilters:
                               SearchFilters(paidStatus: [PaidStatus.notPaid]),
                           paidOnly: false,
@@ -421,8 +437,7 @@ class DaySpending extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    double budgetAmount = budgetAmountToPrimaryCurrency(
-        Provider.of<AllWallets>(context, listen: true), budget);
+    double budgetAmount = budget.amount;
     bool isOutOfRange = budgetRange.end.difference(DateTime.now()).inDays < 0 ||
         budgetRange.start.difference(DateTime.now()).inDays > 0;
     Widget textWidget = Padding(
@@ -487,14 +502,17 @@ String getAmountPerDayString(
 
   if (isOverBudget) {
     return convertToMoney(
-            Provider.of<AllWallets>(context),
+        currencyKey: budgetCurrencyOf(context, budget),
+        Provider.of<AllWallets>(context),
             !appStateSettings["showTotalSpentForBudget"]
                 ? totalAmount
                 : totalAmount - budgetAmount) +
         (appStateSettings["showTotalSpentForBudget"]
             ? (" " + "over".tr() + " ")
             : " / ") +
-        convertToMoney(Provider.of<AllWallets>(context), budgetAmount) +
+        convertToMoney(
+            currencyKey: budgetCurrencyOf(context, budget),
+            Provider.of<AllWallets>(context), budgetAmount) +
         " " +
         remainingDaysString;
   }
@@ -503,7 +521,9 @@ String getAmountPerDayString(
           ? "saving-tracking".tr()
           : "spending-tracking".tr()) +
       " " +
-      convertToMoney(Provider.of<AllWallets>(context), amountPerDay.abs()) +
+      convertToMoney(
+          currencyKey: budgetCurrencyOf(context, budget),
+          Provider.of<AllWallets>(context), amountPerDay.abs()) +
       "/" +
       "day".tr() +
       " " +
@@ -515,14 +535,18 @@ class AnimatedGooBackground extends StatelessWidget {
     Key? key,
     required this.color,
     this.randomOffset = 1,
+    this.animate = true,
   });
 
   final Color color;
   final int randomOffset;
+  final bool animate;
 
   @override
   Widget build(BuildContext context) {
-    if (appStateSettings["batterySaver"] ||
+    if (!animate ||
+        appStateSettings["batterySaver"] ||
+        appStateSettings["animatedBudgetBackground"] == false ||
         kIsWeb ||
         (getPlatform() == PlatformOS.isIOS &&
             appStateSettings["iOSAnimatedGoo"] != true) ||
@@ -850,7 +874,6 @@ class AnimatedProgress extends StatefulWidget {
 class _AnimatedProgressState extends State<AnimatedProgress> {
   bool animateIn = false;
   bool fadeIn = false;
-  Future? _future;
   @override
   void initState() {
     Future.delayed(Duration.zero, () {
@@ -858,19 +881,13 @@ class _AnimatedProgressState extends State<AnimatedProgress> {
         animateIn = true;
       });
     });
-    _future = Future.delayed(Duration(milliseconds: 500), () {
+    Future.delayed(Duration(milliseconds: 500), () {
       if (mounted)
         setState(() {
           fadeIn = true;
         });
     });
     super.initState();
-  }
-
-  @override
-  void dispose() {
-    _future = null;
-    super.dispose();
   }
 
   @override
@@ -891,10 +908,12 @@ class _AnimatedProgressState extends State<AnimatedProgress> {
           widthFactor: animateIn ? (percent > 100 ? 1 : percent / 100) : 0,
           child: Stack(
             children: [
-              Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadiusDirectional.circular(0),
-                  color: lightenPastel(widget.color, amount: 0.6),
+              ProgressStyleClip(
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadiusDirectional.circular(0),
+                    color: lightenPastel(widget.color, amount: 0.6),
+                  ),
                 ),
               ),
               // there are no other shared category entries from other users - it is all by the current user
@@ -1155,6 +1174,8 @@ class _BudgetSpenderSummaryState extends State<BudgetSpenderSummary> {
         member,
         widget.budget.budgetPk,
         allTime: widget.allTime,
+        toCurrency: budgetCurrency(
+            Provider.of<AllWallets>(context, listen: false), widget.budget),
       ));
     }
     mergedStreams = StreamZip(watchedSpenderTotals);
@@ -1222,9 +1243,6 @@ class _BudgetSpenderSummaryState extends State<BudgetSpenderSummary> {
                         });
                       }
                     }
-                  },
-                  onLongPress: () {
-                    memberPopup(context, spender.member);
                   },
                   color: Colors.transparent,
                   child: AnimatedContainer(
@@ -1305,6 +1323,7 @@ class _BudgetSpenderSummaryState extends State<BudgetSpenderSummary> {
                             TextFont(
                               fontWeight: FontWeight.bold,
                               text: convertToMoney(
+                                  currencyKey: budgetCurrencyOf(context, widget.budget),
                                   Provider.of<AllWallets>(context),
                                   spender.amount),
                               fontSize: widget.isLarge ? 21 : 20,
@@ -1448,6 +1467,67 @@ class HorizontalBarChart extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+// "120.00 spent − 40.00 back" under a budget's amount, when refunds linked to its purchases count in
+// the period. Nothing shows without linked money or with "Count with the Purchase" off.
+class BudgetLinkedBackLine extends StatelessWidget {
+  const BudgetLinkedBackLine({
+    required this.budget,
+    required this.budgetRange,
+    required this.totalSpent,
+    super.key,
+  });
+  final Budget budget;
+  final DateTimeRange budgetRange;
+  final double totalSpent;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!linkedCountsWithOriginal()) return SizedBox.shrink();
+    AllWallets wallets = Provider.of<AllWallets>(context);
+    return StreamBuilder<double?>(
+      stream: database.watchTotalOfBudget(
+        allWallets: wallets,
+        start: budgetRange.start,
+        end: budgetRange.end,
+        categoryFks: budget.categoryFks,
+        categoryFksExclude: budget.categoryFksExclude,
+        budgetTransactionFilters: budget.budgetTransactionFilters,
+        memberTransactionFilters: budget.memberTransactionFilters,
+        onlyShowTransactionsBelongingToBudgetPk:
+            budget.sharedKey != null || budget.addedTransactionsOnly == true
+                ? budget.budgetPk
+                : null,
+        budget: budget,
+        toCurrency: budgetCurrency(wallets, budget),
+        linkedOnly: true,
+      ),
+      builder: (context, snapshot) {
+        double back = (snapshot.data ?? 0) * -determineBudgetPolarity(budget);
+        if (back.abs() < 0.005) return SizedBox.shrink();
+        String money(double amount) => convertToMoney(wallets, amount,
+            currencyKey: budgetCurrencyOf(context, budget));
+        return Padding(
+          key: const ValueKey("budget-linked-back"),
+          padding: const EdgeInsetsDirectional.only(top: 2),
+          child: Row(
+            children: [
+              Flexible(
+                child: TextFont(
+                  text: "spent-minus-back".tr(
+                      args: [money(totalSpent + back), money(back)]),
+                  fontSize: 13,
+                  maxLines: 2,
+                  textAlign: TextAlign.start,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

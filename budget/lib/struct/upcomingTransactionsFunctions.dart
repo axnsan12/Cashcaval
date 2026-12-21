@@ -24,31 +24,11 @@ Future createNewSubscriptionTransaction(
   if (transaction.createdAnotherFutureTransaction == false) {
     if (transaction.type == TransactionSpecialType.subscription ||
         transaction.type == TransactionSpecialType.repetitive) {
-      int yearOffset = 0;
-      int monthOffset = 0;
-      int dayOffset = 0;
-      if (transaction.reoccurrence == BudgetReoccurence.yearly) {
-        yearOffset = transaction.periodLength ?? 0;
-      } else if (transaction.reoccurrence == BudgetReoccurence.monthly) {
-        monthOffset = transaction.periodLength ?? 0;
-      } else if (transaction.reoccurrence == BudgetReoccurence.weekly) {
-        dayOffset = (transaction.periodLength ?? 0) * 7;
-      } else if (transaction.reoccurrence == BudgetReoccurence.daily) {
-        dayOffset = transaction.periodLength ?? 0;
-      }
-      DateTime newDate = DateTime(
-        transaction.dateCreated.year + yearOffset,
-        transaction.dateCreated.month + monthOffset,
-        transaction.dateCreated.day + dayOffset,
-        transaction.dateCreated.hour,
-        transaction.dateCreated.minute,
-        transaction.dateCreated.second,
-        transaction.dateCreated.millisecond,
-      );
+      DateTime newDate = nextRepeatDate(transaction.dateCreated,
+          transaction.reoccurrence, transaction.periodLength ?? 0);
 
       // After end date
-      if (transaction.endDate != null &&
-          transaction.endDate!.isBefore(newDate)) {
+      if (isAfterRepeatEnd(newDate, transaction.endDate)) {
         String transactionName = await getTransactionLabel(transaction);
         openSnackbar(
           SnackbarMessage(
@@ -105,6 +85,11 @@ Future createNewSubscriptionTransaction(
             : Value(null),
       );
       await database.createOrUpdateTransaction(insert: false, newTransaction);
+      // The next instance keeps the tags of the instance it copies.
+      List<String> tagPks =
+          await database.getTagPksOfTransaction(transaction.transactionPk);
+      if (tagPks.isNotEmpty)
+        await database.setTransactionTags(newTransaction.transactionPk, tagPks);
       String transactionName = await getTransactionLabel(transaction);
       openSnackbar(
         SnackbarMessage(
@@ -148,10 +133,24 @@ int? countTransactionOccurrences({
       reoccurrence == BudgetReoccurence.custom ||
       periodLength == null) return null;
 
+  DateTime currentDate = dateCreated;
+  int occurrenceCount = 0;
+  while (!isAfterRepeatEnd(currentDate, endDate)) {
+    occurrenceCount++;
+    if (occurrenceCount > 999) return null;
+    currentDate = nextRepeatDate(currentDate, reoccurrence, periodLength);
+  }
+  return occurrenceCount;
+}
+
+/// Returns the occurrence after [from] for a series that repeats every
+/// [periodLength] units of [reoccurrence]. Months overflow like Dart's
+/// DateTime does: Jan 31 plus one month gives Mar 3.
+DateTime nextRepeatDate(
+    DateTime from, BudgetReoccurence? reoccurrence, int periodLength) {
   int yearOffset = 0;
   int monthOffset = 0;
   int dayOffset = 0;
-
   if (reoccurrence == BudgetReoccurence.yearly) {
     yearOffset = periodLength;
   } else if (reoccurrence == BudgetReoccurence.monthly) {
@@ -161,32 +160,43 @@ int? countTransactionOccurrences({
   } else if (reoccurrence == BudgetReoccurence.daily) {
     dayOffset = periodLength;
   }
+  return DateTime(
+    from.year + yearOffset,
+    from.month + monthOffset,
+    from.day + dayOffset,
+    from.hour,
+    from.minute,
+    from.second,
+    from.millisecond,
+  );
+}
 
-  DateTime currentDate = dateCreated;
+/// Returns whether [date] falls on a later day than [endDate]. An occurrence on
+/// the end day itself still belongs to the series. Without an end date nothing
+/// is after it.
+bool isAfterRepeatEnd(DateTime date, DateTime? endDate) {
+  if (endDate == null) return false;
+  return DateTime(date.year, date.month, date.day)
+      .isAfter(DateTime(endDate.year, endDate.month, endDate.day));
+}
 
-  int occurrenceCount = 0;
-
-  while (!endDate.isBefore(currentDate)) {
-    occurrenceCount++;
-
-    currentDate = DateTime(
-      currentDate.year + yearOffset,
-      currentDate.month + monthOffset,
-      currentDate.day + dayOffset,
-      currentDate.hour,
-      currentDate.minute,
-      currentDate.second,
-      currentDate.millisecond,
-    );
-
-    if (endDate.isBefore(currentDate)) {
-      break;
-    } else if (occurrenceCount > 999) {
-      return null;
-    }
+/// Returns the day of the [count]-th occurrence of a series, where occurrence 1
+/// is [dateCreated] itself. Returns null for a custom recurrence or a count
+/// below 1.
+DateTime? repeatEndForCount({
+  required DateTime dateCreated,
+  required BudgetReoccurence? reoccurrence,
+  required int periodLength,
+  required int count,
+}) {
+  if (count < 1 ||
+      reoccurrence == null ||
+      reoccurrence == BudgetReoccurence.custom) return null;
+  DateTime date = dateCreated;
+  for (int i = 1; i < count; i++) {
+    date = nextRepeatDate(date, reoccurrence, periodLength);
   }
-
-  return occurrenceCount;
+  return DateTime(date.year, date.month, date.day);
 }
 
 // We create a predictable key when a new repeat transaction is made
@@ -211,6 +221,29 @@ String updatePredictableKey(String originalKey) {
   }
 }
 
+/// Returns the lines the pay popup adds under its question for a series with
+/// an end: how many payments remain and until when, and a final-payment line
+/// when [numberRepeats] is 1. Returns an empty string for an open series.
+String repeatsLeftDescription({
+  required int? numberRepeats,
+  required DateTime? endDate,
+  required bool income,
+}) {
+  if (numberRepeats == null) return "";
+  DateTime end = endDate ?? DateTime.now();
+  String label = "\n× " +
+      numberRepeats.toString() +
+      " " +
+      "remain".tr() +
+      " " +
+      "until".tr() +
+      " " +
+      getWordedDateShort(end, includeYear: end.year != DateTime.now().year);
+  if (numberRepeats == 1)
+    label += "\n" + (income ? "final-deposit".tr() : "final-payment".tr());
+  return label;
+}
+
 Future openPayPopup(
   BuildContext context,
   Transaction transaction, {
@@ -226,17 +259,11 @@ Future openPayPopup(
           dateCreated: transaction.dateCreated,
           endDate: transaction.endDate,
         );
-  String repeatsLeftLabel = numberRepeats == null
-      ? ""
-      : "\n× " +
-          numberRepeats.toString() +
-          " " +
-          "remain".tr() +
-          " " +
-          "until".tr() +
-          " " +
-          getWordedDateShort(transaction.endDate ?? DateTime.now(),
-              includeYear: transaction.endDate?.year != DateTime.now().year);
+  String repeatsLeftLabel = repeatsLeftDescription(
+    numberRepeats: numberRepeats,
+    endDate: transaction.endDate,
+    income: transaction.income,
+  );
   return await openPopup(
     context,
     icon: appStateSettings["outlinedIcons"]
@@ -263,33 +290,71 @@ Future openPayPopup(
     onSubmitLabel: transaction.income ? "deposit".tr() : "pay".tr(),
     onSubmit: () async {
       if (runBefore != null) await runBefore();
-      //double amount = transaction.amount;
-      // if (transaction.amount == 0) {
-      //   amount = await openBottomSheet(
-      //     context,
-      //     fullSnap: true,
-      //     PopupFramework(
-      //       title: "enter-amount".tr(),
-      //       underTitleSpace: false,
-      //       child: SelectAmount(
-      //         setSelectedAmount: (_, __) {},
-      //         nextLabel: "set-amount".tr(),
-      //         popWithAmount: true,
-      //       ),
-      //     ),
-      //   );
-      //   amount = amount.abs() * (transaction.income ? 1 : -1);
-      // }
       popRoute(context);
+      double? paidAmount;
+      int confirmSetting = int.tryParse(
+              appStateSettings["confirmUpcomingAmount"].toString()) ??
+          1;
+      if (shouldConfirmPaidAmount(confirmSetting, transaction.amount)) {
+        dynamic enteredAmount = await openBottomSheet(
+          context,
+          fullSnap: true,
+          PopupFramework(
+            title: "enter-amount".tr(),
+            subtitle: transactionName,
+            underTitleSpace: false,
+            child: SelectAmount(
+              setSelectedAmount: (_, __) {},
+              amountPassed: transaction.amount == 0
+                  ? ""
+                  : transaction.amount.abs().toString(),
+              nextLabel: transaction.income ? "deposit".tr() : "pay".tr(),
+              popWithAmount: true,
+              allowZero: true,
+              walletPkForCurrency: transaction.walletFk,
+            ),
+          ),
+        );
+        // Closing the amount sheet cancels the payment.
+        if (enteredAmount is! num) return;
+        paidAmount = enteredAmount.abs().toDouble() *
+            (transaction.income ? 1 : -1);
+      }
       await markAsPaid(
         transaction: transaction,
+        paidAmount: paidAmount,
       );
     },
   );
 }
 
+/// Returns whether paying a scheduled transaction by hand asks for the amount
+/// first. [setting] holds `confirmUpcomingAmount`: 0 never asks, 1 asks when
+/// the amount is 0, and 2 always asks.
+bool shouldConfirmPaidAmount(int setting, double amount) {
+  if (setting >= 2) return true;
+  if (setting == 1) return amount == 0;
+  return false;
+}
+
+/// Returns the amount for the other leg of a transfer when one leg is paid
+/// with [paidAmount] instead of its [scheduledAmount]. The other leg keeps the
+/// pair's exchange rate. A zero scheduled amount gives no rate, so the other
+/// leg gets the opposite of the paid amount.
+double pairedLegPaidAmount({
+  required double scheduledAmount,
+  required double pairedScheduledAmount,
+  required double paidAmount,
+}) {
+  if (scheduledAmount == 0) return -paidAmount;
+  return pairedScheduledAmount * (paidAmount / scheduledAmount);
+}
+
 Future markAsPaid({
   required Transaction transaction,
+  // The amount actually paid, signed like the transaction. Null keeps the
+  // scheduled amount. The next instance always keeps the scheduled amount.
+  double? paidAmount,
   // Avoid infinite recursion
   bool updatingCloselyRelated = false,
 }) async {
@@ -300,6 +365,14 @@ Future markAsPaid({
     if (closelyRelatedTransferCorrectionTransaction != null) {
       await markAsPaid(
         transaction: closelyRelatedTransferCorrectionTransaction,
+        paidAmount: paidAmount == null
+            ? null
+            : pairedLegPaidAmount(
+                scheduledAmount: transaction.amount,
+                pairedScheduledAmount:
+                    closelyRelatedTransferCorrectionTransaction.amount,
+                paidAmount: paidAmount,
+              ),
         updatingCloselyRelated: true,
       );
       closelyRelatedPairedTransactionFk =
@@ -308,6 +381,7 @@ Future markAsPaid({
   }
   Transaction transactionNew = transaction.copyWith(
     paid: true,
+    amount: paidAmount ?? transaction.amount,
     dateCreated:
         appStateSettings["markAsPaidOnOriginalDay"] ? null : DateTime.now(),
     createdAnotherFutureTransaction: Value(true),

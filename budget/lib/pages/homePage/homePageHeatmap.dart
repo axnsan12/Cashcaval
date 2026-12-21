@@ -1,8 +1,11 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/pages/editHomePage.dart';
 import 'package:budget/pages/homePage/homePageLineGraph.dart';
 import 'package:budget/pages/settingsPage.dart';
+import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
@@ -59,6 +62,11 @@ class _HomePageHeatMapState extends State<HomePageHeatMap> {
           null,
           null,
           null,
+          // Only Expense & Income leaves loans out, as the pie chart does.
+          searchFilters: appStateSettings["heatmapIncomeAndExpenseOnly"] == true
+              ? SearchFilters(
+                  expenseIncome: [ExpenseIncome.expense, ExpenseIncome.income])
+              : null,
         ),
         builder: (context, snapshot) {
           if (snapshot.hasData) {
@@ -372,6 +380,9 @@ Future<dynamic> openTransactionsOnDayBottomSheet(
           budgetTransactionFilters: null,
           memberTransactionFilters: null,
           allCashFlow: true,
+          // A day's total counts each row on its own date and side, as the day's list does.
+          attributeLinked: false,
+          itemsOnCategorySide: false,
         ),
         builder: (context, snapshot) {
           if (snapshot.hasData && snapshot.data != null) {
@@ -464,9 +475,25 @@ class HomePageHeatMapSettings extends StatelessWidget {
   Widget build(BuildContext context) {
     return PopupFramework(
       title: "edit-heatmap".tr(),
-      child: FirstDayOfWeekSetting(
-        // We already update the homepage when we exit edit homepage settings
-        updateHomePage: false,
+      child: Column(
+        children: [
+          FirstDayOfWeekSetting(
+            // We already update the homepage when we exit edit homepage settings
+            updateHomePage: false,
+          ),
+          HorizontalBreakAbove(
+            padding: EdgeInsetsDirectional.symmetric(vertical: 15),
+            child: IncomeAndExpenseOnlyPicker(
+              initialValue:
+                  appStateSettings["heatmapIncomeAndExpenseOnly"] == true,
+              onChanged: (value) {
+                updateSettings("heatmapIncomeAndExpenseOnly", value,
+                    updateGlobalState: false);
+              },
+            ),
+          ),
+          SizedBox(height: 10),
+        ],
       ),
     );
   }

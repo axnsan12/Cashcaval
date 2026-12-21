@@ -891,9 +891,7 @@
   "formatting": "フォーマット",
   "number-format": "番号形式",
   "remove-tip": "洞察を削除します",
-  "why-is-auto-login-disabled-on-web": "Webアプリでは自動ログインは不可能です。これはGoogleによって課される制限です。",
   "read-more-here": "詳細はこちらをご覧ください",
-  "auto-login-disabled-on-web": "Web上で無効にされているオートログイン",
   "decimal-precision-edit-account-info": "特定の口座/ウォレットを編集することにより、小数の量を変更できます",
   "sync-fail-reason": "デバイスがアプリの古いバージョンを実行しています。デバイスのアプリケーションを更新し、デバイスの同期バックアップを再シンクまたは削除してください。",
   "spending-totals": "支出合計",
@@ -1178,7 +1176,7 @@
   "loans-details": "ローンの詳細",
   "set-details": "セット内容",
   "import-warning": "輸入に関する警告",
-  "import-warning-description": "インポートが失敗する可能性があります。有効な Cashew [.sqlite] または [.sql] バックアップ ファイルを選択していることを確認してください。",
+  "import-warning-description": "インポートが失敗する可能性があります。有効な Cashcaval [.sqlite] または [.sql] バックアップ ファイルを選択していることを確認してください。",
   "duplicate-budget-question": "予算が重複していますか?",
   "duplicate-budget": "予算の重複"
 }

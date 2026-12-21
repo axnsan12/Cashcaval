@@ -1,0 +1,206 @@
+import 'package:budget/colors.dart';
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart';
+import 'package:budget/pages/external/bankAccountPicker.dart';
+import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
+import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/enableBanking/client.dart';
+import 'package:budget/struct/external/enableBanking/ebConsent.dart';
+import 'package:budget/struct/external/enableBanking/ebFetch.dart';
+import 'package:budget/struct/external/enableBanking/ebReminders.dart';
+import 'package:budget/struct/external/enableBanking/ebRuntime.dart';
+import 'package:budget/struct/external/enableBanking/ebSources.dart';
+import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/textWidgets.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+
+// The accounts a bank login returned (EA-14, docs/features/external-accounts.md §5.4). Each row
+// shows the bank's name for the account, its masked IBAN, currency and type, and the Cashcaval account
+// it goes to, picked in Cashew's account picker, or Don't Link. Accounts that an external account
+// already reads are preselected by identification hash. "Link and Fetch History"
+// links them and fetches each one's history at once, inside the hour Enable Banking allows for it.
+
+class BankAccountsMappingPage extends StatefulWidget {
+  const BankAccountsMappingPage({required this.result, super.key});
+
+  final EbConsentResult result;
+
+  @override
+  State<BankAccountsMappingPage> createState() => _BankAccountsMappingPageState();
+}
+
+class _BankAccountsMappingPageState extends State<BankAccountsMappingPage> {
+  Map<String, EbAccountChoice> choices = {};
+  List<ExternalAccount> externals = [];
+  bool linking = false;
+  bool done = false;
+  // Each linked account's fetch, by the account's uid: null while it runs.
+  Map<String, EbFetchOutcome?> fetches = {};
+
+  EbSession get session => widget.result.session;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    Map<String, EbAccountChoice> proposed = await proposeAccountChoices(database, widget.result);
+    List<ExternalAccount> accounts = await database.externalAccountsDao.getAccounts();
+    if (!mounted) return;
+    setState(() {
+      choices = proposed;
+      externals = accounts;
+    });
+  }
+
+  Future<void> link() async {
+    setState(() => linking = true);
+    List<ExternalSource> sources = await linkBankAccounts(
+      database,
+      widget.result,
+      choices,
+      deviceId: clientID,
+    );
+    scheduleBankRenewalReminders(database, deviceId: clientID);
+    Map<String, String> uidOf = {};
+    for (ExternalSource s in sources) {
+      EbSourceSession? stored = await loadEbSession(s.externalSourcePk);
+      if (stored != null) uidOf[s.externalSourcePk] = stored.accountUid;
+    }
+    setState(() {
+      for (String uid in uidOf.values) {
+        fetches[uid] = null;
+      }
+    });
+    for (ExternalSource s in sources) {
+      List<EbFetchOutcome> outcomes = await fetchBanksNow(sourcePk: s.externalSourcePk);
+      if (!mounted) return;
+      setState(() {
+        String? uid = uidOf[s.externalSourcePk];
+        if (uid != null) {
+          fetches[uid] = outcomes.firstOrNull ?? EbFetchOutcome(sourcePk: s.externalSourcePk);
+        }
+      });
+    }
+    if (mounted) setState(() => done = true);
+  }
+
+  String? _fetchLine(EbAccount a) {
+    if (!fetches.containsKey(a.uid)) return null;
+    EbFetchOutcome? outcome = fetches[a.uid];
+    if (outcome == null) return "eb-accounts-fetching".tr();
+    if (outcome.errorCode != null) return "eb-accounts-fetch-failed".tr(args: [outcome.errorCode!]);
+    if (outcome.skipped) return "eb-accounts-fetch-later".tr();
+    if (outcome.newRows == 0) return "eb-accounts-fetched-none".tr();
+    return outcome.newRows == 1
+        ? "eb-accounts-fetched-one".tr()
+        : "eb-accounts-fetched".tr(args: [outcome.newRows.toString()]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    DateTime? until = session.validUntil ?? widget.result.pending.validUntil;
+    return PageFramework(
+      title: "eb-accounts-title".tr(),
+      dragDownToDismiss: !linking || done,
+      horizontalPaddingConstrained: true,
+      listWidgets: [
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(18, 0, 18, 8),
+          child: TextFont(
+            text: "eb-accounts-intro".tr(args: [
+              session.aspspName,
+              getWordedDateShort(until, includeYear: true),
+            ]),
+            fontSize: 14,
+            maxLines: 5,
+            textColor: externalSecondaryText(context),
+          ),
+        ),
+        for (EbAccount a in session.accounts) _accountCard(context, a),
+        if (session.accounts.isEmpty)
+          ExternalCard(child: TextFont(text: "eb-accounts-none".tr(), fontSize: 15, maxLines: 4)),
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(18, 12, 18, 30),
+          child: done
+              ? Button(
+                  key: const ValueKey("eb-accounts-done"),
+                  label: "done".tr(),
+                  expandedLayout: true,
+                  onTap: () => popRoute(context),
+                )
+              : Button(
+                  key: const ValueKey("eb-accounts-link"),
+                  label: "eb-accounts-link".tr(),
+                  expandedLayout: true,
+                  disabled: linking || choices.values.every((c) => c.skips),
+                  onTap: link,
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _accountCard(BuildContext context, EbAccount a) {
+    String? fetchLine = _fetchLine(a);
+    return ExternalCard(
+      key: ValueKey("eb-account-${a.uid}"),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFont(
+            text: a.displayName ?? session.aspspName,
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            maxLines: 2,
+          ),
+          TextFont(
+            text: [
+              if (a.name != null && a.name != a.displayName) a.name!,
+              if (maskIban(a.iban) != null) maskIban(a.iban)!,
+              if (a.currency != null) a.currency!.toUpperCase(),
+              if (a.cashAccountType != null) a.cashAccountType!,
+            ].join(" · "),
+            fontSize: 13,
+            maxLines: 2,
+            textColor: externalSecondaryText(context),
+          ),
+          SizedBox(height: 8),
+          BankAccountChoiceRow(
+            key: ValueKey("eb-account-choice-${a.uid}"),
+            choice: choices[a.uid] ?? const EbAccountChoice.skip(),
+            externals: externals,
+            onTap: linking
+                ? null
+                : () async {
+                    EbAccountChoice? picked = await openBankAccountPicker(
+                      context,
+                      bankAccount: a,
+                      bankName: session.aspspName,
+                      current: choices[a.uid] ?? const EbAccountChoice.skip(),
+                      externals: externals,
+                    );
+                    if (picked != null) setState(() => choices[a.uid] = picked);
+                  },
+          ),
+          if (fetchLine != null) ...[
+            SizedBox(height: 4),
+            TextFont(
+              text: fetchLine,
+              fontSize: 14,
+              maxLines: 3,
+              textColor: fetches[a.uid]?.errorCode != null
+                  ? Theme.of(context).colorScheme.error
+                  : getColor(context, "textLight"),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

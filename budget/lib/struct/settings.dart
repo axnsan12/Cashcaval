@@ -1,3 +1,6 @@
+import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/transactionLinks.dart';
+import 'package:budget/struct/morePageEntries.dart';
 import 'dart:convert';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -11,7 +14,13 @@ import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:drift/isolate.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/addTransactionPrompts.dart';
 import 'package:budget/struct/defaultPreferences.dart';
+import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/exchangeRateHistory.dart';
+import 'package:budget/struct/gemini/geminiSettings.dart';
+import 'package:budget/struct/secureSecrets.dart';
+import 'package:budget/struct/settingsTables.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/colors.dart';
 import 'package:flutter/material.dart';
@@ -37,10 +46,11 @@ Future<bool> initializeSettings() async {
     isDatabaseImportedOnThisSession = true;
     try {
       print("Settings were loaded from backup, trying to restore");
-      String storedSettings = (await database.getSettings()).settingsJSON;
-      await sharedPreferences.setString('userSettings', storedSettings);
-      print(storedSettings);
-      userSettings = json.decode(storedSettings);
+      userSettings = settingsAfterRestore(userSettings,
+          json.decode((await database.getSettings()).settingsJSON));
+      userSettings = migrateLineGraphPreferences(userSettings);
+      await sharedPreferences.setString(
+          'userSettings', json.encode(userSettings));
       //we need to load any defaults to migrate if on an older version backup restores
       //Set to defaults if a new setting is added, but no entry saved
       Map<String, dynamic> userPreferencesDefault =
@@ -55,6 +65,18 @@ Future<bool> initializeSettings() async {
       userSettings["locale"] = "System";
       userSettings["databaseJustImported"] = false;
       print("Settings were restored");
+      // A restored backup may hold composites that other code changed one item at a time, and links
+      // that break the rules.
+      try {
+        await repairComposites(database);
+      } catch (e) {
+        print("Error repairing composite transactions " + e.toString());
+      }
+      try {
+        await repairLinks(database);
+      } catch (e) {
+        print("Error repairing linked transactions " + e.toString());
+      }
     } catch (e) {
       print("Error restoring imported settings " + e.toString());
       if (e is DriftRemoteException) {
@@ -75,14 +97,34 @@ Future<bool> initializeSettings() async {
     }
   }
 
+  // Secrets that older versions kept in the settings move to the secret store.
+  Map<String, dynamic> withoutSecrets =
+      await moveSecretsOutOfSettings(userSettings, secretStore);
+  if (withoutSecrets.length != userSettings.length) {
+    userSettings = withoutSecrets;
+    await sharedPreferences.setString('userSettings', json.encode(userSettings));
+  }
+
   appStateSettings = userSettings;
   print(
       "App settings loaded: if logging is enabled, logs will now be captured");
 
-  // Do some actions based on loaded settings
-  if (appStateSettings["accentSystemColor"] == true) {
-    appStateSettings["accentColor"] = await getAccentColorSystemString();
+  try {
+    await loadTableBackedSettings(
+        moveFromSettings: isDatabaseImportedOnThisSession ||
+            sharedPreferences.getBool(settingsMovedToTablesPreference) != true);
+  } catch (e) {
+    print("Error loading the settings kept in tables: " + e.toString());
   }
+  try {
+    await seedTodaysRates(database, appStateSettings["cachedCurrencyExchange"]);
+    currentDatedRates = await loadDatedRates(database);
+  } catch (e) {
+    print("Error seeding today's exchange rates: " + e.toString());
+  }
+
+  // Do some actions based on loaded settings
+  await resolveAccentColorSetting();
 
   await attemptToMigrateSetLongTermLoansAmountTo0();
   attemptToMigrateCustomNumberFormattingSettings();
@@ -131,6 +173,11 @@ Future<bool> initializeSettings() async {
 
   fixHomePageOrder(defaultPreferences, "homePageOrder");
   fixHomePageOrder(defaultPreferences, "homePageOrderFullScreen");
+  appStateSettings["morePageOrder"] = fixMorePageOrder(
+      appStateSettings["morePageOrder"] ?? [], defaultMorePageOrder);
+  appStateSettings["addTransactionOrder"] = fixOrderList(
+      appStateSettings["addTransactionOrder"] ?? [],
+      defaultAddTransactionOrder);
 
   // save settings
   await sharedPreferences.setString(
@@ -200,7 +247,6 @@ Future<bool> updateSettings(
       } else if (page == 3) {
         settingsPageStateKey.currentState?.refreshState();
         settingsPageFrameworkStateKey.currentState?.refreshState();
-        purchasesStateKey.currentState?.refreshState();
       }
     }
   }
@@ -234,6 +280,7 @@ Future<Map<String, dynamic>> getUserSettings() async {
     print("Found user settings on file");
 
     Map<String, dynamic> userSettingsJSON = json.decode(userSettings);
+    userSettingsJSON = migrateLineGraphPreferences(userSettingsJSON);
 
     //Set to defaults if a new setting is added, but no entry saved
     userPreferencesDefault.forEach((key, value) {
@@ -320,6 +367,124 @@ Future<void> resetLanguageToSystem(BuildContext context) async {
   );
 }
 
+// Settings keys that hold secrets. Cashew 6.x stores the Gemini API key in its settings, so the key
+// reaches its backups and sync files. Cashcaval keeps secrets in the secret store (secureSecrets.dart),
+// drops these keys from restored settings and never writes them to the database.
+final List<String> secretSettingsKeys = secretSettingsKeyTargets.keys.toList();
+
+Map<String, dynamic> withoutSecretSettings(Map<String, dynamic> settings) {
+  return Map<String, dynamic>.from(settings)
+    ..removeWhere((key, value) => secretSettingsKeys.contains(key));
+}
+
+// Settings a restored backup does not overwrite: this device's sign-in state, the Automation Apps
+// switch, which lets other apps on this device add transactions, and the Gemini consent given on
+// this device.
+const List<String> restoreKeepsDeviceKeys = [
+  "hasSignedIn",
+  "currentUserEmail",
+  "allowAutomationBroadcasts",
+  geminiConsentSetting,
+  geminiSheetSkippedSetting,
+];
+
+// Returns the settings of a restored backup without its secrets. The backup may come from a device
+// that was signed in, so this device keeps its own sign-in state and its own secrets.
+Map<String, dynamic> settingsAfterRestore(
+    Map<String, dynamic> deviceSettings, Map<String, dynamic> backupSettings) {
+  Map<String, dynamic> restored = withoutSecretSettings(backupSettings);
+  for (String key in [...restoreKeepsDeviceKeys, ...secretSettingsKeys]) {
+    if (deviceSettings.containsKey(key)) {
+      restored[key] = deviceSettings[key];
+    } else {
+      restored.remove(key);
+    }
+  }
+  return restored;
+}
+
+// Settings that describe this device rather than the user's data. Settings restored from the shared
+// sync database keep this device's values for these keys.
+const List<String> deviceSettingsKeys = [
+  "hasOnboarded",
+  "hasSignedIn",
+  "currentUserEmail",
+  "backupSync",
+  "syncEveryChange",
+  "shouldSyncSettings",
+  "lastSynced",
+  "theme",
+  "locale",
+  "databaseJustImported",
+  "numLogins",
+  "appOpenedHour",
+  "appOpenedMinute",
+  "lastAutoLocalBackup",
+  "lastManualLocalBackup",
+  "allowAutomationBroadcasts",
+  "lastBackup",
+  "lastCloudBackupError",
+  "cloudBackupNeedsSignIn",
+  geminiConsentSetting,
+  geminiSheetSkippedSetting,
+];
+
+// Replaces the settings with the ones another device stored in the shared sync database, keeping this
+// device's secrets and device settings.
+Future<void> restoreSyncedSettings(String settingsJSON) async {
+  Map<String, dynamic> restored = migrateLineGraphPreferences(
+      withoutSecretSettings(json.decode(settingsJSON)));
+  Map<String, dynamic> userPreferencesDefault = await getDefaultPreferences();
+  userPreferencesDefault.forEach((key, value) {
+    restored = attemptToMigrateCyclePreferences(restored, key);
+    if (restored[key] == null) restored[key] = value;
+  });
+  for (String key in [...deviceSettingsKeys, ...secretSettingsKeys]) {
+    if (appStateSettings.containsKey(key)) {
+      restored[key] = appStateSettings[key];
+    } else {
+      restored.remove(key);
+    }
+  }
+  appStateSettings = restored;
+  await resolveAccentColorSetting();
+  await sharedPreferences.setString(
+      'userSettings', json.encode(appStateSettings));
+  selectedWalletPkController.add(SelectedWalletPk(
+      selectedWalletPk: appStateSettings["selectedWalletPk"] ?? "0"));
+  appStateKey.currentState?.refreshAppState();
+  print("Restored the settings of the shared sync database");
+}
+
+// The settings as the database stores them: without secrets, and without the keys whose values live
+// in tables.
+Map<String, dynamic> settingsForDatabase(Map<String, dynamic> settings) {
+  return withoutSecretSettings(settings)
+    ..removeWhere((key, value) => tableBackedSettingsKeys.contains(key));
+}
+
+// SharedPreferences flag, outside the settings: this device has moved the table-backed settings
+// keys into their tables.
+const String settingsMovedToTablesPreference = "settingsMovedToTables";
+
+// Loads custom currencies, custom rates and pins from their tables into appStateSettings and
+// refreshes the given pages. With moveFromSettings, first copies the values the settings still hold
+// into the tables: on this version's first start, and after a restored backup.
+Future<void> loadTableBackedSettings(
+    {bool moveFromSettings = false, List<int> pagesNeedingRefresh = const []}) async {
+  if (moveFromSettings) {
+    await moveSettingsIntoTables(database, appStateSettings);
+    await sharedPreferences.setBool(settingsMovedToTablesPreference, true);
+  }
+  appStateSettings.addAll(await readTableBackedSettings(database));
+  await updateSettings(
+    pinnedTransactionPksKey,
+    appStateSettings[pinnedTransactionPksKey],
+    updateGlobalState: false,
+    pagesNeedingRefresh: pagesNeedingRefresh,
+  );
+}
+
 // Backup user settings by creating an entry in the db
 Future backupSettings() async {
   String userSettings = sharedPreferences.getString('userSettings') ?? "";
@@ -327,7 +492,7 @@ Future backupSettings() async {
   await database.createOrUpdateSettings(
     AppSetting(
       settingsPk: 0,
-      settingsJSON: userSettings,
+      settingsJSON: json.encode(settingsForDatabase(json.decode(userSettings))),
       dateUpdated: DateTime.now(),
     ),
   );
@@ -348,10 +513,7 @@ class TranslationsHelp extends StatelessWidget {
   Widget build(BuildContext context) {
     return Tappable(
       onTap: () {
-        openUrl('mailto:dapperappdeveloper@gmail.com');
-      },
-      onLongPress: () {
-        copyToClipboard("dapperappdeveloper@gmail.com");
+        openUrl("https://github.com/axnsan12/Cashcaval/issues");
       },
       color: backgroundColor ??
           Theme.of(context).colorScheme.secondaryContainer.withOpacity(0.7),
@@ -388,7 +550,7 @@ class TranslationsHelp extends StatelessWidget {
                     ),
                   ),
                   TextSpan(
-                    text: 'dapperappdeveloper@gmail.com',
+                    text: 'github.com/axnsan12/Cashcaval/issues',
                     style: TextStyle(
                       decoration: TextDecoration.underline,
                       decorationStyle: TextDecorationStyle.solid,

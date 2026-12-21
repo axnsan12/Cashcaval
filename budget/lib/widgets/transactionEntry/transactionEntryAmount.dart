@@ -6,6 +6,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/countNumber.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/src/provider.dart';
 
@@ -24,9 +25,12 @@ class TransactionEntryAmount extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    double count = transaction.amount.abs() *
-        (amountRatioToPrimaryCurrencyGivenPk(
-            Provider.of<AllWallets>(context), transaction.walletFk));
+    AllWallets allWallets = Provider.of<AllWallets>(context);
+    TransactionWallet? account = allWallets.indexedByPk[transaction.walletFk];
+    // The large amount is in the account's own currency. With showOtherCurrency, the
+    // small line below converts it to the primary currency, at the rate of its day or
+    // its fixed rate.
+    double count = transaction.amount.abs();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       mainAxisAlignment: MainAxisAlignment.center,
@@ -59,9 +63,11 @@ class TransactionEntryAmount extends StatelessWidget {
                     ),
                     TextFont(
                       text: convertToMoney(
-                        Provider.of<AllWallets>(context),
+                        allWallets,
                         number,
                         finalNumber: count,
+                        decimals: account?.decimals ?? 2,
+                        currencyKey: account?.currency,
                       ),
                       fontSize: 19 - (showOtherCurrency ? 1 : 0),
                       fontWeight: FontWeight.bold,
@@ -74,21 +80,15 @@ class TransactionEntryAmount extends StatelessWidget {
             ),
           ],
         ),
-        // Original amount:
         AnimatedSizeSwitcher(
           child: showOtherCurrency
               ? TextFont(
                   key: ValueKey(1),
                   text: convertToMoney(
-                    Provider.of<AllWallets>(context),
-                    transaction.amount.abs(),
-                    decimals: Provider.of<AllWallets>(context)
-                            .indexedByPk[transaction.walletFk]
-                            ?.decimals ??
-                        2,
-                    currencyKey: Provider.of<AllWallets>(context)
-                        .indexedByPk[transaction.walletFk]
-                        ?.currency,
+                    allWallets,
+                    transactionAmountInTotal(allWallets, transaction,
+                            rates: watchDatedRatesOf(context))
+                        .abs(),
                     addCurrencyName: true,
                   ),
                   fontSize: 12,

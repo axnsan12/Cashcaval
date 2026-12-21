@@ -1,0 +1,320 @@
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeTransactions.dart';
+import 'package:drift/drift.dart';
+
+// What a selection of rows holds: plain rows, items of composites, and legs of transfer items.
+// Bulk edits, duplicate and delete use it to treat items and legs through their composites.
+class CompositeSelection {
+  CompositeSelection({
+    required this.plain,
+    required this.itemsByComposite,
+    required this.legs,
+    required this.itemOfLeg,
+    required this.itemCounts,
+    required this.headers,
+  });
+
+  // Rows that are neither items nor legs.
+  final List<Transaction> plain;
+  // The selected items, by composite.
+  final Map<String, List<Transaction>> itemsByComposite;
+  // The selected legs, by key.
+  final Map<String, Transaction> legs;
+  // The transfer item of each selected leg, by the leg's key.
+  final Map<String, Transaction> itemOfLeg;
+  // How many items each touched composite has in all.
+  final Map<String, int> itemCounts;
+  final Map<String, CompositeTransaction> headers;
+
+  bool get touchesComposites => itemsByComposite.isNotEmpty || legs.isNotEmpty;
+
+  // Every composite the selection reaches, through its items or its legs.
+  Set<String> get composites => {
+        ...itemsByComposite.keys,
+        for (Transaction item in itemOfLeg.values) item.compositeFk!,
+      };
+
+  // The composites of which the selection holds some items but not all.
+  List<String> get partialComposites => [
+        for (MapEntry<String, List<Transaction>> e in itemsByComposite.entries)
+          if (e.value.length < (itemCounts[e.key] ?? 0)) e.key
+      ];
+
+  // Selected legs whose transfer item is not selected.
+  List<Transaction> get loneLegs => [
+        for (MapEntry<String, Transaction> e in legs.entries)
+          if (!(itemsByComposite[itemOfLeg[e.key]?.compositeFk] ?? [])
+              .any((t) => t.transactionPk == itemOfLeg[e.key]?.transactionPk))
+            e.value
+      ];
+
+  // Transfer items and legs, which Category, Budget, Goal and Income or Expense leave alone.
+  bool isTransferPart(Transaction t) =>
+      legs.containsKey(t.transactionPk) ||
+      (t.compositeFk != null && t.categoryFk == balanceCorrectionCategoryPk);
+}
+
+Future<CompositeSelection> readSelection(
+    FinanceDatabase db, List<Transaction> rows) async {
+  List<Transaction> plain = [];
+  Map<String, List<Transaction>> itemsByComposite = {};
+  Map<String, Transaction> legs = {};
+  Map<String, Transaction> itemOfLegs = {};
+  for (Transaction t in rows) {
+    if (t.compositeFk != null) {
+      itemsByComposite.putIfAbsent(t.compositeFk!, () => []).add(t);
+      continue;
+    }
+    Transaction? item = t.categoryFk == balanceCorrectionCategoryPk
+        ? await itemOfLeg(db, t.transactionPk)
+        : null;
+    if (item != null) {
+      legs[t.transactionPk] = t;
+      itemOfLegs[t.transactionPk] = item;
+    } else {
+      plain.add(t);
+    }
+  }
+  Set<String> composites = {
+    ...itemsByComposite.keys,
+    for (Transaction item in itemOfLegs.values) item.compositeFk!,
+  };
+  Map<String, int> counts = {};
+  Map<String, CompositeTransaction> headers = {};
+  for (String pk in composites) {
+    counts[pk] = (await itemsOf(db, pk)).length;
+    CompositeTransaction? header = await (db.select(db.compositeTransactions)
+          ..where((c) => c.compositePk.equals(pk)))
+        .getSingleOrNull();
+    if (header != null) headers[pk] = header;
+  }
+  return CompositeSelection(
+    plain: plain,
+    itemsByComposite: itemsByComposite,
+    legs: legs,
+    itemOfLeg: itemOfLegs,
+    itemCounts: counts,
+    headers: headers,
+  );
+}
+
+// The rows a change of a shared field (the date or Include Amount) applies to: the plain rows, and
+// every item of each composite that the selection reaches, legs included through their items. Run
+// repairComposites after the change so the legs follow their items.
+Future<List<Transaction>> rowsForSharedChange(
+    FinanceDatabase db, CompositeSelection selection) async {
+  return [
+    ...selection.plain,
+    for (String compositePk in selection.composites)
+      ...await itemsOf(db, compositePk),
+  ];
+}
+
+// The rows an account change moves, or a translation key that says why it can't: the plain rows,
+// every item of each composite whose items are selected, and the selected legs on their own. A
+// transfer item can't go to the receipt's own account, so the move refuses to bring a composite to
+// the account of one of its legs, or a leg to its composite's account.
+Future<(List<Transaction>, String?)> rowsForAccountChange(FinanceDatabase db,
+    CompositeSelection selection, String toWalletPk) async {
+  List<Transaction> rows = [...selection.plain];
+  for (String compositePk in selection.itemsByComposite.keys) {
+    List<Transaction> items = await itemsOf(db, compositePk);
+    for (Transaction item in items) {
+      if (item.pairedTransactionFk == null) continue;
+      Transaction? leg = await db.tryGetTransactionFromPk(item.pairedTransactionFk!);
+      if (leg?.walletFk == toWalletPk) return (<Transaction>[], "transfer-item-own-account");
+    }
+    rows.addAll(items);
+  }
+  for (Transaction leg in selection.loneLegs) {
+    if (selection.itemOfLeg[leg.transactionPk]?.walletFk == toWalletPk) {
+      return (<Transaction>[], "transfer-item-own-account");
+    }
+    rows.add(leg);
+  }
+  return (rows, null);
+}
+
+// Gives the selected rows an amount the size of `amount`. Plain rows change as a bulk edit does.
+// Items change through their composite: with Keep Total on, the rest absorbs the change unless the
+// rest itself is selected, which changes the total. A transfer item's leg follows it. A selected
+// leg sets its item's amount in one currency, and its own amount across currencies.
+Future<void> changeAmountOfSelection(
+    FinanceDatabase db, CompositeSelection selection, double amount) async {
+  double size = amount.abs();
+  if (selection.plain.isNotEmpty) {
+    await db.changeTransactionsAmount(selection.plain, size);
+  }
+  for (String compositePk in selection.composites) {
+    CompositeDraft? draft = await loadCompositeDraft(db, compositePk);
+    if (draft == null) continue;
+    Set<String> selectedItems = {
+      for (Transaction t in selection.itemsByComposite[compositePk] ?? [])
+        t.transactionPk
+    };
+    TransactionWallet? account = await db.getWalletInstanceOrNull(draft.walletPk);
+    for (CompositeItemDraft item in draft.items) {
+      if (selectedItems.contains(item.transactionPk)) {
+        item.amount = item.isTransfer
+            ? (item.amount < 0 ? -size : size)
+            : signedForKind(size, item.kind);
+        continue;
+      }
+      Transaction? leg = selection.legs[item.legPk];
+      if (leg == null) continue;
+      TransactionWallet? other = await db.getWalletInstanceOrNull(leg.walletFk);
+      if (account != null && other != null && account.currency == other.currency) {
+        item.amount = leg.amount > 0 ? -size : size;
+        selectedItems.add(item.transactionPk!);
+      } else {
+        item.legAmount = size;
+      }
+    }
+    if (draft.keepTotal) {
+      int? rest = draft.restIndex;
+      if (rest == null || selectedItems.contains(draft.items[rest].transactionPk)) {
+        draft.total = draft.itemsSum;
+      } else {
+        applyKeepTotal(draft, null);
+      }
+    }
+    await saveComposite(db, draft);
+  }
+}
+
+// Copies the composites that a selection reaches through its items: all items of a composite copy
+// the composite, two or more of its items copy into a new composite with the same name, date,
+// account and note and Keep Total off, and one item copies as a plain transaction. Transfer items
+// get new legs. Returns the keys of the rows left to the ordinary duplicate: plain rows and legs
+// selected without their item.
+Future<List<String>> duplicateCompositesOfSelection(
+  FinanceDatabase db,
+  CompositeSelection selection, {
+  DateTime? date,
+}) async {
+  for (MapEntry<String, List<Transaction>> e in selection.itemsByComposite.entries) {
+    CompositeDraft? draft = await loadCompositeDraft(db, e.key);
+    if (draft == null) continue;
+    Set<String> selected = {for (Transaction t in e.value) t.transactionPk};
+    bool whole = selected.length == draft.items.length;
+    List<CompositeItemDraft> items = [];
+    for (CompositeItemDraft item in draft.items) {
+      if (!selected.contains(item.transactionPk)) continue;
+      items.add(item.copy()
+        ..transactionPk = null
+        ..legPk = null
+        ..legAmount = item.savedLegAmount?.abs()
+        ..savedAmount = null
+        ..savedLegAmount = null);
+    }
+    CompositeDraft copy = CompositeDraft(
+      name: draft.name,
+      note: draft.note,
+      walletPk: draft.walletPk,
+      date: date ?? draft.date,
+      paid: draft.paid,
+      skipPaid: draft.skipPaid,
+      methodAdded: draft.methodAdded,
+      total: whole ? draft.total : null,
+      source: draft.source,
+      items: items,
+      exchangeRate: draft.exchangeRate,
+      exchangeRateCurrency: draft.exchangeRateCurrency,
+      exchangeRateOrigin: draft.exchangeRateOrigin,
+    );
+    await saveComposite(db, copy);
+  }
+  return [
+    for (Transaction t in selection.plain) t.transactionPk,
+    for (Transaction leg in selection.loneLegs) leg.transactionPk,
+  ];
+}
+
+// One line of the delete popup for a composite that loses some of its items: how many it loses and
+// its total after. Null for a composite that goes whole.
+class PartialDelete {
+  const PartialDelete({
+    required this.compositePk,
+    required this.name,
+    required this.walletPk,
+    required this.count,
+    required this.newTotal,
+    required this.canMoveToRest,
+  });
+  final String compositePk;
+  final String name;
+  final String walletPk;
+  final int count;
+  // The total after the delete without Move to Rest.
+  final double newTotal;
+  // Whether the composite keeps its total and has a rest outside the selection.
+  final bool canMoveToRest;
+}
+
+// Describes what deleting a selection does to each composite that keeps some of its items.
+Future<List<PartialDelete>> partialDeletesOf(
+    FinanceDatabase db, CompositeSelection selection) async {
+  List<PartialDelete> result = [];
+  Map<String, Set<String>> deleted = {};
+  for (MapEntry<String, List<Transaction>> e in selection.itemsByComposite.entries) {
+    deleted[e.key] = {for (Transaction t in e.value) t.transactionPk};
+  }
+  for (Transaction item in selection.itemOfLeg.values) {
+    deleted.putIfAbsent(item.compositeFk!, () => {}).add(item.transactionPk);
+  }
+  for (MapEntry<String, Set<String>> e in deleted.entries) {
+    CompositeDraft? draft = await loadCompositeDraft(db, e.key);
+    if (draft == null || e.value.length >= draft.items.length) continue;
+    List<CompositeItemDraft> kept =
+        draft.items.where((i) => !e.value.contains(i.transactionPk)).toList();
+    int? rest = draft.restIndex;
+    bool restKept = rest != null && !e.value.contains(draft.items[rest].transactionPk);
+    result.add(PartialDelete(
+      compositePk: e.key,
+      name: draft.name,
+      walletPk: draft.walletPk,
+      count: e.value.length,
+      newTotal: sumOf(kept.map((i) => i.amount)),
+      canMoveToRest: draft.keepTotal && restKept,
+    ));
+  }
+  return result;
+}
+
+// Deletes a selection: plain rows as they are, items and legs through their composites. With
+// `moveToRest`, composites that keep their total give the deleted amounts to their rest.
+Future<void> deleteSelection(FinanceDatabase db, CompositeSelection selection,
+    {bool moveToRest = false}) async {
+  if (selection.plain.isNotEmpty) {
+    await db.deleteTransactions([for (Transaction t in selection.plain) t.transactionPk]);
+  }
+  List<String> compositeRows = [
+    for (List<Transaction> items in selection.itemsByComposite.values)
+      for (Transaction t in items) t.transactionPk,
+    ...selection.legs.keys,
+  ];
+  if (compositeRows.isNotEmpty) {
+    await deleteItems(db, compositeRows, moveToRest: moveToRest);
+  }
+}
+
+// How many items of receipts a category holds, for the delete-category popup.
+Future<int> itemCountInCategory(FinanceDatabase db, String categoryPk) async {
+  Expression<int> count = db.transactions.transactionPk.count();
+  TypedResult row = await (db.selectOnly(db.transactions)
+        ..addColumns([count])
+        ..where(db.transactions.compositeFk.isNotNull() &
+            (db.transactions.categoryFk.equals(categoryPk) |
+                db.transactions.subCategoryFk.equals(categoryPk))))
+      .getSingle();
+  return row.read(count) ?? 0;
+}
+
+// The keys of the items of receipts in a main category. Deleting the category deletes them through
+// their composites first, so the receipts' totals follow.
+Future<List<String>> itemPksInCategory(FinanceDatabase db, String categoryPk) async {
+  List<Transaction> rows = await (db.select(db.transactions)
+        ..where((t) => t.compositeFk.isNotNull() & t.categoryFk.equals(categoryPk)))
+      .get();
+  return [for (Transaction t in rows) t.transactionPk];
+}

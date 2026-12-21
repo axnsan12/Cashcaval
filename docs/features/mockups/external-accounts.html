@@ -1,0 +1,1485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cashcaval mockups: external accounts</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+/* Page additions on top of kit.css: section headings, more source badge colours, monospace text,
+   form fields, an Android notification, a coverage strip, the scan overlay pill, review cards with
+   aligned columns, label and value rows, radio and check boxes, and the prompt preview. */
+h2.section { font-size: 17px; margin: 36px 0 14px; color: var(--text); }
+.chip.tag.violet { background: #33264a; color: #cdb2f5; }
+.chip.tag.grey { background: #2e3240; color: #a3a8b8; }
+.chip.tag.teal { background: #1f3a3c; color: #8fd9d2; }
+.chip.tag.gem { background: #2b2f52; color: #c3cbff; }
+.mono { font-family: Consolas, "JetBrains Mono", monospace; font-size: 11px; }
+.state { font-size: 10px; text-align: right; margin-top: 2px; white-space: nowrap; }
+.link { color: var(--link); }
+.wait { color: #9fb0d8; }
+.field { border: 1.2px solid var(--outline); border-radius: 10px; padding: 7px 12px; font-size: 14px; }
+.field .label { font-size: 11px; color: var(--text-2); }
+.segmented > div { padding: 9px 6px; }
+.amount, .amt, .v { font-variant-numeric: tabular-nums; }
+.content.pb { padding-bottom: 16px; }
+.sysnote { background: #2a2d36; border-radius: 18px; padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; }
+.sysnote .actions { display: flex; gap: 18px; color: var(--accent); font-size: 12px; font-weight: 700; margin-top: 4px; }
+.strip { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: #33394a; flex: 1; }
+.strip > span { display: block; height: 100%; }
+.pill { position: absolute; left: 50%; transform: translateX(-50%); bottom: 26px; background: var(--accent); color: var(--on-accent); border-radius: 22px; padding: 9px 16px; font-size: 12px; font-weight: 700; display: flex; gap: 12px; align-items: center; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6); white-space: nowrap; }
+.hl { border-radius: 4px; padding: 0 3px; }
+.hl.a { background: #5a2a2a; color: #ffc9c9; }
+.hl.m { background: #23324a; color: #9fc2ff; }
+.hl.c { background: #233a2a; color: #9fdcab; }
+.hl.n { background: #3d3324; color: #e3c48c; }
+.num { width: 22px; height: 22px; border-radius: 11px; background: var(--container); display: flex; align-items: center; justify-content: center; font-size: 12px; flex: none; }
+.num.done { background: #2f5a3a; color: #c8f0d2; }
+.num.now { background: var(--accent); color: var(--on-accent); }
+
+/* Review queue tabs: the label above, the count below. */
+.qtabs { display: flex; gap: 2px; padding: 3px; background: var(--surface); border-radius: 12px; }
+.qtabs > div { flex: 1; text-align: center; padding: 5px 0 6px; border-radius: 9px; font-size: 11px; color: var(--text-2); line-height: 1.3; }
+.qtabs > div b { display: block; font-size: 15px; color: var(--text); }
+.qtabs > div.on { background: var(--container); color: var(--text); font-weight: 600; }
+
+/* Suggestion cards: what a source saw and what Cashcaval has, in aligned columns. */
+.pairs { background: var(--surface-2); border-radius: 10px; padding: 6px 10px; margin: 6px 0 4px; display: flex; flex-direction: column; gap: 2px; }
+.pair { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto 76px; align-items: center; column-gap: 8px; min-height: 24px; font-size: 13px; }
+.pair .chip.tag { justify-self: start; }
+.pair .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pair .dt { font-size: 11px; color: var(--text-3); white-space: nowrap; }
+.pair .amt { text-align: right; font-weight: 700; white-space: nowrap; }
+.pair.sum { border-top: 1px solid #3a3f50; margin-top: 2px; padding-top: 3px; }
+.reason { font-size: 12px; color: var(--text-2); }
+.acts { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.acts .btn { padding: 8px 14px; font-size: 13px; }
+.acts .grow { flex: 1; }
+.iconbtn { width: 34px; height: 34px; border-radius: 17px; background: var(--surface-2); display: flex; align-items: center; justify-content: center; color: var(--text); flex: none; font-size: 16px; }
+
+/* Label and value rows: numbers in one right-aligned column. */
+.kv { display: flex; align-items: baseline; gap: 8px; font-size: 13px; padding: 2px 0; }
+.kv .k { color: var(--text-2); flex: 1; min-width: 0; }
+.kv .v { text-align: right; white-space: nowrap; }
+.kv .mk { width: 14px; text-align: center; flex: none; }
+
+/* Lists whose last column (amount and state) has one width. */
+.fixed .tx > div:last-child { min-width: 84px; text-align: right; }
+
+/* Radio and check boxes. */
+.radio { width: 18px; height: 18px; border-radius: 9px; border: 2px solid var(--outline); flex: none; box-sizing: border-box; }
+.radio.on { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 4px, transparent 4.5px); }
+.check { width: 18px; height: 18px; border-radius: 5px; border: 2px solid var(--outline); flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
+.check.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.opt { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.opt .text { flex: 1; }
+.opt .t { font-size: 14px; font-weight: 600; }
+.opt .d { font-size: 12px; color: var(--text-2); margin-top: 1px; }
+
+/* Prompt preview text. */
+.prompt { font-family: Consolas, "JetBrains Mono", monospace; font-size: 10.5px; line-height: 1.45; white-space: pre-wrap; background: #16181f; border: 1px solid #2c2f3a; border-radius: 10px; padding: 9px 11px; color: #cfd3e0; }
+.bul { padding-left: 10px; text-indent: -10px; }
+/* Small buttons for secondary actions inside cards and list rows. */
+.btn.sm { padding: 6px 12px; font-size: 12px; border-radius: 16px; }
+.btn.redtext { color: #f0a5a5; }
+.minibtn { display: inline-block; padding: 3px 10px; border-radius: 12px; background: var(--container); color: var(--text); font-size: 11px; font-weight: 600; margin-top: 4px; }
+/* A tappable list row: icon in a fixed column, centred on the text block, and a chevron. */
+.row { display: flex; align-items: center; gap: 12px; padding: 8px 4px; }
+.row .ic { width: 24px; flex: none; text-align: center; font-size: 17px; }
+.row .text { flex: 1; min-width: 0; }
+.row .t { font-size: 14px; font-weight: 600; }
+.row .d { font-size: 12px; color: var(--text-2); margin-top: 1px; }
+.row .chev { color: var(--text-3); flex: none; }
+</style>
+</head>
+<body>
+<h1 class="gallery">External accounts</h1>
+<p class="gallery-note">Mockups for <a class="link" href="../external-accounts.md">external-accounts.md</a>. Each screen has an
+id (EA-nn) that the plan cites. Banks, merchants, people and amounts are invented; Splitwise, Trading 212, XTB and
+Tradeville are real services, named as examples of API sources. API sources come in the last milestone; until a
+service's adapter ships, EA-43 lists it as "Coming later". Source badges:
+<span class="chip tag blue">Bank</span> Enable Banking, <span class="chip tag">Notif</span> notification,
+<span class="chip tag green">PDF</span> statement (<span class="chip tag green">CSV</span> or
+<span class="chip tag green">XLSX</span> for spreadsheet statements), <span class="chip tag violet">Scan</span> app scan, <span class="chip tag teal">API</span> another
+service's API. Match states: <span class="income">✓ Linked</span>, <span class="income">✓ Added</span>,
+<span class="link">? Suggested</span>, <span class="warning">• Unmatched</span>, <span class="wait">◷ Awaiting
+statement</span>, <span class="expense">⚠ Conflict</span>, <span class="faint">– Ignored</span>.
+<span class="chip tag gem">Gemini</span> marks a suggestion that Gemini made.</p>
+
+<h2 class="section">Entry points and linking</h2>
+<div class="row-of-phones">
+
+  <!-- EA-01 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Card</div><div class="icon">✎</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="card">
+          <div class="muted small">Account total</div>
+          <div class="bold expense" style="font-size:28px">−1,272.10 RON</div>
+          <div class="hstack small muted"><span>Expense −1,312.40</span><span>·</span><span>Income +40.30</span></div>
+        </div>
+        <div class="card tint">
+          <div class="hstack"><span class="bold">⛓ Northbank card</span><span class="right chips"><span class="chip tag blue">Bank</span><span class="chip tag">Notif</span><span class="chip tag green">PDF</span></span></div>
+          <div class="small warning" style="margin-top:6px">⚠ 12.50 more spent at Northbank than in Cashcaval</div>
+          <div class="acts"><div class="btn sm">7 to review</div><span class="small faint right">updated 14:02</span></div>
+        </div>
+        <div class="day-banner"><span>Today, Dec 14</span><span>−9.50</span></div>
+        <div class="tx"><div class="cat">☕</div><div class="body"><div class="name">Café Luna</div><div class="meta"><span class="chip tag blue">Coffee</span></div></div><div><div class="time">08:12</div><div class="amount expense">−9.50</div></div></div>
+        <div class="day-banner"><span>Dec 13</span><span>−107.40</span></div>
+        <div class="tx"><div class="cat">🚕</div><div class="body"><div class="name">ZipRide</div><div class="meta"><span class="chip tag blue">Transport</span></div></div><div><div class="time">18:42</div><div class="amount expense">−23.40</div></div></div>
+        <div class="tx"><div class="cat">🛒</div><div class="body"><div class="name">FreshMart</div><div class="meta"><span class="chip tag blue">Groceries</span></div></div><div><div class="time">12:05</div><div class="amount expense">−84.00</div></div></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-01 Account page, linked.</b> A status card sits under the totals: the external account, its
+    sources, the balance check and the review count. A tap on the card opens EA-05; "7 to review" opens EA-24.</div>
+  </div>
+
+  <!-- EA-02 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">✕</div><div class="title">Edit Account</div><div class="icon">🗑</div></div>
+      <div class="content pb">
+        <div class="field"><div class="label">Name</div>Card</div>
+        <div class="setting"><div class="ic">¤</div><div class="text"><div class="t">Currency</div><div class="d">RON</div></div></div>
+        <div class="setting"><div class="ic">.00</div><div class="text"><div class="t">Decimal precision</div><div class="d">2</div></div></div>
+        <div class="setting"><div class="ic">⚖</div><div class="text"><div class="t">Correct total balance</div></div><div>›</div></div>
+        <div class="setting"><div class="ic">⇄</div><div class="text"><div class="t">Transfer balance</div></div><div>›</div></div>
+        <div class="setting"><div class="ic">⤵</div><div class="text"><div class="t">Merge account</div></div><div>›</div></div>
+        <div class="card outline">
+          <div class="setting" style="padding:2px 0"><div class="ic">⛓</div><div class="text"><div class="t">External account</div><div class="d">Not linked. Mirror a bank account, card statement, bank app or other external API.</div></div><div class="btn sm">Link</div></div>
+        </div>
+        <div style="flex:1 1 auto"></div>
+        <div class="btn block">Save Changes</div>
+      </div>
+      <div class="note" style="top:580px; left:40px">↑ New row next to Correct and Transfer balance</div>
+    </div>
+    <div class="caption"><b>EA-02 Edit account, not linked.</b> "Link" opens EA-03. When linked, the row shows the external
+    account's name and sources and opens EA-05.</div>
+  </div>
+
+  <!-- EA-03 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">✕</div><div class="title">Edit Account</div><div class="icon">🗑</div></div>
+      <div class="scrim"></div>
+      <div class="sheet" style="gap:8px">
+        <div class="sheet-title">Link external account</div>
+        <div class="sheet-sub">Mirrors a real account. Your Cashcaval data stays as it is.</div>
+        <div class="field"><div class="label">Name</div>Northbank card</div>
+        <div class="chips"><span class="chip">Bank account</span><span class="chip on">✓ Card</span><span class="chip">Other</span></div>
+        <div class="tiny faint" style="margin-top:-4px">Other: Splitwise, a broker's cash account, a wallet.</div>
+        <div class="hstack"><div class="field" style="flex:1"><div class="label">Institution</div>Northbank</div><div class="field" style="width:90px"><div class="label">Currency</div><span class="faint">RON</span></div></div>
+        <div class="field"><div class="label">Match from</div>Nov 14, 2026</div>
+        <div class="tiny faint" style="margin-top:-4px">Older rows that are missing from Cashcaval won't be suggested.</div>
+        <div class="section-header">First source</div>
+        <div class="setting" style="padding:4px"><div class="ic">📄</div><div class="text"><div class="t">Statement upload</div><div class="d">PDF, CSV or XLSX · works everywhere</div></div></div>
+        <div class="setting" style="padding:4px"><div class="ic">🏦</div><div class="text"><div class="t">Bank connection</div><div class="d">Enable Banking · Android</div></div></div>
+        <div class="setting" style="padding:4px"><div class="ic">🔔</div><div class="text"><div class="t">Notifications</div><div class="d">Android</div></div></div>
+        <div class="setting" style="padding:4px"><div class="ic">📱</div><div class="text"><div class="t">Scan the bank's app</div><div class="d">Android · reads the list while you scroll</div></div></div>
+        <div class="setting" style="padding:4px"><div class="ic">🔌</div><div class="text"><div class="t">Other API</div><div class="d">Splitwise, brokers and others · coming later</div></div></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-03 Link sheet.</b> Name, kind, institution, Match from, and the first source. The currency is
+    the Cashcaval account's. Picking a source creates the external account and opens that source's setup (EA-07, EA-12,
+    EA-15 or EA-18). Other API opens EA-43, where every service reads "Coming later" until its adapter ships.</div>
+  </div>
+
+  <!-- EA-04 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">External accounts</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="card tint hstack"><div><div class="bold">12 to review</div><div class="small muted">in 3 accounts</div></div><div class="btn right">Review all</div></div>
+        <div class="card">
+          <div class="hstack"><span class="bold">Northbank card</span><span class="small faint">→ Card</span><span class="right chips"><span class="chip tag blue">Bank</span><span class="chip tag">Notif</span><span class="chip tag green">PDF</span></span></div>
+          <div class="small warning" style="margin-top:5px">⚠ Balance differs by 12.50 · 7 to review</div>
+        </div>
+        <div class="card">
+          <div class="hstack"><span class="bold">Northbank current</span><span class="small faint">→ Current</span><span class="right chips"><span class="chip tag blue">Bank</span></span></div>
+          <div class="small income" style="margin-top:5px">✓ Balance matches · 4 to review</div>
+        </div>
+        <div class="card">
+          <div class="hstack"><span class="bold">Meridian Card</span><span class="small faint">→ Shopping card</span><span class="right chips"><span class="chip tag green">PDF</span><span class="chip tag violet">Scan</span></span></div>
+          <div class="small muted" style="margin-top:5px">Last statement Nov 5 · scanned Dec 13</div>
+        </div>
+        <div class="card">
+          <div class="hstack"><span class="bold">Splitwise RON</span><span class="small faint">→ Splitwise</span><span class="right chips"><span class="chip tag teal">API</span></span></div>
+          <div class="small income" style="margin-top:5px">✓ Balance matches: +184.00</div>
+        </div>
+        <div class="card">
+          <div class="hstack"><span class="bold">Trading 212</span><span class="small faint">→ Broker cash</span><span class="right chips"><span class="chip tag teal">API</span></span></div>
+          <div class="small income" style="margin-top:5px">✓ Cash matches: 2,140.55 EUR</div>
+        </div>
+        <div class="card dashed">+ Link external account</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-04 External accounts.</b> Settings → Tools and extras. Every external account, the Cashcaval
+    account it mirrors, its sources and health. "Review all" opens the combined queue (EA-24). The Splitwise RON and
+    Trading 212 rows show how API accounts look once their adapters ship, in the last milestone.</div>
+  </div>
+
+  <!-- EA-05 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Northbank card</div><div class="icon">↻</div><div class="icon">⋮</div></div>
+      <div class="content" style="gap:8px">
+        <div class="small muted">Northbank · •• 4821 · mirrors <b>Card</b></div>
+        <div class="card" style="border:1.5px solid var(--warning)">
+          <div class="small warning bold">⚠ Balance differs by 12.50</div>
+          <div class="kv"><span class="k">Northbank (app: 3,715.40 available)</span><span class="v">−1,284.60</span></div>
+          <div class="kv"><span class="k">Cashcaval</span><span class="v">−1,272.10</span></div>
+          <div class="acts"><div class="btn sm">＋ Record balance</div><div class="btn secondary sm">Balance check</div></div>
+        </div>
+        <div class="card hstack"><div><div class="bold">7 to review</div><div class="tiny muted">3 suggested · 1 unmatched · 3 conflicts</div></div><div class="btn right">Review</div></div>
+        <div class="section-header">Sources</div>
+        <div class="setting" style="padding:4px"><div class="ic">🏦</div><div class="text"><div class="t">Bank</div><div class="d">Updated 14:02 · access ends in 142 days</div></div><div>›</div></div>
+        <div class="setting" style="padding:4px"><div class="ic">🔔</div><div class="text"><div class="t">Notifications</div><div class="d">On Work phone · last 18:42 · Review later</div></div><div>›</div></div>
+        <div class="setting" style="padding:4px"><div class="ic">📄</div><div class="text"><div class="t">Statements</div><div class="d">Oct 6 – Nov 5 · totals ✓ · password saved</div></div><div>›</div></div>
+        <div class="acts" style="margin-top:0"><div class="btn secondary sm">＋ Add source</div><div class="btn secondary sm">Upload statement</div></div>
+        <div class="section-header">Coverage, last 6 months</div>
+        <div class="hstack tiny"><span style="width:42px" class="muted">Bank</span><div class="strip"><span style="width:100%;background:#4f6fb0"></span></div></div>
+        <div class="hstack tiny"><span style="width:42px" class="muted">Notif</span><div class="strip"><span style="width:55%"></span><span style="width:45%;background:#9a7f45"></span></div></div>
+        <div class="hstack tiny"><span style="width:42px" class="muted">PDF</span><div class="strip"><span style="width:84%;background:#4f8a5c"></span></div></div>
+        <div class="hstack tiny faint"><span style="width:42px"></span><span>Jul</span><span class="right">Dec 14</span></div>
+        <div class="setting" style="padding:4px"><div class="text"><div class="t">Balance in the bank app</div><div class="d">Available credit · limit 5,000.00</div></div><div>›</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-05 External account page.</b> The balance check with both values, "Record balance" (EA-39),
+    review counts, sources, coverage per source (filled = days the source covers), then settings: what the bank app
+    shows (EA-38), then further down Link automatically, Match from, new notification transactions, balance history
+    (EA-40) and Unlink.</div>
+  </div>
+
+</div>
+
+<h2 class="section">Statement upload</h2>
+<div class="row-of-phones">
+
+  <!-- EA-06 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Meridian Card</div><div class="icon">⋮</div></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Add source</div>
+        <div class="sheet-sub">Several sources can fill one external account. Cashcaval merges what they see.</div>
+        <div class="setting"><div class="ic">📄</div><div class="text"><div class="t faint">Statement upload</div><div class="d">Added · last Nov 5</div></div><div class="income">✓</div></div>
+        <div class="setting"><div class="ic">🏦</div><div class="text"><div class="t faint">Bank connection</div><div class="d">Meridian isn't available through Enable Banking</div></div><div class="faint">—</div></div>
+        <div class="setting"><div class="ic">🔔</div><div class="text"><div class="t">Notifications</div><div class="d">Real time, from bank and wallet app notifications · Android</div></div><div>›</div></div>
+        <div class="setting"><div class="ic">📱</div><div class="text"><div class="t faint">Scan the bank's app</div><div class="d">Added · scanned Dec 13</div></div><div class="income">✓</div></div>
+        <div class="setting"><div class="ic">🔌</div><div class="text"><div class="t">Other API</div><div class="d">Splitwise, brokers and others · coming later</div></div><div>›</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-06 Add source.</b> One source of each kind per account. Sources already added, or not
+    available for this institution or kind, are shown greyed with the reason. Other API opens EA-43, where each service
+    reads "Coming later" until its adapter ships.</div>
+  </div>
+
+  <!-- EA-07 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Upload statement</div></div>
+      <div class="content">
+        <div class="card hstack"><div style="width:40px;height:40px;border-radius:10px;background:#33394a;display:flex;align-items:center;justify-content:center;flex:none">📄</div><div><div class="bold">meridian-statement-nov.pdf</div><div class="small muted">212 KB · password protected</div></div></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Password</div>
+        <div class="sheet-sub">This PDF is protected.</div>
+        <div class="field" style="border-color:var(--accent)"><div class="label">PDF password</div>••••••••••</div>
+        <div class="small expense">Wrong password. Try again.</div>
+        <div class="setting" style="padding:2px 0"><div class="text"><div class="t">Remember for Meridian Card</div><div class="d">Saved once the file opens, in this phone's secure storage. Never synced or backed up.</div></div><div class="switch on"></div></div>
+        <div class="setting" style="padding:2px 0"><div class="text"><div class="t">Keep the statement in Drive</div><div class="d">My Drive › Cashcaval › Statements</div></div><span class="chip">Original ▾</span></div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Cancel</div><div class="btn" style="flex:1">Open</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-07 PDF password.</b> Asked when no password is saved for the account, or when the saved one
+    no longer opens the file. A wrong password shows the red line and shakes the field. "Remember" saves the password
+    only after it opens the file. The copy to keep: Original (default), Decrypted copy or Don't keep (EA-41). In the
+    browser there is no Remember switch: the web build asks for the password at every upload.</div>
+  </div>
+
+  <!-- EA-08 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">✕</div><div class="title left">Statement preview</div></div>
+      <div class="content" style="gap:8px">
+        <div class="card">
+          <div class="hstack"><div><div class="bold">Oct 6 – Nov 5, 2026</div>
+          <div class="small muted">Meridian Card · read by Meridian card statement (built in)</div></div><div class="iconbtn right">✎</div></div>
+        </div>
+        <div class="card" style="padding:10px 14px">
+          <div class="kv"><span class="k">Opening</span><span class="v">−398.40</span><span class="mk income">✓</span></div>
+          <div class="kv"><span class="k">Spent</span><span class="v">1,262.30</span><span class="mk income">✓</span></div>
+          <div class="kv"><span class="k">Repaid</span><span class="v">400.00</span><span class="mk income">✓</span></div>
+          <div class="kv"><span class="k">Closing</span><span class="v bold">−1,260.70</span><span class="mk income">✓</span></div>
+          <div class="tiny income" style="margin-top:4px">The rows add up to the statement's totals.</div>
+        </div>
+        <div class="small muted">28 rows · <span class="income">21 in Cashcaval</span> · 5 new · <span class="link">2 to check</span></div>
+        <div class="fixed">
+          <div class="tx"><div class="cat">🛒</div><div class="body"><div class="name">FreshMart</div><div class="meta"><span class="tiny faint mono">FRESHMART 0423 LAKESIDE · Nov 4</span></div></div><div><div class="amount expense">−84.00</div><div class="state income">✓ in Cashcaval</div></div></div>
+          <div class="tx"><div class="cat">📦</div><div class="body"><div class="name">GadgetHub</div><div class="meta"><span class="tiny faint mono">PAYFLOW*GADGETHUB.RO · Nov 2</span></div></div><div><div class="amount expense">−249.00</div><div class="state">+ new</div></div></div>
+          <div class="tx"><div class="cat">⛽</div><div class="body"><div class="name">Petro Plus</div><div class="meta"><span class="tiny faint mono">PETRO+ 112 · Oct 30</span></div></div><div><div class="amount expense">−210.00</div><div class="state link">? check</div></div></div>
+        </div>
+        <div class="card row" style="padding:8px 12px"><div class="ic wait">◷</div><div class="text"><div class="small">3 payments from Nov 3–5 (−71.50) aren't on this statement yet. They stay, and wait for the next one.</div></div><div class="chev">›</div></div>
+        <div class="card outline small muted">Replaces 12 statement rows from Oct 6 – Nov 5 (an earlier CSV). Rows from other sources stay.</div>
+        <div class="btn block">Import 28 rows</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-08 Statement preview, totals pass.</b> Period, parser, totals check, rows with a match
+    preview, the rows that wait for the next statement (EA-42), and what the import replaces. After Import a result
+    line offers "Review" for the 7 open rows.</div>
+  </div>
+
+  <!-- EA-09 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">✕</div><div class="title left">Statement preview</div></div>
+      <div class="content" style="gap:8px">
+        <div class="card">
+          <div class="hstack"><span class="bold">Oct 6 – Nov 5, 2026</span></div>
+          <div class="small muted">Meridian Card · Meridian card statement (built in)</div>
+        </div>
+        <div class="card" style="border:1.5px solid var(--expense);padding:10px 14px">
+          <div class="kv"><span class="k">Opening</span><span class="v">−398.40</span><span class="mk income">✓</span></div>
+          <div class="kv"><span class="k">Spent: statement</span><span class="v">1,262.30</span><span class="mk"></span></div>
+          <div class="kv"><span class="k">Spent: rows</span><span class="v">1,240.10</span><span class="mk expense">✗</span></div>
+          <div class="kv"><span class="k">Repaid</span><span class="v">400.00</span><span class="mk income">✓</span></div>
+          <div class="kv"><span class="k">Closing</span><span class="v">−1,260.70</span><span class="mk expense">✗</span></div>
+          <div class="small expense bold" style="margin-top:6px">The rows don't add up to the statement. 22.20 is missing.</div>
+          <div class="tiny muted">A row may not have been read, for example one that ends with a barcode.</div>
+        </div>
+        <div class="btn secondary block">Review rows</div>
+        <div class="btn secondary block">Add the missing row</div>
+        <div class="btn block" style="background:transparent;color:var(--accent);border:1.2px solid var(--outline)">Import anyway, marked "not verified"</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-09 Totals don't add up.</b> Cashcaval accepts a statement only when its rows reproduce its totals.
+    The user can fix rows, add the missing one, or import anyway; the import is then marked unverified.</div>
+  </div>
+
+  <!-- EA-10 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Upload statement</div></div>
+      <div class="content"><div class="card small muted">lumen-bank-oct.pdf · format not recognised</div></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Ask Gemini for a template?</div>
+        <div class="small"><b>What is sent:</b> the transaction table of this statement (dates, merchants, amounts). Not the
+        header with your name, address and account number. <span class="link">See prompt</span></div>
+        <div class="small"><b>Where:</b> Google's Gemini API, with your own key. On the unpaid tier Google may use inputs and
+        outputs to improve its products, and Google's human reviewers may read them.</div>
+        <div class="small"><b>What Cashcaval keeps:</b> a template. Cashcaval checks it against the statement's totals, and later
+        statements from this bank are read on this phone.</div>
+        <div class="setting" style="padding:2px 0"><div class="text"><div class="t">Send only the transaction table</div></div><div class="switch on"></div></div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Cancel</div><div class="btn" style="flex:1">Send to Gemini</div></div>
+        <div class="tiny faint">Asked once for statement templates on this device. Change it in Gemini settings.</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-10 Gemini consent.</b> Only with the user's own key, asked before the first use of this kind.
+    "See prompt" opens the exact request (EA-45). Without a key: "This statement format isn't supported yet.
+    Export a CSV or Excel file from your bank if you can."</div>
+  </div>
+
+  <!-- EA-11 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">✕</div><div class="title left">Statement columns</div></div>
+      <div class="content" style="gap:8px">
+        <div class="card mono" style="line-height:1.6">Date;Details;Debit;Credit;Balance<br>03.11.2026;ZIPRIDE*TRIP;23,40;;1.204,50<br>04.11.2026;SALARY ACME;;5.200,00;6.404,50</div>
+        <div class="field"><div class="label">Date</div>Date · <span class="muted">format dd.MM.yyyy → Nov 3, 2026</span></div>
+        <div class="segmented"><div>One amount column</div><div class="on">Debit and credit</div></div>
+        <div class="hstack"><div class="field" style="flex:1"><div class="label">Debit</div>Debit</div><div class="field" style="flex:1"><div class="label">Credit</div>Credit</div></div>
+        <div class="field"><div class="label">Description</div>Details</div>
+        <div class="field"><div class="label">Balance (optional)</div>Balance</div>
+        <div class="field"><div class="label">Period</div>Oct 6 – Nov 5 <span class="muted small">from the first and last row</span></div>
+        <div class="setting" style="padding:4px"><div class="text"><div class="t">Save as this account's format</div><div class="d">Next time Cashcaval skips this screen</div></div><div class="switch on"></div></div>
+        <div class="btn block">Preview</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-11 CSV and XLSX columns.</b> Header detection and date parsing come from the existing CSV
+    import. Numbers like 1.204,50 are read with the separator detected from the file. An XLSX workbook gets the same
+    screen, with a Sheet field when it has several sheets; its date and number cells need no format. Saved mappings
+    become templates.</div>
+  </div>
+
+  <!-- EA-41 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Meridian Card · statements</div><div class="icon">⋮</div></div>
+      <div class="content" style="gap:8px">
+        <div class="section-header">Imports</div>
+        <div class="card" style="padding:6px 12px">
+          <div class="kv"><span class="k" style="color:var(--text)">Oct 6 – Nov 5</span><span class="v muted">28 rows · totals ✓</span><span class="mk faint">›</span></div>
+          <div class="kv"><span class="k" style="color:var(--text)">Sep 6 – Oct 5</span><span class="v muted">31 rows · totals ✓</span><span class="mk faint">›</span></div>
+        </div>
+        <div class="section-header">Password</div>
+        <div class="card">
+          <div class="small bold">🔑 Saved on this phone</div>
+          <div class="tiny muted">Tried first on every Meridian Card statement. Kept in secure storage; never synced or backed up.</div>
+          <div class="acts"><div class="btn secondary sm">Change</div><div class="btn secondary sm redtext">Remove</div></div>
+        </div>
+        <div class="section-header">Keep statement files</div>
+        <div class="card" style="padding:2px 12px">
+          <div class="opt"><div class="radio"></div><div class="text"><div class="t">Don't keep</div></div></div>
+          <div class="opt"><div class="radio on"></div><div class="text"><div class="t">Original file</div><div class="d">As the bank sent it, with its password</div></div></div>
+          <div class="opt"><div class="radio"></div><div class="text"><div class="t">Decrypted copy</div><div class="d">No password: anyone who can open your Drive can read it</div></div></div>
+        </div>
+        <div class="card" style="padding:0 12px"><div class="row"><div class="ic">📁</div><div class="text"><div class="small">My Drive › Cashcaval › Statements › Meridian Card</div><div class="d">2 files · opens in Drive</div></div><div class="chev">›</div></div></div>
+        <div class="section-header">Posting delay</div>
+        <div class="card" style="padding:8px 12px"><div class="kv"><span class="k">Payments post within</span><span class="v">3 days · learned</span><span class="mk faint">›</span></div></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-41 Statement source.</b> Imports, the saved password (Change; Remove asks first), which copy of each
+    statement goes to Drive, in a visible folder next to transaction attachments, and the posting delay learned
+    from the statements, which decides how long a payment may wait for the next one.</div>
+  </div>
+
+  <!-- EA-42 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Not on a statement yet</div></div>
+      <div class="content" style="gap:8px">
+        <div class="card tint small">The Oct 6 – Nov 5 statement lists payments posted by Nov 5. These were made on Nov 3–5
+        and usually post 1–3 days later, so the Dec 5 statement should have them.</div>
+        <div class="fixed">
+          <div class="day-banner"><span>Nov 5</span></div>
+          <div class="tx"><div class="cat">☕</div><div class="body"><div class="name">Café Luna</div><div class="meta"><span class="chip tag violet">Scan</span><span class="tiny faint">in Cashcaval ✓</span></div></div><div><div class="amount expense">−12.00</div><div class="state wait">◷ by Dec 5</div></div></div>
+          <div class="day-banner"><span>Nov 4</span></div>
+          <div class="tx"><div class="cat">🚕</div><div class="body"><div class="name">ZipRide</div><div class="meta"><span class="chip tag violet">Scan</span><span class="tiny faint">in Cashcaval ✓</span></div></div><div><div class="amount expense">−18.20</div><div class="state wait">◷ by Dec 5</div></div></div>
+          <div class="day-banner"><span>Nov 3</span></div>
+          <div class="tx"><div class="cat">📚</div><div class="body"><div class="name">BookNook</div><div class="meta"><span class="chip tag violet">Scan</span><span class="tiny faint">in Cashcaval ✓</span></div></div><div><div class="amount expense">−41.30</div><div class="state wait">◷ by Dec 5</div></div></div>
+        </div>
+        <div class="card" style="padding:10px 14px">
+          <div class="small bold">Statement check on Nov 5</div>
+          <div class="kv"><span class="k">Cashcaval</span><span class="v">−1,332.20</span><span class="mk"></span></div>
+          <div class="kv"><span class="k">Less the 3 not posted yet</span><span class="v">+71.50</span><span class="mk"></span></div>
+          <div class="kv"><span class="k" style="color:var(--text)">Compared with the closing</span><span class="v bold">−1,260.70</span><span class="mk income">✓</span></div>
+        </div>
+        <div class="card outline small muted">They stay in Cashcaval and in this account. Cashcaval asks about one only when a later
+        statement that covers its posting window still doesn't list it.</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-42 Waiting for the next statement.</b> Rows that other sources saw near the end of a statement
+    period are never removed by the statement. They count as unposted in the statement's balance check, join the next
+    statement's rows when it arrives, and become a conflict (EA-27) only if that statement lacks them too.</div>
+  </div>
+
+</div>
+
+<h2 class="section">Bank connection (Enable Banking)</h2>
+<div class="row-of-phones">
+
+  <!-- EA-12 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Bank connection setup</div></div>
+      <div class="content" style="gap:9px">
+        <div class="small muted">Enable Banking reads your accounts for you. You register your own free application once;
+        Cashcaval keeps its key on this phone.</div>
+        <div class="bar"><span style="width:40%"></span></div>
+        <div class="hstack" style="align-items:flex-start"><div class="num done">✓</div><div><div class="bold small">Create an Enable Banking account</div></div></div>
+        <div class="hstack" style="align-items:flex-start"><div class="num done">✓</div><div style="flex:1"><div class="bold small">Register a production application</div>
+          <div class="card" style="padding:7px 10px;margin-top:4px">
+            <div class="hstack"><div><div class="tiny muted">Redirect URL</div><div class="mono">https://cashcaval.cvjd.me/eb/callback</div></div><div class="btn secondary sm right">Copy</div></div>
+            <div class="hstack" style="margin-top:6px"><div><div class="tiny muted">Privacy policy</div><div class="mono">https://cashcaval.cvjd.me/privacy</div></div><div class="btn secondary sm right">Copy</div></div>
+          </div></div></div>
+        <div class="hstack" style="align-items:flex-start"><div class="num now">3</div><div style="flex:1"><div class="bold small">Upload Cashcaval's certificate</div>
+          <div class="tiny muted">Cashcaval made a key in this phone's secure hardware. It never leaves the phone. Upload the
+          certificate as an externally generated key.</div>
+          <div class="hstack" style="margin-top:6px"><div class="btn" style="padding:8px 14px">Share certificate</div><div class="btn secondary" style="padding:8px 14px">Save file</div></div></div></div>
+        <div class="hstack"><div class="num">4</div><div class="small muted">Link your accounts in the Control Panel</div></div>
+        <div class="hstack"><div class="num">5</div><div class="small muted">Paste the application ID</div></div>
+        <div class="hstack"><div class="num">6</div><div class="small muted">Test the connection</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-12 Setup guide.</b> Once per user, Android only. Values to paste have copy buttons. Step 6
+    calls the bank list: "Application is not active" sends the user back to step 4, a rejected key to step 3. The key is
+    2048-bit RSA in StrongBox where the phone has it, else in the TEE; if Enable Banking refuses it, step 3 offers the
+    certificate of a new 4096-bit key.</div>
+  </div>
+
+  <!-- EA-13 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Connect a bank</div></div>
+      <div class="content">
+        <div class="field">⌕ <span class="faint">Search banks</span></div>
+        <div class="chips"><span class="chip on">Romania ▾</span><span class="chip">Personal</span></div>
+        <div class="setting"><div class="ic">🏦</div><div class="text"><div class="t">Northbank</div><div class="d">Up to 180 days</div></div><div class="income">●</div></div>
+        <div class="setting"><div class="ic">🏦</div><div class="text"><div class="t">Lumen Bank <span class="chip tag">beta</span></div><div class="d">Up to 180 days</div></div></div>
+        <div class="setting"><div class="ic">🏦</div><div class="text"><div class="t">Vesta</div><div class="d">Up to 180 days</div></div></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Northbank</div>
+        <div class="small">You'll log in at Northbank in your browser. Cashcaval asks for <b>read access for 180 days</b>, the
+        most Northbank allows.</div>
+        <div class="small muted">Cashcaval never sees your bank password. You can end access any time here or at Enable Banking.</div>
+        <div class="small muted">Right after you return, Cashcaval fetches your full history. Northbank allows that only in
+        the first hour.</div>
+        <div class="btn block">Continue to Northbank</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-13 Connect a bank.</b> The list comes from Enable Banking for the chosen country. Continue opens
+    a Custom Tab; the bank sends the user back to Cashcaval through cashcaval.cvjd.me/eb/callback. A failed login offers
+    "Try again" with a new link.</div>
+  </div>
+
+  <!-- EA-14 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">✕</div><div class="title left">Northbank accounts</div></div>
+      <div class="content" style="gap:8px">
+        <div class="small muted">Northbank returned 3 accounts. Choose the Cashcaval account each one mirrors.</div>
+        <div class="card">
+          <div class="bold">Current account</div><div class="small muted mono">RO•• NBNK •••• 7731 · RON</div>
+          <div class="hstack" style="margin-top:6px"><span class="small muted">Link to</span><span class="chip on right">Current ▾</span></div>
+        </div>
+        <div class="card">
+          <div class="bold">Visa card</div><div class="small muted mono">•• 4821 · RON</div>
+          <div class="hstack" style="margin-top:6px"><span class="small muted">Link to</span><span class="chip on right">Card ▾</span></div>
+          <div class="tiny income" style="margin-top:4px">Already known: reconnects Northbank card</div>
+        </div>
+        <div class="card">
+          <div class="bold">Savings</div><div class="small muted mono">RO•• NBNK •••• 0952 · RON</div>
+          <div class="hstack" style="margin-top:6px"><span class="small muted">Link to</span><span class="chip right">Don't link ▾</span></div>
+        </div>
+        <div class="card tint">
+          <div class="small bold">Fetching history</div>
+          <div class="kv"><span class="k">Current</span><span class="v income">356 rows ✓</span></div>
+          <div class="kv"><span class="k">Visa card</span><span class="v">120 rows…</span></div>
+          <div class="bar" style="margin-top:4px"><span style="width:70%"></span></div>
+        </div>
+        <div class="btn block">Done</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-14 Accounts.</b> Each account can link to a Cashcaval account, create one, or stay unlinked.
+    Accounts already known by their identification hash are preselected, so renewing takes one tap. History is
+    fetched at once.</div>
+  </div>
+
+  <!-- EA-21 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Northbank · bank</div><div class="icon">⋮</div></div>
+      <div class="content pb" style="gap:8px">
+        <div class="card"><div class="income bold small">✓ Active</div><div class="small muted">Updated 14:02 · next automatic update about 19:00</div></div>
+        <div class="card">
+          <div class="kv"><span class="k" style="color:var(--text)">Access valid until</span><span class="v bold">May 8, 2027</span></div>
+          <div class="bar" style="margin-top:6px"><span style="width:20%"></span></div>
+          <div class="tiny muted" style="margin-top:4px">145 days left. Cashcaval reminds you 14, 7 and 1 day before.</div>
+        </div>
+        <div class="setting" style="padding:4px"><div class="text"><div class="t">Updates on</div><div class="d">Work phone (this phone) · holds the key</div></div></div>
+        <div class="setting" style="padding:4px"><div class="text"><div class="t">Balances reported</div><div class="d">Booked, and available (includes the 5,000.00 limit)</div></div></div>
+        <div class="section-header">Update history</div>
+        <div class="kv"><span class="k" style="color:var(--text)">14:02 · you</span><span class="v">2 new rows</span><span class="mk income">✓</span></div>
+        <div class="kv"><span class="k" style="color:var(--text)">07:10 · automatic</span><span class="v">0 new</span><span class="mk income">✓</span></div>
+        <div class="kv"><span class="k" style="color:var(--text)">Yesterday 19:05 · automatic</span><span class="v">5 new</span><span class="mk income">✓</span></div>
+        <div class="kv"><span class="k" style="color:var(--text)">Yesterday 08:15 · you</span><span class="v">1 new</span><span class="mk income">✓</span></div>
+        <div style="flex:1 1 auto"></div>
+        <div class="card" style="padding:0 12px">
+          <div class="row"><div class="ic">⏸</div><div class="text"><div class="t">Pause updates</div><div class="d">Keeps the rows; stops fetching</div></div><div class="chev">›</div></div>
+          <div class="divider" style="margin:0"></div>
+          <div class="row"><div class="ic expense">🗑</div><div class="text"><div class="t expense">Remove source</div><div class="d">Asks first, with the counts</div></div><div class="chev">›</div></div>
+        </div>
+        <div class="hstack"><div class="btn" style="flex:1">Update now</div><div class="btn secondary" style="flex:1">Renew access</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-21 Source detail (bank).</b> Status, consent end, fetching device, balance types and history.
+    Pause and Remove are rows; Remove opens a confirmation like EA-37.
+    "Update now" sends the PSU headers, so it doesn't use one of the bank's 4 automatic reads. Other devices show
+    "Updates on Work phone".</div>
+  </div>
+
+</div>
+
+<h2 class="section">Notifications, app scan, other APIs</h2>
+<div class="row-of-phones">
+
+  <!-- EA-15 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Notifications</div></div>
+      <div class="content">
+        <div class="card"><div class="income bold small">✓ Notification access is on</div><div class="tiny muted">Cashcaval reads notifications only from the apps you choose. Nothing leaves this phone except
+        the transactions it finds, which sync like your other data.</div></div>
+        <div class="section-header">Choose the app</div>
+        <div class="small muted">Apps that sent notifications since you started this setup:</div>
+        <div class="setting"><div class="ic">🏦</div><div class="text"><div class="t">Northbank</div><div class="d">6 notifications · latest "Card ••4821: 23.40 RON paid at…"</div></div><div class="income">●</div></div>
+        <div class="setting"><div class="ic">💳</div><div class="text"><div class="t">Meridian Pay</div><div class="d">2 notifications</div></div></div>
+        <div class="setting"><div class="ic">✉</div><div class="text"><div class="t">Messages</div><div class="d">4 notifications</div></div></div>
+        <div class="card outline small muted">Not listed? Make a card payment or wait for a notification, then come back.
+        This list is cleared when the setup ends, or after 24 hours.</div>
+        <div class="section-header">Or use a configuration imported from Cashew</div>
+        <div class="setting"><div class="ic">⤓</div><div class="text"><div class="t">Northbank card payments</div><div class="d">Match text "paid at" · account Card</div></div><div>›</div></div>
+        <div class="btn block">Next</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-15 Notification setup.</b> Access first (asked as in K2), then the app, from what arrived since
+    the setup started. Converted Cashew configurations are offered too.</div>
+  </div>
+
+  <!-- EA-16 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">✕</div><div class="title left">Read notifications</div></div>
+      <div class="content" style="gap:8px">
+        <div class="small muted">Tap words in the sample to mark them.</div>
+        <div class="card" style="line-height:1.9">
+          <div class="tiny faint">Northbank · 18:42</div>
+          Card ••<span class="hl n">4821</span>: <span class="hl a">23.40</span> <span class="hl c">RON</span> paid at <span class="hl m">ZIPRIDE*TRIP</span>
+        </div>
+        <div class="chips" style="flex-wrap:wrap"><span class="chip tag red">Amount</span><span class="chip tag blue">Merchant</span><span class="chip tag green">Currency</span><span class="chip tag">Card number</span><span class="chip">+ Direction word</span></div>
+        <div class="section-header">Other samples</div>
+        <div class="hstack small"><span class="income">✓</span><span>Card ••4821: 9.50 RON paid at CAFE LUNA</span></div>
+        <div class="hstack small"><span class="income">✓</span><span>Card ••7730: 61.18 RON paid at BOOKNOOK</span></div>
+        <div class="hstack small"><span class="faint">–</span><span class="faint">Your login code is 448210 · ignored</span></div>
+        <div class="section-header">Route</div>
+        <div class="hstack small"><span>Card ••4821</span><span class="right chip on">Northbank card ▾</span></div>
+        <div class="hstack small"><span>Card ••7730</span><span class="right chip">Choose account ▾</span></div>
+        <div class="section-header">New transactions</div>
+        <div class="segmented"><div class="on">Review later</div><div>Ask me</div><div>Add at once</div></div>
+        <div class="btn block">Save</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-16 Template builder.</b> Marked words become a pattern with the fixed words around them as
+    anchors. Every other sample is parsed live. A card number routes rows to different external accounts. New
+    transactions default to Review later: they wait in the review list, with no system notification.</div>
+  </div>
+
+  <!-- EA-17 -->
+  <div class="screen">
+    <div class="phone" style="background:linear-gradient(#1b2130,#121318)">
+      <div class="status"><span>18:43</span><span>▮▮▮</span></div>
+      <div style="text-align:center;font-size:54px;font-weight:300;margin:24px 0 18px">18:43</div>
+      <div class="content">
+        <div class="sysnote">
+          <div class="tiny muted">⬤ Cashcaval · now</div>
+          <div class="bold small">Northbank card · −23.40 ZipRide</div>
+          <div class="small muted">Transport · not in Cashcaval yet</div>
+          <div class="actions"><span>ADD</span><span>EDIT</span></div>
+        </div>
+        <div class="sysnote">
+          <div class="tiny muted">⬤ Cashcaval · 08:12</div>
+          <div class="bold small">Added −9.50 Café Luna</div>
+          <div class="small muted">Northbank card · Coffee</div>
+          <div class="actions"><span>UNDO</span></div>
+        </div>
+        <div class="sysnote">
+          <div class="tiny muted">⬤ Cashcaval · 09:00</div>
+          <div class="bold small">Northbank access ends in 7 days</div>
+          <div class="small muted">Renewing takes one bank login.</div>
+          <div class="actions"><span>RENEW</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-17 Android notifications.</b> With the default, Review later, Cashcaval posts no notification
+    for a new row: it waits under Unmatched (EA-25) and raises the account's review count. An account set to "Ask
+    me" gets the first one, with Add and Edit (Edit opens EA-26); "Add at once" gets the second, with Undo. A
+    transaction the user already typed is linked silently. Renewal reminders come from the fetching device.</div>
+  </div>
+
+  <!-- EA-18 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Scan the bank's app</div></div>
+      <div class="content" style="gap:9px">
+        <div style="font-size:40px;text-align:center">📱</div>
+        <div class="small">Cashcaval can read your card's transaction list from the issuer's app while you scroll it. This
+        uses Android's accessibility service.</div>
+        <div class="card"><div class="bold small">What Cashcaval reads</div><div class="small muted">The text of the chosen app's transaction list and its balance, only while a scan runs.</div></div>
+        <div class="card"><div class="bold small">What Cashcaval doesn't read</div><div class="small muted">Other apps. Anything at all when no scan runs.</div></div>
+        <div class="card"><div class="bold small">Where it goes</div><div class="small muted">It stays on this phone as rows of Meridian Card, and syncs like your other Cashcaval data.</div></div>
+        <div class="field"><div class="label">App to scan</div>Meridian Pay ▾</div>
+        <div class="tiny faint">If Android says "Restricted setting", open Cashcaval's app info, tap ⋮, choose "Allow
+        restricted settings", and try again.</div>
+        <div class="btn block">Turn on in Settings</div>
+        <div class="btn secondary block">Not now</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-18 Scan disclosure.</b> Shown before Android's accessibility settings, in every build. Beta
+    installs come from outside an app store, so Android 13 and later first ask the user to allow restricted settings;
+    the faint line says where. The scan reads the accessibility tree, the text a screen reader gets, and never takes
+    screenshots.</div>
+  </div>
+
+  <!-- EA-19 -->
+  <div class="screen">
+    <div class="phone" style="background:#f4f5f8;color:#1d2230">
+      <div class="status" style="color:#555"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar" style="color:#1d2230"><div class="icon" style="color:#1d2230">←</div><div class="title left">Meridian Pay · Card</div></div>
+      <div class="content" style="gap:5px">
+        <div style="background:#fff;border-radius:12px;padding:10px 12px;margin-bottom:4px">
+          <div class="tiny" style="color:#888">Available credit</div>
+          <div style="font-size:22px;font-weight:700">1,481.10 RON</div>
+          <div class="tiny" style="color:#888">Limit 3,000.00 RON</div>
+        </div>
+        <div class="tiny" style="color:#777;padding:2px 2px">December</div>
+        <div class="hstack small" style="background:#fff;border-radius:10px;padding:9px 10px"><div><div class="bold">GadgetHub</div><div class="tiny" style="color:#888">12 Dec</div></div><div class="right bold">−49.90 RON</div></div>
+        <div class="hstack small" style="background:#fff;border-radius:10px;padding:9px 10px"><div><div class="bold">FRESHMART 0423 (MCC=5411)</div><div class="tiny" style="color:#888">11 Dec</div></div><div class="right bold">−63.20 RON</div></div>
+        <div class="hstack small" style="background:#fff;border-radius:10px;padding:9px 10px"><div><div class="bold">Café Luna</div><div class="tiny" style="color:#888">10 Dec</div></div><div class="right bold">−12.00 RON</div></div>
+        <div class="hstack small" style="background:#fff;border-radius:10px;padding:9px 10px"><div><div class="bold">Café Luna</div><div class="tiny" style="color:#888">10 Dec</div></div><div class="right bold">−12.00 RON</div></div>
+        <div class="hstack small" style="background:#fff;border-radius:10px;padding:9px 10px"><div><div class="bold">Repayment</div><div class="tiny" style="color:#888">8 Dec</div></div><div class="right bold" style="color:#2e8b45">+400.00 RON</div></div>
+        <div class="hstack small" style="background:#fff;border-radius:10px;padding:9px 10px"><div><div class="bold">Petro Plus</div><div class="tiny" style="color:#888">6 Dec</div></div><div class="right bold">−210.00 RON</div></div>
+      </div>
+      <div class="pill"><span>● Cashcaval · reading · 27 rows</span><span style="border-left:1px solid rgba(0,0,0,.25);padding-left:12px">Done</span></div>
+    </div>
+    <div class="caption"><b>EA-19 Scan running.</b> The issuer's app, with Cashcaval's overlay pill. The two identical Café Luna
+    rows stay two rows: snapshots are aligned where all overlapping rows agree. The header gives a balance: 1,481.10
+    available minus the 3,000.00 limit is −1,518.90 (EA-38). Done returns to a preview like EA-08; when over 20 %
+    of the rows don't parse, the preview offers "Ask Gemini for a template" (EA-44).</div>
+  </div>
+
+  <!-- EA-44 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">✕</div><div class="title left">Scan preview</div></div>
+      <div class="content"><div class="card small muted">Meridian Pay · 27 rows · 9 didn't parse</div></div>
+      <div class="scrim"></div>
+      <div class="sheet" style="gap:8px">
+        <div class="sheet-title" style="font-size:21px">Ask Gemini for a template?</div>
+        <div class="sheet-sub" style="margin-top:-4px">9 of 27 rows didn't parse. Gemini describes this app's row format once;
+        Cashcaval then reads every later scan on this phone.</div>
+        <div class="small bold">These sample rows are sent, as text:</div>
+        <div class="prompt">ZipRide · 17 Dec · −73.40 RON · Pending
+BOOKNOOK 0871 (MCC=5942) · 16 Dec · −28.10 RON
+Café Luna · 15 Dec · −45.00 RON · Reversed
+Repayment · 13 Dec · +700.00 RON</div>
+        <div class="setting" style="padding:0"><div class="text"><div class="t">Mask digits</div><div class="d">Replaced by other digits of the same shape, so amounts and dates keep their format</div></div><div class="switch on"></div></div>
+        <div class="tiny muted">Merchant names and status words go as they are: the template needs them. On Gemini's
+        unpaid tier Google may use inputs and outputs to improve its products, and Google's human reviewers may read them.
+        <span class="link">See prompt</span></div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Cancel</div><div class="btn" style="flex:1">Send to Gemini</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-44 Ask Gemini for a template.</b> Only when the on-device shape rules fail. A few sample rows
+    go out as text, never a screenshot; with "Mask digits" on, the user sees them masked. Gemini returns a template and
+    its own parse of the samples; Cashcaval checks the template against that parse, sends disagreeing rows back once, and
+    asks the user to confirm before using it.</div>
+  </div>
+
+  <!-- EA-45 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">✕</div><div class="title left">Prompt Preview</div><div class="btn secondary sm">Copy</div></div>
+      <div class="content" style="gap:6px">
+        <div class="tiny muted">Exactly what Cashcaval sends to Gemini for this request.</div>
+        <div class="section-header">Instructions</div>
+        <div class="prompt">You describe the row format of a banking
+app's transaction list. Return JSON with:
+a regex per field with named groups
+(merchant, amount, currency, date, mcc,
+status); the decimal and thousands
+separators; words that make an amount
+negative or positive; status words that
+void a row; the shape of day or month
+headings. Also return your own parse of
+every sample row. Month names, currency
+codes and number formats are known to
+the app; don't list them.</div>
+        <div class="section-header">Data</div>
+        <div class="prompt">Account currency: RON
+Sample rows, digits masked:
+ZipRide · 17 Dec · −73.40 RON · Pending
+BOOKNOOK 0871 (MCC=5942) · 16 Dec · −28.10 RON
+Café Luna · 15 Dec · −45.00 RON · Reversed
+Repayment · 13 Dec · +700.00 RON</div>
+        <div class="section-header">Attachments</div>
+        <div class="small muted">None</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-45 Prompt Preview.</b> Every "Ask Gemini" dialog has a "See prompt" link. The page shows the
+    request that the send path builds: Instructions, Data, and Attachments (none here; name, type and size when
+    there are some). The page scrolls; Copy copies all of it. The composite receipt scan uses the same page.</div>
+  </div>
+
+  <!-- EA-43 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Other API</div></div>
+      <div class="content" style="gap:8px">
+        <div class="small muted">Mirror a service that has an API, with a personal API key that stays on this phone. Each
+        service arrives once Cashcaval has checked its API and terms.</div>
+        <div class="setting" style="padding:6px 4px"><div class="ic">👥</div><div class="text"><div class="t faint">Splitwise</div><div class="d">Shared expenses and balances · coming later</div></div></div>
+        <div class="setting" style="padding:6px 4px"><div class="ic">📈</div><div class="text"><div class="t faint">Trading 212</div><div class="d">Broker cash account · coming later</div></div></div>
+        <div class="setting" style="padding:6px 4px"><div class="ic">📈</div><div class="text"><div class="t faint">XTB</div><div class="d">Broker cash account · coming later</div></div></div>
+        <div class="setting" style="padding:6px 4px"><div class="ic">📈</div><div class="text"><div class="t faint">Tradeville</div><div class="d">Broker cash account · coming later</div></div></div>
+        <div class="setting" style="padding:6px 4px"><div class="ic">＋</div><div class="text"><div class="t">Another service</div><div class="d">Ask for it on the project's issue tracker</div></div><div>›</div></div>
+        <div class="card outline small muted">For a broker, Cashcaval mirrors the cash account: what goes in and out of it.
+        Holdings and market value stay out.</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-43 Other API.</b> One adapter per service, all behind the same source kind and the
+    <span class="chip tag teal">API</span> badge. API sources are the last milestone: every service, Splitwise
+    included, reads "Coming later" and can't be chosen until its terms are checked and its adapter ships (EA-20 shows
+    the setup then). Each adapter says what it reads, whether its history is complete, and which balance it
+    reports.</div>
+  </div>
+
+  <!-- EA-20 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Splitwise</div></div>
+      <div class="content" style="gap:9px">
+        <div class="small muted">Cashcaval reads your Splitwise expenses and balance with your own API key. The key stays on
+        this phone.</div>
+        <div class="card small">
+          <div class="bold">Get a key</div>
+          <div class="muted">1. On splitwise.com, open your apps and register one (any name).</div>
+          <div class="muted">2. Copy its API key.</div>
+        </div>
+        <div class="hstack"><div class="field" style="flex:1"><div class="label">API key</div>••••••••••••••••••••</div><div class="btn secondary">Paste</div></div>
+        <div class="small income">✓ Connected as Alex · 6 friends · 3 groups</div>
+        <div class="section-header">Currency</div>
+        <div class="chips"><span class="chip on">✓ RON</span><span class="chip">EUR</span></div>
+        <div class="tiny muted">Splitwise keeps a balance per currency, so each currency is its own external account.</div>
+        <div class="field"><div class="label">Mirrors the Cashcaval account</div>Splitwise ▾</div>
+        <div class="card tint"><div class="kv"><span class="k" style="color:var(--text)">Your balance in RON</span><span class="v bold income">+184.00</span></div><div class="tiny muted">Others owe you. Cashcaval's Splitwise account shows +184.00 too.</div></div>
+        <div class="btn block">Connect</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-20 API setup, Splitwise.</b> Rows are each expense's net share for the user, and
+    settle-ups. The balance check compares with the net Splitwise balance. A 401 later asks for a new key. Other
+    providers have the same shape: key, what it found, which Cashcaval account it mirrors. This screen comes with the API
+    milestone, once Splitwise's API terms are checked; its API appears to need a paid Splitwise plan.</div>
+  </div>
+
+</div>
+
+<h2 class="section">External transactions</h2>
+<div class="row-of-phones">
+
+  <!-- EA-22 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Northbank card</div><div class="icon">⌕</div></div>
+      <div class="content fixed" style="gap:6px">
+        <div class="chips"><span class="chip on">✓ All</span><span class="chip">Review 7</span><span class="chip">Unmatched</span><span class="chip">Awaiting</span></div>
+        <div class="day-banner"><span>Today, Dec 14</span></div>
+        <div class="tx"><div class="cat">☕</div><div class="body"><div class="name"><i>Café Luna</i> <span class="tiny faint">pending</span></div><div class="meta"><span class="chip tag">Notif</span><span class="tiny faint mono">CAFE LUNA SRL</span></div></div><div><div class="amount expense">−9.50</div><div class="state link">? Suggested</div></div></div>
+        <div class="day-banner"><span>Dec 13</span></div>
+        <div class="tx"><div class="cat">🚕</div><div class="body"><div class="name">ZipRide</div><div class="meta"><span class="chip tag">Notif</span><span class="chip tag blue">Bank</span><span class="tiny faint mono">ZIPRIDE *TRIP</span></div></div><div><div class="amount expense">−23.40</div><div class="state income">✓ Linked</div></div></div>
+        <div class="tx"><div class="cat">🛒</div><div class="body"><div class="name">FreshMart</div><div class="meta"><span class="chip tag">Notif</span><span class="chip tag blue">Bank</span><span class="tiny faint mono">FRESHMART 0423</span></div></div><div><div class="amount expense">−84.00</div><div class="state income">✓ Added</div></div></div>
+        <div class="day-banner"><span>Dec 12</span></div>
+        <div class="tx"><div class="cat">📚</div><div class="body"><div class="name">BookNook</div><div class="meta"><span class="chip tag">Notif</span><span class="chip tag blue">Bank</span><span class="tiny faint">12.00 EUR</span></div></div><div><div class="amount expense">−61.18</div><div class="state expense">⚠ Conflict</div></div></div>
+        <div class="day-banner"><span>Dec 1</span></div>
+        <div class="tx"><div class="cat">🏦</div><div class="body"><div class="name">Monthly card fee</div><div class="meta"><span class="chip tag blue">Bank</span><span class="chip tag green">PDF</span></div></div><div><div class="amount expense">−12.50</div><div class="state warning">• Unmatched</div></div></div>
+        <div class="tx"><div class="cat">📺</div><div class="body"><div class="name">Streambox</div><div class="meta"><span class="chip tag blue">Bank</span><span class="chip tag green">PDF</span></div></div><div><div class="amount expense">−39.99</div><div class="state faint">– Ignored</div></div></div>
+        <div class="day-banner"><span>Nov 10 · before Match from</span></div>
+        <div class="tx" style="opacity:.45"><div class="cat">⛽</div><div class="body"><div class="name">Petro Plus</div><div class="meta"><span class="chip tag blue">Bank</span><span class="chip tag green">PDF</span></div></div><div><div class="amount expense">−210.00</div></div></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-22 External transactions.</b> Renamed merchant, raw text in faint monospace, source badges,
+    and the match state. Pending rows are italic; rows before Match from are faint and carry no state. "Awaiting"
+    lists rows waiting for the next statement (EA-42).</div>
+  </div>
+
+  <!-- EA-23 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">External transaction</div><div class="icon">⋮</div></div>
+      <div class="content" style="gap:8px">
+        <div><div style="font-size:22px;font-weight:700">ZipRide</div><div class="bold expense" style="font-size:22px">−23.40 RON</div>
+        <div class="small muted">Nov 3, 18:42 · booked Nov 5 · Northbank card</div>
+        <div style="margin-top:6px"><span class="chip" style="padding:4px 10px;font-size:12px">✎ Rule: ZIPRIDE* → ZipRide</span></div></div>
+        <div class="section-header">Seen by</div>
+        <div class="card" style="padding:8px 12px"><div class="hstack"><span class="chip tag">Notif</span><span class="tiny muted">Nov 3, 18:42 · pending</span><span class="right small">−23.40</span></div><div class="mono faint" style="margin-top:3px">Card ••4821: 23.40 RON paid at ZIPRIDE*TRIP</div></div>
+        <div class="card" style="padding:8px 12px"><div class="hstack"><span class="chip tag blue">Bank</span><span class="tiny muted">Nov 5 · booked · ref 771204</span><span class="right small">−23.40</span></div><div class="mono faint" style="margin-top:3px">POS 03/11/2026 ZIPRIDE*TRIP AMSTERDAM NL</div></div>
+        <div class="card" style="padding:8px 12px"><div class="hstack"><span class="chip tag green">PDF</span><span class="tiny muted">Dec 2 · Nov statement</span><span class="right small">−23.40</span></div><div class="mono faint" style="margin-top:3px">03.11 05.11 ZIPRIDE*TRIP AMSTERDAM 23.40</div></div>
+        <div class="section-header">In Cashcaval</div>
+        <div class="card" style="padding:6px 10px"><div class="tx"><div class="cat">🚕</div><div class="body"><div class="name">ZipRide</div><div class="meta"><span class="chip tag blue">Transport</span><span class="chip tag">Card</span></div></div><div><div class="time">Nov 3</div><div class="amount expense">−23.40</div></div></div></div>
+        <div class="tiny muted">Added from the notification on Nov 3. The bank and statement rows confirmed it.</div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Change</div><div class="btn secondary" style="flex:1">Unlink</div></div>
+      </div>
+      <div class="note" style="top:94px; right:12px">⋮ Ignore · Split sources · Merge with… · Rename merchant</div>
+    </div>
+    <div class="caption"><b>EA-23 Detail.</b> Merged values, one card per source with its own values and raw text, and the
+    linked Cashcaval transaction with how it was linked. Values that disagree are marked on their card.</div>
+  </div>
+
+</div>
+
+<h2 class="section">Review queue</h2>
+<div class="row-of-phones">
+
+  <!-- EA-24 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Review</div><div class="icon">⋮</div></div>
+      <div class="content" style="gap:8px">
+        <div class="qtabs"><div class="on">Suggested<b>7</b></div><div>Unmatched<b>2</b></div><div>Conflicts<b>3</b></div><div>Matched<b>12</b></div></div>
+        <div class="card">
+          <div class="hstack tiny muted"><span>Northbank current</span><span class="right">Nov 1–2</span></div>
+          <div class="pairs">
+            <div class="pair"><span class="chip tag blue">Bank</span><span class="nm">ILINCA BRAD</span><span class="dt">Nov 2</span><span class="amt expense">−1,500.00</span></div>
+            <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Rent Ilinca</span><span class="dt">Nov 1</span><span class="amt expense">−1,500.00</span></div>
+          </div>
+          <div class="reason">Same amount · 1 day apart · names partly agree</div>
+          <div class="acts"><div class="btn grow">Link</div><div class="btn secondary grow">Not this</div><div class="iconbtn">⋮</div></div>
+        </div>
+        <div class="card">
+          <div class="hstack tiny muted"><span>Northbank card</span><span class="right">Dec 14</span></div>
+          <div class="pairs">
+            <div class="pair"><span class="chip tag">Notif</span><span class="nm">Café Luna</span><span class="dt">Dec 14</span><span class="amt expense">−9.50</span></div>
+            <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Coffee</span><span class="dt">Dec 14</span><span class="amt expense">−9.50</span></div>
+          </div>
+          <div class="reason">Same amount · same day · names differ</div>
+          <div class="acts"><div class="btn grow">Link</div><div class="btn secondary grow">Not this</div><div class="iconbtn">⋮</div></div>
+        </div>
+        <div class="card">
+          <div class="hstack tiny muted"><span>Northbank card</span><span class="right">Dec 9</span></div>
+          <div class="pairs">
+            <div class="pair"><span class="chip tag blue">Bank</span><span class="nm">FreshMart</span><span class="dt">Dec 9</span><span class="amt expense">−84.00</span></div>
+            <div class="pair"><span class="chip tag grey">Cash</span><span class="nm">FreshMart</span><span class="dt">Dec 9</span><span class="amt expense">−84.00</span></div>
+          </div>
+          <div class="reason">In Cashcaval under Cash, not Card. Wrong account?</div>
+          <div class="acts"><div class="btn grow">Move to Card and link</div><div class="btn secondary">Not this</div><div class="iconbtn">⋮</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-24 Suggested.</b> Each card pairs what the source saw with Cashcaval's candidate, in the same
+    columns, and says why in words. Not this rejects the candidate for good, and the engine tries the next one. ⋮
+    shows other candidates, Add instead, or Ignore.</div>
+  </div>
+
+  <!-- EA-28 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Review</div><div class="icon">⋮</div></div>
+      <div class="content" style="gap:8px">
+        <div class="card">
+          <div class="hstack tiny muted"><span>Northbank savings · two bank rows, one in Cashcaval</span><span class="right">Nov 30</span></div>
+          <div class="pairs">
+            <div class="pair"><span class="chip tag blue">Bank</span><span class="nm">Interest</span><span class="dt">Nov 30</span><span class="amt income">+10.00</span></div>
+            <div class="pair"><span class="chip tag blue">Bank</span><span class="nm">Interest tax</span><span class="dt">Nov 30</span><span class="amt expense">−1.50</span></div>
+            <div class="pair sum"><span class="chip tag grey">Cashcaval</span><span class="nm">Interest</span><span class="dt">Nov 30</span><span class="amt income">+8.50</span></div>
+          </div>
+          <div class="acts"><div class="btn grow">Link all</div><div class="btn secondary grow">Not this</div><div class="iconbtn">⋮</div></div>
+        </div>
+        <div class="card">
+          <div class="hstack tiny muted"><span>Current → Savings · looks like a transfer</span><span class="right">Dec 1</span></div>
+          <div class="pairs">
+            <div class="pair"><span class="chip tag blue">Bank</span><span class="nm">Out of Current</span><span class="dt">Dec 1</span><span class="amt expense">−500.00</span></div>
+            <div class="pair"><span class="chip tag blue">Bank</span><span class="nm">Into Savings</span><span class="dt">Dec 1</span><span class="amt income">+500.00</span></div>
+          </div>
+          <div class="acts"><div class="btn grow">Create transfer</div><div class="btn secondary grow">Link to existing</div></div>
+        </div>
+        <div class="card">
+          <div class="hstack tiny muted"><span>Northbank current · unpaid bill</span><span class="right">Dec 3</span></div>
+          <div class="pairs">
+            <div class="pair"><span class="chip tag blue">Bank</span><span class="nm">TELCO PLUS</span><span class="dt">Dec 3</span><span class="amt expense">−52.10</span></div>
+            <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Phone bill</span><span class="dt">due Dec 3</span><span class="amt faint">−50.00</span></div>
+          </div>
+          <div class="acts"><div class="btn grow">Mark paid with −52.10</div><div class="btn secondary">Not this</div></div>
+        </div>
+        <div class="card outline">
+          <div class="hstack tiny muted"><span>Northbank card · a split, needs composite transactions</span><div class="btn secondary sm right">Combine</div></div>
+          <div class="pairs" style="background:transparent;padding:4px 0">
+            <div class="pair"><span class="chip tag blue">Bank</span><span class="nm">Pizzeria</span><span class="dt">Dec 6</span><span class="amt expense">−90.00</span></div>
+            <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Pizza</span><span class="dt">Dec 6</span><span class="amt expense">−30.00</span></div>
+            <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Friends' share</span><span class="dt">Dec 6</span><span class="amt expense">−60.00</span></div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-28 Group, transfer, mark-paid and split suggestions.</b> Further down the Suggested tab.
+    Groups are never linked automatically. In the split, the friends' share is a transfer to the pending reimbursements account.
+    Split and refund suggestions appear only once composite and linked transactions exist.</div>
+  </div>
+
+  <!-- EA-25 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Review</div><div class="icon">⋮</div></div>
+      <div class="content fixed" style="gap:6px">
+        <div class="qtabs"><div>Suggested<b>7</b></div><div class="on">Unmatched<b>2</b></div><div>Conflicts<b>3</b></div><div>Matched<b>12</b></div></div>
+        <div class="tx"><div class="cat">☑</div><div class="body"><div class="name">Monthly card fee</div><div class="meta"><span class="chip tag blue">Bank</span><span class="chip tag green">PDF</span><span class="tiny faint">Dec 1 · Northbank card</span></div></div><div class="amount expense">−12.50</div></div>
+        <div class="tx"><div class="cat">👤</div><div class="body"><div class="name">Tudor Sava</div><div class="meta"><span class="chip tag blue">Bank</span><span class="tiny faint">Dec 8 · "pizza friday"</span></div></div><div class="amount income">+60.00</div></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet" style="gap:4px">
+        <div class="sheet-title" style="font-size:20px">Monthly card fee · −12.50</div>
+        <div class="sheet-sub" style="margin-top:0">Dec 1 · Northbank card · not in Cashcaval</div>
+        <div class="setting" style="padding:7px 4px"><div class="ic">＋</div><div class="text"><div class="t">Add</div><div class="d">"Card fee" in Fees</div></div><span class="chip">Fees ▾</span></div>
+        <div class="setting" style="padding:7px 4px"><div class="ic">✎</div><div class="text"><div class="t">Add and edit</div></div></div>
+        <div class="setting" style="padding:7px 4px"><div class="ic">⛓</div><div class="text"><div class="t">Link to existing…</div><div class="d">Card, within 30 days, closest amount first</div></div></div>
+        <div class="setting" style="padding:7px 4px"><div class="ic">⇄</div><div class="text"><div class="t">Transfer to or from another account…</div></div></div>
+        <div class="setting" style="padding:7px 4px"><div class="ic">✂</div><div class="text"><div class="t">Split…</div><div class="d">Your share and others' shares</div></div></div>
+        <div class="setting" style="padding:7px 4px"><div class="ic">✦</div><div class="text"><div class="t">Ask Gemini</div><div class="d">About this row and the other unmatched ones</div></div></div>
+        <div class="setting" style="padding:7px 4px"><div class="ic">–</div><div class="text"><div class="t">Ignore</div><div class="d">Or ignore everything before Dec 1</div></div></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-25 Unmatched.</b> Multi-select allows "Add 5". A row whose counterparty looks like a person,
+    such as Tudor Sava's +60.00, offers Settle-up first: a transfer from the pending reimbursements account
+    into Card, never a reimbursement link. Shared expense and a plain income follow. "Ask Gemini" opens EA-46.</div>
+  </div>
+
+  <!-- EA-26 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Add Transaction</div><div class="icon">⋮</div></div>
+      <div class="content pb" style="gap:9px">
+        <div class="card tint small"><span class="bold">From Northbank card</span> · Dec 1 · −12.50<div class="mono faint">MONTHLY CARD FEE</div></div>
+        <div class="segmented"><div class="on">Expense</div><div>Income</div><div>Transfer</div></div>
+        <div style="text-align:center;font-size:40px;font-weight:700" class="expense">−12.50</div>
+        <div class="field"><div class="label">Title</div>Card fee</div>
+        <div class="chips"><span class="chip on">🏦 Fees</span><span class="chip">Bills</span><span class="chip">Other</span></div>
+        <div class="hstack"><div class="field" style="flex:1"><div class="label">Account</div>Card 🔒</div><div class="field" style="flex:1"><div class="label">Date</div>Dec 1, 12:00</div></div>
+        <div class="field"><div class="label">Note</div><span class="faint">Add a note</span></div>
+        <div style="flex:1 1 auto"></div>
+        <div class="btn block">Add Transaction</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-26 Add and edit.</b> The add page, prefilled: title from the rename rule, category from the rule
+    or associated titles, account locked to the linked one, date from the event (12:00 when the time is unknown).
+    Saving records the decision "created"; a changed title triggers the rename prompt (RR-02).</div>
+  </div>
+
+  <!-- EA-27 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Review</div><div class="icon">⋮</div></div>
+      <div class="content" style="gap:8px">
+        <div class="qtabs"><div>Suggested<b>7</b></div><div>Unmatched<b>2</b></div><div class="on">Conflicts<b>3</b></div><div>Matched<b>12</b></div></div>
+        <div class="card" style="border-left:3px solid var(--expense)">
+          <div class="small bold">Amounts differ · BookNook, Dec 12</div>
+          <div class="small muted">Bank booked −61.18 (12.00 EUR). Cashcaval has −59.64.</div>
+          <div class="acts"><div class="btn">Use bank amount</div><div class="btn secondary">Keep mine</div><div class="btn secondary">Unlink</div></div>
+        </div>
+        <div class="card" style="border-left:3px solid var(--expense)">
+          <div class="small bold">Not on the statements · Café Luna −9.50, Nov 4</div>
+          <div class="small muted">Only a notification saw it. Payments of Nov 4 post by Nov 9 here, and the Dec 5
+          statement covers that and doesn't list it.</div>
+          <div class="acts"><div class="btn secondary">Merge with…</div><div class="btn secondary">Mark void</div><div class="btn secondary">Keep</div></div>
+        </div>
+        <div class="card" style="border-left:3px solid var(--expense)">
+          <div class="small bold">Cashcaval transaction deleted · Parking −15.00, Nov 20</div>
+          <div class="small muted">The bank row was linked to a transaction that no longer exists.</div>
+          <div class="acts"><div class="btn secondary">Add again</div><div class="btn secondary">Link to another</div><div class="btn secondary">Ignore</div></div>
+        </div>
+        <div class="tiny faint">Also shown here: sources that disagree, groups that don't add up, possible duplicates in
+        Cashcaval or from the bank.</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-27 Conflicts.</b> Computed on read. "Keep mine" stores an accepted difference. "Not on the
+    statements" appears only after a complete statement covers the payment day plus the posting delay; "Mark void"
+    offers to delete the Cashcaval transaction created from the notification.</div>
+  </div>
+
+  <!-- EA-29 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Review</div><div class="icon">⋮</div></div>
+      <div class="content fixed" style="gap:6px">
+        <div class="qtabs"><div>Suggested<b>7</b></div><div>Unmatched<b>2</b></div><div>Conflicts<b>3</b></div><div class="on">Matched<b>12</b></div></div>
+        <div class="small muted">Linked automatically in the last 14 days. Undo if one is wrong.</div>
+        <div class="tx"><div class="cat">🚕</div><div class="body"><div class="name">ZipRide</div><div class="meta"><span class="tiny faint mono">ZIPRIDE*TRIP</span><span class="tiny faint">· Dec 13</span></div></div><div><div class="amount expense">−23.40</div><div class="minibtn">Undo</div></div></div>
+        <div class="tx"><div class="cat">🔧</div><div class="body"><div class="name">Car service</div><div class="meta"><span class="tiny faint mono">AUTOFIX SERVICE</span><span class="tiny faint">· Nov 2</span></div></div><div><div class="amount expense">−1,500.00</div><div class="minibtn">Undo</div></div></div>
+        <div class="tx"><div class="cat">🛒</div><div class="body"><div class="name">FreshMart</div><div class="meta"><span class="tiny faint mono">FRESHMART 0423</span><span class="tiny faint">· Dec 9</span></div></div><div><div class="amount expense">−63.20</div><div class="minibtn">Undo</div></div></div>
+        <div class="tx"><div class="cat">💼</div><div class="body"><div class="name">Salary</div><div class="meta"><span class="tiny faint mono">ACME SALARY</span><span class="tiny faint">· Dec 5</span></div></div><div><div class="amount income">+5,200.00</div><div class="minibtn">Undo</div></div></div>
+        <div class="tx"><div class="cat">📺</div><div class="body"><div class="name">Streambox</div><div class="meta"><span class="tiny faint mono">STREAMBOX.COM</span><span class="tiny faint">· Dec 3</span></div></div><div><div class="amount expense">−39.99</div><div class="minibtn">Undo</div></div></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-29 Matched.</b> Automatic links for spot checks: the Cashcaval title, and the bank's text and date
+    below it. A tap shows why they were linked. Undo rejects the candidate, and the row goes back to Suggested or Unmatched.</div>
+  </div>
+
+  <!-- EA-30 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Edit Transaction</div><div class="icon">🗑</div></div>
+      <div class="content pb" style="gap:9px">
+        <div style="text-align:center;font-size:40px;font-weight:700" class="expense">−23.40</div>
+        <div class="field"><div class="label">Title</div>ZipRide</div>
+        <div class="chips"><span class="chip on">🚕 Transport</span></div>
+        <div class="hstack"><div class="field" style="flex:1"><div class="label">Account</div>Card</div><div class="field" style="flex:1"><div class="label">Date</div>Nov 3, 18:42</div></div>
+        <div class="card tint hstack"><span>⛓</span><div><div class="small bold">Seen by Northbank card</div><div class="chips" style="margin-top:3px"><span class="chip tag">Notif</span><span class="chip tag blue">Bank</span><span class="chip tag green">PDF</span></div></div><span class="right">›</span></div>
+        <div class="card outline small muted">On a transaction that two bank rows explain, the chip reads "Seen by Northbank savings · 2 bank rows".</div>
+        <div style="flex:1 1 auto"></div>
+        <div class="btn block">Save Changes</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-30 Transaction page.</b> A chip lists the sources that saw the transaction; a tap opens EA-23.</div>
+  </div>
+
+  <!-- EA-46 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Gemini's suggestions</div><div class="icon">⋮</div></div>
+      <div class="content" style="gap:8px">
+        <div class="card tint small">Gemini looked at the 9 scanned rows and 3 Cashcaval transactions of Meridian Card since
+        Nov 5 that Cashcaval couldn't pair. Cashcaval checked the answer: the amounts add up and every row exists.</div>
+        <div class="card">
+          <div class="hstack tiny muted"><span class="chip tag gem">Gemini</span><span>Same payment, 2 days apart</span></div>
+          <div class="pairs">
+            <div class="pair"><span class="chip tag violet">Scan</span><span class="nm">GadgetHub</span><span class="dt">Dec 12</span><span class="amt expense">−49.90</span></div>
+            <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Headphones</span><span class="dt">Dec 14</span><span class="amt expense">−49.90</span></div>
+          </div>
+          <div class="reason">GadgetHub sells headphones; you entered the purchase 2 days after the app dates it.</div>
+          <div class="acts"><div class="btn grow">Link</div><div class="btn secondary grow">Reject</div></div>
+        </div>
+        <div class="card">
+          <div class="hstack tiny muted"><span class="chip tag gem">Gemini</span><span>Explains 19.30 of the 31.80 difference</span></div>
+          <div class="pairs">
+            <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Parking</span><span class="dt">Dec 2</span><span class="amt expense">−19.30</span></div>
+            <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Parking</span><span class="dt">Dec 2</span><span class="amt expense">−19.30</span></div>
+            <div class="pair"><span class="chip tag violet">Scan</span><span class="nm">City Parking</span><span class="dt">Dec 2</span><span class="amt expense">−19.30</span></div>
+          </div>
+          <div class="reason">Entered twice in Cashcaval; the app lists it once.</div>
+          <div class="acts"><div class="btn danger grow">Delete one…</div><div class="btn secondary grow">Reject</div></div>
+        </div>
+        <div class="tiny faint">Nothing changes until you confirm each one. Answers you reject stay on this phone, so
+        Gemini isn't asked about them again. <span class="link">See prompt</span></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-46 Reconciling with Gemini.</b> From Unmatched (EA-25) or a balance check with no small
+    explanation (EA-32). The prompt holds the unmatched rows on both sides, pseudonymised. Cashcaval validates the answer
+    before showing it; each suggestion needs its own confirmation, and confirmed ones are recorded as the user's
+    decisions. "Delete one…" asks which entry to delete and confirms. A third suggestion below these covers the other
+    12.50: a Café Luna payment the app shows as reversed that Cashcaval still counts.</div>
+  </div>
+
+</div>
+
+<h2 class="section">Balance: checks, offset and readings</h2>
+<div class="row-of-phones">
+
+  <!-- EA-31 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Balance check</div></div>
+      <div class="content pb" style="gap:9px">
+        <div class="card" style="border:1.5px solid var(--warning)">
+          <div class="kv"><span class="k">Cashcaval · Card, at 09:30</span><span class="v bold">−1,272.10</span></div>
+          <div class="kv"><span class="k">Northbank · your reading, 09:30</span><span class="v bold">−1,284.60</span></div>
+          <div class="tiny faint" style="text-align:right">app showed 3,715.40 available − limit 5,000.00</div>
+          <div class="divider"></div>
+          <div class="kv"><span class="k warning bold" style="font-size:15px">Difference</span><span class="v warning bold" style="font-size:15px">12.50</span></div>
+          <div class="tiny muted">Northbank shows 12.50 more spent. Both agreed on Nov 30.</div>
+        </div>
+        <div class="section-header">Most likely</div>
+        <div class="card">
+          <div class="tx"><div class="cat">🏦</div><div class="body"><div class="name">Monthly card fee</div><div class="meta"><span class="tiny faint">Dec 1 · bank row not in Cashcaval</span></div></div><div class="amount expense">−12.50</div></div>
+          <div class="btn block" style="padding:8px;margin-top:4px">Add</div>
+        </div>
+        <div class="card" style="padding:0 12px"><div class="row"><div class="ic">☰</div><div class="text"><div class="t">All 9 rows since Nov 30</div></div><div class="chev">›</div></div></div>
+        <div class="section-header">Statements</div>
+        <div class="kv"><span class="k" style="color:var(--text)">Nov 5</span><span class="v muted">Cashcaval −1,021.80 · closing −1,021.80</span><span class="mk income">✓</span></div>
+        <div class="kv"><span class="k" style="color:var(--text)">Oct 5</span><span class="v muted">Cashcaval −884.30 · closing −884.30</span><span class="mk income">✓</span></div>
+        <div class="card" style="padding:0 12px"><div class="row"><div class="ic">⏱</div><div class="text"><div class="t">Balance history</div><div class="d">Readings and reported balances</div></div><div class="chev">›</div></div></div>
+        <div style="flex:1 1 auto"></div>
+        <div class="tiny faint" style="text-align:center">Still off after fixing the rows?</div>
+        <div class="btn secondary block">Correct balance…</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-31 Difference.</b> Both values, and for a value the bank app showed, the shown amount and the
+    offset. The anchor is the last time both balances agreed; only rows after it are candidates. One smallest set
+    explains the 12.50, so Cashcaval names it. Correct Balance is the last resort and opens prefilled.</div>
+  </div>
+
+  <!-- EA-32 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Balance checks</div></div>
+      <div class="content" style="gap:10px">
+        <div class="card" style="border:1.5px solid var(--income)">
+          <div class="small bold">Northbank current</div>
+          <div class="small income">✓ Balance matches Northbank: 6,404.50 · checked 14:02</div>
+        </div>
+        <div class="card">
+          <div class="small bold">Northbank savings</div>
+          <div class="small muted">Northbank shows 42.00 more spent. 2 recent payments aren't booked yet.</div>
+          <div class="tiny faint">Timing, not an error. Checked again after the next update.</div>
+        </div>
+        <div class="card">
+          <div class="small bold">Lumen card</div>
+          <div class="small muted">Can't check the days since Nov 30. Only notifications cover them, and there's no
+          balance reading since.</div>
+          <div class="acts"><div class="btn secondary sm">Record balance</div><div class="btn secondary sm">Upload a statement</div></div>
+        </div>
+        <div class="card">
+          <div class="small bold">Meridian Card</div>
+          <div class="small warning">No single change explains the 31.80 difference.</div>
+          <div class="tiny muted">9 scanned rows and 3 Cashcaval transactions since Nov 5 are unmatched.</div>
+          <div class="acts"><div class="btn secondary sm">Review them</div><div class="btn secondary sm">✦ Ask Gemini</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-32 Other results.</b> OK, timing (grey), can't check, and no small explanation. A reading
+    makes an account checkable without a complete source. When several sets of the same size explain a difference,
+    Cashcaval states the amount and lists the candidates without picking.</div>
+  </div>
+
+  <!-- EA-38 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Balance in the bank app</div></div>
+      <div class="content" style="gap:8px">
+        <div class="small muted">What does Northbank's app show as this card's balance? Cashcaval converts what you type and
+        what sources report into the balance that counts toward your net worth.</div>
+        <div class="card" style="padding:2px 12px">
+          <div class="opt"><div class="radio"></div><div class="text"><div class="t">The balance</div><div class="d">What you owe, as a minus: −1,272.10</div></div></div>
+          <div class="divider"></div>
+          <div class="opt"><div class="radio on"></div><div class="text"><div class="t">Available credit</div><div class="d">Limit plus balance: 5,000.00 − 1,272.10 = 3,727.90</div></div></div>
+          <div class="divider"></div>
+          <div class="opt"><div class="radio"></div><div class="text"><div class="t">Balance plus another amount</div><div class="d">For an app that adds a fixed amount</div></div></div>
+        </div>
+        <div class="section-header">Credit limit</div>
+        <div class="card" style="padding:6px 12px">
+          <div class="kv"><span class="k" style="color:var(--text)">From Mar 1, 2026</span><span class="v bold">5,000.00</span><span class="mk faint">›</span></div>
+          <div class="kv"><span class="k">From Jun 1, 2025</span><span class="v">3,000.00</span><span class="mk faint">›</span></div>
+          <div class="acts" style="margin:6px 0 4px"><div class="btn secondary sm">＋ The limit changed</div></div>
+        </div>
+        <div class="section-header">Use it for</div>
+        <div class="hstack small"><div class="check on">✓</div><span>Balances you record</span></div>
+        <div class="hstack small"><div class="check on">✓</div><span>App scans (the header's balance)</span></div>
+        <div class="hstack small"><div class="check on">✓</div><span>Bank connection: available balance</span></div>
+        <div class="hstack small"><div class="check"></div><span class="muted">Statements (they show what you owe)</span></div>
+        <div class="setting" style="padding:4px 0"><div class="text"><div class="t">Includes pending payments</div><div class="d">The available credit already subtracts card payments that aren't booked yet</div></div><div class="switch on"></div></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-38 Balance offset.</b> Per external account. Shown value = balance + offset; here the offset is
+    the credit limit, which has dates because limits change. Cashcaval applies the offset in force on each value's date,
+    and only to the value types ticked here.</div>
+  </div>
+
+  <!-- EA-39 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Northbank card</div><div class="icon">⋮</div></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Record balance</div>
+        <div class="sheet-sub">Open Northbank's app and type what it shows for this card.</div>
+        <div class="field" style="border-color:var(--accent)"><div class="label">Available credit in the app</div><span style="font-size:22px;font-weight:700">3,715.40</span></div>
+        <div class="chips"><span class="chip">🕘 Today, 09:30</span><span class="chip">Shown as: available credit ▾</span></div>
+        <div class="card" style="background:var(--surface-2)">
+          <div class="kv"><span class="k">Balance: 3,715.40 − limit 5,000.00</span><span class="v bold">−1,284.60</span></div>
+          <div class="kv"><span class="k">Cashcaval at 09:30</span><span class="v">−1,272.10</span></div>
+          <div class="divider"></div>
+          <div class="kv"><span class="k warning bold">Difference</span><span class="v warning bold">12.50</span></div>
+          <div class="tiny muted">Northbank shows 12.50 more spent. Most likely: Card fee −12.50 on Dec 1.</div>
+        </div>
+        <div class="tiny faint">Payments that aren't booked yet count: the app's available credit already subtracts them.</div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Cancel</div><div class="btn" style="flex:1">Save reading</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-39 Record balance.</b> From the external account page or the balance check. The user types
+    the value as the app shows it; Cashcaval applies the offset and compares with its own balance at that minute before
+    saving. The time defaults to now and can be set back.</div>
+  </div>
+
+  <!-- EA-40 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Balance history</div><div class="icon">⋮</div></div>
+      <div class="content" style="gap:8px">
+        <div class="card tint">
+          <div class="small bold">As of 09:30</div>
+          <div class="kv"><span class="k">Change since last known balance</span><span class="v">0.00</span></div>
+          <div class="kv"><span class="k bold">Expected now</span><span class="v bold">−1,284.60</span></div>
+        </div>
+        <div class="card" style="padding:8px 12px">
+          <div class="hstack small"><span class="bold">Dec 14, 09:30</span><span class="chip tag grey">You</span><span class="right warning bold">12.50</span></div>
+          <div class="kv"><span class="k">App 3,715.40 → balance</span><span class="v">−1,284.60</span></div>
+          <div class="kv"><span class="k">Cashcaval then</span><span class="v">−1,272.10</span></div>
+        </div>
+        <div class="card" style="padding:8px 12px">
+          <div class="hstack small"><span class="bold">Dec 10, 08:00</span><span class="chip tag grey">You</span><span class="right warning bold">12.50</span></div>
+          <div class="kv"><span class="k">App 3,812.30 → balance</span><span class="v">−1,187.70</span></div>
+          <div class="kv"><span class="k">Cashcaval then</span><span class="v">−1,175.20</span></div>
+        </div>
+        <div class="card" style="padding:8px 12px">
+          <div class="hstack small"><span class="bold">Nov 30, end of day</span><span class="chip tag blue">Bank</span><span class="right income bold">✓</span></div>
+          <div class="kv"><span class="k">Booked balance</span><span class="v">−1,096.40</span></div>
+          <div class="kv"><span class="k">Cashcaval then</span><span class="v">−1,096.40</span></div>
+        </div>
+        <div class="card" style="padding:8px 12px">
+          <div class="hstack small"><span class="bold">Nov 5</span><span class="chip tag green">PDF</span><span class="right income bold">✓</span></div>
+          <div class="kv"><span class="k">Statement closing</span><span class="v">−1,021.80</span></div>
+          <div class="kv"><span class="k">Cashcaval then, unposted rows left out</span><span class="v">−1,021.80</span></div>
+        </div>
+        <div class="btn secondary block">＋ Record balance</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-40 Balance history.</b> Readings the user recorded and balances that sources reported, newest
+    first, each with Cashcaval's balance at that time. A tap on one of the user's readings opens it to edit the value or
+    time, or to delete it; balances from sources are read-only.</div>
+  </div>
+
+</div>
+
+<h2 class="section">Renewal, errors, unlinking</h2>
+<div class="row-of-phones">
+
+  <!-- EA-33 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Northbank savings</div><div class="icon">⋮</div></div>
+      <div class="content" style="gap:10px">
+        <div class="card" style="background:#3d3324">
+          <div class="small bold" style="color:#e3c48c">Northbank access ends in 7 days (Dec 21)</div>
+          <div class="small muted">Renewing takes one Northbank login. Your accounts stay linked.</div>
+          <div class="acts"><div class="btn">Renew</div></div>
+        </div>
+        <div class="small muted">Elsewhere, after access ended:</div>
+        <div class="card" style="border:1.5px solid var(--expense)">
+          <div class="small bold expense">Lumen Bank access ended Dec 2</div>
+          <div class="small muted">Lumen Bank ended access early, for example after a new login elsewhere or a yearly
+          check. Updates are paused.</div>
+          <div class="acts"><div class="btn">Reconnect</div></div>
+        </div>
+        <div class="card outline">
+          <div class="small bold">After reconnecting</div>
+          <div class="small muted">Rows between Sep 3 and Dec 10 may be missing: Lumen Bank shares only the last 90 days.
+          Upload statements for that period.</div>
+        </div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-33 Renewal and expiry.</b> Banners at 14, 7 and 1 day before the consent ends, on every device.
+    Reconnecting matches accounts by identification hash; a gap after a long lapse is called out.</div>
+  </div>
+
+  <!-- EA-34 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Northbank · bank</div><div class="icon">⋮</div></div>
+      <div class="content" style="gap:8px">
+        <div class="card" style="background:#3d3324">
+          <div class="small bold" style="color:#e3c48c">Waiting for Northbank</div>
+          <div class="small muted">Northbank allows 4 automatic updates a day. Next update after 20:40.</div>
+          <div class="tiny faint">Pull to refresh while the app is open to update now.</div>
+        </div>
+        <div class="section-header">Update history</div>
+        <div class="kv"><span class="k" style="color:var(--text)">14:40 · automatic</span><span class="v warning">limit reached</span></div>
+        <div class="kv"><span class="k" style="color:var(--text)">13:05 · automatic</span><span class="v warning">no answer, retried ✓</span></div>
+        <div class="kv"><span class="k" style="color:var(--text)">08:20 · you</span><span class="v muted">counted as automatic</span></div>
+        <div class="tiny faint" style="padding-left:4px">Couldn't read this phone's address, so the update went without it.</div>
+        <div class="kv"><span class="k" style="color:var(--text)">Yesterday · first fetch</span><span class="v muted">120 days</span></div>
+        <div class="tiny faint" style="padding-left:4px">Northbank keeps 120 days of history. Upload statements for older rows.</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-34 Fetch errors.</b> After a 429 Cashcaval waits 6 hours. Bank errors retry once with fewer
+    parameters. Each line of the history says what happened in words.</div>
+  </div>
+
+  <!-- EA-35 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Northbank · notifications</div><div class="icon">⋮</div></div>
+      <div class="content" style="gap:9px">
+        <div class="card" style="border:1.5px solid var(--expense)">
+          <div class="small bold expense">3 notifications couldn't be read</div>
+          <div class="small muted">The format may have changed. They stay on this phone for 30 days.</div>
+          <div class="mono faint" style="margin-top:6px">Card ••4821: RON 1.234,56 at TECHNOVA</div>
+          <div class="mono faint">Card ••4821: RON 45,00 at PETRO+ 112</div>
+          <div class="acts"><div class="btn">Edit template</div></div>
+        </div>
+        <div class="card">
+          <div class="small bold warning">Notification access is off</div>
+          <div class="small muted">Android turned it off, or it was turned off in settings.</div>
+          <div class="acts"><div class="btn secondary">Open settings</div></div>
+        </div>
+        <div class="setting" style="padding:4px"><div class="text"><div class="t">Listening on</div><div class="d">Work phone (this phone) · last 18:42</div></div></div>
+        <div class="setting" style="padding:4px"><div class="text"><div class="t">New transactions</div><div class="d">Review later · no notification</div></div><div>›</div></div>
+        <div class="setting" style="padding:4px"><div class="text"><div class="t">Battery</div><div class="d">Some phones stop background apps. Allow Cashcaval to run in the background.</div></div><div>›</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-35 Notification problems.</b> The template matched ("at", a card number) but found no amount, so
+    the notifications are kept as samples. Edit template opens EA-16 with them.</div>
+  </div>
+
+  <!-- EA-36 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Northbank card</div><div class="icon">⋮</div></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Unlink Northbank card?</div>
+        <div class="small">This removes from Cashcaval:</div>
+        <div class="small muted bul">· the external account and its 3 sources</div>
+        <div class="small muted bul">· 412 external transactions and their links</div>
+        <div class="small muted bul">· 4 balance readings and the credit limit</div>
+        <div class="small muted bul">· bank access at Enable Banking (ended now)</div>
+        <div class="small muted bul">· the saved statement password on this phone</div>
+        <div class="card tint small">Your Cashcaval transactions stay, including the 58 created from it. Statement files in
+        your Drive stay. Its 3 rename rules stay and apply to all accounts: ZIPRIDE* → ZipRide, FRESHMART* →
+        FreshMart, CAFE LUNA* → Café Luna.</div>
+        <div class="btn danger block">Unlink</div>
+        <div class="btn secondary block">Cancel</div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-36 Unlink an external account.</b> One delete log removes everything below it on every device.
+    Cashcaval transactions and files in the user's Drive are never deleted.</div>
+  </div>
+
+  <!-- EA-37 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Northbank · notifications</div><div class="icon">⋮</div></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Remove notifications?</div>
+        <div class="small">Removes 51 notification rows from Northbank card.</div>
+        <div class="small muted">47 of these transactions were also seen by the bank or a statement. They stay.</div>
+        <div class="small muted">4 were seen only by notifications. They go, with their links.</div>
+        <div class="small muted">Cashcaval stops listening to Northbank's notifications on Work phone.</div>
+        <div class="btn danger block">Remove</div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Cancel</div><div class="btn secondary" style="flex:1">Pause instead</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-37 Remove one source.</b> The other sources' rows stay and the account re-merges. Pause keeps
+    the data and stops listening.</div>
+  </div>
+
+</div>
+</body>
+</html>

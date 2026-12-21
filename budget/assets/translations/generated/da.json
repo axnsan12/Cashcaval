@@ -472,7 +472,7 @@
   "error-getting-products": "Fejl ved hentning af produkter",
   "error-getting-products-description": "Der opstod en forbindelsesfejl til app store. Prøv igen senere.",
   "error-processing-order": "Der opstod en fejlbehandling af dit køb. Prøv igen.",
-  "order-confirmation": "Tak, fordi du støtter Cashew!",
+  "order-confirmation": "Tak, fordi du støtter Cashcaval!",
   "any-previous-purchases-restored": "Eventuelle tidligere køb blev gendannet",
   "already-purchased": "Allerede Købt",
   "current-plan": "Nuværende Plan",
@@ -891,9 +891,7 @@
   "formatting": "Formatering",
   "number-format": "Talformat",
   "remove-tip": "Fjern Tip",
-  "why-is-auto-login-disabled-on-web": "Automatisk login er ikke muligt på webappen. Dette er en begrænsning pålagt af Google.",
   "read-more-here": "Læs mere her",
-  "auto-login-disabled-on-web": "Auto-login deaktiveret på nettet",
   "decimal-precision-edit-account-info": "Du kan ændre antallet af ​​decimaler ved at redigere specifikke konti/punge",
   "sync-fail-reason": "En enhed kører en gammel version af appen. Opdater venligst din enheds applikation og synkroniser igen, eller slet enhedens synkroniseringssikkerhedskopi.",
   "spending-totals": "Samlet Forbrug",
@@ -1178,7 +1176,7 @@
   "loans-details": "Låndetaljer",
   "set-details": "Indstil detaljer",
   "import-warning": "Import advarsel",
-  "import-warning-description": "Importen mislykkes muligvis! Sørg for, at du har valgt en gyldig Cashew [.sqlite] eller [.sql] backup-fil",
+  "import-warning-description": "Importen mislykkes muligvis! Sørg for, at du har valgt en gyldig Cashcaval [.sqlite] eller [.sql] backup-fil",
   "duplicate-budget-question": "Dubleret budget?",
   "duplicate-budget": "Dublet budget"
 }

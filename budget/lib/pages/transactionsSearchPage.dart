@@ -1,10 +1,13 @@
+import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/fab.dart';
+import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/widgets/fadeIn.dart';
+import 'package:budget/widgets/noResults.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/selectedTransactionsAppBar.dart';
 import 'package:budget/widgets/button.dart';
@@ -27,10 +30,13 @@ int roundToNearestNextFifthYear(int year) {
 }
 
 class TransactionsSearchPage extends StatefulWidget {
-  const TransactionsSearchPage({this.initialFilters, Key? key})
+  const TransactionsSearchPage(
+      {this.initialFilters, this.initialSearchQuery, Key? key})
       : super(key: key);
 
   final SearchFilters? initialFilters;
+  // Text to search for when the page opens, from an app link.
+  final String? initialSearchQuery;
 
   @override
   State<TransactionsSearchPage> createState() => TransactionsSearchPageState();
@@ -58,6 +64,11 @@ class TransactionsSearchPageState extends State<TransactionsSearchPage>
         skipDateTimeRange: false,
         skipSearchQuery: true,
       );
+    }
+    String query = widget.initialSearchQuery?.trim() ?? "";
+    if (query != "") {
+      searchFilters.searchQuery = query;
+      searchInputController.text = query;
     }
 
     _animationControllerSearch = AnimationController(vsync: this, value: 1);
@@ -444,6 +455,93 @@ class AppliedFilterChip extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Opens a sheet with a search field and the latest transactions. Returns the
+/// tapped transaction, or null when the sheet is closed.
+Future<Transaction?> selectTransactionPopup(BuildContext context) async {
+  dynamic result = await openBottomSheet(
+    context,
+    fullSnap: true,
+    SelectTransactionPopup(),
+  );
+  return result is Transaction ? result : null;
+}
+
+class SelectTransactionPopup extends StatefulWidget {
+  const SelectTransactionPopup({super.key});
+
+  @override
+  State<SelectTransactionPopup> createState() => _SelectTransactionPopupState();
+}
+
+class _SelectTransactionPopupState extends State<SelectTransactionPopup> {
+  final Debouncer _debouncer = Debouncer(milliseconds: 300);
+  late final Stream<Map<String, TransactionCategory>> categoriesStream =
+      database.watchAllCategoriesIndexed();
+  late Stream<List<Transaction>> transactionsStream =
+      database.watchRecentTransactions();
+
+  void setSearch(String search) {
+    _debouncer.run(() {
+      if (!mounted) return;
+      setState(() {
+        transactionsStream = database.watchRecentTransactions(search: search);
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupFramework(
+      title: "choose-transaction".tr(),
+      child: Column(
+        children: [
+          TextInput(
+            labelText: "search-transactions".tr(),
+            icon: appStateSettings["outlinedIcons"]
+                ? Icons.search_outlined
+                : Icons.search_rounded,
+            padding: EdgeInsetsDirectional.zero,
+            onChanged: setSearch,
+          ),
+          SizedBox(height: 10),
+          StreamBuilder<Map<String, TransactionCategory>>(
+            stream: categoriesStream,
+            builder: (context, categoriesSnapshot) {
+              return StreamBuilder<List<Transaction>>(
+                stream: transactionsStream,
+                builder: (context, snapshot) {
+                  if (snapshot.hasData && snapshot.data!.isEmpty) {
+                    return NoResults(message: "no-transactions-found".tr());
+                  }
+                  return Column(
+                    children: [
+                      for (Transaction transaction in snapshot.data ?? [])
+                        TransactionEntry(
+                          key: ValueKey(transaction.transactionPk),
+                          openPage: Container(),
+                          transaction: transaction,
+                          category: categoriesSnapshot
+                              .data?[transaction.categoryFk],
+                          listID: "selectTransaction",
+                          allowSelect: false,
+                          useHorizontalPaddingConstrained: false,
+                          containerColor: Colors.transparent,
+                          customPadding: EdgeInsetsDirectional.zero,
+                          onTap: () => popRoute(context, transaction),
+                          onLongPress: () => popRoute(context, transaction),
+                        ),
+                    ],
+                  );
+                },
+              );
+            },
+          ),
+        ],
       ),
     );
   }

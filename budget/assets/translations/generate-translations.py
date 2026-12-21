@@ -1,24 +1,12 @@
+# Generates generated/<lang>.json from translations.csv. The CSV in this repository is the source of
+# truth; edit it and run this script.
 import csv
 import json
 import os
-import requests
 
-dir_path = os.path.dirname(os.path.realpath(__file__)) + "\\"
+dir_path = os.path.dirname(os.path.realpath(__file__)) + os.sep
 
 csv_file_name = 'translations.csv'
-
-google_sheets_url = 'https://docs.google.com/spreadsheets/d/1QQqt28cmrby6JqxLm-oxUXCuM3alniLJ6IRhcPJDOtk/gviz/tq?tqx=out:csv'
-
-print("Downloading CSV...")
-
-response = requests.get(google_sheets_url)
-
-if response.status_code == 200:
-    with open(dir_path + csv_file_name, 'wb') as csv_file:
-        csv_file.write(response.content)
-    print('CSV file downloaded successfully')
-else:
-    print('Failed to download CSV - status code: ', response.status_code)
 
 print("Reading", dir_path + csv_file_name)
 
@@ -41,7 +29,7 @@ for lang in languages:
         current_lang_data[row[0]] = row[current_lang_index]
 
     # Write the JSON file
-    with open(dir_path + "generated/" + lang + ".json", 'w', encoding='utf-8') as file:
+    with open(dir_path + "generated/" + lang + ".json", 'w', encoding='utf-8', newline='\n') as file:
         json.dump(current_lang_data, file, indent=2, ensure_ascii=False)
 
     current_lang_index += 1

@@ -23,6 +23,7 @@ class TappableTextEntry extends StatelessWidget {
     this.customTitleBuilder,
     this.enableAnimatedSwitcher = true,
     this.addTappableBackground = false,
+    this.dimmed = false,
   }) : super(key: key);
 
   final String? title;
@@ -39,6 +40,9 @@ class TappableTextEntry extends StatelessWidget {
       customTitleBuilder;
   final bool enableAnimatedSwitcher;
   final bool addTappableBackground;
+  // Draws a real value in the placeholder colour, for a value derived from
+  // another field.
+  final bool dimmed;
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +59,8 @@ class TappableTextEntry extends StatelessWidget {
                 titlePassed == showPlaceHolderWhenTextEquals
             ? placeholder
             : titlePassed ?? "",
-        textColor: titlePassed == null ||
+        textColor: dimmed ||
+                titlePassed == null ||
                 titlePassed == "" ||
                 titlePassed == showPlaceHolderWhenTextEquals
             ? getColor(context, "textLight")

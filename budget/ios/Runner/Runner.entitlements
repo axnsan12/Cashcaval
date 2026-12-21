@@ -6,7 +6,7 @@
 	<string>development</string>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
-		<string>applinks:cashewapp.web.app</string>
+		<string>applinks:cashcaval.cvjd.me</string>
 	</array>
 </dict>
 </plist>

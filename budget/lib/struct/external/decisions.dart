@@ -1,0 +1,541 @@
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, combineIntoComposite;
+import 'package:budget/struct/external/externalImporter.dart' show ExternalImporter;
+import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/matchRunner.dart';
+import 'package:budget/struct/external/statementRates.dart';
+import 'package:budget/struct/transactionLinks.dart' show addAsRefund;
+import 'package:drift/drift.dart';
+
+// The user's decisions on external transactions (docs/features/external-accounts.md §5.6, §6.2):
+// link, Not this, ignore, add, and the actions of the review queue's other cards. Decisions are
+// user rows; each action writes them and then runs the engine for the account, so the queue shows
+// the next candidate at once. Actions that create Cashcaval transactions write them first and record
+// the decision `created` with the new entry.
+
+// Bits of external_match_decisions.dismissedConflicts, in the order of §7.4.6.
+enum ExternalConflict {
+  amountsDiffer,
+  notConfirmed,
+  sourcesDisagree,
+  entryDeleted,
+  groupDoesntAddUp,
+  duplicateInCashcaval,
+  duplicateFromBank,
+}
+
+ExternalTransaction _required(ExternalTransaction? x, String pk) =>
+    x ?? (throw StateError("No external transaction $pk"));
+
+Future<ExternalTransaction> _externalOf(FinanceDatabase db, String pk) async =>
+    _required(await db.externalAccountsDao.getTransaction(pk), pk);
+
+// Writes the decision of an external transaction, keeping what the arguments leave out.
+Future<void> _writeDecision(
+  FinanceDatabase db,
+  ExternalTransaction x, {
+  required ExternalDecisionKind kind,
+  Value<CashcavalEntryRef?> entryRef = const Value.absent(),
+  List<String>? rejected,
+  bool? acceptedDifference,
+  int? dismissedConflicts,
+  Value<String?> note = const Value.absent(),
+}) async {
+  ExternalMatchDecision? current = await db.externalAccountsDao.decisionOf(x.externalTransactionPk);
+  await db.into(db.externalMatchDecisions).insertOnConflictUpdate(ExternalMatchDecisionsCompanion(
+        externalTransactionFk: Value(x.externalTransactionPk),
+        externalAccountFk: Value(x.externalAccountFk),
+        kind: Value(kind),
+        entryRef: entryRef.present ? entryRef : Value(current?.entryRef),
+        rejectedEntryRefs: Value(rejected ?? current?.rejectedEntryRefs),
+        acceptedDifference: Value(acceptedDifference ?? current?.acceptedDifference ?? false),
+        dismissedConflicts: Value(dismissedConflicts ?? current?.dismissedConflicts ?? 0),
+        note: note.present ? note : Value(current?.note),
+        dateTimeModified: Value(DateTime.now()),
+      ));
+}
+
+Future<void> _rerun(FinanceDatabase db, String accountPk) async {
+  await runMatchingForAccount(db, accountPk);
+}
+
+// Links an external transaction to a Cashcaval entry (Link, Link all, Link to existing…). The entry
+// leaves the rejected list if it was there.
+Future<void> linkExternal(FinanceDatabase db, String externalTransactionPk, CashcavalEntryRef ref,
+    {String? note}) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  ExternalMatchDecision? current = await db.externalAccountsDao.decisionOf(externalTransactionPk);
+  String key = entryKey(ref);
+  await _writeDecision(
+    db,
+    x,
+    kind: ExternalDecisionKind.confirmed,
+    entryRef: Value(ref),
+    rejected: [...?current?.rejectedEntryRefs]..remove(key),
+    note: note == null ? const Value.absent() : Value(note),
+  );
+  await syncStatementRate(db, externalTransactionPk);
+  await _rerun(db, x.externalAccountFk);
+}
+
+// Links several external transactions to one entry: a group suggestion's "Link all".
+Future<void> linkGroup(FinanceDatabase db, List<String> externalTransactionPks, CashcavalEntryRef ref) async {
+  String? accountPk;
+  for (String pk in externalTransactionPks) {
+    ExternalTransaction x = await _externalOf(db, pk);
+    accountPk = x.externalAccountFk;
+    ExternalMatchDecision? current = await db.externalAccountsDao.decisionOf(pk);
+    await _writeDecision(db, x,
+        kind: ExternalDecisionKind.confirmed,
+        entryRef: Value(ref),
+        rejected: [...?current?.rejectedEntryRefs]..remove(entryKey(ref)));
+  }
+  if (accountPk != null) await _rerun(db, accountPk);
+}
+
+// Records that the user created a Cashcaval entry from an external transaction: Add, Add and edit,
+// Settle-up, Split… and the refund actions.
+Future<void> recordCreated(FinanceDatabase db, String externalTransactionPk, CashcavalEntryRef ref,
+    {bool rerun = true}) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  await _writeDecision(db, x, kind: ExternalDecisionKind.created, entryRef: Value(ref));
+  await syncStatementRate(db, externalTransactionPk);
+  if (rerun) await _rerun(db, x.externalAccountFk);
+}
+
+// Turns a candidate down for good (Not this, Undo under Matched, Unlink). When it was the link, the
+// external transaction goes back to the queue and the entry loses the bank's rate.
+Future<void> rejectCandidate(
+    FinanceDatabase db, String externalTransactionPk, CashcavalEntryRef ref) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  ExternalMatchDecision? current = await db.externalAccountsDao.decisionOf(externalTransactionPk);
+  EffectiveLink? link = await linkOf(db, externalTransactionPk);
+  String key = entryKey(ref);
+  bool linkedHere = current?.entryRef != null && entryKey(current!.entryRef!) == key;
+  ExternalDecisionKind kind = current == null || linkedHere
+      ? ExternalDecisionKind.rejected
+      : current.kind;
+  await _writeDecision(
+    db,
+    x,
+    kind: kind,
+    entryRef: linkedHere ? const Value(null) : const Value.absent(),
+    rejected: {...?current?.rejectedEntryRefs, key}.toList(),
+  );
+  if (link != null && link.key == key) await clearStatementRateOf(db, ref);
+  await _rerun(db, x.externalAccountFk);
+}
+
+// Unlinks an external transaction from its entry, which it never proposes again.
+Future<void> unlinkExternal(FinanceDatabase db, String externalTransactionPk) async {
+  EffectiveLink? link = await linkOf(db, externalTransactionPk);
+  if (link != null) await rejectCandidate(db, externalTransactionPk, link.ref);
+}
+
+// Ignores an external transaction, with an optional reason. "Mark void" ignores it with the note
+// "void".
+Future<void> ignoreExternal(FinanceDatabase db, String externalTransactionPk, {String? note}) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  EffectiveLink? link = await linkOf(db, externalTransactionPk);
+  await _writeDecision(db, x,
+      kind: ExternalDecisionKind.ignored,
+      entryRef: const Value(null),
+      note: Value(note));
+  if (link != null) await clearStatementRateOf(db, link.ref);
+  await _rerun(db, x.externalAccountFk);
+}
+
+const String voidDecisionNote = "void";
+
+// Takes an ignored external transaction back into the queue.
+Future<void> unignoreExternal(FinanceDatabase db, String externalTransactionPk) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  await _writeDecision(db, x, kind: ExternalDecisionKind.rejected, note: const Value(null));
+  await _rerun(db, x.externalAccountFk);
+}
+
+// Ignores everything before a day by moving the account's Match from.
+Future<void> ignoreBefore(FinanceDatabase db, String accountPk, DateTime day) async {
+  ExternalAccount? account = await db.externalAccountsDao.getAccount(accountPk);
+  if (account == null) return;
+  await db.externalAccountsDao.updateAccount(account.copyWith(
+    matchFrom: DateTime(day.year, day.month, day.day),
+    dateTimeModified: Value(DateTime.now()),
+  ));
+  await _rerun(db, accountPk);
+}
+
+// Keeps a linked pair whose amounts differ ("Keep mine").
+Future<void> acceptDifference(FinanceDatabase db, String externalTransactionPk) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  ExternalMatchDecision? current = await db.externalAccountsDao.decisionOf(externalTransactionPk);
+  EffectiveLink? link = await linkOf(db, externalTransactionPk);
+  await _writeDecision(
+    db,
+    x,
+    kind: current?.kind == ExternalDecisionKind.created
+        ? ExternalDecisionKind.created
+        : ExternalDecisionKind.confirmed,
+    entryRef: Value(link?.ref ?? current?.entryRef),
+    acceptedDifference: true,
+  );
+}
+
+// Hides one conflict of an external transaction ("Keep", "Dismiss").
+Future<void> dismissConflict(
+    FinanceDatabase db, String externalTransactionPk, ExternalConflict conflict) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  ExternalMatchDecision? current = await db.externalAccountsDao.decisionOf(externalTransactionPk);
+  EffectiveLink? link = await linkOf(db, externalTransactionPk);
+  // An automatic link becomes the user's when they keep it, so the dismissal sticks to it.
+  ExternalDecisionKind kind = current?.kind ??
+      (link != null ? ExternalDecisionKind.confirmed : ExternalDecisionKind.rejected);
+  await _writeDecision(
+    db,
+    x,
+    kind: kind,
+    entryRef: current == null && link != null ? Value(link.ref) : const Value.absent(),
+    dismissedConflicts: (current?.dismissedConflicts ?? 0) | (1 << conflict.index),
+  );
+}
+
+// Returns whether the user dismissed a conflict of a decision.
+bool conflictDismissed(ExternalMatchDecision? decision, ExternalConflict conflict) =>
+    ((decision?.dismissedConflicts ?? 0) & (1 << conflict.index)) != 0;
+
+// Sets the linked transaction's amount to the bank's ("Use bank amount"). Composites keep theirs:
+// the user edits a composite's items.
+Future<bool> useBankAmount(FinanceDatabase db, String externalTransactionPk) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  EffectiveLink? link = await linkOf(db, externalTransactionPk);
+  if (x.amount == null || link?.ref.transactionPk == null) return false;
+  Transaction? t = await db.tryGetTransactionFromPk(link!.ref.transactionPk!);
+  if (t == null) return false;
+  await db.createOrUpdateTransaction(
+    t.copyWith(amount: x.amount!, income: x.amount! > 0, dateTimeModified: Value(DateTime.now())),
+    originalTransaction: t,
+  );
+  if (link.origin == LinkOrigin.automatic) {
+    await _writeDecision(db, x, kind: ExternalDecisionKind.confirmed, entryRef: Value(link.ref));
+  }
+  return true;
+}
+
+Future<String> _insertTransaction(FinanceDatabase db, Transaction draft) async {
+  int? rowId = await db.createOrUpdateTransaction(draft, insert: true);
+  return (await db.getTransactionFromRowId(rowId!)).transactionPk;
+}
+
+// Returns the category that associated titles give a title, ignoring case, or null.
+Future<String?> categoryForTitle(FinanceDatabase db, String title) async {
+  String folded = title.trim().toLowerCase();
+  if (folded.isEmpty) return null;
+  TransactionAssociatedTitle? match = await (db.select(db.associatedTitles)
+        ..where((a) => a.title.lower().equals(folded))
+        ..orderBy([(a) => OrderingTerm.desc(a.order)])
+        ..limit(1))
+      .getSingleOrNull();
+  return match?.categoryFk;
+}
+
+// What Add and Add and edit start from: the renamed merchant, its category from the rename rule or
+// associated titles, and the event date (12:00 when the time is unknown).
+class ExternalDraft {
+  const ExternalDraft({
+    required this.title,
+    required this.amount,
+    required this.date,
+    required this.walletPk,
+    this.categoryPk,
+    this.subCategoryPk,
+  });
+  final String title;
+  final double amount;
+  final DateTime date;
+  final String walletPk;
+  final String? categoryPk;
+  final String? subCategoryPk;
+}
+
+Future<ExternalDraft?> draftFromExternal(FinanceDatabase db, String externalTransactionPk) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  ExternalAccount? account = await db.externalAccountsDao.getAccount(x.externalAccountFk);
+  if (account == null || x.amount == null) return null;
+  String title = (x.displayName ?? x.counterparty ?? "").trim();
+  String? categoryPk;
+  String? subCategoryPk;
+  if (x.renameRuleFk != null) {
+    MerchantRenameRule? rule = await (db.select(db.merchantRenameRules)
+          ..where((r) => r.merchantRenameRulePk.equals(x.renameRuleFk!)))
+        .getSingleOrNull();
+    categoryPk = rule?.categoryFk;
+    subCategoryPk = rule?.subCategoryFk;
+  }
+  categoryPk ??= await categoryForTitle(db, title);
+  DateTime date = x.eventTimeKnown
+      ? x.eventDate
+      : DateTime(x.eventDate.year, x.eventDate.month, x.eventDate.day, 12);
+  return ExternalDraft(
+    title: title,
+    amount: x.amount!,
+    date: date,
+    walletPk: account.walletFk,
+    categoryPk: categoryPk,
+    subCategoryPk: categoryPk == null ? null : subCategoryPk,
+  );
+}
+
+// Adds a Cashcaval transaction for an external transaction (Add, "Add 5") and records it as created.
+// Returns its key, or null when no category is known and none was given.
+Future<String?> quickAddExternal(FinanceDatabase db, String externalTransactionPk,
+    {String? categoryPk, String? subCategoryPk, String? title}) async {
+  ExternalDraft? draft = await draftFromExternal(db, externalTransactionPk);
+  if (draft == null) return null;
+  String? category = categoryPk ?? draft.categoryPk;
+  if (category == null) return null;
+  String pk = await _insertTransaction(
+    db,
+    Transaction(
+      transactionPk: "-1",
+      name: title ?? draft.title,
+      amount: draft.amount,
+      note: "",
+      categoryFk: category,
+      subCategoryFk: categoryPk != null ? subCategoryPk : draft.subCategoryPk,
+      walletFk: draft.walletPk,
+      dateCreated: draft.date,
+      income: draft.amount > 0,
+      paid: true,
+      skipPaid: false,
+    ),
+  );
+  await recordCreated(db, externalTransactionPk, CashcavalEntryRef(transactionPk: pk));
+  return pk;
+}
+
+// Moves a transaction that Cashcaval has under another account into this one and links it ("Move to
+// Card and link").
+Future<void> moveAndLink(FinanceDatabase db, String externalTransactionPk, CashcavalEntryRef ref) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  ExternalAccount? account = await db.externalAccountsDao.getAccount(x.externalAccountFk);
+  if (account == null || ref.transactionPk == null) return;
+  Transaction? t = await db.tryGetTransactionFromPk(ref.transactionPk!);
+  if (t == null) return;
+  await db.createOrUpdateTransaction(
+    t.copyWith(walletFk: account.walletFk, dateTimeModified: Value(DateTime.now())),
+    originalTransaction: t,
+  );
+  await linkExternal(db, externalTransactionPk, ref);
+}
+
+// Writes the two legs of a transfer and returns their keys, source first. Each leg is a Balance
+// Correction; the source leg names the destination in pairedTransactionFk.
+Future<(String, String)> _writeTransfer(
+  FinanceDatabase db, {
+  required String sourceWalletPk,
+  required double sourceAmount,
+  required String destinationWalletPk,
+  required double destinationAmount,
+  required DateTime date,
+  required String title,
+  String note = "",
+}) async {
+  String destinationPk = await _insertTransaction(
+    db,
+    Transaction(
+      transactionPk: "-1",
+      name: title,
+      amount: destinationAmount,
+      note: note,
+      categoryFk: "0",
+      walletFk: destinationWalletPk,
+      dateCreated: date.add(const Duration(seconds: 1)),
+      income: destinationAmount > 0,
+      paid: true,
+      skipPaid: false,
+    ),
+  );
+  String sourcePk = await _insertTransaction(
+    db,
+    Transaction(
+      transactionPk: "-1",
+      pairedTransactionFk: destinationPk,
+      name: title,
+      amount: sourceAmount,
+      note: note,
+      categoryFk: "0",
+      walletFk: sourceWalletPk,
+      dateCreated: date,
+      income: sourceAmount > 0,
+      paid: true,
+      skipPaid: false,
+    ),
+  );
+  return (sourcePk, destinationPk);
+}
+
+// Creates a transfer between two linked accounts for a transfer suggestion and links each leg to
+// its account's external transaction. Returns the leg keys, this account's first.
+Future<(String, String)?> createTransferAndLink(
+    FinanceDatabase db, String externalTransactionPk, String otherExternalPk,
+    {required String title}) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  ExternalTransaction y = await _externalOf(db, otherExternalPk);
+  ExternalAccount? a = await db.externalAccountsDao.getAccount(x.externalAccountFk);
+  ExternalAccount? b = await db.externalAccountsDao.getAccount(y.externalAccountFk);
+  if (a == null || b == null || x.amount == null || y.amount == null) return null;
+  bool outOfThis = x.amount! < 0;
+  (String, String) legs = await _writeTransfer(
+    db,
+    sourceWalletPk: outOfThis ? a.walletFk : b.walletFk,
+    sourceAmount: outOfThis ? x.amount! : y.amount!,
+    destinationWalletPk: outOfThis ? b.walletFk : a.walletFk,
+    destinationAmount: outOfThis ? y.amount! : x.amount!,
+    date: outOfThis ? x.eventDate : y.eventDate,
+    title: title,
+  );
+  String here = outOfThis ? legs.$1 : legs.$2;
+  String there = outOfThis ? legs.$2 : legs.$1;
+  await recordCreated(db, externalTransactionPk, CashcavalEntryRef(transactionPk: here), rerun: false);
+  await recordCreated(db, otherExternalPk, CashcavalEntryRef(transactionPk: there), rerun: false);
+  await _rerun(db, a.externalAccountPk);
+  await _rerun(db, b.externalAccountPk);
+  return (here, there);
+}
+
+// Records a bank row as a transfer between this account and another Cashcaval account ("Transfer to or
+// from another account…"), with the bank's amount, date and note. The bank row links to the leg in
+// this account. Returns that leg's key. A transfer across currencies converts the other leg with
+// `otherAmount`, signed for the other account; without it the other leg mirrors the bank amount.
+Future<String?> transferWithWallet(FinanceDatabase db, String externalTransactionPk,
+    {required String otherWalletPk, String? title, double? otherAmount}) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  ExternalAccount? account = await db.externalAccountsDao.getAccount(x.externalAccountFk);
+  if (account == null || x.amount == null || otherWalletPk == account.walletFk) return null;
+  bool incoming = x.amount! > 0;
+  double other = otherAmount ?? -x.amount!;
+  String name = title ?? (x.displayName ?? x.counterparty ?? "").trim();
+  DateTime date = x.eventTimeKnown
+      ? x.eventDate
+      : DateTime(x.eventDate.year, x.eventDate.month, x.eventDate.day, 12);
+  (String, String) legs = await _writeTransfer(
+    db,
+    sourceWalletPk: incoming ? otherWalletPk : account.walletFk,
+    sourceAmount: incoming ? other : x.amount!,
+    destinationWalletPk: incoming ? account.walletFk : otherWalletPk,
+    destinationAmount: incoming ? x.amount! : other,
+    date: date,
+    title: name,
+    note: x.note ?? "",
+  );
+  String here = incoming ? legs.$2 : legs.$1;
+  await recordCreated(db, externalTransactionPk, CashcavalEntryRef(transactionPk: here));
+  return here;
+}
+
+// Records a row from a person as a settle-up (§5.6): a transfer between this account and the
+// pending reimbursements account, titled with the person's name. Returns the leg in this account.
+Future<String?> settleUp(FinanceDatabase db, String externalTransactionPk,
+        {required String pendingWalletPk, String? title}) =>
+    transferWithWallet(db, externalTransactionPk, otherWalletPk: pendingWalletPk, title: title);
+
+// Combines the transactions of a split suggestion into one composite and links it ("Combine").
+Future<CashcavalEntryRef> combineAndLink(
+    FinanceDatabase db, String externalTransactionPk, List<String> transactionPks,
+    {String? name}) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  CashcavalEntryRef ref = await combineIntoComposite(db, transactionPks,
+      name: name ?? (x.displayName ?? x.counterparty));
+  await linkExternal(db, externalTransactionPk, ref);
+  return ref;
+}
+
+// Adds a credit row as money back for a purchase (refund suggestions and "Add as refund, cashback
+// or reimbursement…") and records the new row as created. `targetPk` is a plain transaction or one
+// item of a composite. Returns the new row's key.
+Future<String?> addRefundAndLink(FinanceDatabase db, String externalTransactionPk, String targetPk,
+    {TransactionLinkType type = TransactionLinkType.refund}) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  ExternalAccount? account = await db.externalAccountsDao.getAccount(x.externalAccountFk);
+  if (account == null || x.amount == null) return null;
+  String? pk = await addAsRefund(db, targetPk,
+      amount: x.amount!.abs(), date: x.eventDate, walletPk: account.walletFk, type: type);
+  if (pk == null) return null;
+  await recordCreated(db, externalTransactionPk, CashcavalEntryRef(transactionPk: pk));
+  return pk;
+}
+
+// Marks an unpaid recurring entry paid with the bank's amount and date, then links it. `markPaid`
+// is the app's mark-as-paid, which also schedules the next occurrence.
+Future<void> markPaidAndLink(
+  FinanceDatabase db,
+  String externalTransactionPk,
+  String duePk, {
+  required Future<void> Function(Transaction due, double paidAmount) markPaid,
+}) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  Transaction? due = await db.tryGetTransactionFromPk(duePk);
+  if (due == null || x.amount == null) return;
+  await markPaid(due, x.amount!);
+  Transaction? paid = await db.tryGetTransactionFromPk(duePk);
+  if (paid != null && paid.dateCreated != x.eventDate) {
+    DateTime date = x.eventTimeKnown
+        ? x.eventDate
+        : DateTime(x.eventDate.year, x.eventDate.month, x.eventDate.day, 12);
+    await db.createOrUpdateTransaction(
+      paid.copyWith(dateCreated: date, dateTimeModified: Value(DateTime.now())),
+      originalTransaction: paid,
+    );
+  }
+  await linkExternal(db, externalTransactionPk, CashcavalEntryRef(transactionPk: duePk));
+}
+
+// Puts back the decision an action replaced, for its Undo snackbar. Without one, the external
+// transaction returns to the queue with a `rejected` decision that names nothing, which the engine
+// treats like no decision. The entry's statement rate follows the restored link.
+Future<void> restoreDecision(FinanceDatabase db, String externalTransactionPk,
+    ExternalMatchDecision? previous) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  EffectiveLink? before = await linkOf(db, externalTransactionPk);
+  if (previous != null) {
+    await db.into(db.externalMatchDecisions).insertOnConflictUpdate(
+          previous.copyWith(dateTimeModified: Value(DateTime.now())),
+        );
+  } else {
+    await db.into(db.externalMatchDecisions).insertOnConflictUpdate(ExternalMatchDecisionsCompanion(
+          externalTransactionFk: Value(externalTransactionPk),
+          externalAccountFk: Value(x.externalAccountFk),
+          kind: const Value(ExternalDecisionKind.rejected),
+          entryRef: const Value(null),
+          rejectedEntryRefs: const Value(null),
+          acceptedDifference: const Value(false),
+          dismissedConflicts: const Value(0),
+          note: const Value(null),
+          dateTimeModified: Value(DateTime.now()),
+        ));
+  }
+  await _rerun(db, x.externalAccountFk);
+  EffectiveLink? after = await linkOf(db, externalTransactionPk);
+  if (before != null && before.key != after?.key) await clearStatementRateOf(db, before.ref);
+  if (after != null) await syncStatementRate(db, externalTransactionPk);
+}
+
+// Merges another external transaction of the account into this one ("Merge with…"), then runs the
+// engine. Returns whether it merged.
+Future<bool> mergeExternalByHand(
+    FinanceDatabase db, String survivorPk, String absorbedPk) async {
+  ExternalTransaction x = await _externalOf(db, survivorPk);
+  bool merged = await ExternalImporter(db).mergeByHand(survivorPk, absorbedPk);
+  if (merged) await _rerun(db, x.externalAccountFk);
+  return merged;
+}
+
+// Moves the chosen source rows into a new external transaction ("Split sources"), then runs the
+// engine. Returns the new key, or null when nothing moved.
+Future<String?> splitExternalSources(
+    FinanceDatabase db, String externalTransactionPk, Set<String> rowPks) async {
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  String? created = await ExternalImporter(db).splitByHand(externalTransactionPk, rowPks);
+  if (created != null) await _rerun(db, x.externalAccountFk);
+  return created;
+}

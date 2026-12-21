@@ -2,8 +2,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addWalletPage.dart';
-import 'package:budget/pages/editAssociatedTitlesPage.dart';
-import 'package:budget/pages/editBudgetPage.dart';
+import 'package:budget/pages/external/unlinkSheets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
@@ -170,7 +169,7 @@ class _EditWalletsPageState extends State<EditWalletsPage> {
           //       onClosed: () {
           //         checkIfExchangeRateChangeAfter();
           //       },
-          //       openPage: ExchangeRates(),
+          //       openPage: ExchangeRatesPage(),
           //       title: "exchange-rates".tr(),
           //       icon: appStateSettings["outlinedIcons"]
           //           ? Icons.account_balance_wallet_outlined
@@ -236,7 +235,18 @@ class _EditWalletsPageState extends State<EditWalletsPage> {
                                 Theme.of(context).colorScheme.primary),
                         amountLight: 0.55,
                         amountDark: 0.35);
+                    bool isPrimaryWallet =
+                        Provider.of<SelectedWalletPk>(context)
+                                .selectedWalletPk ==
+                            wallet.walletPk;
                     return EditRowEntry(
+                      archived: wallet.archived,
+                      // The primary wallet cannot be archived, since new entries default to it.
+                      onToggleArchived: isPrimaryWallet && !wallet.archived
+                          ? null
+                          : () => database.createOrUpdateWallet(
+                              wallet.copyWith(archived: !wallet.archived)),
+                      opacity: wallet.archived ? 0.5 : 1,
                       extraIcon: Provider.of<SelectedWalletPk>(context)
                                   .selectedWalletPk ==
                               wallet.walletPk
@@ -283,8 +293,10 @@ class _EditWalletsPageState extends State<EditWalletsPage> {
                             ).toString(),
                             fontSize: 15,
                           ),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
+                          // The count moves under the Primary tag when both
+                          // don't fit on one line.
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               AnimatedSizeSwitcher(
                                 child: Provider.of<SelectedWalletPk>(context)
@@ -374,11 +386,14 @@ Future<DeletePopupAction?> deleteWalletPopup(
   required TransactionWallet wallet,
   required RoutesToPopAfterDelete routesToPopAfterDelete,
 }) async {
+  // Cashcaval: the confirmation states that the external account is unlinked, and what goes with it.
+  String? unlinkNotice = await externalUnlinkNoticeOfWallet(wallet.walletPk);
   DeletePopupAction? action = await openDeletePopup(
     context,
     title: "delete-account-question".tr(),
     subtitle: wallet.name,
-    description: "delete-account-question-description".tr(),
+    description: "delete-account-question-description".tr() +
+        (unlinkNotice == null ? "" : "\n\n" + unlinkNotice),
   );
   if (action == DeletePopupAction.Delete) {
     int transactionsFromWalletLength =
@@ -460,7 +475,12 @@ void mergeWalletPopup(
         popRoute(context);
       },
     );
-    if (result == true) {
+    // Cashcaval: when both accounts are linked, the user picks the external account to keep.
+    bool? keepMoved = result == true
+        ? await askExternalAccountToKeep(context,
+            from: walletOriginal, to: selectedWalletResult)
+        : null;
+    if (result == true && keepMoved != null) {
       if (routesToPopAfterDelete == RoutesToPopAfterDelete.All) {
         popAllRoutes(context);
       } else if (routesToPopAfterDelete == RoutesToPopAfterDelete.One) {
@@ -471,6 +491,12 @@ void mergeWalletPopup(
           Provider.of<AllWallets>(context, listen: false),
           walletOriginal.walletPk,
           selectedWalletResult.walletPk,
+        );
+        // Cashcaval: the external account follows the transactions to the target.
+        await database.externalAccountsDao.moveAccountsToWallet(
+          walletOriginal.walletPk,
+          selectedWalletResult.walletPk,
+          keepMoved: keepMoved,
         );
         if (walletOriginal.walletPk == "0") {
           await database.convertToPrimaryWallet(selectedWalletResult);
@@ -663,7 +689,7 @@ class ExchangeRateSettingPage extends StatelessWidget {
       onClosed: () {
         checkIfExchangeRateChangeAfter();
       },
-      openPage: ExchangeRates(),
+      openPage: ExchangeRatesPage(),
       title: "exchange-rates".tr(),
       icon: appStateSettings["outlinedIcons"]
           ? Icons.account_balance_wallet_outlined
@@ -734,7 +760,6 @@ class WalletsSettings extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        ShowAccountLabelSettingToggle(),
         ShowCurrencyLabelSettingToggle(),
         ExchangeRateSettingPage(backgroundColor: backgroundColor),
       ],

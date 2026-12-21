@@ -472,7 +472,7 @@
   "error-getting-products": "Hiba a termékek beszerzésében",
   "error-getting-products-description": "Hiba történt az alkalmazásbolthoz való csatlakozáskor. Kérjük, próbálja meg később újra.",
   "error-processing-order": "Hiba történt a vásárlás feldolgozásában. Kérjük, próbálja meg újra.",
-  "order-confirmation": "Köszönjük, hogy támogatja a Cashew-t!",
+  "order-confirmation": "Köszönjük, hogy támogatja a Cashcaval-t!",
   "any-previous-purchases-restored": "Minden korábbi vásárlás visszaállításra került",
   "already-purchased": "Már megvásárolt",
   "current-plan": "Aktuális terv",
@@ -891,9 +891,7 @@
   "formatting": "Formázás",
   "number-format": "Számformátum",
   "remove-tip": "Tipp eltávolítása",
-  "why-is-auto-login-disabled-on-web": "Az automatikus bejelentkezés nem lehetséges a webes alkalmazásban. Ez a Google által előírt korlátozás.",
   "read-more-here": "Bővebben itt olvashat",
-  "auto-login-disabled-on-web": "Automatikus bejelentkezés letiltva a weben",
   "decimal-precision-edit-account-info": "A tizedesjegyek számát az egyes számlák/pénztárcák szerkesztésével módosíthatja.",
   "sync-fail-reason": "Az eszközön az alkalmazás régi verziója fut. Kérjük, frissítse a készüléken az alkalmazását, és szinkronizáljon újra, vagy törölje a készülék szinkronizációs biztonsági mentését.",
   "spending-totals": "Kiadások összesen",
@@ -1178,7 +1176,7 @@
   "loans-details": "Kölcsönök részletei",
   "set-details": "Részletek beállítása",
   "import-warning": "Importálási figyelmeztetés",
-  "import-warning-description": "Az importálás sikertelen lehet! Kérjük, győződjön meg arról, hogy egy érvényes Cashew [.sqlite] vagy [.sql] biztonsági mentési fájlt választott",
+  "import-warning-description": "Az importálás sikertelen lehet! Kérjük, győződjön meg arról, hogy egy érvényes Cashcaval [.sqlite] vagy [.sql] biztonsági mentési fájlt választott",
   "duplicate-budget-question": "Ismétlődő költségkeret?",
   "duplicate-budget": "Ismétlődő költségvetés"
 }

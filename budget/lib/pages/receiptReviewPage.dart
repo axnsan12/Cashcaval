@@ -1,0 +1,867 @@
+import 'package:budget/colors.dart';
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart';
+import 'package:budget/pages/compositeTransactionPage.dart' show mainCategoryOf;
+import 'package:budget/pages/promptPreviewPage.dart';
+import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
+import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/receiptScan.dart';
+import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/categoryIcon.dart';
+import 'package:budget/widgets/compositeItemSheet.dart';
+import 'package:budget/widgets/dropdownSelect.dart';
+import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/saveBottomButton.dart';
+import 'package:budget/widgets/settingsContainers.dart';
+import 'package:budget/widgets/tappable.dart';
+import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionEntry/compositeRows.dart' show formatQuantity;
+import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
+import 'package:budget/widgets/util/showDatePicker.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+// Settings keys of the review step. Each one keeps the user's last choice.
+const String receiptScanDetailSetting = "receiptScanDetail";
+const String receiptScanMergeDiscountsSetting = "receiptScanMergeDiscounts";
+const String receiptScanAttachPhotoSetting = "receiptScanAttachPhoto";
+const String receiptScanReceiptDiscountsSetting = "receiptScanReceiptDiscounts";
+
+// What the user decided on the review page.
+class ReceiptReviewResult {
+  const ReceiptReviewResult.useItems({
+    required List<CompositeItemDraft> this.items,
+    required DateTime this.date,
+    required this.attachPhotos,
+    required this.learned,
+    this.restCategory,
+  }) : rescan = false;
+
+  const ReceiptReviewResult.rescan()
+      : rescan = true,
+        items = null,
+        date = null,
+        attachPhotos = false,
+        learned = const {},
+        restCategory = null;
+
+  final bool rescan;
+  final List<CompositeItemDraft>? items;
+  final DateTime? date;
+  final bool attachPhotos;
+  // The categories the user corrected, by the line text as printed. Each becomes an associated title.
+  final Map<String, ReceiptCategoryChoice> learned;
+  // The category for the Not itemized difference.
+  final ReceiptCategoryChoice? restCategory;
+}
+
+// Shows what Gemini read from a receipt before anything reaches the editor: the merchant, the date,
+// whether the lines add up to the total, and the lines with their categories. Pops a
+// ReceiptReviewResult, or nothing when the user goes back.
+class ReceiptReviewPage extends StatefulWidget {
+  const ReceiptReviewPage({
+    required this.result,
+    required this.request,
+    required this.draft,
+    this.keys,
+    this.rules = const [],
+    this.fallback,
+    this.deposits,
+    super.key,
+  });
+
+  final ReceiptScanResult result;
+  // The request that was sent, for Show Prompt.
+  final GeminiRequest request;
+  // The composite the items go to. Its account, its date and its kept total frame the review.
+  final CompositeDraft draft;
+  // The category keys the request shared, or null when it shared no names.
+  final ReceiptCategoryKeys? keys;
+  final List<ReceiptTitleRule> rules;
+  final ReceiptCategoryChoice? fallback;
+  final ReceiptCategoryChoice? deposits;
+
+  @override
+  State<ReceiptReviewPage> createState() => _ReceiptReviewPageState();
+}
+
+class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
+  late ReceiptDetail detail =
+      receiptDetailFromSetting(appStateSettings[receiptScanDetailSetting]);
+  late bool mergeDiscounts =
+      appStateSettings[receiptScanMergeDiscountsSetting] != false;
+  late bool attachPhoto =
+      appStateSettings[receiptScanAttachPhotoSetting] != false;
+  late ReceiptDiscountMode receiptDiscounts = receiptDiscountModeFromSetting(
+      appStateSettings[receiptScanReceiptDiscountsSetting]);
+  bool scaleToCharged = false;
+  late DateTime date = existing
+      ? widget.draft.date
+      : widget.result.dateTime(widget.draft.date);
+
+  // The user's changes, by printed line. Category corrections and deleted lines survive a change of
+  // the discount setting; other edits are dropped then, since the rows are read again.
+  final Map<int, ReceiptCategoryChoice> categoryOverrides = {};
+  final Set<int> removed = {};
+  final Map<int, CompositeItemDraft> edited = {};
+
+  bool get existing =>
+      widget.draft.compositePk != null || widget.draft.adoptPk != null;
+
+  // The amount the bank charged, when the items go to a transaction that exists: positive.
+  double? get charged {
+    if (!existing) return null;
+    double total =
+        widget.draft.keepTotal ? widget.draft.total! : widget.draft.itemsSum;
+    return total == 0 ? null : total.abs();
+  }
+
+  TransactionWallet? account(AllWallets wallets) =>
+      wallets.indexedByPk[widget.draft.walletPk];
+
+  int decimals(AllWallets wallets) => account(wallets)?.decimals ?? 2;
+
+  // Whether the receipt names a currency other than the account's.
+  bool currencyDiffers(AllWallets wallets) {
+    String? receipt = widget.result.currency;
+    String? own = account(wallets)?.currency;
+    return receipt != null && own != null && receipt != own.toUpperCase();
+  }
+
+  List<ReceiptItemLine> lineRows(AllWallets wallets) {
+    List<ReceiptItemLine> rows = receiptItemLines(
+      widget.result,
+      categoryFor: (line) => resolveReceiptCategory(line,
+          keys: widget.keys, rules: widget.rules, fallback: widget.fallback),
+      mergeDiscounts: mergeDiscounts,
+      receiptDiscounts: receiptDiscounts,
+      decimals: decimals(wallets),
+      deposits: widget.deposits,
+      categoryOverrides: categoryOverrides,
+      removed: removed,
+      discountName: "receipt-discount".tr(),
+      discountNote: (gross, discount) => "line-with-discount".tr(args: [
+        noteMoney(wallets, gross),
+        "−" + noteMoney(wallets, discount.abs()),
+      ]),
+    );
+    return [
+      for (ReceiptItemLine row in rows)
+        edited[row.sourceIndex] == null
+            ? row
+            : ReceiptItemLine(
+                item: edited[row.sourceIndex]!.copy(),
+                sourceIndex: row.sourceIndex,
+                sourceText: row.sourceText,
+                discount: row.discount,
+                grossAmount: row.grossAmount,
+              ),
+    ];
+  }
+
+  List<ReceiptItemLine> shownRows(AllWallets wallets,
+      Map<String, TransactionCategory> categories) {
+    List<ReceiptItemLine> rows = lineRows(wallets);
+    if (detail == ReceiptDetail.lines) return rows;
+    return foldReceiptLines(
+      rows,
+      decimals: decimals(wallets),
+      categoryName: (choice) {
+        String main = categories[choice.categoryPk]?.name ?? "";
+        String? sub = categories[choice.subCategoryPk]?.name;
+        return sub == null ? main : "$main › $sub";
+      },
+    );
+  }
+
+  // Multiplies the receipt's amounts so they add up to the charge, when the user asks for that.
+  double? scaleFactor(AllWallets wallets) {
+    double? charge = charged;
+    double receipt = widget.result.total ?? widget.result.linesSum.abs();
+    if (!scaleToCharged ||
+        charge == null ||
+        receipt == 0 ||
+        !currencyDiffers(wallets)) {
+      return null;
+    }
+    return charge / receipt;
+  }
+
+  List<CompositeItemDraft> finalItems(AllWallets wallets,
+      Map<String, TransactionCategory> categories) {
+    List<CompositeItemDraft> items = [
+      for (ReceiptItemLine row in shownRows(wallets, categories)) row.item
+    ];
+    double? factor = scaleFactor(wallets);
+    if (factor == null) return items;
+    return scaleReceiptItems(items, factor,
+        currency: widget.result.currency ?? "", decimals: decimals(wallets));
+  }
+
+  Future<void> editRow(ReceiptItemLine row, AllWallets wallets) async {
+    if (detail != ReceiptDetail.lines) return;
+    CompositeDraft scratch = CompositeDraft(
+      walletPk: widget.draft.walletPk,
+      date: date,
+      items: [for (ReceiptItemLine r in lineRows(wallets)) r.item],
+    );
+    CompositeItemSheetResult? result = await openCompositeItemSheet(
+      context,
+      item: row.item,
+      draft: scratch,
+      isNew: false,
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      if (result.deleted) {
+        removed.add(row.sourceIndex);
+        edited.remove(row.sourceIndex);
+        return;
+      }
+      CompositeItemDraft item = result.item!;
+      if (item.categoryPk != null &&
+          (item.categoryPk != row.item.categoryPk ||
+              item.subCategoryPk != row.item.subCategoryPk)) {
+        categoryOverrides[row.sourceIndex] =
+            ReceiptCategoryChoice(item.categoryPk!, item.subCategoryPk);
+      }
+      edited[row.sourceIndex] = item;
+    });
+  }
+
+  void setMergeDiscounts(bool merge) {
+    setState(() {
+      mergeDiscounts = merge;
+      edited.clear();
+    });
+    updateSettings(receiptScanMergeDiscountsSetting, merge,
+        updateGlobalState: false);
+  }
+
+  void setReceiptDiscounts(ReceiptDiscountMode value) {
+    setState(() {
+      receiptDiscounts = value;
+      edited.clear();
+    });
+    updateSettings(receiptScanReceiptDiscountsSetting,
+        value == ReceiptDiscountMode.spread ? "lines" : "categories",
+        updateGlobalState: false);
+  }
+
+  // The discounts on the whole receipt, as printed (negative), leaving out lines the user deleted.
+  double receiptDiscountTotal() => sumOf([
+        for (int i = 0; i < widget.result.lines.length; i++)
+          if (!removed.contains(i) && widget.result.lines[i].isReceiptDiscount)
+            widget.result.lines[i].amount
+      ]);
+
+  void setDetail(ReceiptDetail value) {
+    setState(() => detail = value);
+    updateSettings(receiptScanDetailSetting,
+        value == ReceiptDetail.categories ? "categories" : "lines",
+        updateGlobalState: false);
+  }
+
+  void useItems(AllWallets wallets, Map<String, TransactionCategory> categories) {
+    List<CompositeItemDraft> items = finalItems(wallets, categories);
+    Map<String, ReceiptCategoryChoice> learned = {
+      for (MapEntry<int, ReceiptCategoryChoice> entry
+          in categoryOverrides.entries)
+        if (entry.key >= 0 &&
+            !removed.contains(entry.key) &&
+            widget.result.lines[entry.key].text.trim().isNotEmpty)
+          widget.result.lines[entry.key].text.trim(): entry.value,
+    };
+    String? restPk = mainCategoryOf(CompositeDraft(
+        walletPk: widget.draft.walletPk, date: date, items: items));
+    ReceiptCategoryChoice? rest = restPk != null
+        ? ReceiptCategoryChoice(restPk)
+        : widget.fallback;
+    popRoute(
+      context,
+      ReceiptReviewResult.useItems(
+        items: items,
+        date: date,
+        attachPhotos: attachPhoto,
+        learned: learned,
+        restCategory: rest,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    AllWallets wallets = Provider.of<AllWallets>(context);
+    bool outlined = appStateSettings["outlinedIcons"] == true;
+    return StreamBuilder<Map<String, TransactionCategory>>(
+      stream: database.watchAllCategoriesIndexed(),
+      builder: (context, snapshot) {
+        Map<String, TransactionCategory> categories = snapshot.data ?? {};
+        List<ReceiptItemLine> rows = shownRows(wallets, categories);
+        List<CompositeItemDraft> items = finalItems(wallets, categories);
+        Map<ReceiptCategoryChoice, int> lineCounts =
+            foldedLineCounts(lineRows(wallets));
+        return PageFramework(
+          title: "review-receipt".tr(),
+          dragDownToDismiss: true,
+          horizontalPaddingConstrained: true,
+          actions: [
+            CustomPopupMenuButton(
+              showButtons: false,
+              keepOutFirst: false,
+              items: [
+                DropdownItemMenu(
+                  id: "keep-discounts-separate",
+                  label: mergeDiscounts
+                      ? "keep-discounts-separate".tr()
+                      : "merge-discounts-into-lines".tr(),
+                  icon: outlined
+                      ? Icons.local_offer_outlined
+                      : Icons.local_offer_rounded,
+                  action: () => setMergeDiscounts(!mergeDiscounts),
+                ),
+                DropdownItemMenu(
+                  id: "show-prompt",
+                  label: "show-prompt".tr(),
+                  icon: outlined
+                      ? Icons.description_outlined
+                      : Icons.description_rounded,
+                  action: () => pushRoute(
+                      context, PromptPreviewPage(request: widget.request)),
+                ),
+              ],
+            ),
+          ],
+          staticOverlay: Align(
+            alignment: AlignmentDirectional.bottomCenter,
+            child: AddGradientOnTop(
+              child: Padding(
+                padding: EdgeInsetsDirectional.only(
+                  start: 13,
+                  end: 13,
+                  bottom: 10 + MediaQuery.viewPaddingOf(context).bottom,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Button(
+                        key: const ValueKey("receipt-rescan"),
+                        label: "rescan".tr(),
+                        expandedLayout: true,
+                        color: Theme.of(context).colorScheme.tertiaryContainer,
+                        textColor:
+                            Theme.of(context).colorScheme.onTertiaryContainer,
+                        onTap: () => popRoute(
+                            context, const ReceiptReviewResult.rescan()),
+                      ),
+                    ),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Button(
+                        key: const ValueKey("receipt-use-items"),
+                        label: "use-items".tr(),
+                        expandedLayout: true,
+                        disabled: items.isEmpty,
+                        onTap: () => useItems(wallets, categories),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          listWidgets: [
+            headerCard(wallets, items),
+            ...stateCards(wallets, items),
+            if (mergeDiscounts && receiptDiscountTotal() != 0)
+              receiptDiscountCard(wallets),
+            Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 18, vertical: 8),
+              child: SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<ReceiptDetail>(
+                  showSelectedIcon: false,
+                  segments: [
+                    ButtonSegment(
+                      value: ReceiptDetail.lines,
+                      label: Text("every-line".tr()),
+                    ),
+                    ButtonSegment(
+                      value: ReceiptDetail.categories,
+                      label: Text("by-category".tr()),
+                    ),
+                  ],
+                  selected: {detail},
+                  onSelectionChanged: (values) => setDetail(values.first),
+                ),
+              ),
+            ),
+            for (ReceiptItemLine row in rows)
+              _ReviewRow(
+                key: ValueKey("receipt-line-${row.sourceIndex}"),
+                row: row,
+                category: categories[row.item.categoryPk],
+                subCategory: categories[row.item.subCategoryPk],
+                folded: detail == ReceiptDetail.categories,
+                foldedLines: row.item.categoryPk == null
+                    ? 1
+                    : lineCounts[ReceiptCategoryChoice(
+                            row.item.categoryPk!, row.item.subCategoryPk)] ??
+                        1,
+                currencyKey: account(wallets)?.currency,
+                decimals: decimals(wallets),
+                onTap: () => editRow(row, wallets),
+              ),
+            SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+              child: SettingsContainerSwitch(
+                key: const ValueKey("receipt-attach-photo"),
+                title: "attach-the-photo".tr(),
+                description: "attach-the-photo-description".tr(),
+                initialValue: attachPhoto,
+                icon: outlined
+                    ? Icons.attachment_outlined
+                    : Icons.attachment_rounded,
+                onSwitched: (value) => setState(() => attachPhoto = value),
+              ),
+            ),
+            SizedBox(height: 90),
+          ],
+        );
+      },
+    );
+  }
+
+  String money(AllWallets wallets, double amount, {String? currency}) =>
+      convertToMoney(wallets, amount,
+          currencyKey: currency ?? account(wallets)?.currency,
+          decimals: decimals(wallets));
+
+  // An amount for a note, with every decimal, so "14.90" and "2.00" read alike.
+  String noteMoney(AllWallets wallets, double amount) =>
+      convertToMoney(wallets, amount,
+          currencyKey: account(wallets)?.currency,
+          decimals: decimals(wallets),
+          forceAllDecimals: true);
+
+  // The amount the items must make up: the charge when the items go to a transaction that exists,
+  // or else the receipt's printed total. Null when neither is known.
+  double? target(AllWallets wallets) {
+    if (charged != null && (!currencyDiffers(wallets) || scaleToCharged)) {
+      return charged;
+    }
+    return widget.result.total;
+  }
+
+  double itemsAmount(List<CompositeItemDraft> items) =>
+      sumOf(items.map((item) => -item.amount));
+
+  Widget headerCard(AllWallets wallets, List<CompositeItemDraft> items) {
+    double? goal = target(wallets);
+    double sum = itemsAmount(items);
+    bool adds = goal != null && (goal - sum).abs() < 0.005;
+    bool showReceiptCurrency = currencyDiffers(wallets) && !scaleToCharged;
+    String? currency =
+        showReceiptCurrency ? widget.result.currency?.toLowerCase() : null;
+    String timeText = DateFormat.MMMd(context.locale.toString()).format(date) +
+        " · " +
+        DateFormat.Hm(context.locale.toString()).format(date);
+    return Container(
+      margin: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 12),
+      decoration: BoxDecoration(
+        color: appStateSettings["materialYou"]
+            ? Theme.of(context).colorScheme.secondaryContainer.withOpacity(0.5)
+            : getColor(context, "canvasContainer"),
+        borderRadius: BorderRadius.circular(15),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextFont(
+                  text: widget.result.merchant ?? "receipt".tr(),
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  maxLines: 2,
+                ),
+              ),
+              SizedBox(width: 8),
+              Tappable(
+                key: const ValueKey("receipt-date"),
+                color: Colors.transparent,
+                borderRadius: 8,
+                onTap: pickDate,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 4, vertical: 2),
+                  child: TextFont(
+                    text: timeText,
+                    fontSize: 14,
+                    textColor: getColor(context, "textLight"),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 4),
+          Wrap(
+            spacing: 10,
+            runSpacing: 2,
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              TextFont(
+                text: existing && charged != null
+                    ? "card-charge-kept".tr(args: [
+                        "−" + money(wallets, charged!),
+                      ])
+                    : account(wallets)?.name ?? "",
+                fontSize: 14,
+                textColor: getColor(context, "textLight"),
+              ),
+              if (goal != null)
+                TextFont(
+                  key: const ValueKey("receipt-check-line"),
+                  text: adds
+                      ? "items-equal-total".tr(args: [
+                          money(wallets, sum, currency: currency),
+                          money(wallets, goal, currency: currency),
+                        ])
+                      : "items-of-total".tr(args: [
+                          money(wallets, sum, currency: currency),
+                          money(wallets, goal, currency: currency),
+                        ]),
+                  fontSize: 14,
+                  maxLines: 2,
+                  textColor: adds
+                      ? getColor(context, "incomeAmount")
+                      : getColor(context, "warningOrange"),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> pickDate() async {
+    DateTime? day = await showCustomDatePicker(context, date);
+    if (day == null || !mounted) return;
+    setState(() =>
+        date = DateTime(day.year, day.month, day.day, date.hour, date.minute));
+  }
+
+  // Says how much the receipt takes off the whole purchase and lets the user choose where it goes.
+  Widget receiptDiscountCard(AllWallets wallets) {
+    return Container(
+      key: const ValueKey("receipt-discount-card"),
+      margin: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
+      padding: const EdgeInsetsDirectional.only(start: 15, end: 15, top: 10, bottom: 12),
+      decoration: BoxDecoration(
+        color: appStateSettings["materialYou"]
+            ? Theme.of(context).colorScheme.secondaryContainer.withOpacity(0.5)
+            : getColor(context, "canvasContainer"),
+        borderRadius: BorderRadius.circular(15),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextFont(
+            text: "receipt-discount-amount".tr(
+                args: ["−" + money(wallets, receiptDiscountTotal().abs())]),
+            fontSize: 15,
+            fontWeight: FontWeight.bold,
+            maxLines: 2,
+          ),
+          SizedBox(height: 2),
+          TextFont(
+            text: receiptDiscounts == ReceiptDiscountMode.perCategory
+                ? "receipt-discount-per-category-description".tr()
+                : "receipt-discount-in-lines-description".tr(),
+            fontSize: 13,
+            maxLines: 4,
+            textColor: getColor(context, "textLight"),
+          ),
+          SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<ReceiptDiscountMode>(
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(
+                  value: ReceiptDiscountMode.spread,
+                  label: Text("in-the-lines".tr()),
+                ),
+                ButtonSegment(
+                  value: ReceiptDiscountMode.perCategory,
+                  label: Text("one-per-category".tr()),
+                ),
+              ],
+              selected: {receiptDiscounts},
+              onSelectionChanged: (values) => setReceiptDiscounts(values.first),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> stateCards(AllWallets wallets, List<CompositeItemDraft> items) {
+    List<Widget> cards = [];
+    bool differs = currencyDiffers(wallets);
+    double? goal = target(wallets);
+    double sum = itemsAmount(items);
+    if (goal != null && (goal - sum).abs() >= 0.005 && (!differs || scaleToCharged || charged == null)) {
+      double gap = roundToDecimals(goal - sum, decimals(wallets));
+      cards.add(_WarningCard(
+        key: const ValueKey("receipt-mismatch"),
+        title: gap > 0
+            ? "amount-not-itemized".tr(args: [money(wallets, gap)])
+            : "items-exceed-total-by".tr(args: [money(wallets, -gap)]),
+        description: (charged != null
+                ? "lines-add-up-to-charge"
+                : "lines-add-up-to-receipt")
+            .tr(args: [money(wallets, sum), money(wallets, goal)]) +
+            (gap > 0 ? " " + "difference-goes-to-rest".tr() : ""),
+      ));
+    }
+    if (differs) {
+      String own = account(wallets)?.currency?.toUpperCase() ?? "";
+      cards.add(_WarningCard(
+        key: const ValueKey("receipt-currency"),
+        title: "receipt-in-currency"
+            .tr(args: [widget.result.currency ?? "", own]),
+        description: charged == null ? "receipt-amounts-as-they-are".tr() : null,
+        child: charged == null
+            ? null
+            : SettingsContainerSwitch(
+                key: const ValueKey("receipt-scale"),
+                title: "scale-items-to-charge".tr(),
+                description: "scale-items-to-charge-description".tr(),
+                initialValue: scaleToCharged,
+                horizontalPadding: 0,
+                onSwitched: (value) => setState(() => scaleToCharged = value),
+              ),
+      ));
+    }
+    return cards;
+  }
+}
+
+// An amber card for a state of the review: a total that doesn't add up, or a receipt in another
+// currency.
+class _WarningCard extends StatelessWidget {
+  const _WarningCard({
+    required this.title,
+    this.description,
+    this.child,
+    super.key,
+  });
+
+  final String title;
+  final String? description;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    Color warning = getColor(context, "warningOrange");
+    return Container(
+      margin: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: warning, width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _Dot(color: warning),
+              SizedBox(width: 8),
+              Expanded(
+                child: TextFont(
+                  text: title,
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  maxLines: 3,
+                  textColor: warning,
+                ),
+              ),
+            ],
+          ),
+          if (description != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 4),
+              child: TextFont(
+                text: description!,
+                fontSize: 13,
+                maxLines: 5,
+                textColor: getColor(context, "textLight"),
+              ),
+            ),
+          if (child != null) child!,
+        ],
+      ),
+    );
+  }
+}
+
+class _Dot extends StatelessWidget {
+  const _Dot({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 8,
+      height: 8,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    );
+  }
+}
+
+// One line of the review: the category icon, the line text, its category, quantity or discount, and
+// the amount. An amber dot marks a line to check.
+class _ReviewRow extends StatelessWidget {
+  const _ReviewRow({
+    required this.row,
+    required this.category,
+    required this.subCategory,
+    required this.folded,
+    required this.foldedLines,
+    required this.currencyKey,
+    required this.decimals,
+    required this.onTap,
+    super.key,
+  });
+
+  final ReceiptItemLine row;
+  final TransactionCategory? category;
+  final TransactionCategory? subCategory;
+  final bool folded;
+  final int foldedLines;
+  final String? currencyKey;
+  final int decimals;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    AllWallets wallets = Provider.of<AllWallets>(context);
+    CompositeItemDraft item = row.item;
+    String money(double amount) => convertToMoney(wallets, amount,
+        currencyKey: currencyKey, decimals: decimals);
+    String categoryLabel = category == null
+        ? "select-category".tr()
+        : subCategory == null
+            ? category!.name
+            : category!.name + " · " + subCategory!.name;
+    List<Widget> meta = [
+      if (row.flagged) ...[
+        Padding(
+          padding: const EdgeInsetsDirectional.only(end: 6),
+          child: _Dot(color: getColor(context, "warningOrange")),
+        ),
+      ],
+      if (folded)
+        TextFont(
+          text: foldedLines == 1
+              ? "one-line".tr()
+              : "n-lines".tr(args: [foldedLines.toString()]),
+          fontSize: 12,
+          textColor: getColor(context, "textLight"),
+        )
+      else ...[
+        TransactionTag(
+          color: category == null
+              ? getColor(context, "warningOrange")
+              : HexColor(category!.colour,
+                  defaultColor: Theme.of(context).colorScheme.primary),
+          name: categoryLabel + (row.flagged && category != null ? "?" : ""),
+        ),
+        if (item.quantity != null && item.unitPrice != null)
+          TransactionTag(
+            color: Colors.grey,
+            name: formatQuantity(item.quantity!, item.quantityUnit) +
+                " × " +
+                convertToMoney(wallets, item.unitPrice!,
+                    currencyKey: currencyKey,
+                    addCurrencyName: false,
+                    allDecimals: true),
+          ),
+        if (row.discount != null && row.grossAmount != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 4),
+            child: TextFont(
+              text: "line-with-discount".tr(args: [
+                money(row.grossAmount!),
+                "−" + money(row.discount!.abs()),
+              ]),
+              fontSize: 12,
+              textColor: getColor(context, "textLight"),
+            ),
+          ),
+      ],
+    ];
+    return Tappable(
+      color: Colors.transparent,
+      onTap: folded ? null : onTap,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
+        child: Row(
+          children: [
+            CategoryIcon(
+              categoryPk: item.categoryPk ?? "-1",
+              category: category,
+              size: 22,
+              sizePadding: 14,
+              margin: EdgeInsetsDirectional.zero,
+              borderRadius: 100,
+              canEditByLongPress: false,
+            ),
+            SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextFont(
+                    text: item.name.trim().isEmpty ? categoryLabel : item.name,
+                    fontSize: 15,
+                    maxLines: 2,
+                  ),
+                  if (meta.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(top: 2),
+                      child: Wrap(
+                        runSpacing: 2,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: meta,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            SizedBox(width: 8),
+            TextFont(
+              text: (item.amount < 0 ? "−" : "+") + money(item.amount.abs()),
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              textColor: item.amount < 0
+                  ? getColor(context, "expenseAmount")
+                  : getColor(context, "incomeAmount"),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

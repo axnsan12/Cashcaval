@@ -11,6 +11,53 @@ Set<String> fallbackFontLocales = {
   "ja",
 };
 
+// Returns the font family TextFont draws with.
+String? textFontFamily() =>
+    fallbackFontLocales.contains(appStateSettings["locale"]) &&
+            appStateSettings["font"] == "Avenir"
+        ? "DMSans"
+        : appStateSettings["font"];
+
+// Returns how far TextFont draws its glyphs below where the text layout puts them: a tenth of the
+// font size for Avenir, and nothing for other fonts.
+double _textFontGlyphShift(double fontSize) =>
+    fallbackFontLocales.contains(appStateSettings["locale"]) ||
+            appStateSettings["font"] != "Avenir"
+        ? 0
+        : fontSize * 0.1;
+
+// Returns how far below the middle of its line TextFont draws the middle of its capital letters.
+// A widget centered beside the text, such as a colored dot, moves down by this amount to sit
+// level with the capitals. The offset changes with the font, its size and the text scale, by up
+// to a logical pixel either way, because the text engine draws glyphs on the baseline rounded to
+// a whole logical pixel. It lays out a capital letter in TextFont's style to read the line's
+// height and baseline, and takes a capital letter as 0.71 of the font size.
+double textFontCapOffset(BuildContext context, double fontSize,
+    {FontWeight fontWeight = FontWeight.normal}) {
+  TextScaler scaler = MediaQuery.textScalerOf(context);
+  TextPainter painter = TextPainter(
+    text: TextSpan(
+      text: "H",
+      style: TextStyle(
+        fontSize: fontSize,
+        fontWeight: fontWeight,
+        fontFamily: textFontFamily(),
+        fontFamilyFallback: const ['Inter'],
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+  )..layout();
+  double baseline = painter
+      .computeDistanceToActualBaseline(TextBaseline.alphabetic)
+      .roundToDouble();
+  double capMiddle = baseline - 0.71 * scaler.scale(fontSize) / 2;
+  double offset =
+      capMiddle - painter.height / 2 + _textFontGlyphShift(fontSize);
+  painter.dispose();
+  return offset;
+}
+
 class TextFont extends StatelessWidget {
   final String text;
   final double fontSize;
@@ -66,10 +113,7 @@ class TextFont extends StatelessWidget {
       letterSpacing: letterSpacing,
       fontWeight: this.fontWeight,
       fontSize: this.fontSize,
-      fontFamily: fallbackFontLocales.contains(appStateSettings["locale"]) &&
-              appStateSettings["font"] == "Avenir"
-          ? "DMSans"
-          : appStateSettings["font"],
+      fontFamily: textFontFamily(),
       fontFamilyFallback: ['Inter'],
       color: finalTextColor,
       decoration: TextDecoration.underline,
@@ -91,15 +135,7 @@ class TextFont extends StatelessWidget {
         duration: Duration(milliseconds: 200),
         style: textStyle,
         child: Transform.translate(
-          offset: Offset(
-            0,
-            this.fontSize *
-                (fallbackFontLocales.contains(appStateSettings["locale"]) ==
-                            true ||
-                        appStateSettings["font"] != "Avenir"
-                    ? 0
-                    : 0.1),
-          ),
+          offset: Offset(0, _textFontGlyphShift(this.fontSize)),
           child: selectableText == true
               ? SelectableText(
                   textPassed,

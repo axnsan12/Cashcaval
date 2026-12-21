@@ -1,7 +1,12 @@
 import 'package:budget/struct/settings.dart';
 import 'dart:convert';
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/exchangeRateHistory.dart';
+import 'package:budget/struct/settingsTables.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import 'package:http/http.dart' as http;
 
 Map<String, dynamic> currenciesJSON = {};
@@ -23,6 +28,10 @@ Future<bool> getExchangeRates() async {
     dynamic response = await http.get(url);
     if (response.statusCode == 200) {
       cachedCurrencyExchange = json.decode(response.body)?["usd"];
+      // Cashew's key for the time of the last download.
+      updateSettings("cachedCurrencyExchangeRetrievedDate",
+          DateTime.now().toString(),
+          updateGlobalState: false);
     }
   } catch (e) {
     print("Error getting currency rates: " + e.toString());
@@ -35,6 +44,11 @@ Future<bool> getExchangeRates() async {
     updateGlobalState:
         appStateSettings["cachedCurrencyExchange"].keys.length <= 0,
   );
+  try {
+    await storeTodaysRates();
+  } catch (e) {
+    print("Error storing today's exchange rates: " + e.toString());
+  }
   return true;
 }
 
@@ -42,41 +56,57 @@ double amountRatioToPrimaryCurrencyGivenPk(
   AllWallets allWallets,
   String walletPk, {
   Map<String, dynamic>? appStateSettingsPassed,
+  DateTime? on,
+  String? to,
+  DatedRates? rates,
 }) {
   if (allWallets.indexedByPk[walletPk] == null) return 1;
   return amountRatioToPrimaryCurrency(
     allWallets,
     allWallets.indexedByPk[walletPk]?.currency,
     appStateSettingsPassed: appStateSettingsPassed,
+    on: on,
+    to: to,
+    rates: rates,
   );
 }
 
+// Returns whether flows convert at the rate of their day and budgets count in their own currency.
+bool exchangeRatesByDateOn([Map<String, dynamic>? settings]) =>
+    (settings ?? appStateSettings)["exchangeRatesByDate"] != false;
+
+// Returns the primary currency: the currency of the selected account.
+String? primaryCurrency(AllWallets allWallets,
+        {Map<String, dynamic>? appStateSettingsPassed}) =>
+    allWallets
+        .indexedByPk[
+            (appStateSettingsPassed ?? appStateSettings)["selectedWalletPk"]]
+        ?.currency;
+
+// Returns how many units of `to`, the primary currency unless given, one unit of `walletCurrency` is
+// worth. With `on` and rates by date on, it is the rate of that day; otherwise today's rate.
 double amountRatioToPrimaryCurrency(
   AllWallets allWallets,
   String? walletCurrency, {
   Map<String, dynamic>? appStateSettingsPassed,
+  DateTime? on,
+  String? to,
+  DatedRates? rates,
 }) {
   if (walletCurrency == null) {
     return 1;
   }
-  if (allWallets
-          .indexedByPk[
-              (appStateSettingsPassed ?? appStateSettings)["selectedWalletPk"]]
-          ?.currency ==
-      walletCurrency) {
+  String? target = to ??
+      primaryCurrency(allWallets, appStateSettingsPassed: appStateSettingsPassed);
+  if (target == null || target == walletCurrency) {
     return 1;
   }
-  if (allWallets.indexedByPk[
-          (appStateSettingsPassed ?? appStateSettings)["selectedWalletPk"]] ==
-      null) {
-    return 1;
+  if (on != null && exchangeRatesByDateOn(appStateSettingsPassed)) {
+    return (rates ?? currentDatedRates)
+        .rateOn(dayOf(on), walletCurrency, target);
   }
-
   double exchangeRateFromUSDToTarget = getCurrencyExchangeRate(
-    allWallets
-        .indexedByPk[
-            (appStateSettingsPassed ?? appStateSettings)["selectedWalletPk"]]
-        ?.currency,
+    target,
     appStateSettingsPassed: appStateSettingsPassed,
   );
   double exchangeRateFromCurrentToUSD = 1 /
@@ -85,6 +115,60 @@ double amountRatioToPrimaryCurrency(
         appStateSettingsPassed: appStateSettingsPassed,
       );
   return exchangeRateFromUSDToTarget * exchangeRateFromCurrentToUSD;
+}
+
+// Returns a transaction's amount in `to`. An amount already in `to` stays as it is. With rates by
+// date on, a fixed rate wins, converted onward from its currency at the day's rate, and otherwise
+// the amount converts at the rate of its day. With the setting off, it converts at today's rate.
+double transactionAmountIn(
+  Transaction transaction, {
+  required String? accountCurrency,
+  required String? to,
+  Map<String, dynamic>? appStateSettingsPassed,
+  DatedRates? rates,
+}) {
+  if (accountCurrency == null || to == null || accountCurrency == to) {
+    return transaction.amount;
+  }
+  if (!exchangeRatesByDateOn(appStateSettingsPassed)) {
+    return transaction.amount *
+        todaysRatio(accountCurrency, to,
+            appStateSettingsPassed: appStateSettingsPassed);
+  }
+  DatedRates dated = rates ?? currentDatedRates;
+  String day = dayOf(transaction.dateCreated);
+  if (transaction.exchangeRate != null &&
+      transaction.exchangeRateCurrency != null) {
+    return transaction.amount *
+        transaction.exchangeRate! *
+        dated.rateOn(day, transaction.exchangeRateCurrency!, to);
+  }
+  return transaction.amount * dated.rateOn(day, accountCurrency, to);
+}
+
+// Returns a transaction's amount in `to`, the primary currency unless given, converted as
+// transactionAmountIn converts it.
+double transactionAmountInTotal(
+  AllWallets allWallets,
+  Transaction transaction, {
+  String? to,
+  DatedRates? rates,
+}) =>
+    transactionAmountIn(
+      transaction,
+      accountCurrency: allWallets.indexedByPk[transaction.walletFk]?.currency,
+      to: to ?? primaryCurrency(allWallets),
+      rates: rates,
+    );
+
+// Returns today's rate from one currency to another, custom rates included.
+double todaysRatio(String from, String to,
+    {Map<String, dynamic>? appStateSettingsPassed}) {
+  if (from == to) return 1;
+  return getCurrencyExchangeRate(to,
+          appStateSettingsPassed: appStateSettingsPassed) /
+      getCurrencyExchangeRate(from,
+          appStateSettingsPassed: appStateSettingsPassed);
 }
 
 double? amountRatioFromToCurrency(
@@ -128,6 +212,16 @@ double getCurrencyExchangeRate(
     return 1;
   }
 }
+
+// Returns a budget's own currency: the currency of its account, else the primary currency. Budget
+// screens show the limit and totals in it.
+String? budgetCurrency(AllWallets allWallets, Budget budget) =>
+    allWallets.indexedByPk[budget.walletFk]?.currency ??
+    primaryCurrency(allWallets);
+
+// Returns a budget's own currency, with the accounts from the context.
+String? budgetCurrencyOf(BuildContext context, Budget budget) =>
+    budgetCurrency(Provider.of<AllWallets>(context, listen: false), budget);
 
 double budgetAmountToPrimaryCurrency(AllWallets allWallets, Budget budget) {
   return budget.amount *

@@ -28,7 +28,7 @@ class HomePageUsername extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
-        if (showUsername && showGreeting)
+        if (showGreeting)
           Padding(
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 9),
             child: AnimatedBuilder(
@@ -46,7 +46,6 @@ class HomePageUsername extends StatelessWidget {
                 opacity: animationControllerHeader2,
                 child: PartyHat(
                   size: 23,
-                  enabled: showUsername,
                   child: TextFont(
                     text: getWelcomeMessage(),
                     fontWeight: FontWeight.bold,
@@ -83,7 +82,7 @@ class HomePageUsername extends StatelessWidget {
               data: MediaQuery.of(context).copyWith(textScaleFactor: 1.0),
               child: PartyHat(
                 size: 28,
-                enabled: !(showUsername && showGreeting),
+                enabled: !showGreeting,
                 child: TextFont(
                   text: !showUsername ? "home".tr() : username,
                   fontWeight: FontWeight.bold,
@@ -102,15 +101,10 @@ class HomePageUsername extends StatelessWidget {
   }
 }
 
+// Shows the greeting while Greeting Message is on, with or without a name, and "Home" otherwise.
 class HomePageWelcomeBannerSmall extends StatelessWidget {
-  const HomePageWelcomeBannerSmall(
-      {required this.showUsername,
-      required this.showGreeting,
-      required this.username,
-      super.key});
-  final bool showUsername;
+  const HomePageWelcomeBannerSmall({required this.showGreeting, super.key});
   final bool showGreeting;
-  final String username;
 
   @override
   Widget build(BuildContext context) {
@@ -118,8 +112,7 @@ class HomePageWelcomeBannerSmall extends StatelessWidget {
       padding: const EdgeInsetsDirectional.only(start: 17, end: 5),
       child: PartyHat(
         child: TextFont(
-          text:
-              showGreeting && showUsername ? getWelcomeMessage() : "home".tr(),
+          text: showGreeting ? getWelcomeMessage() : "home".tr(),
           fontWeight: FontWeight.bold,
           fontSize: getIsFullScreen(context) ? 26 : 30,
           textColor: Theme.of(context).colorScheme.onPrimaryContainer,

@@ -1,0 +1,892 @@
+import 'package:budget/colors.dart';
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart';
+import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/listGrouping.dart';
+import 'package:budget/struct/listenableSelector.dart';
+import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionLinks.dart' show AllLinks;
+import 'package:budget/widgets/animatedExpanded.dart';
+import 'package:budget/widgets/categoryIcon.dart';
+import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/tappable.dart';
+import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
+import 'package:budget/widgets/watchAllWallets.dart' show allLinksOf;
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+// The width of the leading column that holds a header's icon and, under it, the items' connector.
+const double compositeLeadingWidth = 47;
+
+// The width of the column of category dots on a header's category line.
+const double compositeDotsWidth = 30;
+
+// Holds the composites whose expansion the user toggled, by composite key. The others follow the
+// compositeItemsExpanded setting.
+ValueNotifier<Map<String, bool>> globalExpandedComposites =
+    ValueNotifier<Map<String, bool>>({});
+
+bool isCompositeExpanded(String compositePk) =>
+    globalExpandedComposites.value[compositePk] ??
+    appStateSettings["compositeItemsExpanded"] == true;
+
+void toggleCompositeExpanded(String compositePk) {
+  globalExpandedComposites.value = {
+    ...globalExpandedComposites.value,
+    compositePk: !isCompositeExpanded(compositePk),
+  };
+}
+
+// Whether a row shows its amount converted too: an account in another currency than the primary one.
+bool showsOtherCurrency(BuildContext context, Transaction transaction) {
+  AllWallets wallets = Provider.of<AllWallets>(context);
+  String? primary =
+      wallets.indexedByPk[appStateSettings["selectedWalletPk"]]?.currency;
+  String? own = wallets.indexedByPk[transaction.walletFk]?.currency;
+  return transaction.walletFk != appStateSettings["selectedWalletPk"] &&
+      primary != own;
+}
+
+// The categories of a composite's listed expense and income items, largest first.
+List<TransactionCategory> compositeCategories(
+  List<TransactionWithCategory> items,
+) {
+  Map<String, double> sizes = {};
+  Map<String, TransactionCategory> byPk = {};
+  for (TransactionWithCategory entry in items) {
+    Transaction t = entry.transaction;
+    if (t.categoryFk == balanceCorrectionCategoryPk) continue;
+    sizes[t.categoryFk] = (sizes[t.categoryFk] ?? 0) + t.amount.abs();
+    byPk[t.categoryFk] = entry.category;
+  }
+  List<String> order = sizes.keys.toList()
+    ..sort((a, b) => sizes[b]!.compareTo(sizes[a]!));
+  return [for (String pk in order) byPk[pk]!];
+}
+
+// The category line of a header: up to three category names, largest first, or two and "+N", then
+// the number of transfer items.
+String compositeCategoryLine(
+  List<TransactionCategory> categories,
+  int transferCount,
+) {
+  List<String> parts = [
+    ...categories.take(categories.length == 3 ? 3 : 2).map((c) => c.name),
+    if (categories.length > 3) "+" + (categories.length - 2).toString(),
+  ];
+  if (transferCount > 0) {
+    parts.add(
+      transferCount == 1
+          ? "one-transfer".tr()
+          : "n-transfers".tr(args: [transferCount.toString()]),
+    );
+  }
+  return parts.join(", ");
+}
+
+// Formats a quantity such as "2", "0.512 kg" or "1.5 l".
+String formatQuantity(double quantity, String? unit) {
+  String number = quantity == quantity.roundToDouble()
+      ? quantity.toInt().toString()
+      : quantity.toString();
+  return unit == null || unit == "" ? number : "$number $unit";
+}
+
+// The label of the receipt chip that a lone item or a leg of a composite carries: the composite's
+// name, and for a leg also the account the composite paid from.
+String? receiptChipLabel(
+  BuildContext context,
+  ListGroupedEntry entry,
+  AllComposites composites,
+  Transaction transaction,
+) {
+  if (!entry.showsReceiptChip) return null;
+  CompositeTransaction? composite = composites.byPk[entry.compositePk];
+  if (composite == null) return null;
+  String name = composite.name.trim() == "" ? "receipt".tr() : composite.name;
+  if (transaction.compositeFk != null) return name;
+  Transaction? item = composites.itemByLegPk[transaction.transactionPk];
+  String? account = Provider.of<AllWallets>(context)
+      .indexedByPk[item?.walletFk]
+      ?.name;
+  return account == null ? name : "$name · $account";
+}
+
+// Selects every listed item of a composite, or deselects them all when all are selected already.
+// Calls `onSelected` for each item that changes, with whether it was selected before.
+void toggleCompositeSelection(
+  List<Transaction> items, {
+  required String? listID,
+  void Function(Transaction transaction, bool selected)? onSelected,
+}) {
+  List<String> selected = globalSelectedID.value[listID ?? "0"] ??= [];
+  bool all = items.every((t) => selected.contains(t.transactionPk));
+  for (Transaction t in items) {
+    bool isSelected = selected.contains(t.transactionPk);
+    if (all) {
+      selected.remove(t.transactionPk);
+      onSelected?.call(t, true);
+    } else if (!isSelected) {
+      selected.add(t.transactionPk);
+      onSelected?.call(t, false);
+    }
+  }
+  globalSelectedID.notifyListeners();
+}
+
+// Renders an entry of a grouped composite in a transaction list: the composite's header above its
+// first listed item, or a later item. Items collapse under the header unless the composite is
+// expanded.
+class CompositeListEntry extends StatelessWidget {
+  const CompositeListEntry({
+    required this.entry,
+    required this.composites,
+    required this.openItem,
+    this.listID,
+    this.allowSelect = true,
+    this.onSelected,
+    this.useHorizontalPaddingConstrained = true,
+    this.enableFutureTransactionsDivider = false,
+    this.onHeaderTap,
+    this.containerColor,
+    super.key,
+  });
+
+  final ListGroupedEntry<TransactionWithCategory> entry;
+  final AllComposites composites;
+  // Opens an item's page.
+  final void Function(TransactionWithCategory item) openItem;
+  final String? listID;
+  final bool allowSelect;
+  final void Function(Transaction transaction, bool selected)? onSelected;
+  final bool useHorizontalPaddingConstrained;
+  final bool enableFutureTransactionsDivider;
+  // Runs on a tap of the header outside selection. Without it, the tap expands or collapses the
+  // items.
+  final VoidCallback? onHeaderTap;
+  // The background of the rows; the list's row colour by default.
+  final Color? containerColor;
+
+  String get compositePk => entry.compositePk!;
+  String get selectionID => listID ?? "0";
+
+  bool selectionActive() =>
+      allowSelect && (globalSelectedID.value[selectionID] ?? []).isNotEmpty;
+
+  void toggleItem(Transaction t) {
+    List<String> selected = globalSelectedID.value[selectionID] ??= [];
+    bool was = selected.contains(t.transactionPk);
+    if (was) {
+      selected.remove(t.transactionPk);
+    } else {
+      selected.add(t.transactionPk);
+    }
+    globalSelectedID.notifyListeners();
+    onSelected?.call(t, was);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    TransactionWithCategory item = entry.item;
+    Widget content = ValueListenableBuilder<bool>(
+      valueListenable: globalExpandedComposites.select(
+        (controller) => isCompositeExpanded(compositePk),
+      ),
+      builder: (context, expanded, _) {
+        Widget itemRow = AnimatedExpanded(
+          expand: expanded,
+          child: TransactionEntryBox(
+            transactionKey: item.transaction.transactionPk,
+            child: _selectionBuilder(
+              [item.transaction],
+              (selected) => CompositeItemRow(
+                item: item.transaction,
+                category: item.category,
+                mainCategoryPk:
+                    composites.categoryPksByComposite[compositePk]?.firstOrNull,
+                lastItem: entry.lastItem,
+                transferAccountName: Provider.of<AllWallets>(context)
+                    .indexedByPk[composites.legAccountByItemPk[item
+                        .transaction
+                        .transactionPk]]
+                    ?.name,
+                selected: selected,
+                background: containerColor,
+                onTap: () => selectionActive()
+                    ? toggleItem(item.transaction)
+                    : openItem(item),
+                onLongPress: allowSelect
+                    ? () => toggleItem(item.transaction)
+                    : null,
+              ),
+            ),
+          ),
+        );
+        if (entry.role != ListEntryRole.compositeHeader) return itemRow;
+        List<Transaction> listed = entry.listedItems
+            .map((e) => e.transaction)
+            .toList();
+        return Column(
+          children: [
+            _selectionBuilder(
+              listed,
+              (selected) => CompositeHeaderRow(
+                compositePk: compositePk,
+                name: composites.byPk[compositePk]?.name ?? "",
+                listedItems: entry.listedItems,
+                itemCount: composites.itemCounts[compositePk] ?? listed.length,
+                fullTotal: composites.totalOf(compositePk),
+                expanded: expanded,
+                selected: selected,
+                background: containerColor,
+                onTap: () {
+                  if (selectionActive()) {
+                    toggleCompositeSelection(
+                      listed,
+                      listID: listID,
+                      onSelected: onSelected,
+                    );
+                  } else if (onHeaderTap != null) {
+                    onHeaderTap!();
+                  } else {
+                    toggleCompositeExpanded(compositePk);
+                  }
+                },
+                onToggle: () => toggleCompositeExpanded(compositePk),
+                onLongPress: allowSelect
+                    ? () => toggleCompositeSelection(
+                        listed,
+                        listID: listID,
+                        onSelected: onSelected,
+                      )
+                    : null,
+              ),
+            ),
+            itemRow,
+          ],
+        );
+      },
+    );
+    return Padding(
+      padding: EdgeInsetsDirectional.symmetric(
+        horizontal: getHorizontalPaddingConstrained(
+          context,
+          enabled: useHorizontalPaddingConstrained,
+        ),
+      ),
+      child: CollapseFutureTransactions(
+        alwaysExpanded: enableFutureTransactionsDivider == false,
+        dateToCompare: item.transaction.dateCreated,
+        listID: listID,
+        child: content,
+      ),
+    );
+  }
+
+  // Builds a row with whether all of `transactions` are selected, and again when that changes.
+  Widget _selectionBuilder(
+    List<Transaction> transactions,
+    Widget Function(bool selected) builder,
+  ) {
+    bool allSelected() {
+      List<String> selected = globalSelectedID.value[selectionID] ?? [];
+      return transactions.every((t) => selected.contains(t.transactionPk));
+    }
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: globalSelectedID.select((controller) => allSelected()),
+      builder: (context, selected, _) => builder(selected),
+    );
+  }
+}
+
+// The tappable frame of a composite row: the same insets, corners and selection tint as the other
+// rows of a list.
+class _RowFrame extends StatelessWidget {
+  const _RowFrame({
+    required this.child,
+    required this.selected,
+    required this.radius,
+    this.background,
+    this.onTap,
+    this.onLongPress,
+  });
+  final Widget child;
+  final bool selected;
+  // The corners of the row's background. The rows of one composite join into one card.
+  final BorderRadius radius;
+  final Color? background;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    Color selectedColor = appStateSettings["materialYou"] == true
+        ? Theme.of(context).colorScheme.secondaryContainer.withOpacity(0.8)
+        : getColor(context, "black").withOpacity(0.1);
+    // A row that the next row of its card continues reaches one pixel under it, so no seam shows
+    // where the two backgrounds meet.
+    bool continues = radius.bottomLeft == Radius.zero;
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 13),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom: continues ? -1 : 0,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: background ?? Theme.of(context).colorScheme.background,
+                borderRadius: radius,
+              ),
+            ),
+          ),
+          Tappable(
+            color: Colors.transparent,
+            borderRadius: 12,
+            onTap: onTap,
+            onLongPress: onLongPress,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeInOutCubicEmphasized,
+              padding: const EdgeInsetsDirectional.only(start: 8, end: 10),
+              decoration: BoxDecoration(
+                color: selected ? selectedColor : Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: child,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// The list row that heads a composite: a receipt icon in the colour of its largest category, the
+// composite's name, its account and item count, the category line, and the total of the listed
+// items, which lines up with the amounts of plain rows. The item count chip carries a chevron and
+// expands or collapses the items. When the list shows only some items, the count reads "2 of 7 items"
+// and a chip adds the receipt's full total.
+class CompositeHeaderRow extends StatelessWidget {
+  const CompositeHeaderRow({
+    required this.compositePk,
+    required this.name,
+    required this.listedItems,
+    required this.itemCount,
+    required this.fullTotal,
+    required this.expanded,
+    required this.onToggle,
+    this.onTap,
+    this.onLongPress,
+    this.selected = false,
+    this.background,
+    super.key,
+  });
+
+  final String compositePk;
+  final String name;
+  final List<TransactionWithCategory> listedItems;
+  // How many items the composite has in all.
+  final int itemCount;
+  final double fullTotal;
+  final bool expanded;
+  final VoidCallback onToggle;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final bool selected;
+  final Color? background;
+
+  @override
+  Widget build(BuildContext context) {
+    Transaction first = listedItems.first.transaction;
+    List<TransactionCategory> categories = compositeCategories(listedItems);
+    int transfers = listedItems
+        .where((e) => e.transaction.categoryFk == balanceCorrectionCategoryPk)
+        .length;
+    double listedTotal = sumOf(listedItems.map((e) => e.transaction.amount));
+    bool partial = listedItems.length < itemCount;
+    AllWallets wallets = Provider.of<AllWallets>(context);
+    TransactionWallet? account = wallets.indexedByPk[first.walletFk];
+    // The amount widget formats and colours a transaction, so the header shows its total as one.
+    Transaction totalRow = first.copyWith(
+      amount: listedTotal,
+      income: listedTotal > 0,
+      categoryFk: categories.firstOrNull?.categoryPk ?? first.categoryFk,
+    );
+    TransactionCategory icon = TransactionCategory(
+      categoryPk: "-1",
+      name: name,
+      colour: categories.firstOrNull?.colour,
+      iconName: "bill.png",
+      dateCreated: first.dateCreated,
+      dateTimeModified: null,
+      order: 0,
+      income: listedTotal > 0,
+      archived: false,
+    );
+    double fontSize = getIsFullScreen(context) == false ? 15.5 : 16.5;
+    Color light = getColor(context, "textLight");
+    // The count chip is the toggle. Its padding makes the tap target taller than the chip, and the
+    // gaps above and below the chips shrink by as much, so the row keeps its height.
+    Widget countChip = Semantics(
+      button: true,
+      label: expanded ? "collapse".tr() : "expand".tr(),
+      child: Tappable(
+        key: ValueKey("composite-chevron-$compositePk"),
+        color: Colors.transparent,
+        borderRadius: 8,
+        onTap: onToggle,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
+          child: TransactionTag(
+            color: Theme.of(context).colorScheme.secondary,
+            name: partial
+                ? "n-of-m-items".tr(
+                    args: [listedItems.length.toString(), itemCount.toString()],
+                  )
+                : "n-items".tr(args: [itemCount.toString()]),
+            trailing: AnimatedRotation(
+              turns: expanded ? 0.5 : 0,
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeInOutCubic,
+              child: Icon(
+                appStateSettings["outlinedIcons"]
+                    ? Icons.expand_more_outlined
+                    : Icons.expand_more_rounded,
+                size: 15,
+                color: getColor(context, "black").withOpacity(0.7),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    Widget chips = Wrap(
+      runSpacing: 0,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (account != null)
+          TransactionTag(
+            color: HexColor(
+              account.colour,
+              defaultColor: Theme.of(context).colorScheme.primary,
+            ),
+            name: account.name,
+          ),
+        countChip,
+        if (partial)
+          TransactionTag(
+            color: Colors.grey,
+            name: "receipt-total".tr(
+              args: [
+                convertToMoney(
+                  wallets,
+                  fullTotal,
+                  currencyKey: account?.currency,
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+    TransactionCategory? transferCategory = listedItems
+        .where((e) => e.transaction.categoryFk == balanceCorrectionCategoryPk)
+        .firstOrNull
+        ?.category;
+    List<TransactionCategory> dots = [
+      ...categories.take(transferCategory == null ? 3 : 2),
+      if (transferCategory != null) transferCategory,
+    ];
+    Widget categoryLine = Padding(
+      padding: const EdgeInsetsDirectional.only(start: 3),
+      child: Row(
+        children: [
+          SizedBox(
+            width: compositeDotsWidth,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                for (TransactionCategory category in dots)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 3),
+                    child: Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: HexColor(
+                          category.colour,
+                          defaultColor: Theme.of(context).colorScheme.primary,
+                        ),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Flexible(
+            child: TextFont(
+              text: compositeCategoryLine(categories, transfers),
+              fontSize: fontSize - 4,
+              maxLines: 1,
+              textColor: light,
+            ),
+          ),
+        ],
+      ),
+    );
+    return _RowFrame(
+      selected: selected,
+      background: background,
+      radius: expanded
+          ? const BorderRadius.vertical(top: Radius.circular(12))
+          : BorderRadius.circular(12),
+      onTap: onTap ?? onToggle,
+      onLongPress: onLongPress,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: compositeLeadingWidth,
+              child: CustomPaint(
+                painter: _ConnectorPainter(
+                  color: connectorColor(context),
+                  part: expanded ? _ConnectorPart.start : _ConnectorPart.none,
+                ),
+                child: Center(
+                  child: CategoryIcon(
+                    cacheImage: true,
+                    category: icon,
+                    categoryPk: "-1",
+                    size: 27,
+                    sizePadding: 20,
+                    margin: EdgeInsetsDirectional.zero,
+                    borderRadius: 100,
+                    canEditByLongPress: false,
+                    onTap: onTap ?? onToggle,
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(width: 10),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 3),
+                      child: TextFont(
+                        text: name.trim() == "" ? "receipt".tr() : name,
+                        fontSize: fontSize,
+                        maxLines: 1,
+                      ),
+                    ),
+                    chips,
+                    SizedBox(height: 1),
+                    categoryLine,
+                  ],
+                ),
+              ),
+            ),
+            SizedBox(width: 7),
+            Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (appStateSettings["transactionEntryShowTime"] != false)
+                  TextFont(
+                    text: getWordedTime(null, first.dateCreated),
+                    fontSize: 10.5,
+                    textColor: light,
+                  ),
+                TransactionEntryAmount(
+                  transaction: totalRow,
+                  showOtherCurrency: showsOtherCurrency(context, first),
+                  unsetCustomCurrency: false,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// The room of one line of chips, empty, for an item row without chips. Every item row then has the
+// same height. It scales with the text, as a chip does.
+class ChipLinePlaceholder extends StatelessWidget {
+  const ChipLinePlaceholder({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Visibility(
+      visible: false,
+      maintainSize: true,
+      maintainAnimation: true,
+      maintainState: true,
+      child: TransactionTag(color: Colors.transparent, name: " "),
+    );
+  }
+}
+
+// One item of a composite under its header: the connector, the item's category icon, its name (or
+// its category's name in grey), chips for the purchase it gives money back for or the money that came
+// back for it, a category other than the composite's main one, its quantity, a transfer's other
+// account and its tags, and its amount under the header's.
+class CompositeItemRow extends StatelessWidget {
+  const CompositeItemRow({
+    required this.item,
+    required this.category,
+    required this.mainCategoryPk,
+    required this.lastItem,
+    this.transferAccountName,
+    this.onTap,
+    this.onLongPress,
+    this.selected = false,
+    this.background,
+    super.key,
+  });
+
+  final Transaction item;
+  final TransactionCategory? category;
+  final String? mainCategoryPk;
+  final bool lastItem;
+  // For a transfer item, the other account's name.
+  final String? transferAccountName;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final bool selected;
+  final Color? background;
+
+  @override
+  Widget build(BuildContext context) {
+    bool transfer = item.categoryFk == balanceCorrectionCategoryPk;
+    bool unnamed = item.name.trim() == "";
+    bool outgoing = item.amount <= 0;
+    String title = !unnamed
+        ? item.name
+        : transfer
+        ? (transferAccountName == null
+              ? category?.name ?? ""
+              : (outgoing ? "to-account" : "from-account").tr(
+                  args: [transferAccountName!],
+                ))
+        : category?.name ?? "";
+    double fontSize = getIsFullScreen(context) == false ? 15.5 : 16.5;
+    AllWallets wallets = Provider.of<AllWallets>(context);
+    AllLinks links = allLinksOf(context);
+    Transaction? linkTarget = links.targets[item.linkedTransactionFk];
+    double? back = links.backByTarget[item.transactionPk];
+    List<Widget> chips = [
+      if (linkTarget != null)
+        KeyedSubtree(
+          key: const ValueKey("item-link-chip"),
+          child: TransactionTag(
+            color: getColor(context, "incomeAmount"),
+            name: linkChipName(linkTarget, item.name),
+          ),
+        ),
+      if (back != null && back != 0)
+        KeyedSubtree(
+          key: const ValueKey("item-back-chip"),
+          child: TransactionTag(
+            color: getColor(context, "incomeAmount"),
+            name: backChipName(convertToMoney(
+              wallets,
+              back.abs(),
+              currencyKey: wallets.indexedByPk[item.walletFk]?.currency,
+              decimals: wallets.indexedByPk[item.walletFk]?.decimals,
+            )),
+          ),
+        ),
+      if (transfer && transferAccountName != null && !unnamed)
+        TransactionTag(
+          color: Theme.of(context).colorScheme.secondary,
+          name: (outgoing ? "→ " : "← ") + transferAccountName!,
+        ),
+      if (!transfer &&
+          category != null &&
+          !unnamed &&
+          item.categoryFk != mainCategoryPk)
+        TransactionTag(
+          color: HexColor(
+            category!.colour,
+            defaultColor: Theme.of(context).colorScheme.primary,
+          ),
+          name: category!.name,
+        ),
+      if (item.quantity != null && item.unitPrice != null)
+        TransactionTag(
+          color: Colors.grey,
+          name:
+              formatQuantity(item.quantity!, item.quantityUnit) +
+              " × " +
+              convertToMoney(
+                wallets,
+                item.unitPrice!,
+                currencyKey: wallets.indexedByPk[item.walletFk]?.currency,
+                addCurrencyName: false,
+                allDecimals: true,
+              ),
+        ),
+      for (Tag tag in Provider.of<AllTags>(
+        context,
+      ).forTransaction(item.transactionPk))
+        UserTagChip(tag: tag),
+    ];
+    return _RowFrame(
+      selected: selected,
+      background: background,
+      radius: lastItem
+          ? const BorderRadius.vertical(bottom: Radius.circular(12))
+          : BorderRadius.zero,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: compositeLeadingWidth,
+              child: CustomPaint(
+                key: const ValueKey("composite-connector"),
+                painter: _ConnectorPainter(
+                  color: connectorColor(context),
+                  part: lastItem ? _ConnectorPart.last : _ConnectorPart.middle,
+                ),
+              ),
+            ),
+            Center(
+              child: CategoryIcon(
+                cacheImage: true,
+                category: category,
+                categoryPk: item.categoryFk,
+                size: 18,
+                sizePadding: 12,
+                margin: EdgeInsetsDirectional.zero,
+                borderRadius: 100,
+                canEditByLongPress: false,
+                onTap: onTap,
+              ),
+            ),
+            SizedBox(width: 8),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(vertical: 7),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 3),
+                      child: TextFont(
+                        text: title,
+                        fontSize: fontSize - 1,
+                        maxLines: 1,
+                        textColor: unnamed
+                            ? getColor(context, "textLight")
+                            : null,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(top: 1),
+                      child: chips.isEmpty
+                          ? const ChipLinePlaceholder()
+                          : Wrap(runSpacing: 2, children: chips),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            SizedBox(width: 7),
+            Center(
+              child: TransactionEntryAmount(
+                transaction: item,
+                showOtherCurrency: showsOtherCurrency(context, item),
+                unsetCustomCurrency: false,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// The connector's colour: opaque, so the strokes of adjoining rows meet without darker overlaps.
+Color connectorColor(BuildContext context) => Color.alphaBlend(
+  getColor(context, "textLight").withOpacity(0.35),
+  Theme.of(context).colorScheme.background,
+);
+
+enum _ConnectorPart { none, start, middle, last }
+
+// The line that hangs a linked row, such as a refund, from the row above it: straight down past
+// the rows linked to the same purchase, and into an elbow at the last one.
+class LinkedRowConnector extends StatelessWidget {
+  const LinkedRowConnector({required this.last, super.key});
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: _ConnectorPainter(
+        color: connectorColor(context),
+        part: last ? _ConnectorPart.last : _ConnectorPart.middle,
+      ),
+    );
+  }
+}
+
+// Draws the line that joins a composite's items to its header: from the header's icon down, past
+// every item, and into a rounded elbow at the last one.
+class _ConnectorPainter extends CustomPainter {
+  _ConnectorPainter({required this.color, required this.part});
+  final Color color;
+  final _ConnectorPart part;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (part == _ConnectorPart.none) return;
+    Paint paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.5
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    double x = size.width / 2;
+    double mid = size.height / 2;
+    if (part == _ConnectorPart.start) {
+      canvas.drawLine(Offset(x, mid), Offset(x, size.height), paint);
+      return;
+    }
+    if (part == _ConnectorPart.middle) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+    }
+    double radius = 8;
+    Path elbow = Path()
+      ..moveTo(x, 0)
+      ..lineTo(x, mid - radius)
+      ..quadraticBezierTo(x, mid, x + radius, mid)
+      ..lineTo(size.width - 2, mid);
+    canvas.drawPath(elbow, paint);
+  }
+
+  @override
+  bool shouldRepaint(_ConnectorPainter old) =>
+      old.color != color || old.part != part;
+}

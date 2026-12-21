@@ -1,11 +1,22 @@
 import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
+import 'package:budget/pages/editAssociatedTitlesPage.dart';
+import 'package:budget/pages/addTransactionPromptsPage.dart';
+import 'package:budget/widgets/transactionsListLayoutSheet.dart';
+import 'package:budget/pages/pinnedTransactionsPage.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionSort.dart';
+import 'package:budget/widgets/accountFilterChips.dart';
+import 'package:budget/widgets/automationAppsSetting.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
+import 'package:budget/widgets/bottomNavBar.dart'
+    show floatingNavigationBarInsetOf;
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/radioItems.dart';
 import 'package:budget/widgets/scrollbarWrap.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -73,7 +84,7 @@ class TransactionsListPageState extends State<TransactionsListPage>
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    // PageFramework disposes _scrollController.
     _pageController.dispose();
     super.dispose();
   }
@@ -112,6 +123,46 @@ class TransactionsListPageState extends State<TransactionsListPage>
     setState(() {});
   }
 
+  void setAccountFilters(List<String> walletPks) {
+    searchFilters.walletPks = walletPks;
+    updateSettings(
+      "transactionsListPageSetFiltersString",
+      searchFilters.getFilterString(),
+      updateGlobalState: false,
+    );
+    setState(() {});
+  }
+
+  Future<void> selectSort(BuildContext context) async {
+    await openBottomSheet(
+      context,
+      PopupFramework(
+        title: "sort-transactions".tr(),
+        hasPadding: false,
+        child: TransactionSortSheet(
+          initial: TransactionSort.ofTransactionsListPage(),
+          onApply: (TransactionSort sort) {
+            updateSettings(TransactionSort.settingsKey, sort.encode(),
+                updateGlobalState: false);
+            setState(() {});
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> openPageSettings(BuildContext context) async {
+    await openBottomSheet(
+      context,
+      PopupFramework(
+        title: "transactions-page".tr(),
+        hasPadding: false,
+        child: TransactionsPageSettingsSheet(),
+      ),
+    );
+    setState(() {});
+  }
+
   void changePage(int difference) {
     _pageController.animateToPage(
       (_pageController.page ?? _pageController.initialPage).round() +
@@ -131,19 +182,6 @@ class TransactionsListPageState extends State<TransactionsListPage>
       scrollbar: false,
       actions: [
         IconButton(
-          tooltip: "filters".tr(),
-          onPressed: () {
-            selectFilters(context);
-          },
-          padding: EdgeInsetsDirectional.all(15 - 8),
-          icon: SelectedIconForIconButton(
-            iconData: appStateSettings["outlinedIcons"]
-                ? Icons.filter_alt_outlined
-                : Icons.filter_alt_rounded,
-            isSelected: searchFilters.isClear() == false,
-          ),
-        ),
-        IconButton(
           padding: EdgeInsetsDirectional.all(15),
           tooltip: "search-transactions".tr(),
           onPressed: () {
@@ -154,6 +192,45 @@ class TransactionsListPageState extends State<TransactionsListPage>
                 ? Icons.search_outlined
                 : Icons.search_rounded,
           ),
+        ),
+        CustomPopupMenuButton(
+          showButtons: false,
+          keepOutFirst: false,
+          items: [
+            DropdownItemMenu(
+              id: "filters",
+              label: "filters".tr(),
+              icon: appStateSettings["outlinedIcons"]
+                  ? Icons.filter_alt_outlined
+                  : Icons.filter_alt_rounded,
+              selected: searchFilters.isClear() == false,
+              action: () {
+                selectFilters(context);
+              },
+            ),
+            DropdownItemMenu(
+              id: "sort",
+              label: "sort".tr(),
+              icon: appStateSettings["outlinedIcons"]
+                  ? Icons.sort_outlined
+                  : Icons.sort_rounded,
+              selected: TransactionSort.ofTransactionsListPage() !=
+                  TransactionSort.defaultSort,
+              action: () {
+                selectSort(context);
+              },
+            ),
+            DropdownItemMenu(
+              id: "settings",
+              label: "settings".tr(),
+              icon: appStateSettings["outlinedIcons"]
+                  ? Icons.settings_outlined
+                  : Icons.settings_rounded,
+              action: () {
+                openPageSettings(context);
+              },
+            ),
+          ],
         ),
       ],
       customScrollViewBuilder: (_, scrollPhysics, sliverAppBar) {
@@ -197,6 +274,12 @@ class TransactionsListPageState extends State<TransactionsListPage>
                         ),
                         SliverToBoxAdapter(child: SizedBox(height: 5)),
                         SliverToBoxAdapter(
+                          child: AccountFilterChips(
+                            selectedWalletPks: searchFilters.walletPks,
+                            onChanged: setAccountFilters,
+                          ),
+                        ),
+                        SliverToBoxAdapter(
                           child: AppliedFilterChips(
                             searchFilters: searchFilters,
                             openFiltersSelection: () {
@@ -205,6 +288,13 @@ class TransactionsListPageState extends State<TransactionsListPage>
                             clearSearchFilters: clearSearchFilters,
                             padding:
                                 EdgeInsetsDirectional.symmetric(vertical: 5),
+                            hideAccounts: showAccountFilterChips(
+                              appStateSettings,
+                              accountFilterChipWallets(
+                                Provider.of<AllWallets>(context).list,
+                                searchFilters.walletPks,
+                              ).length,
+                            ),
                           ),
                         ),
                       ],
@@ -251,6 +341,7 @@ class TransactionsListPageState extends State<TransactionsListPage>
                               ),
                               TransactionEntries(
                                 searchFilters: searchFilters,
+                                sort: TransactionSort.ofTransactionsListPage(),
                                 renderType: appStateSettings["appAnimations"] !=
                                         AppAnimations.all.index
                                     ? TransactionEntriesRenderType
@@ -300,7 +391,9 @@ class TransactionsListPageState extends State<TransactionsListPage>
                               ),
                               SliverToBoxAdapter(
                                 child: SizedBox(
-                                  height: 40,
+                                  height:
+                                      40 +
+                                      floatingNavigationBarInsetOf(context),
                                 ),
                               ),
                             ],
@@ -319,19 +412,235 @@ class TransactionsListPageState extends State<TransactionsListPage>
   }
 }
 
+/// Picks the Transactions page's sort field and direction. A tap on the
+/// selected row flips the direction. "Reset" hands back the default sort and
+/// "Apply" the picked one, each through [onApply], then the sheet closes.
+class TransactionSortSheet extends StatefulWidget {
+  const TransactionSortSheet({
+    required this.initial,
+    required this.onApply,
+    super.key,
+  });
+
+  final TransactionSort initial;
+  final void Function(TransactionSort sort) onApply;
+
+  @override
+  State<TransactionSortSheet> createState() => _TransactionSortSheetState();
+}
+
+class _TransactionSortSheetState extends State<TransactionSortSheet> {
+  late TransactionSort sort = widget.initial;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
+          child: RadioItems<TransactionSortField>(
+            initial: sort.field,
+            items: TransactionSortField.values,
+            displayFilter: (TransactionSortField field) => field.labelKey.tr(),
+            getEndWidget: (TransactionSortField field) {
+              if (field != sort.field) return null;
+              return Tooltip(
+                message: sort.descending
+                    ? "sort-descending".tr()
+                    : "sort-ascending".tr(),
+                child: AnimatedRotation(
+                  turns: sort.descending ? 0 : 0.5,
+                  duration: Duration(milliseconds: 300),
+                  curve: Curves.easeInOutCubic,
+                  child: Icon(
+                    appStateSettings["outlinedIcons"]
+                        ? Icons.arrow_downward_outlined
+                        : Icons.arrow_downward_rounded,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              );
+            },
+            onChanged: (TransactionSortField field) {
+              setState(() {
+                sort = sort.afterTap(field);
+              });
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+              horizontal: 20, vertical: 10),
+          child: Row(
+            children: [
+              Flexible(
+                child: Button(
+                  expandedLayout: true,
+                  label: "reset".tr(),
+                  onTap: () {
+                    widget.onApply(TransactionSort.defaultSort);
+                    popRoute(context);
+                  },
+                  color: Theme.of(context).colorScheme.tertiaryContainer,
+                  textColor: Theme.of(context).colorScheme.onTertiaryContainer,
+                ),
+              ),
+              SizedBox(width: 13),
+              Flexible(
+                child: Button(
+                  expandedLayout: true,
+                  label: "apply".tr(),
+                  onTap: () {
+                    widget.onApply(sort);
+                    popRoute(context);
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The settings of the Transactions page, opened from its ⋮ menu.
+class TransactionsPageSettingsSheet extends StatelessWidget {
+  const TransactionsPageSettingsSheet({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TransactionsListLayoutSetting(),
+        ShowTransactionsMonthlySpendingSummarySettingToggle(),
+        AccountChipsSetting(),
+      ],
+    );
+  }
+}
+
+class AccountChipsSetting extends StatelessWidget {
+  const AccountChipsSetting({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsContainerSwitch(
+      title: "account-chips".tr(),
+      description: "account-chips-description".tr(),
+      onSwitched: (value) {
+        updateSettings("pinAccountFilters", value,
+            updateGlobalState: false, pagesNeedingRefresh: [1]);
+      },
+      initialValue: appStateSettings["pinAccountFilters"] != false,
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.account_balance_wallet_outlined
+          : Icons.account_balance_wallet_rounded,
+    );
+  }
+}
+
+/// Shows every transaction setting in groups, each under its own header.
 class TransactionsSettings extends StatelessWidget {
   const TransactionsSettings({super.key});
 
   @override
   Widget build(BuildContext context) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SettingsHeader(title: "adding-transactions".tr()),
+        AddingTransactionsSettings(),
+        SettingsHeader(title: "scheduled".tr()),
+        ScheduledTransactionsSettings(),
+        SettingsHeader(title: "pinned-transactions".tr()),
+        ManagePinsSetting(),
+        SettingsHeader(title: "transactions-list".tr()),
+        TransactionsListSettings(),
+      ],
+    );
+  }
+}
+
+class AddingTransactionsSettings extends StatelessWidget {
+  const AddingTransactionsSettings({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AddTransactionStepsSetting(),
+        ShowTransactionsBalanceTransferTabSettingToggle(),
+        AttachmentButtonSetting(),
+        AutoTitlesToggle(),
+        AutomationAppsSetting(),
+      ],
+    );
+  }
+}
+
+class ScheduledTransactionsSettings extends StatelessWidget {
+  const ScheduledTransactionsSettings({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         AutoPayTransactionsSetting(),
         MarkAsPaidOnDaySetting(),
-        NetSpendingDayTotalSetting(),
-        ShowTransactionsMonthlySpendingSummarySettingToggle(),
-        ShowTransactionsBalanceTransferTabSettingToggle(),
+        ConfirmPaidAmountSetting(),
       ],
+    );
+  }
+}
+
+class TransactionsListSettings extends StatelessWidget {
+  const TransactionsListSettings({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TransactionsListLayoutSetting(),
+        ShowTransactionsMonthlySpendingSummarySettingToggle(),
+      ],
+    );
+  }
+}
+
+class ManagePinsSetting extends StatelessWidget {
+  const ManagePinsSetting({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsContainerOpenPage(
+      openPage: PinnedTransactionsPage(),
+      title: "manage-pins".tr(),
+      icon: pinIcon(),
+    );
+  }
+}
+
+class AttachmentButtonSetting extends StatelessWidget {
+  const AttachmentButtonSetting({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsContainerSwitch(
+      title: "attachment-button".tr(),
+      description: "attachment-button-description".tr(),
+      onSwitched: (value) {
+        updateSettings("hideAddAttachmentButton", !value,
+            updateGlobalState: false);
+      },
+      initialValue: appStateSettings["hideAddAttachmentButton"] != true,
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.attachment_outlined
+          : Icons.attachment_rounded,
     );
   }
 }

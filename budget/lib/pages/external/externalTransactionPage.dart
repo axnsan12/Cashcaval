@@ -1,0 +1,1045 @@
+import 'dart:convert';
+
+import 'package:budget/colors.dart';
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart';
+import 'package:budget/pages/external/externalAccountCards.dart'
+    show ExternalButtonRow;
+import 'package:budget/pages/external/externalTransactionsPage.dart';
+import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/reviewActions.dart';
+import 'package:budget/pages/addTransactionPage.dart' show AddTransactionPage;
+import 'package:budget/pages/compositeTransactionPage.dart'
+    show openCompositeEditor;
+import 'package:budget/pages/renameRules/editRenameRulePage.dart';
+import 'package:budget/pages/renameRules/renameRuleLabels.dart';
+import 'package:budget/struct/compositeTransactions.dart'
+    show CashcavalEntryRef, ResolvedEntry, itemsOf, resolveEntry;
+import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/matching.dart' show MatchReason;
+import 'package:budget/struct/external/reviewQueue.dart' show ReviewEntry;
+import 'package:budget/struct/external/statementRates.dart';
+import 'package:budget/struct/merchantNames.dart' show normalizeMerchant;
+import 'package:budget/struct/renameRules.dart' show learnPattern, looksLikePerson;
+import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/externalMatchCard.dart' show matchReasonWords;
+import 'package:budget/widgets/externalTransactionChip.dart'
+    show watchExternalLinks;
+import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/noResults.dart';
+import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
+import 'package:budget/widgets/settingsContainers.dart';
+import 'package:budget/widgets/tappable.dart';
+import 'package:budget/widgets/renameRulePrompt.dart' show renameMerchant;
+import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+
+// Formats a date of an external transaction: "Nov 3, 18:42" when the time is known, "Nov 3"
+// otherwise, with the year when it isn't this year's.
+String externalDateText(DateTime date, {bool timeKnown = false}) {
+  String day = getWordedDateShort(
+    date,
+    includeYear: date.year != DateTime.now().year,
+    showTodayTomorrow: false,
+  );
+  return timeKnown ? day + ", " + getWordedTime(null, date) : day;
+}
+
+String externalStatusName(ExternalRowStatus status) => switch (status) {
+  ExternalRowStatus.booked => "external-transaction-status-booked".tr(),
+  ExternalRowStatus.pending => "external-transaction-status-pending".tr(),
+  ExternalRowStatus.voided => "external-transaction-status-voided".tr(),
+};
+
+// The detail of one external transaction (EA-23): its merged values, one card per source row that saw
+// it, with that row's own values and raw text, and the Cashcaval entry it is linked to. Values that
+// disagree with the merged ones are marked on their card. The menu ignores the row.
+class ExternalTransactionPage extends StatelessWidget {
+  const ExternalTransactionPage({
+    required this.externalTransactionPk,
+    super.key,
+  });
+
+  final String externalTransactionPk;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<ExternalTransaction?>(
+      stream: database.externalAccountsDao.watchTransaction(
+        externalTransactionPk,
+      ),
+      builder: (context, snapshot) {
+        ExternalTransaction? transaction = snapshot.data;
+        if (transaction == null) {
+          return PageFramework(
+            title: "external-transaction-title".tr(),
+            dragDownToDismiss: true,
+            listWidgets: [
+              if (snapshot.connectionState != ConnectionState.waiting)
+                NoResults(message: "external-transaction-not-found".tr()),
+            ],
+          );
+        }
+        return _ExternalTransactionDetail(
+          key: ValueKey(transaction.externalAccountFk),
+          transaction: transaction,
+        );
+      },
+    );
+  }
+}
+
+// What the detail reads besides the transaction: the account and the sources by key.
+class _DetailContext {
+  const _DetailContext({required this.account, required this.sources});
+
+  final ExternalAccount? account;
+  final Map<String, ExternalSource> sources;
+}
+
+class _ExternalTransactionDetail extends StatefulWidget {
+  const _ExternalTransactionDetail({required this.transaction, super.key});
+
+  final ExternalTransaction transaction;
+
+  @override
+  State<_ExternalTransactionDetail> createState() =>
+      _ExternalTransactionDetailState();
+}
+
+class _ExternalTransactionDetailState
+    extends State<_ExternalTransactionDetail> {
+  ExternalAccountsDao get dao => database.externalAccountsDao;
+
+  late final Future<_DetailContext> detailContext = loadContext();
+  // The source rows with the imports that wrote them, for the statement badge and the file name.
+  late final Stream<(List<ExternalSourceRow>, Map<String, ExternalImport>)>
+  rows = dao
+      .watchRowsOf(widget.transaction.externalTransactionPk)
+      .asyncMap(
+        (rows) async => (
+          rows,
+          await dao.importsByPk(
+            rows.map((r) => r.externalImportFk).whereType<String>(),
+          ),
+        ),
+      );
+
+  Future<_DetailContext> loadContext() async {
+    String accountPk = widget.transaction.externalAccountFk;
+    return _DetailContext(
+      account: await dao.getAccount(accountPk),
+      sources: {
+        for (ExternalSource s in await dao.getSources(accountPk))
+          s.externalSourcePk: s,
+      },
+    );
+  }
+
+  // Returns the import that wrote the transaction's statement row.
+  ExternalImport? statementImportOf(
+    (List<ExternalSourceRow>, Map<String, ExternalImport>)? loaded,
+    Map<String, ExternalSource> sources,
+  ) {
+    for (ExternalSourceRow row in loaded?.$1 ?? const []) {
+      if (sources[row.externalSourceFk]?.kind != ExternalSourceKind.statement)
+        continue;
+      ExternalImport? found = loaded!.$2[row.externalImportFk];
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<_DetailContext>(
+      future: detailContext,
+      builder: (context, loaded) {
+        _DetailContext? details = loaded.data;
+        return StreamBuilder<
+          (List<ExternalSourceRow>, Map<String, ExternalImport>)
+        >(
+          stream: rows,
+          builder: (context, snapshot) => PageFramework(
+            title: "external-transaction-title".tr(),
+            dragDownToDismiss: true,
+            horizontalPaddingConstrained: true,
+            actions: [
+              if (details?.account != null)
+                IconButton(
+                  key: const ValueKey("external-transaction-rename"),
+                  padding: const EdgeInsetsDirectional.all(15),
+                  tooltip: "rename-prompt-rename-merchant".tr(),
+                  icon: Icon(externalIcon(
+                    Icons.drive_file_rename_outline_outlined,
+                    Icons.drive_file_rename_outline_rounded,
+                  )),
+                  onPressed: () => renameMerchant(
+                    context,
+                    externalTransactionPk: widget.transaction.externalTransactionPk,
+                  ),
+                ),
+              if (details?.account != null)
+                _IgnoreAction(
+                  transaction: widget.transaction,
+                  account: details!.account!,
+                ),
+            ],
+            listWidgets: details?.account == null
+                ? []
+                : [
+                    ExternalMergedCard(
+                      transaction: widget.transaction,
+                      account: details!.account!,
+                      statementExtension: statementExtensionOf(
+                        statementImportOf(snapshot.data, details.sources),
+                      ),
+                    ),
+                    SettingsHeader(title: "external-transaction-seen-by".tr()),
+                    for (ExternalSourceRow row in snapshot.data?.$1 ?? const [])
+                      ExternalSeenByCard(
+                        key: ValueKey("seen-by-${row.externalSourceRowPk}"),
+                        row: row,
+                        transaction: widget.transaction,
+                        account: details.account!,
+                        kind: details.sources[row.externalSourceFk]?.kind,
+                        statementImport:
+                            snapshot.data?.$2[row.externalImportFk],
+                      ),
+                    SettingsHeader(title: "external-transaction-in-cashcaval".tr()),
+                    ExternalInCashcavalSection(
+                      transaction: widget.transaction,
+                      account: details.account!,
+                    ),
+                    SizedBox(height: 20),
+                  ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+// The merged values of an external transaction: the merchant and the amount, the original amount
+// in another currency, the dates, the status, the sources' badges, the raw text, and where the name
+// comes from.
+class ExternalMergedCard extends StatelessWidget {
+  const ExternalMergedCard({
+    required this.transaction,
+    required this.account,
+    this.statementExtension,
+    super.key,
+  });
+
+  final ExternalTransaction transaction;
+  final ExternalAccount account;
+  // The file type of the statement that listed it, for the statement badge.
+  final String? statementExtension;
+
+  @override
+  Widget build(BuildContext context) {
+    ExternalTransaction t = transaction;
+    Color faint = getColor(context, "textLight");
+    bool voided = t.status == ExternalRowStatus.voided;
+    String name = externalTransactionName(t);
+    String raw = (t.counterparty ?? "").trim();
+    double value = t.amount ?? t.originalAmount ?? 0;
+    String dates = [
+      externalDateText(t.eventDate, timeKnown: t.eventTimeKnown),
+      if (t.bookingDate != null)
+        "external-transaction-booked".tr(
+          namedArgs: {"date": externalDateText(t.bookingDate!)},
+        ),
+      account.name,
+    ].join(" · ");
+    return ExternalCard(
+      key: ValueKey("external-merged"),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ExternalAmountRow(
+            leading: ExternalStruckText(
+              text: name,
+              struck: voided,
+              fontSize: 19,
+              fontWeight: FontWeight.bold,
+              maxLines: 3,
+            ),
+            trailing: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                ExternalStruckText(
+                  key: ValueKey("external-merged-amount"),
+                  text: t.amount != null
+                      ? externalAmountText(context, t.amount!, account: account)
+                      : externalOriginalAmountText(
+                          context,
+                          t.originalAmount ?? 0,
+                          t.originalCurrency ?? "",
+                        ),
+                  struck: voided,
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                  textAlign: TextAlign.end,
+                  maxLines: 2,
+                  textColor: value < 0
+                      ? getColor(context, "expenseAmount")
+                      : getColor(context, "incomeAmount"),
+                ),
+                if (t.amount != null &&
+                    t.originalAmount != null &&
+                    t.originalCurrency != null)
+                  TextFont(
+                    key: ValueKey("external-merged-original"),
+                    text: externalOriginalAmountText(
+                      context,
+                      t.originalAmount!,
+                      t.originalCurrency!,
+                    ),
+                    fontSize: 13,
+                    textAlign: TextAlign.end,
+                    maxLines: 2,
+                    textColor: faint,
+                  ),
+              ],
+            ),
+          ),
+          SizedBox(height: 4),
+          TextFont(
+            key: ValueKey("external-merged-dates"),
+            text: dates,
+            fontSize: 14,
+            maxLines: 3,
+            textColor: faint,
+          ),
+          SizedBox(height: 4),
+          Wrap(
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ExternalSourceBadges(
+                sourceKinds: t.sourceKinds,
+                statementExtension: statementExtension,
+              ),
+              KeyedSubtree(
+                key: ValueKey("external-merged-status"),
+                child: TransactionTag(
+                  color: t.status == ExternalRowStatus.booked
+                      ? getColor(context, "incomeAmount")
+                      : Colors.grey,
+                  name: externalStatusName(t.status),
+                  margin: EdgeInsetsDirectional.zero,
+                ),
+              ),
+            ],
+          ),
+          // Without a rule, ExternalNameSource shows the raw text instead.
+          if (raw.isNotEmpty && raw != name && t.renameRuleFk != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 6),
+              child: TextFont(
+                text: raw,
+                fontSize: 13,
+                maxLines: 3,
+                textColor: faint,
+              ),
+            ),
+          if ((t.note ?? "").trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 4),
+              child: TextFont(
+                text: t.note!.trim(),
+                fontSize: 13,
+                maxLines: 5,
+                textColor: faint,
+              ),
+            ),
+          if (raw.isNotEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 8),
+              child: ExternalNameSource(transaction: t),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// Where the merchant's name comes from (RR-09): "Renamed by rule PATTERN → Name" with Edit Rule, or
+// "Name from merchant text RAW" with Add a Rule. It follows the rules as they change.
+class ExternalNameSource extends StatefulWidget {
+  const ExternalNameSource({required this.transaction, super.key});
+
+  final ExternalTransaction transaction;
+
+  @override
+  State<ExternalNameSource> createState() => _ExternalNameSourceState();
+}
+
+class _ExternalNameSourceState extends State<ExternalNameSource> {
+  late final Stream<List<MerchantRenameRule>> rules =
+      database.externalAccountsDao.watchRules();
+
+  // Opens a new rule for the merchant, prefilled with the pattern learned from its key and name.
+  void addRule() {
+    ExternalTransaction t = widget.transaction;
+    String raw = (t.counterparty ?? "").trim();
+    String key = t.merchantKey ?? normalizeMerchant(raw);
+    String name = externalTransactionName(t);
+    pushRoute(
+      context,
+      EditRenameRulePage(
+        initialPattern: learnPattern(key, name) ?? key,
+        initialName: name,
+        externalAccountPk: null,
+        examples: [raw],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<MerchantRenameRule>>(
+      stream: rules,
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) return SizedBox.shrink();
+        ExternalTransaction t = widget.transaction;
+        MerchantRenameRule? rule = snapshot.data!
+            .where((r) => r.merchantRenameRulePk == t.renameRuleFk)
+            .firstOrNull;
+        return Column(
+          key: ValueKey("external-merged-rule"),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            rule != null
+                ? RenameRichText(
+                    template: "external-transaction-rule-renamed".tr(),
+                    parts: {
+                      "pattern": patternSpan(rule.pattern),
+                      "name": boldSpan(rule.displayName),
+                    },
+                    fontSize: 13,
+                  )
+                : RenameRichText(
+                    template: "external-transaction-rule-from-text".tr(),
+                    parts: {
+                      "raw": patternSpan((t.counterparty ?? "").trim()),
+                    },
+                    fontSize: 13,
+                  ),
+            RenameTextLink(
+              key: ValueKey(
+                rule != null ? "external-rule-edit" : "external-rule-add",
+              ),
+              label: rule != null
+                  ? "external-transaction-rule-edit".tr()
+                  : "external-transaction-rule-add".tr(),
+              onTap: rule != null
+                  ? () => pushRoute(
+                      context,
+                      EditRenameRulePage(rulePk: rule.merchantRenameRulePk),
+                    )
+                  : addRule,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// One source row of an external transaction: its badge, dates, status and amount, the values that
+// disagree with the merged ones, its raw text with the full payload behind Show Raw Data, and when
+// it arrived.
+class ExternalSeenByCard extends StatefulWidget {
+  const ExternalSeenByCard({
+    required this.row,
+    required this.transaction,
+    required this.account,
+    this.kind,
+    this.statementImport,
+    super.key,
+  });
+
+  final ExternalSourceRow row;
+  final ExternalTransaction transaction;
+  final ExternalAccount account;
+  // The kind of the row's source. Null when the source is gone.
+  final ExternalSourceKind? kind;
+  // The import that wrote a statement row, for its file type and name.
+  final ExternalImport? statementImport;
+
+  @override
+  State<ExternalSeenByCard> createState() => _ExternalSeenByCardState();
+}
+
+class _ExternalSeenByCardState extends State<ExternalSeenByCard> {
+  bool showRaw = false;
+
+  ExternalSourceRow get row => widget.row;
+  ExternalTransaction get merged => widget.transaction;
+
+  bool get amountDiffers =>
+      row.amount != null &&
+      merged.amount != null &&
+      (row.amount! - merged.amount!).abs() >= 0.005;
+  bool get dateDiffers => row.eventDate.justDay() != merged.eventDate.justDay();
+  bool get statusDiffers => row.status != merged.status;
+
+  // The payload as indented JSON, or as it is when it isn't JSON.
+  String get payload {
+    String text = row.rawPayload ?? "";
+    try {
+      return const JsonEncoder.withIndent("  ").convert(jsonDecode(text));
+    } catch (_) {
+      return text;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Color faint = getColor(context, "textLight");
+    Color warning = getColor(context, "warningOrange");
+    String dates = [
+      externalDateText(row.eventDate, timeKnown: row.eventTimeKnown),
+      if (row.bookingDate != null &&
+          row.bookingDate!.justDay() != row.eventDate.justDay())
+        "external-transaction-booked".tr(
+          namedArgs: {"date": externalDateText(row.bookingDate!)},
+        ),
+      if (row.status != ExternalRowStatus.booked)
+        externalStatusName(row.status),
+    ].join(" · ");
+    String raw = [
+      row.counterparty,
+      row.note,
+    ].whereType<String>().where((text) => text.trim().isNotEmpty).join(" · ");
+    String amount = row.amount != null
+        ? externalAmountText(context, row.amount!, account: widget.account)
+        : row.originalAmount != null && row.originalCurrency != null
+        ? externalOriginalAmountText(
+            context,
+            row.originalAmount!,
+            row.originalCurrency!,
+          )
+        : "–";
+    List<String> differs = [
+      if (amountDiffers) "external-transaction-amount-differs".tr(),
+      if (dateDiffers) "external-transaction-date-differs".tr(),
+      if (statusDiffers) "external-transaction-status-differs".tr(),
+    ];
+    String? fileName = widget.statementImport?.fileName;
+    return ExternalCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ExternalAmountRow(
+            leading: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (widget.kind != null)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 2, end: 6),
+                    child: ExternalSourceBadge(
+                      kind: widget.kind!,
+                      statementExtension: statementExtensionOf(
+                        widget.statementImport,
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: TextFont(
+                    text: dates,
+                    fontSize: 14,
+                    maxLines: 3,
+                    textColor: dateDiffers || statusDiffers ? warning : null,
+                  ),
+                ),
+              ],
+            ),
+            trailing: TextFont(
+              key: ValueKey("seen-by-amount"),
+              text: amount,
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              textAlign: TextAlign.end,
+              maxLines: 2,
+              textColor: amountDiffers ? warning : null,
+            ),
+          ),
+          if (differs.isNotEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 4),
+              child: Wrap(
+                key: ValueKey("seen-by-differs"),
+                spacing: 4,
+                runSpacing: 2,
+                children: [
+                  for (String label in differs)
+                    TransactionTag(
+                      color: warning,
+                      name: label,
+                      margin: EdgeInsetsDirectional.zero,
+                    ),
+                ],
+              ),
+            ),
+          if (raw.isNotEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 4),
+              child: TextFont(
+                text: raw,
+                fontSize: 13,
+                maxLines: 4,
+                textColor: faint,
+              ),
+            ),
+          if (showRaw && payload.isNotEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 6),
+              child: SelectableText(
+                payload,
+                key: ValueKey("seen-by-payload"),
+                style: TextStyle(
+                  fontFamily: "monospace",
+                  fontSize: 12,
+                  color: faint,
+                ),
+              ),
+            ),
+          SizedBox(height: 4),
+          Wrap(
+            spacing: 10,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextFont(
+                text:
+                    "external-transaction-arrived".tr(
+                      namedArgs: {
+                        "date": externalDateText(
+                          row.firstSeen,
+                          timeKnown: true,
+                        ),
+                      },
+                    ) +
+                    (fileName == null
+                        ? ""
+                        : " · " +
+                              "external-transaction-from-file".tr(
+                                namedArgs: {"file": fileName},
+                              )),
+                fontSize: 12,
+                maxLines: 3,
+                textColor: faint,
+              ),
+              if ((row.rawPayload ?? "").isNotEmpty)
+                Tappable(
+                  key: ValueKey("seen-by-toggle-raw"),
+                  color: Colors.transparent,
+                  borderRadius: 8,
+                  onTap: () => setState(() => showRaw = !showRaw),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                      horizontal: 4,
+                      vertical: 4,
+                    ),
+                    child: TextFont(
+                      text: showRaw
+                          ? "external-transaction-hide-raw".tr()
+                          : "external-transaction-show-raw".tr(),
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      textColor: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// What the In Cashcaval section shows about an external transaction.
+class _InCashcaval {
+  const _InCashcaval({
+    this.decision,
+    this.match,
+    this.link,
+    this.entry,
+    this.transaction,
+    this.items = const [],
+    this.categories = const {},
+    this.implausibleRate = false,
+    this.entryGone = false,
+    this.fromPerson = false,
+  });
+
+  final ExternalMatchDecision? decision;
+  final ExternalMatch? match;
+  final EffectiveLink? link;
+  final ReviewEntry? entry;
+  // The linked plain transaction.
+  final Transaction? transaction;
+  // The items of a linked composite.
+  final List<Transaction> items;
+  final Map<String, TransactionCategory> categories;
+  final bool implausibleRate;
+  // The decision names an entry that no longer exists.
+  final bool entryGone;
+  final bool fromPerson;
+
+  bool get ignored => decision?.kind == ExternalDecisionKind.ignored;
+}
+
+Future<_InCashcaval> _loadInCashcaval(FinanceDatabase db, ExternalTransaction x) async {
+  String pk = x.externalTransactionPk;
+  ExternalMatchDecision? decision = await db.externalAccountsDao.decisionOf(pk);
+  ExternalMatch? match = await (db.select(db.externalMatches)
+        ..where((m) => m.externalTransactionFk.equals(pk)))
+      .getSingleOrNull();
+  ExternalSourceRow? primary = await (db.select(db.externalSourceRows)
+        ..where((r) => r.externalSourceRowPk.equals(x.primaryRowFk)))
+      .getSingleOrNull();
+  bool fromPerson = looksLikePerson(
+    x.merchantKey ?? x.counterparty ?? "",
+    counterparty: x.counterparty,
+    kindHint: primary?.kindHint,
+  );
+  EffectiveLink? link = await linkOf(db, pk);
+  bool named = decision?.entryRef != null &&
+      (decision!.kind == ExternalDecisionKind.confirmed ||
+          decision.kind == ExternalDecisionKind.created);
+  if (link == null) {
+    return _InCashcaval(
+      decision: decision,
+      match: match,
+      entryGone: named && await resolveEntry(db, decision.entryRef!) == null,
+      fromPerson: fromPerson,
+    );
+  }
+  ResolvedEntry? resolved = await resolveEntry(db, link.ref);
+  Map<String, TransactionCategory> categories = {
+    for (TransactionCategory c
+        in await db.getAllCategories(includeSubCategories: true))
+      c.categoryPk: c,
+  };
+  return _InCashcaval(
+    decision: decision,
+    match: match,
+    link: link,
+    entry: resolved == null ? null : ReviewEntry(ref: link.ref, resolved: resolved),
+    transaction: link.ref.transactionPk == null
+        ? null
+        : await db.tryGetTransactionFromPk(link.ref.transactionPk!),
+    items: link.ref.compositePk == null
+        ? const []
+        : await itemsOf(db, link.ref.compositePk!),
+    categories: categories,
+    implausibleRate: await statementRateImplausible(db, x, link.ref),
+    fromPerson: fromPerson,
+  );
+}
+
+// The In Cashcaval section of the detail (EA-23): the linked entry, a transaction row or a composite's
+// header with its items, and how it was linked, with Change and Unlink. A row without a link offers
+// the actions of the review queue; an ignored row offers Stop Ignoring.
+class ExternalInCashcavalSection extends StatefulWidget {
+  const ExternalInCashcavalSection({
+    required this.transaction,
+    required this.account,
+    super.key,
+  });
+
+  final ExternalTransaction transaction;
+  final ExternalAccount account;
+
+  @override
+  State<ExternalInCashcavalSection> createState() => _ExternalInCashcavalSectionState();
+}
+
+class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection> {
+  late final Stream<_InCashcaval> state = watchExternalLinks(
+    database,
+    () => _loadInCashcaval(database, widget.transaction),
+  );
+  bool busy = false;
+
+  ExternalTransaction get x => widget.transaction;
+  ExternalAccount get account => widget.account;
+
+  Future<void> act(Future<void> Function() action) async {
+    if (busy) return;
+    setState(() => busy = true);
+    await runReviewAction(action);
+    if (mounted) setState(() => busy = false);
+  }
+
+  // "Linked automatically: same amount, same day, names agree", "You linked it on Dec 3" or "You
+  // added it on Dec 3".
+  String howLinked(_InCashcaval data) {
+    EffectiveLink link = data.link!;
+    if (link.origin == LinkOrigin.automatic) {
+      String words = matchReasonWords(
+        MatchReason.decode(data.match?.reason),
+        money: (amount) =>
+            externalAmountText(context, amount, account: account, plus: false),
+        separator: ", ",
+        capitalize: false,
+      );
+      return "external-transaction-linked-automatically".tr(args: [words]);
+    }
+    DateTime? when = data.decision?.dateTimeModified;
+    String key = link.origin == LinkOrigin.created
+        ? "external-transaction-you-added"
+        : "external-transaction-you-linked";
+    return when == null
+        ? (key + "-undated").tr()
+        : key.tr(args: [externalDateText(when)]);
+  }
+
+  Future<void> openEntry(_InCashcaval data, {String? itemPk}) async {
+    if (data.link!.ref.compositePk != null) {
+      await openCompositeEditor(context, data.link!.ref.compositePk!, itemPk: itemPk);
+    } else if (data.transaction != null) {
+      await pushRoute(
+        context,
+        AddTransactionPage(
+          transaction: data.transaction!,
+          routesToPopAfterDelete: RoutesToPopAfterDelete.One,
+        ),
+      );
+    }
+  }
+
+  Widget text(String value, {Key? key, Color? color}) => Padding(
+    padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 4),
+    child: TextFont(
+      key: key,
+      text: value,
+      fontSize: 14,
+      maxLines: 6,
+      textColor: color ?? getColor(context, "textLight"),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<_InCashcaval>(
+      stream: state,
+      builder: (context, snapshot) {
+        _InCashcaval? data = snapshot.data;
+        if (data == null) return SizedBox.shrink();
+        if (data.ignored) return ignoredSection(data);
+        if (data.link == null || data.entry == null) return unlinkedSection(data);
+        return linkedSection(data);
+      },
+    );
+  }
+
+  Widget ignoredSection(_InCashcaval data) {
+    String? note = data.decision?.note;
+    return Column(
+      key: const ValueKey("external-in-cashcaval-ignored"),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        text(
+          note == voidDecisionNote
+              ? "external-transaction-marked-void".tr()
+              : (note ?? "").trim().isEmpty
+              ? "external-transaction-ignored".tr()
+              : "external-transaction-ignored-because".tr(args: [note!.trim()]),
+        ),
+        buttons([
+          Button(
+            key: const ValueKey("external-in-cashcaval-unignore"),
+            label: "external-transaction-stop-ignoring".tr(),
+            expandedLayout: true,
+            disabled: busy,
+            onTap: () => act(() => unignoreExternal(database, x.externalTransactionPk)),
+          ),
+        ]),
+      ],
+    );
+  }
+
+  Widget unlinkedSection(_InCashcaval data) {
+    return Column(
+      key: const ValueKey("external-in-cashcaval-none"),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        text(
+          data.entryGone
+              ? "review-conflict-entry-deleted-description".tr()
+              : "external-transaction-not-in-cashcaval".tr(),
+        ),
+        buttons([
+          Button(
+            key: const ValueKey("external-in-cashcaval-actions"),
+            label: "external-transaction-add-or-link".tr(),
+            expandedLayout: true,
+            disabled: busy,
+            onTap: () => act(
+              () => openReviewRowActions(
+                context,
+                x,
+                account,
+                fromPerson: data.fromPerson,
+              ),
+            ),
+          ),
+        ]),
+      ],
+    );
+  }
+
+  Widget linkedSection(_InCashcaval data) {
+    ReviewEntry entry = data.entry!;
+    Color secondary = getColor(context, "lightDarkAccentHeavyLight");
+    return Column(
+      key: const ValueKey("external-in-cashcaval-linked"),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ExternalCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ReviewEntryRow(
+                key: const ValueKey("external-in-cashcaval-entry"),
+                entry: entry,
+                account: account,
+                transaction: data.transaction,
+                category: data.categories[data.transaction?.categoryFk],
+                onTap: () => openEntry(data),
+              ),
+              for (Transaction item in data.items)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 20),
+                  child: ReviewEntryRow(
+                    key: ValueKey("external-in-cashcaval-item-" + item.transactionPk),
+                    entry: ReviewEntry(
+                      ref: CashcavalEntryRef(transactionPk: item.transactionPk),
+                      resolved: ResolvedEntry(
+                        date: item.dateCreated,
+                        walletPk: item.walletFk,
+                        total: item.amount,
+                        name: item.name,
+                      ),
+                    ),
+                    account: account,
+                    transaction: item,
+                    category: data.categories[item.categoryFk],
+                    onTap: () => openEntry(data, itemPk: item.transactionPk),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        text(howLinked(data), key: const ValueKey("external-in-cashcaval-how")),
+        if (data.implausibleRate)
+          text(
+            "review-implausible-rate".tr(),
+            key: const ValueKey("external-in-cashcaval-rate-note"),
+            color: getColor(context, "warningOrange"),
+          ),
+        buttons([
+          Button(
+            key: const ValueKey("external-in-cashcaval-change"),
+            label: "change".tr(),
+            expandedLayout: true,
+            disabled: busy,
+            color: secondary,
+            textColor: getColor(context, "black"),
+            onTap: () => act(
+              () => reviewLinkToExisting(
+                context,
+                x,
+                account,
+                replacing: data.link!.ref,
+              ),
+            ),
+          ),
+          Button(
+            key: const ValueKey("external-in-cashcaval-unlink"),
+            label: "review-unlink".tr(),
+            expandedLayout: true,
+            disabled: busy,
+            color: secondary,
+            textColor: getColor(context, "black"),
+            onTap: () => act(() async {
+              await unlinkExternal(database, x.externalTransactionPk);
+              reviewSnackbar("review-unlinked".tr(), description: entry.resolved.name);
+            }),
+          ),
+        ]),
+      ],
+    );
+  }
+
+  Widget buttons(List<Widget> children) => Padding(
+    padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
+    child: ExternalButtonRow(children: children),
+  );
+}
+
+// The menu of the detail: Ignore, or Stop Ignoring for an ignored row.
+class _IgnoreAction extends StatefulWidget {
+  const _IgnoreAction({required this.transaction, required this.account});
+
+  final ExternalTransaction transaction;
+  final ExternalAccount account;
+
+  @override
+  State<_IgnoreAction> createState() => _IgnoreActionState();
+}
+
+class _IgnoreActionState extends State<_IgnoreAction> {
+  late final Stream<ExternalMatchDecision?> decision = watchExternalLinks(
+    database,
+    () => database.externalAccountsDao.decisionOf(
+      widget.transaction.externalTransactionPk,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<ExternalMatchDecision?>(
+      stream: decision,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return SizedBox.shrink();
+        }
+        bool ignored = snapshot.data?.kind == ExternalDecisionKind.ignored;
+        return IconButton(
+          key: const ValueKey("external-transaction-ignore"),
+          padding: const EdgeInsetsDirectional.all(15),
+          tooltip: ignored
+              ? "external-transaction-stop-ignoring".tr()
+              : "review-ignore".tr(),
+          icon: Icon(
+            ignored
+                ? externalIcon(Icons.visibility_outlined, Icons.visibility_rounded)
+                : externalIcon(
+                    Icons.visibility_off_outlined,
+                    Icons.visibility_off_rounded,
+                  ),
+          ),
+          onPressed: () => runReviewAction(
+            () => ignored
+                ? unignoreExternal(
+                    database,
+                    widget.transaction.externalTransactionPk,
+                  )
+                : reviewIgnore(context, widget.transaction, widget.account),
+          ),
+        );
+      },
+    );
+  }
+}

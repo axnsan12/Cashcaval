@@ -1,9 +1,9 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
-import 'package:budget/pages/aboutPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/pages/settingsSections.dart';
 import 'package:budget/struct/currencyFunctions.dart';
-import 'package:budget/widgets/button.dart';
+import 'package:budget/struct/datedRates.dart';
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/noResults.dart';
@@ -11,7 +11,9 @@ import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
+import 'package:budget/widgets/ratesByDateCard.dart';
 import 'package:budget/widgets/selectAmount.dart';
+import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -21,25 +23,22 @@ import 'package:budget/main.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/settingsTables.dart' as settingsTables;
 
-class ExchangeRates extends StatefulWidget {
-  const ExchangeRates({super.key});
+class ExchangeRatesPage extends StatefulWidget {
+  const ExchangeRatesPage({super.key});
 
   @override
-  State<ExchangeRates> createState() => _ExchangeRatesState();
+  State<ExchangeRatesPage> createState() => _ExchangeRatesPageState();
 }
 
-class _ExchangeRatesState extends State<ExchangeRates> {
+class _ExchangeRatesPageState extends State<ExchangeRatesPage> {
   String searchCurrenciesText = "";
 
   Future addCustomCurrency(String customKey) async {
-    List<dynamic> customCurrencies = appStateSettings["customCurrencies"];
-    customCurrencies.add(customKey);
-    await updateSettings(
-      "customCurrencies",
-      customCurrencies,
-      updateGlobalState: false,
-    );
+    await settingsTables.addCustomCurrency(database, customKey);
+    await loadTableBackedSettings();
     setState(() {});
   }
 
@@ -50,18 +49,8 @@ class _ExchangeRatesState extends State<ExchangeRates> {
       subtitle: customKey,
     );
     if (action == DeletePopupAction.Delete) {
-      List<dynamic> customCurrencies = appStateSettings["customCurrencies"];
-      customCurrencies.remove(customKey);
-      await updateSettings(
-        "customCurrencies",
-        customCurrencies,
-        updateGlobalState: false,
-      );
-      Map<dynamic, dynamic> customCurrencyAmountsMap =
-          appStateSettings["customCurrencyAmounts"];
-      customCurrencyAmountsMap.remove(customKey);
-      updateSettings("customCurrencyAmounts", customCurrencyAmountsMap,
-          updateGlobalState: false);
+      await settingsTables.removeCustomCurrency(database, customKey);
+      await loadTableBackedSettings();
       setState(() {});
     }
     return action;
@@ -110,6 +99,10 @@ class _ExchangeRatesState extends State<ExchangeRates> {
       }
     }
 
+    DateTime? retrievedDate = DateTime.tryParse(
+        appStateSettings["cachedCurrencyExchangeRetrievedDate"]?.toString() ??
+            "");
+
     return PageFramework(
       horizontalPaddingConstrained: true,
       dragDownToDismiss: true,
@@ -142,98 +135,124 @@ class _ExchangeRatesState extends State<ExchangeRates> {
         ),
       ],
       slivers: [
+        SliverToBoxAdapter(child: RatesByDateCard()),
         SliverToBoxAdapter(
-          child: AboutInfoBox(
-            title: "exchange-rates-api".tr(),
-            link: "https://github.com/fawazahmed0/exchange-api",
+          child: SettingsCard(
+            children: [
+              Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 18, vertical: 14),
+                child: TextFont(
+                  text: "select-an-entry-to-set-custom-exchange-rate".tr(),
+                  maxLines: 4,
+                  fontSize: 14,
+                  textAlign: TextAlign.center,
+                ),
+              ),
+              SettingsContainer(
+                title: "add-custom-currency".tr(),
+                icon: appStateSettings["outlinedIcons"]
+                    ? Icons.add_outlined
+                    : Icons.add_rounded,
+                afterWidget: MoreChevron(
+                  color: Theme.of(context).colorScheme.secondary,
+                  size: 30,
+                ),
+                onTap: () {
+                  openBottomSheet(
+                    context,
+                    popupWithKeyboard: true,
+                    PopupFramework(
+                      title: "add-currency".tr(),
+                      child: SelectText(
+                        buttonLabel: "add-currency".tr(),
+                        icon: appStateSettings["outlinedIcons"]
+                            ? Icons.account_balance_wallet_outlined
+                            : Icons.account_balance_wallet_rounded,
+                        setSelectedText: (_) {},
+                        nextWithInput: (text) async {
+                          addCustomCurrency(text);
+                        },
+                        selectedText: "",
+                        placeholder: "currency".tr(),
+                        autoFocus: true,
+                      ),
+                    ),
+                  );
+                },
+              ),
+              SettingsContainer(
+                title: "exchange-rates-api".tr(),
+                icon: appStateSettings["outlinedIcons"]
+                    ? Icons.travel_explore_outlined
+                    : Icons.travel_explore_rounded,
+                afterWidget: Icon(
+                  appStateSettings["outlinedIcons"]
+                      ? Icons.open_in_new_outlined
+                      : Icons.open_in_new_rounded,
+                  color: Theme.of(context).colorScheme.secondary,
+                ),
+                onTap: () {
+                  openUrl("https://github.com/fawazahmed0/exchange-api");
+                },
+              ),
+            ],
           ),
         ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsetsDirectional.only(top: 5),
+            padding: const EdgeInsetsDirectional.only(
+                top: 5, start: 15, end: 15),
+            child: TextInput(
+              labelText: "search-currencies-placeholder".tr(),
+              icon: appStateSettings["outlinedIcons"]
+                  ? Icons.search_outlined
+                  : Icons.search_rounded,
+              onChanged: (value) {
+                setState(() {
+                  searchCurrenciesText = value;
+                });
+              },
+              autoFocus: false,
+              padding: EdgeInsetsDirectional.zero,
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(
+                top: 12, start: 17, end: 17, bottom: 5),
             child: Row(
               children: [
-                SizedBox(width: 15),
                 Expanded(
-                  child: TextInput(
-                    labelText: "search-currencies-placeholder".tr(),
-                    icon: appStateSettings["outlinedIcons"]
-                        ? Icons.search_outlined
-                        : Icons.search_rounded,
-                    onChanged: (value) {
-                      setState(() {
-                        searchCurrenciesText = value;
-                      });
-                    },
-                    autoFocus: false,
-                    padding: EdgeInsetsDirectional.zero,
+                  child: TextFont(
+                    text: "1 " +
+                        Provider.of<AllWallets>(context)
+                            .indexedByPk[appStateSettings["selectedWalletPk"]]!
+                            .currency
+                            .toString()
+                            .allCaps,
+                    maxLines: 2,
+                    fontSize: 27,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-                SizedBox(width: 10),
-                ButtonIcon(
-                  onTap: () {
-                    openBottomSheet(
-                      context,
-                      popupWithKeyboard: true,
-                      PopupFramework(
-                        title: "add-currency".tr(),
-                        child: SelectText(
-                          buttonLabel: "add-currency".tr(),
-                          icon: appStateSettings["outlinedIcons"]
-                              ? Icons.account_balance_wallet_outlined
-                              : Icons.account_balance_wallet_rounded,
-                          setSelectedText: (_) {},
-                          nextWithInput: (text) async {
-                            addCustomCurrency(text);
-                          },
-                          selectedText: "",
-                          placeholder: "currency".tr(),
-                          autoFocus: true,
-                        ),
-                      ),
-                    );
-                  },
-                  icon: appStateSettings["outlinedIcons"]
-                      ? Icons.add_outlined
-                      : Icons.add_rounded,
-                ),
-                SizedBox(width: 15),
+                if (retrievedDate != null) ...[
+                  Icon(
+                    appStateSettings["outlinedIcons"]
+                        ? Icons.history_outlined
+                        : Icons.history_rounded,
+                    size: 18,
+                    color: getColor(context, "textLight"),
+                  ),
+                  SizedBox(width: 4),
+                  TextFont(
+                    text: getWordedDateShort(retrievedDate, includeYear: true),
+                    fontSize: 14,
+                    textColor: getColor(context, "textLight"),
+                  ),
+                ],
               ],
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsetsDirectional.only(top: 5),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 17),
-              child: TextFont(
-                text: "select-an-entry-to-set-custom-exchange-rate".tr(),
-                maxLines: 2,
-                fontSize: 13,
-                textColor: getColor(context, "textLight"),
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsetsDirectional.only(top: 7),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 17, vertical: 5),
-              child: TextFont(
-                text: "1 " +
-                    Provider.of<AllWallets>(context)
-                        .indexedByPk[appStateSettings["selectedWalletPk"]]!
-                        .currency
-                        .toString()
-                        .allCaps,
-                maxLines: 2,
-                fontSize: 27,
-                fontWeight: FontWeight.bold,
-              ),
             ),
           ),
         ),
@@ -294,7 +313,11 @@ class _ExchangeRatesState extends State<ExchangeRates> {
                                 child: Row(
                                   children: [
                                     Expanded(
-                                      child: TextFont(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                      TextFont(
                                         text: "",
                                         maxLines: 3,
                                         richTextSpan: [
@@ -323,6 +346,19 @@ class _ExchangeRatesState extends State<ExchangeRates> {
                                               fontSize: 16,
                                             ),
                                           ),
+                                        ],
+                                      ),
+                                      if (customRateFrom(key) != null)
+                                        TextFont(
+                                          text: "custom-rate-from".tr(args: [
+                                            getWordedDateShort(
+                                                customRateFrom(key)!,
+                                                includeYear: true),
+                                          ]),
+                                          fontSize: 13,
+                                          textColor:
+                                              getColor(context, "textLight"),
+                                        ),
                                         ],
                                       ),
                                     ),
@@ -377,29 +413,27 @@ class _SetCustomCurrencyState extends State<SetCustomCurrency> {
       //         .allCaps +
       //     " = ",
       subtitle: "1 USD = ",
-      child: SelectAmountValue(
+      child: Column(
+        children: [
+          if (exchangeRatesByDateOn())
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: 10),
+              child: TextFont(
+                text: "custom-rate-applies-from-today".tr(),
+                fontSize: 14,
+                maxLines: 3,
+                textAlign: TextAlign.center,
+                textColor: getColor(context, "textLight"),
+              ),
+            ),
+          SelectAmountValue(
         allowZero: true,
-        setSelectedAmount: (amount, amountString) {
-          Map<dynamic, dynamic> customCurrencyAmountsMap =
-              appStateSettings["customCurrencyAmounts"];
-          if (amount == 0 || amountString == "") {
-            customCurrencyAmountsMap.remove(widget.currencyKey);
-          } else {
-            // This will convert the primary currency to the custom currency
-            // Issue: the selected currency may change, causing the custom currency to change
-            // That is why we only allow the user to set the exchange rate of USD! since it is our reference
-            // E.g. primary currency CAD, set custom currency of EUR to 5, then USD->CAD exchange rate changes when it's
-            // pulled (the CAD exchange rate entry), the exchange rate for EUR will change, since it references USD!
-            // double currentExchangeRate = getCurrencyExchangeRate(
-            //     Provider.of<AllWallets>(context, listen: false)
-            //         .indexedByPk[appStateSettings["selectedWalletPk"]]!
-            //         .currency);
-            // customCurrencyAmountsMap[widget.currencyKey] =
-            //     currentExchangeRate * amount;
-            customCurrencyAmountsMap[widget.currencyKey] = amount;
-          }
-          updateSettings("customCurrencyAmounts", customCurrencyAmountsMap,
-              updateGlobalState: false);
+        setSelectedAmount: (amount, amountString) async {
+          // The rate is per US dollar, the reference of every rate, so it does not change when the
+          // primary currency's own rate does.
+          await settingsTables.setCustomRate(database, widget.currencyKey,
+              amount == 0 || amountString == "" ? null : amount.toDouble());
+          await loadTableBackedSettings();
         },
         // Convert amount passed into selected primary currency, read above why disabled
         // amountPassed: appStateSettings["customCurrencyAmounts"]
@@ -429,6 +463,8 @@ class _SetCustomCurrencyState extends State<SetCustomCurrency> {
           popRoute(context);
         },
       ),
+        ],
+      ),
     );
   }
 }
@@ -453,4 +489,14 @@ bool checkIfExchangeRateChangeAfter() {
   } else {
     return false;
   }
+}
+
+// Returns the day the current custom rate of a currency applies from, while rates by date are on.
+DateTime? customRateFrom(String currency) {
+  if (!exchangeRatesByDateOn()) return null;
+  for (CustomRateChange change in currentDatedRates.customChangesOf(currency)) {
+    if (change.unitsPerUsd == null) return null;
+    return DateTime.tryParse(change.from);
+  }
+  return null;
 }

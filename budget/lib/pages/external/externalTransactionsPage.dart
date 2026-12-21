@@ -1,0 +1,498 @@
+import 'package:budget/colors.dart';
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart';
+import 'package:budget/pages/external/externalTransactionPage.dart';
+import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/reviewQueuePage.dart';
+import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/dateDivider.dart';
+import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/noResults.dart';
+import 'package:budget/widgets/selectChips.dart';
+import 'package:budget/widgets/tappable.dart';
+import 'package:budget/widgets/textInput.dart';
+import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+
+// The filter chips of the list: every row, those to review, the unmatched ones, those awaiting the
+// next statement, the pending ones, or those that a source of one kind saw.
+const String _allFilter = "all";
+const String _reviewFilter = "review";
+const String _unmatchedFilter = "unmatched";
+const String _awaitingFilter = "awaiting";
+const String _pendingFilter = "pending";
+
+// Returns whether `transaction` passes the filter chip `filter`. `states` holds the match states the
+// review filters read.
+bool externalFilterMatches(
+  ExternalTransaction transaction,
+  String filter, {
+  ExternalMatchStates states = ExternalMatchStates.empty,
+}) {
+  String pk = transaction.externalTransactionPk;
+  if (filter == _allFilter) return true;
+  if (filter == _reviewFilter) return states.toReview(pk);
+  if (filter == _unmatchedFilter) {
+    return states.states[pk] == ExternalMatchState.unmatched;
+  }
+  if (filter == _awaitingFilter) return states.awaiting.contains(pk);
+  if (filter == _pendingFilter)
+    return transaction.status == ExternalRowStatus.pending;
+  return externalSourceKindsOf(transaction.sourceKinds)
+      .any((kind) => kind.name == filter);
+}
+
+// Turns a typed amount into the digits of `toStringAsFixed`: "1.204,50" and "1,204.50" both give
+// "1204.50". Returns null when the text holds no digits.
+String? _searchedAmount(String query) {
+  String text = query.replaceAll(RegExp(r'[^0-9.,]'), "");
+  if (!text.contains(RegExp(r'[0-9]'))) return null;
+  int dot = text.lastIndexOf(".");
+  int comma = text.lastIndexOf(",");
+  if (dot >= 0 && comma >= 0) {
+    String grouping = dot < comma ? "." : ",";
+    text = text.replaceAll(grouping, "");
+  }
+  return text.replaceAll(",", ".");
+}
+
+// Returns whether `transaction` matches the search: its merchant names contain the text, or one of
+// its amounts starts with the typed number.
+bool externalSearchMatches(ExternalTransaction transaction, String query) {
+  String text = query.trim().toLowerCase();
+  if (text.isEmpty) return true;
+  for (String? name in [
+    transaction.displayName,
+    transaction.counterparty,
+    transaction.note,
+  ]) {
+    if (name != null && name.toLowerCase().contains(text)) return true;
+  }
+  String? digits = _searchedAmount(text);
+  if (digits == null) return false;
+  for (double? amount in [transaction.amount, transaction.originalAmount]) {
+    if (amount != null && amount.abs().toStringAsFixed(2).startsWith(digits))
+      return true;
+  }
+  return false;
+}
+
+// The external transactions of one account, grouped by day (EA-22): the merchant name with the raw
+// text below it, the badges of the sources that saw it, pending and voided rows, and the amount with
+// the match state below it. Rows before Match from are faint and carry no state. Filter chips and a
+// search narrow the list; a tap opens the detail.
+class ExternalTransactionsPage extends StatefulWidget {
+  const ExternalTransactionsPage({required this.account, super.key});
+
+  final ExternalAccount account;
+
+  @override
+  State<ExternalTransactionsPage> createState() =>
+      _ExternalTransactionsPageState();
+}
+
+class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
+  String search = "";
+  String filter = _allFilter;
+  ExternalMatchStates states = ExternalMatchStates.empty;
+
+  ExternalAccount get account => widget.account;
+
+  late final ExternalReviewWatch<ExternalMatchStates> watchStates =
+      ExternalReviewWatch(
+        load: () async => matchStatesOf(
+          await loadReviewQueue(
+            database,
+            await database.externalAccountsDao.getAccount(
+                  account.externalAccountPk,
+                ) ??
+                account,
+          ),
+        ),
+        onData: (loaded) {
+          if (mounted) setState(() => states = loaded);
+        },
+      );
+
+  @override
+  void initState() {
+    super.initState();
+    watchStates.start();
+  }
+
+  @override
+  void dispose() {
+    watchStates.dispose();
+    super.dispose();
+  }
+
+  late final Stream<List<ExternalTransaction>> transactions = database
+      .externalAccountsDao
+      .watchTransactions(account.externalAccountPk);
+  late final Stream<ExternalImport?> lastStatement = database
+      .externalAccountsDao
+      .watchLastImportOfKind(
+        account.externalAccountPk,
+        ExternalSourceKind.statement,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<ExternalImport?>(
+      stream: lastStatement,
+      builder: (context, statement) => StreamBuilder<List<ExternalTransaction>>(
+        stream: transactions,
+        builder: (context, snapshot) =>
+            page(snapshot.data, statementExtensionOf(statement.data)),
+      ),
+    );
+  }
+
+  Widget page(List<ExternalTransaction>? all, String? statementExtension) {
+    List<ExternalSourceKind> kinds = externalSourceKindsOf(
+      (all ?? const []).fold(0, (bits, t) => bits | t.sourceKinds),
+    );
+    List<String> filters = [
+      _allFilter,
+      _reviewFilter,
+      _unmatchedFilter,
+      _awaitingFilter,
+      _pendingFilter,
+      for (ExternalSourceKind k in kinds) k.name,
+    ];
+    if (!filters.contains(filter)) filter = _allFilter;
+    List<ExternalTransaction> shown = [
+      for (ExternalTransaction t in all ?? const [])
+        if (externalFilterMatches(t, filter, states: states) &&
+            externalSearchMatches(t, search))
+          t,
+    ];
+    return PageFramework(
+      title: account.name,
+      capitalizeTitle: false,
+      dragDownToDismiss: true,
+      horizontalPaddingConstrained: true,
+      slivers: [
+        SliverToBoxAdapter(child: searchField()),
+        SliverToBoxAdapter(child: filterChips(filters)),
+        if (all != null && shown.isEmpty)
+          SliverToBoxAdapter(
+            child: NoResults(
+              message: all.isEmpty
+                  ? "external-transactions-none".tr()
+                  : "external-transactions-no-match".tr(),
+            ),
+          )
+        else
+          groupedList(shown, statementExtension),
+      ],
+    );
+  }
+
+  Widget searchField() {
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: 6),
+      child: TextInput(
+        key: ValueKey("external-transactions-search"),
+        labelText: "external-transactions-search".tr(),
+        icon: externalIcon(Icons.search_outlined, Icons.search_rounded),
+        onChanged: (value) => setState(() => search = value),
+        onSubmitted: (value) => setState(() => search = value),
+      ),
+    );
+  }
+
+  Widget filterChips(List<String> filters) {
+    return SelectChips<String>(
+      key: ValueKey("external-transactions-filters"),
+      items: filters,
+      wrapped: true,
+      allowMultipleSelected: false,
+      getSelected: (item) => item == filter,
+      onSelected: (item) => setState(() => filter = item),
+      getLabel: (item) => switch (item) {
+        _allFilter => "all".tr(),
+        _reviewFilter => "external-transactions-filter-review".tr(),
+        _unmatchedFilter => "external-transactions-filter-unmatched".tr(),
+        _awaitingFilter => "external-transactions-filter-awaiting".tr(),
+        _pendingFilter => "external-transactions-filter-pending".tr(),
+        _ => externalSourceKindName(ExternalSourceKind.values.byName(item)),
+      },
+    );
+  }
+
+  // The rows under a date divider for each day, the newest day first.
+  Widget groupedList(
+    List<ExternalTransaction> shown,
+    String? statementExtension,
+  ) {
+    DateTime matchFrom = account.matchFrom.justDay();
+    List<Object> items = [];
+    DateTime? day;
+    for (ExternalTransaction t in shown) {
+      DateTime rowDay = t.eventDate.justDay();
+      if (rowDay != day) {
+        items.add(rowDay);
+        day = rowDay;
+      }
+      items.add(t);
+    }
+    return SliverList.builder(
+      itemCount: items.length,
+      itemBuilder: (context, index) {
+        Object item = items[index];
+        if (item is DateTime) {
+          return DateDivider(
+            key: ValueKey("external-day-${item.toIso8601String()}"),
+            date: item,
+            useHorizontalPaddingConstrained: false,
+            maxLines: 3,
+            afterDate: item.isBefore(matchFrom)
+                ? " · " + "external-transactions-before-match-from".tr()
+                : "",
+          );
+        }
+        ExternalTransaction t = item as ExternalTransaction;
+        return ExternalTransactionRow(
+          key: ValueKey("external-row-${t.externalTransactionPk}"),
+          transaction: t,
+          account: account,
+          statementExtension: statementExtension,
+          beforeMatchFrom: t.eventDate.justDay().isBefore(matchFrom),
+          state: states.states[t.externalTransactionPk],
+          inCashcaval:
+              states.states[t.externalTransactionPk] ==
+                  ExternalMatchState.awaiting &&
+              states.linked.contains(t.externalTransactionPk),
+          onTap: () => pushRoute(
+            context,
+            ExternalTransactionPage(
+              externalTransactionPk: t.externalTransactionPk,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+// Returns the name a list shows for an external transaction: the renamed merchant, else what the
+// source printed.
+String externalTransactionName(ExternalTransaction transaction) {
+  for (String? name in [
+    transaction.displayName,
+    transaction.counterparty,
+    transaction.note,
+  ]) {
+    if (name != null && name.trim().isNotEmpty) return name.trim();
+  }
+  return "external-transaction-unnamed".tr();
+}
+
+// Shows `text` struck through, for a voided row, or as plain TextFont otherwise.
+class ExternalStruckText extends StatelessWidget {
+  const ExternalStruckText({
+    required this.text,
+    required this.struck,
+    this.fontSize = 15,
+    this.fontWeight = FontWeight.normal,
+    this.textColor,
+    this.textAlign = TextAlign.start,
+    this.maxLines,
+    super.key,
+  });
+
+  final String text;
+  final bool struck;
+  final double fontSize;
+  final FontWeight fontWeight;
+  final Color? textColor;
+  final TextAlign textAlign;
+  final int? maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!struck) {
+      return TextFont(
+        text: text,
+        fontSize: fontSize,
+        fontWeight: fontWeight,
+        textColor: textColor,
+        textAlign: textAlign,
+        maxLines: maxLines,
+      );
+    }
+    Color color = textColor ?? getColor(context, "black");
+    return TextFont(
+      text: "",
+      fontSize: fontSize,
+      textAlign: textAlign,
+      maxLines: maxLines,
+      richTextSpan: [
+        TextSpan(
+          text: text,
+          style: TextStyle(
+            fontSize: fontSize,
+            fontWeight: fontWeight,
+            color: color,
+            decoration: TextDecoration.lineThrough,
+            decorationColor: color,
+            fontFamily: appStateSettings["font"],
+            fontFamilyFallback: const ['Inter'],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// One external transaction in the list. The amount and the match state stay on the right; the name,
+// the raw text and the badges wrap on the left.
+class ExternalTransactionRow extends StatelessWidget {
+  const ExternalTransactionRow({
+    required this.transaction,
+    required this.account,
+    required this.onTap,
+    this.statementExtension,
+    this.beforeMatchFrom = false,
+    this.state,
+    this.inCashcaval = false,
+    super.key,
+  });
+
+  final ExternalTransaction transaction;
+  final ExternalAccount account;
+  final VoidCallback onTap;
+  final String? statementExtension;
+  final bool beforeMatchFrom;
+  // The match state, or null for none.
+  final ExternalMatchState? state;
+  // Whether a row that awaits the next statement is linked to a Cashcaval entry already.
+  final bool inCashcaval;
+
+  @override
+  Widget build(BuildContext context) {
+    ExternalTransaction t = transaction;
+    Color faint = getColor(context, "textLight");
+    bool voided = t.status == ExternalRowStatus.voided;
+    String name = externalTransactionName(t);
+    String raw = (t.counterparty ?? "").trim();
+    double value = t.amount ?? t.originalAmount ?? 0;
+    String amount = t.amount != null
+        ? externalAmountText(context, t.amount!, account: account)
+        : t.originalAmount != null && t.originalCurrency != null
+        ? externalOriginalAmountText(
+            context,
+            t.originalAmount!,
+            t.originalCurrency!,
+          )
+        : "–";
+    bool foreign =
+        t.amount != null &&
+        t.originalAmount != null &&
+        t.originalCurrency != null;
+    return Opacity(
+      opacity: beforeMatchFrom ? 0.5 : 1,
+      child: Tappable(
+        color: Colors.transparent,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 18,
+            vertical: 7,
+          ),
+          child: ExternalAmountRow(
+            leading: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ExternalStruckText(text: name, struck: voided, maxLines: 2),
+                if (raw.isNotEmpty && raw != name)
+                  TextFont(
+                    text: raw,
+                    fontSize: 12,
+                    maxLines: 2,
+                    textColor: faint,
+                  ),
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(top: 2),
+                  child: Wrap(
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (ExternalSourceKind kind in externalSourceKindsOf(
+                        t.sourceKinds,
+                      ))
+                        ExternalSourceBadge(
+                          kind: kind,
+                          statementExtension: statementExtension,
+                        ),
+                      if (t.status == ExternalRowStatus.pending)
+                        KeyedSubtree(
+                          key: ValueKey("external-pending-tag"),
+                          child: TransactionTag(
+                            color: Colors.grey,
+                            name: "external-transactions-pending".tr(),
+                            margin: EdgeInsetsDirectional.zero,
+                          ),
+                        ),
+                      if (inCashcaval)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 4),
+                          child: TextFont(
+                            text: "external-transactions-in-cashcaval".tr(),
+                            fontSize: 12,
+                            textColor: faint,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            trailing: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                ExternalStruckText(
+                  key: ValueKey("external-row-amount"),
+                  text: amount,
+                  struck: voided,
+                  fontWeight: FontWeight.bold,
+                  textAlign: TextAlign.end,
+                  maxLines: 2,
+                  textColor: value < 0
+                      ? getColor(context, "expenseAmount")
+                      : getColor(context, "incomeAmount"),
+                ),
+                if (foreign)
+                  TextFont(
+                    text: externalOriginalAmountText(
+                      context,
+                      t.originalAmount!,
+                      t.originalCurrency!,
+                    ),
+                    fontSize: 12,
+                    textAlign: TextAlign.end,
+                    maxLines: 2,
+                    textColor: faint,
+                  ),
+                if (state != null && !beforeMatchFrom)
+                  TextFont(
+                    key: ValueKey("external-row-state"),
+                    text: externalMatchStateLabel(state!),
+                    fontSize: 12,
+                    textAlign: TextAlign.end,
+                    maxLines: 2,
+                    textColor: externalMatchStateColor(context, state!),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

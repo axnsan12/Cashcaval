@@ -1,15 +1,17 @@
 ---
 name: Question
-about: Ask a question
+about: Ask a question about the app
 title: "[Question]"
 labels: question
 assignees: ''
 
 ---
 
-**Describe your question**
-[Enter a clear and concise question about a feature or anything related to the app]
+**Your question**
+[A clear question about a feature or anything else in the app]
 
-NOTE TO THE SUBMITTER
-**Please check past issues to ensure you are not duplicating questions. Duplicates will not be addressed again.**
-Feel free to email me at dapperappdeveloper@gmail.com and I'll be happy to help you!
+**Details**
+ - Platform: [Android / web]
+ - App version: [from Settings › About]
+
+Please search existing issues first, in case the question has an answer already.

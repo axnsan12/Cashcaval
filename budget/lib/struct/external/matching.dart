@@ -1,0 +1,663 @@
+import 'dart:math';
+
+import 'package:budget/database/externalEnums.dart';
+import 'package:budget/struct/external/merge.dart' show dayGap;
+import 'package:budget/struct/merchantNames.dart' show textSimilarity;
+import 'package:budget/struct/renameRules.dart' show looksLikePerson;
+
+// The matching engine (docs/features/external-accounts.md §7.4): pairs the external transactions of
+// one account with the Cashcaval entries of its wallet, in passes. Pure Dart over plain inputs, so it
+// runs in an isolate and in tests without a database. matchRunner.dart loads the inputs and writes
+// the results.
+
+// Pass windows, in days of Cashcaval date minus event date.
+const int exactNearDays = 4;
+const int exactFarDays = 12;
+const int groupDays = 3;
+const int amountDiffersDays = 2;
+const int otherAccountDays = 4;
+const int transferPairDays = 3;
+const int markPaidDays = 7;
+const int markPaidWordDays = 3;
+const int refundDays = 90;
+// The automatic rule's gap window and margin.
+const int autoLinkEarliestGap = -3;
+const int autoLinkLatestGap = 2;
+const double autoLinkMargin = 1.0;
+const double autoLinkSimilarity = 0.5;
+// Group and split searches skip windows with more candidates than this.
+const int subsetSearchLimit = 14;
+
+class MatchAccount {
+  const MatchAccount({
+    required this.pk,
+    required this.walletPk,
+    required this.currency,
+    required this.autoLink,
+    required this.decimals,
+  });
+  final String pk;
+  final String walletPk;
+  final String currency;
+  final bool autoLink;
+  final int decimals;
+}
+
+// An external transaction the engine looks at: not voided, on or after Match from, and without a
+// decision that settles it.
+class MatchExternal {
+  const MatchExternal({
+    required this.pk,
+    required this.eventDate,
+    required this.amount,
+    this.bookingDate,
+    this.displayName,
+    this.counterparty,
+    this.note,
+    this.merchantKey,
+    this.groupRef,
+    this.kindHint,
+    this.rejected = const {},
+  });
+  final String pk;
+  final DateTime eventDate;
+  final double? amount;
+  final DateTime? bookingDate;
+  final String? displayName;
+  final String? counterparty;
+  final String? note;
+  final String? merchantKey;
+  final String? groupRef;
+  final String? kindHint;
+  // Entry keys the user turned down for this external transaction.
+  final Set<String> rejected;
+
+  String get text => [displayName, counterparty, note].whereType<String>().join(" ");
+
+  // Whether the counterparty looks like a person: a transfer or settle-up from 2–4 alphabetic words.
+  // Money from friends is a settle-up, never a refund.
+  bool get fromPerson =>
+      looksLikePerson(merchantKey ?? counterparty ?? "", counterparty: counterparty, kindHint: kindHint);
+}
+
+// A Cashcaval entry: a plain transaction ("t:<pk>") or a composite ("c:<pk>") with its total.
+class MatchEntry {
+  const MatchEntry({
+    required this.key,
+    required this.walletPk,
+    required this.date,
+    required this.total,
+    required this.name,
+    this.note = "",
+    this.composite = false,
+  });
+  final String key;
+  final String walletPk;
+  final DateTime date;
+  final double total;
+  final String name;
+  final String note;
+  final bool composite;
+
+  String get text => note.isEmpty ? name : "$name $note";
+}
+
+// An unpaid recurring entry of the wallet whose date has passed.
+class MatchDue {
+  const MatchDue({required this.key, required this.date, required this.amount, required this.name});
+  final String key;
+  final DateTime date;
+  final double amount;
+  final String name;
+}
+
+// An unlinked external transaction of another linked account, for transfer suggestions.
+class MatchOtherExternal {
+  const MatchOtherExternal({
+    required this.pk,
+    required this.accountPk,
+    required this.currency,
+    required this.eventDate,
+    required this.amount,
+    this.kindHint,
+  });
+  final String pk;
+  final String accountPk;
+  final String currency;
+  final DateTime eventDate;
+  final double amount;
+  final String? kindHint;
+}
+
+// An earlier debit of the account that is linked to a Cashcaval entry, for refund suggestions.
+class MatchPastDebit {
+  const MatchPastDebit({
+    required this.merchantKey,
+    required this.eventDate,
+    required this.amount,
+    required this.entryKey,
+  });
+  final String merchantKey;
+  final DateTime eventDate;
+  final double amount;
+  final String entryKey;
+}
+
+// An earlier result of the engine, for pass 0.
+class MatchPrevious {
+  const MatchPrevious({required this.kind, this.entryKey});
+  final ExternalMatchKind kind;
+  final String? entryKey;
+}
+
+class MatchInput {
+  const MatchInput({
+    required this.account,
+    required this.externals,
+    required this.entries,
+    this.otherEntries = const [],
+    this.dues = const [],
+    this.otherExternals = const [],
+    this.pastDebits = const [],
+    this.previous = const {},
+    this.splitsEnabled = true,
+    this.refundsEnabled = true,
+  });
+  final MatchAccount account;
+  final List<MatchExternal> externals;
+  // The wallet's candidates: qualifying entries that no other external transaction links.
+  final List<MatchEntry> entries;
+  // Qualifying entries of other wallets in the account's currency that no external transaction
+  // links, for pass 6.
+  final List<MatchEntry> otherEntries;
+  final List<MatchDue> dues;
+  final List<MatchOtherExternal> otherExternals;
+  final List<MatchPastDebit> pastDebits;
+  final Map<String, MatchPrevious> previous;
+  final bool splitsEnabled;
+  final bool refundsEnabled;
+}
+
+// Why the engine paired two things, as stored in external_matches.reason: "key=value" parts joined
+// by ";". The card turns it into words ("same amount · 1 day apart · names partly agree").
+class MatchReason {
+  const MatchReason({
+    this.gap,
+    this.similarity,
+    this.namesEqual = false,
+    this.amountDifference,
+    this.otherExternal,
+    this.walletPk,
+  });
+  final int? gap;
+  final double? similarity;
+  final bool namesEqual;
+  // Bank amount minus Cashcaval amount, when they differ.
+  final double? amountDifference;
+  // The other account's external transaction of a transfer suggestion.
+  final String? otherExternal;
+  // The wallet of an other-account suggestion.
+  final String? walletPk;
+
+  String encode() => [
+        if (gap != null) "gap=$gap",
+        if (similarity != null) "sim=${similarity!.toStringAsFixed(2)}",
+        if (namesEqual) "names=equal",
+        if (amountDifference != null) "diff=${amountDifference!.toStringAsFixed(4)}",
+        if (otherExternal != null) "other=$otherExternal",
+        if (walletPk != null) "wallet=$walletPk",
+      ].join(";");
+
+  static MatchReason decode(String? text) {
+    Map<String, String> parts = {
+      for (String part in (text ?? "").split(";"))
+        if (part.contains("=")) part.substring(0, part.indexOf("=")): part.substring(part.indexOf("=") + 1),
+    };
+    return MatchReason(
+      gap: int.tryParse(parts["gap"] ?? ""),
+      similarity: double.tryParse(parts["sim"] ?? ""),
+      namesEqual: parts["names"] == "equal",
+      amountDifference: double.tryParse(parts["diff"] ?? ""),
+      otherExternal: parts["other"],
+      walletPk: parts["wallet"],
+    );
+  }
+}
+
+class MatchOutcome {
+  const MatchOutcome({
+    required this.kind,
+    this.entryKey,
+    this.entryKeys,
+    this.groupId,
+    this.pass,
+    this.cost,
+    this.reason,
+  });
+  final ExternalMatchKind kind;
+  final String? entryKey;
+  final List<String>? entryKeys;
+  final String? groupId;
+  final int? pass;
+  final double? cost;
+  final String? reason;
+
+  static const MatchOutcome none = MatchOutcome(kind: ExternalMatchKind.none);
+
+  @override
+  bool operator ==(Object other) =>
+      other is MatchOutcome &&
+      other.kind == kind &&
+      other.entryKey == entryKey &&
+      _sameList(other.entryKeys, entryKeys) &&
+      other.groupId == groupId &&
+      other.pass == pass &&
+      _sameCost(other.cost, cost) &&
+      (other.reason ?? "") == (reason ?? "");
+
+  @override
+  int get hashCode => Object.hash(kind, entryKey, groupId, pass, reason);
+
+  @override
+  String toString() => "MatchOutcome($kind, $entryKey, $entryKeys, $groupId, pass $pass, "
+      "cost $cost, $reason)";
+}
+
+bool _sameList(List<String>? a, List<String>? b) {
+  if ((a ?? const []).length != (b ?? const []).length) return false;
+  for (int i = 0; i < (a ?? const []).length; i++) {
+    if (a![i] != b![i]) return false;
+  }
+  return true;
+}
+
+bool _sameCost(double? a, double? b) =>
+    (a == null) == (b == null) && (a == null || (a - b!).abs() < 0.0005);
+
+// Returns the cost of a pair (§7.4.2): |gap| + |amount gap| / 100 − 3 × similarity.
+double pairCost(int gap, double amountGap, double similarity) =>
+    gap.abs() + amountGap.abs() / 100 - 3 * similarity;
+
+// The comparison of one external transaction with one entry.
+class _Pair {
+  _Pair(this.x, this.e, this.gap, this.similarity, this.namesEqual, this.amountGap)
+      : cost = pairCost(gap, amountGap, similarity);
+  final MatchExternal x;
+  final MatchEntry e;
+  final int gap;
+  final double similarity;
+  final bool namesEqual;
+  final double amountGap;
+  final double cost;
+
+  MatchReason get reason => MatchReason(
+        gap: gap,
+        similarity: similarity,
+        namesEqual: namesEqual,
+        amountDifference: amountGap.abs() < 1e-9 ? null : amountGap,
+      );
+}
+
+int _comparePairs(_Pair a, _Pair b) {
+  int byCost = a.cost.compareTo(b.cost);
+  if (byCost != 0) return byCost;
+  int byDate = a.x.eventDate.compareTo(b.x.eventDate);
+  if (byDate != 0) return byDate;
+  int byKey = a.x.pk.compareTo(b.x.pk);
+  return byKey != 0 ? byKey : a.e.key.compareTo(b.e.key);
+}
+
+class _Engine {
+  _Engine(this.input)
+      : unit = 0.5 / pow(10, input.account.decimals),
+        externals = [...input.externals]..sort((a, b) {
+            int byDate = a.eventDate.compareTo(b.eventDate);
+            return byDate != 0 ? byDate : a.pk.compareTo(b.pk);
+          });
+
+  final MatchInput input;
+  // Half a minor unit: amounts closer than this are equal.
+  final double unit;
+  final List<MatchExternal> externals;
+  final Map<String, MatchOutcome> results = {};
+  final Set<String> usedEntries = {};
+
+  bool done(MatchExternal x) => results.containsKey(x.pk);
+  bool equal(double a, double b) => (a - b).abs() < unit;
+
+  _Pair? pair(MatchExternal x, MatchEntry e) {
+    if (x.amount == null || x.rejected.contains(e.key) || usedEntries.contains(e.key)) return null;
+    int gap = dayGap(x.eventDate, e.date);
+    String display = (x.displayName ?? "").trim().toLowerCase();
+    bool namesEqual = display.isNotEmpty && display == e.name.trim().toLowerCase();
+    double similarity = textSimilarity(e.text, x.text);
+    return _Pair(x, e, gap, similarity, namesEqual, x.amount! - e.total);
+  }
+
+  List<_Pair> exactPairs(int days, {Iterable<MatchEntry>? entries}) => [
+        for (MatchExternal x in externals)
+          if (!done(x))
+            for (MatchEntry e in entries ?? input.entries)
+              if (pair(x, e) case _Pair p when equal(p.x.amount!, e.total) && p.gap.abs() <= days) p,
+      ];
+
+  // Takes the cheapest pairs, each external transaction and entry at most once.
+  List<_Pair> greedy(List<_Pair> pairs) {
+    pairs.sort(_comparePairs);
+    List<_Pair> taken = [];
+    Set<String> takenExternals = {};
+    for (_Pair p in pairs) {
+      if (takenExternals.contains(p.x.pk) || usedEntries.contains(p.e.key)) continue;
+      takenExternals.add(p.x.pk);
+      usedEntries.add(p.e.key);
+      taken.add(p);
+    }
+    return taken;
+  }
+
+  // Whether a pass-1 pair is linked without asking (§7.4.3). `pairs` are every pass-1 candidate
+  // pair, before assignment.
+  bool automatic(_Pair p, List<_Pair> pairs) {
+    if (!input.account.autoLink) return false;
+    if (p.gap < autoLinkEarliestGap || p.gap > autoLinkLatestGap) return false;
+    if (p.similarity < autoLinkSimilarity && !p.namesEqual) return false;
+    double limit = p.cost + autoLinkMargin;
+    return !pairs.any((o) =>
+        o != p && (o.x.pk == p.x.pk || o.e.key == p.e.key) && o.cost < limit);
+  }
+
+  void record(_Pair p, ExternalMatchKind kind, int pass) {
+    results[p.x.pk] = MatchOutcome(
+      kind: kind,
+      entryKey: p.e.key,
+      pass: pass,
+      cost: double.parse(p.cost.toStringAsFixed(4)),
+      reason: p.reason.encode(),
+    );
+  }
+
+  Map<String, MatchOutcome> run() {
+    Map<String, MatchEntry> entriesByKey = {for (MatchEntry e in input.entries) e.key: e};
+
+    // Pass 0: earlier automatic links that still pass pass 1's test stay where they are.
+    for (MatchExternal x in externals) {
+      MatchPrevious? previous = input.previous[x.pk];
+      if (previous?.kind != ExternalMatchKind.autoLinked || previous?.entryKey == null) continue;
+      MatchEntry? e = entriesByKey[previous!.entryKey!];
+      _Pair? p = e == null ? null : pair(x, e);
+      if (p == null || !equal(x.amount!, e!.total) || p.gap.abs() > exactNearDays) continue;
+      usedEntries.add(e.key);
+      record(p, ExternalMatchKind.autoLinked, 1);
+    }
+
+    // Pass 1: exact amount, near.
+    List<_Pair> near = exactPairs(exactNearDays);
+    for (_Pair p in greedy([...near])) {
+      record(p, automatic(p, near) ? ExternalMatchKind.autoLinked : ExternalMatchKind.suggested, 1);
+    }
+
+    // Pass 2: exact amount, far.
+    for (_Pair p in greedy(exactPairs(exactFarDays))) {
+      record(p, ExternalMatchKind.suggested, 2);
+    }
+
+    groupPass();
+    if (input.splitsEnabled) splitPass();
+
+    // Pass 5: same direction, amount within 5 % (at least 1.00).
+    List<_Pair> close = [
+      for (MatchExternal x in externals)
+        if (!done(x) && x.amount != null && x.amount != 0)
+          for (MatchEntry e in input.entries)
+            if (pair(x, e) case _Pair p
+                when p.gap.abs() <= amountDiffersDays &&
+                    e.total.isNegative == x.amount!.isNegative &&
+                    e.total != 0 &&
+                    p.amountGap.abs() <= max(0.05 * x.amount!.abs(), 1.0))
+              p,
+    ];
+    for (_Pair p in greedy(close)) {
+      record(p, ExternalMatchKind.suggested, 5);
+    }
+
+    // Pass 6: exact amount in another wallet.
+    for (_Pair p in greedy(exactPairs(otherAccountDays, entries: input.otherEntries))) {
+      results[p.x.pk] = MatchOutcome(
+        kind: ExternalMatchKind.otherAccountSuggested,
+        entryKey: p.e.key,
+        pass: 6,
+        cost: double.parse(p.cost.toStringAsFixed(4)),
+        reason: MatchReason(
+          gap: p.gap,
+          similarity: p.similarity,
+          namesEqual: p.namesEqual,
+          walletPk: p.e.walletPk,
+        ).encode(),
+      );
+    }
+
+    leftoverPass();
+
+    return {
+      for (MatchExternal x in externals) x.pk: results[x.pk] ?? MatchOutcome.none,
+    };
+  }
+
+  bool sameBookingDay(List<MatchExternal> rows) {
+    DateTime day(MatchExternal x) => x.bookingDate ?? x.eventDate;
+    return rows.every((x) => dayGap(day(rows.first), day(x)) == 0);
+  }
+
+  // Pass 3: 2–3 external transactions that sum to one entry. Rows that share a group reference go
+  // first, then smaller groups, then smaller gaps.
+  void groupPass() {
+    List<MatchEntry> entries = [...input.entries]..sort((a, b) {
+        int byDate = a.date.compareTo(b.date);
+        return byDate != 0 ? byDate : a.key.compareTo(b.key);
+      });
+    for (MatchEntry e in entries) {
+      if (usedEntries.contains(e.key)) continue;
+      List<MatchExternal> window = [
+        for (MatchExternal x in externals)
+          if (!done(x) &&
+              x.amount != null &&
+              !x.rejected.contains(e.key) &&
+              dayGap(x.eventDate, e.date).abs() <= groupDays)
+            x,
+      ];
+      if (window.length < 2 || window.length > subsetSearchLimit) continue;
+      List<MatchExternal>? best;
+      (int, int, int)? bestRank;
+      void consider(List<MatchExternal> group) {
+        double sum = group.fold(0.0, (s, x) => s + x.amount!);
+        if (!equal(sum, e.total)) return;
+        bool mixed = group.any((x) => x.amount!.isNegative != group.first.amount!.isNegative);
+        if (mixed && !sameBookingDay(group)) return;
+        String? ref = group.first.groupRef;
+        bool shared = ref != null && group.every((x) => x.groupRef == ref);
+        int gaps = group.fold(0, (s, x) => s + dayGap(x.eventDate, e.date).abs());
+        (int, int, int) rank = (shared ? 0 : 1, group.length, gaps);
+        if (bestRank == null ||
+            rank.$1 < bestRank!.$1 ||
+            (rank.$1 == bestRank!.$1 &&
+                (rank.$2 < bestRank!.$2 || (rank.$2 == bestRank!.$2 && rank.$3 < bestRank!.$3)))) {
+          best = group;
+          bestRank = rank;
+        }
+      }
+
+      for (int i = 0; i < window.length; i++) {
+        for (int j = i + 1; j < window.length; j++) {
+          consider([window[i], window[j]]);
+          for (int k = j + 1; k < window.length; k++) {
+            consider([window[i], window[j], window[k]]);
+          }
+        }
+      }
+      if (best == null) continue;
+      usedEntries.add(e.key);
+      String groupId = "g:${e.key}";
+      for (MatchExternal x in best!) {
+        int gap = dayGap(x.eventDate, e.date);
+        results[x.pk] = MatchOutcome(
+          kind: ExternalMatchKind.groupSuggested,
+          entryKey: e.key,
+          groupId: groupId,
+          pass: 3,
+          reason: MatchReason(gap: gap).encode(),
+        );
+      }
+    }
+  }
+
+  // Pass 4: one external transaction that equals 2–4 plain transactions of the wallet, all of its
+  // direction. Smaller sets go first, then smaller gaps.
+  void splitPass() {
+    for (MatchExternal x in externals) {
+      if (done(x) || x.amount == null || x.amount == 0) continue;
+      List<MatchEntry> window = [
+        for (MatchEntry e in input.entries)
+          if (!e.composite &&
+              !usedEntries.contains(e.key) &&
+              !x.rejected.contains(e.key) &&
+              e.total != 0 &&
+              e.total.isNegative == x.amount!.isNegative &&
+              dayGap(x.eventDate, e.date).abs() <= groupDays)
+            e,
+      ]..sort((a, b) => a.key.compareTo(b.key));
+      if (window.length < 2 || window.length > subsetSearchLimit) continue;
+      List<MatchEntry>? best;
+      (int, int)? bestRank;
+      void search(int start, List<MatchEntry> chosen, double sum) {
+        if (chosen.length >= 2 && equal(sum, x.amount!)) {
+          int gaps = chosen.fold(0, (s, e) => s + dayGap(x.eventDate, e.date).abs());
+          (int, int) rank = (chosen.length, gaps);
+          if (bestRank == null ||
+              rank.$1 < bestRank!.$1 ||
+              (rank.$1 == bestRank!.$1 && rank.$2 < bestRank!.$2)) {
+            best = [...chosen];
+            bestRank = rank;
+          }
+        }
+        if (chosen.length == 4) return;
+        for (int i = start; i < window.length; i++) {
+          search(i + 1, [...chosen, window[i]], sum + window[i].total);
+        }
+      }
+
+      search(0, [], 0);
+      if (best == null) continue;
+      usedEntries.addAll(best!.map((e) => e.key));
+      results[x.pk] = MatchOutcome(
+        kind: ExternalMatchKind.splitSuggested,
+        entryKeys: [for (MatchEntry e in best!) e.key],
+        pass: 4,
+        reason: MatchReason(gap: dayGap(x.eventDate, best!.first.date)).encode(),
+      );
+    }
+  }
+
+  // Pass 7: transfers between linked accounts, unpaid bills the bank paid, and refunds.
+  void leftoverPass() {
+    Set<String> usedOthers = {};
+    Set<String> usedDues = {};
+    for (MatchExternal x in externals) {
+      if (done(x) || x.amount == null || x.amount == 0) continue;
+
+      // Opposite amounts in two linked accounts within 3 days, or an exchange on the same day.
+      MatchOtherExternal? other;
+      for (MatchOtherExternal o in input.otherExternals) {
+        if (usedOthers.contains(o.pk) || o.amount.isNegative == x.amount!.isNegative) continue;
+        int gap = dayGap(x.eventDate, o.eventDate);
+        bool transfer = o.currency == input.account.currency &&
+            equal(o.amount, -x.amount!) &&
+            gap.abs() <= transferPairDays;
+        bool exchange = o.currency != input.account.currency &&
+            gap == 0 &&
+            (o.kindHint == "exchange" || x.kindHint == "exchange");
+        if (!transfer && !exchange) continue;
+        if (other == null ||
+            dayGap(x.eventDate, other.eventDate).abs() > gap.abs() ||
+            (dayGap(x.eventDate, other.eventDate).abs() == gap.abs() &&
+                o.pk.compareTo(other.pk) < 0)) {
+          other = o;
+        }
+      }
+      if (other != null) {
+        usedOthers.add(other.pk);
+        results[x.pk] = MatchOutcome(
+          kind: ExternalMatchKind.transferSuggested,
+          pass: 7,
+          reason: MatchReason(
+            gap: dayGap(x.eventDate, other.eventDate),
+            otherExternal: other.pk,
+          ).encode(),
+        );
+        continue;
+      }
+
+      // An unpaid recurring entry within 5 % (at least 0.50) and 7 days, or sharing a name word
+      // within 3 days.
+      MatchDue? due;
+      double? dueCost;
+      for (MatchDue d in input.dues) {
+        if (usedDues.contains(d.key) || x.rejected.contains(d.key)) continue;
+        if (d.amount.isNegative != x.amount!.isNegative) continue;
+        int gap = dayGap(d.date, x.eventDate);
+        double similarity = textSimilarity(d.name, x.text);
+        bool close = gap.abs() <= markPaidDays &&
+            (x.amount! - d.amount).abs() <= max(0.05 * d.amount.abs(), 0.5);
+        bool named = gap.abs() <= markPaidWordDays && similarity > 0;
+        if (!close && !named) continue;
+        double cost = pairCost(gap, x.amount! - d.amount, similarity);
+        if (dueCost == null || cost < dueCost || (cost == dueCost && d.key.compareTo(due!.key) < 0)) {
+          due = d;
+          dueCost = cost;
+        }
+      }
+      if (due != null) {
+        usedDues.add(due.key);
+        results[x.pk] = MatchOutcome(
+          kind: ExternalMatchKind.markPaidSuggested,
+          entryKey: due.key,
+          pass: 7,
+          cost: double.parse(dueCost!.toStringAsFixed(4)),
+          reason: MatchReason(
+            gap: dayGap(due.date, x.eventDate),
+            amountDifference: equal(x.amount!, due.amount) ? null : x.amount! - due.amount,
+          ).encode(),
+        );
+        continue;
+      }
+
+      // A credit whose merchant matches an earlier, larger debit within 90 days.
+      if (input.refundsEnabled &&
+          x.amount! > 0 &&
+          (x.merchantKey ?? "").isNotEmpty &&
+          !x.fromPerson) {
+        MatchPastDebit? debit;
+        for (MatchPastDebit d in input.pastDebits) {
+          int gap = dayGap(d.eventDate, x.eventDate);
+          if (d.merchantKey != x.merchantKey || gap < 0 || gap > refundDays) continue;
+          if (d.amount.abs() + unit < x.amount! || x.rejected.contains(d.entryKey)) continue;
+          if (debit == null ||
+              d.eventDate.isAfter(debit.eventDate) ||
+              (d.eventDate == debit.eventDate && d.entryKey.compareTo(debit.entryKey) < 0)) {
+            debit = d;
+          }
+        }
+        if (debit != null) {
+          results[x.pk] = MatchOutcome(
+            kind: ExternalMatchKind.refundSuggested,
+            entryKey: debit.entryKey,
+            pass: 7,
+            reason: MatchReason(gap: dayGap(debit.eventDate, x.eventDate)).encode(),
+          );
+        }
+      }
+    }
+  }
+}
+
+// Returns the engine's result for every external transaction of the input.
+Map<String, MatchOutcome> runMatching(MatchInput input) => _Engine(input).run();

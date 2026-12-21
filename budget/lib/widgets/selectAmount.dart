@@ -15,6 +15,7 @@ import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/contextMenu.dart';
+import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/number_symbols_data.dart';
@@ -52,6 +53,29 @@ NumberPadFormat getNumberPadFormat() {
   }
 }
 
+/// Returns the amount for [digits] typed with automatic decimals: the last
+/// [decimals] digits go after the decimal point, and leading zeros drop.
+String autoDecimalAmount(String digits, int decimals) {
+  digits = digits.replaceFirst(RegExp(r'^0+'), "");
+  if (digits == "") return "";
+  if (decimals <= 0) return digits;
+  digits = digits.padLeft(decimals + 1, "0");
+  int point = digits.length - decimals;
+  return digits.substring(0, point) + "." + digits.substring(point);
+}
+
+/// Returns the digits [amount] stands for under automatic decimals, with
+/// exactly [decimals] digits after the point, so "12.5" with 2 decimals gives
+/// "1250".
+String autoDecimalDigits(String amount, int decimals) {
+  String unsigned = amount.replaceAll("-", "");
+  if (unsigned == "") return "";
+  List<String> parts = unsigned.split(".");
+  if (decimals <= 0) return parts[0];
+  String fraction = parts.length > 1 ? parts[1] : "";
+  return parts[0] + fraction.padRight(decimals, "0").substring(0, decimals);
+}
+
 class SelectAmount extends StatefulWidget {
   SelectAmount({
     Key? key,
@@ -77,6 +101,9 @@ class SelectAmount extends StatefulWidget {
     this.decimals,
     this.amountTappableBuilder,
     this.showCalculation = true,
+    this.enableCalculator = true,
+    this.onClear,
+    this.hideCurrency = false,
   }) : super(key: key);
   final Function(double, String) setSelectedAmount;
   final String amountPassed;
@@ -101,6 +128,12 @@ class SelectAmount extends StatefulWidget {
   final Widget Function(void Function() onLongPress, String amountConverted)?
       amountTappableBuilder;
   final bool showCalculation;
+  final bool enableCalculator;
+  // Shows a "clear" button next to the next button while an amount is typed.
+  // It sets the amount to 0, then runs this callback.
+  final VoidCallback? onClear;
+  // Shows the amount without a currency symbol or code.
+  final bool hideCurrency;
 
   @override
   _SelectAmountState createState() => _SelectAmountState();
@@ -291,12 +324,41 @@ class _SelectAmountState extends State<SelectAmount> {
     super.dispose();
   }
 
+  // Returns whether automatic decimals place the point in the amount: the
+  // setting is on and the amount holds no calculation.
+  bool usesAutoDecimals() {
+    return appStateSettings["autoDecimals"] == true &&
+        !includesOperations(amount, false);
+  }
+
+  // Rebuilds the amount from its digits after [edit] changes them, keeping
+  // its sign. Each digit shifts the point one place, so the point never needs
+  // a key.
+  void setAutoDecimalAmount(String Function(String digits) edit) {
+    int decimals = getDecimals(listen: false);
+    String sign = amount.startsWith("-") ? "-" : "";
+    String digits = edit(autoDecimalDigits(amount, decimals));
+    String next = autoDecimalAmount(digits, decimals);
+    setState(() {
+      amount = next == "" && sign == "-" ? "" : sign + next;
+    });
+    widget.setSelectedAmount(double.tryParse(amount) ?? 0, amount);
+    bottomSheetControllerGlobal.reMeasure();
+  }
+
   void addToAmount(String input, {bool hapticFeedback = true}) {
     if (appStateSettings["numberPadHapticFeedback"] == true && hapticFeedback) {
       if (includesOperations(input, false))
         HapticFeedback.mediumImpact();
       else
         HapticFeedback.selectionClick();
+    }
+    if (usesAutoDecimals()) {
+      if (RegExp(r'^[0-9]+$').hasMatch(input)) {
+        setAutoDecimalAmount((digits) => digits + input);
+        return;
+      }
+      if (input == ".") return;
     }
     // bottomSheetControllerGlobal.snapToExtent(0);
     String amountClone = amount;
@@ -357,6 +419,10 @@ class _SelectAmountState extends State<SelectAmount> {
   void removeToAmount() {
     if (appStateSettings["numberPadHapticFeedback"] == true) {
       HapticFeedback.mediumImpact();
+    }
+    if (usesAutoDecimals() && amount.contains(RegExp(r'[0-9]'))) {
+      setAutoDecimalAmount((digits) => digits.substring(0, digits.length - 1));
+      return;
     }
     // bottomSheetControllerGlobal.snapToExtent(0);
     setState(() {
@@ -475,6 +541,8 @@ class _SelectAmountState extends State<SelectAmount> {
   bool canChange() {
     if (includesOperations(amount, false)) {
       return true;
+    } else if (appStateSettings["autoDecimals"] == true) {
+      return amount.replaceAll(RegExp(r'[^0-9]'), "").length < 15;
     } else if (amount.contains(".") &&
         amount.split(".")[1].length >= getDecimals(listen: false)) {
       return false;
@@ -615,7 +683,7 @@ class _SelectAmountState extends State<SelectAmount> {
           ),
         ),
         widget.enableWalletPicker == false ||
-                Provider.of<AllWallets>(context).list.length <= 1 ||
+                Provider.of<AllWallets>(context).activeWith(selectedWalletPk).length <= 1 ||
                 (widget.hideWalletPickerIfOneCurrency &&
                     Provider.of<AllWallets>(context).allContainSameCurrency())
             ? SizedBox.shrink()
@@ -690,6 +758,8 @@ class _SelectAmountState extends State<SelectAmount> {
             calculateResult(amountConverted),
             currencyKey: widget.currencyKey ??
                 getSelectedWallet(listen: false)?.currency,
+            customSymbol: widget.hideCurrency ? "" : null,
+            forceHideCurrencyName: widget.hideCurrency,
             allDecimals: true,
             forceAllDecimals: doesNotContainOtherNumbers(amount) &&
                 startsWithTwoZeroes(amount) == false &&
@@ -790,7 +860,7 @@ class _SelectAmountState extends State<SelectAmount> {
                   }),
                 ),
               widget.enableWalletPicker == false ||
-                      Provider.of<AllWallets>(context).list.length <= 1 ||
+                      Provider.of<AllWallets>(context).activeWith(selectedWalletPk).length <= 1 ||
                       (widget.hideWalletPickerIfOneCurrency &&
                           Provider.of<AllWallets>(context)
                               .allContainSameCurrency())
@@ -799,7 +869,7 @@ class _SelectAmountState extends State<SelectAmount> {
                       padding: const EdgeInsetsDirectional.only(top: 3),
                       child: SelectChips(
                         allowMultipleSelected: false,
-                        items: Provider.of<AllWallets>(context).list,
+                        items: Provider.of<AllWallets>(context).activeWith(selectedWalletPk),
                         onLongPress: (TransactionWallet? item) {
                           pushRoute(
                             context,
@@ -885,13 +955,41 @@ class _SelectAmountState extends State<SelectAmount> {
                 padding: widget.padding,
                 canChange: canChange,
                 setState: () => setState(() {}),
-                enableCalculator: true,
+                enableCalculator: widget.enableCalculator,
               ),
               SizedBox(height: 15),
               if (widget.hideNextButton == false)
                 Padding(
                   padding: widget.padding,
-                  child: AnimatedSwitcher(
+                  child: Row(
+                    children: [
+                      AnimatedSizeSwitcher(
+                        child: widget.onClear != null &&
+                                amount != "" &&
+                                amount != "0"
+                            ? Padding(
+                                key: ValueKey(1),
+                                padding:
+                                    const EdgeInsetsDirectional.only(end: 10),
+                                child: Button(
+                                  label: "clear".tr(),
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .tertiaryContainer,
+                                  textColor: Theme.of(context)
+                                      .colorScheme
+                                      .onTertiaryContainer,
+                                  onTap: () {
+                                    removeAll();
+                                    widget.setSelectedAmount(0, "");
+                                    widget.onClear!();
+                                  },
+                                ),
+                              )
+                            : SizedBox.shrink(key: ValueKey(2)),
+                      ),
+                      Expanded(
+                        child: AnimatedSwitcher(
                     duration: Duration(milliseconds: 500),
                     child: widget.allowZero || (amount != "" && amount != "0")
                         ? Button(
@@ -923,6 +1021,9 @@ class _SelectAmountState extends State<SelectAmount> {
                             onTap: () {},
                             color: Colors.grey,
                           ),
+                        ),
+                      ),
+                    ],
                   ),
                 )
             ],
@@ -1428,7 +1529,6 @@ class _SelectAmountValueState extends State<SelectAmountValue> {
     }
 
     if (input == "." && widget.enableDecimal == false) return;
-    String amountClone = amount;
     if (input == "." && amount.contains(".")) {
     } else {
       if (amount == "0" || amount == "") {

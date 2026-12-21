@@ -1,0 +1,100 @@
+import 'package:budget/database/cashewSchemaV49.dart';
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart' show getWordedDateShort;
+import 'package:budget/struct/compositeExport.dart';
+import 'package:budget/struct/exchangeRateHistory.dart';
+import 'package:budget/struct/external/externalExport.dart';
+import 'package:budget/struct/settingsTables.dart';
+import 'package:budget/struct/transactionLinks.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:sqlite3/common.dart';
+
+// One Cashcaval feature's part of Export to Cashew. `apply` runs on the snapshot before Cashcaval's tables and
+// columns go, and folds what it can into Cashew's own tables. `lostKey` names, as a translation key,
+// what Cashew's format cannot hold; the export popup lists it.
+class CashewExportStep {
+  const CashewExportStep({required this.apply, this.lostKey});
+  final void Function(CommonDatabase snapshot) apply;
+  final String? lostKey;
+}
+
+// The steps of every Cashcaval feature, in the order they run.
+final List<CashewExportStep> cashewExportSteps = [
+  tableBackedSettingsExportStep,
+  linksExportStep(
+    line: (type, target, date) => "linked-export-note-${type.name}".tr(args: [
+      target,
+      getWordedDateShort(date, includeYear: true, showTodayTomorrow: false),
+    ]),
+  ),
+  compositesExportStep,
+  fixedRatesExportStep(
+    line: (origin, label) => (origin == FixedRateOrigin.statement
+            ? "statement-rate-note"
+            : "fixed-rate-note")
+        .tr(args: [label.toString()]),
+  ),
+  externalAccountsExportStep,
+];
+
+// The newest delete log type Cashew 6.x knows (Tag). Cashcaval's own types come after it.
+final int newestCashewDeleteLogType = DeleteLogType.Tag.index;
+
+List<String> _columnsOf(CommonDatabase db, String table) => [
+  for (Row row in db.select('PRAGMA table_info("$table")'))
+    row['name'] as String,
+];
+
+// Rebuilds a Cashew table from its v49 statement when Cashcaval added columns to it, keeping its rows.
+void _rebuildAsCashewTable(CommonDatabase snapshot, String table) {
+  String temporary = '__cashew_$table';
+  snapshot.execute('DROP TABLE IF EXISTS "$temporary"');
+  snapshot.execute(
+    cashewV49Tables[table]!.replaceFirst('"$table"', '"$temporary"'),
+  );
+  List<String> cashewColumns = _columnsOf(snapshot, temporary);
+  List<String> columns = _columnsOf(snapshot, table);
+  if (columns.toSet().containsAll(cashewColumns) &&
+      columns.length == cashewColumns.length) {
+    snapshot.execute('DROP TABLE "$temporary"');
+    return;
+  }
+  String shared = cashewColumns
+      .where(columns.contains)
+      .map((column) => '"$column"')
+      .join(', ');
+  snapshot.execute(
+    'INSERT INTO "$temporary" ($shared) SELECT $shared FROM "$table"',
+  );
+  snapshot.execute('DROP TABLE "$table"');
+  snapshot.execute('ALTER TABLE "$temporary" RENAME TO "$table"');
+}
+
+// Turns a snapshot of Cashcaval's database into a file Cashew 6.x can import: runs each feature's step,
+// drops the tables Cashew lacks, rebuilds the Cashew tables that gained columns, removes delete logs
+// of Cashcaval's own types, and marks the file as Cashew's schema 49.
+void prepareCashewExport(
+  CommonDatabase snapshot, {
+  List<CashewExportStep>? steps,
+}) {
+  for (CashewExportStep step in steps ?? cashewExportSteps) {
+    step.apply(snapshot);
+  }
+  for (Row row in snapshot.select(
+    "SELECT name FROM sqlite_master "
+    "WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+  )) {
+    String table = row['name'] as String;
+    if (!cashewV49Tables.containsKey(table)) {
+      snapshot.execute('DROP TABLE "$table"');
+    }
+  }
+  for (String table in cashewV49Tables.keys) {
+    _rebuildAsCashewTable(snapshot, table);
+  }
+  snapshot.execute('DELETE FROM delete_logs WHERE type > ?', [
+    newestCashewDeleteLogType,
+  ]);
+  snapshot.execute('PRAGMA user_version = $newestCashewSchemaVersion');
+  snapshot.execute('PRAGMA application_id = 0');
+}

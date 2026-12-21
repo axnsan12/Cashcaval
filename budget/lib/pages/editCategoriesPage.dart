@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/struct/compositeSelection.dart';
+import 'package:budget/struct/compositeTransactions.dart' show deleteItems;
 import 'package:budget/pages/addCategoryPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
@@ -201,6 +203,11 @@ class _EditCategoriesPageState extends State<EditCategoriesPage> {
                                       category.categoryPk] ??
                                   [];
                           return EditRowEntry(
+                            archived: category.archived,
+                            onToggleArchived: () =>
+                                database.createOrUpdateCategory(category
+                                    .copyWith(archived: !category.archived)),
+                            opacity: category.archived ? 0.5 : 1,
                             canReorder: searchValue == "" &&
                                 categoriesToShow.length != 1,
                             currentReorder:
@@ -549,15 +556,24 @@ Future<DeletePopupAction?> deleteCategoryPopup(
         : (await database.getAllTransactionsFromCategory(category.categoryPk))
             .length;
     dynamic result = true;
+    // Items of receipts in a deleted category go, and their receipts' totals change.
+    int receiptItems = isSubCategory
+        ? 0
+        : await itemCountInCategory(database, category.categoryPk);
     if (transactionsFromCategoryLength > 0) {
       result = await openPopup(
         context,
         title: isSubCategory
             ? "remove-all-transactions-from-subcategory-question".tr()
             : "delete-all-transactions-question".tr(),
-        description: isSubCategory
-            ? "delete-subcategory-merge-warning".tr()
-            : "delete-category-merge-warning".tr(),
+        description: (isSubCategory
+                ? "delete-subcategory-merge-warning".tr()
+                : "delete-category-merge-warning".tr()) +
+            (receiptItems > 0
+                ? "\n\n" +
+                    "category-includes-receipt-items"
+                        .tr(args: [receiptItems.toString()])
+                : ""),
         icon: appStateSettings["outlinedIcons"]
             ? Icons.warning_outlined
             : Icons.warning_rounded,
@@ -593,6 +609,10 @@ Future<DeletePopupAction?> deleteCategoryPopup(
         popRoute(context);
       }
       openLoadingPopupTryCatch(() async {
+        if (receiptItems > 0) {
+          await deleteItems(
+              database, await itemPksInCategory(database, category.categoryPk));
+        }
         await database.deleteCategory(category.categoryPk, category.order);
         openSnackbar(
           SnackbarMessage(

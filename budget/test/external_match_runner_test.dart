@@ -1,0 +1,330 @@
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/struct/external/entryCallbacks.dart';
+import 'package:budget/struct/external/externalImporter.dart';
+import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/matchRunner.dart';
+import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers/matching_fixture.dart';
+
+// The matching engine against the database (docs/features/external-accounts.md §7.4, §5.6, §9):
+// what qualifies as a candidate, writes on change, decisions over matches, the queue's conflicts,
+// settle-ups, and links that follow a split or a merge. Data is invented.
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  MatchingFixture f = MatchingFixture();
+  DateTime nov(int day, [int hour = 12]) => DateTime(2026, 11, day, hour);
+  DateTime dec(int day, [int hour = 12]) => DateTime(2026, 12, day, hour);
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    global.sharedPreferences = await SharedPreferences.getInstance();
+    registerExternalEntryCallbacks(() => f.db);
+  });
+  setUp(() => f.setUp());
+  tearDown(() => f.tearDown());
+
+  test("writes the matches once and nothing on a second run", () async {
+    await f.notify([MatchingFixture.row(nov(3), -23.4, "ZIPRIDE *TRIP")]);
+    await f.cashcaval("t1", "Zipride", -23.4, nov(3));
+    MatchRunResult first = await f.run();
+    expect(first.writes, 1);
+    ExternalMatch? m = await f.matchOf("ZIPRIDE");
+    expect(m!.kind, ExternalMatchKind.autoLinked);
+    expect(entryKey(m.entryRef!), "t:t1");
+    MatchRunResult second = await f.run();
+    expect(second.writes, 0);
+  });
+
+  test("a composite is one candidate with its total, and its items never match alone", () async {
+    await f.cashcaval("p1", "Pizza", -30, dec(6));
+    await f.cashcaval("p2", "Drinks", -60, dec(6));
+    CashcavalEntryRef composite = await combineIntoComposite(f.db, ["p1", "p2"], name: "Pizzeria");
+    await f.notify([
+      MatchingFixture.row(dec(6), -90, "PIZZERIA NAPOLI"),
+      MatchingFixture.row(dec(6, 20), -30, "PIZZA CORNER"),
+    ]);
+    await f.run();
+    expect((await f.matchOf("NAPOLI"))!.entryRef, composite);
+    expect((await f.matchOf("CORNER"))?.kind ?? ExternalMatchKind.none, ExternalMatchKind.none);
+  });
+
+  test("transfer legs are candidates, other balance corrections are not", () async {
+    await f.cashcaval("leg-dest", "Settle up", 60, dec(8, 12), wallet: "pending", category: "0");
+    await f.cashcaval("leg-src", "Settle up", -60, dec(8, 12), wallet: "card", category: "0",
+        paired: "leg-dest");
+    await f.cashcaval("fix", "Correction", -15, dec(9), category: "0");
+    await f.notify([
+      MatchingFixture.row(dec(8), -60, "TUDOR SAVA", kindHint: "transfer"),
+      MatchingFixture.row(dec(9), -15, "ADJUSTMENT"),
+    ]);
+    await f.run();
+    expect(entryKey((await f.matchOf("TUDOR"))!.entryRef!), "t:leg-src");
+    expect((await f.matchOf("ADJUSTMENT"))?.kind ?? ExternalMatchKind.none, ExternalMatchKind.none);
+  });
+
+  test("a paired leg in a mirrored pending reimbursements account matches as a plain transaction",
+      () async {
+    await f.cashcaval("leg-dest", "Pizza share", 60, dec(8, 12), wallet: "pending", category: "0");
+    await f.cashcaval("leg-src", "Pizza share", -60, dec(8, 12), wallet: "card", category: "0",
+        paired: "leg-dest");
+    ExternalAccount mirror = await f.db.externalAccountsDao.createAccount(
+      walletPk: "pending",
+      currency: "ron",
+      name: "Friends ledger",
+      kind: ExternalAccountKind.other,
+      matchFrom: DateTime(2026, 10, 1),
+    );
+    ExternalSource api = await f.db.externalAccountsDao
+        .sourceOfKind(mirror.externalAccountPk, ExternalSourceKind.api, label: "Ledger");
+    await ExternalImporter(f.db).apply(ExternalImportRequest(
+      accountPk: mirror.externalAccountPk,
+      sourcePk: api.externalSourcePk,
+      rows: [MatchingFixture.row(dec(8), 60, "Pizza share")],
+    ));
+    await runMatchingForAccount(f.db, mirror.externalAccountPk);
+    ExternalMatch m = await (f.db.select(f.db.externalMatches)
+          ..where((m) => m.externalAccountFk.equals(mirror.externalAccountPk)))
+        .getSingle();
+    expect(m.kind, ExternalMatchKind.autoLinked);
+    expect(entryKey(m.entryRef!), "t:leg-dest");
+  });
+
+  test("a decision wins over the engine, and its entry is taken for other rows", () async {
+    await f.notify([
+      MatchingFixture.row(nov(4, 8), -9.5, "CAFE LUNA"),
+      MatchingFixture.row(nov(4, 9), -9.5, "CAFE LUNA BAR"),
+    ]);
+    await f.cashcaval("c1", "Cafe Luna", -9.5, nov(4));
+    await f.cashcaval("c2", "Coffee", -9.5, nov(4));
+    await f.run();
+    ExternalTransaction bar = await f.external("LUNA BAR");
+    await linkExternal(f.db, bar.externalTransactionPk, const CashcavalEntryRef(transactionPk: "c1"));
+    ExternalMatchDecision? d = await f.db.externalAccountsDao.decisionOf(bar.externalTransactionPk);
+    expect(d!.kind, ExternalDecisionKind.confirmed);
+    List<ExternalTransaction> all = await f.db.select(f.db.externalTransactions).get();
+    ExternalTransaction other = all.firstWhere((x) => x.externalTransactionPk != bar.externalTransactionPk);
+    ExternalMatch? m = await (f.db.select(f.db.externalMatches)
+          ..where((m) => m.externalTransactionFk.equals(other.externalTransactionPk)))
+        .getSingleOrNull();
+    expect(entryKey(m!.entryRef!), "t:c2");
+  });
+
+  test("Not this rejects the candidate, and the engine tries the next one", () async {
+    await f.notify([MatchingFixture.row(nov(10), -52.1, "TELCO PLUS")]);
+    await f.cashcaval("a", "Telco", -52.1, nov(10));
+    await f.cashcaval("b", "Phone", -52.1, nov(11));
+    await f.run();
+    ExternalTransaction x = await f.external("TELCO");
+    expect(entryKey((await f.matchOf("TELCO"))!.entryRef!), "t:a");
+    await rejectCandidate(f.db, x.externalTransactionPk, const CashcavalEntryRef(transactionPk: "a"));
+    expect(entryKey((await f.matchOf("TELCO"))!.entryRef!), "t:b");
+    expect((await f.decisionOf("TELCO"))!.rejectedEntryRefs, ["t:a"]);
+  });
+
+  group("conflicts", () {
+    test("deleting a linked Cashcaval transaction raises Cashcaval transaction deleted", () async {
+      await f.notify([MatchingFixture.row(nov(20), -15, "CITY PARKING")]);
+      await f.cashcaval("park", "Parking", -15, nov(20));
+      await f.run();
+      ExternalTransaction x = await f.external("PARKING");
+      await linkExternal(f.db, x.externalTransactionPk, const CashcavalEntryRef(transactionPk: "park"));
+      await f.db.deleteTransaction("park");
+      ReviewQueue queue = await loadReviewQueue(f.db, f.account);
+      expect(queue.conflicts.map((c) => c.kind), [ExternalConflict.entryDeleted]);
+    });
+
+    test("editing a linked amount raises Amounts differ until the user keeps it", () async {
+      // An automatic link whose amounts stop agreeing drops back to a suggestion; a link the user
+      // confirmed stays and shows the conflict.
+      await f.notify([MatchingFixture.row(dec(12), -61.18, "BOOKNOOK LISBOA")]);
+      await f.cashcaval("book", "Booknook", -61.18, dec(12));
+      await f.run();
+      await linkExternal(f.db, (await f.external("BOOKNOOK")).externalTransactionPk,
+          const CashcavalEntryRef(transactionPk: "book"));
+      Transaction t = (await f.db.tryGetTransactionFromPk("book"))!;
+      await f.db.createOrUpdateTransaction(t.copyWith(amount: -59.64), originalTransaction: t);
+      await f.run();
+      ReviewQueue queue = await loadReviewQueue(f.db, f.account);
+      expect(queue.conflicts.map((c) => c.kind), [ExternalConflict.amountsDiffer]);
+      await acceptDifference(f.db, (await f.external("BOOKNOOK")).externalTransactionPk);
+      expect((await loadReviewQueue(f.db, f.account)).conflicts, isEmpty);
+    });
+
+    test("two Cashcaval entries with one name fit one bank row", () async {
+      await f.notify([MatchingFixture.row(dec(9), -84, "FRESHMART 0423")]);
+      await f.cashcaval("f1", "FreshMart", -84, dec(9, 10));
+      await f.cashcaval("f2", "FreshMart", -84, dec(9, 18));
+      await f.run();
+      ReviewQueue queue = await loadReviewQueue(f.db, f.account);
+      expect(queue.conflicts.single.kind, ExternalConflict.duplicateInCashcaval);
+      expect(queue.conflicts.single.duplicates, hasLength(2));
+    });
+  });
+
+  test("the queue sorts rows into Suggested, Unmatched and Matched", () async {
+    await f.notify([
+      MatchingFixture.row(nov(2), -1500, "ILINCA BRAD", note: "november"),
+      MatchingFixture.row(nov(2, 13), -1500, "AUTOFIX SERVICE SRL"),
+      MatchingFixture.row(dec(1), -12.5, "MONTHLY CARD FEE"),
+    ]);
+    await f.cashcaval("rent", "Rent Ilinca", -1500, nov(1));
+    await f.cashcaval("car", "Car service", -1500, nov(2));
+    await f.run();
+    ReviewQueue queue = await loadReviewQueue(f.db, f.account);
+    expect(queue.suggested.single.entry!.key, "t:rent");
+    expect(queue.unmatched.single.x.counterparty, "MONTHLY CARD FEE");
+    expect(queue.matched.single.$2.key, "t:car");
+    expect(queue.badgeCount, 2);
+  });
+
+  test("a friend's payment becomes a settle-up with the pending reimbursements account", () async {
+    await f.notify([
+      MatchingFixture.row(dec(8), 60, "TUDOR SAVA", note: "pizza friday", kindHint: "transfer"),
+    ]);
+    await f.run();
+    ReviewQueue queue = await loadReviewQueue(f.db, f.account);
+    ReviewRow row = queue.unmatched.single;
+    expect(row.fromPerson, isTrue);
+    String? leg = await settleUp(f.db, row.pk, pendingWalletPk: "pending");
+    Transaction here = (await f.db.tryGetTransactionFromPk(leg!))!;
+    expect(here.walletFk, "card");
+    expect(here.amount, 60);
+    Transaction there = await (f.db.select(f.db.transactions)
+          ..where((t) => t.walletFk.equals("pending")))
+        .getSingle();
+    expect(there.amount, -60);
+    expect(there.pairedTransactionFk, here.transactionPk);
+    ExternalMatchDecision d = (await f.db.externalAccountsDao.decisionOf(row.pk))!;
+    expect(d.kind, ExternalDecisionKind.created);
+    expect(entryKey(d.entryRef!), "t:" + leg);
+    expect((await loadReviewQueue(f.db, f.account)).badgeCount, 0);
+  });
+
+  test("quick add uses the rename rule's category and records the row as created", () async {
+    await f.db.externalAccountsDao.saveRule(MerchantRenameRulesCompanion.insert(
+      pattern: "MONTHLY CARD FEE*",
+      displayName: "Card fee",
+      categoryFk: const Value("fees"),
+      origin: RenameRuleOrigin.manual,
+    ));
+    await f.notify([MatchingFixture.row(dec(1), -12.5, "MONTHLY CARD FEE")]);
+    ExternalTransaction x = await f.external("CARD FEE");
+    String? pk = await quickAddExternal(f.db, x.externalTransactionPk);
+    Transaction t = (await f.db.tryGetTransactionFromPk(pk!))!;
+    expect(t.name, "Card fee");
+    expect(t.categoryFk, "fees");
+    expect(t.dateCreated, dec(1, 12));
+    expect((await f.db.externalAccountsDao.decisionOf(x.externalTransactionPk))!.kind,
+        ExternalDecisionKind.created);
+  });
+
+  test("ignore everything before a day moves Match from", () async {
+    await f.notify([MatchingFixture.row(nov(3), -5, "KIOSK"), MatchingFixture.row(dec(3), -7, "KIOSK B")]);
+    await f.run();
+    await ignoreBefore(f.db, f.accountPk, dec(1));
+    ReviewQueue queue = await loadReviewQueue(f.db, (await f.db.externalAccountsDao.getAccount(f.accountPk))!);
+    expect(queue.unmatched.map((r) => r.x.counterparty), ["KIOSK B"]);
+  });
+
+  test("Undo puts back the decision a link replaced", () async {
+    await f.notify([MatchingFixture.row(nov(10), -52.1, "TELCO PLUS")]);
+    await f.cashcaval("a", "Phone", -52.1, nov(12));
+    await f.run();
+    ExternalTransaction x = await f.external("TELCO");
+    ExternalMatchDecision? before = await f.db.externalAccountsDao.decisionOf(x.externalTransactionPk);
+    await linkExternal(f.db, x.externalTransactionPk, const CashcavalEntryRef(transactionPk: "a"));
+    expect((await loadReviewQueue(f.db, f.account)).badgeCount, 0);
+    await restoreDecision(f.db, x.externalTransactionPk, before);
+    ReviewQueue queue = await loadReviewQueue(f.db, f.account);
+    expect(queue.suggested.single.entry!.key, "t:a");
+  });
+
+  test("rows merged and split by hand stay that way", () async {
+    await f.notify([MatchingFixture.row(nov(5), -12, "CAFE LUNA")]);
+    await f.statement([MatchingFixture.row(nov(5), -12.5, "LUNA COFFEE BAR", booked: nov(7))],
+        DateTime(2026, 11, 1), DateTime(2026, 11, 30));
+    List<ExternalTransaction> two = await f.db.select(f.db.externalTransactions).get();
+    expect(two, hasLength(2));
+    ExternalTransaction luna = await f.external("CAFE LUNA");
+    ExternalTransaction bar = await f.external("COFFEE BAR");
+    expect(await mergeExternalByHand(f.db, bar.externalTransactionPk, luna.externalTransactionPk), isTrue);
+    ExternalTransaction merged = (await f.db.select(f.db.externalTransactions).get()).single;
+    expect(merged.mergeLocked, isTrue);
+    expect(merged.amount, -12.5);
+    List<ExternalSourceRow> rows = await (f.db.select(f.db.externalSourceRows)
+          ..where((r) => r.externalTransactionFk.equals(merged.externalTransactionPk)))
+        .get();
+    expect(rows, hasLength(2));
+    ExternalSourceRow notification =
+        rows.firstWhere((r) => r.externalSourceFk == f.notifications.externalSourcePk);
+    String? split = await splitExternalSources(
+        f.db, merged.externalTransactionPk, {notification.externalSourceRowPk});
+    expect(split, isNotNull);
+    List<ExternalTransaction> after = await f.db.select(f.db.externalTransactions).get();
+    expect(after.map((x) => x.amount).toSet(), {-12.0, -12.5});
+    expect(after.every((x) => x.mergeLocked), isTrue);
+    await repairExternalAccounts(f.db, convertAmounts: false);
+    expect(await f.db.select(f.db.externalTransactions).get(), hasLength(2));
+  });
+
+  group("links follow splits and merges", () {
+    test("splitting a linked transaction moves its decision and rejected refs to the composite",
+        () async {
+      await f.notify([MatchingFixture.row(dec(6), -90, "PIZZERIA NAPOLI")]);
+      await f.cashcaval("pz", "Pizzeria", -90, dec(6));
+      await f.cashcaval("other", "Pizza place", -90, dec(7));
+      await f.run();
+      ExternalTransaction x = await f.external("NAPOLI");
+      await rejectCandidate(f.db, x.externalTransactionPk, const CashcavalEntryRef(transactionPk: "other"));
+      await linkExternal(f.db, x.externalTransactionPk, const CashcavalEntryRef(transactionPk: "pz"));
+      Transaction t = (await f.db.tryGetTransactionFromPk("pz"))!;
+      CompositeDraft draft = draftFromTransaction(t)
+        ..items = [
+          CompositeItemDraft(name: "Pizza", amount: -30, kind: CompositeItemKind.expense, categoryPk: "food"),
+          CompositeItemDraft(name: "Share", amount: -60, kind: CompositeItemKind.expense, categoryPk: "food"),
+        ];
+      String? compositePk = await saveComposite(f.db, draft);
+      ExternalMatchDecision d = (await f.db.externalAccountsDao.decisionOf(x.externalTransactionPk))!;
+      expect(entryKey(d.entryRef!), "c:" + compositePk!);
+      expect(d.rejectedEntryRefs, ["t:other"]);
+
+      String? survivor = await mergeComposite(f.db, compositePk, "food");
+      d = (await f.db.externalAccountsDao.decisionOf(x.externalTransactionPk))!;
+      expect(entryKey(d.entryRef!), "t:" + survivor!);
+    });
+
+    test("deleting a linked composite raises Cashcaval transaction deleted", () async {
+      await f.cashcaval("p1", "Pizza", -30, dec(6));
+      await f.cashcaval("p2", "Share", -60, dec(6));
+      CashcavalEntryRef ref = await combineIntoComposite(f.db, ["p1", "p2"], name: "Pizzeria");
+      await f.notify([MatchingFixture.row(dec(6), -90, "PIZZERIA NAPOLI")]);
+      ExternalTransaction x = await f.external("NAPOLI");
+      await linkExternal(f.db, x.externalTransactionPk, ref);
+      await deleteComposite(f.db, ref.compositePk!);
+      ReviewQueue queue = await loadReviewQueue(f.db, f.account);
+      expect(queue.conflicts.map((c) => c.kind), [ExternalConflict.entryDeleted]);
+    });
+
+    test("Combine stores the ref that combineIntoComposite returns", () async {
+      await f.notify([MatchingFixture.row(dec(6), -90, "PIZZERIA NAPOLI")]);
+      await f.cashcaval("p1", "Pizza", -30, dec(6));
+      await f.cashcaval("p2", "Share", -60, dec(6));
+      await f.run();
+      ExternalMatch m = (await f.matchOf("NAPOLI"))!;
+      expect(m.kind, ExternalMatchKind.splitSuggested);
+      CashcavalEntryRef ref = await combineAndLink(
+          f.db, m.externalTransactionFk, m.entryRefs!.map((k) => entryRefOfKey(k).transactionPk!).toList());
+      ExternalMatchDecision d = (await f.db.externalAccountsDao.decisionOf(m.externalTransactionFk))!;
+      expect(d.entryRef, ref);
+      expect(ref.compositePk, isNotNull);
+    });
+  });
+}

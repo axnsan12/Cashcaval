@@ -28,6 +28,8 @@ class EditRowEntry extends StatelessWidget {
     this.extraIcon,
     this.onExtra,
     this.extraWidget,
+    this.archived,
+    this.onToggleArchived,
     this.extraWidgetsBelow,
     this.showMoreWidget,
     this.hideReorder = false,
@@ -51,6 +53,9 @@ class EditRowEntry extends StatelessWidget {
   final IconData? extraIcon;
   final VoidCallback? onExtra;
   final Widget? extraWidget;
+  // Shows an archive toggle when both are set.
+  final bool? archived;
+  final VoidCallback? onToggleArchived;
   final List<Widget>? extraWidgetsBelow;
   final Function()? onTap;
   final Widget? showMoreWidget;
@@ -169,6 +174,32 @@ class EditRowEntry extends StatelessWidget {
                                 : SizedBox.shrink(),
                             hasMoreOptionsIcon
                                 ? HasMoreOptionsIcon()
+                                : SizedBox.shrink(),
+                            archived != null && onToggleArchived != null
+                                ? Tappable(
+                                    color: Colors.transparent,
+                                    borderRadius: borderRadius,
+                                    child: Container(
+                                      alignment: iconAlignment,
+                                      height: disableIntrinsicContentHeight
+                                          ? extraButtonHeight
+                                          : double.infinity,
+                                      width: 40,
+                                      child: ScaledAnimatedSwitcher(
+                                        keyToWatch: archived.toString(),
+                                        child: Icon(archived!
+                                            ? appStateSettings["outlinedIcons"]
+                                                ? Icons.visibility_off_outlined
+                                                : Icons.visibility_off_rounded
+                                            : appStateSettings["outlinedIcons"]
+                                                ? Icons.visibility_outlined
+                                                : Icons.visibility_rounded),
+                                      ),
+                                    ),
+                                    onTap: disableActions
+                                        ? null
+                                        : onToggleArchived,
+                                  )
                                 : SizedBox.shrink(),
                             extraWidget ?? SizedBox.shrink(),
                             canDelete

@@ -268,7 +268,7 @@ class HexColor extends Color {
     }
   }
 
-  HexColor(final String? hexColor, {final Color? defaultColor})
+  HexColor(String? hexColor, {Color? defaultColor})
       : super(_getColorFromHex(hexColor, defaultColor, context));
 }
 
@@ -335,6 +335,24 @@ const ColorFilter greyScale = ColorFilter.matrix(<double>[
   1,
   0,
 ]);
+
+const Color defaultAccentColor = Color(0xFF1B447A);
+
+// Returns the accent color to store: the system's accent when this device has one, otherwise the
+// stored color, otherwise the default. A browser has no system accent, so it keeps the color that
+// another device synced.
+String resolvedAccentColor({String? stored, String? system}) =>
+    system ?? stored ?? toHexString(defaultAccentColor)!;
+
+// Sets the accentColor setting from the system's accent when accentSystemColor is on. Call it after
+// loading or restoring settings.
+Future<void> resolveAccentColorSetting() async {
+  String? system = appStateSettings["accentSystemColor"] == true
+      ? await getAccentColorSystemString()
+      : null;
+  appStateSettings["accentColor"] = resolvedAccentColor(
+      stored: appStateSettings["accentColor"], system: system);
+}
 
 Future<String?> getAccentColorSystemString() async {
   if (supportsSystemColor() && appStateSettings["accentSystemColor"] == true) {
@@ -601,7 +619,12 @@ ThemeData generateThemeDataWithExtension(
     themeData: themeData,
   );
 
+  // Pages take colorScheme.background, the color Cashew's widgets paint behind rows and sections.
+  // Flutter's Material 3 defaults take colorScheme.surface, a lighter tone in dark mode.
+  Color background = themeData.colorScheme.background;
   return themeData.copyWith(
+    canvasColor: background,
+    scaffoldBackgroundColor: background,
     extensions: <ThemeExtension<dynamic>>[colors],
     appBarTheme: AppBarTheme(
       systemOverlayStyle: getSystemUiOverlayStyle(colors, brightness),

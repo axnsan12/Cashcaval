@@ -4,33 +4,92 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/struct/transactionLinks.dart';
+import 'package:budget/struct/csvDateFormat.dart';
+import 'package:budget/struct/csvParsing.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/localBackups.dart';
+import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/exportCSV.dart';
-import 'package:budget/widgets/outlinedButtonStacked.dart';
+import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/importCSVDateFormat.dart';
+import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/tableEntry.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/progressBar.dart';
 import 'package:budget/widgets/settingsContainers.dart';
-import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
-import 'package:budget/struct/commonDateFormats.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart';
 import 'package:drift/drift.dart' hide Column, Table;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
-import 'dart:io';
 import 'package:csv/csv.dart';
 import 'package:flutter_charset_detector/flutter_charset_detector.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:provider/provider.dart';
 import 'package:http/http.dart' as http;
+import 'package:budget/struct/compositeExport.dart';
+// Cashcaval: the rename rules of a CSV import (RR-10).
+import 'package:budget/struct/csvRenameRules.dart';
+import 'package:budget/struct/renameRules.dart' show RenameRule;
+import 'package:budget/widgets/importCSVRenameRules.dart';
+
+/// The answers of the popup shown before a CSV import.
+enum CsvImportBackupChoice { cancel, proceed, backUpFirst }
+
+/// Asks the user to back up before a CSV import, which cannot easily be
+/// undone. With [offerBackUp], a third button makes a Data Recovery backup
+/// first. Dismissing the popup counts as Cancel.
+Future<CsvImportBackupChoice> askBackupBeforeCsvImport(
+  BuildContext context, {
+  bool offerBackUp = !kIsWeb,
+}) async {
+  dynamic result = await openPopup(
+    context,
+    icon: appStateSettings["outlinedIcons"]
+        ? Icons.warning_amber_outlined
+        : Icons.warning_amber_rounded,
+    title: "backup-before-import".tr(),
+    description: "backup-before-import-description".tr(),
+    onCancelLabel: "cancel".tr(),
+    onCancel: () => popRoute(context, CsvImportBackupChoice.cancel),
+    onSubmitLabel: "continue".tr(),
+    onSubmit: () => popRoute(context, CsvImportBackupChoice.proceed),
+    onExtraLabel2: offerBackUp ? "back-up-and-continue".tr() : null,
+    onExtra2: () => popRoute(context, CsvImportBackupChoice.backUpFirst),
+  );
+  if (result is CsvImportBackupChoice) return result;
+  return CsvImportBackupChoice.cancel;
+}
+
+/// Shows [askBackupBeforeCsvImport] and makes the Data Recovery backup when
+/// the user asks for it. Returns whether the import goes ahead.
+Future<bool> confirmBackupBeforeCsvImport(BuildContext context) async {
+  CsvImportBackupChoice choice = await askBackupBeforeCsvImport(context);
+  if (choice == CsvImportBackupChoice.cancel) return false;
+  if (choice == CsvImportBackupChoice.backUpFirst) {
+    dynamic backup = await openLoadingPopupTryCatch(
+      () => createLocalBackup(),
+      context: context,
+    );
+    if (backup == null) return false;
+    openSnackbar(
+      SnackbarMessage(
+        title: "backup-created".tr(),
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.check_circle_outline_outlined
+            : Icons.check_circle_outline_rounded,
+      ),
+    );
+  }
+  return true;
+}
 
 class ImportCSV extends StatefulWidget {
   const ImportCSV({Key? key}) : super(key: key);
@@ -53,19 +112,17 @@ class _ImportCSVState extends State<ImportCSV> {
 
   Future<String?> _getCSVStringFromBackupFile() async {
     dynamic csvStringOut = await openLoadingPopupTryCatch(() async {
-      FilePickerResult? result = await FilePicker.platform.pickFiles(
+      PlatformFile? pickedFile = await FilePicker.pickFile(
         allowedExtensions: ['csv'],
         type: FileType.custom,
       );
 
-      if (result != null) {
+      if (pickedFile != null) {
         String csvString;
+        Uint8List fileBytes = await pickedFile.readAsBytes();
         if (kIsWeb) {
-          List<int> fileBytes = result.files.single.bytes!;
           csvString = utf8.decode(fileBytes);
         } else {
-          File file = File(result.files.single.path ?? "");
-          Uint8List fileBytes = await file.readAsBytes();
           DecodingResult decoded = await CharsetDetector.autoDecode(fileBytes);
           csvString = decoded.string;
         }
@@ -104,32 +161,17 @@ class _ImportCSVState extends State<ImportCSV> {
   Future<void> _assignColumns(String csvString,
       {bool importFromSheets = false}) async {
     try {
-      List<List<String>> fileContents = CsvToListConverter().convert(
-        csvString,
-        eol: '\n',
-        shouldParseNumbers: false,
-      );
-      int maxColumns = fileContents.fold(
-          0, (prev, element) => element.length > prev ? element.length : prev);
-
-      // Add missing values to rows with fewer columns
-      fileContents = fileContents
-          .map((row) => row + List.filled(maxColumns - row.length, ""))
-          .toList();
-
-      // Remove blank rows
-      fileContents = fileContents
-          .where((list) => list.any((element) => element.trim().isNotEmpty))
-          .toList();
-
-      int headersIndex =
-          _findListIndexWithMultipleNonEmptyStrings(fileContents) ?? 0;
+      List<List<String>> fileContents = readCsvRows(csvString);
+      int headersIndex = csvHeaderRowIndex(fileContents);
       List<String> headers = fileContents[headersIndex];
-      List<String> firstEntry = fileContents[
-          _findListIndexWithMultipleNonEmptyStrings(fileContents,
-                  afterIndex: headersIndex) ??
-              1];
-      String dateFormat = "";
+      int firstEntryIndex = csvFirstEntryRowIndex(fileContents, headersIndex);
+      List<String> firstEntry = fileContents[firstEntryIndex];
+      // Returns the values of column [index] in every row being imported.
+      List<String> dateColumn(int index) => [
+            if (index >= 0)
+              for (List<String> row in fileContents.skip(firstEntryIndex))
+                index < row.length ? row[index] : "",
+          ];
       Map<String, Map<String, dynamic>> assignedColumns = {
         "date": {
           "displayName": "date",
@@ -194,11 +236,22 @@ class _ImportCSVState extends State<ImportCSV> {
             _getHeaderIndex(headers, setHeaderValue);
       }
 
+      String locale = context.locale.toString();
+      CsvDateFormatController dateFormatController = CsvDateFormatController(
+        values: dateColumn(assignedColumns["date"]!["setHeaderIndex"]),
+        preferDayFirst: csvPreferDayFirst(appStateSettings, locale),
+        locale: locale,
+      );
+      // Cashcaval: the rename rules switch reads the Title column (RR-10).
+      CsvRenameRulesController renameRules = CsvRenameRulesController(
+          titles: dateColumn(assignedColumns["name"]!["setHeaderIndex"]))
+        ..load(database);
+
       // Skip assigning columns, if they used the template this will succeed
       if (importFromSheets) {
         try {
-          await _importEntries(assignedColumns, dateFormat, fileContents,
-              noPop: true);
+          await _importEntries(assignedColumns, "", fileContents,
+              dateGuess: dateFormatController.guess, noPop: true);
           return;
         } catch (e) {
           openPopup(
@@ -223,7 +276,6 @@ class _ImportCSVState extends State<ImportCSV> {
         }
       }
 
-      GlobalKey<_CustomDateFormatInputState> customDateFormatKey = GlobalKey();
       Color containerColor = appStateSettings["materialYou"]
           ? dynamicPastel(
               context,
@@ -242,7 +294,7 @@ class _ImportCSVState extends State<ImportCSV> {
                       ? Icons.live_help_outlined
                       : Icons.live_help_rounded,
                   onPressed: () => openUrl(
-                      "https://cashewapp.web.app/faq.html#import-csv-data"),
+                      "https://cashcaval.cvjd.me/faq.html#import-csv-data"),
                 )
               : null,
           title: "assign-columns".tr(),
@@ -263,23 +315,9 @@ class _ImportCSVState extends State<ImportCSV> {
                   children: [
                     Padding(
                       padding: const EdgeInsetsDirectional.only(bottom: 5),
-                      child: Container(
-                        padding: EdgeInsetsDirectional.symmetric(
-                            vertical: 10, horizontal: 15),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadiusDirectional.circular(10),
-                          color: containerColor,
-                        ),
-                        child: CustomDateFormatInput(
-                          key: customDateFormatKey,
-                          setDateFormat: (value) {
-                            dateFormat = value;
-                          },
-                          firstDateString: firstEntry[assignedColumns["date"]
-                                  ?["setHeaderIndex"]]
-                              .toString()
-                              .trim(),
-                        ),
+                      child: CsvDateFormatCard(
+                        controller: dateFormatController,
+                        color: containerColor,
                       ),
                     ),
                     for (dynamic key in assignedColumns.keys)
@@ -349,13 +387,16 @@ class _ImportCSVState extends State<ImportCSV> {
                                             _getHeaderIndex(
                                                 headers, setHeaderValue);
                                         if (key == "date") {
-                                          customDateFormatKey.currentState
-                                              ?.updateFirstDateString(
-                                                  firstEntry[assignedColumns[
-                                                              "date"]
-                                                          ?["setHeaderIndex"]]
-                                                      .toString()
-                                                      .trim());
+                                          dateFormatController.setValues(
+                                              dateColumn(assignedColumns[
+                                                      "date"]![
+                                                  "setHeaderIndex"]));
+                                        }
+                                        // Cashcaval: the rename rules follow the Title column.
+                                        if (key == "name") {
+                                          renameRules.setTitles(dateColumn(
+                                              assignedColumns["name"]![
+                                                  "setHeaderIndex"]));
                                         }
                                       },
                                       backgroundColor: Theme.of(context)
@@ -370,41 +411,64 @@ class _ImportCSVState extends State<ImportCSV> {
                           ),
                         ),
                       ),
+                    // Cashcaval: the rename rules switch of RR-10.
+                    CsvRenameRulesCard(
+                      controller: renameRules,
+                      color: containerColor,
+                    ),
                   ],
                 ),
               ),
               Padding(
                 padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
-                child: Button(
-                  label: "import".tr(),
-                  onTap: () async {
-                    try {
-                      await _importEntries(
-                          assignedColumns, dateFormat, fileContents);
-                    } catch (e) {
-                      openPopup(
-                        context,
-                        icon: appStateSettings["outlinedIcons"]
-                            ? Icons.warning_outlined
-                            : Icons.warning_rounded,
-                        title: "csv-error".tr(),
-                        description:
-                            "consider-csv-template".tr() + "\n" + e.toString(),
-                        onSubmit: () {
-                          popRoute(context);
+                child: Row(
+                  children: [
+                    Button(
+                      label: "cancel".tr(),
+                      onTap: () => popRoute(context),
+                      color: Theme.of(context).colorScheme.tertiaryContainer,
+                      textColor:
+                          Theme.of(context).colorScheme.onTertiaryContainer,
+                    ),
+                    SizedBox(width: 13),
+                    Expanded(
+                      child: Button(
+                        label: "import".tr(),
+                        onTap: () async {
+                          try {
+                            await _importEntries(assignedColumns,
+                                dateFormatController.userPattern, fileContents,
+                                dateGuess: dateFormatController.guess,
+                                // Cashcaval: the rules the switch applies.
+                                renameRules: renameRules.rulesForImport);
+                          } catch (e) {
+                            openPopup(
+                              context,
+                              icon: appStateSettings["outlinedIcons"]
+                                  ? Icons.warning_outlined
+                                  : Icons.warning_rounded,
+                              title: "csv-error".tr(),
+                              description: "consider-csv-template".tr() +
+                                  "\n" +
+                                  e.toString(),
+                              onSubmit: () {
+                                popRoute(context);
+                              },
+                              onSubmitLabel: "ok".tr(),
+                              onCancelWithBoxContext:
+                                  (BuildContext boxContext) async {
+                                await importFromSheets
+                                    ? getGoogleSheetTemplate(context)
+                                    : saveSampleCSV(boxContext: boxContext);
+                                popRoute(context);
+                              },
+                              onCancelLabel: "get-template".tr(),
+                            );
+                          }
                         },
-                        onSubmitLabel: "ok".tr(),
-                        onCancelWithBoxContext:
-                            (BuildContext boxContext) async {
-                          await importFromSheets
-                              ? getGoogleSheetTemplate(context)
-                              : saveSampleCSV(boxContext: boxContext);
-                          popRoute(context);
-                        },
-                        onCancelLabel: "get-template".tr(),
-                      );
-                    }
-                  },
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -435,7 +499,10 @@ class _ImportCSVState extends State<ImportCSV> {
 
   Future<void> _importEntries(Map<String, Map<String, dynamic>> assignedColumns,
       String dateFormat, List<List<String>> fileContents,
-      {bool noPop = false}) async {
+      {CsvDateFormatGuess? dateGuess,
+      bool noPop = false,
+      // Cashcaval: the rename rules that name the rows (RR-10).
+      List<RenameRule>? renameRules}) async {
     try {
       //Check to see if all the required parameters have been set
       for (dynamic key in assignedColumns.keys) {
@@ -451,20 +518,19 @@ class _ImportCSVState extends State<ImportCSV> {
     // Open the progress bar
     // This Widget opened will actually do the importing
 
-    int headersIndex =
-        _findListIndexWithMultipleNonEmptyStrings(fileContents) ?? 0;
-    int firstEntryIndex = _findListIndexWithMultipleNonEmptyStrings(
-            fileContents,
-            afterIndex: headersIndex) ??
-        1;
+    int headersIndex = csvHeaderRowIndex(fileContents);
+    int firstEntryIndex = csvFirstEntryRowIndex(fileContents, headersIndex);
 
     openPopupCustom(
       context,
       title: "importing-loading".tr(),
       child: ImportingEntriesPopup(
         dateFormat: dateFormat,
+        dateGuess: dateGuess,
+        dateLocale: context.locale.toString(),
         assignedColumns: assignedColumns,
         fileContents: fileContents,
+        renameRules: renameRules,
         next: (numberOfErrors) {
           popRoute(context);
           openPopup(
@@ -599,6 +665,7 @@ class _ImportCSVState extends State<ImportCSV> {
       children: [
         SettingsContainer(
           onTap: () async {
+            if (await confirmBackupBeforeCsvImport(context) == false) return;
             String? csvString = await _getCSVStringFromBackupFile();
             if (csvString != null) {
               _assignColumns(csvString);
@@ -630,6 +697,7 @@ class _ImportCSVState extends State<ImportCSV> {
         ),
         SettingsContainer(
           onTap: () async {
+            if (await confirmBackupBeforeCsvImport(context) == false) return;
             await _enterGoogleSheetURL();
           },
           title: "import-google-sheet".tr(),
@@ -653,129 +721,6 @@ class _ImportCSVState extends State<ImportCSV> {
             text: "template".tr(),
           ),
         ),
-      ],
-    );
-  }
-}
-
-class CustomDateFormatInput extends StatefulWidget {
-  const CustomDateFormatInput(
-      {required this.firstDateString, required this.setDateFormat, super.key});
-  final String firstDateString;
-  final Function(String dateFormat) setDateFormat;
-
-  @override
-  State<CustomDateFormatInput> createState() => _CustomDateFormatInputState();
-}
-
-class _CustomDateFormatInputState extends State<CustomDateFormatInput> {
-  String setDateFormat = "";
-  late String firstDateString = widget.firstDateString;
-
-  updateFirstDateString(String firstDateString) {
-    setState(() {
-      this.firstDateString = firstDateString;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    DateTime? dateTimeParsed;
-    try {
-      dateTimeParsed =
-          tryToParseCustomDateFormat(context, setDateFormat, firstDateString);
-    } catch (e) {
-      dateTimeParsed = null;
-    }
-    String parsedDateText = dateTimeParsed == null
-        ? "???"
-        : getWordedDateShort(dateTimeParsed,
-                includeYear: true, showTodayTomorrow: false) +
-            " " +
-            getWordedTime(context.locale.toString(), dateTimeParsed);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisAlignment: MainAxisAlignment.start,
-      children: [
-        TextFont(
-          text: "date-format".tr(),
-          fontSize: 15,
-        ),
-        TextFont(
-          text: "example".tr() + " " + "dd/MM/yyyy HH:mm",
-          fontSize: 12,
-          maxLines: 5,
-        ),
-        TextFont(
-          text: "date-format-note".tr(),
-          maxLines: 5,
-          fontSize: 12,
-        ),
-        SizedBox(height: 10),
-        TextInput(
-          labelText: "date-format".tr(),
-          padding: EdgeInsetsDirectional.zero,
-          onChanged: (value) {
-            setState(() {
-              setDateFormat = value;
-              widget.setDateFormat(value);
-            });
-          },
-        ),
-        AnimatedExpanded(
-          expand: setDateFormat != "",
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(top: 10, bottom: 5),
-            child: Align(
-              alignment: AlignmentDirectional.center,
-              child: Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                runAlignment: WrapAlignment.center,
-                direction: Axis.horizontal,
-                runSpacing: 5,
-                children: [
-                  OutlinedContainer(
-                    borderRadius: 10,
-                    filled: true,
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.all(8.0),
-                      child: AnimatedSizeSwitcher(
-                        child: TextFont(
-                          key: ValueKey(firstDateString),
-                          text: firstDateString,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsetsDirectional.all(8.0),
-                    child: Icon(
-                      appStateSettings["outlinedIcons"]
-                          ? Icons.arrow_forward_outlined
-                          : Icons.arrow_forward_rounded,
-                    ),
-                  ),
-                  OutlinedContainer(
-                    borderRadius: 10,
-                    filled: true,
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.all(8.0),
-                      child: AnimatedSizeSwitcher(
-                        child: TextFont(
-                          key: ValueKey(parsedDateText),
-                          text: parsedDateText,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        )
       ],
     );
   }
@@ -830,8 +775,8 @@ Future saveSampleCSV({required BuildContext boxContext}) async {
       "",
       "",
     ]);
-    String csv = ListToCsvConverter().convert(csvData);
-    String fileName = "cashew-import-template" +
+    String csv = Csv().encode(csvData);
+    String fileName = "cashcaval-import-template" +
         DateTime.now().millisecondsSinceEpoch.toString() +
         ".csv";
     return saveCSV(boxContext: boxContext, csv: csv, fileName: fileName);
@@ -845,13 +790,23 @@ class ImportingEntriesPopup extends StatefulWidget {
     required this.dateFormat,
     required this.fileContents,
     required this.next,
+    this.dateGuess,
+    this.dateLocale,
+    this.renameRules,
     Key? key,
   }) : super(key: key);
 
   final Map<String, Map<String, dynamic>> assignedColumns;
+  // The user's date pattern; empty when none was entered.
   final String dateFormat;
+  // The date pattern worked out from the file.
+  final CsvDateFormatGuess? dateGuess;
+  // The app's locale, for month names in the user's pattern.
+  final String? dateLocale;
   final List<List<String>> fileContents;
   final Function(int numberOfErrors) next;
+  // Cashcaval: the rename rules that name each row, or null to keep the titles (RR-10).
+  final List<RenameRule>? renameRules;
 
   @override
   State<ImportingEntriesPopup> createState() => _ImportingEntriesPopupState();
@@ -881,11 +836,23 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
       String dateFormat,
       List<String> row,
       int i,
-      {int? transactionTypeIndex}) async {
+      {int? transactionTypeIndex, List<String> headers = const []}) async {
     String name = "";
     if (assignedColumns["name"]!["setHeaderIndex"] != -1) {
       name = row[assignedColumns["name"]!["setHeaderIndex"]].toString().trim();
     }
+    // Cashcaval: a rename rule names the row (RR-10). Its category applies only to a row without a
+    // category of its own.
+    int categoryIndex = assignedColumns["category"]!["setHeaderIndex"];
+    CsvRowRename? rename = widget.renameRules == null
+        ? null
+        : csvRowRename(name, widget.renameRules!,
+            fileCategory: categoryIndex >= 0 && categoryIndex < row.length
+                ? row[categoryIndex]
+                : null);
+    if (rename != null) name = rename.name;
+    TransactionCategory? ruleCategory =
+        await csvRuleCategory(database, rename);
 
     double? amount;
     amount = getAmountFromString(
@@ -911,10 +878,12 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
     String categoryFk = "0";
     TransactionCategory selectedCategory;
     try {
-      selectedCategory = await database.getCategoryInstanceGivenName(
-          row[assignedColumns["category"]!["setHeaderIndex"]]
-              .toString()
-              .trim());
+      // Cashcaval: ruleCategory is the rule's category for a row without one.
+      selectedCategory = ruleCategory ??
+          await database.getCategoryInstanceGivenName(
+              row[assignedColumns["category"]!["setHeaderIndex"]]
+                  .toString()
+                  .trim());
     } catch (e) {
       try {
         selectedCategory = await database.getCategoryInstanceGivenNameTrim(
@@ -945,6 +914,7 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
         await database.createOrUpdateCategory(
           insert: true,
           TransactionCategory(
+            archived: false,
             categoryPk: "-1",
             name: row[assignedColumns["category"]!["setHeaderIndex"]]
                 .toString()
@@ -1023,49 +993,17 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
       }
     }
 
-    DateTime dateCreated;
-    try {
-      dateCreated = DateTime.parse(
-          row[assignedColumns["date"]!["setHeaderIndex"]].toString().trim());
-      dateCreated = DateTime(
-        dateCreated.year,
-        dateCreated.month,
-        dateCreated.day,
-        dateCreated.hour,
-        dateCreated.minute,
-        dateCreated.second,
-      );
-    } catch (e) {
-      String stringToParse = row[assignedColumns["date"]!["setHeaderIndex"]]
-          .toString()
-          .replaceAll("  ", " ")
-          .trim();
-      DateTime? result;
-      if (dateFormat == "") {
-        // Try common date formats
-        for (String commonFormat in getCommonDateFormats()) {
-          result = tryDateFormatting(context, commonFormat, stringToParse);
-          if (result != null) break;
-        }
-        if (result == null) {
-          throw "Failed to parse date and time! Please use the custom 'Date Format' that matches your data. \n\n  Details: " +
-              e.toString();
-        } else {
-          print("Successfully parsed data with a common date format: " +
-              result.toString());
-          dateCreated = result;
-        }
-      } else {
-        try {
-          dateCreated = tryToParseCustomDateFormat(
-            context,
-            dateFormat,
-            stringToParse,
-          );
-        } catch (e) {
-          throw e.toString();
-        }
-      }
+    String dateValue =
+        row[assignedColumns["date"]!["setHeaderIndex"]].toString();
+    DateTime? dateCreated = parseCsvDate(
+      dateValue,
+      userPattern: dateFormat,
+      guess: widget.dateGuess,
+      locale: widget.dateLocale,
+    );
+    if (dateCreated == null) {
+      throw "Failed to parse date and time! Please use the custom 'Date Format' that matches your data. \n\n  Details: " +
+          dateValue;
     }
 
     bool income = amount > 0;
@@ -1092,10 +1030,14 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
         paid: true,
         skipPaid: false,
         methodAdded: MethodAdded.csv,
+        exchangeRate: fixedRateFromCsv(headers, row).rate,
+        exchangeRateCurrency: fixedRateFromCsv(headers, row).currency,
+        exchangeRateOrigin: fixedRateFromCsv(headers, row).origin,
       ),
       name == ""
           ? null
           : TransactionAssociatedTitle(
+            archived: false,
               associatedTitlePk: "-1",
               categoryFk: mainCategoryFk,
               isExactMatch: false,
@@ -1113,13 +1055,13 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
     try {
       List<TransactionsCompanion> transactionsInserting = [];
       List<AssociatedTitlesCompanion> titlesInserting = [];
+      // Rows of Cashcaval composites keep a key of their own, so the composites can be rebuilt after
+      // the insert.
+      List<(String, CompositeCsvCells)> compositeRows = [];
+      List<(String, LinkCsvCells)> linkRows = [];
 
-      int headersIndex =
-          _findListIndexWithMultipleNonEmptyStrings(fileContents) ?? 0;
-      int firstEntryIndex = _findListIndexWithMultipleNonEmptyStrings(
-              fileContents,
-              afterIndex: headersIndex) ??
-          1;
+      int headersIndex = csvHeaderRowIndex(fileContents);
+      int firstEntryIndex = csvFirstEntryRowIndex(fileContents, headersIndex);
 
       for (int i = firstEntryIndex; i < fileContents.length; i++) {
         setState(() {
@@ -1149,6 +1091,7 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
             row,
             i,
             transactionTypeIndex: transactionTypeIndex,
+            headers: fileContents[headersIndex],
           );
         } catch (e) {
           transactionAndTitle = null;
@@ -1160,8 +1103,19 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
         // Use auto generated ID when inserting
         TransactionsCompanion companionTransactionToInsert =
             transactionAndTitle.transaction.toCompanion(true);
-        companionTransactionToInsert = companionTransactionToInsert.copyWith(
-            transactionPk: Value.absent());
+        CompositeCsvCells? compositeCells =
+            compositeFromCsv(fileContents[headersIndex], row);
+        LinkCsvCells? linkCells = linkFromCsv(fileContents[headersIndex], row);
+        if (compositeCells != null || linkCells != null) {
+          String pk = uuid.v4();
+          if (compositeCells != null) compositeRows.add((pk, compositeCells));
+          if (linkCells != null) linkRows.add((pk, linkCells));
+          companionTransactionToInsert =
+              companionTransactionToInsert.copyWith(transactionPk: Value(pk));
+        } else {
+          companionTransactionToInsert = companionTransactionToInsert.copyWith(
+              transactionPk: Value.absent());
+        }
         transactionsInserting.add(companionTransactionToInsert);
         // Use auto generated ID when inserting
         if (transactionAndTitle.title != null) {
@@ -1183,6 +1137,12 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
       List<AssociatedTitlesCompanion> filteredList = titlesMap.values.toList();
 
       await database.createBatchTransactionsOnly(transactionsInserting);
+      if (compositeRows.isNotEmpty) {
+        await rebuildCompositesFromCsv(database, compositeRows);
+      }
+      if (linkRows.any((row) => row.$2.linkedToId != null)) {
+        await restoreLinksFromCsv(database, linkRows);
+      }
       await database.createBatchAssociatedTitlesOnly(filteredList);
       await database.fixOrderAssociatedTitles();
 
@@ -1255,64 +1215,4 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
       ],
     );
   }
-}
-
-int? _findListIndexWithMultipleNonEmptyStrings(List<List<String>> lists,
-    {int? afterIndex}) {
-  for (int i = 0; i < lists.length; i++) {
-    if (afterIndex != null && i <= afterIndex) {
-      continue;
-    }
-    List<String> innerList = lists[i];
-    int nonEmptyCount = innerList.where((str) => str.isNotEmpty).length;
-
-    // There needs to be at least three entries in the row before it is valid!
-    // Otherwise we can just ignore it, it is probably just comments in the CSV
-    // or other junk written there for documentation
-    if (nonEmptyCount > 3) {
-      return i;
-    }
-  }
-  return null;
-}
-
-DateTime? tryDateFormatting(
-    BuildContext context, String dateFormat, String stringToParse) {
-  DateFormat format =
-      DateFormat(dateFormat.toString(), context.locale.toString());
-  DateTime? dateCreated;
-  try {
-    dateCreated = format.parse(stringToParse.trim());
-    if (dateCreated.year < 1500) throw ("Invalid year, try another format");
-  } catch (e) {
-    dateCreated = null;
-    print("Failed to parse date and time!" + e.toString());
-  }
-  return dateCreated;
-}
-
-DateTime tryToParseCustomDateFormat(
-    BuildContext context, String dateFormat, String stringToParse) {
-  DateFormat format =
-      DateFormat(dateFormat.toString(), context.locale.toString());
-  DateTime dateCreated;
-  try {
-    dateCreated = format.parse(stringToParse);
-  } catch (e) {
-    try {
-      dateCreated = format.parse(stringToParse.replaceAll("  ", " ").trim());
-    } catch (e) {
-      throw "Failed to parse date and time! Please use the custom 'Date Format' that matches your data. \n\n  Details: " +
-          e.toString();
-    }
-  }
-  dateCreated = DateTime(
-    dateCreated.year,
-    dateCreated.month,
-    dateCreated.day,
-    dateCreated.hour,
-    dateCreated.minute,
-    dateCreated.second,
-  );
-  return dateCreated;
 }

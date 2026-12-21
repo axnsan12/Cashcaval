@@ -21,6 +21,53 @@ enum AuthResult {
 
 bool authAvailable = false;
 
+/// The Biometric Lock modes, in the order the sheet lists them. Every mode
+/// except [disabled] locks the app when it starts; the last two also lock it
+/// when the user comes back after being away for a while.
+enum BiometricLockMode { disabled, appOpened, afterOneMinute, afterFiveMinutes }
+
+/// Returns the lock mode stored in [settings]. `requireAuth` decides whether
+/// the lock is on, and `authType` holds the mode's index. A missing or unknown
+/// `authType` with the lock on means [BiometricLockMode.appOpened].
+BiometricLockMode biometricLockMode(Map<String, dynamic> settings) {
+  if (settings["requireAuth"] != true) return BiometricLockMode.disabled;
+  dynamic type = settings["authType"];
+  if (type == BiometricLockMode.afterOneMinute.index)
+    return BiometricLockMode.afterOneMinute;
+  if (type == BiometricLockMode.afterFiveMinutes.index)
+    return BiometricLockMode.afterFiveMinutes;
+  return BiometricLockMode.appOpened;
+}
+
+/// Writes [mode] to `requireAuth` and `authType`.
+Future<void> setBiometricLockMode(BiometricLockMode mode) async {
+  await updateSettings("authType", mode.index, updateGlobalState: false);
+  await updateSettings("requireAuth", mode != BiometricLockMode.disabled,
+      updateGlobalState: false);
+}
+
+/// Returns how long the user can be away before [mode] locks the app again,
+/// or null when it only locks on start.
+Duration? lockAfterLeaving(BiometricLockMode mode) {
+  switch (mode) {
+    case BiometricLockMode.afterOneMinute:
+      return Duration(minutes: 1);
+    case BiometricLockMode.afterFiveMinutes:
+      return Duration(minutes: 5);
+    default:
+      return null;
+  }
+}
+
+/// Returns whether the app locks when it comes back at [now] after the user
+/// left it at [leftAt].
+bool shouldLockOnResume(
+    BiometricLockMode mode, DateTime? leftAt, DateTime now) {
+  Duration? after = lockAfterLeaving(mode);
+  if (after == null || leftAt == null) return false;
+  return now.difference(leftAt) >= after;
+}
+
 Future<AuthResult> checkBiometrics({
   bool checkAlways = false,
 }) async {
@@ -45,7 +92,7 @@ Future<AuthResult> checkBiometrics({
       //bool biometricsOnly = (await auth.canCheckBiometrics);
       return (await auth.authenticate(
         localizedReason: "verify-identity".tr(),
-        options: AuthenticationOptions(biometricOnly: false),
+        biometricOnly: false,
       ))
           ? AuthResult.authenticated
           : AuthResult.unauthenticated;
@@ -69,26 +116,66 @@ class InitializeBiometrics extends StatefulWidget {
   State<InitializeBiometrics> createState() => _InitializeBiometricsState();
 }
 
-class _InitializeBiometricsState extends State<InitializeBiometrics> {
+class _InitializeBiometricsState extends State<InitializeBiometrics>
+    with WidgetsBindingObserver {
   AuthResult authResult = AuthResult.waiting;
+  // Becomes true after the first successful check. The app below is built
+  // from then on and stays mounted while a later lock covers it.
+  bool unlockedOnce = false;
+  // Set while the system prompt is open, so the prompt itself never counts
+  // as leaving the app.
+  bool authenticating = false;
+  DateTime? leftAt;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     Future.delayed(Duration.zero, () async {
       _biometricCheck();
     });
   }
 
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      if (authenticating == false) leftAt ??= DateTime.now();
+    } else if (state == AppLifecycleState.resumed) {
+      DateTime? left = leftAt;
+      leftAt = null;
+      if (authResult == AuthResult.authenticated &&
+          shouldLockOnResume(
+              biometricLockMode(appStateSettings), left, DateTime.now())) {
+        setState(() {
+          authResult = AuthResult.waiting;
+        });
+        _biometricCheck();
+      }
+    }
+  }
+
   _biometricCheck() async {
+    authenticating = true;
     AuthResult result = await checkBiometrics();
+    authenticating = false;
+    if (!mounted) return;
     setState(() {
       authResult = result;
+      if (result == AuthResult.authenticated) unlockedOnce = true;
     });
     if (authResult == AuthResult.errorBackupRestoreLaunch) {
       // Allow bypass on initial backup restore launch
       _biometricErrorPopup();
       setState(() {
         authResult = AuthResult.authenticated;
+        unlockedOnce = true;
       });
     }
   }
@@ -117,10 +204,11 @@ class _InitializeBiometricsState extends State<InitializeBiometrics> {
 
   @override
   Widget build(BuildContext context) {
-    if (appStateSettings["requireAuth"] == false) {
-      return widget.child;
-    }
-    Widget child = Scaffold(
+    bool lockOn = appStateSettings["requireAuth"] == true;
+    bool locked = lockOn && authResult != AuthResult.authenticated;
+    bool showApp = unlockedOnce || lockOn == false;
+    Widget lockScreen = Scaffold(
+      key: ValueKey(0),
       resizeToAvoidBottomInset: false,
       body: Tappable(
         onTap: () async {
@@ -175,17 +263,23 @@ class _InitializeBiometricsState extends State<InitializeBiometrics> {
         ),
       ),
     );
-    if (authResult == AuthResult.authenticated) {
-      child = SizedBox(key: ValueKey(1), child: widget.child);
-    }
-    return AnimatedSwitcher(
-      duration: Duration(milliseconds: 500),
-      switchInCurve: Curves.easeInOut,
-      switchOutCurve: Curves.easeInOut,
-      transitionBuilder: (Widget child, Animation<double> animation) {
-        return FadeScaleTransition(animation: animation, child: child);
-      },
-      child: child,
+    // The lock screen covers the app instead of replacing it, so a lock after
+    // leaving keeps the open pages.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (showApp) widget.child,
+        AnimatedSwitcher(
+          key: ValueKey("lock-screen"),
+          duration: Duration(milliseconds: 500),
+          switchInCurve: Curves.easeInOut,
+          switchOutCurve: Curves.easeInOut,
+          transitionBuilder: (Widget child, Animation<double> animation) {
+            return FadeScaleTransition(animation: animation, child: child);
+          },
+          child: locked ? lockScreen : SizedBox.shrink(key: ValueKey(1)),
+        ),
+      ],
     );
   }
 }

@@ -7,6 +7,7 @@ import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
+import 'package:budget/widgets/bottomNavBar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -42,13 +43,23 @@ double getHeightNavigationSidebar(context) {
   } else {
     if (getPlatform() == PlatformOS.isIOS) {
       return 70 + MediaQuery.viewPaddingOf(context).bottom;
+    } else if (isFloatingNavigationBar(context)) {
+      return floatingNavigationBarInset(
+        floating: true,
+        systemBottomInset: MediaQuery.viewPaddingOf(context).bottom,
+      );
     } else {
-      return 80 + MediaQuery.viewPaddingOf(context).bottom;
+      return navigationBarHeight + MediaQuery.viewPaddingOf(context).bottom;
     }
   }
 }
 
+/// Returns the distance from the bottom of a page to its action button. A
+/// page under the floating navigation bar keeps the button 15 pixels above
+/// the bar.
 double getBottomInsetOfFAB(context) {
+  double floatingBar = floatingNavigationBarInsetOf(context);
+  if (floatingBar > 0) return floatingBar + 15;
   if (MediaQuery.viewPaddingOf(context).bottom <= 15) {
     return 15;
   } else {

@@ -1,0 +1,61 @@
+// The enums of the external account tables (docs/features/external-accounts.md §6.2) and the rename
+// rules (docs/features/merchant-rename-rules.md §5). Every one is stored by index, so new values go at
+// the end. They live apart from the tables so that the pure-Dart parsers and the merge engine can use
+// them without drift or Flutter.
+
+enum ExternalAccountKind { bankAccount, card, other }
+
+enum ExternalSourceKind { psd2, notification, statement, scan, api }
+
+// What the bank's app shows as the balance.
+enum ExternalShownBalanceMode { balance, availableCredit, balancePlusAmount }
+
+// Which copy of a statement the import kept in the user's Drive.
+enum ExternalKeptCopy { none, original, decrypted }
+
+enum ExternalSourceStatus { active, paused, needsSetup, needsAttention, expired }
+
+enum ExternalRowStatus { booked, pending, voided }
+
+enum ExternalImportStatus { applied, removed }
+
+enum ExternalTotalsCheck { notApplicable, passed, failed, acceptedByUser }
+
+// What happens to a new notification or scan row that matches no Cashcaval transaction.
+enum ExternalNewRowAction { review, ask, addAtOnce }
+
+enum ExternalMatchKind {
+  none,
+  autoLinked,
+  suggested,
+  groupSuggested,
+  otherAccountSuggested,
+  transferSuggested,
+  markPaidSuggested,
+  splitSuggested,
+  refundSuggested,
+}
+
+enum ExternalDecisionKind { confirmed, created, ignored, rejected }
+
+enum ExternalBalanceType {
+  closingBooked, // CLBD
+  interimAvailable, // ITAV
+  expected, // XPCD
+  statementClosing,
+  appScreen, // the account header that a scan read
+  apiBalance, // what an API source reports: Splitwise's net balance, a broker's free cash
+  reading, // what the user read in the bank's app and typed in
+  other,
+}
+
+// statementTable: a column mapping for CSV and XLSX files. statementText: a PDF layout.
+enum ExternalTemplateKind { notification, scan, statementTable, statementText }
+
+enum ExternalTemplateOrigin { user, gemini, builtIn, cashewImport }
+
+enum RenameRuleOrigin { manual, learned, fromHistory, declined }
+
+// Bits of MerchantRenameRules.appliesTo.
+const int renameRuleAppliesToExternalRows = 1;
+const int renameRuleAppliesToCsvImport = 2;

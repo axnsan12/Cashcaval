@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home-screen widget names in the widget picker. -->
+    <string name="widget_name_add_transaction">Add Transaction</string>
+    <string name="widget_name_transfer">Transfer</string>
+    <string name="widget_name_shortcuts">Shortcuts</string>
+    <string name="widget_name_net_total">Net Total</string>
+    <string name="widget_name_net_total_plus">Net Total +</string>
+    <string name="widget_name_net_total_wide">Net Total (Wide)</string>
+    <string name="widget_name_accounts_overview">Accounts Overview</string>
+    <string name="widget_name_income_expense">Income &amp; Expense</string>
+    <string name="widget_name_budget">Budget</string>
+    <string name="widget_name_budget_compact">Budget (Compact)</string>
+
+    <!-- Widget texts shown before Cashcaval has written the widget's data. -->
+    <string name="widget_open_app_to_load">Open Cashcaval to load this widget</string>
+    <string name="accounts_widget_no_accounts">No accounts</string>
+    <string name="budget_widget_no_budgets">No budgets yet</string>
+    <string name="budget_widget_create_budget">Create a budget in Cashcaval</string>
+
+    <!-- The budget widget's configure dialog. -->
+    <string name="budget_widget_select_title">Choose a budget</string>
+    <string name="budget_widget_no_budgets_message">Create a budget in Cashcaval, then add the widget again.</string>
+    <string name="budget_widget_open_app">Open Cashcaval</string>
+
+    <!-- Descriptions of the Shortcuts widget's buttons. -->
+    <string name="shortcut_add_transaction">Add transaction</string>
+    <string name="shortcut_transfer">Transfer</string>
+    <string name="shortcut_search">Search transactions</string>
+    <string name="shortcut_summary">All Spending</string>
+
+    <!-- Sample texts of the widget picker's previews. -->
+    <string name="widget_preview_net_worth">Net Worth</string>
+    <string name="widget_preview_amount">1,234.56</string>
+    <string name="widget_preview_transactions">18 transactions</string>
+    <string name="widget_preview_period">All Time</string>
+    <string name="widget_preview_expense">Expense</string>
+    <string name="widget_preview_income">Income</string>
+    <string name="widget_preview_expense_amount">845.20</string>
+    <string name="widget_preview_income_amount">1,320.00</string>
+    <string name="widget_preview_expense_count" translatable="false">×42</string>
+    <string name="widget_preview_income_count" translatable="false">×3</string>
+    <string name="widget_preview_budget_name">Monthly Spending</string>
+    <string name="widget_preview_budget_amount">139.86</string>
+    <string name="widget_preview_budget_left">left of 500</string>
+    <string name="widget_preview_budget_spent_amount">360.14</string>
+    <string name="widget_preview_budget_spent">spent of 500</string>
+    <string name="widget_preview_budget_percent" translatable="false">72%</string>
+    <string name="widget_preview_budget_start">Dec 1</string>
+    <string name="widget_preview_budget_end">Dec 31</string>
+    <string name="widget_preview_budget_per_day">You can spend 11.66/day for 12 more days</string>
+    <string name="widget_preview_account_1">Bank</string>
+    <string name="widget_preview_account_2">Cash</string>
+    <string name="widget_preview_account_3">Savings</string>
+    <string name="widget_preview_account_amount_1">682.45</string>
+    <string name="widget_preview_account_amount_2">103.00</string>
+    <string name="widget_preview_account_amount_3">2,500.00</string>
+</resources>

@@ -1,0 +1,60 @@
+name: Set up Flutter
+description: >-
+  Installs a stable Flutter release from Google's release archive, checked against the SHA-256 that
+  Google's release index lists for it, and restores the Flutter SDK and the pub cache from the
+  Actions cache. It uses no third-party action, so every action it runs is pinned to a commit.
+
+inputs:
+  version:
+    description: The stable Flutter release, such as 3.50.3
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Restore the Flutter SDK
+      id: sdk
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/flutter
+        key: flutter-sdk-${{ runner.os }}-${{ inputs.version }}
+
+    - name: Download the Flutter SDK
+      if: steps.sdk.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        base=https://storage.googleapis.com/flutter_infra_release/releases
+        release=$(curl --fail --silent --show-error --location "$base/releases_linux.json" |
+          jq --compact-output --arg version "$VERSION" \
+            'first(.releases[] | select(.channel == "stable" and .version == $version))')
+        if [ -z "$release" ]; then
+          echo "::error::Google's release index has no stable Flutter $VERSION."
+          exit 1
+        fi
+        archive="$RUNNER_TEMP/flutter.tar.xz"
+        curl --fail --silent --show-error --location --output "$archive" \
+          "$base/$(jq --raw-output .archive <<< "$release")"
+        echo "$(jq --raw-output .sha256 <<< "$release")  $archive" | sha256sum --check --quiet
+        tar --extract --xz --file "$archive" --directory "$RUNNER_TEMP"
+        rm "$archive"
+
+    - name: Put Flutter on the path
+      shell: bash
+      run: |
+        echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+        echo "PUB_CACHE=$HOME/.pub-cache" >> "$GITHUB_ENV"
+        # The SDK is a git checkout that another user unpacked.
+        git config --global --add safe.directory "$RUNNER_TEMP/flutter"
+
+    - name: Restore the pub cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.pub-cache
+        key: pub-cache-${{ runner.os }}-${{ hashFiles('budget/pubspec.lock') }}
+        restore-keys: pub-cache-${{ runner.os }}-
+
+    - name: Show the Flutter version
+      shell: bash
+      run: flutter --version

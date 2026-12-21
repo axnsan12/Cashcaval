@@ -1,14 +1,20 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/pages/external/addFromExternal.dart';
+import 'package:budget/pages/external/bankSourcePage.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/enableBanking/ebReminders.dart';
+import 'package:budget/struct/external/notificationRuntime.dart';
 import 'package:budget/struct/notificationsGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
+import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/notificationsSettings.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/openSnackbar.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -18,10 +24,9 @@ Future<String?> initializeNotifications() async {
   // There is no need to listen to incoming notification payloads
   if (getPlatform(ignoreEmulation: true) != PlatformOS.isIOS) {
     const AndroidInitializationSettings initializationSettingsAndroid =
-        AndroidInitializationSettings('notification_icon_android2');
+        AndroidInitializationSettings('ic_stat_cashcaval');
     final DarwinInitializationSettings initializationSettingsDarwin =
-        DarwinInitializationSettings(
-            onDidReceiveLocalNotification: (_, __, ___, ____) {});
+        DarwinInitializationSettings();
 
     final InitializationSettings initializationSettings =
         InitializationSettings(
@@ -29,7 +34,7 @@ Future<String?> initializeNotifications() async {
       iOS: initializationSettingsDarwin,
     );
     await flutterLocalNotificationsPlugin.initialize(
-      initializationSettings,
+      settings: initializationSettings,
       onDidReceiveBackgroundNotificationResponse: onSelectNotification,
       onDidReceiveNotificationResponse: onSelectNotification,
     );
@@ -39,13 +44,11 @@ Future<String?> initializeNotifications() async {
       await flutterLocalNotificationsPlugin.getNotificationAppLaunchDetails();
   NotificationResponse? payload =
       notificationAppLaunchDetails?.notificationResponse;
-  String? response = await payload?.payload;
-  return response;
+  return payload == null ? null : payloadWithAction(payload);
 }
 
 onSelectNotification(NotificationResponse notificationResponse) async {
-  String? payloadData = notificationResponse.payload;
-  notificationPayload = payloadData;
+  notificationPayload = payloadWithAction(notificationResponse);
   runNotificationPayLoadsNoContext();
 }
 
@@ -83,6 +86,29 @@ Future<bool> runNotificationPayLoads(context) async {
       context,
       UpcomingOverdueTransactions(overdueTransactions: null),
     );
+    return true;
+  } else if (await runExternalNotificationPayload(
+    notificationPayload!,
+    openAdd: (pk) => openAddFromExternal(context, pk),
+    openTransaction: (transactionPk) async {
+      Transaction transaction =
+          await database.getTransactionFromPk(transactionPk);
+      await pushRoute(
+        context,
+        AddTransactionPage(
+          transaction: transaction,
+          routesToPopAfterDelete: RoutesToPopAfterDelete.One,
+        ),
+      );
+    },
+    show: (message) => openSnackbar(SnackbarMessage(title: message)),
+  )) {
+    notificationPayload = "";
+    return true;
+  } else if (notificationPayload?.split("?")[0] == ebReminderPayload) {
+    String? sourcePk = Uri.parse(notificationPayload!).queryParameters["pk"];
+    if (sourcePk == null) return false;
+    pushRoute(context, BankSourcePage(externalSourcePk: sourcePk));
     return true;
   } else if (notificationPayload?.split("?")[0] == "openTransaction") {
     Uri notificationPayloadUri = Uri.parse(notificationPayload ?? "");

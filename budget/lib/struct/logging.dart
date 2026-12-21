@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'package:budget/functions.dart';
+import 'package:budget/struct/languageMap.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
+import 'package:budget/widgets/exportCSV.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/settingsContainers.dart';
+import 'package:budget/widgets/util/saveFile.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -59,13 +62,28 @@ captureLogs(Function body) {
   );
 }
 
+/// Writes the logs to a text file through the app's save path.
+Future<bool> saveLogs(BuildContext boxContext) {
+  String time = cleanFileNameString(DateTime.now().toString());
+  return saveFile(
+    boxContext: boxContext,
+    dataStore: null,
+    dataString: logService.exportLogs(),
+    fileName: "cashcaval-logs-" + time + ".txt",
+    successMessage: "logs-saved-success".tr(),
+    errorMessage: "error-saving".tr(),
+  );
+}
+
+/// Debug Logging: the switch that records the app's log lines on this
+/// device, and the lines recorded so far.
 class LogPage extends StatelessWidget {
   const LogPage({super.key});
 
   @override
   Widget build(BuildContext context) {
     return PageFramework(
-      title: "Logs",
+      title: "debug-logging".tr(),
       backButton: true,
       dragDownToDismiss: true,
       actions: [
@@ -74,12 +92,20 @@ class LogPage extends StatelessWidget {
           keepOutFirst: true,
           items: [
             DropdownItemMenu(
-              id: "share-logs",
-              label: "info".tr(),
+              id: "copy-logs",
+              label: "copy-logs".tr(),
               icon: Icons.copy_all,
               action: () {
                 copyToClipboard(logService.exportLogs());
               },
+            ),
+            DropdownItemMenu(
+              id: "save-logs",
+              label: "save-logs".tr(),
+              icon: appStateSettings["outlinedIcons"]
+                  ? Icons.download_outlined
+                  : Icons.download_rounded,
+              action: () => saveLogs(context),
             ),
           ],
         ),
@@ -87,7 +113,10 @@ class LogPage extends StatelessWidget {
       slivers: [
         SliverToBoxAdapter(
           child: SettingsContainerSwitch(
-            title: "Enable Logging",
+            title: "enable-logging".tr(),
+            description: "debug-logging-description".tr(
+              namedArgs: {"app": globalAppName},
+            ),
             onSwitched: (value) {
               updateSettings("logging", value, updateGlobalState: false);
             },

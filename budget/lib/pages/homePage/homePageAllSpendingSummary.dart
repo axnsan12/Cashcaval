@@ -1,5 +1,6 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart';
 import 'package:budget/pages/homePage/homePageNetWorth.dart';
 import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/pages/transactionsSearchPage.dart';
@@ -113,7 +114,10 @@ Future openAllSpendingSettings(BuildContext context) {
     context,
     PopupFramework(
       title: "income-and-expenses".tr(),
-      subtitle: "applies-to-homepage".tr(),
+      subtitle: "applies-to-homepage".tr() +
+          (getPlatform(ignoreEmulation: true) == PlatformOS.isAndroid
+              ? " " + "and-applies-to-widget".tr()
+              : ""),
       child: WalletPickerPeriodCycle(
         allWalletsSettingKey: "allSpendingSummaryAllWallets",
         cycleSettingsExtension: "AllSpendingSummary",

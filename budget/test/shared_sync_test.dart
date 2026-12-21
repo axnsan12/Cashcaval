@@ -1,0 +1,646 @@
+import 'dart:io';
+
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/exchangeRateHistory.dart';
+import 'package:budget/struct/sharedSync.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import 'helpers/sync_harness.dart';
+
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  late Directory folder;
+  late DateTime now;
+  late FakeRemote remote;
+  DateTime clock() => now;
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    // Deleting a transaction keeps a copy in the app's shared preferences.
+    SharedPreferences.setMockInitialValues({});
+    global.sharedPreferences = await SharedPreferences.getInstance();
+  });
+
+  setUp(() {
+    folder = Directory.systemTemp.createTempSync('cashcaval-sync');
+    now = DateTime(2026, 12, 14, 10);
+    remote = FakeRemote(clock);
+  });
+  tearDown(() {
+    // A failed test can leave a database open, and Windows keeps open files.
+    try {
+      folder.deleteSync(recursive: true);
+    } on FileSystemException catch (e) {
+      print("Could not remove ${folder.path}: $e");
+    }
+  });
+
+  // Row times well in the past, so that real deletions are newer.
+  DateTime at(int minute) => DateTime(2026, 1, 1, 9, minute);
+
+  test('the first device uploads a baseline and leaves no lock behind', () async {
+    Device a = Device("a", folder);
+    await a.addTransaction("t1", at(1));
+    SharedSyncResult result = await a.sync(remote, clock: clock);
+    expect(result.uploaded, isTrue);
+    expect(remote.names, [syncDatabaseName]);
+    await a.db.close();
+  });
+
+  test('devices exchange changes, and an unchanged device does not upload',
+      () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    await a.addTransaction("t1", at(1));
+    await a.sync(remote, clock: clock);
+    await b.addTransaction("t2", at(2));
+    expect((await b.sync(remote, clock: clock)).uploaded, isTrue);
+    expect(await b.transactionNames(), {"t1": "t1", "t2": "t2"});
+
+    SharedSyncResult result = await a.sync(remote, clock: clock);
+    expect(await a.transactionNames(), {"t1": "t1", "t2": "t2"});
+    expect(result.uploaded, isFalse);
+    expect(remote.names, [syncDatabaseName]);
+    await a.db.close();
+    await b.db.close();
+  });
+
+  test('the newer version of a row wins on both devices', () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    await a.addTransaction("t1", at(1));
+    await a.sync(remote, clock: clock);
+    await b.sync(remote, clock: clock);
+
+    await a.addTransaction("t1", at(5), name: "edited on a later");
+    await b.addTransaction("t1", at(3), name: "edited on b earlier");
+    await b.sync(remote, clock: clock);
+    await a.sync(remote, clock: clock);
+    await b.sync(remote, clock: clock);
+    expect((await a.transactionNames())["t1"], "edited on a later");
+    expect((await b.transactionNames())["t1"], "edited on a later");
+    await a.db.close();
+    await b.db.close();
+  });
+
+  test('deletions propagate and deleted rows do not come back', () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    await a.addTransaction("t1", at(1));
+    await a.addTransaction("t2", at(1));
+    await a.sync(remote, clock: clock);
+    await b.sync(remote, clock: clock);
+
+    // b deletes t2 before it ever merges again: the older t2 in the shared database must not return.
+    await b.deleteTransaction("t2");
+    expect((await b.sync(remote, clock: clock)).uploaded, isTrue);
+    expect(await b.transactionNames(), {"t1": "t1"});
+
+    await a.deleteTransaction("t1");
+    await a.sync(remote, clock: clock);
+    expect(await a.transactionNames(), isEmpty);
+    await b.sync(remote, clock: clock);
+    expect(await b.transactionNames(), isEmpty);
+    await a.db.close();
+    await b.db.close();
+  });
+
+  test('a row from before 1970 reaches a device that lacks it', () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    // The seeded default rows carry the time DateTime(0), the year 0.
+    await a.addTransaction("seeded", DateTime(0));
+    await a.sync(remote, clock: clock);
+    await b.sync(remote, clock: clock);
+    expect(await b.transactionNames(), {"seeded": "seeded"});
+    await a.db.close();
+    await b.db.close();
+  });
+
+  test('a cancelled sync changes nothing and releases its lock', () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    await a.addTransaction("t1", at(1));
+    await a.sync(remote, clock: clock);
+    await b.addTransaction("t2", at(2));
+    await expectLater(b.sync(remote, clock: clock, shouldCancel: () => true),
+        throwsA(isA<SyncCancelledException>()));
+    expect(await b.transactionNames(), {"t2": "t2"});
+    expect(remote.names, [syncDatabaseName]);
+    await a.db.close();
+    await b.db.close();
+  });
+
+  test('a reset removes the shared database and the next device uploads anew',
+      () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    await a.addTransaction("t1", at(1));
+    await a.sync(remote, clock: clock);
+    await remote.upload("${syncPendingPrefix}x::1", "application/x-sqlite3",
+        Uint8List(0));
+    expect(await resetSharedSync(remote), 2);
+    expect(remote.names, isEmpty);
+
+    await b.addTransaction("t2", at(2));
+    expect((await b.sync(remote, clock: clock)).merge, isNull);
+    await a.sync(remote, clock: clock);
+    expect(await a.transactionNames(), {"t1": "t1", "t2": "t2"});
+    await a.db.close();
+    await b.db.close();
+  });
+
+  test('scanner templates sync, and a deleted template is gone everywhere', () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    global.database = a.db;
+    await a.db.into(a.db.scannerTemplates).insert(ScannerTemplatesCompanion.insert(
+          scannerTemplatePk: Value("s1"),
+          templateName: "Bank",
+          contains: "paid",
+          titleTransactionBefore: "at ",
+          titleTransactionAfter: " on",
+          amountTransactionBefore: "paid ",
+          amountTransactionAfter: " EUR",
+          defaultCategoryFk: "0",
+          dateTimeModified: Value(at(1)),
+        ));
+    await a.sync(remote, clock: clock);
+    await b.sync(remote, clock: clock);
+    expect((await b.db.select(b.db.scannerTemplates).get()).map((t) => t.templateName),
+        ["Bank"]);
+
+    global.database = b.db;
+    await b.db.deleteScannerTemplate("s1");
+    await b.sync(remote, clock: clock);
+    await a.sync(remote, clock: clock);
+    expect(await a.db.select(a.db.scannerTemplates).get(), isEmpty);
+    await a.db.close();
+    await b.db.close();
+  });
+
+  test('a pin syncs and goes away with its transaction', () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    await a.addTransaction("t1", at(1));
+    await a.db.into(a.db.pinnedTransactions).insert(PinnedTransactionsCompanion.insert(
+        transactionPk: "t1", order: 0, dateTimeModified: Value(at(1))));
+    await a.sync(remote, clock: clock);
+    await b.sync(remote, clock: clock);
+    expect((await b.db.select(b.db.pinnedTransactions).get()).map((p) => p.transactionPk),
+        ["t1"]);
+
+    await b.deleteTransaction("t1");
+    await b.sync(remote, clock: clock);
+    await a.sync(remote, clock: clock);
+    expect(await a.db.select(a.db.pinnedTransactions).get(), isEmpty);
+    expect((await a.sync(remote, clock: clock)).uploaded, isFalse);
+    await a.db.close();
+    await b.db.close();
+  });
+
+  test('a merge reports how many local rows its deletions remove before it writes', () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    for (int i = 0; i < 25; i++) {
+      await a.addTransaction("t$i", at(1));
+    }
+    await a.sync(remote, clock: clock);
+    await b.sync(remote, clock: clock);
+    for (int i = 0; i < 21; i++) {
+      await b.deleteTransaction("t$i");
+    }
+    await b.sync(remote, clock: clock);
+
+    int? reported;
+    int? rowsWhenReported;
+    await SharedSync(remote,
+            sessionId: "a-check",
+            clock: clock,
+            beforeApplying: (deletions) async {
+              reported = deletions;
+              rowsWhenReported = (await a.transactionNames()).length;
+            })
+        .run(
+      local: a.db,
+      openShared: (bytes) async {
+        File file = File('${folder.path}/a-check.sqlite')..writeAsBytesSync(bytes);
+        return FinanceDatabase(NativeDatabase(file));
+      },
+      snapshotLocal: () async => throw "no upload expected",
+    );
+    expect(reported, 21);
+    expect(rowsWhenReported, 25);
+    expect((await a.transactionNames()).length, 4);
+    await a.db.close();
+    await b.db.close();
+  });
+
+  test('tags and the tags of transactions sync', () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    await a.db.into(a.db.tags).insert(TagsCompanion.insert(
+        tagPk: Value("g1"),
+        name: "trip",
+        order: 0,
+        dateTimeModified: Value(at(1))));
+    await a.addTransaction("t1", at(1));
+    await a.db.setTransactionTags("t1", ["g1"]);
+    await a.sync(remote, clock: clock);
+    await b.sync(remote, clock: clock);
+    expect(await b.db.getTagPksOfTransaction("t1"), ["g1"]);
+    expect((await b.db.select(b.db.tags).get()).single.name, "trip");
+    await a.db.close();
+    await b.db.close();
+  });
+
+  test('a live lock blocks the sync and a stale one is cleared', () async {
+    Device a = Device("a", folder);
+    await remote.upload("current::other::20261214_095959.txt", "text/plain",
+        Uint8List(0));
+    await expectLater(a.sync(remote, clock: clock),
+        throwsA(isA<SyncLockedException>()));
+
+    now = now.add(Duration(minutes: 2));
+    await a.sync(remote, clock: clock);
+    expect(remote.names, [syncDatabaseName]);
+    await a.db.close();
+  });
+
+  test('a device that locks second gives way', () async {
+    Device a = Device("a", folder);
+    // A remote that adds an older lock from another device right after this device's lock appears.
+    String? rivalId;
+    _RacingRemote racing = _RacingRemote(remote, onLockCreated: () async {
+      rivalId = await remote.upload(
+          "current::rival::20261214_095959.txt", "text/plain", Uint8List(0));
+      remote.files[rivalId!] = (
+        remote.files[rivalId!]!.$1,
+        remote.files[rivalId!]!.$2,
+        now.subtract(Duration(seconds: 5))
+      );
+    });
+    await expectLater(a.sync(racing, clock: clock),
+        throwsA(isA<SyncLockedException>()));
+    expect(remote.names, ["current::rival::20261214_095959.txt"]);
+    await a.db.close();
+  });
+
+  test('a pending upload without a shared database becomes the shared database',
+      () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    await a.addTransaction("t1", at(1));
+    await a.sync(remote, clock: clock);
+    String sharedId =
+        remote.files.entries.firstWhere((f) => f.value.$1 == syncDatabaseName).key;
+    remote.files[sharedId] = (
+      "${syncPendingPrefix}a-9::1797242400000",
+      remote.files[sharedId]!.$2,
+      remote.files[sharedId]!.$3
+    );
+
+    await b.sync(remote, clock: clock);
+    expect(await b.transactionNames(), {"t1": "t1"});
+    expect(remote.names, [syncDatabaseName]);
+    await a.db.close();
+    await b.db.close();
+  });
+
+  test('a shared database from a newer schema is refused', () async {
+    Device a = Device("a", folder);
+    Database newer = sqlite3.openInMemory();
+    newer.execute('CREATE TABLE t (x)');
+    newer.execute('PRAGMA user_version = ${schemaVersionGlobal + 1000}');
+    File file = File('${folder.path}/newer.sqlite');
+    newer.execute("VACUUM INTO '${file.path.replaceAll("'", "''")}'");
+    newer.dispose();
+    await remote.upload(syncDatabaseName, "application/x-sqlite3",
+        file.readAsBytesSync());
+
+    await expectLater(a.sync(remote, clock: clock), throwsA(isA<String>()));
+    expect(remote.names, [syncDatabaseName]);
+    await a.db.close();
+  });
+  test('cached exchange rates reach another device without an upload of its own',
+      () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    await a.addTransaction("t1", at(1));
+    await storeSnapshot(a.db, "2025-03-03", {"eur": 0.92, "ron": 4.554}, {"eur", "ron"});
+    await a.sync(remote, clock: clock);
+    await b.sync(remote, clock: clock);
+    await storeSnapshot(b.db, "2025-03-03", {"eur": 0.5}, {"eur"});
+    await b.sync(remote, clock: clock);
+    List<DatedExchangeRate> rates = await (b.db.select(b.db.exchangeRates)
+          ..orderBy([(r) => OrderingTerm.asc(r.currency)]))
+        .get();
+    expect(rates.map((r) => [r.currency, r.day]), [
+      ["eur", "2025-03-03"],
+      ["ron", "2025-03-03"],
+    ]);
+    // A device whose only news is rates does not upload.
+    Device c = Device("c", folder);
+    await c.sync(remote, clock: clock);
+    await storeSnapshot(c.db, "2025-06-10", {"eur": 0.9}, {"eur"});
+    expect((await c.sync(remote, clock: clock)).uploaded, isFalse);
+    await a.db.close();
+    await b.db.close();
+    await c.db.close();
+  });
+
+  group('external accounts', () {
+    // Adds an external account with a statement source, one row, its external transaction and the
+    // user's decision, all dated well before any deletion.
+    Future<ExternalAccount> mirror(FinanceDatabase db) async {
+      ExternalAccount account = await db.externalAccountsDao.createAccount(
+        walletPk: "0",
+        currency: "ron",
+        name: "Northbank card",
+        kind: ExternalAccountKind.card,
+        matchFrom: DateTime(2026, 10, 1),
+      );
+      ExternalSource source = await db.externalAccountsDao.sourceOfKind(
+          account.externalAccountPk, ExternalSourceKind.statement,
+          label: "Statements");
+      await db.into(db.externalTransactions).insert(ExternalTransactionsCompanion.insert(
+            externalTransactionPk: "e-r1",
+            externalAccountFk: account.externalAccountPk,
+            status: ExternalRowStatus.booked,
+            eventDate: DateTime(2026, 11, 3),
+            amount: Value(-23.4),
+            sourceKinds: 1 << ExternalSourceKind.statement.index,
+            primaryRowFk: "r1",
+            dateCreated: at(1),
+            dateTimeModified: Value(at(1)),
+          ));
+      await db.into(db.externalSourceRows).insert(ExternalSourceRowsCompanion.insert(
+            externalSourceRowPk: Value("r1"),
+            externalSourceFk: source.externalSourcePk,
+            externalAccountFk: account.externalAccountPk,
+            sourceRef: "s:2026-11-03|-23.40|ZIPRIDE TRIP#1",
+            status: ExternalRowStatus.booked,
+            eventDate: DateTime(2026, 11, 3),
+            amount: Value(-23.4),
+            externalTransactionFk: Value("e-r1"),
+            dateTimeModified: Value(at(1)),
+          ));
+      await db.into(db.externalMatchDecisions).insert(ExternalMatchDecisionsCompanion.insert(
+            externalTransactionFk: "e-r1",
+            externalAccountFk: account.externalAccountPk,
+            kind: ExternalDecisionKind.ignored,
+            dateTimeModified: Value(at(1)),
+          ));
+      return account;
+    }
+
+    test('accounts, rows and decisions sync, and an unlinked account is gone everywhere',
+        () async {
+      Device a = Device("a", folder);
+      Device b = Device("b", folder);
+      global.database = a.db;
+      ExternalAccount account = await mirror(a.db);
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+      expect((await b.db.externalAccountsDao.getAccounts()).map((x) => x.name),
+          ["Northbank card"]);
+      expect((await b.db.select(b.db.externalSourceRows).get()).map((r) => r.amount), [-23.4]);
+      expect((await b.db.externalAccountsDao.decisionOf("e-r1"))?.kind,
+          ExternalDecisionKind.ignored);
+
+      // Device a adds a row while b unlinks the account; the unlink wins on both.
+      await a.db.into(a.db.externalSourceRows).insert(ExternalSourceRowsCompanion.insert(
+            externalSourceRowPk: Value("r2"),
+            externalSourceFk: (await a.db.externalAccountsDao
+                    .getSources(account.externalAccountPk))
+                .single
+                .externalSourcePk,
+            externalAccountFk: account.externalAccountPk,
+            sourceRef: "s:2026-11-04|-9.50|CAFE LUNA#1",
+            status: ExternalRowStatus.booked,
+            eventDate: DateTime(2026, 11, 4),
+            amount: Value(-9.5),
+            dateTimeModified: Value(at(2)),
+          ));
+      global.database = b.db;
+      await b.db.externalAccountsDao.unlinkAccount(account.externalAccountPk);
+      expect((await b.db.select(b.db.deleteLogs).get()).length, 1);
+      await b.sync(remote, clock: clock);
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+      for (Device device in [a, b]) {
+        for (TableInfo table in [
+          device.db.externalAccounts,
+          device.db.externalSources,
+          device.db.externalSourceRows,
+          device.db.externalTransactions,
+          device.db.externalMatchDecisions,
+        ]) {
+          expect(await device.db.select(table).get(), isEmpty,
+              reason: "${device.name} ${table.actualTableName}");
+        }
+      }
+      expect((await a.sync(remote, clock: clock)).uploaded, isFalse);
+      await a.db.close();
+      await b.db.close();
+    });
+  });
+
+  group('composite transactions', () {
+    // Both devices start with the same accounts and categories.
+    Future<Device> device(String name) async {
+      Device d = Device(name, folder);
+      for (String wallet in ["card", "pending"]) {
+        await d.db.into(d.db.wallets).insert(WalletsCompanion.insert(
+            walletPk: Value(wallet), name: wallet, order: 0,
+            dateTimeModified: Value(at(0))));
+      }
+      int order = 0;
+      for (String category in ["0", "groceries", "household", "restaurants"]) {
+        await d.db.into(d.db.categories).insert(CategoriesCompanion.insert(
+            categoryPk: Value(category), name: category, order: order++,
+            dateTimeModified: Value(at(0))));
+      }
+      return d;
+    }
+
+    CompositeItemDraft item(String name, double amount, String category) =>
+        CompositeItemDraft(
+            name: name, amount: amount, kind: CompositeItemKind.expense, categoryPk: category);
+
+    CompositeDraft receipt() => CompositeDraft(
+          name: "Supermarket",
+          walletPk: "card",
+          date: DateTime(2026, 3, 3, 18),
+          total: -30,
+          items: [item("Soap", -10, "household"), item("", -20, "groceries")],
+        );
+
+    Future<List<String>> rows(Device d) async => [
+          for (Transaction t in await (d.db.select(d.db.transactions)
+                ..orderBy([(t) => OrderingTerm.asc(t.transactionPk)]))
+              .get())
+            "${t.transactionPk} ${t.walletFk} ${t.dateCreated} ${t.amount} "
+                "${t.compositeFk} ${t.compositeOrder} ${t.pairedTransactionFk}"
+        ];
+
+    test('a split on one device reaches the other as a composite', () async {
+      Device a = await device("a");
+      Device b = await device("b");
+      await a.db.into(a.db.transactions).insert(TransactionsCompanion.insert(
+          transactionPk: Value("shop"), name: "Supermarket", amount: -30, note: "",
+          categoryFk: "groceries", walletFk: Value("card"),
+          dateCreated: Value(DateTime(2026, 3, 3, 18)), dateTimeModified: Value(at(1))));
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+      global.database = a.db;
+      CompositeDraft draft =
+          draftFromTransaction((await a.db.tryGetTransactionFromPk("shop"))!);
+      draft.items.add(item("Soap", -10, "household"));
+      String pk = (await saveComposite(a.db, draft, modifiedAt: at(2)))!;
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+      expect((await b.db.select(b.db.compositeTransactions).get()).map((c) => c.name),
+          ["Supermarket"]);
+      expect((await itemsOf(b.db, pk)).map((t) => t.amount), [-10, -20]);
+      expect(await rows(b), await rows(a));
+      await a.db.close();
+      await b.db.close();
+    });
+
+    test('a date moved on one device and an item added on the other converge', () async {
+      Device a = await device("a");
+      Device b = await device("b");
+      global.database = a.db;
+      String pk = (await saveComposite(a.db, receipt(), modifiedAt: at(1)))!;
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+
+      CompositeDraft moved = (await loadCompositeDraft(a.db, pk))!
+        ..date = DateTime(2026, 3, 4, 9);
+      await saveComposite(a.db, moved, modifiedAt: at(2));
+      global.database = b.db;
+      CompositeDraft added = (await loadCompositeDraft(b.db, pk))!;
+      added.items.add(item("Gum", -2, "groceries"));
+      applyKeepTotal(added, added.items.length - 1);
+      await saveComposite(b.db, added, modifiedAt: at(3));
+
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+      await a.sync(remote, clock: clock);
+      expect(await rows(a), await rows(b));
+      List<Transaction> items = await itemsOf(a.db, pk);
+      expect(items, hasLength(3));
+      expect(items.map((t) => t.dateCreated).toSet(), hasLength(1));
+      expect(items.map((t) => t.compositeOrder), [0, 1, 2]);
+      expect(sumOf(items.map((t) => t.amount)), -30);
+      await a.db.close();
+      await b.db.close();
+    });
+
+    test('a transfer item arrives with its leg, and a deletion removes both', () async {
+      Device a = await device("a");
+      Device b = await device("b");
+      global.database = a.db;
+      String pk = (await saveComposite(
+          a.db,
+          CompositeDraft(
+            name: "Bistro",
+            walletPk: "card",
+            date: DateTime(2026, 3, 5, 21),
+            items: [
+              item("My share", -45, "restaurants"),
+              CompositeItemDraft(
+                  name: "Friends", amount: -135, kind: CompositeItemKind.transfer,
+                  transferWalletPk: "pending"),
+            ],
+          ),
+          modifiedAt: at(1)))!;
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+      expect(await rows(b), await rows(a));
+      expect((await b.db.select(b.db.transactions).get())
+          .where((t) => t.walletFk == "pending").map((t) => t.amount), [135]);
+
+      global.database = b.db;
+      await deleteComposite(b.db, pk);
+      await b.sync(remote, clock: clock);
+      await a.sync(remote, clock: clock);
+      expect(await a.db.select(a.db.transactions).get(), isEmpty);
+      expect(await a.db.select(a.db.compositeTransactions).get(), isEmpty);
+      await a.db.close();
+      await b.db.close();
+    });
+  });
+
+  test('a purchase deleted on one device loses the refund another device linked to it', () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    Future<void> insert(Device d, String pk, double amount, {String? linkedTo}) =>
+        d.db.into(d.db.transactions).insert(TransactionsCompanion.insert(
+              transactionPk: Value(pk),
+              name: pk,
+              amount: amount,
+              note: "",
+              categoryFk: "clothing",
+              income: Value(amount > 0),
+              dateTimeModified: Value(at(2)),
+              linkedTransactionFk: Value(linkedTo),
+              linkType: Value(linkedTo == null ? null : TransactionLinkType.refund),
+            ));
+    for (Device d in [a, b]) {
+      await d.db.into(d.db.categories).insert(CategoriesCompanion.insert(
+          categoryPk: Value("clothing"), name: "Clothing", order: 0,
+          dateTimeModified: Value(at(0))));
+    }
+    await insert(a, "shoes", -120);
+    await a.sync(remote, clock: clock);
+    await b.sync(remote, clock: clock);
+
+    await a.deleteTransaction("shoes");
+    await insert(b, "back", 40, linkedTo: "shoes");
+    await a.sync(remote, clock: clock);
+    await b.sync(remote, clock: clock);
+    await a.sync(remote, clock: clock);
+    for (Device d in [a, b]) {
+      Transaction back = (await d.db.tryGetTransactionFromPk("back"))!;
+      expect([back.linkedTransactionFk, back.linkType, back.amount], [null, null, 40],
+          reason: d.name);
+      expect(await d.db.tryGetTransactionFromPk("shoes"), isNull);
+    }
+    await a.db.close();
+    await b.db.close();
+  });
+
+}
+
+// Forwards to a remote and runs onLockCreated after this device uploads its lock.
+class _RacingRemote implements SyncRemote {
+  _RacingRemote(this.inner, {required this.onLockCreated});
+  final SyncRemote inner;
+  final Future<void> Function() onLockCreated;
+
+  @override
+  Future<List<RemoteFile>> listFiles() => inner.listFiles();
+  @override
+  Future<Uint8List> download(String fileId) => inner.download(fileId);
+  @override
+  Future<String> upload(String name, String mimeType, Uint8List bytes) async {
+    String id = await inner.upload(name, mimeType, bytes);
+    if (name.startsWith(syncLockPrefix)) await onLockCreated();
+    return id;
+  }
+
+  @override
+  Future<void> rename(String fileId, String name) => inner.rename(fileId, name);
+  @override
+  Future<void> delete(String fileId) => inner.delete(fileId);
+  @override
+  Future<void> touch(String fileId) => inner.touch(fileId);
+}

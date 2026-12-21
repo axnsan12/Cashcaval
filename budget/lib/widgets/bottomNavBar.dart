@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui' as ui;
 import 'package:budget/functions.dart';
 import 'package:budget/pages/editBudgetPage.dart';
 import 'package:budget/pages/editHomePage.dart';
@@ -8,17 +9,187 @@ import 'package:budget/pages/transactionsListPage.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
+import 'package:budget/widgets/settingsContainers.dart';
+import 'package:budget/widgets/tappable.dart';
+import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/framework/navigation_bar/navigation_bar.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart'
     hide NavigationDestination, NavigationBar;
 import 'package:budget/colors.dart';
 import 'package:flutter/services.dart';
+
+/// Returns the tab label of [iconData]: its short label when it has one.
+String navBarTabLabel(NavBarIconData iconData) {
+  return (iconData.labelShort ?? iconData.label).tr();
+}
+
+/// Height of the Android navigation bar, without the system's bottom inset.
+const double navigationBarHeight = 80;
+
+/// Corner radius of the floating navigation bar and of its preview.
+const double floatingNavigationBarRadius = 20;
+
+/// Returns whether the navigation bar floats. `androidFloatingTabBar` turns
+/// it on; the iOS bar and side navigation never float.
+bool floatingNavigationBarEnabled(
+  Map<String, dynamic> settings, {
+  required bool iOS,
+  required bool sideNavigation,
+}) {
+  return settings["androidFloatingTabBar"] == true && !iOS && !sideNavigation;
+}
+
+/// Returns whether the navigation bar floats on this screen.
+bool isFloatingNavigationBar(BuildContext context) {
+  return floatingNavigationBarEnabled(
+    appStateSettings,
+    iOS: getPlatform() == PlatformOS.isIOS,
+    sideNavigation: getIsFullScreen(context),
+  );
+}
+
+/// Returns the space around the floating navigation bar. The bottom margin
+/// keeps the bar 6 pixels above the system's gesture or button area, and at
+/// least as far from the screen edge as the sides.
+EdgeInsetsDirectional floatingNavigationBarMargin(double systemBottomInset) {
+  return EdgeInsetsDirectional.only(
+    start: 15,
+    end: 15,
+    bottom: max(15, systemBottomInset + 6),
+  );
+}
+
+/// Returns the height at the bottom of the screen that the floating
+/// navigation bar covers: the bar and its bottom margin. Returns 0 when the
+/// bar does not float. Pages add it below their last item, so the item can
+/// scroll above the bar.
+double floatingNavigationBarInset({
+  required bool floating,
+  required double systemBottomInset,
+}) {
+  if (!floating) return 0;
+  return navigationBarHeight +
+      floatingNavigationBarMargin(systemBottomInset).bottom;
+}
+
+/// Gives the pages under the navigation bar the height that the floating bar
+/// covers. The Scaffold extends its body behind a floating bar, so
+/// PageFramework lists and list views already get this height as MediaQuery
+/// bottom padding. Scroll views that end in a fixed spacer, and action
+/// buttons, read it with [floatingNavigationBarInsetOf].
+class FloatingNavigationBarInset extends InheritedWidget {
+  const FloatingNavigationBarInset({
+    required this.height,
+    required super.child,
+    super.key,
+  });
+
+  final double height;
+
+  @override
+  bool updateShouldNotify(FloatingNavigationBarInset oldWidget) {
+    return oldWidget.height != height;
+  }
+}
+
+/// Returns the height that the floating navigation bar covers below this
+/// page. Returns 0 when no floating bar covers the page, for example on a
+/// pushed route.
+double floatingNavigationBarInsetOf(BuildContext context) {
+  return context
+          .dependOnInheritedWidgetOfExactType<FloatingNavigationBarInset>()
+          ?.height ??
+      0;
+}
+
+/// Hosts the navigation framework's [body] above [bottomNavigationBar]. The
+/// body scrolls under a floating bar: the Scaffold adds the bar's height to
+/// the body's MediaQuery bottom padding, and [FloatingNavigationBarInset]
+/// passes the same height down. The keyboard opens over the bar and never
+/// pushes it up.
+class NavigationBarScaffold extends StatelessWidget {
+  const NavigationBarScaffold({
+    required this.body,
+    required this.bottomNavigationBar,
+    super.key,
+  });
+  final Widget body;
+  final Widget bottomNavigationBar;
+
+  @override
+  Widget build(BuildContext context) {
+    bool floating = isFloatingNavigationBar(context);
+    return Scaffold(
+      resizeToAvoidBottomInset: false,
+      extendBody: floating,
+      body: FloatingNavigationBarInset(
+        height: floatingNavigationBarInset(
+          floating: floating,
+          systemBottomInset: MediaQuery.viewPaddingOf(context).bottom,
+        ),
+        child: body,
+      ),
+      bottomNavigationBar: bottomNavigationBar,
+    );
+  }
+}
+
+/// Returns the hairline border of the floating navigation bar.
+Border floatingNavigationBarBorder(BuildContext context) {
+  return Border.all(
+    color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.08),
+  );
+}
+
+/// Draws [child] as the floating navigation bar: a rounded card with a
+/// hairline border and a soft shadow, inset from the screen edges. The bar
+/// inside keeps its own height, because the margin already clears the
+/// system's bottom inset.
+class FloatingNavigationBarCard extends StatelessWidget {
+  const FloatingNavigationBarCard({required this.child, super.key});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    BorderRadius borderRadius = BorderRadius.circular(
+      floatingNavigationBarRadius,
+    );
+    return Padding(
+      padding: floatingNavigationBarMargin(
+        MediaQuery.viewPaddingOf(context).bottom,
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: borderRadius,
+          boxShadow: boxShadowCheck(boxShadowGeneral(context)),
+        ),
+        position: DecorationPosition.background,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: borderRadius,
+            border: floatingNavigationBarBorder(context),
+          ),
+          position: DecorationPosition.foreground,
+          child: ClipRRect(
+            borderRadius: borderRadius,
+            child: MediaQuery.removePadding(
+              context: context,
+              removeBottom: true,
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class BottomNavBar extends StatefulWidget {
   const BottomNavBar(
@@ -105,8 +276,20 @@ class BottomNavBarState extends State<BottomNavBar> {
       return 3;
   }
 
+  // Left-handed access mirrors the bar, which puts More at the start edge.
   @override
   Widget build(BuildContext context) {
+    Widget bar = buildBar(context);
+    if (!flippedNavigationBar(appStateSettings)) return bar;
+    return Directionality(
+      textDirection: Directionality.of(context) == ui.TextDirection.ltr
+          ? ui.TextDirection.rtl
+          : ui.TextDirection.ltr,
+      child: bar,
+    );
+  }
+
+  Widget buildBar(BuildContext context) {
     // The index of the actual navigation bar, this is not the navigation stack index
     int navigationBarIndex = getNavigationBarIndexFromStackedIndex(
         widget.currentNavigationStackedIndex);
@@ -211,105 +394,103 @@ class BottomNavBarState extends State<BottomNavBar> {
       );
     }
     // Android navbar
+    Widget bar = NavigationBarTheme(
+      data: NavigationBarThemeData(
+        height: navigationBarHeight,
+        backgroundColor: getBottomNavbarBackgroundColor(
+          colorScheme: Theme.of(context).colorScheme,
+          brightness: Theme.of(context).brightness,
+          lightDarkAccent: getColor(context, "lightDarkAccent"),
+        ),
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: appStateSettings["materialYou"]
+            ? dynamicPastel(context, Theme.of(context).colorScheme.primary,
+                amount: 0.6)
+            : null,
+        labelTextStyle: MaterialStateProperty.resolveWith((states) {
+          if (states.contains(MaterialState.selected)) {
+            return TextStyle(
+              fontFamily: appStateSettings["font"],
+              fontFamilyFallback: ['Inter'],
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              overflow: TextOverflow.clip,
+            );
+          } else {
+            return TextStyle(
+              fontFamily: appStateSettings["font"],
+              fontFamilyFallback: ['Inter'],
+              fontSize: 13,
+              overflow: TextOverflow.clip,
+            );
+          }
+        }),
+        labelBehavior: appStateSettings["tabBarLabels"] == false
+            ? NavigationDestinationLabelBehavior.alwaysHide
+            : NavigationDestinationLabelBehavior.alwaysShow,
+      ),
+      child: NavigationBar(
+        animationDuration: Duration(milliseconds: 1000),
+        destinations: [
+          CustomizableNavigationBarIcon(
+            shortcutAppSettingKey: "customNavBarShortcut0",
+            afterSet: () {
+              onItemTapped(0, allowReApply: true);
+            },
+            navigationBarIconBuilder: (NavBarIconData iconData) {
+              return NavigationDestination(
+                icon: Icon(iconData.iconData, size: iconData.iconSize),
+                label: navBarTabLabel(iconData),
+                tooltip: "",
+              );
+            },
+          ),
+          CustomizableNavigationBarIcon(
+            shortcutAppSettingKey: "customNavBarShortcut1",
+            afterSet: () {
+              onItemTapped(1, allowReApply: true);
+            },
+            navigationBarIconBuilder: (NavBarIconData iconData) {
+              return NavigationDestination(
+                icon: Icon(iconData.iconData, size: iconData.iconSize),
+                label: navBarTabLabel(iconData),
+                tooltip: "",
+              );
+            },
+          ),
+          CustomizableNavigationBarIcon(
+            shortcutAppSettingKey: "customNavBarShortcut2",
+            afterSet: () {
+              onItemTapped(2, allowReApply: true);
+            },
+            navigationBarIconBuilder: (NavBarIconData iconData) {
+              return NavigationDestination(
+                icon: Icon(iconData.iconData, size: iconData.iconSize),
+                label: navBarTabLabel(iconData),
+                tooltip: "",
+              );
+            },
+          ),
+          NavigationDestination(
+            icon: Icon(navBarIconsData["more"]!.iconData),
+            label: navBarIconsData["more"]!.label.tr(),
+            tooltip: "",
+          ),
+        ],
+        selectedIndex: navigationBarIndex,
+        onDestinationSelected: (value) {
+          onItemTapped(value);
+        },
+      ),
+    );
+    if (isFloatingNavigationBar(context)) {
+      return FloatingNavigationBarCard(child: bar);
+    }
     return Container(
       decoration: BoxDecoration(
         boxShadow: boxShadowSharp(context),
       ),
-      child: NavigationBarTheme(
-        data: NavigationBarThemeData(
-          backgroundColor: getBottomNavbarBackgroundColor(
-            colorScheme: Theme.of(context).colorScheme,
-            brightness: Theme.of(context).brightness,
-            lightDarkAccent: getColor(context, "lightDarkAccent"),
-          ),
-          surfaceTintColor: Colors.transparent,
-          indicatorColor: appStateSettings["materialYou"]
-              ? dynamicPastel(context, Theme.of(context).colorScheme.primary,
-                  amount: 0.6)
-              : null,
-          labelTextStyle: MaterialStateProperty.resolveWith((states) {
-            if (states.contains(MaterialState.selected)) {
-              return TextStyle(
-                fontFamily: appStateSettings["font"],
-                fontFamilyFallback: ['Inter'],
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                overflow: TextOverflow.clip,
-              );
-            } else {
-              return TextStyle(
-                fontFamily: appStateSettings["font"],
-                fontFamilyFallback: ['Inter'],
-                fontSize: 13,
-                overflow: TextOverflow.clip,
-              );
-            }
-          }),
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        ),
-        child: NavigationBar(
-          animationDuration: Duration(milliseconds: 1000),
-          destinations: [
-            CustomizableNavigationBarIcon(
-              shortcutAppSettingKey: "customNavBarShortcut0",
-              afterSet: () {
-                onItemTapped(0, allowReApply: true);
-              },
-              navigationBarIconBuilder: (NavBarIconData iconData) {
-                return NavigationDestination(
-                  icon: Icon(iconData.iconData, size: iconData.iconSize),
-                  label: iconData.label.tr().length > 15 &&
-                          iconData.labelShort != null
-                      ? (iconData.labelShort ?? "").tr()
-                      : iconData.label.tr(),
-                  tooltip: "",
-                );
-              },
-            ),
-            CustomizableNavigationBarIcon(
-              shortcutAppSettingKey: "customNavBarShortcut1",
-              afterSet: () {
-                onItemTapped(1, allowReApply: true);
-              },
-              navigationBarIconBuilder: (NavBarIconData iconData) {
-                return NavigationDestination(
-                  icon: Icon(iconData.iconData, size: iconData.iconSize),
-                  label: iconData.label.tr().length > 15 &&
-                          iconData.labelShort != null
-                      ? (iconData.labelShort ?? "").tr()
-                      : iconData.label.tr(),
-                  tooltip: "",
-                );
-              },
-            ),
-            CustomizableNavigationBarIcon(
-              shortcutAppSettingKey: "customNavBarShortcut2",
-              afterSet: () {
-                onItemTapped(2, allowReApply: true);
-              },
-              navigationBarIconBuilder: (NavBarIconData iconData) {
-                return NavigationDestination(
-                  icon: Icon(iconData.iconData, size: iconData.iconSize),
-                  label: iconData.label.tr().length > 15 &&
-                          iconData.labelShort != null
-                      ? (iconData.labelShort ?? "").tr()
-                      : iconData.label.tr(),
-                  tooltip: "",
-                );
-              },
-            ),
-            NavigationDestination(
-              icon: Icon(navBarIconsData["more"]!.iconData),
-              label: navBarIconsData["more"]!.label.tr(),
-              tooltip: "",
-            ),
-          ],
-          selectedIndex: navigationBarIndex,
-          onDestinationSelected: (value) {
-            onItemTapped(value);
-          },
-        ),
-      ),
+      child: bar,
     );
   }
 }
@@ -605,6 +786,173 @@ class NavBarIcon extends StatelessWidget {
             onItemTapped(navigationBarIndex);
           },
         ),
+      ],
+    );
+  }
+}
+
+/// Opens the sheet that sets the navigation bar's tabs, style and labels.
+Future<void> openNavigationBarSettings(BuildContext context) async {
+  await openBottomSheet(
+    context,
+    PopupFramework(
+      title: "navigation-bar".tr(),
+      subtitle: "navigation-bar-hint".tr(),
+      child: NavigationBarSettings(),
+    ),
+  );
+}
+
+/// Shows the four tabs, the floating bar switch and the labels switch.
+/// Tapping one of the first three tabs opens the shortcut picker for it; More
+/// stays fixed.
+class NavigationBarSettings extends StatefulWidget {
+  const NavigationBarSettings({super.key});
+
+  @override
+  State<NavigationBarSettings> createState() => _NavigationBarSettingsState();
+}
+
+class _NavigationBarSettingsState extends State<NavigationBarSettings> {
+  Future<void> selectShortcut(String shortcutAppSettingKey) async {
+    dynamic result = await openBottomSheet(
+      context,
+      PopupFramework(
+        title: "select-shortcut".tr(),
+        child: SelectNavBarShortcutPopup(
+          shortcutAppSettingKey: shortcutAppSettingKey,
+        ),
+      ),
+    );
+    if (result == true) {
+      settingsPageStateKey.currentState?.refreshState();
+      // Rebuilds the app so the bar shows the new tab.
+      await updateSettings(
+        shortcutAppSettingKey,
+        appStateSettings[shortcutAppSettingKey],
+        updateGlobalState: true,
+        forceGlobalStateUpdate: true,
+      );
+      setState(() {});
+    }
+  }
+
+  Widget tab({
+    required NavBarIconData iconData,
+    VoidCallback? onTap,
+  }) {
+    Color color = onTap == null
+        ? Theme.of(context).colorScheme.onSurface.withOpacity(0.4)
+        : Theme.of(context).colorScheme.onSurface;
+    return Expanded(
+      child: Tappable(
+        onTap: onTap,
+        borderRadius: 15,
+        color: onTap == null
+            ? Colors.transparent
+            : Theme.of(context).colorScheme.secondaryContainer,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(
+              vertical: 14, horizontal: 4),
+          child: Column(
+            children: [
+              Icon(iconData.iconData, color: color),
+              SizedBox(height: 6),
+              TextFont(
+                text: navBarTabLabel(iconData),
+                fontSize: 13,
+                textColor: color,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  NavBarIconData shortcutIconData(String shortcutAppSettingKey) {
+    return navBarIconsData[appStateSettings[shortcutAppSettingKey]] ??
+        navBarIconsData["home"]!;
+  }
+
+  /// Returns the look of the tab preview: a rounded card in the bar's colour
+  /// while the bar floats, nothing otherwise.
+  BoxDecoration? previewDecoration(bool floating) {
+    if (!floating) return null;
+    return BoxDecoration(
+      color: getBottomNavbarBackgroundColor(
+        colorScheme: Theme.of(context).colorScheme,
+        brightness: Theme.of(context).brightness,
+        lightDarkAccent: getColor(context, "lightDarkAccent"),
+      ),
+      borderRadius: BorderRadius.circular(floatingNavigationBarRadius),
+      border: floatingNavigationBarBorder(context),
+      boxShadow: boxShadowCheck(boxShadowGeneral(context)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    bool floating = appStateSettings["androidFloatingTabBar"] == true;
+    return Column(
+      children: [
+        AnimatedContainer(
+          key: ValueKey("navigation-bar-preview"),
+          duration: Duration(milliseconds: 250),
+          curve: Curves.easeInOutCubic,
+          padding: EdgeInsetsDirectional.all(floating ? 6 : 0),
+          decoration: previewDecoration(floating),
+          child: Row(
+            children: [
+              for (String key in [
+                "customNavBarShortcut0",
+                "customNavBarShortcut1",
+                "customNavBarShortcut2",
+              ]) ...[
+                tab(
+                  iconData: shortcutIconData(key),
+                  onTap: () => selectShortcut(key),
+                ),
+                SizedBox(width: 6),
+              ],
+              tab(iconData: navBarIconsData["more"]!),
+            ],
+          ),
+        ),
+        SizedBox(height: 10),
+        // The iOS bar has no floating style and no labels.
+        if (getPlatform() != PlatformOS.isIOS)
+          SettingsContainerSwitch(
+            title: "floating-navigation-bar".tr(),
+            description: "floating-navigation-bar-description".tr(),
+            onSwitched: (value) async {
+              await updateSettings(
+                "androidFloatingTabBar",
+                value,
+                updateGlobalState: true,
+              );
+              setState(() {});
+            },
+            initialValue: floating,
+            icon: appStateSettings["outlinedIcons"]
+                ? Icons.call_to_action_outlined
+                : Icons.call_to_action_rounded,
+          ),
+        if (getPlatform() != PlatformOS.isIOS)
+          SettingsContainerSwitch(
+            title: "navigation-bar-labels".tr(),
+            description: "navigation-bar-labels-description".tr(),
+            onSwitched: (value) async {
+              await updateSettings("tabBarLabels", value,
+                  updateGlobalState: true);
+            },
+            initialValue: appStateSettings["tabBarLabels"] != false,
+            icon: appStateSettings["outlinedIcons"]
+                ? Icons.short_text_outlined
+                : Icons.short_text_rounded,
+          ),
       ],
     );
   }

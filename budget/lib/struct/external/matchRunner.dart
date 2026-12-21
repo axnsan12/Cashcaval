@@ -1,0 +1,522 @@
+import 'dart:async';
+
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/databaseGlobal.dart' show database;
+import 'package:budget/struct/external/entryCallbacks.dart';
+import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/matching.dart';
+import 'package:budget/struct/external/statementRates.dart';
+import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show compute;
+
+// Runs the matching engine against the database (docs/features/external-accounts.md §7.4.5): loads
+// an account's inputs, runs the passes, and writes only the match rows that changed. Runs after an
+// import or a consolidation, after a sync, after a decision, and, debounced by 2 seconds, after
+// changes to Cashcaval transactions, composites and external rows.
+
+// Runs with more external transactions than this go to an isolate.
+const int matchingIsolateThreshold = 400;
+
+DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
+
+// Returns the keys of the balance correction transactions in `rows` that are legs of a transfer:
+// one names the other in pairedTransactionFk, or two of opposite directions in different accounts
+// lie at most one second apart. `others` are further balance corrections the pairs may use.
+Set<String> transferLegKeys(List<Transaction> rows, List<Transaction> others) {
+  List<Transaction> all = [...rows, ...others];
+  Set<String> pointedAt = {
+    for (Transaction t in all)
+      if (t.pairedTransactionFk != null) t.pairedTransactionFk!,
+  };
+  Set<String> legs = {};
+  for (Transaction t in rows) {
+    if (t.pairedTransactionFk != null || pointedAt.contains(t.transactionPk)) {
+      legs.add(t.transactionPk);
+      continue;
+    }
+    for (Transaction o in all) {
+      if (o.transactionPk == t.transactionPk || o.walletFk == t.walletFk || o.income == t.income) {
+        continue;
+      }
+      if (o.dateCreated.difference(t.dateCreated).inMilliseconds.abs() <= 1000) {
+        legs.add(t.transactionPk);
+        break;
+      }
+    }
+  }
+  return legs;
+}
+
+// The entry keys that some external transaction links, through a decision or an automatic match,
+// in any account.
+Future<Set<String>> linkedEntryKeys(FinanceDatabase db, {String? exceptAccountPk}) async {
+  Set<String> keys = {};
+  for (ExternalMatchDecision d in await db.select(db.externalMatchDecisions).get()) {
+    if (d.entryRef == null) continue;
+    if (d.kind == ExternalDecisionKind.confirmed || d.kind == ExternalDecisionKind.created) {
+      keys.add(entryKey(d.entryRef!));
+    }
+  }
+  for (ExternalMatch m in await (db.select(db.externalMatches)
+        ..where((m) => m.kind.equalsValue(ExternalMatchKind.autoLinked)))
+      .get()) {
+    if (m.entryRef != null && m.externalAccountFk != exceptAccountPk) keys.add(entryKey(m.entryRef!));
+  }
+  return keys;
+}
+
+// Builds the engine's entries from the transactions of some wallets: one per plain transaction and
+// one per composite, with its total.
+Future<List<MatchEntry>> matchEntriesOf(
+  FinanceDatabase db,
+  List<Transaction> rows, {
+  required Set<String> legKeys,
+}) async {
+  List<MatchEntry> entries = [];
+  Map<String, List<Transaction>> byComposite = {};
+  for (Transaction t in rows) {
+    if (t.compositeFk != null) {
+      byComposite.putIfAbsent(t.compositeFk!, () => []).add(t);
+      continue;
+    }
+    if (t.categoryFk == "0" && !legKeys.contains(t.transactionPk)) continue;
+    entries.add(MatchEntry(
+      key: "t:" + t.transactionPk,
+      walletPk: t.walletFk,
+      date: t.dateCreated,
+      total: t.amount,
+      name: t.name,
+      note: t.note,
+    ));
+  }
+  if (byComposite.isNotEmpty) {
+    Map<String, CompositeTransaction> headers = {
+      for (CompositeTransaction c in await (db.select(db.compositeTransactions)
+            ..where((c) => c.compositePk.isIn(byComposite.keys)))
+          .get())
+        c.compositePk: c,
+    };
+    // A composite's total counts every item, also those outside the loaded rows.
+    Map<String, List<Transaction>> allItems = {};
+    for (Transaction t in await (db.select(db.transactions)
+          ..where((t) => t.compositeFk.isIn(byComposite.keys)))
+        .get()) {
+      allItems.putIfAbsent(t.compositeFk!, () => []).add(t);
+    }
+    for (MapEntry<String, List<Transaction>> entry in byComposite.entries) {
+      CompositeTransaction? header = headers[entry.key];
+      if (header == null) continue;
+      List<Transaction> items = allItems[entry.key] ?? entry.value;
+      entries.add(MatchEntry(
+        key: "c:" + entry.key,
+        walletPk: items.first.walletFk,
+        date: items.first.dateCreated,
+        total: header.total ?? items.fold(0.0, (s, t) => s + t.amount),
+        name: header.name,
+        note: header.note,
+        composite: true,
+      ));
+    }
+  }
+  return entries;
+}
+
+// What one run of an account changed.
+class MatchRunResult {
+  const MatchRunResult({required this.writes, required this.changedExternals});
+  final int writes;
+  final Set<String> changedExternals;
+}
+
+// Loads the inputs of one account. Returns null when the account or its wallet is gone.
+Future<MatchInput?> loadMatchInput(FinanceDatabase db, String accountPk, {DateTime? now}) async {
+  DateTime today = _day(now ?? DateTime.now());
+  ExternalAccount? account = await db.externalAccountsDao.getAccount(accountPk);
+  if (account == null) return null;
+  TransactionWallet? wallet = await db.getWalletInstanceOrNull(account.walletFk);
+  if (wallet == null) return null;
+  DateTime matchFrom = _day(account.matchFrom);
+
+  Map<String, ExternalMatchDecision> decisions = {
+    for (ExternalMatchDecision d in await (db.select(db.externalMatchDecisions)
+          ..where((d) => d.externalAccountFk.equals(accountPk)))
+        .get())
+      d.externalTransactionFk: d,
+  };
+  List<ExternalTransaction> all = await (db.select(db.externalTransactions)
+        ..where((x) => x.externalAccountFk.equals(accountPk)))
+      .get();
+  Map<String, ExternalSourceRow> primary = await _primaryRows(db, all);
+  List<MatchExternal> externals = [
+    for (ExternalTransaction x in all)
+      if (x.status != ExternalRowStatus.voided &&
+          !x.eventDate.isBefore(matchFrom) &&
+          !decisionSettles(decisions[x.externalTransactionPk]))
+        MatchExternal(
+          pk: x.externalTransactionPk,
+          eventDate: x.eventDate,
+          amount: x.amount,
+          bookingDate: x.bookingDate,
+          displayName: x.displayName,
+          counterparty: x.counterparty,
+          note: x.note,
+          merchantKey: x.merchantKey,
+          groupRef: primary[x.primaryRowFk]?.groupRef,
+          kindHint: primary[x.primaryRowFk]?.kindHint,
+          rejected: {...?decisions[x.externalTransactionPk]?.rejectedEntryRefs},
+        ),
+  ];
+  Map<String, MatchPrevious> previous = {
+    for (ExternalMatch m in await (db.select(db.externalMatches)
+          ..where((m) => m.externalAccountFk.equals(accountPk)))
+        .get())
+      m.externalTransactionFk: MatchPrevious(
+        kind: m.kind,
+        entryKey: m.entryRef == null ? null : entryKey(m.entryRef!),
+      ),
+  };
+  MatchAccount matchAccount = MatchAccount(
+    pk: accountPk,
+    walletPk: wallet.walletPk,
+    currency: wallet.currency ?? account.currency,
+    autoLink: account.autoLink,
+    decimals: wallet.decimals,
+  );
+  if (externals.isEmpty) {
+    return MatchInput(account: matchAccount, externals: [], entries: [], previous: previous);
+  }
+
+  DateTime earliest = externals.map((x) => x.eventDate).reduce((a, b) => a.isBefore(b) ? a : b);
+  DateTime latest = externals.map((x) => x.eventDate).reduce((a, b) => a.isAfter(b) ? a : b);
+  DateTime from = _day(earliest).subtract(const Duration(days: exactFarDays));
+  DateTime floor = matchFrom.subtract(const Duration(days: exactFarDays));
+  if (from.isBefore(floor)) from = floor;
+  DateTime to = _day(latest).add(const Duration(days: exactFarDays + 1));
+  DateTime tomorrowEnd = today.add(const Duration(days: 2));
+  if (to.isAfter(tomorrowEnd)) to = tomorrowEnd;
+
+  // Cashcaval entries that other external transactions link stay out; this account's automatic links
+  // go through pass 0 instead.
+  Set<String> linked = await linkedEntryKeys(db, exceptAccountPk: accountPk);
+  for (MapEntry<String, ExternalMatchDecision> d in decisions.entries) {
+    if (d.value.entryRef != null &&
+        (d.value.kind == ExternalDecisionKind.confirmed ||
+            d.value.kind == ExternalDecisionKind.created)) {
+      linked.add(entryKey(d.value.entryRef!));
+    }
+  }
+
+  // Cashew saves ordinary transactions with skipPaid set, so paid alone decides.
+  List<Transaction> qualifying = await (db.select(db.transactions)
+        ..where((t) =>
+            t.paid.equals(true) &
+            t.dateCreated.isBiggerOrEqualValue(from) &
+            t.dateCreated.isSmallerThanValue(to)))
+      .get();
+  List<Transaction> corrections = qualifying.where((t) => t.categoryFk == "0").toList();
+  Set<String> legKeys = transferLegKeys(corrections, const []);
+  List<MatchEntry> allEntries = await matchEntriesOf(db, qualifying, legKeys: legKeys);
+  Map<String, String> currencyOfWallet = {
+    for (TransactionWallet w in await db.getAllWallets()) w.walletPk: w.currency ?? "",
+  };
+  List<MatchEntry> entries = [
+    for (MatchEntry e in allEntries)
+      if (e.walletPk == wallet.walletPk && !linked.contains(e.key)) e,
+  ];
+  Set<String> amounts = {
+    for (MatchExternal x in externals)
+      if (x.amount != null) x.amount!.toStringAsFixed(wallet.decimals),
+  };
+  List<MatchEntry> otherEntries = [
+    for (MatchEntry e in allEntries)
+      if (e.walletPk != wallet.walletPk &&
+          currencyOfWallet[e.walletPk] == matchAccount.currency &&
+          !linked.contains(e.key) &&
+          amounts.contains(e.total.toStringAsFixed(wallet.decimals)))
+        e,
+  ];
+
+  List<MatchDue> dues = [
+    for (Transaction t in await (db.select(db.transactions)
+          ..where((t) =>
+              t.walletFk.equals(wallet.walletPk) &
+              t.paid.equals(false) &
+              t.skipPaid.equals(false) &
+              t.type.isNotNull() &
+              t.dateCreated.isBiggerOrEqualValue(from) &
+              t.dateCreated.isSmallerThanValue(today.add(const Duration(days: 1)))))
+        .get())
+      if (t.type == TransactionSpecialType.upcoming ||
+          t.type == TransactionSpecialType.subscription ||
+          t.type == TransactionSpecialType.repetitive)
+        MatchDue(key: "t:" + t.transactionPk, date: t.dateCreated, amount: t.amount, name: t.name),
+  ];
+
+  List<MatchOtherExternal> otherExternals = [];
+  for (ExternalAccount other in await db.externalAccountsDao.getAccounts()) {
+    if (other.externalAccountPk == accountPk) continue;
+    Map<String, ExternalMatchDecision> otherDecisions = {
+      for (ExternalMatchDecision d in await (db.select(db.externalMatchDecisions)
+            ..where((d) => d.externalAccountFk.equals(other.externalAccountPk)))
+          .get())
+        d.externalTransactionFk: d,
+    };
+    Set<String> autoLinked = {
+      for (ExternalMatch m in await (db.select(db.externalMatches)
+            ..where((m) =>
+                m.externalAccountFk.equals(other.externalAccountPk) &
+                m.kind.equalsValue(ExternalMatchKind.autoLinked)))
+          .get())
+        m.externalTransactionFk,
+    };
+    List<ExternalTransaction> candidates = await (db.select(db.externalTransactions)
+          ..where((o) =>
+              o.externalAccountFk.equals(other.externalAccountPk) &
+              o.amount.isNotNull() &
+              o.eventDate.isBiggerOrEqualValue(from) &
+              o.eventDate.isSmallerThanValue(to)))
+        .get();
+    Map<String, ExternalSourceRow> otherPrimary = await _primaryRows(db, candidates);
+    for (ExternalTransaction o in candidates) {
+      if (o.status == ExternalRowStatus.voided ||
+          decisionSettles(otherDecisions[o.externalTransactionPk]) ||
+          autoLinked.contains(o.externalTransactionPk)) {
+        continue;
+      }
+      otherExternals.add(MatchOtherExternal(
+        pk: o.externalTransactionPk,
+        accountPk: other.externalAccountPk,
+        currency: other.currency,
+        eventDate: o.eventDate,
+        amount: o.amount!,
+        kindHint: otherPrimary[o.primaryRowFk]?.kindHint,
+      ));
+    }
+  }
+
+  Map<String, ExternalMatch> matches = {
+    for (ExternalMatch m in await (db.select(db.externalMatches)
+          ..where((m) => m.externalAccountFk.equals(accountPk)))
+        .get())
+      m.externalTransactionFk: m,
+  };
+  DateTime debitsFrom = from.subtract(const Duration(days: refundDays));
+  List<MatchPastDebit> pastDebits = [];
+  for (ExternalTransaction x in all) {
+    if ((x.amount ?? 0) >= 0 || (x.merchantKey ?? "").isEmpty || x.eventDate.isBefore(debitsFrom)) {
+      continue;
+    }
+    EffectiveLink? link = effectiveLink(
+        decisions[x.externalTransactionPk], matches[x.externalTransactionPk], (_) => true);
+    if (link == null) continue;
+    pastDebits.add(MatchPastDebit(
+      merchantKey: x.merchantKey!,
+      eventDate: x.eventDate,
+      amount: x.amount!,
+      entryKey: link.key,
+    ));
+  }
+
+  return MatchInput(
+    account: matchAccount,
+    externals: externals,
+    entries: entries,
+    otherEntries: otherEntries,
+    dues: dues,
+    otherExternals: otherExternals,
+    pastDebits: pastDebits,
+    previous: previous,
+  );
+}
+
+// Returns the primary source rows of external transactions, by key. Their kind hint and group
+// reference stand for the external transaction.
+Future<Map<String, ExternalSourceRow>> _primaryRows(
+    FinanceDatabase db, List<ExternalTransaction> transactions) async {
+  List<String> pks = [for (ExternalTransaction x in transactions) x.primaryRowFk];
+  Map<String, ExternalSourceRow> rows = {};
+  for (int i = 0; i < pks.length; i += 500) {
+    List<String> chunk = pks.sublist(i, i + 500 > pks.length ? pks.length : i + 500);
+    for (ExternalSourceRow r in await (db.select(db.externalSourceRows)
+          ..where((r) => r.externalSourceRowPk.isIn(chunk)))
+        .get()) {
+      rows[r.externalSourceRowPk] = r;
+    }
+  }
+  return rows;
+}
+
+ExternalMatchesCompanion _companionOf(
+    String accountPk, String externalPk, MatchOutcome outcome, DateTime now) {
+  return ExternalMatchesCompanion(
+    externalTransactionFk: Value(externalPk),
+    externalAccountFk: Value(accountPk),
+    kind: Value(outcome.kind),
+    entryRef: Value(outcome.entryKey == null ? null : entryRefOfKey(outcome.entryKey!)),
+    entryRefs: Value(outcome.entryKeys),
+    groupId: Value(outcome.groupId),
+    pass: Value(outcome.pass),
+    cost: Value(outcome.cost),
+    reason: Value(outcome.reason),
+    dateTimeModified: Value(now),
+  );
+}
+
+MatchOutcome _outcomeOf(ExternalMatch m) => MatchOutcome(
+      kind: m.kind,
+      entryKey: m.entryRef == null ? null : entryKey(m.entryRef!),
+      entryKeys: m.entryRefs,
+      groupId: m.groupId,
+      pass: m.pass,
+      cost: m.cost,
+      reason: m.reason,
+    );
+
+// Runs the engine for one account and writes the rows that changed, then keeps the statement rates
+// of automatic links in step. Returns what it wrote.
+Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountPk,
+    {DateTime? now}) async {
+  MatchInput? input = await loadMatchInput(db, accountPk, now: now);
+  if (input == null) return const MatchRunResult(writes: 0, changedExternals: {});
+  // compute runs on a background isolate where there are isolates, and in place on the web.
+  Map<String, MatchOutcome> outcomes = input.externals.length > matchingIsolateThreshold
+      ? await compute(runMatching, input)
+      : runMatching(input);
+  Map<String, ExternalMatch> stored = {
+    for (ExternalMatch m in await (db.select(db.externalMatches)
+          ..where((m) => m.externalAccountFk.equals(accountPk)))
+        .get())
+      m.externalTransactionFk: m,
+  };
+  Set<String> inInput = {for (MatchExternal x in input.externals) x.pk};
+  Set<String> settled = {
+    for (ExternalMatchDecision d in await (db.select(db.externalMatchDecisions)
+          ..where((d) => d.externalAccountFk.equals(accountPk)))
+        .get())
+      if (decisionSettles(d)) d.externalTransactionFk,
+  };
+  // Rows the engine no longer looks at, voided or before Match from, lose their proposal; rows with
+  // a decision that settles them keep theirs, so Matched can still show when they were linked.
+  for (MapEntry<String, ExternalMatch> m in stored.entries) {
+    if (!inInput.contains(m.key) && !settled.contains(m.key) && m.value.kind != ExternalMatchKind.none) {
+      outcomes[m.key] = MatchOutcome.none;
+    }
+  }
+  DateTime written = DateTime.now();
+  Set<String> changed = {};
+  Set<String> autoBefore = {
+    for (ExternalMatch m in stored.values)
+      if (m.kind == ExternalMatchKind.autoLinked) m.externalTransactionFk,
+  };
+  await db.transaction(() async {
+    for (MapEntry<String, MatchOutcome> o in outcomes.entries) {
+      ExternalMatch? current = stored[o.key];
+      if (current == null ? o.value.kind == ExternalMatchKind.none : _outcomeOf(current) == o.value) {
+        continue;
+      }
+      await db.into(db.externalMatches).insertOnConflictUpdate(
+            _companionOf(accountPk, o.key, o.value, written),
+          );
+      changed.add(o.key);
+    }
+  });
+  // Automatic links that went give the bank's rate back. Every linked row with amounts from a
+  // statement, a booked bank row or an API keeps its entry's rate in step, also after an import
+  // changed those amounts.
+  for (String pk in changed) {
+    ExternalMatch? before = stored[pk];
+    if (outcomes[pk]!.kind != ExternalMatchKind.autoLinked &&
+        autoBefore.contains(pk) &&
+        before?.entryRef != null &&
+        !settled.contains(pk)) {
+      await clearStatementRateOf(db, before!.entryRef!);
+    }
+  }
+  for (ExternalTransaction x in await (db.select(db.externalTransactions)
+        ..where((x) => x.externalAccountFk.equals(accountPk) & x.originalAmount.isNotNull()))
+      .get()) {
+    if (statementAmountsOf(x) != null) await syncStatementRate(db, x.externalTransactionPk);
+  }
+  return MatchRunResult(writes: changed.length, changedExternals: changed);
+}
+
+// Runs the engine for every external account. Returns whether it wrote anything.
+Future<bool> runMatchingForAll(FinanceDatabase db) async {
+  bool wrote = false;
+  for (ExternalAccount account in await db.externalAccountsDao.getAccounts()) {
+    MatchRunResult result = await runMatchingForAccount(db, account.externalAccountPk);
+    wrote = wrote || result.writes > 0;
+  }
+  return wrote;
+}
+
+// Watches the tables the engine reads and runs it 2 seconds after the last change. A change that
+// arrives during a run schedules one more run after it.
+class MatchScheduler {
+  MatchScheduler(this.db, {this.delay = const Duration(seconds: 2)});
+
+  final FinanceDatabase db;
+  final Duration delay;
+  StreamSubscription<Set<TableUpdate>>? _subscription;
+  Timer? _timer;
+  bool _running = false;
+  bool _again = false;
+
+  void start() {
+    _subscription ??= db
+        .tableUpdates(TableUpdateQuery.onAllTables([
+          db.transactions,
+          db.compositeTransactions,
+          db.externalTransactions,
+          db.externalMatchDecisions,
+          db.externalAccounts,
+        ]))
+        .listen((_) => schedule());
+  }
+
+  void schedule() {
+    if (_running) {
+      _again = true;
+      return;
+    }
+    _timer?.cancel();
+    _timer = Timer(delay, runNow);
+  }
+
+  Future<void> runNow() async {
+    _timer?.cancel();
+    if (_running) {
+      _again = true;
+      return;
+    }
+    _running = true;
+    _again = false;
+    try {
+      await runMatchingForAll(db);
+    } catch (e) {
+      print("Matching failed: " + e.toString());
+    } finally {
+      _running = false;
+      if (_again) schedule();
+    }
+  }
+
+  Future<void> stop() async {
+    _timer?.cancel();
+    await _subscription?.cancel();
+    _subscription = null;
+  }
+}
+
+MatchScheduler? matchScheduler;
+
+// Starts matching for the app's database: the scheduler that watches its tables, and the composite
+// hooks that keep links when the user splits or merges an entry. A first run follows shortly, so
+// rows that arrived while the app was closed get their matches.
+void startExternalMatching(FinanceDatabase db) {
+  matchScheduler?.stop();
+  matchScheduler = MatchScheduler(db)
+    ..start()
+    ..schedule();
+  registerExternalEntryCallbacks(() => database, onChange: () => matchScheduler?.schedule());
+}

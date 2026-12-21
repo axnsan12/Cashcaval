@@ -1,0 +1,826 @@
+import 'package:budget/database/tables.dart';
+import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/depositsCategory.dart';
+import 'package:budget/struct/transactionLinks.dart';
+import 'package:budget/functions.dart' show pushRoute;
+import 'package:budget/widgets/incomeExpenseTabSelector.dart';
+import 'package:budget/widgets/linkPickerSheet.dart';
+import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/navigationFramework.dart'
+    show navigatorKey, snackbarKey;
+import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
+import 'package:budget/widgets/transactionEntries.dart';
+import 'package:budget/widgets/transactionLinksSection.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers/widget_harness.dart';
+
+TransactionWallet wallet(String pk, String name) => TransactionWallet(
+      walletPk: pk,
+      name: name,
+      colour: "#ff0000",
+      dateCreated: DateTime(2026),
+      order: 0,
+      currency: "usd",
+      decimals: 2,
+      archived: false,
+    );
+
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  late FinanceDatabase db;
+  late String mallPk;
+  final DateTime today = DateTime.now();
+  DateTime daysAgo(int days) => DateTime(today.year, today.month, today.day, 12)
+      .subtract(Duration(days: days));
+  final AllWallets wallets = AllWallets(
+    list: [wallet("card", "Card"), wallet("savings", "Savings")],
+    indexedByPk: {
+      "card": wallet("card", "Card"),
+      "savings": wallet("savings", "Savings"),
+    },
+  );
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    global.sharedPreferences = await SharedPreferences.getInstance();
+    await EasyLocalization.ensureInitialized();
+  });
+
+  Future<void> insert(String pk, String name, double amount, DateTime date,
+      {String category = "clothing",
+      String wallet = "card",
+      String? linkedTo,
+      TransactionLinkType? type}) async {
+    await db.into(db.transactions).insert(TransactionsCompanion.insert(
+          transactionPk: Value(pk),
+          name: name,
+          amount: amount,
+          note: "",
+          categoryFk: category,
+          walletFk: Value(wallet),
+          dateCreated: Value(date),
+          income: Value(amount > 0),
+          paid: Value(true),
+          linkedTransactionFk: Value(linkedTo),
+          linkType: Value(type),
+        ));
+  }
+
+  // Shoes and socks in Clothing, a market run of the same amount as the shoes in Food, a mall
+  // receipt with a jacket and a snack, and an old coat.
+  Future<void> seed(WidgetTester tester) async {
+    db = FinanceDatabase(NativeDatabase.memory());
+    global.database = db;
+    await tester.runAsync(() async {
+      for ((String, String) w in [("card", "Card"), ("savings", "Savings")]) {
+        await db.into(db.wallets).insert(WalletsCompanion.insert(
+            walletPk: Value(w.$1), name: w.$2, order: 0, currency: Value("usd")));
+      }
+      int order = 0;
+      for ((String, String) c in [
+        ("0", "Balance Correction"),
+        ("clothing", "Clothing"),
+        ("food", "Food"),
+      ]) {
+        await db.into(db.categories).insert(CategoriesCompanion.insert(
+            categoryPk: Value(c.$1), name: c.$2, order: order++));
+      }
+      await insert("shoes", "Running shoes", -40, daysAgo(6));
+      await insert("socks", "Socks", -60, daysAgo(3));
+      await insert("market", "Market", -40, daysAgo(20), category: "food");
+      await insert("coat", "Coat", -90, daysAgo(200));
+      CompositeDraft draft = CompositeDraft(
+        name: "Mall",
+        walletPk: "card",
+        date: daysAgo(8),
+        items: [
+          CompositeItemDraft(
+              name: "Jacket",
+              amount: -80,
+              kind: CompositeItemKind.expense,
+              categoryPk: "clothing"),
+          CompositeItemDraft(
+              name: "Snack", amount: -5, kind: CompositeItemKind.expense, categoryPk: "food"),
+        ],
+      );
+      await saveComposite(db, draft);
+      mallPk = draft.compositePk!;
+    });
+  }
+
+  Widget app(Widget home, {AllComposites? composites, AllLinks? links}) =>
+      EasyLocalization(
+        supportedLocales: const [Locale("en")],
+        path: "unused",
+        assetLoader: const EnglishTranslations(),
+        fallbackLocale: const Locale("en"),
+        child: Builder(
+          builder: (context) => MultiProvider(
+            providers: [
+              Provider<AllWallets>.value(value: wallets),
+              Provider<AllTags>.value(value: AllTags(list: [], byTransactionPk: {})),
+              if (composites != null) Provider<AllComposites>.value(value: composites),
+              if (links != null) Provider<AllLinks>.value(value: links),
+            ],
+            child: MaterialApp(
+              navigatorKey: navigatorKey,
+              localizationsDelegates: context.localizationDelegates,
+              supportedLocales: context.supportedLocales,
+              locale: context.locale,
+              builder: (context, child) =>
+                  Stack(children: [child!, GlobalSnackbar(key: snackbarKey)]),
+              home: home,
+            ),
+          ),
+        ),
+      );
+
+  void closeOnTearDown(WidgetTester tester) => addTearDown(() async {
+        await tester.pumpWidget(Container());
+        await tester.pump(const Duration(seconds: 1));
+        await db.close();
+        await tester.pump(const Duration(seconds: 1));
+      });
+
+  // Pumps a page with a button that runs `open`, and taps it.
+  Future<void> pumpAndOpen(
+      WidgetTester tester, Future<void> Function(BuildContext context) open) async {
+    await loadTestSettings({"selectedWalletPk": "card"});
+    AllComposites composites = (await tester.runAsync(() => loadAllComposites(db)))!;
+    tester.view.physicalSize = const Size(500, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(app(
+      Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => open(context),
+            child: const Text("open"),
+          ),
+        ),
+      ),
+      composites: composites,
+    ));
+    await settle(tester);
+    await tester.tap(find.text("open"));
+    await settle(tester);
+    closeOnTearDown(tester);
+  }
+
+  Transaction refund({double amount = 40, String category = "clothing"}) => Transaction(
+        transactionPk: "new",
+        name: "",
+        amount: amount,
+        note: "",
+        categoryFk: category,
+        walletFk: "card",
+        dateCreated: today,
+        income: true,
+        paid: true,
+        skipPaid: false,
+      );
+
+  group('link picker', () {
+    testWidgets('best matches come first, the same amount at the top, marks after the amounts',
+        (tester) async {
+      await seed(tester);
+      await pumpAndOpen(tester, (context) => openLinkPicker(context, row: refund()));
+      expect(find.text("Link To…"), findsOneWidget);
+      expect(find.text("Best match"), findsOneWidget);
+      expect(find.text("Earlier"), findsOneWidget);
+      double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
+      // Shoes have the same amount; socks are newer than the mall's jacket.
+      expect(top("link-candidate-shoes"), lessThan(top("link-candidate-socks")));
+      expect(top("link-candidate-socks"),
+          lessThan(top("link-composite-Best match$mallPk")));
+      expect(top("link-composite-Best match$mallPk"), lessThan(top("link-candidate-market")));
+      expect(tester.getTopLeft(find.text("Earlier")).dy,
+          lessThan(top("link-candidate-market")));
+      // The market run has the same amount too, in another category.
+      expect(find.text("same amount"), findsNWidgets(2));
+      // The coat is older than the window until Show Older.
+      expect(find.byKey(const ValueKey("link-candidate-coat")), findsNothing);
+      // Each mark sits after the row's amount.
+      Finder shoes = find.byKey(const ValueKey("link-candidate-shoes"));
+      Finder amount = find.descendant(of: shoes, matching: find.textContaining("40"));
+      Finder mark = find.descendant(
+          of: shoes, matching: find.byIcon(Icons.radio_button_off_rounded));
+      expect(tester.getTopLeft(mark).dx, greaterThan(tester.getTopRight(amount.last).dx));
+      double end(String key) => tester.getTopRight(find.byKey(ValueKey(key))).dx;
+      expect(end("link-candidate-shoes"), closeTo(end("link-candidate-market"), 0.5));
+      // Link stays off until a row is chosen.
+      expect(find.byIcon(Icons.radio_button_checked_rounded), findsNothing);
+      await tester.tap(find.byKey(const ValueKey("link-show-older")));
+      await settle(tester);
+      expect(find.byKey(const ValueKey("link-candidate-coat")), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a receipt expands to its items, and one item is linked with the chosen kind',
+        (tester) async {
+      await seed(tester);
+      LinkPick? pick;
+      await pumpAndOpen(tester, (context) async {
+        pick = await openLinkPicker(context, row: refund());
+      });
+      Transaction jacket = (await tester.runAsync(() async =>
+          (await (db.select(db.transactions)..where((t) => t.name.equals("Jacket")))
+              .getSingle())))!;
+      Finder jacketRow = find.byKey(ValueKey("link-candidate-${jacket.transactionPk}"));
+      expect(jacketRow, findsNothing);
+      expect(find.text("Mall"), findsNWidgets(2));
+      await tester.ensureVisible(find.byKey(ValueKey("link-composite-Best match$mallPk")));
+      await settle(tester);
+      await tester.tap(find.byKey(ValueKey("link-composite-Best match$mallPk")));
+      await settle(tester);
+      expect(jacketRow, findsOneWidget);
+      await tester.ensureVisible(jacketRow);
+      await settle(tester);
+      // The snack stays under the collapsed header in Earlier.
+      expect(find.text("Snack"), findsNothing);
+      await tester.tap(jacketRow);
+      await settle(tester);
+      await tester.tap(find.text("Cashback"));
+      await settle(tester);
+      expect(find.byIcon(Icons.radio_button_checked_rounded), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey("link-confirm")));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey("link-confirm")));
+      await settle(tester);
+      expect(find.byType(LinkPickerSheet), findsNothing);
+      expect(pick?.target?.transactionPk, jacket.transactionPk);
+      expect(pick?.type, TransactionLinkType.cashback);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('search narrows the list, and a linked row offers Remove Link', (tester) async {
+      await seed(tester);
+      LinkPick? pick;
+      Transaction shoes = (await tester.runAsync<Transaction?>(() => db.tryGetTransactionFromPk("shoes")))!;
+      await pumpAndOpen(tester, (context) async {
+        pick = await openLinkPicker(context,
+            row: refund(), current: shoes, currentType: TransactionLinkType.refund);
+      });
+      expect(find.byIcon(Icons.radio_button_checked_rounded), findsOneWidget);
+      await tester.enterText(
+          find.descendant(
+              of: find.byKey(const ValueKey("link-search")),
+              matching: find.byType(TextField)),
+          "sock");
+      await settle(tester);
+      expect(find.byKey(const ValueKey("link-candidate-socks")), findsOneWidget);
+      expect(find.byKey(const ValueKey("link-candidate-market")), findsNothing);
+      expect(find.byKey(const ValueKey("link-show-older")), findsNothing);
+      await tester.tap(find.byKey(const ValueKey("link-remove")));
+      await settle(tester);
+      expect(pick?.remove, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('refunds card', () {
+    Future<void> pumpCard(WidgetTester tester, List<(String, double, String)> back) async {
+      await loadTestSettings({"selectedWalletPk": "card"});
+      Transaction target = (await tester.runAsync<Transaction?>(() async {
+        await db.delete(db.transactions).go();
+        await insert("shoes", "Running shoes", -120, DateTime(2026, 3, 28));
+        int n = 0;
+        for ((String, double, String) b in back) {
+          await insert("back-${n++}", "", b.$2, DateTime(2026, 4, 3 + n),
+              wallet: b.$3,
+              linkedTo: "shoes",
+              type: TransactionLinkType.values.byName(b.$1));
+        }
+        return db.tryGetTransactionFromPk("shoes");
+      }))!;
+      List<Transaction> linked =
+          (await tester.runAsync(() => linkedRowsOf(db, "shoes")))!;
+      tester.view.physicalSize = const Size(500, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(app(Scaffold(
+        body: SingleChildScrollView(child: RefundsCard(target: target, linked: linked)),
+      )));
+      await settle(tester);
+    }
+
+    testWidgets('lists each linked row and sums what was paid, what came back and the net',
+        (tester) async {
+      await seed(tester);
+      closeOnTearDown(tester);
+      await pumpCard(tester, [("refund", 40, "card"), ("cashback", 5, "savings")]);
+      expect(find.text("Refunds and Returns"), findsOneWidget);
+      expect(find.text("Refund · Apr 4"), findsOneWidget);
+      // A row in another account names it.
+      expect(find.text("Cashback · Apr 5 · Savings"), findsOneWidget);
+      expect(find.textContaining("Paid 120"), findsOneWidget);
+      expect(find.textContaining("back 45"), findsOneWidget);
+      expect(find.textContaining("net 75"), findsOneWidget);
+      expect(find.text("More came back than was paid"), findsNothing);
+      expect(find.byKey(const ValueKey("refunds-add-refund")), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('turns amber when more came back than was paid', (tester) async {
+      await seed(tester);
+      closeOnTearDown(tester);
+      await pumpCard(tester, [("refund", 120, "card"), ("cashback", 10, "card")]);
+      expect(find.text("More came back than was paid"), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('list chips', () {
+    Future<void> pumpList(WidgetTester tester,
+        {bool countWithPurchase = true,
+        bool sameDay = false,
+        String refundTitle = "Return"}) async {
+      await loadTestSettings({
+        "selectedWalletPk": "card",
+        "linkedCountWithOriginal": countWithPurchase,
+      });
+      await tester.runAsync(() async {
+        await db.delete(db.transactions).go();
+        await insert("shoes", "Running shoes", -120, DateTime(2026, 3, 28, 10));
+        await insert("back", refundTitle, 40,
+            sameDay ? DateTime(2026, 3, 28, 18) : DateTime(2026, 4, 3),
+            linkedTo: "shoes", type: TransactionLinkType.refund);
+        await insert("socks", "Socks", -10, DateTime(2026, 3, 28, 12));
+      });
+      AllLinks links = (await tester.runAsync(() => loadAllLinks(db)))!;
+      AllComposites composites = (await tester.runAsync(() => loadAllComposites(db)))!;
+      tester.view.physicalSize = const Size(500, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(app(
+        Scaffold(
+          body: SingleChildScrollView(
+            child: TransactionEntries(
+              null,
+              null,
+              renderType: TransactionEntriesRenderType.nonSlivers,
+              listID: "links",
+            ),
+          ),
+        ),
+        composites: composites,
+        links: links,
+      ));
+      for (int i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    testWidgets('a refund names its purchase; the purchase what came back', (tester) async {
+      await seed(tester);
+      closeOnTearDown(tester);
+      await pumpList(tester);
+      expect(find.text("↩ Running shoes, Mar 28"), findsOneWidget);
+      expect(find.textContaining("counts in"), findsNothing);
+      expect(find.text("↩ 40 USD back"), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a same-day refund hangs under its purchase, without the purchase chip',
+        (tester) async {
+      await seed(tester);
+      closeOnTearDown(tester);
+      await pumpList(tester, sameDay: true);
+      Finder child = find.byKey(const ValueKey("linked-child-back"));
+      expect(child, findsOneWidget);
+      expect(find.text("↩ Running shoes, Mar 28"), findsNothing);
+      double top(String text) => tester.getTopLeft(find.text(text)).dy;
+      // Newest first would put the refund and the socks above the shoes; the refund follows them.
+      expect(top("Socks"), lessThan(top("Running shoes")));
+      expect(top("Running shoes"), lessThan(top("Return")));
+      // The refund's row starts further in, and its amount stays in the column of the others.
+      expect(tester.getTopLeft(find.text("Return")).dx,
+          greaterThan(tester.getTopLeft(find.text("Running shoes")).dx));
+      expect(tester.getTopRight(find.text("40 USD")).dx,
+          closeTo(tester.getTopRight(find.text("10 USD")).dx, 0.5));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a refund titled like its purchase names only the purchase\'s date',
+        (tester) async {
+      await seed(tester);
+      closeOnTearDown(tester);
+      await pumpList(tester, refundTitle: "Running shoes");
+      expect(find.text("↩ Mar 28"), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (bool on in [true, false]) {
+      testWidgets('the Linked To row names the month a refund counts in, setting ${on ? "on" : "off"}',
+          (tester) async {
+        await seed(tester);
+        closeOnTearDown(tester);
+        await loadTestSettings({"selectedWalletPk": "card", "linkedCountWithOriginal": on});
+        Transaction shoes = (await tester.runAsync<Transaction?>(() async {
+          await insert("march", "Running shoes", -120, DateTime(2026, 3, 28));
+          return db.tryGetTransactionFromPk("march");
+        }))!;
+        await tester.pumpWidget(app(Scaffold(
+          body: LinkedToRow(
+            target: shoes,
+            type: TransactionLinkType.refund,
+            rowDate: DateTime(2026, 4, 3),
+            onTap: () {},
+          ),
+        )));
+        await tester.pump();
+        expect(
+            find.text(on
+                ? "Refund · Running shoes, Mar 28 · counts in March"
+                : "Refund · Running shoes, Mar 28"),
+            findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
+  testWidgets('Add Refund opens the add page with the open amount, the category and the link',
+      (tester) async {
+    await seed(tester);
+    Transaction shoes = (await tester.runAsync<Transaction?>(() async {
+      await insert("back", "", 15, daysAgo(2), linkedTo: "shoes", type: TransactionLinkType.refund);
+      await (db.update(db.transactions)..where((t) => t.transactionPk.equals("shoes")))
+          .write(const TransactionsCompanion(amount: Value(-120)));
+      return db.tryGetTransactionFromPk("shoes");
+    }))!;
+    await pumpAndOpen(tester, (context) => openAddRefund(context, shoes));
+    expect(find.byType(AddTransactionPage), findsOneWidget);
+    expect(find.textContaining("105"), findsWidgets);
+    expect(find.text("Clothing"), findsWidgets);
+    expect(find.byKey(const ValueKey("linked-to-row")), findsOneWidget);
+    expect(find.textContaining("Refund · Running shoes"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a deposit word in the title puts a new transaction in Deposits', (tester) async {
+    await seed(tester);
+    await pumpAndOpen(
+        tester,
+        (context) => pushRoute(
+            context,
+            AddTransactionPage(
+              routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+              startInitialAddTransactionSequence: false,
+            )));
+    await tester.runAsync(() => createDepositsCategory(db));
+    expect(find.text("Deposits"), findsNothing);
+    await tester.enterText(
+        find.descendant(of: find.byType(TitleInput), matching: find.byType(TextField)).first,
+        "Pfand");
+    await settle(tester);
+    expect(find.text("Deposits"), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  group('refund several items', () {
+    Future<Transaction?> load(WidgetTester tester, String pk) =>
+        tester.runAsync<Transaction?>(() => db.tryGetTransactionFromPk(pk));
+
+    Future<Transaction> itemNamed(WidgetTester tester, String name) async =>
+        (await tester.runAsync(() =>
+            (db.select(db.transactions)..where((t) => t.name.equals(name))).getSingle()))!;
+
+    // Opens the Mall receipt in both sections of the picker and chooses its jacket and snack.
+    Future<void> chooseBoth(WidgetTester tester, Transaction jacket, Transaction snack) async {
+      // The receipt's header, in each section that holds one of its items.
+      List<Key> headers = tester
+          .widgetList(find.byWidgetPredicate((w) =>
+              w.key is ValueKey<String> &&
+              (w.key as ValueKey<String>).value.startsWith("link-composite-") &&
+              (w.key as ValueKey<String>).value.endsWith(mallPk)))
+          .map((w) => w.key!)
+          .toList();
+      expect(headers, isNotEmpty);
+      for (Key key in headers) {
+        await tester.ensureVisible(find.byKey(key));
+        await settle(tester);
+        await tester.tap(find.byKey(key));
+        await settle(tester);
+      }
+      Finder several = find.byKey(ValueKey("link-several-$mallPk")).first;
+      await tester.ensureVisible(several);
+      await settle(tester);
+      expect(find.text("Refund Several Items"), findsWidgets);
+      await tester.tap(several);
+      await settle(tester);
+      for (Transaction t in [jacket, snack]) {
+        Finder row = find.byKey(ValueKey("link-candidate-${t.transactionPk}"));
+        await tester.ensureVisible(row);
+        await settle(tester);
+        await tester.tap(row);
+        await settle(tester);
+      }
+      expect(find.byIcon(Icons.check_box_rounded), findsNWidgets(2));
+      expect(find.text("Refund 2 Items"), findsOneWidget);
+    }
+
+    testWidgets('the picker chooses several items of one receipt, in either section',
+        (tester) async {
+      await seed(tester);
+      LinkPick? pick;
+      await pumpAndOpen(tester, (context) async {
+        pick = await openLinkPicker(context, row: refund());
+      });
+      Transaction jacket = await itemNamed(tester, "Jacket");
+      Transaction snack = await itemNamed(tester, "Snack");
+      await chooseBoth(tester, jacket, snack);
+      await tester.tap(find.byKey(const ValueKey("link-confirm")));
+      await settle(tester);
+      expect(pick?.target, isNull);
+      expect(pick?.items.map((t) => t.transactionPk), [jacket.transactionPk, snack.transactionPk]);
+      expect(pick?.type, TransactionLinkType.refund);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a refund that names several items opens as a receipt with a linked item each',
+        (tester) async {
+      await seed(tester);
+      await tester.runAsync(() => insert("back", "Mall return", 85, daysAgo(1),
+          linkedTo: "shoes", type: TransactionLinkType.refund));
+      Transaction back = (await load(tester, "back"))!;
+      await pumpAndOpen(
+          tester,
+          (context) => pushRoute(
+              context,
+              AddTransactionPage(
+                transaction: back,
+                routesToPopAfterDelete: RoutesToPopAfterDelete.One,
+              )));
+      await tester.tap(find.byKey(const ValueKey("linked-to-row")));
+      await settle(tester);
+      Transaction jacket = await itemNamed(tester, "Jacket");
+      Transaction snack = await itemNamed(tester, "Snack");
+      await chooseBoth(tester, jacket, snack);
+      await tester.tap(find.byKey(const ValueKey("link-confirm")));
+      await settle(tester);
+      expect(find.byType(AddTransactionPage), findsNothing);
+      expect(find.byType(CompositeTransactionPage), findsOneWidget);
+      expect(find.text("Split into Items"), findsOneWidget);
+      expect(find.byKey(const ValueKey("item-link-chip")), findsNWidgets(2));
+      await tester.ensureVisible(find.byKey(const ValueKey("composite-save")));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey("composite-save")));
+      await settle(tester);
+      String receiptPk = (await load(tester, "back"))!.compositeFk!;
+      List<Transaction> items = (await tester.runAsync(() => itemsOf(db, receiptPk)))!;
+      expect(items.map((t) => [t.transactionPk, t.amount, t.linkedTransactionFk]), [
+        ["back", 80, jacket.transactionPk],
+        [items[1].transactionPk, 5, snack.transactionPk],
+      ]);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Refund Items on a receipt opens a new receipt for the chosen items',
+        (tester) async {
+      await seed(tester);
+      await pumpAndOpen(tester, (context) => openCompositeEditor(context, mallPk));
+      await tester.tap(find.byIcon(Icons.more_vert_rounded));
+      await settle(tester);
+      await tester.tap(find.text("Refund Items"));
+      await settle(tester);
+      expect(find.text("Choose the items that came back. Each gets a linked refund item."),
+          findsOneWidget);
+      Transaction jacket = await itemNamed(tester, "Jacket");
+      Transaction snack = await itemNamed(tester, "Snack");
+      for (Transaction t in [jacket, snack]) {
+        await tester.tap(find.byKey(ValueKey("link-candidate-${t.transactionPk}")));
+        await settle(tester);
+      }
+      await tester.tap(find.byKey(const ValueKey("refund-items-confirm")));
+      await settle(tester);
+      await settle(tester);
+      expect(find.byKey(const ValueKey("refund-items-confirm")), findsNothing);
+      expect(find.byType(CompositeTransactionPage, skipOffstage: false), findsNWidgets(2));
+      expect(find.byKey(const ValueKey("item-link-chip")), findsNWidgets(2));
+      await tester.tap(find.byKey(const ValueKey("composite-save")).last);
+      await settle(tester);
+      List<Transaction> refunds = (await tester.runAsync(() =>
+          (db.select(db.transactions)..where((t) => t.linkedTransactionFk.isNotNull())).get()))!;
+      expect(refunds.map((t) => [t.amount, t.linkedTransactionFk]).toSet(), {
+        [80, jacket.transactionPk],
+        [5, snack.transactionPk],
+      });
+      expect(refunds.first.compositeFk, isNotNull);
+      expect(refunds.first.compositeFk, refunds.last.compositeFk);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('changes to linked purchases', () {
+    // Adds a refund of 15 to the shoes and returns the shoes.
+    Future<Transaction> refunded(WidgetTester tester) async {
+      await seed(tester);
+      return (await tester.runAsync<Transaction?>(() async {
+        await insert("back", "Return", 15, daysAgo(2),
+            linkedTo: "shoes", type: TransactionLinkType.refund);
+        return db.tryGetTransactionFromPk("shoes");
+      }))!;
+    }
+
+    Future<Transaction?> load(WidgetTester tester, String pk) =>
+        tester.runAsync<Transaction?>(() => db.tryGetTransactionFromPk(pk));
+
+    testWidgets('deleting a purchase with Keep Refund keeps the refund as plain income',
+        (tester) async {
+      Transaction shoes = await refunded(tester);
+      await pumpAndOpen(
+          tester,
+          (context) async => deleteTransactionPopup(context,
+              transaction: shoes,
+              category: null,
+              routesToPopAfterDelete: RoutesToPopAfterDelete.None));
+      expect(find.text("This purchase has 1 linked refund (+15 USD)."), findsOneWidget);
+      expect(find.text("Delete Both"), findsOneWidget);
+      await tester.tap(find.text("Keep Refund"));
+      await settle(tester);
+      expect(await load(tester, "shoes"), isNull);
+      Transaction back = (await load(tester, "back"))!;
+      expect([back.linkedTransactionFk, back.linkType, back.amount], [null, null, 15]);
+      expect(tester.takeException(), isNull);
+      await letSnackbarRunOut(tester);
+    });
+
+    testWidgets('deleting a purchase with Delete Both deletes the refund too', (tester) async {
+      Transaction shoes = await refunded(tester);
+      await pumpAndOpen(
+          tester,
+          (context) async => deleteTransactionPopup(context,
+              transaction: shoes,
+              category: null,
+              routesToPopAfterDelete: RoutesToPopAfterDelete.None));
+      await tester.tap(find.text("Delete Both"));
+      await settle(tester);
+      expect(await load(tester, "shoes"), isNull);
+      expect(await load(tester, "back"), isNull);
+      expect(tester.takeException(), isNull);
+      await letSnackbarRunOut(tester);
+    });
+
+    testWidgets('a selection asks only about refunds it leaves out', (tester) async {
+      await refunded(tester);
+      await pumpAndOpen(
+          tester,
+          (context) => deleteTransactionsPopup(context,
+              transactionPks: ["shoes", "socks"],
+              routesToPopAfterDelete: RoutesToPopAfterDelete.None));
+      expect(find.text("The selection deletes the purchase of 1 linked refund."),
+          findsOneWidget);
+      await tester.tap(find.text("Delete All"));
+      await settle(tester);
+      for (String pk in ["shoes", "socks", "back"]) {
+        expect(await load(tester, pk), isNull);
+      }
+      expect(tester.takeException(), isNull);
+      await letSnackbarRunOut(tester);
+    });
+
+    testWidgets('a selection with the refund in it deletes without the question',
+        (tester) async {
+      await refunded(tester);
+      await pumpAndOpen(
+          tester,
+          (context) => deleteTransactionsPopup(context,
+              transactionPks: ["shoes", "back"],
+              routesToPopAfterDelete: RoutesToPopAfterDelete.None));
+      expect(find.textContaining("linked refund"), findsNothing);
+      expect(find.text("Delete"), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('after a category change, Yes moves the refund along', (tester) async {
+      await refunded(tester);
+      await tester.runAsync(() async {
+        await (db.update(db.transactions)..where((t) => t.transactionPk.equals("shoes")))
+            .write(const TransactionsCompanion(categoryFk: Value("food")));
+      });
+      TransactionCategory food =
+          (await tester.runAsync(() => db.getCategoryInstance("food")))!;
+      await pumpAndOpen(
+          tester,
+          (context) =>
+              offerToMoveLinkedRows(context, targetPks: ["shoes"], category: food));
+      expect(find.text("Also move 1 linked refund to Food?"), findsOneWidget);
+      await tester.tap(find.text("Yes"));
+      await settle(tester);
+      expect((await load(tester, "back"))!.categoryFk, "food");
+      expect(tester.takeException(), isNull);
+    });
+
+    for ((String, String, bool) c in [
+      ("a purchase with refunds", "Income", false),
+      ("a refund", "Expense", true),
+    ]) {
+      testWidgets('the add page keeps the sign of ${c.$1}', (tester) async {
+        Transaction shoes = await refunded(tester);
+        Transaction edited = c.$3 ? (await load(tester, "back"))! : shoes;
+        await pumpAndOpen(
+            tester,
+            (context) => pushRoute(
+                context,
+                AddTransactionPage(
+                  transaction: edited,
+                  routesToPopAfterDelete: RoutesToPopAfterDelete.One,
+                )));
+        Finder tabs = find.byType(IncomeExpenseTabSelector);
+        expect(tester.widget<IncomeExpenseTabSelector>(tabs).initialTabIsIncome, c.$3);
+        await tester.tap(find.descendant(of: tabs, matching: find.text(c.$2)));
+        await settle(tester);
+        expect(tester.widget<IncomeExpenseTabSelector>(tabs).initialTabIsIncome, c.$3);
+        expect(find.text(c.$3 ? "Remove the link first" : "Unlink the refunds first"),
+            findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await letSnackbarRunOut(tester);
+      });
+    }
+  });
+
+  test('Cashcaval CSV rows bring their links back under the new keys', () async {
+    db = FinanceDatabase(NativeDatabase.memory());
+    global.database = db;
+    await loadTestSettings({"selectedWalletPk": "card"});
+    await db.into(db.wallets).insert(WalletsCompanion.insert(
+        walletPk: Value("card"), name: "Card", order: 0, currency: Value("usd")));
+    await db.into(db.categories).insert(
+        CategoriesCompanion.insert(categoryPk: Value("clothing"), name: "Clothing", order: 0));
+    await insert("shoes", "Running shoes", -120, DateTime(2026, 3, 28));
+    await insert("back", "Return", 40, DateTime(2026, 4, 3),
+        linkedTo: "shoes", type: TransactionLinkType.reimbursement);
+    await insert("lone", "Lone", 5, DateTime(2026, 4, 4),
+        linkedTo: "shoes", type: TransactionLinkType.cashback);
+    List<Transaction> all = await db.select(db.transactions).get();
+    List<String> headers = ["date", "amount", ...linkCsvValues(all.first).keys];
+    // The lone row names an id that is not in the file.
+    List<List<String>> rows = [
+      for (Transaction t in all)
+        [
+          "2026-04-03",
+          t.amount.toString(),
+          ...linkCsvValues(t)
+              .map((k, v) => MapEntry(k, t.transactionPk == "lone" && k == csvLinkedToId ? "elsewhere" : v))
+              .values,
+        ],
+    ];
+    expect(headers.sublist(2), ["id", "linked to id", "link type"]);
+    await db.delete(db.transactions).go();
+
+    // Imports the rows with new keys, as the CSV import does.
+    List<(String, LinkCsvCells)> cells = [];
+    int n = 0;
+    for ((Transaction, List<String>) r in [
+      for (int i = 0; i < all.length; i++) (all[i], rows[i])
+    ]) {
+      String pk = "imported-${n++}";
+      await db.into(db.transactions).insert(r.$1
+          .copyWith(
+            transactionPk: pk,
+            linkedTransactionFk: const Value(null),
+            linkType: const Value(null),
+          )
+          .toCompanion(true));
+      cells.add((pk, linkFromCsv(headers, r.$2)!));
+    }
+    await restoreLinksFromCsv(db, cells);
+    Map<String, Transaction> byName = {
+      for (Transaction t in await db.select(db.transactions).get()) t.name: t
+    };
+    expect(byName["Return"]!.linkedTransactionFk, byName["Running shoes"]!.transactionPk);
+    expect(byName["Return"]!.linkType, TransactionLinkType.reimbursement);
+    expect(byName["Lone"]!.linkedTransactionFk, isNull);
+    expect(byName["Lone"]!.linkType, isNull);
+    expect(linkFromCsv(["date", "amount", "title"], ["2026-04-03", "40", "Return"]), isNull);
+    await db.close();
+  });
+}
+
+// Pumps frames until the page settles, also letting database work finish.
+Future<void> settle(WidgetTester tester) async {
+  for (int i = 0; i < 6; i++) {
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+    await tester.pump(const Duration(milliseconds: 200));
+  }
+}
+
+// Waits for the app's snackbar to time out. A snackbar opened after database work runs on a real
+// timer, so the wait is real; the pumps then finish its animation.
+Future<void> letSnackbarRunOut(WidgetTester tester) async {
+  await tester.runAsync(() => Future.delayed(const Duration(seconds: 5)));
+  for (int i = 0; i < 10; i++) {
+    await tester.pump(const Duration(seconds: 2));
+  }
+}

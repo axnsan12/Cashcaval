@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android opens the configure dialog when the widget is placed, and again from the widget's
+     settings on Android 12+. The half-hourly update moves the today tick. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="me.cvjd.cashcaval.BudgetWidgetConfigureActivity"
+    android:initialLayout="@layout/budget_compact_widget_layout"
+    android:minWidth="110dp"
+    android:minHeight="110dp"
+    android:previewLayout="@layout/budget_compact_widget_layout"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable" />

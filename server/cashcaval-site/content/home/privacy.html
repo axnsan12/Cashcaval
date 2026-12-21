@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cashcaval: privacy policy</title>
+<meta name="description" content="How Cashcaval handles your data.">
+<meta name="theme-color" content="#1b1f3b">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/icon.png" alt="">Cashcaval</a>
+    <nav>
+      <a href="/faq.html">FAQ</a>
+      <a href="/privacy.html">Privacy</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+<article>
+  <h1>Privacy policy</h1>
+  <p class="updated">Last updated December 21, 2026</p>
+
+  <p>Cashcaval is a budget and expense tracker for Android and the web. This policy covers the Cashcaval
+    app, the web app at <code>cashcaval.cvjd.me/app</code> and this website.</p>
+
+  <h2 id="summary">In short</h2>
+  <ul>
+    <li>Your financial data stays on your device. Cashcaval has no accounts, and no server of Cashcaval's
+      receives your financial data.</li>
+    <li>Cashcaval shows no ads and contains no analytics, tracking or crash-reporting code.</li>
+    <li>Backups and sync use your own Google Drive, only when you sign in with Google.</li>
+    <li>Optional features that talk to other services (Gemini, the bank connection) use keys you
+      provide and run only when you turn them on or ask for them.</li>
+  </ul>
+
+  <h2 id="on-device">Data on your device</h2>
+  <p>Transactions, accounts, budgets, categories, attachments and settings are stored in a database
+    on your device. In the web app they are stored in your browser's storage for
+    <code>cashcaval.cvjd.me</code>. Uninstalling the app, or clearing the site's data in the browser,
+    deletes them.</p>
+
+  <h2 id="google">Google sign-in, backups and sync</h2>
+  <p>Signing in with Google is optional. When you sign in, Cashcaval asks Google for:</p>
+  <ul>
+    <li>your name, e-mail address and profile picture, which the app shows on its settings
+      pages;</li>
+    <li>access to files Cashcaval creates or that you open with it (<code>drive.file</code>): the Cashcaval
+      folder in your Drive where it keeps backups, transaction attachments and exported files;</li>
+    <li>access to Cashcaval's own hidden folder in your Drive (<code>drive.appdata</code>), where it keeps
+      the data that syncs your devices.</li>
+  </ul>
+  <p>Cashcaval cannot see other files in your Drive. Your Drive data goes directly between your device
+    and Google; it never passes through a server run by Cashcaval. You can revoke Cashcaval's access at any
+    time in your Google Account under Security, Third-party apps and services.</p>
+  <p><strong>Signing in on the web app.</strong> Google gives a browser access for an hour at a time.
+    To keep you signed in, the web app signs in through Cashcaval's server at
+    <code>cashcaval.cvjd.me/api</code>: the server exchanges the sign-in for a long-lived Google token,
+    encrypts it, and returns it to your browser in a cookie that the page's scripts cannot read. When
+    the web app needs access again, the server renews it from that cookie. The server stores no
+    tokens, no account details and no data; signing out deletes the cookie. Cashcaval's use of
+    information received from Google APIs adheres to the
+    <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services
+    User Data Policy</a>, including the Limited Use requirements.</p>
+
+  <h2 id="exchange-rates">Exchange rates</h2>
+  <p>To convert between currencies, Cashcaval downloads public exchange-rate files from
+    <code>cdn.jsdelivr.net</code> and <code>currency-api.pages.dev</code>. These requests carry no
+    data about you or your transactions; like any web request, they reveal your IP address to those
+    services.</p>
+
+  <h2 id="gemini">Gemini (optional)</h2>
+  <p>Receipt scanning and other Gemini features work only with a Gemini API key you enter, and run
+    only when you ask. Before each request Cashcaval shows what it will send, such as a receipt photo or
+    lines of a statement. The request goes from your device to Google's Gemini API under your key,
+    and Google handles it under the terms of your Gemini API account.</p>
+
+  <h2 id="notifications">Notifications (optional, Android)</h2>
+  <p>If you give Cashcaval access to notifications, it reads notifications from the apps you choose,
+    such as your bank or wallet app, to record transactions. Reading happens on your device. Cashcaval
+    keeps the most recent notifications on the device so you can write rules for them, and a
+    diagnostics log you can share yourself. Neither leaves the device unless you share it.</p>
+
+  <h2 id="bank">Bank connection (optional, Android)</h2>
+  <p>The bank connection fetches your transactions and balances through
+    <a href="https://enablebanking.com/">Enable Banking</a>, using an Enable Banking application
+    you register and a private key that stays on your device. Your bank login happens on your
+    bank's own pages. Transactions travel from your bank through Enable Banking to your device; Cashcaval
+    runs no server in between. Enable Banking processes this data under its own terms and privacy
+    policy.</p>
+  <p>Two addresses on this website take part:</p>
+  <ul>
+    <li><code>cashcaval.cvjd.me/eb/callback</code> is where your bank login returns. The page hands the
+      login result to the Cashcaval app and sends nothing anywhere.</li>
+    <li><code>cashcaval.cvjd.me/eb/ip</code> tells the app its own public IP address, which banks ask
+      for when you start an update yourself.</li>
+  </ul>
+  <p>The website keeps no log of requests to these two addresses.</p>
+
+  <h2 id="website">This website</h2>
+  <p>This website loads nothing from other sites. Its pages set no cookies; the web app sets one,
+    only when you sign in with Google, to keep you signed in (see above). Like most web servers, it
+    may record standard request information, such as your IP address, the time and the page you
+    asked for, to keep the site running. These records are not shared or used to identify you.
+    Cashcaval's server logs only which of its routes was called, when, and the result.</p>
+
+  <h2 id="children">Children</h2>
+  <p>Cashcaval is not directed at children and does not knowingly collect information from them.</p>
+
+  <h2 id="changes">Changes</h2>
+  <p>When this policy changes, the new version is published on this page with a new date.</p>
+
+  <h2 id="contact">Contact</h2>
+  <p>Questions about this policy or about your data: <a href="mailto:cashcaval@cvjd.me">cashcaval@cvjd.me</a>.</p>
+</article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Cashcaval is based on <a href="https://github.com/jameskokoska/Cashew">Cashew</a> by James
+      Kokoska and, like Cashew, is licensed under the GNU General Public License version 3. Its
+      source code is on <a href="https://github.com/axnsan12/Cashcaval">GitHub</a>. Cashcaval is an
+      independent project, not affiliated with or endorsed by Cashew or its author.</p>
+    <p><a href="/">Home</a> · <a href="/faq.html">FAQ</a></p>
+  </div>
+</footer>
+</body>
+</html>

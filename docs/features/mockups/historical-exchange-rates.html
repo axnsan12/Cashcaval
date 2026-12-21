@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cashcaval mockups: historical exchange rates</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  /* Additions for this page only; everything else comes from kit.css. */
+  .field { border: 1.5px solid var(--outline); border-radius: 12px; padding: 7px 12px; font-size: 15px; }
+  .field .label { font-size: 11px; color: var(--text-2); }
+  .field.focus { border-color: var(--accent); }
+  .total { text-align: center; font-size: 34px; font-weight: 700; padding-top: 4px; }
+  .rate-line { text-align: center; font-size: 13px; color: var(--text-2); }
+  .rate-line.warning { color: var(--warning); }
+  .rate-line u { text-decoration-color: var(--outline); text-underline-offset: 3px; }
+  .bottom-btn { flex: none; margin: 0 12px 12px; }
+  .radio { width: 16px; height: 16px; border-radius: 8px; border: 2px solid var(--outline); flex: none; box-sizing: border-box; }
+  .radio.on { border-color: var(--accent); background: radial-gradient(var(--accent) 35%, transparent 42%); }
+  .cur { width: 40px; height: 40px; border-radius: 20px; background: #33394a; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex: none; }
+  .kv { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 13px; padding: 2px 0; }
+  .kv > span:last-child { white-space: nowrap; text-align: right; }
+  .link { color: var(--link); }
+  .info { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; font-size: 18px; flex: none; }
+  .head-total { display: flex; align-items: center; gap: 8px; }
+  .head-total .big { font-size: 26px; font-weight: 700; }
+  .btn.compact { padding: 8px 18px; }
+  .graph { position: relative; height: 128px; margin-top: 8px; }
+  .graph svg { display: block; }
+  .tip { position: absolute; background: var(--container); border-radius: 8px; padding: 4px 8px; font-size: 11px; line-height: 1.35; white-space: nowrap; }
+  .axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-3); margin-top: 4px; }
+</style>
+</head>
+<body>
+<h1 class="gallery">Historical exchange rates</h1>
+<p class="gallery-note">Mockups for <a href="../historical-exchange-rates.md" style="color: var(--link)">historical-exchange-rates.md</a>.
+Primary currency RON, a EUR card and a RON account, Current. Spending and income convert at the rate of their day;
+balances at today's rate; a budget counts in its own currency. Screens are numbered as the plan refers to them.
+Rates and amounts are invented.</p>
+
+<div class="row-of-phones">
+
+  <!-- 1. Exchange Rates page -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Exchange Rates</div><div class="icon">ⓘ</div></div>
+      <div class="content">
+        <div class="card">
+          <div class="bold" style="margin-bottom: 6px;">Rates by Date</div>
+          <div class="setting" style="padding: 2px 0;">
+            <div class="text"><div class="t small">Convert past amounts at the rate of their date</div></div>
+            <div class="switch on"></div>
+          </div>
+          <div class="small muted" style="margin: 6px 0;">Rates for 300 of 430 days · 112 to download · 18 days before March 2024
+            use the earliest rate</div>
+          <div class="btn secondary block">Download 112 Days (about 1 MB)</div>
+          <div class="tiny faint" style="margin-top: 6px;">Daily rates from the free currency API, published since March 2, 2024.</div>
+        </div>
+        <div class="field small faint">⌕ Search currencies</div>
+        <div class="section-header">Today, 1 unit in RON</div>
+        <div class="tx"><div class="cur">EUR</div><div class="body"><div class="name">Euro</div><div class="meta"><span class="chip tag blue">account</span></div></div><div class="amount">5.1000</div></div>
+        <div class="tx"><div class="cur">USD</div><div class="body"><div class="name">US Dollar</div></div><div class="amount">4.5900</div></div>
+        <div class="tx"><div class="cur">GBP</div><div class="body"><div class="name">British Pound</div></div><div class="amount">5.9800</div></div>
+        <div class="tx"><div class="cur">HUF</div><div class="body"><div class="name">Hungarian Forint</div><div class="meta"><span class="chip tag">custom</span><span class="tiny muted">from Nov 2, 2026</span></div></div><div class="amount">0.0125</div></div>
+        <div class="tx"><div class="cur">CHF</div><div class="body"><div class="name">Swiss Franc</div></div><div class="amount">5.4400</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>1. The setting.</b> A "Rates by Date" card at the top of the Exchange Rates page, on by
+      default: the switch, how many days are cached, and a download for the rest with its size. Days before the first
+      snapshot cannot be downloaded and use the earliest rate. A custom value shows the day it applies from; earlier days
+      keep their dated rates.</div>
+  </div>
+
+  <!-- 2. Downloading -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Exchange Rates</div><div class="icon">ⓘ</div></div>
+      <div class="content">
+        <div class="card">
+          <div class="bold" style="margin-bottom: 6px;">Rates by Date</div>
+          <div class="setting" style="padding: 2px 0;">
+            <div class="text"><div class="t small">Convert past amounts at the rate of their date</div></div>
+            <div class="switch on"></div>
+          </div>
+          <div class="small muted" style="margin: 6px 0 4px;">Downloading rates · 40 of 112 days</div>
+          <div class="bar"><span style="width: 36%"></span></div>
+          <div class="hstack" style="margin-top: 8px;"><span class="tiny faint">Past totals update as days arrive.</span><span class="right chip">Cancel</span></div>
+        </div>
+        <div class="field small faint">⌕ Search currencies</div>
+        <div class="section-header">Today, 1 unit in RON</div>
+        <div class="tx"><div class="cur">EUR</div><div class="body"><div class="name">Euro</div><div class="meta"><span class="chip tag blue">account</span></div></div><div class="amount">5.1000</div></div>
+        <div class="tx"><div class="cur">USD</div><div class="body"><div class="name">US Dollar</div></div><div class="amount">4.5900</div></div>
+        <div class="tx"><div class="cur">GBP</div><div class="body"><div class="name">British Pound</div></div><div class="amount">5.9800</div></div>
+        <div class="tx"><div class="cur">HUF</div><div class="body"><div class="name">Hungarian Forint</div><div class="meta"><span class="chip tag">custom</span><span class="tiny muted">from Nov 2, 2026</span></div></div><div class="amount">0.0125</div></div>
+        <div class="tx"><div class="cur">CHF</div><div class="body"><div class="name">Swiss Franc</div></div><div class="amount">5.4400</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>2. Downloading.</b> Four days at a time, newest first. Totals are streams that read the rates
+      table, so open pages update while it fills. Cancel keeps what arrived; a failed day is retried on a later start.</div>
+  </div>
+
+  <!-- 3. Transaction in EUR -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Edit Transaction</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="segmented"><div class="on">Expense</div><div>Income</div><div>Transfer</div></div>
+        <div class="total expense">−100.00 €</div>
+        <div class="rate-line"><u>≈ 495.00 RON · 1 EUR = 4.9500 RON on Mar 3, 2025</u> ›</div>
+        <div class="field"><div class="label">Title</div>Museum tickets</div>
+        <div class="card hstack"><div class="tx" style="padding:0"><div class="cat">🧳</div></div><div><div class="bold">Travel</div><div class="tiny muted">Category</div></div></div>
+        <div class="chips"><span class="chip">📅 Mar 3, 2025</span><span class="chip">10:30</span></div>
+        <div class="chips"><span class="chip on">EUR card</span><span class="chip">Current</span><span class="chip">Cash</span></div>
+        <div class="field small faint">Note</div>
+        <div class="card outline small muted">The rate follows the date chip. Move the date to June 10 and the line reads
+          "≈ 505.00 RON · 1 EUR = 5.0500 RON on Jun 10, 2025".</div>
+      </div>
+      <div class="note" style="left: 24px; top: 612px; max-width: 230px;">The line under the amount: tap it to see or fix the rate</div>
+      <div class="bottom-btn"><div class="btn block">Save Changes</div></div>
+    </div>
+    <div class="caption"><b>3. A transaction in another currency.</b> Under the amount, the converted value and the rate
+      that produced it, with its date. This value is what the transaction adds to the Summary and to budgets in RON.</div>
+  </div>
+
+  <!-- 4. Rate sheet -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Edit Transaction</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="segmented"><div class="on">Expense</div><div>Income</div><div>Transfer</div></div>
+        <div class="total expense">−100.00 €</div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Exchange Rate</div>
+        <div class="sheet-sub">For this transaction</div>
+        <div class="card hstack">
+          <div class="radio"></div>
+          <div class="vstack" style="gap: 2px; flex: 1;">
+            <div class="bold">Rate of the day</div>
+            <div class="small muted">1 EUR = 4.9500 RON · Mar 3, 2025 · currency API</div>
+          </div>
+        </div>
+        <div class="card hstack" style="align-items: flex-start;">
+          <div class="radio on" style="margin-top: 2px;"></div>
+          <div class="vstack" style="flex: 1;">
+            <div class="bold">Fixed rate</div>
+            <div class="hstack"><span class="small muted">1 EUR =</span><div class="field" style="flex:1">4.9730</div><span class="small muted">RON</span></div>
+            <div class="field focus"><div class="label">Amount in RON</div>497.30</div>
+            <div class="tiny faint">Typing one fills the other. Use the price on the receipt or the amount on your statement.</div>
+          </div>
+        </div>
+        <div class="kv"><span class="muted">Counts in totals as</span><span class="bold expense">−497.30 RON</span></div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Use Rate of the Day</div><div class="btn" style="flex:1">Set</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>4. Fixing the rate.</b> The museum priced the tickets at 497.30 RON and the bank took 100.00 EUR.
+      Cashcaval stores exchange_rate 4.9730 to RON, origin user, on this transaction; it wins over the day's rate and no
+      statement overwrites it. In a composite transaction all items share the rate.</div>
+  </div>
+
+  <!-- 5. Budget in EUR -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Holiday 2025</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="card">
+          <div class="small muted">2025 · yearly · in EUR · all accounts</div>
+          <div class="head-total" style="margin-top: 2px;"><div class="big">200.00</div><div class="muted" style="padding-top: 6px;">of 300.00 EUR</div><div class="info right">ⓘ</div></div>
+          <div class="bar" style="margin: 8px 0 6px;"><span style="width: 67%"></span></div>
+          <div class="small income">100.00 EUR left</div>
+        </div>
+        <div class="section-header">Transactions</div>
+        <div class="day-banner"><span>June 10, 2025</span><span>−70.00 €</span></div>
+        <div class="tx">
+          <div class="cat">🍽</div>
+          <div class="body"><div class="name">Seaside dinner</div><div class="meta"><span class="chip tag">EUR card</span></div></div>
+          <div><div class="time">20:15</div><div class="amount expense">−50.00 €</div></div>
+        </div>
+        <div class="tx">
+          <div class="cat">⛵</div>
+          <div class="body"><div class="name">Boat trip</div><div class="meta"><span class="chip tag">Current</span><span class="tiny muted">20.00 € · statement rate</span></div></div>
+          <div><div class="time">16:40</div><div class="amount expense">−101.80 lei</div></div>
+        </div>
+        <div class="day-banner"><span>March 3, 2025</span><span>−130.00 €</span></div>
+        <div class="tx">
+          <div class="cat">🧳</div>
+          <div class="body"><div class="name">Museum tickets</div><div class="meta"><span class="chip tag">EUR card</span></div></div>
+          <div><div class="time">10:30</div><div class="amount expense">−100.00 €</div></div>
+        </div>
+        <div class="tx">
+          <div class="cat">🚆</div>
+          <div class="body"><div class="name">Intercity train</div><div class="meta"><span class="chip tag">Current</span><span class="tiny muted">≈ 30.00 € at 4.9500</span></div></div>
+          <div><div class="time">08:05</div><div class="amount expense">−148.50 lei</div></div>
+        </div>
+        <div class="card outline small muted">RON spending counts in euros at the rate of its day, or at its fixed rate.
+          This past budget keeps its result.</div>
+      </div>
+      <div class="note" style="left: 24px; top: 640px; max-width: 230px;">The ⓘ next to the total shows only when the total holds other currencies</div>
+    </div>
+    <div class="caption"><b>5. A budget in its own currency.</b> A yearly 2025 budget of 300.00 EUR shows euros. EUR rows add
+      as they are; RON rows convert at their day's rate, and the boat trip at its statement rate. Day banners sum in EUR.
+      A budget in RON looks as in Cashew.</div>
+  </div>
+
+  <!-- 6. How this total is converted -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Holiday 2025</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="card">
+          <div class="small muted">2025 · yearly · in EUR · all accounts</div>
+          <div class="head-total" style="margin-top: 2px;"><div class="big">200.00</div><div class="muted" style="padding-top: 6px;">of 300.00 EUR</div></div>
+        </div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">How This Total Is Converted</div>
+        <div class="sheet-sub">Into EUR, the budget's currency, at the rate of each transaction's day</div>
+        <div class="card">
+          <div class="kv"><span class="bold">EUR 150.00</span><span class="bold">150.00 EUR</span></div>
+          <div class="small muted">2 transactions in the budget's currency</div>
+        </div>
+        <div class="card">
+          <div class="kv"><span class="bold">RON 250.30</span><span class="bold">→ 50.00 EUR</span></div>
+          <div class="small muted">1 at the rate of its day (4.9500) · 1 at a statement rate (5.0900)</div>
+        </div>
+        <div class="kv"><span>Spent</span><span class="bold">200.00 EUR</span></div>
+        <div class="kv"><span>Limit</span><span class="bold">300.00 EUR</span></div>
+        <div class="divider"></div>
+        <div class="kv muted"><span>At today's rate (5.1000), no fixed rates</span><span>199.08 EUR</span></div>
+        <div class="kv warning small"><span>Approximate rates</span><span>none</span></div>
+        <div class="btn block">OK</div>
+      </div>
+    </div>
+    <div class="caption"><b>6. A budget total explained.</b> The ⓘ opens a per-currency breakdown: what each currency adds
+      in the budget's currency, the rates used, and what today's rate would give. An amber line counts transactions that
+      used the nearest available rate; then the ⓘ itself is amber.</div>
+  </div>
+
+  <!-- 7. Approximate rate -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Edit Transaction</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="segmented"><div class="on">Expense</div><div>Income</div><div>Transfer</div></div>
+        <div class="total expense">−20.00 €</div>
+        <div class="rate-line warning"><u>≈ 99.40 RON · rate of Mar 2, 2024 (earliest available)</u> ›</div>
+        <div class="field"><div class="label">Title</div>Train ticket</div>
+        <div class="card hstack"><div class="tx" style="padding:0"><div class="cat">🚆</div></div><div><div class="bold">Transport</div><div class="tiny muted">Category</div></div></div>
+        <div class="chips"><span class="chip">📅 Jan 15, 2024</span><span class="chip">07:45</span></div>
+        <div class="chips"><span class="chip on">EUR card</span><span class="chip">Current</span></div>
+        <div class="card outline" style="border-color: var(--warning);">
+          <div class="small warning bold">No daily rate for January 15, 2024</div>
+          <div class="small muted" style="margin-top: 2px;">Daily rates start on March 2, 2024. Cashcaval uses the earliest one (4.9700)
+            and marks totals that include this transaction as approximate. <span class="link">Set a fixed rate</span></div>
+        </div>
+      </div>
+      <div class="bottom-btn"><div class="btn block">Save Changes</div></div>
+    </div>
+    <div class="caption"><b>7. An approximate rate.</b> A transaction before the first snapshot, or on a day not fetched yet,
+      uses the nearest cached day and says so in amber. No second source fills older dates. Nothing blocks; a fixed rate
+      replaces the guess.</div>
+  </div>
+
+  <!-- 8. Rate from a statement -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Edit Transaction</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="segmented"><div class="on">Expense</div><div>Income</div><div>Transfer</div></div>
+        <div class="total expense">−101.80 lei</div>
+        <div class="rate-line"><u>20.00 EUR · statement rate, 1 EUR = 5.0900 RON</u> ›</div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Exchange Rate</div>
+        <div class="sheet-sub">For this transaction</div>
+        <div class="card hstack">
+          <div class="radio"></div>
+          <div class="vstack" style="gap: 2px; flex: 1;">
+            <div class="bold">Rate of the day</div>
+            <div class="small muted">1 EUR = 5.0500 RON · Jun 10, 2025 · currency API</div>
+          </div>
+        </div>
+        <div class="card hstack" style="align-items: flex-start;">
+          <div class="radio on" style="margin-top: 2px;"></div>
+          <div class="vstack" style="flex: 1;">
+            <div class="hstack"><span class="bold">Fixed rate</span><span class="chip tag blue">from statement</span></div>
+            <div class="hstack"><span class="small muted">1 EUR =</span><div class="field" style="flex:1">5.0900</div><span class="small muted">RON</span></div>
+            <div class="field"><div class="label">Amount in EUR</div>20.00</div>
+            <div class="tiny faint">Filled in from the amounts your bank booked. If you change it, statements leave it alone.</div>
+          </div>
+        </div>
+        <div class="kv"><span class="muted">Counts in totals as</span><span class="bold expense">−101.80 RON</span></div>
+        <div class="kv"><span class="muted">In EUR budgets</span><span class="bold expense">−20.00 EUR</span></div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Use Rate of the Day</div><div class="btn" style="flex:1">Set</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>8. A rate from a statement.</b> The bank booked 101.80 RON for a 20.00 EUR boat trip abroad.
+      Matching wrote that rate as a fixed rate, origin statement. RON totals don't change; the Holiday 2025 budget counts
+      exactly 20.00 EUR. Editing the rate, or choosing the rate of the day, makes it the user's, and statements
+      leave it alone.</div>
+  </div>
+
+  <!-- 9. Home after the update: one-time card and net worth graph -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="big-title">Home</div>
+      <div class="content">
+        <div class="card tint">
+          <div class="bold">Rates by Date</div>
+          <div class="small" style="margin-top: 4px;">Past totals in other currencies use the rate of each transaction's day,
+            and budgets show in their own currency. Account balances don't change. <span class="link">Exchange Rates</span></div>
+          <div class="hstack" style="margin-top: 8px;"><div class="btn compact right">OK</div></div>
+        </div>
+        <div class="card">
+          <div class="small muted">Net worth · all accounts</div>
+          <div class="bold" style="font-size: 24px;">17,100.00 RON</div>
+          <div class="graph">
+            <svg width="308" height="128" viewBox="0 0 308 128">
+              <line x1="0" y1="124" x2="308" y2="124" stroke="#2c2f3a" stroke-width="1"/>
+              <line x1="157" y1="66" x2="157" y2="124" stroke="#6f7486" stroke-width="1" stroke-dasharray="3 3"/>
+              <polyline fill="none" stroke="#b9c3ff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"
+                points="4,112 29,108 54,104 79,99 104,90 130,82 157,66 182,62 207,54 232,50 257,42 282,34 304,28"/>
+              <circle cx="157" cy="66" r="4.5" fill="#b9c3ff" stroke="#20232c" stroke-width="2"/>
+              <circle cx="304" cy="28" r="4" fill="#b9c3ff"/>
+            </svg>
+            <div class="tip" style="left: 8px; top: 10px;"><b>Dec 31, 2025 · 13,064.00 RON</b><br><span class="muted">Balances at that day's rates</span></div>
+          </div>
+          <div class="axis"><span>Jan 2025</span><span>Jan 2026</span><span>Today</span></div>
+        </div>
+        <div class="section-header">Accounts</div>
+        <div class="tx">
+          <div class="cat">💳</div>
+          <div class="body"><div class="name">EUR card</div><div class="meta"><span class="tiny muted">≈ 5,100.00 RON at 5.1000</span></div></div>
+          <div class="amount">1,000.00 €</div>
+        </div>
+        <div class="tx">
+          <div class="cat">🏦</div>
+          <div class="body"><div class="name">Current</div></div>
+          <div class="amount">12,000.00 lei</div>
+        </div>
+      </div>
+      <div class="navbar">
+        <div class="tab on"><div class="ic">⌂</div>Home</div>
+        <div class="tab"><div class="ic">▤</div>Transactions</div>
+        <div class="tab"><div class="ic">▦</div>Summary</div>
+        <div class="tab"><div class="ic">⋯</div>More</div>
+      </div>
+    </div>
+    <div class="caption"><b>9. Home after the update.</b> A one-time card explains the change, with OK and a link to the
+      Exchange Rates page; it also shows after a Cashew import. The net worth graph draws the balances at each point's
+      date, converted at that date's rate: on Dec 31, 2025, 9,000.00 lei + 800.00 € × 5.0800. It ends at today's net
+      worth, 12,000.00 lei + 1,000.00 € × 5.1000 = 17,100.00 RON.</div>
+  </div>
+
+</div>
+</body>
+</html>

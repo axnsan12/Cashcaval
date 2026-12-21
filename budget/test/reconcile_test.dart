@@ -1,0 +1,739 @@
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/postingDelay.dart';
+import 'package:budget/struct/external/reconcile.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers/widget_harness.dart';
+
+// The balance check (docs/features/external-accounts.md §7.5): shown values and offsets, the check
+// with its anchor and explanation search, and the statement checkpoints, on the worked examples 7, 8
+// and 9 of §7.6. Data is invented.
+void main() {
+  ShownBalance plain() => ShownBalance(
+        mode: ExternalShownBalanceMode.balance,
+        appliesTo: 0,
+        includesPendingSetting: true,
+      );
+
+  // Northbank card: available credit, the limit 3,000.00 from Jun 1, 2025 and 5,000.00 from Mar 1,
+  // 2026.
+  ShownBalance northbank({bool includesPending = true, bool withMarchLimit = true}) =>
+      ShownBalance(
+        mode: ExternalShownBalanceMode.availableCredit,
+        appliesTo: cardOffsetAppliesTo,
+        includesPendingSetting: includesPending,
+        offsets: [
+          BalanceOffsetInput(DateTime(2025, 6, 1), 3000),
+          if (withMarchLimit) BalanceOffsetInput(DateTime(2026, 3, 1), 5000),
+        ],
+      );
+
+  ExternalRowInput x(
+    String key,
+    double amount,
+    DateTime date, {
+    String? link,
+    ExternalRowStatus status = ExternalRowStatus.booked,
+    DateTime? booked,
+    bool confirmed = false,
+  }) =>
+      ExternalRowInput(
+        key: key,
+        amount: amount,
+        eventDate: date,
+        bookingDate: booked,
+        status: status,
+        confirmed: confirmed,
+        linkKey: link,
+      );
+
+  CashcavalRowInput k(
+    String key,
+    double amount,
+    DateTime date, {
+    bool paid = true,
+    bool recurring = false,
+    String? entry,
+  }) =>
+      CashcavalRowInput(
+        key: key,
+        entryKey: entry ?? "t:$key",
+        amount: amount,
+        date: date,
+        paid: paid,
+        recurring: recurring,
+      );
+
+  BalanceRowInput balance(
+    String key,
+    ExternalBalanceType type,
+    double amount,
+    DateTime at,
+  ) =>
+      BalanceRowInput(
+        key: key,
+        type: type,
+        amount: amount,
+        referenceDate: at,
+        enteredByUser: type == ExternalBalanceType.reading,
+      );
+
+  // The Northbank card's rows up to Dec 14 (Example 7): both sides agree on Nov 30 at −1,096.40.
+  // After it, a card fee of −12.50 on Dec 1 is missing in Cashcaval, "Café Luna" −9.50 (Dec 13, pending)
+  // is only at the bank, and "Parking" −9.50 (Dec 13) only in Cashcaval.
+  List<ExternalRowInput> example7Externals() => [
+        x("x0", -1000, DateTime(2026, 11, 3), link: "t:t0", booked: DateTime(2026, 11, 4)),
+        x("x1", -96.4, DateTime(2026, 11, 20), link: "t:t1", booked: DateTime(2026, 11, 21)),
+        x("x5", -12.5, DateTime(2026, 12, 1), booked: DateTime(2026, 12, 1)),
+        x("x6", -166.2, DateTime(2026, 12, 5), link: "t:t6", booked: DateTime(2026, 12, 6)),
+        x("x7", -9.5, DateTime(2026, 12, 13, 8, 12), status: ExternalRowStatus.pending),
+      ];
+  List<CashcavalRowInput> example7Cashcaval() => [
+        k("t0", -1000, DateTime(2026, 11, 3, 10)),
+        k("t1", -96.4, DateTime(2026, 11, 20, 12)),
+        k("t6", -166.2, DateTime(2026, 12, 5, 18)),
+        k("t5", -9.5, DateTime(2026, 12, 13, 17)),
+      ];
+  // A bank connection that covers every day from Jun 1 to Dec 14.
+  List<CompletePeriod> bankCoverage() => [
+        CompletePeriod(DateTime(2026, 6, 1), DateTime(2026, 12, 14), ExternalSourceKind.psd2),
+      ];
+
+  group('shown values and offsets', () {
+    test('a card converts what the app shows with the limit of each value\'s day', () {
+      ShownBalance shown = northbank();
+      BalanceRowInput dec = balance(
+          "dec", ExternalBalanceType.reading, 3715.40, DateTime(2026, 12, 14, 9, 30));
+      BalanceRowInput feb = balance(
+          "feb", ExternalBalanceType.reading, 1840.00, DateTime(2026, 2, 10, 8));
+      expect(shown.offsetAt(DateTime(2026, 12, 14)), 5000);
+      expect(shown.balanceOf(dec), closeTo(-1284.60, 1e-9));
+      expect(shown.balanceOf(feb), closeTo(-1160.00, 1e-9));
+      // A booked balance isn't a shown value: it is the balance as it is.
+      BalanceRowInput booked = balance(
+          "nov", ExternalBalanceType.closingBooked, -1096.40, DateTime(2026, 11, 30));
+      expect(shown.balanceOf(booked), -1096.40);
+      // Above the limit, the card holds money: the balance is positive.
+      expect(shown.balanceOf(balance(
+              "over", ExternalBalanceType.reading, 5200, DateTime(2026, 12, 14))),
+          closeTo(200, 1e-9));
+      // Before the first limit, and in the balance mode, nothing is added.
+      expect(shown.offsetAt(DateTime(2025, 1, 1)), 0);
+      expect(plain().balanceOf(dec), 3715.40);
+    });
+
+    test('a limit change between two readings leaves the older reading as it was', () {
+      BalanceRowInput feb = balance(
+          "feb", ExternalBalanceType.reading, 1840.00, DateTime(2026, 2, 10, 8));
+      BalanceRowInput dec = balance(
+          "dec", ExternalBalanceType.reading, 3715.40, DateTime(2026, 12, 14, 9, 30));
+      ShownBalance before = northbank(withMarchLimit: false);
+      ShownBalance after = northbank();
+      expect(before.balanceOf(feb), closeTo(-1160.00, 1e-9));
+      expect(after.balanceOf(feb), closeTo(-1160.00, 1e-9));
+      expect(before.balanceOf(dec), closeTo(715.40, 1e-9));
+      expect(after.balanceOf(dec), closeTo(-1284.60, 1e-9));
+    });
+
+    test('pending payments count for bank balances, and for shown values when the setting says so',
+        () {
+      BalanceRowInput reading = balance(
+          "r", ExternalBalanceType.reading, 3715.40, DateTime(2026, 12, 14, 9, 30));
+      BalanceRowInput expected = balance(
+          "e", ExternalBalanceType.expected, -1284.60, DateTime(2026, 12, 14, 9, 30));
+      BalanceRowInput booked = balance(
+          "b", ExternalBalanceType.closingBooked, -1096.40, DateTime(2026, 11, 30));
+      expect(northbank().includesPending(reading), isTrue);
+      expect(northbank(includesPending: false).includesPending(reading), isFalse);
+      expect(northbank(includesPending: false).includesPending(expected), isTrue);
+      expect(northbank().includesPending(booked), isFalse);
+    });
+
+    test('a card with two bank balances of opposite sign starts from the negative one', () {
+      DateTime day = DateTime(2026, 12, 14, 7);
+      BalanceReconciler reconciler = BalanceReconciler(
+        BalanceCheckInput(
+          shown: plain(),
+          matchFrom: DateTime(2026, 11, 1),
+          card: true,
+          balances: [
+            balance("available", ExternalBalanceType.interimAvailable, 3715.40, day),
+            balance("expected", ExternalBalanceType.expected, -1284.60, day),
+            balance("older", ExternalBalanceType.reading, -1000, DateTime(2026, 12, 1)),
+          ],
+        ),
+        now: DateTime(2026, 12, 14, 8),
+      );
+      expect(reconciler.newestBalance()!.key, "expected");
+    });
+
+    test('on the newest day a booked closing comes before a reading, and a reading before a scan',
+        () {
+      BalanceReconciler reconciler = BalanceReconciler(
+        BalanceCheckInput(
+          shown: plain(),
+          matchFrom: DateTime(2026, 11, 1),
+          balances: [
+            balance("scan", ExternalBalanceType.appScreen, -10, DateTime(2026, 12, 14, 20)),
+            balance("reading", ExternalBalanceType.reading, -10, DateTime(2026, 12, 14, 9)),
+            balance("booked", ExternalBalanceType.closingBooked, -10, DateTime(2026, 12, 14)),
+          ],
+        ),
+      );
+      expect(reconciler.newestBalance()!.key, "booked");
+    });
+  });
+
+  group('the check', () {
+    test('Example 7: the card fee explains the difference, after the agreement of Nov 30', () {
+      BalanceReconciler reconciler = BalanceReconciler(
+        BalanceCheckInput(
+          shown: northbank(),
+          matchFrom: DateTime(2026, 11, 1),
+          card: true,
+          balances: [
+            balance("x", ExternalBalanceType.expected, -1284.60, DateTime(2026, 12, 14, 14, 2)),
+          ],
+          externals: example7Externals(),
+          cashcaval: example7Cashcaval(),
+          periods: bankCoverage(),
+        ),
+        now: DateTime(2026, 12, 14, 14, 2),
+      );
+      BalanceCheck check = reconciler.check();
+      expect(check.kind, BalanceCheckKind.difference);
+      expect(check.carried, isTrue);
+      expect(check.bank, closeTo(-1284.60, 1e-9));
+      expect(check.cashcaval, closeTo(-1272.10, 1e-9));
+      expect(check.difference, closeTo(-12.50, 1e-9));
+      expect(check.anchor, endOfDay(DateTime(2026, 11, 30)));
+      expect(check.explanations, hasLength(1));
+      expect(check.explanations.single.single.kind, BalanceCandidateKind.missingInCashcaval);
+      expect(check.explanations.single.single.externalKeys, ["x5"]);
+      expect(check.mayMissRows, isFalse);
+      // X5, X7 and T5 are the candidates after the anchor; X6 and T6 agree.
+      expect(check.unmatchedExternals, 2);
+      expect(check.unmatchedCashcaval, 1);
+    });
+
+    test('Example 8: a reading of available credit, carried forward with a row since', () {
+      List<ExternalRowInput> externals = [
+        x("x0", -1000, DateTime(2026, 11, 3), link: "t:t0"),
+        x("x1", -96.4, DateTime(2026, 11, 20), link: "t:t1"),
+        x("x5", -12.5, DateTime(2026, 12, 1)),
+        x("x6", -166.2, DateTime(2026, 12, 5), link: "t:t6"),
+        x("x8", -9.5, DateTime(2026, 12, 13), link: "t:t8"),
+      ];
+      List<CashcavalRowInput> cashcaval = [
+        k("t0", -1000, DateTime(2026, 11, 3, 10)),
+        k("t1", -96.4, DateTime(2026, 11, 20, 12)),
+        k("t6", -166.2, DateTime(2026, 12, 5, 18)),
+        k("t8", -9.5, DateTime(2026, 12, 13, 17)),
+      ];
+      BalanceRowInput reading = balance(
+          "r", ExternalBalanceType.reading, 3715.40, DateTime(2026, 12, 14, 9, 30));
+      BalanceCheckInput input = BalanceCheckInput(
+        shown: northbank(),
+        matchFrom: DateTime(2026, 11, 1),
+        card: true,
+        balances: [reading],
+        externals: externals,
+        cashcaval: cashcaval,
+      );
+      BalanceCheck atReading =
+          BalanceReconciler(input, now: DateTime(2026, 12, 14, 9, 31)).check();
+      expect(atReading.basisBalance, closeTo(-1284.60, 1e-9));
+      expect(atReading.cashcaval, closeTo(-1272.10, 1e-9));
+      expect(atReading.difference, closeTo(-12.50, 1e-9));
+      expect(atReading.explanations.single.single.externalKeys, ["x5"]);
+      // Only a reading covers the days after Nov 30.
+      expect(atReading.mayMissRows, isTrue);
+
+      // At 18:00 a notification brings "Café Luna" −9.50, and the user enters it.
+      BalanceCheckInput evening = BalanceCheckInput(
+        shown: northbank(),
+        matchFrom: DateTime(2026, 11, 1),
+        card: true,
+        balances: [reading],
+        externals: [
+          ...externals,
+          x("x9", -9.5, DateTime(2026, 12, 14, 18), link: "t:t9", status: ExternalRowStatus.pending),
+        ],
+        cashcaval: [...cashcaval, k("t9", -9.5, DateTime(2026, 12, 14, 18, 1))],
+      );
+      BalanceCheck carried = BalanceReconciler(evening, now: DateTime(2026, 12, 14, 18, 5)).check();
+      expect(carried.carried, isTrue);
+      expect(carried.rowsSince, 1);
+      expect(carried.bank, closeTo(-1294.10, 1e-9));
+      expect(carried.cashcaval, closeTo(-1281.60, 1e-9));
+      expect(carried.difference, closeTo(-12.50, 1e-9));
+      expect(carried.explanations.single.single.externalKeys, ["x5"]);
+      // The reading agreed with nothing, so the anchor is still Nov 30.
+      expect(carried.anchor, endOfDay(DateTime(2026, 11, 30)));
+    });
+
+    test('a reading that agrees is an agreement point for later checks', () {
+      List<ExternalRowInput> externals = example7Externals();
+      // On Dec 2 at 09:00 the fee is in Cashcaval too: −1,108.90, shown as 3,891.10.
+      BalanceRowInput agreed = balance(
+          "agreed", ExternalBalanceType.reading, 3891.10, DateTime(2026, 12, 2, 9));
+      // 20.00 more spent than Cashcaval's −1,284.60, which no day before agrees with.
+      BalanceRowInput latest = balance(
+          "latest", ExternalBalanceType.reading, 3695.40, DateTime(2026, 12, 14, 9, 30));
+      BalanceCheck check = BalanceReconciler(
+        BalanceCheckInput(
+          shown: northbank(),
+          matchFrom: DateTime(2026, 11, 1),
+          card: true,
+          balances: [agreed, latest],
+          externals: externals,
+          cashcaval: [...example7Cashcaval(), k("fee", -12.5, DateTime(2026, 12, 1, 9))],
+        ),
+        now: DateTime(2026, 12, 14, 10),
+      ).check();
+      expect(check.difference, closeTo(-20, 1e-9));
+      expect(check.anchor, DateTime(2026, 12, 2, 9));
+    });
+
+    test('recent bank rows that make up the whole difference are timing', () {
+      BalanceCheck check = BalanceReconciler(
+        BalanceCheckInput(
+          shown: northbank(),
+          matchFrom: DateTime(2026, 11, 1),
+          card: true,
+          balances: [
+            balance("x", ExternalBalanceType.expected, -1284.60, DateTime(2026, 12, 14, 14, 2)),
+          ],
+          externals: [
+            x("x0", -1000, DateTime(2026, 11, 3), link: "t:t0"),
+            x("x1", -96.4, DateTime(2026, 11, 20), link: "t:t1"),
+            x("x6", -166.2, DateTime(2026, 12, 5), link: "t:t6"),
+            x("x8", -9.5, DateTime(2026, 12, 12), link: "t:t8"),
+            x("fee", -12.5, DateTime(2026, 12, 13, 22)),
+          ],
+          cashcaval: [
+            k("t0", -1000, DateTime(2026, 11, 3)),
+            k("t1", -96.4, DateTime(2026, 11, 20)),
+            k("t6", -166.2, DateTime(2026, 12, 5)),
+            k("t8", -9.5, DateTime(2026, 12, 12)),
+          ],
+          periods: bankCoverage(),
+        ),
+        now: DateTime(2026, 12, 14, 14, 2),
+      ).check();
+      expect(check.kind, BalanceCheckKind.timing);
+      expect(check.timingRows, ["fee"]);
+      expect(check.difference, closeTo(-12.50, 1e-9));
+    });
+
+    test('equal balances are OK', () {
+      BalanceCheck check = BalanceReconciler(
+        BalanceCheckInput(
+          shown: northbank(),
+          matchFrom: DateTime(2026, 11, 1),
+          card: true,
+          balances: [
+            balance("r", ExternalBalanceType.reading, 3727.90, DateTime(2026, 12, 14, 9)),
+          ],
+          externals: example7Externals(),
+          cashcaval: example7Cashcaval(),
+        ),
+        now: DateTime(2026, 12, 14, 9, 5),
+      ).check();
+      expect(check.kind, BalanceCheckKind.ok);
+    });
+
+    test('a difference that no small set explains lists none, with the unmatched counts', () {
+      BalanceCheck check = BalanceReconciler(
+        BalanceCheckInput(
+          shown: plain(),
+          matchFrom: DateTime(2026, 11, 1),
+          balances: [
+            balance("r", ExternalBalanceType.reading, -531.80, DateTime(2026, 12, 14, 9)),
+          ],
+          externals: [
+            x("a", -400, DateTime(2026, 11, 10), link: "t:a"),
+            x("b", -7, DateTime(2026, 12, 2)),
+            x("c", -11, DateTime(2026, 12, 3)),
+          ],
+          cashcaval: [
+            k("a", -400, DateTime(2026, 11, 10)),
+            k("d", -100, DateTime(2026, 12, 4)),
+          ],
+        ),
+        now: DateTime(2026, 12, 14, 10),
+      ).check();
+      expect(check.kind, BalanceCheckKind.difference);
+      expect(check.difference, closeTo(-31.80, 1e-9));
+      expect(check.explanations, isEmpty);
+      expect(check.unmatchedExternals, 2);
+      expect(check.unmatchedCashcaval, 1);
+    });
+
+    test('two sets of the same size are both listed, without picking one', () {
+      BalanceCheck check = BalanceReconciler(
+        BalanceCheckInput(
+          shown: plain(),
+          matchFrom: DateTime(2026, 11, 1),
+          balances: [
+            balance("r", ExternalBalanceType.reading, -1025, DateTime(2026, 12, 14, 9)),
+          ],
+          externals: [
+            x("a", -1000, DateTime(2026, 11, 10), link: "t:a"),
+            x("fee1", -12.5, DateTime(2026, 12, 1)),
+            x("fee2", -12.5, DateTime(2026, 12, 8)),
+          ],
+          cashcaval: [
+            k("a", -1000, DateTime(2026, 11, 10)),
+            k("parking", -12.5, DateTime(2026, 12, 9)),
+          ],
+        ),
+        now: DateTime(2026, 12, 14, 10),
+      ).check();
+      expect(check.kind, BalanceCheckKind.difference);
+      expect(check.difference, closeTo(-12.50, 1e-9));
+      expect(check.explanations, hasLength(2));
+      expect(
+        check.explanations.map((set) => set.single.externalKeys.single).toSet(),
+        {"fee1", "fee2"},
+      );
+    });
+
+    test('more than three sets of the same size explain nothing', () {
+      BalanceCheck check = BalanceReconciler(
+        BalanceCheckInput(
+          shown: plain(),
+          matchFrom: DateTime(2026, 11, 1),
+          balances: [
+            balance("r", ExternalBalanceType.reading, -1025, DateTime(2026, 12, 14, 9)),
+          ],
+          externals: [
+            x("a", -1000, DateTime(2026, 11, 10), link: "t:a"),
+            // Four equal fees on one day leave no day on which both sides agree, and any two of
+            // them make the 25.00.
+            for (int i = 1; i <= 4; i++) x("fee$i", -12.5, DateTime(2026, 12, 1, 8 + i)),
+          ],
+          cashcaval: [k("a", -1000, DateTime(2026, 11, 10))],
+        ),
+        now: DateTime(2026, 12, 14, 10),
+      ).check();
+      expect(check.kind, BalanceCheckKind.difference);
+      expect(check.explanations, isEmpty);
+    });
+
+    test('Cashcaval entries, linked pairs and unpaid recurring entries are candidates', () {
+      BalanceCheck check = BalanceReconciler(
+        BalanceCheckInput(
+          shown: plain(),
+          matchFrom: DateTime(2026, 11, 1),
+          balances: [
+            balance("r", ExternalBalanceType.reading, -1060, DateTime(2026, 12, 14, 9)),
+          ],
+          externals: [
+            x("a", -1000, DateTime(2026, 11, 10), link: "t:a"),
+            x("b", -24, DateTime(2026, 12, 2), link: "c:comp"),
+            x("rent", -36, DateTime(2026, 12, 3), link: "t:rent"),
+          ],
+          cashcaval: [
+            k("a", -1000, DateTime(2026, 11, 10)),
+            // A composite of two items counts once.
+            k("i1", -15, DateTime(2026, 12, 2), entry: "c:comp"),
+            k("i2", -8, DateTime(2026, 12, 2), entry: "c:comp"),
+            k("rent", -36, DateTime(2026, 12, 3), paid: false, recurring: true),
+            k("gym", -40, DateTime(2026, 12, 5), paid: false, recurring: true),
+            k("dup", -5, DateTime(2026, 12, 6)),
+          ],
+        ),
+        now: DateTime(2026, 12, 14, 10),
+      ).check();
+      // Cashcaval: −1,000 − 23 − 5 = −1,028; the bank: −1,060. Marking "rent" paid (−36) and dropping
+      // the composite's difference (−1) and "dup" (+5) explain −32.
+      expect(check.difference, closeTo(-32, 1e-9));
+      expect(check.explanations, hasLength(1));
+      Map<BalanceCandidateKind, double> effects = {
+        for (BalanceCandidate c in check.explanations.single) c.kind: c.effect,
+      };
+      expect(effects, {
+        BalanceCandidateKind.unpaid: -36,
+        BalanceCandidateKind.amountDiffers: -1,
+        BalanceCandidateKind.notAtBank: 5,
+      });
+    });
+
+    test('pending payments a reading leaves out count when the setting is off', () {
+      BalanceCheckInput input(bool includesPending) => BalanceCheckInput(
+            shown: northbank(includesPending: includesPending),
+            matchFrom: DateTime(2026, 11, 1),
+            card: true,
+            balances: [
+              balance("r", ExternalBalanceType.reading, 3715.40, DateTime(2026, 12, 14, 9, 30)),
+            ],
+            externals: [
+              x("x0", -1275.10, DateTime(2026, 11, 3), link: "t:t0"),
+              x("x7", -9.5, DateTime(2026, 12, 13), link: "t:t7", status: ExternalRowStatus.pending),
+            ],
+            cashcaval: [
+              k("t0", -1275.10, DateTime(2026, 11, 3)),
+              k("t7", -9.5, DateTime(2026, 12, 13)),
+            ],
+          );
+      BalanceCheck on = BalanceReconciler(input(true), now: DateTime(2026, 12, 14, 10)).check();
+      expect(on.kind, BalanceCheckKind.ok);
+      BalanceCheck off = BalanceReconciler(input(false), now: DateTime(2026, 12, 14, 10)).check();
+      expect(off.kind, BalanceCheckKind.difference);
+      expect(off.bank, closeTo(-1294.10, 1e-9));
+      expect(off.difference, closeTo(-9.50, 1e-9));
+    });
+
+    test('an old balance that nothing carries forward can\'t be checked', () {
+      BalanceCheck check = BalanceReconciler(
+        BalanceCheckInput(
+          shown: plain(),
+          matchFrom: DateTime(2026, 11, 1),
+          balances: [
+            balance("b", ExternalBalanceType.closingBooked, -1096.40, DateTime(2026, 11, 30)),
+          ],
+          periods: [
+            CompletePeriod(DateTime(2026, 11, 1), DateTime(2026, 11, 30), ExternalSourceKind.psd2),
+          ],
+        ),
+        now: DateTime(2026, 12, 14, 10),
+      ).check();
+      expect(check.kind, BalanceCheckKind.cantCheck);
+      expect(check.cantCheckSince, DateTime(2026, 11, 30));
+      expect(
+        BalanceReconciler(
+          BalanceCheckInput(shown: plain(), matchFrom: DateTime(2026, 11, 1)),
+        ).check().kind,
+        BalanceCheckKind.cantCheck,
+      );
+    });
+
+    test('150 candidates are searched in under 200 ms', () {
+      // 400 unlinked bank rows of whole amounts can't make up a difference of 0.37.
+      List<ExternalRowInput> externals = [
+        for (int i = 0; i < 400; i++)
+          x("r$i", -(1 + (i * 7919) % 500).toDouble(), DateTime(2026, 11, 2).add(Duration(hours: i))),
+      ];
+      double total = externals.fold(0, (sum, r) => sum + r.amount!);
+      BalanceReconciler reconciler = BalanceReconciler(
+        BalanceCheckInput(
+          shown: plain(),
+          matchFrom: DateTime(2026, 11, 1),
+          balances: [
+            balance("r", ExternalBalanceType.reading, total - 0.37, DateTime(2026, 12, 14, 9)),
+          ],
+          externals: externals,
+        ),
+        now: DateTime(2026, 12, 14, 10),
+      );
+      Stopwatch watch = Stopwatch()..start();
+      BalanceCheck check = reconciler.check();
+      watch.stop();
+      expect(check.kind, BalanceCheckKind.difference);
+      expect(check.explanations, isEmpty);
+      expect(watch.elapsedMilliseconds, lessThan(200));
+    });
+
+    test('the search finds sets of three and four through pair sums', () {
+      expect(smallestExplanations([100, 200, 400, 800, 1600], 1300), [
+        [0, 2, 3],
+      ]);
+      expect(smallestExplanations([100, 200, 400, 800, 1600], 2700), [
+        [0, 1, 3, 4],
+      ]);
+      expect(smallestExplanations([100, 200], 999), isEmpty);
+    });
+  });
+
+  group('statement checkpoints', () {
+    // Meridian Card, posting delay 3 days (Example 9). The Oct 6 – Nov 5 statement closes at
+    // −1,260.70; the scan saw three payments of Nov 3–5 that the statement doesn't list.
+    List<ExternalRowInput> scanned({bool nextStatement = false}) => [
+          x("open", -1260.70, DateTime(2026, 10, 10),
+              link: "t:open", booked: DateTime(2026, 10, 10), confirmed: true),
+          x("cafe", -12.00, DateTime(2026, 11, 5), link: "t:cafe"),
+          x("zip", -18.20, DateTime(2026, 11, 4),
+              link: "t:zip",
+              booked: nextStatement ? DateTime(2026, 11, 6) : null,
+              confirmed: nextStatement),
+          x("book", -41.30, DateTime(2026, 11, 3),
+              link: "t:book",
+              booked: nextStatement ? DateTime(2026, 11, 6) : null,
+              confirmed: nextStatement),
+        ];
+    List<CashcavalRowInput> cashcaval() => [
+          k("open", -1260.70, DateTime(2026, 10, 10)),
+          k("cafe", -12.00, DateTime(2026, 11, 5, 9)),
+          k("zip", -18.20, DateTime(2026, 11, 4, 18)),
+          k("book", -41.30, DateTime(2026, 11, 3, 12)),
+        ];
+    BalanceRowInput closing(String key, double amount, DateTime start, DateTime end) =>
+        BalanceRowInput(
+          key: key,
+          type: ExternalBalanceType.statementClosing,
+          amount: amount,
+          referenceDate: end,
+          periodStart: start,
+        );
+
+    test('Example 9: payments waiting for the next statement are left out of Cashcaval\'s side', () {
+      BalanceReconciler reconciler = BalanceReconciler(
+        BalanceCheckInput(
+          shown: plain(),
+          matchFrom: DateTime(2026, 10, 1),
+          card: true,
+          balances: [closing("nov", -1260.70, DateTime(2026, 10, 6), DateTime(2026, 11, 5))],
+          externals: scanned(),
+          cashcaval: cashcaval(),
+          postingDelay: 3,
+        ),
+        now: DateTime(2026, 11, 8),
+      );
+      StatementCheckpoint checkpoint = reconciler.statementCheckpoints().single;
+      expect(checkpoint.point.cashcavalWithAll, closeTo(-1332.20, 1e-9));
+      expect(checkpoint.point.leftOut, closeTo(-71.50, 1e-9));
+      expect(checkpoint.point.cashcaval, closeTo(-1260.70, 1e-9));
+      expect(checkpoint.point.waiting.toSet(), {"cafe", "zip", "book"});
+      expect(checkpoint.agrees, isTrue);
+    });
+
+    test('the next statement keeps the older checkpoint and shows the payment it lacks', () {
+      BalanceReconciler reconciler = BalanceReconciler(
+        BalanceCheckInput(
+          shown: plain(),
+          matchFrom: DateTime(2026, 10, 1),
+          card: true,
+          balances: [
+            closing("nov", -1260.70, DateTime(2026, 10, 6), DateTime(2026, 11, 5)),
+            closing("dec", -1320.20, DateTime(2026, 11, 6), DateTime(2026, 12, 5)),
+          ],
+          externals: scanned(nextStatement: true),
+          cashcaval: cashcaval(),
+          postingDelay: 3,
+        ),
+        now: DateTime(2026, 12, 8),
+      );
+      List<StatementCheckpoint> checkpoints = reconciler.statementCheckpoints();
+      expect(checkpoints.map((c) => c.row.key), ["dec", "nov"]);
+      // Nov 5: ZipRide and BookNook posted on Nov 6, Café Luna's window runs past Nov 5.
+      expect(checkpoints[1].agrees, isTrue);
+      // Dec 5: Café Luna should have posted by Nov 8 and isn't on the statement.
+      expect(checkpoints[0].agrees, isFalse);
+      expect(checkpoints[0].point.difference, closeTo(12.00, 1e-9));
+      expect(checkpoints[0].point.waiting, isEmpty);
+    });
+  });
+
+  group('loading', () {
+    late FinanceDatabase db;
+
+    setUpAll(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      global.sharedPreferences = await SharedPreferences.getInstance();
+    });
+
+    setUp(() async {
+      await loadTestSettings({"selectedWalletPk": "card"});
+      db = FinanceDatabase(NativeDatabase.memory());
+      global.database = db;
+      await db.into(db.wallets).insert(WalletsCompanion.insert(
+          walletPk: Value("card"), name: "Card", order: 0, currency: Value("ron")));
+      await db.into(db.wallets).insert(WalletsCompanion.insert(
+          walletPk: Value("current"), name: "Current", order: 1, currency: Value("ron")));
+      await db.into(db.categories).insert(
+          CategoriesCompanion.insert(categoryPk: Value("food"), name: "Food", order: 0));
+    });
+    tearDown(() => db.close());
+
+    test('linking sets the card defaults, and a bank account shows the balance', () async {
+      ExternalAccount card = await db.externalAccountsDao.createAccount(
+        walletPk: "card",
+        currency: "ron",
+        name: "Northbank card",
+        kind: ExternalAccountKind.card,
+        matchFrom: DateTime(2026, 11, 1),
+      );
+      ExternalAccount current = await db.externalAccountsDao.createAccount(
+        walletPk: "current",
+        currency: "ron",
+        name: "Northbank current",
+        kind: ExternalAccountKind.bankAccount,
+        matchFrom: DateTime(2026, 11, 1),
+      );
+      expect(card.shownBalanceMode, ExternalShownBalanceMode.availableCredit);
+      expect(card.offsetAppliesTo, cardOffsetAppliesTo);
+      expect(card.shownIncludesPending, isTrue);
+      expect(current.shownBalanceMode, ExternalShownBalanceMode.balance);
+      expect(current.offsetAppliesTo, defaultOffsetAppliesTo(card: false));
+    });
+
+    test('a statement\'s closing balance and a reading load as balances', () async {
+      ExternalAccountsDao dao = db.externalAccountsDao;
+      ExternalAccount account = await dao.createAccount(
+        walletPk: "card",
+        currency: "ron",
+        name: "Meridian Card",
+        kind: ExternalAccountKind.card,
+        matchFrom: DateTime(2026, 10, 1),
+      );
+      ExternalSource source = await dao.sourceOfKind(
+        account.externalAccountPk,
+        ExternalSourceKind.statement,
+        label: "Statements",
+      );
+      await db.into(db.externalImports).insert(ExternalImportsCompanion.insert(
+            externalImportPk: Value("imp"),
+            externalSourceFk: source.externalSourcePk,
+            externalAccountFk: account.externalAccountPk,
+            periodStart: DateTime(2026, 10, 6),
+            periodEnd: DateTime(2026, 11, 5),
+            complete: true,
+            status: ExternalImportStatus.applied,
+            closingBalance: Value(-1260.70),
+            totalsCheck: ExternalTotalsCheck.passed,
+            rowCount: 0,
+          ));
+      await db.into(db.transactions).insert(TransactionsCompanion.insert(
+            transactionPk: Value("t1"),
+            name: "Opening",
+            amount: -1260.70,
+            note: "",
+            categoryFk: "food",
+            walletFk: Value("card"),
+            dateCreated: Value(DateTime(2026, 10, 10)),
+            paid: Value(true),
+          ));
+      await dao.saveOffset(
+        accountPk: account.externalAccountPk,
+        effectiveFrom: DateTime(2026, 3, 1),
+        amount: 5000,
+      );
+      String readingPk = await dao.saveReading(
+        accountPk: account.externalAccountPk,
+        amount: 3739.30,
+        referenceDate: DateTime(2026, 11, 7, 9),
+      );
+      BalanceCheckData data = await loadBalanceCheck(
+        db,
+        (await dao.getAccount(account.externalAccountPk))!,
+        now: DateTime(2026, 11, 7, 10),
+      );
+      expect(data.checkpoints.single.importPk, "imp");
+      expect(data.checkpoints.single.agrees, isTrue);
+      expect(data.check.basis!.key, readingPk);
+      expect(data.check.kind, BalanceCheckKind.ok);
+      expect((await dao.getBalance(readingPk))!.enteredByUser, isTrue);
+
+      await dao.deleteReading(readingPk);
+      expect(await dao.getBalance(readingPk), isNull);
+      List<DeleteLog> logs = await db.select(db.deleteLogs).get();
+      expect(logs.map((l) => (l.type, l.entryPk)), [(DeleteLogType.ExternalBalance, readingPk)]);
+    });
+  });
+}

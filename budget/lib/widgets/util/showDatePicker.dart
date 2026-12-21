@@ -1,12 +1,9 @@
-import 'dart:math';
 import 'dart:ui';
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/editBudgetPage.dart';
 import 'package:budget/pages/walletDetailsPage.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
@@ -16,6 +13,8 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/tappableTextEntry.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/struct/dateFormats.dart';
+import 'package:budget/widgets/util/scrollingPickers.dart';
 import 'package:budget/widgets/util/showTimePicker.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/cupertino.dart';
@@ -30,14 +29,26 @@ Future<DateTime?> showCustomDatePicker(
   String? helpText,
   String? cancelText,
   String? confirmText,
+  DateTime? firstDate,
+  DatePickerStyle? style,
 }) async {
   minimizeKeyboard(context);
+  if ((style ?? datePickerStyleOf(appStateSettings)) ==
+      DatePickerStyle.scrollingList) {
+    return await showScrollingDatePicker(
+      context,
+      initialDate,
+      firstDate: firstDate,
+      confirmText: confirmText,
+      cancelText: cancelText,
+    );
+  }
   return await showDatePicker(
     context: context,
     useRootNavigator: false,
     initialDate: initialDate,
     initialEntryMode: initialEntryMode,
-    firstDate: DateTime(DateTime.now().year - 1000),
+    firstDate: firstDate ?? DateTime(DateTime.now().year - 1000),
     lastDate: DateTime(DateTime.now().year + 1000),
     helpText: helpText,
     cancelText: cancelText,
@@ -452,6 +463,64 @@ Future<DateTime?> selectDateAndTimeSequence(
     minute: selectedTime.minute,
   );
   return selectedDateTime;
+}
+
+// Asks for a date, then a time, for a bulk date change, with the pickers and toasts of
+// selectDateAndTimeSequence. The time picker also has a keep-times button, which returns the date
+// with keepTime set, so each transaction keeps its own time. Returns null when either picker is
+// cancelled.
+Future<({DateTime date, bool keepTime})?> selectDateForTransactions(
+    BuildContext context, DateTime initialDate) async {
+  DateTime? selectedDate = await showCustomDatePicker(
+    context,
+    initialDate,
+    confirmText: appStateSettings["materialYou"]
+        ? "next-date-time".tr()
+        : "next-date-time".tr().allCaps,
+  );
+  if (selectedDate == null) {
+    openSnackbar(
+      SnackbarMessage(
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.event_busy_outlined
+            : Icons.event_busy_rounded,
+        title: "date-not-selected".tr(),
+      ),
+    );
+    return null;
+  }
+  bool keepTime = false;
+  TimeOfDay? selectedTime = await showCustomTimePicker(
+    context,
+    TimeOfDay(
+      hour: initialDate.hour,
+      minute: initialDate.minute,
+    ),
+    confirmText: appStateSettings["materialYou"]
+        ? "set-date-time".tr()
+        : "set-date-time".tr().allCaps,
+    onSkip: () => keepTime = true,
+    skipLabel: "keep-times".tr(),
+  );
+  if (keepTime) return (date: selectedDate, keepTime: true);
+  if (selectedTime == null) {
+    openSnackbar(
+      SnackbarMessage(
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.timer_off_outlined
+            : Icons.timer_off_rounded,
+        title: "time-not-selected".tr(),
+      ),
+    );
+    return null;
+  }
+  return (
+    date: selectedDate.copyWith(
+      hour: selectedTime.hour,
+      minute: selectedTime.minute,
+    ),
+    keepTime: false,
+  );
 }
 
 class ApplyStartOfTheWeekSetting extends StatelessWidget {

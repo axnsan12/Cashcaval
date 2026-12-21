@@ -1,32 +1,73 @@
 import 'package:budget/functions.dart';
-import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/homePage/homePageLineGraph.dart';
 import 'package:budget/pages/objectivesListPage.dart';
 import 'package:budget/pages/transactionFilters.dart';
+import 'package:budget/struct/bulkEdit.dart';
+import 'package:budget/struct/calendarGrid.dart';
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/struct/firebaseAuthGlobal.dart';
+import 'package:budget/database/externalAccountsDao.dart';
+import 'package:budget/database/externalTables.dart';
+import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
+import 'package:budget/struct/depositsCategory.dart' show depositsCategoryPk;
 import 'package:budget/struct/settings.dart';
-import 'package:budget/struct/shareBudget.dart';
 import 'package:budget/struct/syncClient.dart';
-import 'package:budget/widgets/navigationFramework.dart';
+import 'package:budget/struct/transactionSort.dart';
 import 'package:budget/widgets/periodCyclePicker.dart';
 import 'package:budget/widgets/walletEntry.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:async';
 import 'package:async/async.dart';
 import 'package:drift/drift.dart';
 export 'platform/shared.dart';
+export 'package:budget/database/externalTables.dart';
+export 'package:budget/database/externalAccountsDao.dart';
 import 'dart:convert';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:flutter/foundation.dart';
 import 'schema_versions.dart';
+import 'package:budget/database/datedRatesSql.dart';
 import 'package:flutter/material.dart' show DateTimeRange;
 import 'package:budget/pages/activityPage.dart';
 
 import 'package:flutter/material.dart' show RangeValues;
+import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 46;
+int schemaVersionGlobal = 1004;
+
+// Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
+// is linked to: on that transaction's date and side ("Count with the Purchase").
+bool linkedCountsWithOriginal() => appStateSettings["linkedCountWithOriginal"] != false;
+
+// The newest Cashew schema Cashcaval can import. Cashcaval's own schema versions start at 1000, so a newer
+// Cashew file is never taken for a Cashcaval one.
+const int newestCashewSchemaVersion = 49;
+
+// Marks a database file as Cashcaval's. The value spells "CCVL". Cashew's files carry 0. Every open
+// writes it, so an imported Cashew file carries it from then on.
+const int cashcavalApplicationId = 0x4343564C;
+
+// Returns why a database file cannot be imported, as a message for the user, or null when it can. It
+// reads the SQLite header: the magic string and user_version (bytes 60 to 63, big-endian).
+String? databaseFileProblem(Uint8List bytes) {
+  const String sqliteMagic = "SQLite format 3\u0000";
+  if (bytes.length < 100 ||
+      String.fromCharCodes(bytes.sublist(0, 16)) != sqliteMagic) {
+    return "import-not-a-database".tr();
+  }
+  int version = ByteData.sublistView(bytes, 60, 64).getUint32(0);
+  if (version == 0) return "import-not-a-database".tr();
+  bool isCashewFile = version < 1000;
+  if (isCashewFile
+      ? version <= newestCashewSchemaVersion
+      : version <= schemaVersionGlobal) {
+    return null;
+  }
+  return isCashewFile
+      ? "import-newer-cashew".tr(
+          args: [version.toString(), newestCashewSchemaVersion.toString()])
+      : "import-newer-cashcaval".tr();
+}
+
 
 // To update and migrate the database, check the README
 
@@ -89,6 +130,9 @@ enum HomePageWidgetDisplay {
   NetWorth,
   AllSpendingSummary, //Income/Expense homescreen
   PieChart,
+  // Cashew 6.x values, in Cashew's order so imported pins keep their meaning.
+  StackedBarGraph, // The home stacked bar graph
+  LineGraph, // The home line graph, when it shows all transactions
 }
 
 List<HomePageWidgetDisplay> defaultWalletHomePageWidgetDisplay = [
@@ -118,6 +162,14 @@ bool isFilterSelectedWithDefaults(
 }
 
 enum ThemeSetting { dark, light }
+
+// Cashcaval: where a cached exchange rate came from. Stored by index in exchange_rates.source. Append
+// only.
+enum ExchangeRateSource { snapshot, customEndpoint }
+
+// Cashcaval: who fixed a transaction's exchange rate. Stored by index in transactions.exchange_rate_origin.
+// Append only.
+enum FixedRateOrigin { user, statement }
 
 enum MethodAdded {
   email,
@@ -211,6 +263,9 @@ class DoubleListInColumnConverter extends TypeConverter<List<double>, String> {
   }
 }
 
+// Stored by index in delete_logs.type. The order matches Cashew 6.x (schema 47 and later), which
+// removed ScannerTemplate and added Tag. The 46 to 47 migration renumbers older delete logs.
+// Stored by index. Cashcaval's own types come after Tag, the last of Cashew 6.x.
 enum DeleteLogType {
   TransactionWallet,
   TransactionCategory,
@@ -218,11 +273,29 @@ enum DeleteLogType {
   CategoryBudgetLimit,
   Transaction,
   TransactionAssociatedTitle,
-  ScannerTemplate,
   Objective,
-  Unused, // Was for the scanner template, but is now unused
+  Unused,
+  Tag,
+  CustomCurrency,
+  CustomRate,
+  PinnedTransaction,
+  ScannerTemplate,
+  CompositeTransaction,
+  ExternalAccount,
+  ExternalSource,
+  ExternalSourceState,
+  ExternalImport,
+  ExternalSourceRow,
+  ExternalTransaction,
+  ExternalMatch,
+  ExternalMatchDecision,
+  ExternalBalance,
+  ExternalBalanceOffset,
+  ExternalParseTemplate,
+  MerchantRenameRule,
 }
 
+// Mirrors DeleteLogType.
 enum UpdateLogType {
   TransactionWallet,
   TransactionCategory,
@@ -230,9 +303,26 @@ enum UpdateLogType {
   CategoryBudgetLimit,
   Transaction,
   TransactionAssociatedTitle,
-  ScannerTemplate,
   Objective,
-  Unused, // Was for the scanner template, but is now unused
+  Unused,
+  Tag,
+  CustomCurrency,
+  CustomRate,
+  PinnedTransaction,
+  ScannerTemplate,
+  CompositeTransaction,
+  ExternalAccount,
+  ExternalSource,
+  ExternalSourceState,
+  ExternalImport,
+  ExternalSourceRow,
+  ExternalTransaction,
+  ExternalMatch,
+  ExternalMatchDecision,
+  ExternalBalance,
+  ExternalBalanceOffset,
+  ExternalParseTemplate,
+  MerchantRenameRule,
 }
 
 @DataClassName('DeleteLog')
@@ -265,11 +355,34 @@ class Wallets extends Table {
       .nullable()
       .withDefault(const Constant(null))
       .map(const HomePageWidgetDisplayListInColumnConverter())();
+  BoolColumn get archived => boolean().withDefault(const Constant(false))();
+  TextColumn get emojiIconName => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {walletPk};
 }
 
+// Cashew 6.x's indexes (schema 49). Exports leave them out, as Cashew's do, and every database creates
+// any that are missing when it opens.
+@TableIndex(
+    name: 'transactions_category_date', columns: {#categoryFk, #dateCreated})
+@TableIndex(
+    name: 'transactions_subcategory_date',
+    columns: {#subCategoryFk, #dateCreated})
+@TableIndex(
+    name: 'transactions_date_time_modified', columns: {#dateTimeModified})
+@TableIndex(name: 'transactions_wallet_date_totals', columns: {
+  #walletFk, #dateCreated, #paid, #amount, #categoryFk, #subCategoryFk, #income, #type, #skipPaid, #objectiveFk, #objectiveLoanFk, #sharedReferenceBudgetPk, #transactionPk
+})
+@TableIndex(name: 'transactions_date_wallet_totals', columns: {
+  #dateCreated, #walletFk, #paid, #amount, #categoryFk, #subCategoryFk, #income, #type, #skipPaid, #objectiveFk, #objectiveLoanFk, #sharedReferenceBudgetPk, #transactionPk
+})
+@TableIndex(name: 'transactions_composite', columns: {#compositeFk})
+// Holds linked rows only, so a query for unlinked rows (linked_transaction_fk IS NULL) does not walk
+// it, and budget totals keep the date indexes.
+@TableIndex.sql(
+    'CREATE INDEX transactions_linked ON transactions (linked_transaction_fk) '
+    'WHERE linked_transaction_fk IS NOT NULL')
 @DataClassName('Transaction')
 class Transactions extends Table {
   TextColumn get transactionPk => text().clientDefault(() => uuid.v4())();
@@ -334,10 +447,69 @@ class Transactions extends Table {
       text().references(Objectives, #objectivePk).nullable()();
   TextColumn get budgetFksExclude =>
       text().map(const StringListInColumnConverter()).nullable()();
+  // Cashcaval: a rate fixed for this transaction: 1 unit of the account's currency equals exchangeRate
+  // units of exchangeRateCurrency. Null uses the rate of the day.
+  RealColumn get exchangeRate => real().nullable()();
+  TextColumn get exchangeRateCurrency => text().nullable()();
+  // Cashcaval: who fixed the rate. `user` with no rate means the user chose the rate of the day, and
+  // statements leave the row alone. A rate with no origin counts as the user's.
+  IntColumn get exchangeRateOrigin => intEnum<FixedRateOrigin>().nullable()();
+  // Cashcaval: the composite transaction this row is an item of.
+  TextColumn get compositeFk => text()
+      .nullable()
+      .references(CompositeTransactions, #compositePk)();
+  // Cashcaval: the item's position in its composite, from 0.
+  IntColumn get compositeOrder => integer().nullable()();
+  // Cashcaval: how many units the item holds, such as 2 or 0.512. Null when the item has no quantity.
+  RealColumn get quantity => real().nullable()();
+  // Cashcaval: the unit of quantity, such as "kg" or "l". Null means pieces.
+  TextColumn get quantityUnit => text().withLength(max: 8).nullable()();
+  // Cashcaval: the price of one unit in the account's currency. It is unsigned and not rounded, because
+  // fuel and loose goods print three decimals; amount stays the signed, rounded value that every
+  // total reads.
+  RealColumn get unitPrice => real().nullable()();
+  // Cashcaval: the transaction this one gives money back for: a refund, cashback, or a third party's
+  // reimbursement. The linked row has the opposite sign of its target, and a target is never linked
+  // itself.
+  TextColumn get linkedTransactionFk =>
+      text().nullable().references(Transactions, #transactionPk)();
+  // Cashcaval: how this transaction relates to the one it is linked to. Set exactly when
+  // linkedTransactionFk is.
+  IntColumn get linkType => intEnum<TransactionLinkType>().nullable()();
 
   @override
   Set<Column> get primaryKey => {transactionPk};
 }
+
+// Cashcaval: how a linked transaction gives money back. Stored by index in transactions.link_type;
+// append only.
+enum TransactionLinkType { refund, cashback, reimbursement }
+
+// Cashcaval: the header of a composite transaction, one payment split into items. Each item is a row in
+// transactions whose compositeFk names this row. The payment's total is the sum of its items.
+@DataClassName('CompositeTransaction')
+class CompositeTransactions extends Table {
+  TextColumn get compositePk => text().clientDefault(() => uuid.v4())();
+  TextColumn get name => text().withLength(max: NAME_LIMIT)();
+  TextColumn get note =>
+      text().withLength(max: NOTE_LIMIT).withDefault(const Constant(""))();
+  // The amount the items must add up to, signed like transactions.amount. Null when the total
+  // follows the items ("Keep Total" off).
+  RealColumn get total => real().nullable()();
+  IntColumn get source => intEnum<CompositeSource>().nullable()();
+  DateTimeColumn get dateCreated =>
+      dateTime().clientDefault(() => new DateTime.now())();
+  // Set in code on every write. It has no table default, because a constant default would hold the
+  // time the table was created.
+  DateTimeColumn get dateTimeModified => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {compositePk};
+}
+
+// Cashcaval: how a composite transaction was made. Stored by index in composite_transactions.source;
+// append only.
+enum CompositeSource { manual, split, receiptScan, external }
 
 @DataClassName('TransactionCategory')
 class Categories extends Table {
@@ -359,6 +531,7 @@ class Categories extends Table {
       .references(Categories, #categoryPk)
       .withDefault(const Constant(null))
       .nullable()();
+  BoolColumn get archived => boolean().withDefault(const Constant(false))();
 
   // Attributes to configure sharing of transactions:
   // sharedKey will have the key referencing the entry in the firebase database, if this is null, it is not shared
@@ -402,6 +575,7 @@ class AssociatedTitles extends Table {
       dateTime().withDefault(Constant(DateTime.now())).nullable()();
   IntColumn get order => integer()();
   BoolColumn get isExactMatch => boolean().withDefault(const Constant(false))();
+  BoolColumn get archived => boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {associatedTitlePk};
@@ -505,9 +679,101 @@ class ScannerTemplates extends Table {
       text().references(Wallets, #walletPk).withDefault(const Constant("0"))();
   // TODO: if it contains certain keyword ignore these emails
   BoolColumn get ignore => boolean().withDefault(const Constant(false))();
+  TextColumn get defaultTitle =>
+      text().nullable().withDefault(const Constant(null))();
 
   @override
   Set<Column> get primaryKey => {scannerTemplatePk};
+}
+
+// Tags, added in Cashew 6.x (schema 47/48). The column order follows Cashew's table.
+@DataClassName('Tag')
+class Tags extends Table {
+  DateTimeColumn get dateCreated =>
+      dateTime().clientDefault(() => new DateTime.now())();
+  DateTimeColumn get dateTimeModified => dateTime().nullable()();
+  IntColumn get order => integer()();
+  BoolColumn get archived => boolean().withDefault(const Constant(false))();
+  TextColumn get name => text().withLength(max: NAME_LIMIT)();
+  TextColumn get colour => text().withLength(max: COLOUR_LIMIT).nullable()();
+  TextColumn get iconName => text().nullable()();
+  TextColumn get emojiIconName => text().nullable()();
+  TextColumn get tagPk => text().clientDefault(() => uuid.v4())();
+
+  @override
+  Set<Column> get primaryKey => {tagPk};
+}
+
+@DataClassName('TransactionToTagLink')
+class TransactionToTagLinks extends Table {
+  TextColumn get transactionPk =>
+      text().nullable().references(Transactions, #transactionPk)();
+  TextColumn get tagPk => text().nullable().references(Tags, #tagPk)();
+
+  @override
+  Set<Column> get primaryKey => {transactionPk, tagPk};
+}
+
+// Cashcaval: a currency the user added on the Exchange Rates page.
+@DataClassName('CustomCurrency')
+class CustomCurrencies extends Table {
+  // Lower-case code, as in wallets.currency.
+  TextColumn get currencyCode => text()();
+  DateTimeColumn get dateCreated =>
+      dateTime().clientDefault(() => DateTime.now())();
+  DateTimeColumn get dateTimeModified =>
+      dateTime().clientDefault(() => DateTime.now()).nullable()();
+
+  @override
+  Set<Column> get primaryKey => {currencyCode};
+}
+
+// Cashcaval: a custom rate for a currency from `day` on. A null rate removes the custom rate from that
+// day.
+@DataClassName('CustomRate')
+class CustomRates extends Table {
+  // "<currency>:<day>", so two devices that set a rate for the same currency on the same day write
+  // the same row.
+  TextColumn get customRatePk => text()();
+  // Lower-case code, as in wallets.currency.
+  TextColumn get currencyCode => text()();
+  // YYYY-MM-DD.
+  TextColumn get day => text().withLength(min: 10, max: 10)();
+  RealColumn get unitsPerUsd => real().nullable()();
+  DateTimeColumn get dateTimeModified =>
+      dateTime().clientDefault(() => DateTime.now()).nullable()();
+
+  @override
+  Set<Column> get primaryKey => {customRatePk};
+}
+
+// Cashcaval: daily exchange rates, cached from the dated snapshots of the currency API: units of
+// `currency` per US dollar on `day`. A local cache: it is in backups, and a device copies rows it
+// lacks from the shared sync database, but no delete or update logs track it.
+@DataClassName('DatedExchangeRate')
+class ExchangeRates extends Table {
+  // Lower-case code, as in wallets.currency.
+  TextColumn get currency => text()();
+  // The snapshot's date, YYYY-MM-DD.
+  TextColumn get day => text().withLength(min: 10, max: 10)();
+  RealColumn get unitsPerUsd => real()();
+  IntColumn get source => intEnum<ExchangeRateSource>()();
+
+  @override
+  Set<Column> get primaryKey => {currency, day};
+}
+
+// Cashcaval: a pinned transaction and its place among the pins.
+@DataClassName('PinnedTransaction')
+class PinnedTransactions extends Table {
+  TextColumn get transactionPk =>
+      text().references(Transactions, #transactionPk)();
+  IntColumn get order => integer()();
+  DateTimeColumn get dateTimeModified =>
+      dateTime().clientDefault(() => DateTime.now()).nullable()();
+
+  @override
+  Set<Column> get primaryKey => {transactionPk};
 }
 
 // Objective, savings jars, payment goals, installments, targets etc.
@@ -591,10 +857,45 @@ class WalletWithDetails {
   });
 }
 
+class AllTags {
+  final List<Tag> list;
+  final Map<String, List<Tag>> byTransactionPk;
+  AllTags({required this.list, required this.byTransactionPk});
+
+  List<Tag> forTransaction(String transactionPk) =>
+      byTransactionPk[transactionPk] ?? const [];
+
+  // The tags to offer for selection: the ones not archived, plus the selected ones.
+  List<Tag> activeWith(Iterable<String> selectedTagPks) {
+    return list
+        .where((tag) => tag.archived == false || selectedTagPks.contains(tag.tagPk))
+        .toList();
+  }
+}
+
+// The items to offer in a picker: the ones not archived, plus archived ones that are already selected,
+// so editing an entry keeps showing what it links to.
+List<T> activeOrSelected<T>(
+  Iterable<T> items, {
+  required bool Function(T item) isArchived,
+  required bool Function(T item) isSelected,
+}) {
+  return items.where((item) => !isArchived(item) || isSelected(item)).toList();
+}
+
 class AllWallets {
   final List<TransactionWallet> list;
   final Map<String, TransactionWallet> indexedByPk;
   AllWallets({required this.list, required this.indexedByPk});
+
+  // The wallets to offer for selection: the ones not archived, plus the wallet with selectedWalletPk
+  // so that editing an entry in an archived wallet still shows its wallet.
+  List<TransactionWallet> activeWith(String? selectedWalletPk) {
+    return list
+        .where((wallet) =>
+            wallet.archived == false || wallet.walletPk == selectedWalletPk)
+        .toList();
+  }
 
   bool allContainSameCurrency() {
     if (list.isEmpty) {
@@ -688,6 +989,27 @@ class CategoryWithTotal {
   ScannerTemplates,
   DeleteLogs,
   Objectives,
+  Tags,
+  TransactionToTagLinks,
+  CustomCurrencies,
+  CustomRates,
+  PinnedTransactions,
+  ExchangeRates,
+  CompositeTransactions,
+  ExternalAccounts,
+  ExternalSources,
+  ExternalSourceStates,
+  ExternalImports,
+  ExternalSourceRows,
+  ExternalTransactions,
+  ExternalMatches,
+  ExternalMatchDecisions,
+  ExternalBalances,
+  ExternalBalanceOffsets,
+  ExternalParseTemplates,
+  MerchantRenameRules,
+], daos: [
+  ExternalAccountsDao,
 ])
 class FinanceDatabase extends _$FinanceDatabase {
   // FinanceDatabase() : super(_openConnection());
@@ -714,7 +1036,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       onUpgrade: (migrator, from, to) async {
         print("Migrating from: " + from.toString() + " to " + to.toString());
         if (from <= 9) {
-          await migrator.createTable($AppSettingsTable(database));
+          await migrator.createTable(appSettings);
         }
         if (from <= 10) {
           await migrator.alterTable(TableMigration(budgets));
@@ -726,7 +1048,7 @@ class FinanceDatabase extends _$FinanceDatabase {
               transactions, transactions.createdAnotherFutureTransaction);
         }
         if (from <= 13) {
-          await migrator.createTable($ScannerTemplatesTable(database));
+          await migrator.createTable(scannerTemplates);
         }
         if (from <= 14) {
           await migrator.addColumn(
@@ -790,7 +1112,7 @@ class FinanceDatabase extends _$FinanceDatabase {
           }
         }
         if (from <= 27) {
-          await migrator.createTable($CategoryBudgetLimitsTable(database));
+          await migrator.createTable(categoryBudgetLimits);
         }
         if (from <= 28) {
           try {
@@ -858,7 +1180,7 @@ class FinanceDatabase extends _$FinanceDatabase {
           await migrator.alterTable(TableMigration(budgets));
         }
         if (from <= 32) {
-          await migrator.createTable($DeleteLogsTable(database));
+          await migrator.createTable(deleteLogs);
           await migrator.alterTable(TableMigration(categories));
           await migrator.alterTable(TableMigration(transactions));
           await migrator.deleteTable("Labels");
@@ -984,7 +1306,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                     e.toString());
               }
               try {
-                await migrator.createTable($ObjectivesTable(database));
+                await migrator.createTable(objectives);
               } catch (e) {
                 print("Migration Error: Error creating table ObjectivesTable " +
                     e.toString());
@@ -1164,10 +1486,92 @@ class FinanceDatabase extends _$FinanceDatabase {
                         e.toString());
               }
             },
+            from46To47: (m, schema) async {
+              await _addCashewV47V48Changes();
+              // Cashew 6.x removed DeleteLogType.ScannerTemplate (index 6), which moved Objective from
+              // 7 to 6 and Unused from 8 to 7.
+              await customStatement('DELETE FROM delete_logs WHERE type = 6');
+              await customStatement(
+                  'UPDATE delete_logs SET type = type - 1 WHERE type IN (7, 8)');
+            },
+            from47To48: (m, schema) async {
+              await _addCashewV47V48Changes();
+            },
+            // Version 49 changed no tables, only added indexes.
+            from48To49: (m, schema) async {
+              await createLocalIndexes(schema.entities.whereType<Index>());
+            },
+            // Cashcaval's first schema: data that Cashew keeps in its settings moves into tables.
+            from49To1000: (m, schema) async {
+              await m.createTable(schema.customCurrencies);
+              await m.createTable(schema.customRates);
+              await m.createTable(schema.pinnedTransactions);
+            },
+            // Historical exchange rates: the cache of daily rates and a rate fixed per transaction.
+            from1000To1001: (m, schema) async {
+              await m.createTable(schema.exchangeRates);
+              await m.addColumn(
+                  schema.transactions, schema.transactions.exchangeRate);
+              await m.addColumn(schema.transactions,
+                  schema.transactions.exchangeRateCurrency);
+              await m.addColumn(
+                  schema.transactions, schema.transactions.exchangeRateOrigin);
+            },
+            // Composite transactions: the header table, and the item columns on transactions.
+            from1001To1002: (m, schema) async {
+              await m.createTable(schema.compositeTransactions);
+              for (GeneratedColumn column in [
+                schema.transactions.compositeFk,
+                schema.transactions.compositeOrder,
+                schema.transactions.quantity,
+                schema.transactions.quantityUnit,
+                schema.transactions.unitPrice,
+              ]) {
+                await m.addColumn(schema.transactions, column);
+              }
+              await createLocalIndexes(schema.entities.whereType<Index>());
+            },
+            // Linked transactions: the transaction a refund, cashback or reimbursement gives money
+            // back for, and how.
+            from1002To1003: (m, schema) async {
+              await m.addColumn(
+                  schema.transactions, schema.transactions.linkedTransactionFk);
+              await m.addColumn(schema.transactions, schema.transactions.linkType);
+              await createLocalIndexes(schema.entities.whereType<Index>());
+            },
+            // External accounts and merchant rename rules: new tables, and Cashew's notification
+            // configurations converted into Cashcaval's notification templates.
+            from1003To1004: (m, schema) async {
+              for (TableInfo table in [
+                schema.externalAccounts,
+                schema.externalSources,
+                schema.externalSourceStates,
+                schema.externalImports,
+                schema.externalSourceRows,
+                schema.externalTransactions,
+                schema.externalMatches,
+                schema.externalMatchDecisions,
+                schema.externalBalances,
+                schema.externalBalanceOffsets,
+                schema.externalParseTemplates,
+                schema.merchantRenameRules,
+              ]) {
+                await m.createTable(table);
+              }
+              await createLocalIndexes(schema.entities.whereType<Index>());
+              await externalAccountsDao.convertCashewScannerTemplates(removeCopies: false);
+            },
           ),
         );
       },
       beforeOpen: (details) async {
+        await customStatement('PRAGMA application_id = $cashcavalApplicationId');
+        try {
+          await createLocalIndexes();
+        } catch (e) {
+          print("Error creating local indexes: " + e.toString());
+        }
+
         // This code exists because migration 42to43 may have not run correctly...
         // See explanation in 41to42
         try {
@@ -1259,6 +1663,167 @@ class FinanceDatabase extends _$FinanceDatabase {
         }
       },
     );
+  }
+
+  Stream<List<Tag>> watchAllTags({bool hideArchived = false}) {
+    return (select(tags)
+          ..where((t) =>
+              hideArchived ? t.archived.equals(false) : Constant(true))
+          ..orderBy([(t) => OrderingTerm.asc(t.order)]))
+        .watch();
+  }
+
+  Future<int> createOrUpdateTag(Tag tag,
+      {bool insert = false, DateTime? customDateTimeModified}) async {
+    tag = tag.copyWith(
+      name: tag.name.trim(),
+      dateTimeModified: Value(customDateTimeModified ?? DateTime.now()),
+    );
+    TagsCompanion companionToInsert = tag.toCompanion(true);
+    if (insert) {
+      int numberOfTags = (await select(tags).get()).length;
+      companionToInsert = companionToInsert.copyWith(
+          tagPk: Value.absent(), order: Value(numberOfTags));
+    }
+    return into(tags)
+        .insert(companionToInsert, mode: InsertMode.insertOrReplace);
+  }
+
+  Future deleteTag(String tagPk) async {
+    await createDeleteLog(DeleteLogType.Tag, tagPk);
+    await (delete(transactionToTagLinks)..where((l) => l.tagPk.equals(tagPk)))
+        .go();
+    await (delete(tags)..where((t) => t.tagPk.equals(tagPk))).go();
+  }
+
+  Future<List<String>> getTagPksOfTransaction(String transactionPk) async {
+    return (await getTagPksOfTransactions([transactionPk]))[transactionPk] ??
+        [];
+  }
+
+  // Returns the tag keys of each of the given transactions that has tags.
+  Future<Map<String, List<String>>> getTagPksOfTransactions(
+      Iterable<String> transactionPks) async {
+    Map<String, List<String>> tagPksByTransaction = {};
+    List<String> pks = transactionPks.toList();
+    // Queries in chunks to stay below SQLite's limit on bound variables.
+    for (int start = 0; start < pks.length; start += 500) {
+      List<String> chunk = pks.sublist(start, (start + 500).clamp(0, pks.length));
+      for (TransactionToTagLink link in await (select(transactionToTagLinks)
+            ..where((l) => l.transactionPk.isIn(chunk)))
+          .get()) {
+        if (link.transactionPk == null || link.tagPk == null) continue;
+        tagPksByTransaction
+            .putIfAbsent(link.transactionPk!, () => [])
+            .add(link.tagPk!);
+      }
+    }
+    return tagPksByTransaction;
+  }
+
+  // Replaces the tags of a transaction. The transaction itself must be saved separately, which also
+  // updates its modification time so that sync carries the new tags.
+  Future setTransactionTags(
+      String transactionPk, Iterable<String> tagPks) async {
+    await transaction(() async {
+      await (delete(transactionToTagLinks)
+            ..where((l) => l.transactionPk.equals(transactionPk)))
+          .go();
+      await batch((batch) {
+        batch.insertAll(
+          transactionToTagLinks,
+          [
+            for (String tagPk in tagPks.toSet())
+              TransactionToTagLinksCompanion.insert(
+                  transactionPk: Value(transactionPk), tagPk: Value(tagPk))
+          ],
+          mode: InsertMode.insertOrIgnore,
+        );
+      });
+    });
+  }
+
+  Stream<AllTags> watchAllTagsIndexed() {
+    return StreamGroup.merge([
+      select(tags).watch(),
+      select(transactionToTagLinks).watch(),
+    ]).asyncMap((_) async {
+      List<Tag> allTags = await (select(tags)
+            ..orderBy([(t) => OrderingTerm.asc(t.order)]))
+          .get();
+      Map<String, Tag> tagsByPk = {for (Tag tag in allTags) tag.tagPk: tag};
+      Map<String, List<Tag>> byTransactionPk = {};
+      for (TransactionToTagLink link
+          in await select(transactionToTagLinks).get()) {
+        Tag? tag = tagsByPk[link.tagPk];
+        if (tag == null || link.transactionPk == null) continue;
+        byTransactionPk.putIfAbsent(link.transactionPk!, () => []).add(tag);
+      }
+      for (List<Tag> transactionTags in byTransactionPk.values) {
+        transactionTags.sort((a, b) => a.order.compareTo(b.order));
+      }
+      return AllTags(list: allTags, byTransactionPk: byTransactionPk);
+    });
+  }
+
+  // Removes links whose transaction or tag no longer exists.
+  Future deleteOrphanTagLinks() async {
+    await customStatement('DELETE FROM transaction_to_tag_links WHERE '
+        'transaction_pk IS NULL OR tag_pk IS NULL OR '
+        'transaction_pk NOT IN (SELECT transaction_pk FROM transactions) OR '
+        'tag_pk NOT IN (SELECT tag_pk FROM tags)');
+  }
+
+  // Applies the changes of Cashew's schema versions 47 and 48. Cashew's backups do not show which of
+  // the two versions made which change, so both steps run this, and it skips what already exists.
+  // The DDL is Cashew's own, taken from a v49 export.
+  Future<void> _addCashewV47V48Changes() async {
+    const String archived =
+        'INTEGER NOT NULL DEFAULT (0) CHECK ("archived" IN (0, 1))';
+    await _addColumnIfMissing("wallets", "archived", archived);
+    await _addColumnIfMissing("wallets", "emoji_icon_name", "TEXT NULL");
+    await _addColumnIfMissing("categories", "archived", archived);
+    await _addColumnIfMissing("associated_titles", "archived", archived);
+    await _addColumnIfMissing(
+        "scanner_templates", "default_title", "TEXT NULL DEFAULT (NULL)");
+    await customStatement('CREATE TABLE IF NOT EXISTS "tags" ('
+        '"date_created" INTEGER NOT NULL, "date_time_modified" INTEGER NULL, '
+        '"order" INTEGER NOT NULL, '
+        '"archived" INTEGER NOT NULL DEFAULT 0 CHECK ("archived" IN (0, 1)), '
+        '"name" TEXT NOT NULL, "colour" TEXT NULL, "icon_name" TEXT NULL, '
+        '"emoji_icon_name" TEXT NULL, "tag_pk" TEXT NOT NULL, '
+        'PRIMARY KEY ("tag_pk"))');
+    await customStatement(
+        'CREATE TABLE IF NOT EXISTS "transaction_to_tag_links" ('
+        '"transaction_pk" TEXT NULL REFERENCES transactions (transaction_pk), '
+        '"tag_pk" TEXT NULL REFERENCES tags (tag_pk), '
+        'PRIMARY KEY ("transaction_pk", "tag_pk"))');
+  }
+
+  Future<void> _addColumnIfMissing(
+      String table, String column, String definition) async {
+    List<QueryRow> columns =
+        await customSelect('PRAGMA table_info("' + table + '")').get();
+    if (columns.any((row) => row.read<String>("name") == column)) return;
+    await customStatement('ALTER TABLE "' +
+        table +
+        '" ADD COLUMN "' +
+        column +
+        '" ' +
+        definition);
+  }
+
+  // The schema's indexes. Exports leave them out, so an imported file may lack them.
+  Iterable<Index> get localIndexes => allSchemaEntities.whereType<Index>();
+
+  // Creates any of `indexes` that the database lacks, by default the current schema's. A migration
+  // step passes its own version's indexes, because a newer index can name a column that the step's
+  // version does not have yet.
+  Future<void> createLocalIndexes([Iterable<Index>? indexes]) async {
+    for (Index index in indexes ?? localIndexes) {
+      await customStatement(index.createIndexStmt
+          .replaceFirst("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS "));
+    }
   }
 
   // Migration history
@@ -1468,6 +2033,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     SearchFilters? searchFilters,
     int? limit,
     Budget? budget,
+    // Orders the list; null keeps date created, newest first.
+    TransactionSort? sort,
   }) {
     final $CategoriesTable subCategories = alias(categories, 'subCategories');
     final $ObjectivesTable objectiveLoans = alias(objectives, 'objectiveLoans');
@@ -1505,8 +2072,7 @@ class FinanceDatabase extends _$FinanceDatabase {
         //           t.paid.equals(false),
         //       mode: OrderingMode.desc,
         //     ),
-        OrderingTerm.desc(transactions.dateCreated),
-        OrderingTerm.desc(transactions.dateTimeModified),
+        ...transactionListOrder(sort ?? TransactionSort.defaultSort),
       ])
       ..where(
         // Should match that of getTransactionCategoryWithDay
@@ -1560,6 +2126,115 @@ class FinanceDatabase extends _$FinanceDatabase {
             objectiveLoan: row.readTableOrNull(objectiveLoans),
           );
         }).toList());
+  }
+
+  // Returns the ordering terms of getTransactionCategoryWithDay for [sort].
+  // The query must join the categories table. Amount compares absolute values,
+  // in each transaction's own currency. Title compares the shown title: the
+  // name, or the category's name when the name is blank. Date created, newest
+  // first, breaks ties.
+  List<OrderingTerm> transactionListOrder(TransactionSort sort) {
+    OrderingMode mode = sort.descending ? OrderingMode.desc : OrderingMode.asc;
+    List<OrderingTerm> newestFirst = [
+      OrderingTerm.desc(transactions.dateCreated),
+      OrderingTerm.desc(transactions.dateTimeModified),
+    ];
+    switch (sort.field) {
+      case TransactionSortField.dateCreated:
+        return [
+          OrderingTerm(expression: transactions.dateCreated, mode: mode),
+          OrderingTerm(expression: transactions.dateTimeModified, mode: mode),
+        ];
+      case TransactionSortField.dateModified:
+        return [
+          OrderingTerm(expression: transactions.dateTimeModified, mode: mode),
+          ...newestFirst,
+        ];
+      case TransactionSortField.amount:
+        return [
+          OrderingTerm(expression: transactions.amount.abs(), mode: mode),
+          ...newestFirst,
+        ];
+      case TransactionSortField.title:
+        Expression<String> shownTitle = CaseWhenExpression<String>(
+          cases: [
+            CaseWhen(transactions.name.trim().equals(""),
+                then: categories.name),
+          ],
+          orElse: transactions.name,
+        );
+        return [
+          OrderingTerm(expression: shownTitle.lower(), mode: mode),
+          ...newestFirst,
+        ];
+    }
+  }
+
+  // Returns the Calendar's totals per local day for the transactions from
+  // [start] to [end], both days included, that pass [searchFilters]. The joins
+  // and filters match getTransactionCategoryWithDay, so a day's totals cover
+  // the transactions its list shows. Amounts are converted to the primary
+  // currency.
+  Stream<Map<DateTime, CalendarDayTotal>> watchCalendarDayTotals({
+    required AllWallets allWallets,
+    required DateTime start,
+    required DateTime end,
+    SearchFilters? searchFilters,
+  }) {
+    final Expression<double> convertedAmount = anyAccountAmountIn(
+        this, transactions, allWallets, primaryCurrency(allWallets));
+    final $CategoriesTable subCategories = alias(categories, 'subCategories');
+    final $ObjectivesTable objectiveLoans = alias(objectives, 'objectiveLoans');
+    final query = selectOnly(transactions)
+      ..join([
+        innerJoin(categories,
+            categories.categoryPk.equalsExp(transactions.categoryFk)),
+        leftOuterJoin(
+          budgets,
+          budgets.budgetPk.equalsExp(transactions.sharedReferenceBudgetPk),
+        ),
+        leftOuterJoin(
+          objectives,
+          objectives.objectivePk.equalsExp(transactions.objectiveFk),
+        ),
+        leftOuterJoin(
+          objectiveLoans,
+          objectiveLoans.objectivePk.equalsExp(transactions.objectiveLoanFk),
+        ),
+        leftOuterJoin(subCategories,
+            subCategories.categoryPk.equalsExp(transactions.subCategoryFk)),
+      ])
+      ..addColumns([
+        convertedAmount,
+        transactions.dateCreated,
+        transactions.amount,
+        transactions.walletFk,
+        transactions.categoryFk,
+        transactions.paid,
+      ])
+      ..where(
+        onlyShowIfFollowsSearchFilters(
+              transactions,
+              searchFilters,
+              joinedWithSubcategoriesTable: subCategories,
+              joinedWithBudgets: true,
+              joinedWithCategories: true,
+              joinedWithObjectives: true,
+              joinedWithObjectiveLoans: objectiveLoans,
+            ) &
+            onlyShowBasedOnTimeRange(transactions, start, end, null),
+      );
+    return query.watch().map((rows) => groupCalendarDayTotals(
+          rows.map((row) => CalendarTransactionRow(
+                date: row.read(transactions.dateCreated)!,
+                amount: row.read(convertedAmount) ?? 0,
+                walletFk: row.read(transactions.walletFk) ?? "0",
+                categoryFk: row.read(transactions.categoryFk) ?? "",
+                paid: row.read(transactions.paid) ?? false,
+              )),
+          // The amounts are already in the primary currency.
+          (String walletFk) => 1,
+        ));
   }
 
   Expression<bool> isOnDay(
@@ -2026,7 +2701,9 @@ class FinanceDatabase extends _$FinanceDatabase {
                   ..where(associatedTitles.title
                           .collate(Collate.noCase)
                           .like("%" + title + "%") &
-                      associatedTitles.title.isNotIn(excludeTitles))
+                      associatedTitles.title.isNotIn(excludeTitles) &
+                      associatedTitles.archived.equals(false) &
+                      categories.archived.equals(false))
                   // Group by happens before the orderby,
                   // so we get titles with the least order if they are grouped
                   // Therefore we cannot use group by
@@ -2056,8 +2733,10 @@ class FinanceDatabase extends _$FinanceDatabase {
             categories.categoryPk.equalsExp(associatedTitles.categoryFk)),
       ])
                 ..where(associatedTitles.title
-                    .collate(Collate.noCase)
-                    .isIn(title.split(" ")))
+                        .collate(Collate.noCase)
+                        .isIn(title.split(" ")) &
+                    associatedTitles.archived.equals(false) &
+                    categories.archived.equals(false))
                 ..orderBy([OrderingTerm.desc(associatedTitles.order)])
                 ..limit(limit, offset: offset ?? DEFAULT_OFFSET))
               .get())
@@ -2116,7 +2795,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     if (alsoSearchCategories)
       list.addAll((await (select(categories)
                 ..where((c) =>
-                    c.name.collate(Collate.noCase).like("%" + title + "%"))
+                    c.name.collate(Collate.noCase).like("%" + title + "%") &
+                    c.archived.equals(false))
                 ..orderBy([
                   (c) => OrderingTerm.asc(c.mainCategoryPk),
                   (c) => OrderingTerm.asc(c.order),
@@ -2126,6 +2806,7 @@ class FinanceDatabase extends _$FinanceDatabase {
           .map((TransactionCategory category) {
         return TransactionAssociatedTitleWithCategory(
           title: TransactionAssociatedTitle(
+            archived: false,
             associatedTitlePk: "-1",
             categoryFk: category.categoryPk,
             title: category.name,
@@ -2405,13 +3086,17 @@ class FinanceDatabase extends _$FinanceDatabase {
   Stream<List<WalletWithDetails>> watchAllWalletsWithDetails(
       {String? searchFor,
       HomePageWidgetDisplay? homePageWidgetDisplay,
-      bool mergeLikeCurrencies = false}) {
+      bool mergeLikeCurrencies = false,
+      bool hideArchived = false}) {
     JoinedSelectStatement<HasResultSet, dynamic> query;
     final totalCount = transactions.transactionPk.count();
     final totalSpent =
         transactions.amount.sum(filter: transactions.paid.equals(true));
     query = (select(wallets)
-          ..where((w) => ((homePageWidgetDisplay != null
+          ..where((w) => ((hideArchived
+                  ? w.archived.equals(false)
+                  : Constant(true)) &
+              (homePageWidgetDisplay != null
                   ? w.homePageWidgetDisplay
                       .contains(homePageWidgetDisplay.index.toString())
                   : Constant(true)) &
@@ -2469,22 +3154,6 @@ class FinanceDatabase extends _$FinanceDatabase {
         .get();
   }
 
-  Future<List<TransactionWallet>> getAllNewWallets(DateTime lastSynced) {
-    return (select(wallets)
-          ..where((tbl) =>
-              tbl.dateTimeModified.isBiggerOrEqualValue(lastSynced) |
-              tbl.dateTimeModified.isNull()))
-        .get();
-  }
-
-  Future<List<Transaction>> getAllNewTransactions(DateTime lastSynced) {
-    return (select(transactions)
-          ..where((tbl) =>
-              tbl.dateTimeModified.isBiggerOrEqualValue(lastSynced) |
-              tbl.dateTimeModified.isNull()))
-        .get();
-  }
-
   Future<List<TransactionWithCategory>>
       getAllTransactionsWithCategoryWalletBudgetObjectiveSubCategory(
           Expression<bool> Function($TransactionsTable) filter) async {
@@ -2531,56 +3200,6 @@ class FinanceDatabase extends _$FinanceDatabase {
         objectiveLoan: row.readTableOrNull(objectiveLoans),
       );
     }).toList();
-  }
-
-  Future<List<TransactionCategory>> getAllNewCategories(DateTime lastSynced) {
-    return (select(categories)
-          ..where((tbl) =>
-              tbl.dateTimeModified.isBiggerOrEqualValue(lastSynced) |
-              tbl.dateTimeModified.isNull()))
-        .get();
-  }
-
-  Future<List<CategoryBudgetLimit>> getAllNewCategoryBudgetLimits(
-      DateTime lastSynced) {
-    return (select(categoryBudgetLimits)
-          ..where((tbl) =>
-              tbl.dateTimeModified.isBiggerOrEqualValue(lastSynced) |
-              tbl.dateTimeModified.isNull()))
-        .get();
-  }
-
-  Future<List<TransactionAssociatedTitle>> getAllNewAssociatedTitles(
-      DateTime lastSynced) {
-    return (select(associatedTitles)
-          ..where((tbl) =>
-              tbl.dateTimeModified.isBiggerOrEqualValue(lastSynced) |
-              tbl.dateTimeModified.isNull()))
-        .get();
-  }
-
-  Future<List<Budget>> getAllNewBudgets(DateTime lastSynced) {
-    return (select(budgets)
-          ..where((tbl) =>
-              tbl.dateTimeModified.isBiggerOrEqualValue(lastSynced) |
-              tbl.dateTimeModified.isNull()))
-        .get();
-  }
-
-  Future<List<Objective>> getAllNewObjectives(DateTime lastSynced) {
-    return (select(objectives)
-          ..where((tbl) =>
-              tbl.dateTimeModified.isBiggerOrEqualValue(lastSynced) |
-              tbl.dateTimeModified.isNull()))
-        .get();
-  }
-
-  Future<List<ScannerTemplate>> getAllNewScannerTemplates(DateTime lastSynced) {
-    return (select(scannerTemplates)
-          ..where((tbl) =>
-              tbl.dateTimeModified.isBiggerOrEqualValue(lastSynced) |
-              tbl.dateTimeModified.isNull()))
-        .get();
   }
 
   Future getAmountOfWallets() async {
@@ -2655,13 +3274,6 @@ class FinanceDatabase extends _$FinanceDatabase {
       return false;
     }
     return true;
-  }
-
-  Future<List<DeleteLog>> getAllNewDeleteLogs(DateTime lastSynced) async {
-    return (select(deleteLogs)
-          ..where(
-              (tbl) => tbl.dateTimeModified.isBiggerOrEqualValue(lastSynced)))
-        .get();
   }
 
   Future<List<DeleteLog>> getAllDeleteLogs() async {
@@ -3008,8 +3620,10 @@ class FinanceDatabase extends _$FinanceDatabase {
     AllWallets allWallets,
     String budgetPk,
     double budgetSetAmount,
-    bool absoluteToPercentage,
-  ) async {
+    bool absoluteToPercentage, {
+    // The currency of the budget's amount: the budget's own currency, else the primary currency.
+    String? toCurrency,
+  }) async {
     List<CategoryBudgetLimit> limitsInserting = [];
     List<CategoryBudgetLimit> categorySpendingLimits =
         await (select(categoryBudgetLimits)
@@ -3023,15 +3637,18 @@ class FinanceDatabase extends _$FinanceDatabase {
         // This is a main category
         convertedAmount = categorySpendingLimit.amount;
         if (absoluteToPercentage) {
-          convertedAmount = categoryBudgetLimitToPrimaryCurrency(
-              allWallets, categorySpendingLimit);
+          convertedAmount = categorySpendingLimit.amount *
+              amountRatioToPrimaryCurrencyGivenPk(
+                  allWallets, categorySpendingLimit.walletFk,
+                  to: toCurrency);
           convertedAmount = convertedAmount / budgetSetAmount * 100;
         } else {
           convertedAmount = convertedAmount / 100 * budgetSetAmount;
           convertedAmount = convertedAmount *
               1 /
               amountRatioToPrimaryCurrencyGivenPk(
-                  allWallets, categorySpendingLimit.walletFk);
+                  allWallets, categorySpendingLimit.walletFk,
+                  to: toCurrency);
         }
       } else {
         // This is a subcategory
@@ -3043,8 +3660,10 @@ class FinanceDatabase extends _$FinanceDatabase {
             (absoluteToPercentage ? budgetSetAmount : 100);
         convertedAmount = categorySpendingLimit.amount;
         if (absoluteToPercentage) {
-          convertedAmount = categoryBudgetLimitToPrimaryCurrency(
-              allWallets, categorySpendingLimit);
+          convertedAmount = categorySpendingLimit.amount *
+              amountRatioToPrimaryCurrencyGivenPk(
+                  allWallets, categorySpendingLimit.walletFk,
+                  to: toCurrency);
           convertedAmount = convertedAmount / convertedAmountMain * 100;
         } else {
           convertedAmount = (convertedAmount / 100) *
@@ -3053,7 +3672,8 @@ class FinanceDatabase extends _$FinanceDatabase {
           convertedAmount = convertedAmount *
               1 /
               amountRatioToPrimaryCurrencyGivenPk(
-                  allWallets, categorySpendingLimit.walletFk);
+                  allWallets, categorySpendingLimit.walletFk,
+                  to: toCurrency);
         }
       }
       limitsInserting.add(categorySpendingLimit.copyWith(
@@ -3515,65 +4135,6 @@ class FinanceDatabase extends _$FinanceDatabase {
     // Restrict transaction details when added to long term loan
     transaction = cleanseTransactionForLongTermLoan(transaction);
 
-    // Update the servers entry of the transaction
-    if (transaction.paid && updateSharedEntry == true) {
-      if (transaction.sharedReferenceBudgetPk != null) {
-        Budget budget = await database
-            .getBudgetInstance(transaction.sharedReferenceBudgetPk!);
-        if (originalTransaction != null) {
-          if (originalTransaction.sharedReferenceBudgetPk !=
-              transaction.sharedReferenceBudgetPk) {
-            await deleteTransaction(transaction.transactionPk);
-            return await createOrUpdateTransaction(
-              insert: true,
-              transaction.copyWith(
-                transactionPk: "-1",
-                sharedKey: Value(null),
-                // transactionOwnerEmail: Value(null),
-                // transactionOriginalOwnerEmail: Value(null),
-                sharedDateUpdated: Value(null),
-                sharedStatus: Value(null),
-                // sharedReferenceBudgetPk: Value(null),
-              ),
-            );
-          }
-        }
-
-        if (transaction.sharedKey != null && budget.sharedKey != null) {
-          sendTransactionSet(transaction, budget);
-          transaction =
-              transaction.copyWith(sharedStatus: Value(SharedStatus.waiting));
-        } else if (transaction.sharedKey == null && budget.sharedKey != null) {
-          sendTransactionAdd(transaction, budget);
-          transaction =
-              transaction.copyWith(sharedStatus: Value(SharedStatus.waiting));
-        }
-      } else {
-        if (transaction.sharedStatus == null &&
-            originalTransaction != null &&
-            originalTransaction.sharedStatus == null) {
-        } else {
-          try {
-            print("REMOVING SHARED");
-            await deleteTransaction(transaction.transactionPk);
-          } catch (e) {
-            print(e.toString());
-          }
-          return await createOrUpdateTransaction(
-              insert: true,
-              transaction.copyWith(
-                transactionPk: "-1",
-                sharedKey: Value(null),
-                transactionOwnerEmail: Value(null),
-                transactionOriginalOwnerEmail: Value(null),
-                sharedDateUpdated: Value(null),
-                sharedStatus: Value(null),
-                sharedReferenceBudgetPk: Value(null),
-              ),
-              updateSharedEntry: false);
-        }
-      }
-    }
 
     transaction = transaction.copyWith(dateTimeModified: Value(DateTime.now()));
     TransactionsCompanion companionToInsert = transaction.toCompanion(true);
@@ -3666,6 +4227,18 @@ class FinanceDatabase extends _$FinanceDatabase {
                   syncLog.transactionDateTime ?? DateTime.now(),
                 ),
           );
+        } else if (syncLog.deleteLogType == DeleteLogType.Tag) {
+          batch.deleteWhere(
+              transactionToTagLinks, (tbl) => tbl.tagPk.equals(syncLog.pk));
+          batch.deleteWhere(
+            tags,
+            (tbl) =>
+                tbl.tagPk.equals(syncLog.pk) &
+                (tbl.dateTimeModified.isNull() |
+                    tbl.dateTimeModified.isSmallerThanValue(
+                      syncLog.transactionDateTime ?? DateTime.now(),
+                    )),
+          );
         } else if (syncLog.deleteLogType == DeleteLogType.Transaction) {
           batch.deleteWhere(
             transactions,
@@ -3685,9 +4258,6 @@ class FinanceDatabase extends _$FinanceDatabase {
                   syncLog.transactionDateTime ?? DateTime.now(),
                 ),
           );
-        } else if (syncLog.deleteLogType == DeleteLogType.ScannerTemplate) {
-          batch.deleteWhere(scannerTemplates,
-              (tbl) => tbl.scannerTemplatePk.equals(syncLog.pk));
         } else if (syncLog.deleteLogType == DeleteLogType.Objective) {
           batch.deleteWhere(
             objectives,
@@ -3757,6 +4327,23 @@ class FinanceDatabase extends _$FinanceDatabase {
           );
           batch.insert(transactions, syncLog.itemToUpdate,
               mode: InsertMode.insertOrReplace);
+          // The other device's tags of this transaction replace the local ones.
+          if (syncLog.tagPks != null) {
+            batch.deleteWhere(transactionToTagLinks,
+                (tbl) => tbl.transactionPk.equals(syncLog.pk));
+            batch.insertAll(
+              transactionToTagLinks,
+              [
+                for (String tagPk in syncLog.tagPks!)
+                  TransactionToTagLinksCompanion.insert(
+                      transactionPk: Value(syncLog.pk), tagPk: Value(tagPk))
+              ],
+              mode: InsertMode.insertOrIgnore,
+            );
+          }
+        } else if (syncLog.updateLogType == UpdateLogType.Tag) {
+          batch.insert(tags, syncLog.itemToUpdate,
+              mode: InsertMode.insertOrReplace);
         } else if (syncLog.updateLogType ==
             UpdateLogType.TransactionAssociatedTitle) {
           batch.update(
@@ -3769,18 +4356,6 @@ class FinanceDatabase extends _$FinanceDatabase {
                 ),
           );
           batch.insert(associatedTitles, syncLog.itemToUpdate,
-              mode: InsertMode.insertOrReplace);
-        } else if (syncLog.updateLogType == UpdateLogType.ScannerTemplate) {
-          batch.update(
-            scannerTemplates,
-            syncLog.itemToUpdate,
-            where: (tbl) =>
-                tbl.scannerTemplatePk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
-          );
-          batch.insert(scannerTemplates, syncLog.itemToUpdate,
               mode: InsertMode.insertOrReplace);
         } else if (syncLog.updateLogType == UpdateLogType.Objective) {
           batch.update(
@@ -3797,6 +4372,7 @@ class FinanceDatabase extends _$FinanceDatabase {
         }
       }
     });
+    await deleteOrphanTagLinks();
     return true;
   }
 
@@ -4031,8 +4607,6 @@ class FinanceDatabase extends _$FinanceDatabase {
     int result = await into(categories)
         .insert((companionToInsert), mode: InsertMode.insertOrReplace);
 
-    if (updateSharedEntry)
-      updateTransactionOnServerAfterChangingCategoryInformation(category);
     return result;
   }
 
@@ -4052,6 +4626,9 @@ class FinanceDatabase extends _$FinanceDatabase {
             budgetPk: sharedBudget.budgetPk,
             order: sharedBudget.order,
             pinned: sharedBudget.pinned);
+        // Returns the update without awaiting it, so its errors reach the
+        // caller rather than the new-entry path below.
+        // ignore: unawaited_return_in_try_block
         return into(budgets).insertOnConflictUpdate(
             sharedBudget.copyWith(dateTimeModified: Value(DateTime.now())));
       } catch (e) {
@@ -4152,6 +4729,9 @@ class FinanceDatabase extends _$FinanceDatabase {
         sharedTransaction = sharedTransactions[0];
         sharedTransaction = transaction.copyWith(
             transactionPk: sharedTransaction.transactionPk);
+        // Returns the update without awaiting it, so its errors reach the
+        // caller rather than the new-entry path below.
+        // ignore: unawaited_return_in_try_block
         return into(transactions).insertOnConflictUpdate(sharedTransaction
             .copyWith(dateTimeModified: Value(DateTime.now())));
       } catch (e) {
@@ -4179,10 +4759,12 @@ class FinanceDatabase extends _$FinanceDatabase {
         .first;
     await createDeleteLog(
         DeleteLogType.Transaction, transactionToDelete.transactionPk);
-    return (delete(transactions)
+    int deleted = await (delete(transactions)
           ..where(
               (t) => t.transactionPk.equals(transactionToDelete.transactionPk)))
         .go();
+    await clearDanglingLinks();
+    return deleted;
   }
 
   Future<List<Transaction>> get allTransactions => select(transactions).get();
@@ -4234,23 +4816,6 @@ class FinanceDatabase extends _$FinanceDatabase {
     budget = budget.copyWith(name: budget.name.trim());
     // print(budget);
 
-    if (budget.sharedKey != null && updateSharedEntry == true) {
-      FirebaseFirestore? db = await firebaseGetDBInstance();
-      if (db == null) {
-        return -1;
-      }
-      DocumentReference collectionRef =
-          db.collection('budgets').doc(budget.sharedKey);
-      collectionRef.update({
-        "name": budget.name,
-        "amount": budget.amount,
-        "colour": budget.colour,
-        "startDate": budget.startDate,
-        "endDate": budget.endDate,
-        "periodLength": budget.periodLength,
-        "reoccurrence": enumRecurrence[budget.reoccurrence],
-      });
-    }
 
     budget = budget.copyWith(dateTimeModified: Value(DateTime.now()));
     BudgetsCompanion companionToInsert = budget.toCompanion(true);
@@ -4339,9 +4904,13 @@ class FinanceDatabase extends _$FinanceDatabase {
     int? offset,
     List<String>? mainCategoryPks,
     bool? selectedIncome,
+    bool hideArchived = false,
   }) {
     return (select(categories)
-          ..where((c) => ((mainCategoryPks == null
+          ..where((c) => ((hideArchived
+                  ? c.archived.equals(false)
+                  : Constant(true)) &
+              (mainCategoryPks == null
                   ? onlyShowMainCategoryListing(c)
                   : c.mainCategoryPk.isIn(mainCategoryPks)) &
               (selectedIncome == true
@@ -4516,9 +5085,11 @@ class FinanceDatabase extends _$FinanceDatabase {
   // }
 
   Stream<List<TransactionCategory>> watchAllSubCategoriesOfMainCategory(
-      String mainCategoryPk) {
+      String mainCategoryPk,
+      {bool hideArchived = false}) {
     return (select(categories)
-          ..where((c) => (c.mainCategoryPk.equals(mainCategoryPk)))
+          ..where((c) => (c.mainCategoryPk.equals(mainCategoryPk) &
+              (hideArchived ? c.archived.equals(false) : Constant(true))))
           ..orderBy([(c) => OrderingTerm.asc(c.order)]))
         .watch();
   }
@@ -4821,15 +5392,6 @@ class FinanceDatabase extends _$FinanceDatabase {
 
   // delete budget given key
   Future<int> deleteBudget(context, Budget budget) async {
-    if (budget.sharedKey != null) {
-      loadingIndeterminateKey.currentState?.setVisibility(true);
-      if (budget.sharedOwnerMember == SharedOwnerMember.owner) {
-        bool result = await removedSharedFromBudget(budget);
-      } else {
-        bool result = await leaveSharedBudget(budget);
-      }
-      loadingIndeterminateKey.currentState?.setVisibility(false);
-    }
     if (budget.addedTransactionsOnly) {
       // Clear the budget the transactions are added to
       List<Transaction> transactionsAddedToThisBudget =
@@ -4879,47 +5441,55 @@ class FinanceDatabase extends _$FinanceDatabase {
   //delete transaction given key
   Future deleteTransaction(String transactionPk,
       {bool updateSharedEntry = true}) async {
-    if (updateSharedEntry == true && appStateSettings["sharedBudgets"] == false)
-      updateSharedEntry = false;
-    // Send the delete log to the server
-    if (updateSharedEntry) {
-      Transaction transactionToDelete =
-          await database.getTransactionFromPk(transactionPk);
-      if (transactionToDelete.sharedKey != null &&
-          transactionToDelete.sharedReferenceBudgetPk != null) {
-        Budget budget = await database
-            .getBudgetInstance(transactionToDelete.sharedReferenceBudgetPk!);
-        sendTransactionDelete(transactionToDelete, budget);
-      }
-    }
     await createDeleteLog(DeleteLogType.Transaction, transactionPk);
-    return (delete(transactions)
+    await (delete(transactionToTagLinks)
+          ..where((l) => l.transactionPk.equals(transactionPk)))
+        .go();
+    int deleted = await (delete(transactions)
           ..where((t) => t.transactionPk.equals(transactionPk)))
         .go();
+    await clearDanglingLinks();
+    return deleted;
   }
 
   Future deleteTransactions(List<String> transactionPks,
       {bool updateSharedEntry = true}) async {
-    if (updateSharedEntry == true && appStateSettings["sharedBudgets"] == false)
-      updateSharedEntry = false;
-    // Send the delete log to the server
-    for (String transactionPk in transactionPks) {
-      if (updateSharedEntry) {
-        Transaction transactionToDelete =
-            await database.getTransactionFromPk(transactionPk);
-        if (transactionToDelete.sharedKey != null &&
-            transactionToDelete.sharedReferenceBudgetPk != null) {
-          Budget budget = await database
-              .getBudgetInstance(transactionToDelete.sharedReferenceBudgetPk!);
-          sendTransactionDelete(transactionToDelete, budget);
-        }
-      }
-    }
 
     await createDeleteLogs(DeleteLogType.Transaction, transactionPks);
-    return (delete(transactions)
+    await (delete(transactionToTagLinks)
+          ..where((l) => l.transactionPk.isIn(transactionPks)))
+        .go();
+    int deleted = await (delete(transactions)
           ..where((t) => t.transactionPk.isIn(transactionPks)))
         .go();
+    await clearDanglingLinks();
+    return deleted;
+  }
+
+  // Clears the link of each row whose target is gone. Runs after a delete, so a refund whose
+  // purchase was deleted stays as plain income.
+  Future<void> clearDanglingLinks() async {
+    await customUpdate(
+      "UPDATE transactions SET linked_transaction_fk = NULL, link_type = NULL, "
+      "date_time_modified = ? WHERE linked_transaction_fk IS NOT NULL AND "
+      "linked_transaction_fk NOT IN (SELECT transaction_pk FROM transactions)",
+      variables: [Variable<DateTime>(DateTime.now())],
+      updates: {transactions},
+      updateKind: UpdateKind.update,
+    );
+  }
+
+  // Returns the keys among `transactionPks` that other rows link to.
+  Future<Set<String>> linkTargetsAmong(Iterable<String> transactionPks) async {
+    List<String> pks = transactionPks.toSet().toList();
+    if (pks.isEmpty) return {};
+    final query = selectOnly(transactions, distinct: true)
+      ..addColumns([transactions.linkedTransactionFk])
+      ..where(transactions.linkedTransactionFk.isIn(pks));
+    return {
+      for (TypedResult row in await query.get())
+        row.read(transactions.linkedTransactionFk)!
+    };
   }
 
   Future forceDeleteBudgets(List<String> budgetPks) async {
@@ -4957,6 +5527,61 @@ class FinanceDatabase extends _$FinanceDatabase {
           name: title, dateTimeModified: Value(DateTime.now())));
     }
     await updateBatchTransactionsOnly(transactionsInserting);
+  }
+
+  Future changeTransactionsNote(
+      List<Transaction> transactionsToUpdate, String note) async {
+    await updateBatchTransactionsOnly([
+      for (Transaction transaction in transactionsToUpdate)
+        transaction.copyWith(
+            note: note, dateTimeModified: Value(DateTime.now()))
+    ]);
+  }
+
+  // Gives every transaction an amount the size of amount. Each keeps its account and the sign its
+  // income flag calls for.
+  Future changeTransactionsAmount(
+      List<Transaction> transactionsToUpdate, double amount) async {
+    await updateBatchTransactionsOnly([
+      for (Transaction transaction in transactionsToUpdate)
+        withAbsoluteAmount(transaction, amount)
+            .copyWith(dateTimeModified: Value(DateTime.now()))
+    ]);
+  }
+
+  // Marks the transactions as income or expense and returns the number changed. Skips the ones
+  // canBulkSetIncome rejects and the ones that already match.
+  Future<int> setTransactionsIncome(
+      List<Transaction> transactionsToUpdate, bool income) async {
+    Set<String> targets = await linkTargetsAmong(
+        transactionsToUpdate.map((t) => t.transactionPk));
+    List<Transaction> transactionsChanged = [];
+    for (Transaction transaction in transactionsToUpdate) {
+      if (canBulkSetIncome(transaction,
+              isTarget: targets.contains(transaction.transactionPk)) ==
+          false) continue;
+      Transaction updated = withIncome(transaction, income);
+      if (updated.income == transaction.income &&
+          updated.amount == transaction.amount) continue;
+      transactionsChanged
+          .add(updated.copyWith(dateTimeModified: Value(DateTime.now())));
+    }
+    await updateBatchTransactionsOnly(transactionsChanged);
+    return transactionsChanged.length;
+  }
+
+  // Includes or excludes the amounts of the transactions and returns the number changed. Skips the
+  // ones canBulkSetIncluded rejects and the ones that already match.
+  Future<int> setTransactionsIncluded(
+      List<Transaction> transactionsToUpdate, bool included) async {
+    List<Transaction> transactionsChanged = [
+      for (Transaction transaction in transactionsToUpdate)
+        if (canBulkSetIncluded(transaction) && transaction.paid != included)
+          transaction.copyWith(
+              paid: included, dateTimeModified: Value(DateTime.now()))
+    ];
+    await updateBatchTransactionsOnly(transactionsChanged);
+    return transactionsChanged.length;
   }
 
   //delete category given key
@@ -5009,8 +5634,11 @@ class FinanceDatabase extends _$FinanceDatabase {
         .map((transaction) => transaction.transactionPk)
         .toList();
     await createDeleteLogs(DeleteLogType.Transaction, transactionPks);
-    return (delete(transactions)..where((t) => t.categoryFk.equals(categoryPk)))
+    int deleted = await (delete(transactions)
+          ..where((t) => t.categoryFk.equals(categoryPk)))
         .go();
+    await clearDanglingLinks();
+    return deleted;
   }
 
   //delete associatedTitles that belong to specific category key
@@ -5072,6 +5700,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     if (appStateSettings["selectedWalletPk"] == walletPk) {
       setPrimaryWallet("0");
     }
+    // Cashcaval: the wallet's external account goes first; its Cashcaval transactions go below.
+    await externalAccountsDao.unlinkAccountsOfWallet(walletPk);
     await database.deleteWalletsTransactions(walletPk);
     await database.shiftWallets(-1, order);
     await createDeleteLog(DeleteLogType.TransactionWallet, walletPk);
@@ -5093,6 +5723,8 @@ class FinanceDatabase extends _$FinanceDatabase {
         .createOrUpdateWallet(sourceWallet.copyWith(walletPk: "0")); // "0"
     // Force move transactions over from old to new "0"
     await database.transferTransactionsOnly(sourceWallet.walletPk, "0");
+    // Cashcaval: the external account follows the transactions.
+    await externalAccountsDao.moveAccountsToWallet(sourceWallet.walletPk, "0");
     // Delete the duplicate, the old
     await database.deleteWallet(sourceWallet.walletPk, sourceWallet.order);
     await database.fixOrderWallets();
@@ -5145,14 +5777,19 @@ class FinanceDatabase extends _$FinanceDatabase {
     return true;
   }
 
+  // Moves the transactions to the day of dateCreated. With keepTime, each keeps its own time of
+  // day. Without it, all get the time of dateCreated.
   Future updateDateTimeCreatedOfTransactions(
-      List<Transaction> transactionsToUpdate, DateTime dateCreated) async {
+      List<Transaction> transactionsToUpdate, DateTime dateCreated,
+      {bool keepTime = false}) async {
     List<Transaction> allTransactionsToUpdate = [];
     int secondOffset = 0;
     // Apply second offset so transactions don't switch when they are edited and have exact same date
     for (Transaction transaction in transactionsToUpdate) {
       allTransactionsToUpdate.add(transaction.copyWith(
-        dateCreated: dateCreated.add(Duration(seconds: secondOffset)),
+        dateCreated: keepTime
+            ? onDayKeepingTime(transaction.dateCreated, dateCreated)
+            : dateCreated.add(Duration(seconds: secondOffset)),
         dateTimeModified: Value(DateTime.now()),
       ));
       secondOffset++;
@@ -5266,6 +5903,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     return await updateBatchTransactionsOnly(allTransactionsToUpdate);
   }
 
+  // Scanner templates are not synced, so their deletion needs no delete log.
   Future deleteScannerTemplate(String scannerTemplatePk) async {
     await createDeleteLog(DeleteLogType.ScannerTemplate, scannerTemplatePk);
     return (delete(scannerTemplates)
@@ -5283,8 +5921,11 @@ class FinanceDatabase extends _$FinanceDatabase {
     List<String> transactionPks =
         transactionPkForDelete.map((t) => t.transactionPk).toList();
     await createDeleteLogs(DeleteLogType.Transaction, transactionPks);
-    return (delete(transactions)..where((t) => t.walletFk.equals(walletPk)))
+    int deleted = await (delete(transactions)
+          ..where((t) => t.walletFk.equals(walletPk)))
         .go();
+    await clearDanglingLinks();
+    return deleted;
   }
 
   //delete associated title given key
@@ -5519,6 +6160,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     required List<String>? categoryPks,
     required List<String>? categoryPksExclude,
     required bool isAbsoluteSpendingLimit,
+    // The currency of the total: the budget's own currency, else the primary currency.
+    String? toCurrency,
   }) {
     if (isAbsoluteSpendingLimit == false) {
       final totalAmt = categoryBudgetLimits.amount.sum();
@@ -5561,7 +6204,8 @@ class FinanceDatabase extends _$FinanceDatabase {
         mergedStreams.add(query
             .map(((row) =>
                 (row.read(totalAmt) ?? 0) *
-                (amountRatioToPrimaryCurrency(allWallets, wallet.currency))))
+                (amountRatioToPrimaryCurrency(allWallets, wallet.currency,
+                    to: toCurrency))))
             .watchSingle());
       }
 
@@ -5575,7 +6219,9 @@ class FinanceDatabase extends _$FinanceDatabase {
       required String budgetPk,
       required List<String>? categoryPks,
       required List<String>? categoryPksExclude,
-      required bool isAbsoluteSpendingLimit}) {
+      required bool isAbsoluteSpendingLimit,
+      // The currency of the total: the budget's own currency, else the primary currency.
+      String? toCurrency}) {
     if (isAbsoluteSpendingLimit == false) {
       final totalAmt = categoryBudgetLimits.amount.sum();
       JoinedSelectStatement<$CategoryBudgetLimitsTable, CategoryBudgetLimit>
@@ -5617,7 +6263,8 @@ class FinanceDatabase extends _$FinanceDatabase {
         mergedStreams.add(query
             .map(((row) =>
                 (row.read(totalAmt) ?? 0) *
-                (amountRatioToPrimaryCurrency(allWallets, wallet.currency))))
+                (amountRatioToPrimaryCurrency(allWallets, wallet.currency,
+                    to: toCurrency))))
             .watchSingle());
       }
       return totalDoubleStream(mergedStreams);
@@ -5701,7 +6348,9 @@ class FinanceDatabase extends _$FinanceDatabase {
       AllWallets allWallets, List<String> transactionPks) {
     List<Stream<double?>> mergedStreams = [];
     for (TransactionWallet wallet in allWallets.list) {
-      final totalAmt = transactions.amount.sum();
+      final flow = flowAmount(this, transactions,
+          accountCurrency: wallet.currency, to: primaryCurrency(allWallets));
+      final totalAmt = flow.amount.sum();
       JoinedSelectStatement<$TransactionsTable, Transaction> query;
 
       query = (selectOnly(transactions)
@@ -5713,7 +6362,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       mergedStreams.add(query
           .map(((row) =>
               (row.read(totalAmt) ?? 0) *
-              (amountRatioToPrimaryCurrency(allWallets, wallet.currency))))
+              flow.factor))
           .watchSingle());
     }
 
@@ -5731,13 +6380,24 @@ class FinanceDatabase extends _$FinanceDatabase {
       required List<String>? memberTransactionFilters,
       bool allCashFlow = false,
       String? onlyShowTransactionsBelongingToBudgetPk,
-      Budget? budget}) {
+      Budget? budget,
+      // The currency of the total: a budget's own currency, else the primary currency.
+      String? toCurrency,
+      // Counts linked rows on their target's date and side; null follows the setting.
+      bool? attributeLinked,
+      // Counts unlinked composite items on their category's side, as budgets do.
+      bool itemsOnCategorySide = true}) {
+    bool attribute = attributeLinked ?? linkedCountsWithOriginal();
     DateTime startDate = start.justDay();
     DateTime endDate = end.justDay();
     List<Stream<double?>> mergedStreams = [];
     for (TransactionWallet wallet in allWallets.list) {
+      final flow = flowAmount(this, transactions,
+          accountCurrency: wallet.currency,
+          to: toCurrency ?? primaryCurrency(allWallets),
+          attributeLinked: attribute);
       final totalAmt =
-          transactions.amount.sum(filter: transactions.paid.equals(true));
+          flow.amount.sum(filter: transactions.paid.equals(true));
 
       JoinedSelectStatement<$TransactionsTable, Transaction> query =
           (selectOnly(transactions)
@@ -5745,7 +6405,8 @@ class FinanceDatabase extends _$FinanceDatabase {
             ..where(
               isInCategory(transactions, categoryFks, categoryFksExclude) &
                   onlyShowBasedOnTimeRange(
-                      transactions, startDate, endDate, budget) &
+                      transactions, startDate, endDate, budget,
+                      attributeLinked: attribute) &
                   // (allCashFlow
                   //     ? transactions.income.isIn([true, false])
                   //     : transactions.income.equals(false)) &
@@ -5758,13 +6419,15 @@ class FinanceDatabase extends _$FinanceDatabase {
                   onlyShowIfFollowsFilters(transactions,
                       budget: budget,
                       budgetTransactionFilters: budgetTransactionFilters,
-                      memberTransactionFilters: memberTransactionFilters),
+                      memberTransactionFilters: memberTransactionFilters,
+                      attributeLinked: attribute,
+                      itemsOnCategorySide: itemsOnCategorySide),
             ));
 
       mergedStreams.add(query
           .map(((row) =>
               (row.read(totalAmt) ?? 0) *
-              (amountRatioToPrimaryCurrency(allWallets, wallet.currency))))
+              flow.factor))
           .watchSingle());
     }
     return totalDoubleStream(mergedStreams);
@@ -5778,8 +6441,14 @@ class FinanceDatabase extends _$FinanceDatabase {
     required bool joinedWithCategories,
     required bool joinedWithBudgets,
     required bool joinedWithObjectives,
+    // Takes a linked row's date range and side from its target, as budgets and the Summary count it.
+    bool attributeLinked = false,
+    // Counts an unlinked composite item on its category's side, as budgets and the Summary do.
+    bool itemsOnCategorySide = false,
   }) {
     if (searchFilters == null) return Constant(true);
+    Expression<bool> countedIncome = countsAsIncome(tbl,
+        attributeLinked: attributeLinked, itemsOnCategorySide: itemsOnCategorySide);
 
     Expression<bool> isInWalletPks =
         onlyShowBasedOnWalletFks(tbl, searchFilters.walletPks);
@@ -5806,12 +6475,12 @@ class FinanceDatabase extends _$FinanceDatabase {
     Expression<bool> isIncome = searchFilters.expenseIncome.length <= 0
         ? Constant(true)
         : searchFilters.expenseIncome.contains(ExpenseIncome.income)
-            ? tbl.income.equals(true) & isBalanceCorrectionAnd & isNotLoan
+            ? countedIncome.equals(true) & isBalanceCorrectionAnd & isNotLoan
             : Constant(false);
     Expression<bool> isExpense = searchFilters.expenseIncome.length <= 0
         ? Constant(true)
         : searchFilters.expenseIncome.contains(ExpenseIncome.expense)
-            ? tbl.income.equals(false) & isBalanceCorrectionAnd & isNotLoan
+            ? countedIncome.equals(false) & isBalanceCorrectionAnd & isNotLoan
             : Constant(false);
     Expression<bool> isPositiveCashFlow =
         searchFilters.positiveCashFlow == true ||
@@ -5891,6 +6560,12 @@ class FinanceDatabase extends _$FinanceDatabase {
     Expression<bool> isMethodAdded =
         onlyShowBasedOnMethodAdded(tbl, searchFilters.methodAdded);
 
+    Expression<bool> hasTag = searchFilters.tagPks.isEmpty
+        ? Constant(true)
+        : tbl.transactionPk.isInQuery(selectOnly(transactionToTagLinks)
+          ..addColumns([transactionToTagLinks.transactionPk])
+          ..where(transactionToTagLinks.tagPk.isIn(searchFilters.tagPks)));
+
     Expression<bool> isInAmountRange = searchFilters.amountRange != null
         ? tbl.amount
                 .isBiggerOrEqualValue(searchFilters.amountRange?.start ?? 0) &
@@ -5902,7 +6577,8 @@ class FinanceDatabase extends _$FinanceDatabase {
         tbl,
         searchFilters.dateTimeRange?.start,
         searchFilters.dateTimeRange?.end,
-        null);
+        null,
+        attributeLinked: attributeLinked);
 
     String searchQuery = searchFilters.searchQuery ?? "";
     Expression<bool> isInQuery = onlyShowTransactionBasedOnSearchQuery(
@@ -5952,6 +6628,7 @@ class FinanceDatabase extends _$FinanceDatabase {
         (includeShared | includeAdded) &
         isInAmountRange &
         isMethodAdded &
+        hasTag &
         isInTitleContains &
         isInNoteContains;
   }
@@ -5996,11 +6673,34 @@ class FinanceDatabase extends _$FinanceDatabase {
             tbl.name.collate(Collate.noCase).like("%" + searchQuery + "%") |
             tbl.note.collate(Collate.noCase).like("%" + searchQuery + "%") |
             onlyShowIfSearchQueryDateIsDate(searchQuery, tbl) |
-            onlyShowIfSearchQueryAmount(searchQuery, tbl.amount);
+            onlyShowIfSearchQueryAmount(searchQuery, tbl.amount) |
+            onlyShowIfSearchQueryMatchesComposite(searchQuery, tbl);
+  }
+
+  // Matches the items of composites whose name contains the query, or whose total falls in the
+  // query's amount range: the kept total, or the sum of the items.
+  Expression<bool> onlyShowIfSearchQueryMatchesComposite(
+      String searchQuery, $TransactionsTable tbl) {
+    $CompositeTransactionsTable c = compositeTransactions;
+    Expression<bool> header =
+        c.name.collate(Collate.noCase).like("%" + searchQuery + "%");
+    bool hasAmount = parseSearchQueryForAmountText(searchQuery) != null;
+    if (hasAmount) header = header | onlyShowIfSearchQueryAmount(searchQuery, c.total);
+    Expression<bool> matches = tbl.compositeFk.isInQuery(
+        selectOnly(c)..addColumns([c.compositePk])..where(header));
+    if (!hasAmount) return matches;
+    $TransactionsTable items = alias(transactions, "composite_items");
+    Expression<double> sum = items.amount.sum();
+    return matches |
+        tbl.compositeFk.isInQuery(selectOnly(items)
+          ..addColumns([items.compositeFk])
+          ..where(items.compositeFk.isNotNull())
+          ..groupBy([items.compositeFk],
+              having: onlyShowIfSearchQueryAmount(searchQuery, sum)));
   }
 
   Expression<bool> onlyShowIfSearchQueryAmount(
-      String searchQuery, GeneratedColumn<num> amount) {
+      String searchQuery, Expression<double> amount) {
     (double, double)? bounds = parseSearchQueryForAmountText(searchQuery);
     if (bounds == null) return Constant(false);
     double lowerBound = bounds.$1;
@@ -6030,7 +6730,12 @@ class FinanceDatabase extends _$FinanceDatabase {
     required Budget? budget,
     required List<BudgetTransactionFilters>? budgetTransactionFilters,
     required List<String>? memberTransactionFilters,
+    bool attributeLinked = false,
+    bool itemsOnCategorySide = false,
   }) {
+    Expression<bool> income =
+        countsAsIncome(tbl,
+        attributeLinked: attributeLinked, itemsOnCategorySide: itemsOnCategorySide);
     Expression<bool> memberIncluded = memberTransactionFilters == null
         ? Constant(true)
         : (tbl.sharedKey.isNotNull() &
@@ -6065,8 +6770,8 @@ class FinanceDatabase extends _$FinanceDatabase {
                   BudgetTransactionFilters.includeIncome),
             ) |
             (budget?.income == true
-                ? (tbl.income.equals(true))
-                : (tbl.income.equals(false)))
+                ? (income.equals(true))
+                : (income.equals(false)))
         : Constant(true);
 
     Expression<bool> includeDebtAndCredit = budgetTransactionFilters
@@ -6117,15 +6822,19 @@ class FinanceDatabase extends _$FinanceDatabase {
     AllWallets allWallets,
     DateTime start,
     DateTime end,
-    String budgetPk,
-  ) {
+    String budgetPk, {
+    // The currency of the total: the budget's own currency, else the primary currency.
+    String? toCurrency,
+  }) {
     DateTime startDate = start.justDay();
     DateTime endDate = end.justDay();
 
     List<Stream<double?>> mergedStreams = [];
     for (TransactionWallet wallet in allWallets.list) {
+      final flow = flowAmount(this, transactions,
+          accountCurrency: wallet.currency, to: toCurrency ?? primaryCurrency(allWallets));
       final totalAmt =
-          transactions.amount.sum(filter: transactions.paid.equals(true));
+          flow.amount.sum(filter: transactions.paid.equals(true));
       JoinedSelectStatement<$TransactionsTable, Transaction> query =
           (selectOnly(transactions)
             ..addColumns([totalAmt])
@@ -6146,7 +6855,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       mergedStreams.add(query
           .map(((row) =>
               (row.read(totalAmt) ?? 0) *
-              (amountRatioToPrimaryCurrency(allWallets, wallet.currency))))
+              flow.factor))
           .watchSingleOrNull());
     }
 
@@ -6161,13 +6870,17 @@ class FinanceDatabase extends _$FinanceDatabase {
       List<String>? categoryFksExclude,
       String userEmail,
       String onlyShowTransactionsBelongingToBudgetPk,
-      {bool allTime = false}) {
+      {bool allTime = false,
+      // The currency of the total: the budget's own currency, else the primary currency.
+      String? toCurrency}) {
     DateTime startDate = start.justDay();
     DateTime endDate = end.justDay();
     List<Stream<double?>> mergedStreams = [];
     for (TransactionWallet wallet in allWallets.list) {
+      final flow = flowAmount(this, transactions,
+          accountCurrency: wallet.currency, to: toCurrency ?? primaryCurrency(allWallets));
       final totalAmt =
-          transactions.amount.sum(filter: transactions.paid.equals(true));
+          flow.amount.sum(filter: transactions.paid.equals(true));
       JoinedSelectStatement<$TransactionsTable, Transaction> query;
 
       query = (selectOnly(transactions)
@@ -6185,7 +6898,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       mergedStreams.add(query
           .map(((row) =>
               (row.read(totalAmt) ?? 0) *
-              (amountRatioToPrimaryCurrency(allWallets, wallet.currency))))
+              flow.factor))
           .watchSingleOrNull());
     }
     return totalDoubleStream(mergedStreams);
@@ -6247,8 +6960,14 @@ class FinanceDatabase extends _$FinanceDatabase {
         : Constant(true));
   }
 
-  Expression<bool> onlyShowBasedOnIncome($TransactionsTable tbl, bool? income) {
-    return (income != null ? tbl.income.equals(income) : Constant(true));
+  Expression<bool> onlyShowBasedOnIncome($TransactionsTable tbl, bool? income,
+      {bool attributeLinked = false, bool itemsOnCategorySide = false}) {
+    return (income != null
+        ? countsAsIncome(tbl,
+                attributeLinked: attributeLinked,
+                itemsOnCategorySide: itemsOnCategorySide)
+            .equals(income)
+        : Constant(true));
   }
 
   Expression<bool> onlyShowBasedOnIncomeObjective(
@@ -6270,11 +6989,12 @@ class FinanceDatabase extends _$FinanceDatabase {
     bool followCustomPeriodCycle, {
     String cycleSettingsExtension = "",
     DateTimeRange? forcedDateTimeRange,
+    bool attributeLinked = false,
   }) {
     if (forcedDateTimeRange != null) {
       return onlyShowBasedOnTimeRange(
           tbl, forcedDateTimeRange.start, forcedDateTimeRange.end, null,
-          allTime: false);
+          allTime: false, attributeLinked: attributeLinked);
     }
     CycleType selectedPeriodType = CycleType.values[
         appStateSettings["selectedPeriodCycleType" + cycleSettingsExtension] ??
@@ -6288,14 +7008,15 @@ class FinanceDatabase extends _$FinanceDatabase {
       DateTime startDate = budgetRange.start.justDay();
       DateTime endDate = budgetRange.end.justDay();
       return onlyShowBasedOnTimeRange(tbl, startDate, endDate, null,
-          allTime: false);
+          allTime: false, attributeLinked: attributeLinked);
     } else if (selectedPeriodType == CycleType.pastDays) {
       DateTime startDate =
           getStartDateOfSelectedCustomPeriod(cycleSettingsExtension) ??
               DateTime.now();
       DateTime? endDate =
           getEndDateOfSelectedCustomPeriod(cycleSettingsExtension);
-      return onlyShowBasedOnTimeRange(tbl, startDate, endDate, null);
+      return onlyShowBasedOnTimeRange(tbl, startDate, endDate, null,
+          attributeLinked: attributeLinked);
     } else if (selectedPeriodType == CycleType.dateRange) {
       DateTime startDate =
           getStartDateOfSelectedCustomPeriod(cycleSettingsExtension) ??
@@ -6304,9 +7025,10 @@ class FinanceDatabase extends _$FinanceDatabase {
           getEndDateOfSelectedCustomPeriod(cycleSettingsExtension);
       if (endDate != null) {
         return onlyShowBasedOnTimeRange(tbl, startDate, endDate, null,
-            allTime: false);
+            allTime: false, attributeLinked: attributeLinked);
       } else {
-        return tbl.dateCreated.isBiggerOrEqualValue(startDate);
+        return (attributeLinked ? countsOnDate(tbl) : tbl.dateCreated)
+            .isBiggerOrEqualValue(startDate);
       }
     }
     return Constant(true);
@@ -6412,27 +7134,87 @@ class FinanceDatabase extends _$FinanceDatabase {
   // Start date is in the past
   // End date is in the future
   // Start -> End
+  // With attributeLinked, a linked row is in the range when the transaction it is linked to is.
   Expression<bool> onlyShowBasedOnTimeRange($TransactionsTable tbl,
       DateTime? startDate, DateTime? endDate, Budget? budget,
-      {bool? allTime = false}) {
-    return (budget != null &&
-            // Only if an Added only, Custom budget -> show all transactions belonging to it, even if outside the date range
-            (budget.addedTransactionsOnly == true &&
-                budget.sharedKey == null &&
-                budget.reoccurrence == BudgetReoccurence.custom)
-        ? Constant(true)
-        : (allTime == true || (startDate == null && endDate == null)
-            ? Constant(true)
-            : startDate == null && endDate != null
-                ? isOnDay(transactions.dateCreated, endDate) |
-                    transactions.dateCreated.isSmallerOrEqualValue(endDate)
-                : startDate != null && endDate == null
-                    ? isOnDay(transactions.dateCreated, startDate) |
-                        transactions.dateCreated.isBiggerOrEqualValue(startDate)
-                    : isOnDay(transactions.dateCreated, endDate!) |
-                        isOnDay(transactions.dateCreated, startDate!) |
-                        transactions.dateCreated
-                            .isBetweenValues(startDate, endDate)));
+      {bool? allTime = false, bool attributeLinked = false}) {
+    if (budget != null &&
+        // Only if an Added only, Custom budget -> show all transactions belonging to it, even if outside the date range
+        (budget.addedTransactionsOnly == true &&
+            budget.sharedKey == null &&
+            budget.reoccurrence == BudgetReoccurence.custom)) {
+      return Constant(true);
+    }
+    if (allTime == true || (startDate == null && endDate == null)) {
+      return Constant(true);
+    }
+    Expression<bool> inRange(Expression<DateTime> date) => startDate == null
+        ? _isOnDay(date, endDate!) | date.isSmallerOrEqualValue(endDate)
+        : endDate == null
+            ? _isOnDay(date, startDate) | date.isBiggerOrEqualValue(startDate)
+            : _isOnDay(date, endDate) |
+                _isOnDay(date, startDate) |
+                date.isBetweenValues(startDate, endDate);
+    if (!attributeLinked) return inRange(transactions.dateCreated);
+    // Unlinked rows compare their own date, and linked rows look for their target among the rows in
+    // the range, so each side of the OR can use an index (the dates, and transactions_linked).
+    final $TransactionsTable target = alias(transactions, 'link_target');
+    return (transactions.linkedTransactionFk.isNull() &
+            inRange(transactions.dateCreated)) |
+        transactions.linkedTransactionFk.isInQuery(selectOnly(target)
+          ..addColumns([target.transactionPk])
+          ..where(inRange(target.dateCreated)));
+  }
+
+  Expression<bool> _isOnDay(Expression<DateTime> date, DateTime day) =>
+      date.isBetweenValues(day.justDay(),
+          day.justDay(dayOffset: 1).subtract(Duration(milliseconds: 1)));
+
+  // Returns the date a transaction counts on in budgets and the Summary: the date of the transaction
+  // it is linked to, or its own date.
+  Expression<DateTime> countsOnDate($TransactionsTable tbl) {
+    final $TransactionsTable target = alias(transactions, 'link_target');
+    return CaseWhenExpression<DateTime>(
+      cases: [CaseWhen(tbl.linkedTransactionFk.isNull(), then: tbl.dateCreated)],
+      orElse: coalesce([
+        subqueryExpression<DateTime>(selectOnly(target)
+          ..addColumns([target.dateCreated])
+          ..where(target.transactionPk.equalsExp(tbl.linkedTransactionFk))),
+        tbl.dateCreated,
+      ]),
+    );
+  }
+
+  // Returns whether a transaction counts as income in totals by side. With attributeLinked, a linked
+  // row counts on the side of what it is linked to, the side opposite its own sign. With
+  // itemsOnCategorySide, as in budgets and the Summary, an unlinked item of a composite counts on its
+  // category's side, so a discount line in an expense category is less spending. So does any
+  // unlinked row in the Deposits category: deposit money that comes back lowers deposit spending.
+  // Every other row counts on its own side.
+  Expression<bool> countsAsIncome($TransactionsTable tbl,
+      {required bool attributeLinked, bool itemsOnCategorySide = false}) {
+    if (!attributeLinked && !itemsOnCategorySide) return tbl.income;
+    final $CategoriesTable itemCategory = alias(categories, 'item_category');
+    Expression<bool> categorySide = coalesce([
+      subqueryExpression<bool>(selectOnly(itemCategory)
+        ..addColumns([itemCategory.income])
+        ..where(itemCategory.categoryPk.equalsExp(tbl.categoryFk))),
+      tbl.income,
+    ]);
+    return CaseWhenExpression<bool>(
+      cases: [
+        if (attributeLinked)
+          CaseWhen(tbl.linkedTransactionFk.isNotNull(), then: tbl.income.not()),
+        if (itemsOnCategorySide)
+          CaseWhen(
+              (tbl.compositeFk.isNotNull() |
+                      tbl.categoryFk.equals(depositsCategoryPk)) &
+                  tbl.linkedTransactionFk.isNull() &
+                  tbl.categoryFk.equals("0").not(),
+              then: categorySide),
+      ],
+      orElse: tbl.income,
+    );
   }
 
   Expression<bool> onlyShowMainCategoryListing($CategoriesTable tbl) {
@@ -6463,6 +7245,8 @@ class FinanceDatabase extends _$FinanceDatabase {
   }
 
   Stream<double?> watchTotalOfBudget({
+    // The currency of the total: a budget's own currency, else the primary currency.
+    String? toCurrency,
     required AllWallets allWallets,
     required DateTime start,
     required DateTime end,
@@ -6482,15 +7266,24 @@ class FinanceDatabase extends _$FinanceDatabase {
     SearchFilters? searchFilters,
     DateTimeRange? forcedDateTimeRange,
     bool paidOnly = true,
+    // Counts linked rows on their target's date and side; null follows the setting.
+    bool? attributeLinked,
+    // Sums only linked rows: what came back for the budget's purchases.
+    bool linkedOnly = false,
   }) {
+    bool attribute = attributeLinked ?? linkedCountsWithOriginal();
     DateTime startDate = start.justDay();
     DateTime endDate = end.justDay();
     // we have to convert currencies to account for all wallets
     List<Stream<double?>> mergedStreams = [];
     for (TransactionWallet wallet in allWallets.list) {
+      final flow = flowAmount(this, transactions,
+          accountCurrency: wallet.currency,
+          to: toCurrency ?? primaryCurrency(allWallets),
+          attributeLinked: attribute);
       if (walletPks != null && walletPks.contains(wallet.walletPk) == false)
         continue;
-      final totalAmt = transactions.amount.sum(
+      final totalAmt = flow.amount.sum(
           filter: paidOnly == true
               ? transactions.paid.equals(true)
               : Constant(true));
@@ -6507,9 +7300,11 @@ class FinanceDatabase extends _$FinanceDatabase {
               joinedWithBudgets: false,
               joinedWithObjectives: false,
               joinedWithObjectiveLoans: null,
+              attributeLinked: attribute,
+              itemsOnCategorySide: true,
             ) &
             onlyShowBasedOnTimeRange(transactions, startDate, endDate, budget,
-                allTime: allTime) &
+                allTime: allTime, attributeLinked: attribute) &
             isInCategory(transactions, categoryFks, categoryFksExclude) &
             onlyShowBasedOnWalletFks(transactions, budget?.walletFks) &
             onlyShowIfNotBalanceCorrection(transactions, isIncome) &
@@ -6518,18 +7313,25 @@ class FinanceDatabase extends _$FinanceDatabase {
               followCustomPeriodCycle,
               cycleSettingsExtension: cycleSettingsExtension,
               forcedDateTimeRange: forcedDateTimeRange,
+              attributeLinked: attribute,
             ) &
             // evaluateIfNull(tbl.income.equals(income ?? false), income, true) &
             transactions.walletFk.equals(wallet.walletPk) &
             onlyShowIfFollowsFilters(transactions,
                 budget: budget,
                 budgetTransactionFilters: budgetTransactionFilters,
-                memberTransactionFilters: memberTransactionFilters) &
+                memberTransactionFilters: memberTransactionFilters,
+                attributeLinked: attribute,
+                itemsOnCategorySide: true) &
             onlyShowIfMember(transactions, member) &
-            onlyShowBasedOnIncome(transactions, isIncome) &
+            onlyShowBasedOnIncome(transactions, isIncome,
+                attributeLinked: attribute, itemsOnCategorySide: true) &
             onlyShowIfNotExcludedFromBudget(transactions, budget?.budgetPk) &
             onlyShowIfCertainBudget(
                 transactions, onlyShowTransactionsBelongingToBudgetPk) &
+            (linkedOnly
+                ? transactions.linkedTransactionFk.isNotNull()
+                : Constant(true)) &
             (mainCategoryPkIfSubCategories == null
                 ? Constant(true)
                 : transactions.categoryFk
@@ -6537,7 +7339,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       mergedStreams.add(query
           .map((row) =>
               (row.read(totalAmt) ?? 0) *
-              (amountRatioToPrimaryCurrency(allWallets, wallet.currency)))
+              flow.factor)
           .watchSingle());
     }
     return totalDoubleStream(mergedStreams);
@@ -6548,6 +7350,8 @@ class FinanceDatabase extends _$FinanceDatabase {
   // print(snapshot.data![0].rawData.data["c" + (snapshot.data![0].rawData.data.length).toString()]);
   Stream<List<CategoryWithTotal>>
       watchTotalSpentInEachCategoryInTimeRangeFromCategories({
+    // The currency of the total: a budget's own currency, else the primary currency.
+    String? toCurrency,
     required AllWallets allWallets,
     required DateTime start,
     required DateTime end,
@@ -6570,15 +7374,22 @@ class FinanceDatabase extends _$FinanceDatabase {
     SearchFilters? searchFilters,
     DateTimeRange? forcedDateTimeRange,
     bool paidOnly = true,
+    // Counts linked rows on their target's date and side; null follows the setting.
+    bool? attributeLinked,
   }) {
+    bool attribute = attributeLinked ?? linkedCountsWithOriginal();
     DateTime startDate = start.justDay();
     DateTime endDate = end.justDay();
     List<Stream<List<CategoryWithTotal>>> mergedStreams = [];
 
     for (TransactionWallet wallet in allWallets.list) {
+      final flow = flowAmount(this, transactions,
+          accountCurrency: wallet.currency,
+          to: toCurrency ?? primaryCurrency(allWallets),
+          attributeLinked: attribute);
       if (walletPks != null && walletPks.contains(wallet.walletPk) == false)
         continue;
-      final totalAmt = transactions.amount.sum(
+      final totalAmt = flow.amount.sum(
           filter: (paidOnly == true
               ? transactions.paid.equals(true)
               : Constant(true)));
@@ -6597,9 +7408,11 @@ class FinanceDatabase extends _$FinanceDatabase {
                 joinedWithBudgets: false,
                 joinedWithObjectives: false,
                 joinedWithObjectiveLoans: null,
+                attributeLinked: attribute,
+                itemsOnCategorySide: true,
               ) &
               onlyShowBasedOnTimeRange(transactions, startDate, endDate, budget,
-                  allTime: allTime) &
+                  allTime: allTime, attributeLinked: attribute) &
               isInCategory(tbl, categoryFks, categoryFksExclude) &
               onlyShowBasedOnWalletFks(tbl, budget?.walletFks) &
               onlyShowIfNotBalanceCorrection(transactions, isIncome) &
@@ -6608,15 +7421,19 @@ class FinanceDatabase extends _$FinanceDatabase {
                 followCustomPeriodCycle,
                 cycleSettingsExtension: cycleSettingsExtension,
                 forcedDateTimeRange: forcedDateTimeRange,
+                attributeLinked: attribute,
               ) &
               // evaluateIfNull(tbl.income.equals(income ?? false), income, true) &
               transactions.walletFk.equals(wallet.walletPk) &
               onlyShowIfFollowsFilters(tbl,
                   budget: budget,
                   budgetTransactionFilters: budgetTransactionFilters,
-                  memberTransactionFilters: memberTransactionFilters) &
+                  memberTransactionFilters: memberTransactionFilters,
+                  attributeLinked: attribute,
+                  itemsOnCategorySide: true) &
               onlyShowIfMember(tbl, member) &
-              onlyShowBasedOnIncome(tbl, isIncome) &
+              onlyShowBasedOnIncome(tbl, isIncome,
+                  attributeLinked: attribute, itemsOnCategorySide: true) &
               onlyShowIfNotExcludedFromBudget(tbl, budget?.budgetPk) &
               onlyShowIfCertainBudget(
                   tbl, onlyShowTransactionsBelongingToBudgetPk) &
@@ -6663,7 +7480,7 @@ class FinanceDatabase extends _$FinanceDatabase {
             row.readTableOrNull(categoryBudgetLimits);
 
         final double? total = (row.read(totalAmt) ?? 0) *
-            (amountRatioToPrimaryCurrency(allWallets, wallet.currency));
+            flow.factor;
         final int? transactionCount = row.read(totalCount);
         return CategoryWithTotal(
             category: category,
@@ -6709,6 +7526,8 @@ class FinanceDatabase extends _$FinanceDatabase {
   }
 
   Stream<TotalWithCount?> watchTotalWithCountOfWallet({
+    // Converts balances at today's rate instead of flows at the rate of their day.
+    bool asBalance = false,
     bool? isIncome = null,
     DateTime? startDate,
     required AllWallets allWallets,
@@ -6719,15 +7538,28 @@ class FinanceDatabase extends _$FinanceDatabase {
     bool includeBalanceCorrection = false,
     bool onlyIncomeAndExpense = false, //Remove loan and balance corrections
     bool useAbsoluteSum = false,
+    // Counts linked rows on their target's date and side, as the Summary does.
+    bool attributeLinked = false,
+    // Counts unlinked composite items on their category's side, as the Summary does.
+    bool itemsOnCategorySide = false,
   }) {
     // we have to convert currencies to account for all wallets
     List<Stream<TotalWithCount?>> mergedStreams = [];
     for (TransactionWallet wallet in allWallets.list) {
+      final flow = asBalance
+          ? (
+              amount: transactions.amount,
+              factor: amountRatioToPrimaryCurrency(allWallets, wallet.currency)
+            )
+          : flowAmount(this, transactions,
+              accountCurrency: wallet.currency,
+              to: primaryCurrency(allWallets),
+              attributeLinked: attributeLinked);
       final totalAmt = useAbsoluteSum
-          ? transactions.amount
+          ? flow.amount
               .abs()
               .sum(filter: transactions.paid.equals(true))
-          : transactions.amount.sum(filter: transactions.paid.equals(true));
+          : flow.amount.sum(filter: transactions.paid.equals(true));
       final totalCount = transactions.transactionPk.count();
       final query = selectOnly(transactions)
         ..addColumns([totalAmt, totalCount])
@@ -6739,6 +7571,8 @@ class FinanceDatabase extends _$FinanceDatabase {
               joinedWithBudgets: false,
               joinedWithObjectives: false,
               joinedWithObjectiveLoans: null,
+              attributeLinked: attributeLinked,
+              itemsOnCategorySide: itemsOnCategorySide,
             ) &
             transactions.walletFk.equals(wallet.walletPk) &
             (onlyShowIfNotBalanceCorrection(transactions, isIncome) |
@@ -6749,15 +7583,17 @@ class FinanceDatabase extends _$FinanceDatabase {
               followCustomPeriodCycle,
               cycleSettingsExtension: cycleSettingsExtension,
               forcedDateTimeRange: forcedDateTimeRange,
+              attributeLinked: attributeLinked,
             ) &
-            onlyShowBasedOnTimeRange(transactions, startDate, null, null) &
-            evaluateIfNull(
-                transactions.income.equals(isIncome ?? true), isIncome, true) &
-            onlyShowBasedOnIncome(transactions, isIncome));
+            onlyShowBasedOnTimeRange(transactions, startDate, null, null,
+                attributeLinked: attributeLinked) &
+            onlyShowBasedOnIncome(transactions, isIncome,
+                attributeLinked: attributeLinked,
+                itemsOnCategorySide: itemsOnCategorySide));
       mergedStreams.add(query
           .map((row) => TotalWithCount(
               total: (row.read(totalAmt) ?? 0) *
-                  (amountRatioToPrimaryCurrency(allWallets, wallet.currency)),
+                  flow.factor,
               count: row.read(totalCount) ?? 0))
           .watchSingle());
     }
@@ -6797,7 +7633,9 @@ class FinanceDatabase extends _$FinanceDatabase {
   }) {
     List<Stream<TotalWithCount?>> mergedStreams = [];
     for (TransactionWallet wallet in allWallets.list) {
-      final totalAmt = transactions.amount.sum();
+      final flow = flowAmount(this, transactions,
+          accountCurrency: wallet.currency, to: primaryCurrency(allWallets));
+      final totalAmt = flow.amount.sum();
       final totalCount = transactions.transactionPk.count();
       final $CategoriesTable subCategories = alias(categories, 'subCategories');
       final query = selectOnly(transactions)
@@ -6850,7 +7688,7 @@ class FinanceDatabase extends _$FinanceDatabase {
       mergedStreams.add(query
           .map((row) => TotalWithCount(
               total: (row.read(totalAmt) ?? 0) *
-                  (amountRatioToPrimaryCurrency(allWallets, wallet.currency)),
+                  flow.factor,
               count: row.read(totalCount) ?? 0))
           .watchSingle());
     }
@@ -6934,7 +7772,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                   // Only apply this tab specific total when searching
                   : ((objectives.name
                       .collate(Collate.noCase)
-                      .like("%" + (searchString ?? "") + "%")))) &
+                      .like("%" + searchString + "%")))) &
               transactions.paid.equals(true) &
               transactions.walletFk.equals(wallet.walletPk) &
               (isCredit == null
@@ -7000,7 +7838,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                 // Only apply this tab specific total when searching
                 : (objectives.name
                     .collate(Collate.noCase)
-                    .like("%" + (searchString ?? "") + "%"))) &
+                    .like("%" + searchString + "%"))) &
             (isCredit == null
                 ? Constant(true)
                 : isCredit
@@ -7058,7 +7896,9 @@ class FinanceDatabase extends _$FinanceDatabase {
   }) {
     List<Stream<TotalWithCount?>> mergedStreams = [];
     for (TransactionWallet wallet in allWallets.list) {
-      final totalAmt = transactions.amount.sum();
+      final flow = flowAmount(this, transactions,
+          accountCurrency: wallet.currency, to: primaryCurrency(allWallets));
+      final totalAmt = flow.amount.sum();
       final totalCount = transactions.transactionPk.count();
       final $CategoriesTable subCategories = alias(categories, 'subCategories');
       final query = selectOnly(transactions)
@@ -7094,7 +7934,7 @@ class FinanceDatabase extends _$FinanceDatabase {
         // print(row.rawData.data);
         return TotalWithCount(
             total: (row.read(totalAmt) ?? 0) *
-                (amountRatioToPrimaryCurrency(allWallets, wallet.currency)),
+                flow.factor,
             count: row.read(totalCount) ?? 0);
       }).watchSingle());
     }
@@ -7304,12 +8144,111 @@ class FinanceDatabase extends _$FinanceDatabase {
     SearchFilters? searchFilters,
     DateTimeRange? forcedDateTimeRange,
   }) {
+    return totalDoubleStream(_sumsBeforeStartDate(
+      start,
+      categoryFks,
+      allCategories,
+      isPaidOnly,
+      isIncome,
+      budgetTransactionFilters,
+      memberTransactionFilters,
+      member: member,
+      onlyShowTransactionsBelongingToBudgetPk:
+          onlyShowTransactionsBelongingToBudgetPk,
+      budget: budget,
+      walletPks: walletPks,
+      allWallets: allWallets,
+      followCustomPeriodCycle: followCustomPeriodCycle,
+      cycleSettingsExtension: cycleSettingsExtension,
+      searchFilters: searchFilters,
+      forcedDateTimeRange: forcedDateTimeRange,
+      flowTo: primaryCurrency(allWallets),
+    ));
+  }
+
+  // Returns the balance of each currency before `start`: the sums of the rows that match the graph's
+  // filters, by account currency, unconverted. The net worth graph values them at each point's date.
+  Stream<Map<String, double>> watchBalancesBeforeDateByCurrency(
+    DateTime start,
+    List<String> categoryFks,
+    bool allCategories,
+    bool isPaidOnly,
+    bool? isIncome,
+    List<BudgetTransactionFilters>? budgetTransactionFilters,
+    List<String>? memberTransactionFilters, {
+    String? member,
+    String? onlyShowTransactionsBelongingToBudgetPk,
+    Budget? budget,
+    List<String>? walletPks,
+    required AllWallets allWallets,
+    bool followCustomPeriodCycle = false,
+    String cycleSettingsExtension = "",
+    SearchFilters? searchFilters,
+    DateTimeRange? forcedDateTimeRange,
+  }) {
+    List<TransactionWallet> wallets = allWallets.list;
+    List<Stream<double?>> sums = _sumsBeforeStartDate(
+      start,
+      categoryFks,
+      allCategories,
+      isPaidOnly,
+      isIncome,
+      budgetTransactionFilters,
+      memberTransactionFilters,
+      member: member,
+      onlyShowTransactionsBelongingToBudgetPk:
+          onlyShowTransactionsBelongingToBudgetPk,
+      budget: budget,
+      walletPks: walletPks,
+      allWallets: allWallets,
+      followCustomPeriodCycle: followCustomPeriodCycle,
+      cycleSettingsExtension: cycleSettingsExtension,
+      searchFilters: searchFilters,
+      forcedDateTimeRange: forcedDateTimeRange,
+      flowTo: null,
+    );
+    if (sums.isEmpty) return Stream.value({});
+    return StreamZip(sums).map((totals) {
+      Map<String, double> byCurrency = {};
+      for (int i = 0; i < wallets.length; i++) {
+        String currency = wallets[i].currency ?? "";
+        byCurrency[currency] = (byCurrency[currency] ?? 0) + (totals[i] ?? 0);
+      }
+      return byCurrency;
+    });
+  }
+
+  // One stream per account: the sum of its rows before `start` that match the graph's filters. With
+  // `flowTo`, rows convert to it as flows; without, the sums stay in each account's currency.
+  List<Stream<double?>> _sumsBeforeStartDate(
+    DateTime start,
+    List<String> categoryFks,
+    bool allCategories,
+    bool isPaidOnly,
+    bool? isIncome,
+    List<BudgetTransactionFilters>? budgetTransactionFilters,
+    List<String>? memberTransactionFilters, {
+    String? member,
+    String? onlyShowTransactionsBelongingToBudgetPk,
+    Budget? budget,
+    List<String>? walletPks,
+    required AllWallets allWallets,
+    bool followCustomPeriodCycle = false,
+    String cycleSettingsExtension = "",
+    SearchFilters? searchFilters,
+    DateTimeRange? forcedDateTimeRange,
+    String? flowTo,
+  }) {
     // the date, which acts as the end point and everything before this day is inclusive
     // for onlyShowBasedOnTimeRange, but we don't want to include this day
     DateTime startDate = start.justDay(dayOffset: -1);
     List<Stream<double?>> mergedStreams = [];
     for (TransactionWallet wallet in allWallets.list) {
-      final totalAmt = transactions.amount.sum(
+      final flow = flowTo == null
+          ? (amount: transactions.amount, factor: 1.0)
+          : flowAmount(this, transactions,
+              accountCurrency: wallet.currency, to: flowTo);
+      final totalAmt = flow.amount.sum(
           filter:
               evaluateIfNull(transactions.paid.equals(true), isPaidOnly, true));
       final query = selectOnly(transactions)
@@ -7344,13 +8283,12 @@ class FinanceDatabase extends _$FinanceDatabase {
             onlyShowBasedOnWalletFks(transactions, walletPks) &
             onlyShowBasedOnIncome(transactions, isIncome));
       mergedStreams.add(query
-          .map((row) =>
-              (row.read(totalAmt) ?? 0) *
-              (amountRatioToPrimaryCurrency(allWallets, wallet.currency)))
+          .map((row) => (row.read(totalAmt) ?? 0) * flow.factor)
           .watchSingle());
     }
-    return totalDoubleStream(mergedStreams);
+    return mergedStreams;
   }
+
 
   Future<Transaction> getTransactionFromPk(String transactionPk) {
     return (select(transactions)
@@ -7368,6 +8306,44 @@ class FinanceDatabase extends _$FinanceDatabase {
     return (select(transactions)
           ..where((t) => t.transactionPk.isIn(transactionPks)))
         .get();
+  }
+
+  // Watches the transactions with the given keys, in no particular order.
+  Stream<List<Transaction>> watchTransactionsByPks(
+      List<String> transactionPks) {
+    return (select(transactions)
+          ..where((t) => t.transactionPk.isIn(transactionPks)))
+        .watch();
+  }
+
+  // Watches the latest transactions, newest first. A non-empty search keeps
+  // the ones whose title, note or category name contains it.
+  Stream<List<Transaction>> watchRecentTransactions(
+      {String search = "", int limit = 50}) {
+    final query = select(transactions).join([
+      leftOuterJoin(categories,
+          categories.categoryPk.equalsExp(transactions.categoryFk)),
+    ]);
+    // Lists past and today's transactions only, newest first.
+    DateTime now = DateTime.now();
+    query.where(transactions.dateCreated
+        .isSmallerThanValue(DateTime(now.year, now.month, now.day + 1)));
+    String searchFor = search.trim();
+    if (searchFor != "") {
+      query.where(
+        transactions.name.collate(Collate.noCase).like("%" + searchFor + "%") |
+            transactions.note
+                .collate(Collate.noCase)
+                .like("%" + searchFor + "%") |
+            categories.name.collate(Collate.noCase).like("%" + searchFor + "%"),
+      );
+    }
+    query
+      ..orderBy([OrderingTerm.desc(transactions.dateCreated)])
+      ..limit(limit);
+    return query
+        .watch()
+        .map((rows) => rows.map((row) => row.readTable(transactions)).toList());
   }
 
   Future<List<Transaction>> getTransactionsSortedFromPk(
@@ -7390,6 +8366,10 @@ class FinanceDatabase extends _$FinanceDatabase {
     streamGroup.add(select(associatedTitles).watch());
     streamGroup.add(select(objectives).watch());
     streamGroup.add(select(scannerTemplates).watch());
+    streamGroup.add(select(tags).watch());
+    streamGroup.add(select(customCurrencies).watch());
+    streamGroup.add(select(customRates).watch());
+    streamGroup.add(select(pinnedTransactions).watch());
     return streamGroup.stream;
   }
 
@@ -7445,15 +8425,36 @@ class FinanceDatabase extends _$FinanceDatabase {
     return (select(deleteLogs)).watch();
   }
 
-  Stream<List<TransactionWithCount>> getCommonTransactions() {
+  // Groups the plain transactions of the last 60 days by category and title,
+  // most repeated first, then most recent. Each entry is the latest
+  // transaction of its group: with a single MAX() in the select list, SQLite
+  // takes the bare columns from the row holding that maximum.
+  // Rows listed in excludePks are left out before grouping, so a group with
+  // an excluded latest row shows its next latest one.
+  Stream<List<TransactionWithCount>> getCommonTransactions({
+    int limit = 5,
+    List<String> excludePks = const [],
+  }) {
     // Database dates stored in seconds since epoch
-    final int threeMonthsAgo =
+    final int twoMonthsAgo =
         DateTime.now().subtract(Duration(days: 60)).millisecondsSinceEpoch ~/
             1000;
+    String excludeClause = excludePks.isEmpty
+        ? ''
+        : ' AND transaction_pk NOT IN (' +
+            List.filled(excludePks.length, '?').join(', ') +
+            ')';
 
     return customSelect(
       // and name != \'\' (users may use subcategory transactions that are repeated, might not have a title)
-      'SELECT *, COUNT(*) as "count" FROM transactions WHERE date_created >= $threeMonthsAgo and type IS NULL GROUP BY transactions.category_fk, transactions.name ORDER BY count DESC, MAX(date_created) DESC LIMIT 5',
+      'SELECT *, COUNT(*) AS "count", MAX(date_created) AS "latest_date" FROM transactions WHERE date_created >= ? AND type IS NULL' +
+          excludeClause +
+          ' GROUP BY category_fk, name ORDER BY "count" DESC, "latest_date" DESC LIMIT ?',
+      variables: [
+        Variable.withInt(twoMonthsAgo),
+        for (String pk in excludePks) Variable.withString(pk),
+        Variable.withInt(limit),
+      ],
       readsFrom: {transactions},
     ).watch().map((rows) {
       return rows
@@ -7529,11 +8530,29 @@ class FinanceDatabase extends _$FinanceDatabase {
 
   // This corresponds to the logic set out when adding a transaction
   // A comparison is made with what fields are replaced
+  // Copies the edited leg of a transfer onto its other leg. When the legs use
+  // different currencies and [editedLegBefore] holds the edited leg's earlier
+  // amount, the other leg scales by the same factor, so the transfer keeps its
+  // own exchange rate.
   Future updateCloselyRelatedBalanceTransfer(
     AllWallets allWallets,
     Transaction originalBalanceCorrection,
-    Transaction closeBalanceCorrection,
-  ) async {
+    Transaction closeBalanceCorrection, {
+    Transaction? editedLegBefore,
+  }) async {
+    String? editedCurrency =
+        allWallets.indexedByPk[originalBalanceCorrection.walletFk]?.currency;
+    String? otherCurrency =
+        allWallets.indexedByPk[closeBalanceCorrection.walletFk]?.currency;
+    double? scaledAmount;
+    if (editedLegBefore != null &&
+        editedLegBefore.amount != 0 &&
+        editedCurrency != otherCurrency) {
+      scaledAmount = closeBalanceCorrection.amount.abs() *
+          (originalBalanceCorrection.amount.abs() /
+              editedLegBefore.amount.abs()) *
+          (closeBalanceCorrection.income ? 1 : -1);
+    }
     closeBalanceCorrection = originalBalanceCorrection.copyWith(
       // Don't change the paired transactionFk either
       pairedTransactionFk: Value(closeBalanceCorrection.pairedTransactionFk),
@@ -7544,7 +8563,8 @@ class FinanceDatabase extends _$FinanceDatabase {
       income: closeBalanceCorrection.income,
       objectiveFk: Value(closeBalanceCorrection.objectiveFk),
       objectiveLoanFk: Value(closeBalanceCorrection.objectiveLoanFk),
-      amount: originalBalanceCorrection.amount.abs() *
+      amount: scaledAmount ??
+          originalBalanceCorrection.amount.abs() *
           double.parse(
             (closeBalanceCorrection.income
                     ? getAmountRatioWalletTransferTo(
@@ -7562,7 +8582,6 @@ class FinanceDatabase extends _$FinanceDatabase {
                 .toString(),
           ),
     );
-    print(closeBalanceCorrection);
     return await createOrUpdateTransaction(closeBalanceCorrection,
         insert: false);
   }

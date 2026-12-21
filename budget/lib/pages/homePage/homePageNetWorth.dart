@@ -7,6 +7,7 @@ import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/pages/walletDetailsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/util/keepAliveClientMixin.dart';
@@ -50,8 +51,7 @@ class HomePageNetWorth extends StatelessWidget {
                           homePageStateKey.currentState?.refreshState();
                         },
                         label: "net-worth".tr(),
-                        getTextColor: appStateSettings["netTotalsColorful"] !=
-                                true
+                        getTextColor: !colorfulTotals()
                             ? null
                             : (double amount) {
                                 double? roundedWalletWithTotal =
@@ -63,8 +63,7 @@ class HomePageNetWorth extends StatelessWidget {
                                                             "selectedWalletPk"]]
                                                     ?.decimals ??
                                                 2)));
-                                return appStateSettings["netTotalsColorful"] ==
-                                        true
+                                return colorfulTotals()
                                     ? (roundedWalletWithTotal == 0
                                         ? getColor(context, "black")
                                         : amount > 0
@@ -80,6 +79,7 @@ class HomePageNetWorth extends StatelessWidget {
                         totalWithCountStream:
                             database.watchTotalWithCountOfWallet(
                           isIncome: null,
+                          asBalance: true,
                           allWallets: Provider.of<AllWallets>(context),
                           followCustomPeriodCycle: true,
                           cycleSettingsExtension: "NetWorth",

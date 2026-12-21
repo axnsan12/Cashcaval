@@ -13,6 +13,13 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/incomeAmountArrow.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart';
+import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/struct/listGrouping.dart';
+import 'package:budget/widgets/transactionEntry/compositeRows.dart';
+import 'package:budget/widgets/transactionEntry/swipeToSplit.dart';
+import 'package:budget/struct/transactionSort.dart';
+import 'package:budget/widgets/transactionEntry/transferPairHeader.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/noResults.dart';
@@ -27,6 +34,8 @@ import 'package:implicitly_animated_reorderable_list/transitions.dart';
 import 'package:provider/provider.dart';
 import 'package:sliver_tools/sliver_tools.dart';
 import 'package:budget/struct/currencyFunctions.dart';
+import 'package:budget/struct/datedRates.dart';
+import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/struct/randomConstants.dart';
 import 'package:sticky_and_expandable_list/sticky_and_expandable_list.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -81,6 +90,7 @@ class TransactionEntries extends StatefulWidget {
     this.showExcludedBudgetTag,
     this.enableFutureTransactionsCollapse = true,
     this.initialLoadLimit,
+    this.sort,
     super.key,
   });
   final TransactionEntriesRenderType renderType;
@@ -124,6 +134,9 @@ class TransactionEntries extends StatefulWidget {
   final bool enableFutureTransactionsCollapse;
   // Note this limit restricts the net total calculation for the list!
   final int? initialLoadLimit;
+  // Orders the list; null keeps date created, newest first. Orders other than
+  // date created draw one flat list without date banners or day totals.
+  final TransactionSort? sort;
 
   @override
   State<TransactionEntries> createState() => _TransactionEntriesState();
@@ -137,13 +150,69 @@ class _TransactionEntriesState extends State<TransactionEntries> {
               : false
           : true;
 
+  // How each entry of the lists being built renders, by transaction key: as a
+  // transfer leg, a composite's header or item, or a single row.
+  Map<String, ListGroupedEntry<TransactionWithCategory>> groupedRoles = {};
+  AllComposites composites = AllComposites.empty();
+
+  bool get groupsByDay => widget.sort?.groupsByDay ?? true;
+
   Widget createTransactionEntry(
     List<TransactionWithCategory> transactionListForDay,
     TransactionWithCategory item,
     int index,
     bool enableFutureTransactionsDivider,
   ) {
-    return TransactionEntry(
+    ListGroupedEntry<TransactionWithCategory>? grouped =
+        groupedRoles[item.transaction.transactionPk];
+    if (grouped != null && grouped.isCompositeRow) {
+      return CompositeListEntry(
+        key: ValueKey(item.transaction.transactionPk),
+        entry: grouped,
+        composites: composites,
+        listID: widget.listID,
+        allowSelect: widget.allowSelect,
+        onSelected: (Transaction transaction, bool selected) {
+          widget.onSelected?.call(transaction, selected);
+        },
+        useHorizontalPaddingConstrained: widget.useHorizontalPaddingConstrained,
+        enableFutureTransactionsDivider: enableFutureTransactionsDivider,
+        containerColor: widget.transactionBackgroundColor,
+        onHeaderTap: () => openCompositeEditor(context, grouped.compositePk!),
+        openItem: (TransactionWithCategory entry) => openCompositeEditor(
+            context, grouped.compositePk!,
+            itemPk: entry.transaction.transactionPk),
+      );
+    }
+    // A lone item opens its composite's editor with its sheet, and a leg with its item's sheet.
+    String? compositePk = grouped?.compositePk;
+    String? itemPk = item.transaction.compositeFk != null
+        ? item.transaction.transactionPk
+        : composites.itemByLegPk[item.transaction.transactionPk]?.transactionPk;
+    bool transferLeg = grouped?.role == ListEntryRole.transferFirst ||
+        grouped?.role == ListEntryRole.transferSecond;
+    bool linkedChild = grouped?.role == ListEntryRole.linkedChild;
+    Widget row = TransactionEntry(
+      nestedUnderTarget: linkedChild,
+      customPadding: linkedChild
+          ? const EdgeInsetsDirectional.only(
+              start: 13 + compositeLeadingWidth, end: 13)
+          : null,
+      transferLegRow: transferLeg,
+      transferPartner: transferLeg ? grouped?.partner?.transaction : null,
+      aboveWidget: grouped?.role == ListEntryRole.transferFirst
+          ? TransferPairHeader(
+              outgoing: item.transaction,
+              incoming: grouped!.partner!.transaction,
+              category: item.category,
+            )
+          : null,
+      receiptChip: grouped == null
+          ? null
+          : receiptChipLabel(context, grouped, composites, item.transaction),
+      onOpen: compositePk == null
+          ? null
+          : () => openCompositeEditor(context, compositePk, itemPk: itemPk),
       transactionBefore:
           nullIfIndexOutOfRange(transactionListForDay, index - 1)?.transaction,
       transactionAfter:
@@ -172,6 +241,42 @@ class _TransactionEntriesState extends State<TransactionEntries> {
       showExcludedBudgetTag: widget.showExcludedBudgetTag,
       enableFutureTransactionsDivider: enableFutureTransactionsDivider,
     );
+    // A linked row hangs from the row it is linked to, right above it.
+    if (linkedChild) {
+      // The connector's column sits under the icon of the row above: the row's 13 of padding and the
+      // 8 inside it. It starts a little above this row, so the line meets that icon.
+      return Stack(
+        key: ValueKey("linked-child-" + item.transaction.transactionPk),
+        clipBehavior: Clip.none,
+        children: [
+          row,
+          PositionedDirectional(
+            start: getHorizontalPaddingConstrained(context,
+                    enabled: widget.useHorizontalPaddingConstrained) +
+                13 +
+                8,
+            top: -18,
+            bottom: 0,
+            width: compositeLeadingWidth,
+            child: LinkedRowConnector(last: grouped!.lastItem),
+          ),
+        ],
+      );
+    }
+    // A plain row slides towards its start edge to reveal Split.
+    if (grouped == null && canSplit(item.transaction)) {
+      return SwipeToSplit(
+        key: ValueKey("split-" + item.transaction.transactionPk),
+        listID: widget.listID,
+        enabled: widget.allowSelect,
+        horizontalPadding: getHorizontalPaddingConstrained(context,
+                enabled: widget.useHorizontalPaddingConstrained) +
+            13,
+        onSplit: () => openSplitEditor(context, item.transaction),
+        child: row,
+      );
+    }
+    return row;
   }
 
   Widget transactionEntryListBuilder(double? initialNetValue) {
@@ -191,6 +296,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
         searchFilters: widget.searchFilters,
         limit: widget.limit,
         budget: widget.budget,
+        sort: widget.sort,
       ),
       builder: (context, snapshot) {
         if (snapshot.data != null && snapshot.hasData) {
@@ -207,6 +313,23 @@ class _TransactionEntriesState extends State<TransactionEntries> {
           Widget totalCashFlowWidget = SizedBox.shrink();
           Widget viewAllTransactionsWidget = SizedBox.shrink();
           double netSpent = initialNetValue ?? 0;
+          // Day totals convert each row at its day's rate, in the budget's currency on a budget
+          // page. Reading the rates here rebuilds the list when they change.
+          DatedRates rates = watchDatedRatesOf(context);
+          String? totalsCurrency = widget.budget == null
+              ? null
+              : budgetCurrency(Provider.of<AllWallets>(context), widget.budget!);
+          // Oldest-first date order walks the days forwards, so the running
+          // net starts before the first day and each banner adds its day.
+          bool oldestFirst = groupsByDay && widget.sort?.descending == false;
+          if (oldestFirst) {
+            for (TransactionWithCategory entry in snapshot.data ?? []) {
+              if (entry.transaction.paid == false) continue;
+              netSpent -= transactionAmountInTotal(Provider.of<AllWallets>(context),
+                    entry.transaction,
+                    to: totalsCurrency, rates: rates);
+            }
+          }
           double totalSpent = 0;
           double totalIncome = 0;
           double totalExpense = 0;
@@ -220,8 +343,11 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                   transactionWithCategory.transaction.transactionPk)
               .toSet());
 
+          // The future header sits at the top, so only newest-first date
+          // order collapses future transactions under it.
           bool enableFutureTransactionsDivider =
               widget.enableFutureTransactionsCollapse &&
+                  (widget.sort?.newestFirst ?? true) &&
                   futureTransactionPks.length >= 3;
           bool notYetAddedPastTransactionsDivider = true;
 
@@ -277,18 +403,25 @@ class _TransactionEntriesState extends State<TransactionEntries> {
           }
           int currentTotalIndex = 0;
 
+          groupedRoles = {};
+          composites = allCompositesOf(context);
           List<TransactionWithCategory> transactionListForDay = [];
           double totalSpentForDay = 0;
           double totalSpentForDayWithBalanceCorrection = 0;
           DateTime? currentDate;
           int totalPastUniqueDays = 0;
 
-          for (TransactionWithCategory transactionWithCategory in data ?? []) {
+          // Returns the group of an entry: its day, or one shared group for
+          // the whole flat list.
+          DateTime groupOf(TransactionWithCategory entry) => groupsByDay
+              ? entry.transaction.dateCreated.justDay()
+              : DateTime(0);
+
+          for (TransactionWithCategory transactionWithCategory in data) {
             if (widget.pastDaysLimitToShow != null &&
                 totalPastUniqueDays > widget.pastDaysLimitToShow!) break;
 
-            DateTime currentTransactionDate =
-                transactionWithCategory.transaction.dateCreated.justDay();
+            DateTime currentTransactionDate = groupOf(transactionWithCategory);
             if (currentDate == null) {
               currentDate = currentTransactionDate;
               if (currentDate.millisecondsSinceEpoch <
@@ -299,18 +432,16 @@ class _TransactionEntriesState extends State<TransactionEntries> {
               if (transactionWithCategory.transaction.paid) {
                 // Include balance correction when calculating the net
                 totalSpentForDayWithBalanceCorrection +=
-                    transactionWithCategory.transaction.amount *
-                        (amountRatioToPrimaryCurrencyGivenPk(
-                            Provider.of<AllWallets>(context),
-                            transactionWithCategory.transaction.walletFk));
+                    transactionAmountInTotal(Provider.of<AllWallets>(context),
+                    transactionWithCategory.transaction,
+                    to: totalsCurrency, rates: rates);
               }
               if (transactionWithCategory.transaction.paid &&
                   transactionWithCategory.transaction.categoryFk != "0") {
                 double amountForDay =
-                    transactionWithCategory.transaction.amount *
-                        (amountRatioToPrimaryCurrencyGivenPk(
-                            Provider.of<AllWallets>(context),
-                            transactionWithCategory.transaction.walletFk));
+                    transactionAmountInTotal(Provider.of<AllWallets>(context),
+                    transactionWithCategory.transaction,
+                    to: totalsCurrency, rates: rates);
                 totalSpentForDay += amountForDay;
                 if (amountForDay < 0) {
                   totalExpense += amountForDay;
@@ -321,18 +452,43 @@ class _TransactionEntriesState extends State<TransactionEntries> {
               }
             }
 
-            DateTime? nextTransactionDate = totalNumberTransactions ==
-                    currentTotalIndex + 1
-                ? null
-                : data[currentTotalIndex + 1].transaction.dateCreated.justDay();
+            DateTime? nextTransactionDate =
+                totalNumberTransactions == currentTotalIndex + 1
+                    ? null
+                    : groupOf(data[currentTotalIndex + 1]);
 
             if (nextTransactionDate == null ||
                 nextTransactionDate != currentTransactionDate) {
+              // A flat list is one group, so the two legs of a transfer, and
+              // the items of a composite, stay together in every order, at the
+              // place of the entry that sorts first.
               if (transactionListForDay.length > 0) {
-                int daysDifference = DateTime.now()
-                    .justDay()
-                    .difference(currentTransactionDate)
-                    .inDays;
+                List<ListGroupedEntry<TransactionWithCategory>> grouped =
+                    groupListEntries<TransactionWithCategory>(
+                  transactionListForDay,
+                  (item) => item.transaction,
+                  composites,
+                  groupTransfers:
+                      appStateSettings["balanceTransferGroupTransfers"] != false,
+                );
+                transactionListForDay = [
+                  for (ListGroupedEntry<TransactionWithCategory> entry
+                      in grouped)
+                    entry.item
+                ];
+                for (ListGroupedEntry<TransactionWithCategory> entry
+                    in grouped) {
+                  if (entry.role != ListEntryRole.single ||
+                      entry.compositePk != null)
+                    groupedRoles[entry.item.transaction.transactionPk] = entry;
+                }
+              }
+              if (transactionListForDay.length > 0) {
+                if (oldestFirst) {
+                  netSpent += totalSpentForDayWithBalanceCorrection;
+                }
+                int daysDifference = calendarDayDifference(
+                    currentTransactionDate, DateTime.now());
 
                 Widget? pastTransactionsDivider =
                     enableFutureTransactionsDivider &&
@@ -351,7 +507,8 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                 if (pastTransactionsDivider != null)
                   notYetAddedPastTransactionsDivider = false;
 
-                Widget dateDividerWidget = widget.includeDateDivider == false
+                Widget dateDividerWidget = widget.includeDateDivider == false ||
+                        groupsByDay == false
                     ? SizedBox.shrink()
                     : CollapseFutureTransactions(
                         alwaysExpanded:
@@ -376,11 +533,13 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                             info:
                                 appStateSettings["netSpendingDayTotal"] == true
                                     ? convertToMoney(
+                                        currencyKey: totalsCurrency,
                                         Provider.of<AllWallets>(context),
                                         netSpent,
                                       )
                                     : transactionListForDay.length > 1
                                         ? convertToMoney(
+                                            currencyKey: totalsCurrency,
                                             Provider.of<AllWallets>(context),
                                             totalSpentForDay)
                                         : ""),
@@ -495,7 +654,9 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                 currentDate = null;
                 transactionListForDay = [];
                 totalSpent += totalSpentForDayWithBalanceCorrection;
-                netSpent = netSpent - totalSpentForDayWithBalanceCorrection;
+                if (oldestFirst == false) {
+                  netSpent = netSpent - totalSpentForDayWithBalanceCorrection;
+                }
                 totalSpentForDay = 0;
                 totalSpentForDayWithBalanceCorrection = 0;
               }
@@ -520,6 +681,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
                         text: "total-cash-flow".tr() +
                             ": " +
                             convertToMoney(
+                                currencyKey: totalsCurrency,
                                 Provider.of<AllWallets>(context), totalSpent) +
                             "\n" +
                             totalNumberTransactions.toString() +
@@ -693,8 +855,8 @@ class _TransactionEntriesState extends State<TransactionEntries> {
 
   @override
   Widget build(BuildContext context) {
-    if (appStateSettings["netSpendingDayTotal"] == false)
-      return transactionEntryListBuilder(null);
+    if (appStateSettings["netSpendingDayTotal"] == false ||
+        groupsByDay == false) return transactionEntryListBuilder(null);
     return StreamBuilder<double?>(
       // Use a reference point and subtract the totals of the transactions from this reference point to
       // get the net at that point in time

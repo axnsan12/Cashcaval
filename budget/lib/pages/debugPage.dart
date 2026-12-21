@@ -138,18 +138,6 @@ class DebugPage extends StatelessWidget {
               : Icons.rotate_90_degrees_cw_rounded,
         ),
         SettingsContainerSwitch(
-          title: "Large Transaction Entry".tr(),
-          description: "Show more information in a transaction entry".tr(),
-          onSwitched: (value) {
-            updateSettings("nonCompactTransactions", value,
-                updateGlobalState: true, pagesNeedingRefresh: [0, 1, 2, 3]);
-          },
-          initialValue: appStateSettings["nonCompactTransactions"] == true,
-          icon: appStateSettings["outlinedIcons"]
-              ? Icons.web_asset_outlined
-              : Icons.web_asset_rounded,
-        ),
-        SettingsContainerSwitch(
           title: "Restrict amount transactions loaded".tr(),
           description:
               "Load a small number of transactions when loading a page initially, a view all button will appear at the bottom to load all. Only applies to some pages."
@@ -251,19 +239,6 @@ class DebugPage extends StatelessWidget {
               ? Icons.vibration_outlined
               : Icons.vibration_rounded,
         ),
-        if (getPlatform(ignoreEmulation: true) == PlatformOS.isAndroid)
-          SettingsContainerSwitch(
-            onSwitched: (value) async {
-              await updateSettings("notificationScanningDebug", value,
-                  updateGlobalState: false);
-            },
-            title: "Notification Transactions",
-            description: "Still in testing, enables the settings option",
-            initialValue: appStateSettings["notificationScanningDebug"] == true,
-            icon: appStateSettings["outlinedIcons"]
-                ? Icons.edit_notifications_outlined
-                : Icons.edit_notifications_rounded,
-          ),
         SettingsContainerSwitch(
           onSwitched: (value) async {
             updateSettings("colorTintCategoryIcon", value,
@@ -276,76 +251,6 @@ class DebugPage extends StatelessWidget {
           icon: appStateSettings["outlinedIcons"]
               ? Icons.category_outlined
               : Icons.category_rounded,
-        ),
-        SettingsContainerSwitch(
-          onSwitched: (value) async {
-            updateSettings("accountColorfulAmountsWithArrows", value,
-                updateGlobalState: true);
-          },
-          title: "Colorful Arrow Account Totals",
-          description:
-              "Use an arrow and color to indicate the polarity of account totals on home",
-          initialValue:
-              appStateSettings["accountColorfulAmountsWithArrows"] == true,
-          icon: appStateSettings["outlinedIcons"]
-              ? Icons.swap_vert_outlined
-              : Icons.swap_vert_rounded,
-        ),
-        SettingsContainerSwitch(
-          title: "Colorful Net Totals".tr(),
-          description:
-              "Negative totals indicated with red, positive with green",
-          onSwitched: (value) {
-            updateSettings("netTotalsColorful", value, updateGlobalState: true);
-          },
-          initialValue: appStateSettings["netTotalsColorful"] == true,
-          icon: appStateSettings["outlinedIcons"]
-              ? Icons.format_color_text_outlined
-              : Icons.format_color_text_rounded,
-        ),
-        DangerousDebugFlag(
-          child: SettingsContainerSwitch(
-            onSwitched: (value) async {
-              updateSettings("emailScanning", value,
-                  updateGlobalState: false, pagesNeedingRefresh: [3]);
-            },
-            title: "Enable Email Scanning",
-            description: "Not verified by Google. Still in testing.",
-            initialValue: appStateSettings["emailScanning"] == true,
-            icon: appStateSettings["outlinedIcons"]
-                ? Icons.mark_email_unread_outlined
-                : Icons.mark_email_unread_rounded,
-          ),
-        ),
-        DangerousDebugFlag(
-          child: SettingsContainerSwitch(
-            onSwitched: (value) async {
-              updateSettings("emailScanningPullToRefresh", value,
-                  pagesNeedingRefresh: [], updateGlobalState: false);
-            },
-            title: "Email Scanning Pull to Refresh",
-            description: "May increase API usage",
-            initialValue:
-                appStateSettings["emailScanningPullToRefresh"] == true,
-            icon: appStateSettings["outlinedIcons"]
-                ? Icons.mark_email_unread_outlined
-                : Icons.mark_email_unread_rounded,
-          ),
-        ),
-        DangerousDebugFlag(
-          child: SettingsContainerSwitch(
-            onSwitched: (value) async {
-              updateSettings("sharedBudgets", value,
-                  updateGlobalState: true, pagesNeedingRefresh: [0, 1, 2, 3]);
-            },
-            title: "Enable Shared Budgets",
-            description:
-                "In testing, share budgets and transactions with other users.",
-            initialValue: appStateSettings["sharedBudgets"] == true,
-            icon: appStateSettings["outlinedIcons"]
-                ? Icons.share_outlined
-                : Icons.share_rounded,
-          ),
         ),
         SettingsContainerSwitch(
           enableBorderRadius: true,
@@ -523,10 +428,6 @@ class DebugPage extends StatelessWidget {
                 label: "Redo migration (from db 37 above)",
                 onTap: () async {
                   await database.customStatement('PRAGMA user_version = 37');
-                  if (kIsWeb) {
-                    final html.Storage localStorage = html.window.localStorage;
-                    localStorage["moor_db_version_db"] = "37";
-                  }
                   restartAppPopup(context);
                 },
               ),
@@ -584,10 +485,8 @@ class DebugPage extends StatelessWidget {
               ),
               SizedBox(height: 20),
               Button(
-                  label: "Force full sync",
+                  label: "Sync now",
                   onTap: () async {
-                    sharedPreferences.setString(
-                        "dateOfLastSyncedWithClient", "{}");
                     runAllCloudFunctions(context);
                   }),
               SizedBox(height: 20),

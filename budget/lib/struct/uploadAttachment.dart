@@ -1,5 +1,6 @@
-import 'dart:io';
+import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/driveFolders.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openPopup.dart';
@@ -34,7 +35,7 @@ Future<String?> getPhotoAndUpload({required ImageSource source}) async {
       print(
           "Error uploading file, trying again and requesting new permissions " +
               e.toString());
-      await signOutGoogle();
+      await signOutGoogle(forgetAccount: false);
       await signInGoogle(drivePermissionsAttachments: true);
       return await uploadFileToDrive(
           fileBytes: fileBytes, fileName: photo.name, mediaStream: mediaStream);
@@ -56,17 +57,10 @@ Future<String?> getPhotoAndUpload({required ImageSource source}) async {
 
 Future<String?> getFileAndUpload() async {
   dynamic result = await openLoadingPopupTryCatch(() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles();
-    if (result == null) throw ("no-file-selected".tr());
+    PlatformFile? pickedFile = await FilePicker.pickFile();
+    if (pickedFile == null) throw ("no-file-selected".tr());
 
-    Uint8List fileBytes;
-
-    if (kIsWeb) {
-      fileBytes = result.files.single.bytes!;
-    } else {
-      File file = File(result.files.single.path ?? "");
-      fileBytes = await file.readAsBytes();
-    }
+    Uint8List fileBytes = await pickedFile.readAsBytes();
 
     late Stream<List<int>> mediaStream;
     mediaStream = Stream.value(fileBytes);
@@ -74,18 +68,18 @@ Future<String?> getFileAndUpload() async {
     try {
       return await uploadFileToDrive(
         fileBytes: fileBytes,
-        fileName: result.files.single.name,
+        fileName: pickedFile.name,
         mediaStream: mediaStream,
       );
     } catch (e) {
       print(
           "Error uploading file, trying again and requesting new permissions " +
               e.toString());
-      await signOutGoogle();
+      await signOutGoogle(forgetAccount: false);
       await signInGoogle(drivePermissionsAttachments: true);
       return await uploadFileToDrive(
         fileBytes: fileBytes,
-        fileName: result.files.single.name,
+        fileName: pickedFile.name,
         mediaStream: mediaStream,
       );
     }
@@ -104,40 +98,55 @@ Future<String?> getFileAndUpload() async {
   return null;
 }
 
+// Uploads prepared receipt photos to the user's Drive and returns their links, in order. When the
+// first upload is refused, signs in again with Drive access and retries once.
+Future<List<String>> uploadReceiptPhotos(List<GeminiAttachment> photos) async {
+  List<String> links = [];
+  for (GeminiAttachment photo in photos) {
+    Future<String?> upload() => uploadFileToDrive(
+          fileBytes: photo.bytes,
+          fileName: photo.name,
+          mediaStream: Stream.value(photo.bytes),
+        );
+    String? link;
+    try {
+      link = await upload();
+    } catch (e) {
+      if (links.isNotEmpty) rethrow;
+      await signOutGoogle(forgetAccount: false);
+      await signInGoogle(drivePermissionsAttachments: true);
+      link = await upload();
+    }
+    if (link != null) links.add(link);
+  }
+  return links;
+}
+
+// Cashcaval: signs in with Drive access when the user hasn't granted it yet, and returns a Drive client
+// for the files Cashcaval creates (the drive.file scope).
+Future<drive.DriveApi> driveFileApi() async {
+  if (googleUser == null ||
+      !googleScopes.contains(drive.DriveApi.driveFileScope)) {
+    await signInGoogle(drivePermissionsAttachments: true);
+  }
+
+  final authHeaders = await googleAuthHeaders();
+  final authenticateClient = GoogleAuthClient(authHeaders);
+  return drive.DriveApi(authenticateClient);
+}
+
 Future<String?> uploadFileToDrive({
   required Stream<List<int>> mediaStream,
   required Uint8List fileBytes,
   required String fileName,
+  // Cashcaval: the chain of folders under My Drive that holds the file, created when missing.
+  List<String> folderPath = const [cashcavalDriveFolderName],
 }) async {
-  if (googleUser == null) {
-    await signInGoogle(drivePermissionsAttachments: true);
-  }
+  final driveApi = await driveFileApi();
 
-  final authHeaders = await googleUser!.authHeaders;
-  final authenticateClient = GoogleAuthClient(authHeaders);
-  final driveApi = drive.DriveApi(authenticateClient);
+  String folderId =
+      await findOrCreateDriveFolderPath(DriveApiFiles(driveApi), folderPath);
 
-  String folderName = "Cashew";
-  drive.FileList list = await driveApi.files.list(
-      q: "mimeType='application/vnd.google-apps.folder' and name='$folderName'");
-  String? folderId;
-  for (var file in list.files!) {
-    if (file.name == folderName) {
-      folderId = file.id;
-      break;
-    }
-  }
-
-  if (folderId == null) {
-    // If the folder doesn't exist, create it
-    drive.File folder = drive.File();
-    folder.name = folderName;
-    folder.mimeType = "application/vnd.google-apps.folder";
-    drive.File createdFolder = await driveApi.files.create(folder);
-    folderId = createdFolder.id;
-  }
-
-  if (folderId == null) throw ("Folder could not be created in Google Drive");
 
   drive.Media media = new drive.Media(mediaStream, fileBytes.length);
 

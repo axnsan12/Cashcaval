@@ -24,6 +24,7 @@ class _LineChart extends StatefulWidget {
     this.extraLeftPaddingIfSmall = 0,
     this.colors = const [],
     this.amountBefore = 0,
+    this.currencyKey,
     Key? key,
   }) : super(key: key);
 
@@ -39,6 +40,8 @@ class _LineChart extends StatefulWidget {
   final bool enableTouch;
   final double extraLeftPaddingIfSmall;
   final double amountBefore;
+  // The currency of the values. Null is the primary currency.
+  final String? currencyKey;
 
   @override
   State<_LineChart> createState() => _LineChartState();
@@ -241,7 +244,8 @@ class _LineChartState extends State<_LineChart> with WidgetsBindingObserver {
                     softWrap: false,
                     textAlign: TextAlign.end,
                     text: getWordedNumber(context,
-                        Provider.of<AllWallets>(context, listen: false), value),
+                        Provider.of<AllWallets>(context, listen: false), value,
+                        currencyKey: widget.currencyKey),
                     textColor: dynamicPastel(context, widget.color,
                             amount: 0.5, inverse: true)
                         .withOpacity(0.3),
@@ -359,7 +363,7 @@ class _LineChartState extends State<_LineChart> with WidgetsBindingObserver {
         },
         touchTooltipData: LineTouchTooltipData(
           getTooltipColor: (_) => widget.color.withOpacity(0.7),
-          tooltipRoundedRadius: 8,
+          tooltipBorderRadius: BorderRadius.circular(8),
           fitInsideVertically: true,
           fitInsideHorizontally: true,
           tooltipPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -382,7 +386,8 @@ class _LineChartState extends State<_LineChart> with WidgetsBindingObserver {
                     "\n" +
                     convertToMoney(
                         Provider.of<AllWallets>(context, listen: false),
-                        lineBarSpot.y),
+                        lineBarSpot.y,
+                        currencyKey: widget.currencyKey),
                 const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.bold,
@@ -553,6 +558,7 @@ class LineChartWrapper extends StatelessWidget {
     this.keepHorizontalLineInView = false,
     this.extraLeftPaddingIfSmall = 0,
     this.amountBefore = 0,
+    this.currencyKey,
     Key? key,
   }) : super(key: key);
 
@@ -567,6 +573,8 @@ class LineChartWrapper extends StatelessWidget {
   final bool keepHorizontalLineInView;
   final double extraLeftPaddingIfSmall;
   final double amountBefore;
+  // The currency of the values. Null is the primary currency.
+  final String? currencyKey;
 
   List<List<Pair>> filterPointsList(List<List<Pair>> pointsList) {
     List<List<Pair>> pointsOut = [];
@@ -705,6 +713,7 @@ class LineChartWrapper extends StatelessWidget {
           colors: colors,
           extraLeftPaddingIfSmall: extraLeftPaddingIfSmall,
           amountBefore: amountBefore,
+          currencyKey: currencyKey,
         ),
       ),
     );

@@ -1,0 +1,749 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/databaseGlobal.dart' show uuid;
+import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/external/merge.dart';
+import 'package:budget/struct/external/parsedRow.dart';
+import 'package:budget/struct/external/linkState.dart' show postingDelayPairs;
+import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAll;
+import 'package:budget/struct/external/postingDelay.dart';
+import 'package:budget/struct/external/replacement.dart';
+import 'package:budget/struct/merchantNames.dart';
+import 'package:budget/struct/renameRules.dart';
+import 'package:budget/struct/settingsTables.dart' show dayOf;
+import 'package:drift/drift.dart';
+
+// Applies imports of external rows to the database (docs/features/external-accounts.md §7.2, §7.3):
+// one import runs in one database transaction that upserts and deletes the source's rows, merges
+// the new rows into external transactions, recomputes their merged values and consolidates the
+// account. Machine code writes a row only when a value changes, so devices that run the same steps
+// on the same data don't keep re-uploading each other's output.
+
+// A statement's own figures, as the preview checked them.
+class ImportTotals {
+  const ImportTotals({
+    this.openingBalance,
+    this.closingBalance,
+    this.totalDebits,
+    this.totalCredits,
+    this.check = ExternalTotalsCheck.notApplicable,
+  });
+  final double? openingBalance;
+  final double? closingBalance;
+  final double? totalDebits;
+  final double? totalCredits;
+  final ExternalTotalsCheck check;
+}
+
+// One run of a source: the rows it read and what it covers.
+class ExternalImportRequest {
+  const ExternalImportRequest({
+    required this.accountPk,
+    required this.sourcePk,
+    required this.rows,
+    this.periodStart,
+    this.periodEnd,
+    this.complete = false,
+    this.totals = const ImportTotals(),
+    this.fileName,
+    this.fileSha256,
+    this.parserId,
+    this.keptCopy = ExternalKeptCopy.none,
+  });
+  final String accountPk;
+  final String sourcePk;
+  final List<ParsedRow> rows;
+  // First and last covered day. A statement import replaces its source's rows in this period.
+  final DateTime? periodStart;
+  final DateTime? periodEnd;
+  final bool complete;
+  final ImportTotals totals;
+  final String? fileName;
+  final String? fileSha256;
+  final String? parserId;
+  final ExternalKeptCopy keptCopy;
+}
+
+class ExternalImportResult {
+  const ExternalImportResult({
+    this.importPk,
+    this.inserted = 0,
+    this.updated = 0,
+    this.deleted = 0,
+    this.newTransactions = 0,
+  });
+  // Null when the import changed nothing and wrote no import row.
+  final String? importPk;
+  final int inserted;
+  final int updated;
+  final int deleted;
+  final int newTransactions;
+
+  bool get changedNothing => inserted == 0 && updated == 0 && deleted == 0;
+}
+
+// Returns the rule engine's view of a stored rename rule.
+RenameRule renameRuleOf(MerchantRenameRule r) => RenameRule(
+      pk: r.merchantRenameRulePk,
+      pattern: r.pattern,
+      displayName: r.displayName,
+      categoryFk: r.categoryFk,
+      subCategoryFk: r.subCategoryFk,
+      externalAccountFk: r.externalAccountFk,
+      appliesTo: r.appliesTo,
+      origin: r.origin,
+      enabled: r.enabled,
+      priority: r.priority,
+      examples: r.examples ?? const [],
+      dateCreated: r.dateCreated,
+    );
+
+// Returns the merge's view of a stored source row.
+MergeRow mergeRowOf(ExternalSourceRow r, ExternalSourceKind kind) => MergeRow(
+      pk: r.externalSourceRowPk,
+      sourcePk: r.externalSourceFk,
+      sourceKind: kind,
+      status: r.status,
+      eventDate: r.eventDate,
+      eventTimeKnown: r.eventTimeKnown,
+      eventDateFromBooking: r.eventDateFromBooking,
+      bookingDate: r.bookingDate,
+      amount: r.amount,
+      originalAmount: r.originalAmount,
+      originalCurrency: r.originalCurrency,
+      counterparty: r.counterparty,
+      merchantKey: r.merchantKey,
+      note: r.note,
+      mcc: r.mcc,
+      firstSeen: r.firstSeen,
+    );
+
+// Returns a converter of original amounts into `accountCurrency` at each day's rate.
+double? Function(double amount, String currency, DateTime day) datedConverter(
+  String accountCurrency, {
+  DatedRates? rates,
+}) =>
+    (amount, currency, day) {
+      if (currency.trim() == "") return null;
+      double rate = (rates ?? currentDatedRates)
+          .rateOn(dayOf(day), currency.toLowerCase(), accountCurrency.toLowerCase());
+      return rate > 0 ? amount * rate : null;
+    };
+
+double _round(double value, int decimals) {
+  num factor = pow(10, decimals);
+  return (value * factor).roundToDouble() / factor;
+}
+
+class ExternalImporter {
+  ExternalImporter(this.db, {this.convert});
+  final FinanceDatabase db;
+  // Converts original amounts for soft matches. Without one, soft matches never happen.
+  final double? Function(double amount, String currency, DateTime day)? convert;
+
+  ExternalAccountsDao get dao => db.externalAccountsDao;
+
+  // Returns the merge context of an account: its decimals, posting delay and merchant names.
+  Future<MergeContext> contextFor(ExternalAccount account) async {
+    TransactionWallet? wallet = await db.getWalletInstanceOrNull(account.walletFk);
+    List<RenameRule> rules = (await dao.getRules()).map(renameRuleOf).toList();
+    List<(DateTime, DateTime)> pairs = await postingDelayPairs(db, account.externalAccountPk);
+    MerchantName names(MergeRow row) {
+      RenameRule? rule = winningRule(row.merchantKey ?? "", account.externalAccountPk,
+          renameRuleAppliesToExternalRows, rules);
+      if (rule != null) return MerchantName(rule.displayName, ruleFk: rule.pk);
+      String counterparty = (row.counterparty ?? "").trim();
+      return MerchantName(counterparty == "" ? null : fallbackMerchantName(counterparty));
+    }
+
+    return MergeContext(
+      decimals: wallet?.decimals ?? 2,
+      postingDelayDays: postingDelay(userDays: account.postingDelayDays, pairs: pairs),
+      convert: convert,
+      names: names,
+    );
+  }
+
+  Future<Map<String, ExternalSourceKind>> _sourceKinds(String accountPk) async => {
+        for (ExternalSource s in await dao.getSources(accountPk)) s.externalSourcePk: s.kind,
+      };
+
+  Future<List<ExternalSourceRow>> _rowsOf(String externalTransactionPk) =>
+      (db.select(db.externalSourceRows)
+            ..where((r) => r.externalTransactionFk.equals(externalTransactionPk)))
+          .get();
+
+  // Applies one import. Returns what changed; an import that changes nothing writes nothing.
+  Future<ExternalImportResult> apply(ExternalImportRequest request) {
+    return db.transaction(() async {
+      ExternalAccount account = (await dao.getAccount(request.accountPk))!;
+      ExternalSource source = (await dao.getSource(request.sourcePk))!;
+      MergeContext context = await contextFor(account);
+      Map<String, ExternalSourceKind> kinds = await _sourceKinds(account.externalAccountPk);
+      int decimals = context.decimals;
+      List<ParsedRow> rows = [
+        for (ParsedRow row in request.rows)
+          row..amount = row.amount == null ? null : _round(row.amount!, decimals),
+      ];
+      List<String> refs = sourceRefs(source.kind, rows, decimals: decimals);
+      List<ExternalSourceRow> stored = await dao.rowsOfSource(source.externalSourcePk);
+      Map<String, ExternalSourceRow> storedByPk = {
+        for (ExternalSourceRow s in stored) s.externalSourceRowPk: s,
+      };
+      List<StoredSourceRow> storedRefs = [
+        for (ExternalSourceRow s in stored)
+          StoredSourceRow(
+            pk: s.externalSourceRowPk,
+            sourceRef: s.sourceRef,
+            postingDate: s.bookingDate ?? s.eventDate,
+            eventDate: s.eventDate,
+            pending: s.status == ExternalRowStatus.pending,
+          ),
+      ];
+      List<(String, ParsedRow)> incoming = [
+        for (int i = 0; i < rows.length; i++) (refs[i], rows[i]),
+      ];
+      ReplacementPlan plan = source.kind == ExternalSourceKind.statement &&
+              request.periodStart != null &&
+              request.periodEnd != null
+          ? planStatementReplacement(
+              stored: storedRefs,
+              incoming: incoming,
+              periodStart: request.periodStart!,
+              periodEnd: request.periodEnd!,
+            )
+          : source.kind == ExternalSourceKind.psd2 && request.periodStart != null
+          ? planBankReplacement(
+              stored: storedRefs,
+              incoming: incoming,
+              periodStart: request.periodStart!,
+            )
+          : planUpsert(stored: storedRefs, incoming: incoming);
+
+      List<(String, String, ParsedRow)> changedUpdates = [
+        for ((String, String, ParsedRow) u in plan.updates)
+          if (!_sameValues(storedByPk[u.$1]!, _companionOf(u.$3, u.$2, source, account)))
+            u,
+      ];
+      if (plan.inserts.isEmpty && plan.deletes.isEmpty && changedUpdates.isEmpty) {
+        return const ExternalImportResult();
+      }
+
+      DateTime now = DateTime.now();
+      String importPk = uuid.v4();
+      await db.into(db.externalImports).insert(ExternalImportsCompanion.insert(
+            externalImportPk: Value(importPk),
+            externalSourceFk: source.externalSourcePk,
+            externalAccountFk: account.externalAccountPk,
+            periodStart: request.periodStart ?? _earliest(rows) ?? now,
+            periodEnd: request.periodEnd ?? _latest(rows) ?? now,
+            complete: request.complete,
+            status: ExternalImportStatus.applied,
+            openingBalance: Value(request.totals.openingBalance),
+            closingBalance: Value(request.totals.closingBalance),
+            totalDebits: Value(request.totals.totalDebits),
+            totalCredits: Value(request.totals.totalCredits),
+            totalsCheck: request.totals.check,
+            fileName: Value(request.fileName),
+            fileSha256: Value(request.fileSha256),
+            parserId: Value(request.parserId),
+            rowCount: rows.length,
+            keptCopy: Value(request.keptCopy),
+            dateTimeModified: Value(now),
+          ));
+
+      // Rows the source no longer lists go, each with a delete log. Their external transactions
+      // remember the rows they lost, so the new rows can rejoin them first.
+      Map<String, List<ExternalSourceRow>> lost = {};
+      for (String pk in plan.deletes) {
+        ExternalSourceRow row = storedByPk[pk]!;
+        if (row.externalTransactionFk != null) {
+          lost.putIfAbsent(row.externalTransactionFk!, () => []).add(row);
+        }
+        await db.createDeleteLog(DeleteLogType.ExternalSourceRow, pk);
+        await (db.delete(db.externalSourceRows)
+              ..where((r) => r.externalSourceRowPk.equals(pk)))
+            .go();
+      }
+
+      Set<String> touched = {...lost.keys};
+      for ((String, String, ParsedRow) u in changedUpdates) {
+        ExternalSourceRow old = storedByPk[u.$1]!;
+        await (db.update(db.externalSourceRows)
+              ..where((r) => r.externalSourceRowPk.equals(u.$1)))
+            .write(_companionOf(u.$3, u.$2, source, account).copyWith(
+          externalImportFk: Value(importPk),
+          dateTimeModified: Value(now),
+        ));
+        if (old.externalTransactionFk != null) touched.add(old.externalTransactionFk!);
+      }
+
+      List<MergeRow> newRows = [];
+      for ((String, ParsedRow) entry in plan.inserts) {
+        String pk = uuid.v4();
+        await db.into(db.externalSourceRows).insert(
+              _companionOf(entry.$2, entry.$1, source, account).copyWith(
+                externalSourceRowPk: Value(pk),
+                externalImportFk: Value(importPk),
+                firstSeen: Value(now),
+                dateTimeModified: Value(now),
+              ),
+            );
+        newRows.add(mergeRowOf(
+          (await (db.select(db.externalSourceRows)
+                    ..where((r) => r.externalSourceRowPk.equals(pk)))
+                  .getSingle()),
+          source.kind,
+        ));
+      }
+
+      int founded = 0;
+      if (newRows.isNotEmpty) {
+        DateTime from = newRows.map((r) => r.eventDate).reduce((a, b) => a.isBefore(b) ? a : b);
+        DateTime to = newRows.map((r) => r.eventDate).reduce((a, b) => a.isAfter(b) ? a : b);
+        List<ExternalTransaction> nearby = await (db.select(db.externalTransactions)
+              ..where((t) =>
+                  t.externalAccountFk.equals(account.externalAccountPk) &
+                  t.eventDate.isBiggerOrEqualValue(
+                      from.subtract(const Duration(days: mergeCandidateDays + 1))) &
+                  t.eventDate.isSmallerOrEqualValue(
+                      to.add(const Duration(days: mergeCandidateDays + 1)))))
+            .get();
+        List<MergeCandidate> candidates = [];
+        List<MergeCandidate> preferred = [];
+        for (ExternalTransaction t in nearby) {
+          List<ExternalSourceRow> current = (await _rowsOf(t.externalTransactionPk))
+              .where((r) => !newRows.any((n) => n.pk == r.externalSourceRowPk))
+              .toList();
+          List<ExternalSourceRow>? gone = lost[t.externalTransactionPk];
+          if (current.isEmpty && gone == null) continue;
+          List<MergeRow> valueRows = [
+            for (ExternalSourceRow r in current.isEmpty ? gone! : current)
+              mergeRowOf(r, kinds[r.externalSourceFk] ?? source.kind),
+          ];
+          MergeCandidate candidate = MergeCandidate(
+            pk: t.externalTransactionPk,
+            values: mergeValues(valueRows, names: context.names, decimals: decimals),
+            sourcePks: current.map((r) => r.externalSourceFk).toSet(),
+            mergeLocked: t.mergeLocked,
+            dateCreated: t.dateCreated,
+          );
+          (current.isEmpty ? preferred : candidates).add(candidate);
+        }
+        for (MergeAssignment a in assignBatch(newRows, candidates, context, preferred: preferred)) {
+          if (a.isNew) {
+            MergedValues values =
+                mergeValues([a.row], names: context.names, decimals: decimals);
+            await db.into(db.externalTransactions).insert(_transactionCompanion(
+                  a.externalTransactionPk,
+                  account.externalAccountPk,
+                  values,
+                  dateCreated: a.row.firstSeen,
+                  now: now,
+                ));
+            founded++;
+          }
+          await (db.update(db.externalSourceRows)
+                ..where((r) => r.externalSourceRowPk.equals(a.row.pk)))
+              .write(ExternalSourceRowsCompanion(
+            externalTransactionFk: Value(a.externalTransactionPk),
+          ));
+          if (!a.isNew) touched.add(a.externalTransactionPk);
+        }
+      }
+
+      for (String pk in touched) {
+        await recompute(pk, context, kinds: kinds);
+      }
+      await dao.deleteEmptyTransactions(lost.keys);
+      await consolidateAccount(account.externalAccountPk, context: context, kinds: kinds);
+
+      return ExternalImportResult(
+        importPk: importPk,
+        inserted: plan.inserts.length,
+        updated: changedUpdates.length,
+        deleted: plan.deletes.length,
+        newTransactions: founded,
+      );
+    });
+  }
+
+  // Removes one import (EA-41): deletes the rows it last wrote and the import, each with a delete
+  // log. External transactions left without rows go with their matches and decisions; the others
+  // are recomputed. Cashcaval transactions stay. Returns how many rows went.
+  Future<int> removeImport(String importPk) {
+    return db.transaction(() async {
+      ExternalImport? removed = await (db.select(db.externalImports)
+            ..where((i) => i.externalImportPk.equals(importPk)))
+          .getSingleOrNull();
+      if (removed == null) return 0;
+      List<ExternalSourceRow> rows = await (db.select(db.externalSourceRows)
+            ..where((r) => r.externalImportFk.equals(importPk)))
+          .get();
+      Set<String> touched = rows.map((r) => r.externalTransactionFk).whereType<String>().toSet();
+      for (ExternalSourceRow row in rows) {
+        await db.createDeleteLog(DeleteLogType.ExternalSourceRow, row.externalSourceRowPk);
+      }
+      await (db.delete(db.externalSourceRows)..where((r) => r.externalImportFk.equals(importPk)))
+          .go();
+      await db.createDeleteLog(DeleteLogType.ExternalImport, importPk);
+      await (db.delete(db.externalImports)..where((i) => i.externalImportPk.equals(importPk)))
+          .go();
+      Set<String> emptied = await dao.deleteEmptyTransactions(touched);
+      ExternalAccount? account = await dao.getAccount(removed.externalAccountFk);
+      if (account != null) {
+        MergeContext context = await contextFor(account);
+        for (String pk in touched.difference(emptied)) {
+          await recompute(pk, context);
+        }
+      }
+      return rows.length;
+    });
+  }
+
+  // Recomputes an external transaction's merged values from its rows, and writes them when one
+  // changed. Returns whether it wrote.
+  Future<bool> recompute(
+    String externalTransactionPk,
+    MergeContext context, {
+    Map<String, ExternalSourceKind>? kinds,
+  }) async {
+    ExternalTransaction? stored = await dao.getTransaction(externalTransactionPk);
+    if (stored == null) return false;
+    kinds ??= await _sourceKinds(stored.externalAccountFk);
+    List<MergeRow> rows = _mergeRows(await _rowsOf(externalTransactionPk), kinds);
+    if (rows.isEmpty) return false;
+    return _writeValues(
+      stored,
+      mergeValues(rows, names: context.names, decimals: context.decimals),
+    );
+  }
+
+  // The merge rows of stored source rows. A row whose source this device doesn't hold yet is left
+  // out.
+  List<MergeRow> _mergeRows(
+    List<ExternalSourceRow> rows,
+    Map<String, ExternalSourceKind> kinds,
+  ) => [
+    for (ExternalSourceRow r in rows)
+      if (kinds[r.externalSourceFk] != null) mergeRowOf(r, kinds[r.externalSourceFk]!),
+  ];
+
+  // Writes `values` to a stored external transaction when one of them changed. Returns whether it
+  // wrote.
+  Future<bool> _writeValues(ExternalTransaction stored, MergedValues values) async {
+    ExternalTransactionsCompanion next = _transactionCompanion(
+      stored.externalTransactionPk,
+      stored.externalAccountFk,
+      values,
+      dateCreated: stored.dateCreated,
+      now: stored.dateTimeModified,
+      mergeLocked: stored.mergeLocked,
+    );
+    if (_sameTransaction(stored, next)) return false;
+    await (db.update(db.externalTransactions)
+          ..where((t) => t.externalTransactionPk.equals(stored.externalTransactionPk)))
+        .write(next.copyWith(dateTimeModified: Value(DateTime.now())));
+    return true;
+  }
+
+  // Merges two external transactions of one account by hand ("Merge with…", EA-23 and EA-27): the
+  // rows of `absorbedPk` move to `survivorPk`. The survivor keeps its decision, or takes the other's
+  // when it has none, and is locked against automatic merges and splits. Returns whether it merged.
+  Future<bool> mergeByHand(String survivorPk, String absorbedPk) {
+    return db.transaction(() async {
+      ExternalTransaction? survivor = await dao.getTransaction(survivorPk);
+      ExternalTransaction? absorbed = await dao.getTransaction(absorbedPk);
+      if (survivor == null ||
+          absorbed == null ||
+          survivorPk == absorbedPk ||
+          survivor.externalAccountFk != absorbed.externalAccountFk) {
+        return false;
+      }
+      DateTime now = DateTime.now();
+      await (db.update(db.externalSourceRows)
+            ..where((r) => r.externalTransactionFk.equals(absorbedPk)))
+          .write(ExternalSourceRowsCompanion(
+        externalTransactionFk: Value(survivorPk),
+        dateTimeModified: Value(now),
+      ));
+      ExternalMatchDecision? kept = await dao.decisionOf(survivorPk);
+      ExternalMatchDecision? moving = await dao.decisionOf(absorbedPk);
+      if (kept == null && moving != null) {
+        await db.into(db.externalMatchDecisions).insert(
+              moving.copyWith(externalTransactionFk: survivorPk, dateTimeModified: Value(now)),
+            );
+      }
+      await (db.update(db.externalTransactions)
+            ..where((t) => t.externalTransactionPk.equals(survivorPk)))
+          .write(ExternalTransactionsCompanion(
+        mergeLocked: const Value(true),
+        dateTimeModified: Value(now),
+      ));
+      await dao.deleteEmptyTransactions([absorbedPk]);
+      ExternalAccount account = (await dao.getAccount(survivor.externalAccountFk))!;
+      await recompute(survivorPk, await contextFor(account));
+      return true;
+    });
+  }
+
+  // Moves some rows of an external transaction into a new one by hand ("Split sources", EA-23 and
+  // EA-27), for rows that were merged by mistake. Both are locked against automatic merges. The new
+  // one's key is "e-" and the first moved row's key, or a new key when that one is taken. Returns
+  // the new key, or null when the rows are none or all of them.
+  Future<String?> splitByHand(String externalTransactionPk, Set<String> rowPks) {
+    return db.transaction(() async {
+      ExternalTransaction? stored = await dao.getTransaction(externalTransactionPk);
+      if (stored == null) return null;
+      List<ExternalSourceRow> rows = await _rowsOf(externalTransactionPk);
+      List<ExternalSourceRow> moving =
+          rows.where((r) => rowPks.contains(r.externalSourceRowPk)).toList()
+            ..sort((a, b) => a.firstSeen.compareTo(b.firstSeen));
+      if (moving.isEmpty || moving.length == rows.length) return null;
+      Map<String, ExternalSourceKind> kinds = await _sourceKinds(stored.externalAccountFk);
+      List<MergeRow> merged = _mergeRows(moving, kinds);
+      if (merged.isEmpty) return null;
+      String newPk = "e-" + moving.first.externalSourceRowPk;
+      if (newPk == externalTransactionPk || await dao.getTransaction(newPk) != null) {
+        newPk = "e-" + uuid.v4();
+      }
+      ExternalAccount account = (await dao.getAccount(stored.externalAccountFk))!;
+      MergeContext context = await contextFor(account);
+      DateTime now = DateTime.now();
+      await db.into(db.externalTransactions).insert(_transactionCompanion(
+            newPk,
+            stored.externalAccountFk,
+            mergeValues(merged, names: context.names, decimals: context.decimals),
+            dateCreated: moving.first.firstSeen,
+            now: now,
+            mergeLocked: true,
+          ));
+      await (db.update(db.externalSourceRows)
+            ..where((r) => r.externalSourceRowPk.isIn(moving.map((r) => r.externalSourceRowPk))))
+          .write(ExternalSourceRowsCompanion(
+        externalTransactionFk: Value(newPk),
+        dateTimeModified: Value(now),
+      ));
+      await (db.update(db.externalTransactions)
+            ..where((t) => t.externalTransactionPk.equals(externalTransactionPk)))
+          .write(ExternalTransactionsCompanion(
+        mergeLocked: const Value(true),
+        dateTimeModified: Value(now),
+      ));
+      await recompute(externalTransactionPk, context, kinds: kinds);
+      return newPk;
+    });
+  }
+
+  // Consolidates an account (§7.2.3): deletes external transactions without rows, then merges the
+  // pairs that describe one purchase, repeating until none is left. A decision moves only when the
+  // survivor has none. With `refreshValues`, it then rewrites the merged values that differ from the
+  // rows, as after a sync. Returns how many external transactions it wrote or deleted.
+  Future<int> consolidateAccount(
+    String accountPk, {
+    MergeContext? context,
+    Map<String, ExternalSourceKind>? kinds,
+    bool refreshValues = false,
+  }) async {
+    ExternalAccount? account = await dao.getAccount(accountPk);
+    if (account == null) return 0;
+    context ??= await contextFor(account);
+    kinds ??= await _sourceKinds(accountPk);
+    int writes = 0;
+    for (int round = 0; round < 10; round++) {
+      List<ExternalTransaction> all = await (db.select(db.externalTransactions)
+            ..where((t) => t.externalAccountFk.equals(accountPk)))
+          .get();
+      Map<String, List<ExternalSourceRow>> rowsByTx = {};
+      for (ExternalSourceRow r in await (db.select(db.externalSourceRows)
+            ..where((r) => r.externalAccountFk.equals(accountPk)))
+          .get()) {
+        if (r.externalTransactionFk == null) continue;
+        rowsByTx.putIfAbsent(r.externalTransactionFk!, () => []).add(r);
+      }
+      writes += (await dao.deleteEmptyTransactions([
+        for (ExternalTransaction t in all)
+          if (rowsByTx[t.externalTransactionPk] == null) t.externalTransactionPk,
+      ]))
+          .length;
+      List<(ExternalTransaction, ConsolidationEntry)> entries = [];
+      for (ExternalTransaction t in all) {
+        List<MergeRow> rows = _mergeRows(rowsByTx[t.externalTransactionPk] ?? [], kinds);
+        if (rows.isEmpty) continue;
+        entries.add((
+          t,
+          ConsolidationEntry(
+            pk: t.externalTransactionPk,
+            rows: rows,
+            values: mergeValues(rows, names: context.names, decimals: context.decimals),
+            mergeLocked: t.mergeLocked,
+            dateCreated: t.dateCreated,
+          ),
+        ));
+      }
+      List<ConsolidationMerge> merges =
+          findConsolidations([for (var e in entries) e.$2], context);
+      if (merges.isEmpty) {
+        if (refreshValues) {
+          for ((ExternalTransaction, ConsolidationEntry) e in entries) {
+            if (await _writeValues(e.$1, e.$2.values)) writes++;
+          }
+        }
+        break;
+      }
+      DateTime now = DateTime.now();
+      for (ConsolidationMerge m in merges) {
+        await (db.update(db.externalSourceRows)
+              ..where((r) => r.externalTransactionFk.equals(m.absorbed)))
+            .write(ExternalSourceRowsCompanion(
+          externalTransactionFk: Value(m.survivor),
+          dateTimeModified: Value(now),
+        ));
+        ExternalMatchDecision? kept = await dao.decisionOf(m.survivor);
+        ExternalMatchDecision? moving = await dao.decisionOf(m.absorbed);
+        if (kept == null && moving != null) {
+          await db.into(db.externalMatchDecisions).insert(
+                moving.copyWith(externalTransactionFk: m.survivor, dateTimeModified: Value(now)),
+              );
+        }
+        await dao.deleteEmptyTransactions([m.absorbed]);
+        await recompute(m.survivor, context, kinds: kinds);
+        writes += 2;
+      }
+    }
+    return writes;
+  }
+
+  DateTime? _earliest(List<ParsedRow> rows) =>
+      rows.isEmpty ? null : rows.map((r) => r.eventDate).reduce((a, b) => a.isBefore(b) ? a : b);
+
+  DateTime? _latest(List<ParsedRow> rows) =>
+      rows.isEmpty ? null : rows.map((r) => r.eventDate).reduce((a, b) => a.isAfter(b) ? a : b);
+
+  // The stored form of a parsed row, without its key, import and external transaction.
+  ExternalSourceRowsCompanion _companionOf(
+    ParsedRow row,
+    String sourceRef,
+    ExternalSource source,
+    ExternalAccount account,
+  ) =>
+      ExternalSourceRowsCompanion.insert(
+        externalSourceFk: source.externalSourcePk,
+        externalAccountFk: account.externalAccountPk,
+        sourceRef: sourceRef,
+        status: row.status,
+        eventDate: row.eventDate,
+        eventTimeKnown: Value(row.eventTimeKnown),
+        eventDateFromBooking: Value(row.eventDateFromBooking),
+        bookingDate: Value(row.bookingDate),
+        amount: Value(row.amount),
+        originalAmount: Value(row.originalAmount),
+        originalCurrency: Value(row.originalCurrency?.toLowerCase()),
+        exchangeRate: Value(row.exchangeRate),
+        counterparty: Value(_limit(row.counterparty, NAME_LIMIT)),
+        merchantKey: Value(_limit(merchantKeyOf(row.counterparty), NAME_LIMIT)),
+        note: Value(_limit(row.note, NOTE_LIMIT)),
+        mcc: Value(row.mcc),
+        balanceAfter: Value(row.balanceAfter),
+        kindHint: Value(row.kindHint),
+        groupRef: Value(row.groupRef),
+        rawPayload: Value(row.raw == null ? null : jsonEncode(row.raw)),
+        parserVersion: Value(row.parserVersion),
+      );
+
+  String? _limit(String? text, int limit) =>
+      text == null || text.length <= limit ? text : text.substring(0, limit);
+
+  // Whether a stored row already holds the values of an incoming one.
+  bool _sameValues(ExternalSourceRow s, ExternalSourceRowsCompanion n) =>
+      s.status == n.status.value &&
+      s.eventDate == n.eventDate.value &&
+      s.eventTimeKnown == n.eventTimeKnown.value &&
+      s.eventDateFromBooking == n.eventDateFromBooking.value &&
+      s.bookingDate == n.bookingDate.value &&
+      s.amount == n.amount.value &&
+      s.originalAmount == n.originalAmount.value &&
+      s.originalCurrency == n.originalCurrency.value &&
+      s.exchangeRate == n.exchangeRate.value &&
+      s.counterparty == n.counterparty.value &&
+      s.merchantKey == n.merchantKey.value &&
+      s.note == n.note.value &&
+      s.mcc == n.mcc.value &&
+      s.balanceAfter == n.balanceAfter.value &&
+      s.kindHint == n.kindHint.value &&
+      s.groupRef == n.groupRef.value &&
+      s.rawPayload == n.rawPayload.value &&
+      s.parserVersion == n.parserVersion.value;
+
+  ExternalTransactionsCompanion _transactionCompanion(
+    String pk,
+    String accountPk,
+    MergedValues v, {
+    required DateTime dateCreated,
+    DateTime? now,
+    bool mergeLocked = false,
+  }) =>
+      ExternalTransactionsCompanion.insert(
+        externalTransactionPk: pk,
+        externalAccountFk: accountPk,
+        status: v.status,
+        eventDate: v.eventDate,
+        eventTimeKnown: Value(v.eventTimeKnown),
+        bookingDate: Value(v.bookingDate),
+        amount: Value(v.amount),
+        originalAmount: Value(v.originalAmount),
+        originalCurrency: Value(v.originalCurrency),
+        counterparty: Value(v.counterparty),
+        merchantKey: Value(v.merchantKey),
+        displayName: Value(_limit(v.displayName, NAME_LIMIT)),
+        renameRuleFk: Value(v.renameRuleFk),
+        note: Value(v.note),
+        mcc: Value(v.mcc),
+        sourceKinds: v.sourceKinds,
+        primaryRowFk: v.primaryRowFk,
+        sourcesDisagree: Value(v.sourcesDisagree),
+        mergeLocked: Value(mergeLocked),
+        dateCreated: dateCreated,
+        dateTimeModified: Value(now),
+      );
+
+  bool _sameTransaction(ExternalTransaction s, ExternalTransactionsCompanion n) =>
+      s.status == n.status.value &&
+      s.eventDate == n.eventDate.value &&
+      s.eventTimeKnown == n.eventTimeKnown.value &&
+      s.bookingDate == n.bookingDate.value &&
+      s.amount == n.amount.value &&
+      s.originalAmount == n.originalAmount.value &&
+      s.originalCurrency == n.originalCurrency.value &&
+      s.counterparty == n.counterparty.value &&
+      s.merchantKey == n.merchantKey.value &&
+      s.displayName == n.displayName.value &&
+      s.renameRuleFk == n.renameRuleFk.value &&
+      s.note == n.note.value &&
+      s.mcc == n.mcc.value &&
+      s.sourceKinds == n.sourceKinds.value &&
+      s.primaryRowFk == n.primaryRowFk.value &&
+      s.sourcesDisagree == n.sourcesDisagree.value;
+}
+
+// Consolidates every external account, rewrites merged values that differ from their rows, and runs
+// the matching engine. Runs after a sync (§6.5), so that rows another device imported join the
+// external transactions this device holds. Returns whether it wrote anything.
+Future<bool> repairExternalAccounts(FinanceDatabase db, {bool convertAmounts = true}) async {
+  bool wrote = false;
+  for (ExternalAccount account in await db.externalAccountsDao.getAccounts()) {
+    ExternalImporter importer = ExternalImporter(
+      db,
+      convert: convertAmounts ? datedConverter(account.currency) : null,
+    );
+    int writes = await db.transaction(
+      () => importer.consolidateAccount(account.externalAccountPk, refreshValues: true),
+    );
+    wrote = wrote || writes > 0;
+  }
+  // Rows and decisions from other devices change the candidates, so the engine runs after them.
+  wrote = await runMatchingForAll(db) || wrote;
+  return wrote;
+}

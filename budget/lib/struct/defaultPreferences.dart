@@ -2,8 +2,12 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/homePage/homePageLineGraph.dart';
+import 'package:budget/struct/addTransactionPrompts.dart';
+import 'package:budget/struct/morePageEntries.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/widgets/notificationsSettings.dart';
 import 'package:budget/widgets/periodCyclePicker.dart';
 import 'package:budget/widgets/selectAmount.dart';
@@ -29,12 +33,36 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "showExtraInfoText": true,
     "selectedWalletPk": "0",
     "selectedSubscriptionType": 0,
-    "accentColor": toHexString(Color(0xFF1B447A)),
+    "accentColor": toHexString(defaultAccentColor),
     "accentSystemColor": await systemColorByDefault(),
     "widgetOpacity": 1,
     "widgetTheme": "system", //system, light, dark
-    "nonCompactTransactions":
-        false, //still in testing, declares a new transaction layout to show more information in lists
+    // Home-screen widgets follow the app's accent unless this is false; then widgetAccentColor.
+    "widgetAppColor": true,
+    "widgetAccentColor": null,
+    // The budget a budget widget shows when it has none of its own.
+    "widgetBudgetPk": null,
+    // Read only to migrate older settings into transactionEntryLayoutType.
+    "nonCompactTransactions": false,
+    // Transaction rows (Cashew's keys): 0 is compact, 1 adds a note line.
+    "transactionEntryLayoutType": 0,
+    // 0 marks typed transactions with an action button beside the category
+    // icon. 1 expands a row on tap to show its actions.
+    "transactionActionType": 0,
+    // More page entries (Cashew's keys): the order holds every entry, and
+    // each entry's own key shows or hides it.
+    "morePageOrder": defaultMorePageOrder,
+    for (String key in defaultMorePageOrder)
+      if (key != "morePageSettings")
+        key: !hiddenByDefaultMorePageEntries.contains(key),
+    "tabBarLabels": true,
+    // Cashew's key. On, the Android navigation bar floats as a card and lists
+    // scroll under it.
+    "androidFloatingTabBar": false,
+    "transactionEntryShowTime": true,
+    "transactionEntryShowTagIcon": true,
+    "transactionEntryShowObjectivePercentage": true,
+    "useSubcategoryIcon": false,
     "fadeTransactionNameOverflows":
         false, //still in testing, overflow transaction titles use fade instead of "..."
     "circularProgressRotation":
@@ -45,6 +73,8 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "homePageTransactionsListIncomeAndExpenseOnly": true,
     "showWalletSwitcher": true,
     "showWalletSwitcherFullScreen": true,
+    "showPinnedTransactions": true,
+    "showPinnedTransactionsFullScreen": false,
     "showWalletList": false,
     "showWalletListFullScreen": false,
     "showPinnedBudgets": true,
@@ -65,15 +95,22 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "showSpendingGraphFullScreen": true,
     "showPieChart": false,
     "showPieChartFullScreen": false,
+    "showStackedBarGraph": false,
+    "showStackedBarGraphFullScreen": false,
+    "stackedBarGraphAllWallets": true,
+    "stackedBarGraphIncomeAndExpenseOnly": false,
     "showHeatMap": false,
     "showHeatMapFullScreen": true,
     "showTransactionsList": true,
     "showTransactionsListFullScreen": true,
     "showUsernameWelcomeBanner": true,
     "showUsernameWelcomeBannerFullScreen": true,
-    "enableGreetingMessage": true,
+    "enableGreetingMessage": false,
+    // Cashew 6.x name, so the setting carries over from imported backups.
+    "showOverdueTransactionsWarning": true,
     "homePageOrder": [
       "wallets",
+      "pinnedTransactions",
       "walletsList",
       "budgets",
       "objectives",
@@ -84,6 +121,7 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
       "objectiveLoans",
       "spendingGraph",
       "pieChart",
+      "stackedBarGraph",
       "heatMap",
       "transactionsList",
     ],
@@ -100,8 +138,10 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
       "objectiveLoans",
       "spendingGraph",
       "pieChart",
+      "stackedBarGraph",
       "heatMap",
       "ORDER:RIGHT",
+      "pinnedTransactions",
       "transactionsList",
     ],
     // Values for customNavBarShortcuts are the keys of navBarIconsData
@@ -110,28 +150,71 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "customNavBarShortcut2": "budgets",
     "showTotalSpentForBudget": false,
     "showTotalSpentForObjective": true,
+    // Limit Total Type: category limits show the amount spent (true) or the
+    // amount left (false). Cashew's key.
+    "showTotalSpentForCategoryLimits": true,
     "showCumulativeSpending": true,
     "removeZeroTransactionEntries": true,
     "ignorePastAmountSpent": false,
     "askForTransactionTitle": true,
     "askForTransactionNoteWithTitle": false,
+    // The steps asked for when a transaction is added (Cashew's keys): the
+    // order holds every step, and each step's own key turns it on.
+    "addTransactionOrder": defaultAddTransactionOrder,
+    "askForTransactionCategory": true,
+    "askForTransactionAmount": true,
+    "askForTransactionDate": false,
+    "askForTransactionTime": false,
+    "askForTransactionNoteSeparate": false,
+    "askForTransactionAccount": false,
+    "askForTransactionBudget": false,
+    "askForTransactionGoal": false,
+    "askForTransactionLoan": false,
+    "askForOptionalParams": false,
+    "addTransactionAfterPrompts": true,
+    "askForDateTimeWithTitle": true,
+    // 0 shows one title suggestion, 1 shows up to three (Cashew's key).
+    "initialPromptRecommendedTitles": 0,
+    "askForDateTimeWithNoteSeparate": true,
     "automaticallyPayUpcoming": true,
     "automaticallyPayRepetitive": true,
     "automaticallyPaySubscriptions": true,
     "markAsPaidOnOriginalDay": false,
+    // 0 = never, 1 = when the amount is 0, 2 = always (Cashew's key and values)
+    "confirmUpcomingAmount": 1,
+    // Pinned transactions, with Cashew's key names. The keys are transactionPks
+    // in the order shown. The display type follows PinnedTransactionsDisplay.
+    "pinnedTransactionPks": [],
+    "pinnedTransactionsDisplayType": 0,
+    "pinnedTransactionsEditBeforeAdding": true,
+    "pinnedTransactionsShowFrequent": true,
     "batterySaver": false,
     "username": "",
     "hasOnboarded": false,
     "restrictAmountOfInitiallyLoadedTransactions": false,
     "autoAddAssociatedTitles": true,
     "AutoTransactions-canReadEmails": false,
-    "notificationScanningDebug": false,
-    "notificationScanning": false,
-    "accountColorfulAmountsWithArrows": false,
-    "netTotalsColorful": false,
+    // Automation Apps (Android): whether the exported UriReceiver accepts links
+    // from other apps. A device setting; restores and sync keep this device's.
+    "allowAutomationBroadcasts": false,
+    // Net Total Style (Cashew's key), a NetTotalStyle index. Older settings
+    // get it from netTotalsColorful and accountColorfulAmountsWithArrows.
+    "amountTotalsStyle": NetTotalStyle.colorful.index,
+    // Progress Bar Style (Cashew's key), a ProgressBarStyle index.
+    "linearProgressBarStyle": ProgressBarStyle.simple.index,
     "EmailAutoTransactions-amountOfEmails": 10,
     "autoBackups": true,
+    // Cashew's key. Cashcaval backs up once a day and keeps the key for round trips.
     "autoBackupsFrequency": 3, //in days
+    // How the last cloud backup went: its error, and whether signing in again would fix it.
+    "lastCloudBackupError": "",
+    "cloudBackupNeedsSignIn": false,
+    // Local "Data Recovery" backups, with Cashew 6.x's key names
+    "autoBackupsLocalBackup": true,
+    "autoBackupsFrequencyLocalBackup": 1, //in days
+    "backupLimitLocalBackup": 7,
+    "lastAutoLocalBackup": "",
+    "lastManualLocalBackup": "",
     "hasSignedIn": false,
     "lastBackup": DateTime.now().subtract(Duration(days: 1)).toString(),
     "lastLoginVersion": "",
@@ -142,7 +225,6 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "submittedFeedback": false,
     "canShowBackupReminderPopup": true,
     "canShowTransactionActionButtonTip": true,
-    "autoLoginDisabledOnWebTip": true,
     "forceAutoLogin": false,
     "allSpendingPageTip": true,
     "notifications": true,
@@ -158,21 +240,44 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "currentUserEmail": "",
     "usersNicknames": {},
     "requireAuth": false,
+    // The Biometric Lock mode (Cashew's key), a BiometricLockMode index.
+    // requireAuth still decides whether the lock is on.
+    "authType": 0,
     "cachedCurrencyExchange": {},
     "customCurrencies": [],
     "lineGraphReferenceBudgetPk": null,
+    // Budget shows the budget line graph. Any other value shows all transactions over the LineGraph
+    // period and accounts; Cashew stores 0 for that.
     "lineGraphDisplayType": LineGraphDisplay.Default30Days.index,
+    // Read only by migrateLineGraphPreferences.
     "lineGraphStartDate": DateTime.now().toString(),
+    "lineGraphAllWallets": true,
     "pieChartTotal": "outgoing", // "outgoing", "incoming"
     "pieChartIncomeAndExpenseOnly": true,
     "pieChartAllWallets": true,
     "netWorthAllWallets": true,
     "walletsListCurrencyBreakdown": false,
+    "walletsListGroupByColor": false,
+    "animatedBudgetBackground": true,
+    // The heatmap counts loans while this is false (Cashew's key).
+    "heatmapIncomeAndExpenseOnly": false,
     "allSpendingSummaryAllWallets": true,
     "showPastSpendingTrajectory": false,
     "lastSynced": null,
+    // Set on sign-in: the next sync restores the settings stored in the shared sync database.
+    "shouldSyncSettings": false,
     "font": "Avenir",
     "forceSmallHeader": false,
+    // Scroll Behavior (Cashew's key): "default", "simple", "stretch" or
+    // "bounce".
+    "scrollBehavior": "default",
+    // Left-Handed Access (Cashew's keys). Either navigation bar key mirrors
+    // the bar; the switch writes both.
+    "leftHandedFAB": false,
+    "leftHandedNavbar": false,
+    "leftHandedTabBar": false,
+    // Text size factor (Cashew's key).
+    "fontScale": 1.0,
     "animationSpeed": 1.0,
     "logging": false,
     "sharedBudgets": false,
@@ -187,33 +292,83 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "expandAllCategoriesWithSpendingLimits": false,
     // Should be of type Map<String, double>
     "customCurrencyAmounts": {},
+    // Converts flows at the rate of the day they count on, and budgets in their own currency.
+    "exchangeRatesByDate": true,
+    // Set when the one-time card that explains rates by date is dismissed.
+    "exchangeRatesByDateExplained": false,
+    // Gemini, with the user's own key (kept in the secret store, not here). The model ID, empty for
+    // defaultGeminiModel; consent per kind of use as {purpose: ISO date}; the kinds whose requests
+    // skip the Ask Gemini sheet. Consent and the skipped sheets are device settings.
+    geminiModelSetting: "",
+    geminiConsentSetting: {},
+    geminiSheetSkippedSetting: [],
+    // Receipt scan: the review's "Every line" or "By category", discounts merged into the line above,
+    // and sharing category names with Gemini each keep the user's last choice. "Attach the photo"
+    // starts each scan from receiptScanAttachPhoto, which Gemini settings change.
+    "receiptScanDetail": "lines",
+    "receiptScanMergeDiscounts": true,
+    "receiptScanAttachPhoto": true,
+    "receiptScanShareCategories": true,
+    // How the review places a discount on the whole receipt: "lines" or "categories".
+    "receiptScanReceiptDiscounts": "lines",
+    // Linked transactions: a refund, cashback or reimbursement counts in budgets and the Summary on
+    // its purchase's date and side, as less spending.
+    "linkedCountWithOriginal": true,
+    // Set once this device created the Deposits category.
+    "depositsCategoryCreated": false,
+    // External accounts: the account that holds what friends owe the user and what the user owes
+    // them. Settle-ups are transfers with it. Null until the review queue first needs it.
+    "pendingReimbursementsWalletPk": null,
     "iOSEmulate": false,
     "iOSAnimatedGoo": false,
     "expandedNavigationSidebar": true,
     "locale": "System", // the locale code or "System"
     "firstDayOfWeek": -1, // -1: Locale/System, 0: Sunday, 1: Monday,
+    // Date & Time Picker Style (Cashew's keys): a DatePickerStyle and a
+    // TimePickerStyle index.
+    "datePickerType": 0,
+    "timePickerType": 0,
+    // Date Format (Cashew's keys): a DateFormatStyle name and a DateOrder
+    // index.
+    "dateFormat": "full",
+    "dateOrder": 0,
+    // The number pad places the decimal point by itself (Cashew's key).
+    "autoDecimals": false,
     "disableShadows": false,
     "showBillSplitterShortcut": false,
     "showTransactionPk": false,
     "showMethodAdded": false,
     "showBackupLimit": false,
     "outlinedIcons": false,
-    "premiumPopupAddTransactionCount": -5,
-    "premiumPopupAddTransactionLastShown": DateTime.now().toString(),
-    "premiumPopupFreeSeen": false,
     "previewDemo": false,
-    "purchaseID": null,
     "showAccountLabelTagInTransactionEntry": false,
     "showCurrencyLabel": false,
     "showTransactionsMonthlySpendingSummary": true,
     "showTransactionsBalanceTransferTab": true,
+    "hideAddAttachmentButton": false,
+    // Shows both legs of a transfer as one entry (Cashew's key)
+    "balanceTransferGroupTransfers": true,
     "balanceTransferAmountColor": "green-or-red", // "green-or-red", "no-color"
+    // Shows the items of composite transactions under their header in lists
+    "compositeItemsExpanded": false,
     //Show all categories or only income/expense
     "showAllCategoriesWhenSelecting": true,
     // Search filters strings
     "searchTransactionsSetFiltersString": null,
     "allSpendingSetFiltersString": null,
     "transactionsListPageSetFiltersString": null,
+    // The Calendar page's filters (Cashew's key)
+    "calendarPageSetFiltersString": null,
+    // The Calendar's cell amounts, a CalendarDayTotalType index (Cashew's key)
+    "calendarDayTotalType": 1,
+    // The Calendar's cash flow banner: 2 shows it, 0 hides it (Cashew's key)
+    "calendarMonthlySpendingSummary": 2,
+    // Shows account chips under the month tabs of the Transactions page (Cashew's key)
+    "pinAccountFilters": true,
+    // The Transactions page's order, written by TransactionSort.encode
+    "transactionsListPageSort": "dateCreated:desc",
+    // The budget pages' order, written by TransactionSort.encode
+    "budgetTransactionsSort": "dateCreated:desc",
     "increaseTextContrast": false,
     "customNumberFormat": false,
     "numberFormatDelimiter": ",",
@@ -221,6 +376,8 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "numberFormatCurrencyFirst": true,
     "shortNumberFormat": null, //null, compact
     "netAllSpendingTotal": false,
+    // Shows the Total and Average rows on the Summary page's History tab (Cashew's key)
+    "allSpendingAverageHistoryStats": true,
     "netSpendingDayTotal": false,
     "extraZerosButton": null, //will be null, 00 or 000
     "numberPadFormat": NumberPadFormat.format123.index,
@@ -231,6 +388,9 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "percentagePrecision": 0, //number of decimals to round percentages to
     "allSpendingLastPage": 0, //index of the last tab on the all spending page
     "loansLastPage": 0, //index of the last tab on the loans page
+    // The Long Term tab's order (Cashew's key), written by LoanSort.encode;
+    // null for the default order
+    "creditDebtPageSortFiltersString": null,
     // "loansUseDifferenceInsteadOfTotalGoal": false,
     // "loansHideDate": false,
     "longTermLoansDifferenceFeature": false,
@@ -254,6 +414,16 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
         DateTime.now().firstDayOfMonth().toString(),
     "customPeriodEndDatePieChart": null,
     "customPeriodPastDaysPieChart": 30,
+    // For showing information within a certain cycle for the stacked bar graph
+    // cycleSettingsExtension = "StackedBarGraph"
+    "selectedPeriodCycleTypeStackedBarGraph": CycleType.allTime.index,
+    "cyclePeriodLengthStackedBarGraph": 1,
+    "cycleReoccurrenceStackedBarGraph": BudgetReoccurence.monthly.index,
+    "cycleStartDateStackedBarGraph": DateTime.now().firstDayOfMonth().toString(),
+    "customPeriodStartDateStackedBarGraph":
+        DateTime.now().firstDayOfMonth().toString(),
+    "customPeriodEndDateStackedBarGraph": null,
+    "customPeriodPastDaysStackedBarGraph": 30,
     // For showing information within a certain cycle for net worth
     // cycleSettingsExtension = "NetWorth"
     "selectedPeriodCycleTypeNetWorth": CycleType.allTime.index,
@@ -286,6 +456,8 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
         DateTime.now().firstDayOfMonth().toString(),
     "customPeriodEndDateOverdueUpcoming": null,
     "customPeriodPastDaysOverdueUpcoming": 30,
+    // The pastDays type stands for the next N days here (see futureDaysCycleSettingsExtensions).
+    "customPeriodNextDaysOverdueUpcoming": 30,
     // For showing information within a certain cycle for credits and debts (loans) (creditDebts)
     // cycleSettingsExtension = "CreditDebts"
     "selectedPeriodCycleTypeCreditDebts": CycleType.allTime.index,
@@ -296,6 +468,16 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
         DateTime.now().firstDayOfMonth().toString(),
     "customPeriodEndDateCreditDebts": null,
     "customPeriodPastDaysCreditDebts": 30,
+    // For the period of the home line graph, when it shows all transactions
+    // cycleSettingsExtension = "LineGraph"
+    "selectedPeriodCycleTypeLineGraph": CycleType.allTime.index,
+    "cyclePeriodLengthLineGraph": 1,
+    "cycleReoccurrenceLineGraph": BudgetReoccurence.monthly.index,
+    "cycleStartDateLineGraph": DateTime.now().firstDayOfMonth().toString(),
+    "customPeriodStartDateLineGraph":
+        DateTime.now().firstDayOfMonth().toString(),
+    "customPeriodEndDateLineGraph": null,
+    "customPeriodPastDaysLineGraph": 30,
     // // For showing information within a certain cycle for wallets homepage section
     // // cycleSettingsExtension = "Wallets"
     // "selectedPeriodCycleTypeWallets": CycleType.allTime.index,
@@ -387,8 +569,22 @@ attemptToMigrateCustomNumberFormattingSettings() {
   }
 }
 
+/// Returns [settings] with `transactionEntryLayoutType` taken from the older
+/// `nonCompactTransactions` switch when the newer key has no value yet.
+Map<String, dynamic> migrateTransactionLayout(Map<String, dynamic> settings) {
+  if (settings["transactionEntryLayoutType"] == null &&
+      settings["nonCompactTransactions"] == true) {
+    settings["transactionEntryLayoutType"] = 1;
+  }
+  return settings;
+}
+
 Map<String, dynamic> attemptToMigrateCyclePreferences(
     Map<String, dynamic> currentUserSettings, String key) {
+  if (key == "transactionEntryLayoutType")
+    currentUserSettings = migrateTransactionLayout(currentUserSettings);
+  if (key == "amountTotalsStyle")
+    currentUserSettings = migrateAmountTotalsStyle(currentUserSettings);
   try {
     if (
         // This is a setting we need to find a value for
@@ -411,6 +607,29 @@ Map<String, dynamic> attemptToMigrateCyclePreferences(
   }
 
   return currentUserSettings;
+}
+
+// Gives settings without the LineGraph period keys the period of their line graph type. Default
+// (30 days) becomes Past Days 30, and Custom Start Date becomes a Date Range from
+// lineGraphStartDate. All Time and Budget become All Time. Settings that hold the keys, such as
+// Cashew 6.x backups, come back unchanged. Callers run it before the defaults fill in the keys.
+Map<String, dynamic> migrateLineGraphPreferences(
+    Map<String, dynamic> settings) {
+  if (settings["selectedPeriodCycleTypeLineGraph"] != null) return settings;
+  int displayType =
+      settings["lineGraphDisplayType"] ?? LineGraphDisplay.Default30Days.index;
+  if (displayType == LineGraphDisplay.Default30Days.index) {
+    settings["selectedPeriodCycleTypeLineGraph"] = CycleType.pastDays.index;
+    settings["customPeriodPastDaysLineGraph"] = 30;
+  } else if (displayType == LineGraphDisplay.CustomStartDate.index &&
+      settings["lineGraphStartDate"] != null) {
+    settings["selectedPeriodCycleTypeLineGraph"] = CycleType.dateRange.index;
+    settings["customPeriodStartDateLineGraph"] = settings["lineGraphStartDate"];
+    settings["customPeriodEndDateLineGraph"] = null;
+  } else {
+    settings["selectedPeriodCycleTypeLineGraph"] = CycleType.allTime.index;
+  }
+  return settings;
 }
 
 Map<String, String> migrateCyclePreferencesKeys = {

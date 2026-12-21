@@ -891,9 +891,7 @@
   "formatting": "格式化",
   "number-format": "數字格式",
   "remove-tip": "刪除見解",
-  "why-is-auto-login-disabled-on-web": "在Web應用程序上無法自動登錄。這是Google施加的限制。",
   "read-more-here": "在這裡閱讀更多",
-  "auto-login-disabled-on-web": "在網絡上禁用自動登錄",
   "decimal-precision-edit-account-info": "您可以通過編輯特定帳戶/錢包來更改小數的數量",
   "sync-fail-reason": "設備正在運行該應用的舊版本。請更新設備的應用程序並重新同步或刪除設備的同步備份。",
   "spending-totals": "總計",
@@ -1178,7 +1176,7 @@
   "loans-details": "貸款詳情",
   "set-details": "設定詳情",
   "import-warning": "進口警告",
-  "import-warning-description": "導入可能會失敗！請確保您選擇了有效的 Cashew [.sqlite] 或 [.sql] 備份文件",
+  "import-warning-description": "導入可能會失敗！請確保您選擇了有效的 Cashcaval [.sqlite] 或 [.sql] 備份文件",
   "duplicate-budget-question": "預算重複？",
   "duplicate-budget": "重複預算"
 }

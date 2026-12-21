@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:ui';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
@@ -12,6 +13,7 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/swipeToSelectTransactions.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/widgets/pullDownToRefreshSync.dart';
 import 'package:flutter/services.dart';
@@ -719,11 +721,25 @@ class PageFrameworkState extends State<PageFramework>
 
     Widget child;
     if (widget.floatingActionButton != null) {
+      // Left-handed access puts the action button at the start edge, with
+      // the scroll buttons after it.
+      bool leftHanded = leftHandedActionButton(appStateSettings);
+      List<Widget> buttons = [
+        widget.scrollToBottomButton && widget.scrollToTopButton
+            ? scrollToTopBottomButton
+            : SizedBox.shrink(),
+        !widget.scrollToBottomButton && widget.scrollToTopButton
+            ? scrollToTopButton
+            : SizedBox.shrink(),
+        widget.floatingActionButton ?? Container(),
+      ];
       child = Stack(
         children: [
           dragDownToDismissScaffold ?? scaffold,
           Align(
-            alignment: AlignmentDirectional.bottomEnd,
+            alignment: leftHanded
+                ? AlignmentDirectional.bottomStart
+                : AlignmentDirectional.bottomEnd,
             child: Padding(
               padding: EdgeInsetsDirectional.only(
                   bottom: getBottomInsetOfFAB(context), end: 15, start: 15),
@@ -731,15 +747,7 @@ class PageFrameworkState extends State<PageFramework>
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.end,
                 mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  widget.scrollToBottomButton && widget.scrollToTopButton
-                      ? scrollToTopBottomButton
-                      : SizedBox.shrink(),
-                  !widget.scrollToBottomButton && widget.scrollToTopButton
-                      ? scrollToTopButton
-                      : SizedBox.shrink(),
-                  widget.floatingActionButton ?? Container(),
-                ],
+                children: leftHanded ? buttons.reversed.toList() : buttons,
               ),
             ),
           ),
@@ -904,8 +912,9 @@ class PageFrameworkSliverAppBar extends StatelessWidget {
           : getExpandedHeaderHeight(context, expandedHeight),
       collapsedHeight: collapsedHeight,
       actions: pushActionsTogether(context, actions),
-      flexibleSpace: LayoutBuilder(
-          builder: (BuildContext context, BoxConstraints constraints) {
+      flexibleSpace: _SubtitleHeightBuilder(
+          builder: (context, subtitleHeight, onSubtitleHeight) => LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
         // print('constraints=' + constraints.toString());
         double expandedHeightCalculated =
             getExpandedHeaderHeight(context, expandedHeight);
@@ -916,10 +925,30 @@ class PageFrameworkSliverAppBar extends StatelessWidget {
                 (expandedHeightCalculated - collapsedHeight);
         if (collapsedHeight == expandedHeightCalculated) percent = 1;
         String titleString = capitalizeTitle ? title.capitalizeFirst : title;
+        // The expanded title rises by at least [subtitleSize], and by more
+        // when the subtitle is taller, so its bottom stays [titleGap] above
+        // the subtitle's top. The subtitle's bottom sits [subtitleLift] above
+        // the header's bottom. Before the lift, the title's bottom sits
+        // [titleVerticalPadding] above the header's bottom. The expanded
+        // title is drawn [expandedTitleScale] times larger, and so is its
+        // lift. The gap covers TextFont drawing Avenir text a tenth of its
+        // font size below its box.
+        const double titleVerticalPadding = 15;
+        const double expandedTitleScale = 1.5;
+        const double subtitleLift = 4;
+        const double titleGap = 4;
+        double titleLift = subtitleSize ?? 0;
+        if (subtitleHeight != null) {
+          titleLift = max(
+              titleLift,
+              (subtitleLift + subtitleHeight + titleGap - titleVerticalPadding) /
+                  expandedTitleScale);
+        }
         return FlexibleSpaceBar(
           centerTitle: centeredTitleWithDefault,
-          titlePadding:
-              EdgeInsetsDirectional.symmetric(vertical: 15, horizontal: 18),
+          expandedTitleScale: expandedTitleScale,
+          titlePadding: EdgeInsetsDirectional.symmetric(
+              vertical: titleVerticalPadding, horizontal: 18),
           title: MediaQuery(
             data: MediaQuery.of(context)
                 .copyWith(textScaler: TextScaler.linear(1.0)),
@@ -934,7 +963,7 @@ class PageFrameworkSliverAppBar extends StatelessWidget {
                   : Offset(
                       (directionalityReverse(context)) *
                           (backButtonEnabled ? 46 * percent : 10 * percent),
-                      -(subtitleSize ?? 0) * (1 - percent) + -0.5 * percent,
+                      -titleLift * (1 - percent) + -0.5 * percent,
                     ),
               child: Transform.scale(
                 scale: percent * 0.15 + 1,
@@ -1006,8 +1035,11 @@ class PageFrameworkSliverAppBar extends StatelessWidget {
                                 padding: const EdgeInsetsDirectional.symmetric(
                                     horizontal: 20, vertical: 0),
                                 child: Transform.translate(
-                                  offset: Offset(0, -4),
-                                  child: subtitle,
+                                  offset: Offset(0, -subtitleLift),
+                                  child: _HeightReporter(
+                                    onHeight: onSubtitleHeight,
+                                    child: subtitle,
+                                  ),
                                 ),
                               ),
                             ),
@@ -1017,7 +1049,7 @@ class PageFrameworkSliverAppBar extends StatelessWidget {
             ],
           ),
         );
-      }),
+      })),
       // shape: RoundedRectangleBorder(
       //   borderRadius: BorderRadiusDirectional.vertical(
       //     bottom: getWidthNavigationSidebar(context) > 0
@@ -1038,6 +1070,68 @@ class PageFrameworkSliverAppBar extends StatelessWidget {
               : 0),
       sliver: appBar,
     );
+  }
+}
+
+// Keeps the laid-out height of the header's subtitle and passes it to
+// [builder], with the callback that updates it. The height is null until the
+// subtitle's first layout.
+class _SubtitleHeightBuilder extends StatefulWidget {
+  const _SubtitleHeightBuilder({required this.builder});
+
+  final Widget Function(BuildContext context, double? subtitleHeight,
+      ValueChanged<double> onSubtitleHeight) builder;
+
+  @override
+  State<_SubtitleHeightBuilder> createState() => _SubtitleHeightBuilderState();
+}
+
+class _SubtitleHeightBuilderState extends State<_SubtitleHeightBuilder> {
+  double? subtitleHeight;
+
+  void onSubtitleHeight(double height) {
+    if (!mounted || height == subtitleHeight) return;
+    setState(() => subtitleHeight = height);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return widget.builder(context, subtitleHeight, onSubtitleHeight);
+  }
+}
+
+// Calls [onHeight] after each layout that changes the child's height, such as
+// a change of text scale or of the text itself.
+class _HeightReporter extends SingleChildRenderObjectWidget {
+  const _HeightReporter({required this.onHeight, super.child});
+
+  final ValueChanged<double> onHeight;
+
+  @override
+  _RenderHeightReporter createRenderObject(BuildContext context) =>
+      _RenderHeightReporter(onHeight);
+
+  @override
+  void updateRenderObject(
+      BuildContext context, _RenderHeightReporter renderObject) {
+    renderObject.onHeight = onHeight;
+  }
+}
+
+class _RenderHeightReporter extends RenderProxyBox {
+  _RenderHeightReporter(this.onHeight);
+
+  ValueChanged<double> onHeight;
+  double? reportedHeight;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    double height = size.height;
+    if (height == reportedHeight) return;
+    reportedHeight = height;
+    // Layout can't rebuild widgets, so the report waits for the frame's end.
+    WidgetsBinding.instance.addPostFrameCallback((_) => onHeight(height));
   }
 }
 

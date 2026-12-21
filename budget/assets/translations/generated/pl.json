@@ -472,7 +472,7 @@
   "error-getting-products": "Błąd zdobywania produktów",
   "error-getting-products-description": "Wystąpił błąd połączenia. Spróbuj ponownie później.",
   "error-processing-order": "Wystąpił błąd przetwarzania. Spróbuj ponownie później.",
-  "order-confirmation": "Dziękujemy za wsparcie Cashew!",
+  "order-confirmation": "Dziękujemy za wsparcie Cashcaval!",
   "any-previous-purchases-restored": "Wszelkie wcześniejsze zakupy zostały przywrócone",
   "already-purchased": "Już zakupiona",
   "current-plan": "Obecny plan",
@@ -891,9 +891,7 @@
   "formatting": "Formatowanie",
   "number-format": "Format liczbowy",
   "remove-tip": "Usuń wgląd",
-  "why-is-auto-login-disabled-on-web": "Automatyczne logowanie nie jest możliwe w aplikacji internetowej. Jest to ograniczenie nałożone przez Google.",
   "read-more-here": "Przeczytaj więcej tutaj",
-  "auto-login-disabled-on-web": "Automatyczne logowanie wyłączone w Internecie",
   "decimal-precision-edit-account-info": "Możesz zmienić ilość dziesiętnych, edytując określone konta/portfele",
   "sync-fail-reason": "Urządzenie działa stara wersja aplikacji. Zaktualizuj aplikację urządzenia i ponownie synchronizację lub usuń kopię zapasową synchronizacji urządzenia.",
   "spending-totals": "Sumy wydatków",
@@ -1178,7 +1176,7 @@
   "loans-details": "Szczegóły pożyczki",
   "set-details": "Ustaw szczegóły",
   "import-warning": "Ostrzeżenie dotyczące importu",
-  "import-warning-description": "Import może się nie powieść! Upewnij się, że wybrałeś odpowiedni rodzaj kopii zapasowej Cashew [.sqlite] lub [.sql]",
+  "import-warning-description": "Import może się nie powieść! Upewnij się, że wybrałeś odpowiedni rodzaj kopii zapasowej Cashcaval [.sqlite] lub [.sql]",
   "duplicate-budget-question": "Zduplikowany budżet?",
   "duplicate-budget": "Duplikat budżetu"
 }

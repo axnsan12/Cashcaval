@@ -19,8 +19,29 @@ import 'selectDateRange.dart';
 enum CycleType {
   allTime,
   dateRange, // e.g. September 10 to present day
-  pastDays, // e.g. last 10 days
+  pastDays, // e.g. last 10 days, or the next 10 days (see cycleUsesFutureDays)
   cycle, //e.g. every 1 month starting Sept 13
+}
+
+// Settings extensions whose pastDays type covers the next days instead: today through today + N
+// days, with N in "customPeriodNextDays" + extension (Cashew's key).
+const List<String> futureDaysCycleSettingsExtensions = ["OverdueUpcoming"];
+
+bool cycleUsesFutureDays(String cycleSettingsExtension) =>
+    futureDaysCycleSettingsExtensions.contains(cycleSettingsExtension);
+
+// Returns the settings key that holds the day count of the pastDays type.
+String customPeriodDaysSettingsKey(String cycleSettingsExtension) =>
+    (cycleUsesFutureDays(cycleSettingsExtension)
+        ? "customPeriodNextDays"
+        : "customPeriodPastDays") +
+    cycleSettingsExtension;
+
+// Returns today through the day [days] days ahead, as whole days.
+DateTimeRange futureDaysRange(int days, {DateTime? now}) {
+  DateTime today = (now ?? DateTime.now()).justDay();
+  return DateTimeRange(
+      start: today, end: today.justDay(dayOffset: days < 0 ? 0 : days));
 }
 
 class PeriodCyclePicker extends StatefulWidget {
@@ -83,10 +104,16 @@ class _PeriodCyclePickerState extends State<PeriodCyclePicker> {
         if (widget.onlyShowCycleOption == false)
           CycleTypeEntry(
             cycleSettingsExtension: widget.cycleSettingsExtension,
-            title: "past-days".tr(),
-            icon: appStateSettings["outlinedIcons"]
-                ? Icons.today_outlined
-                : Icons.today_rounded,
+            title: cycleUsesFutureDays(widget.cycleSettingsExtension)
+                ? "future-days".tr()
+                : "past-days".tr(),
+            icon: cycleUsesFutureDays(widget.cycleSettingsExtension)
+                ? appStateSettings["outlinedIcons"]
+                    ? Icons.event_outlined
+                    : Icons.event_rounded
+                : appStateSettings["outlinedIcons"]
+                    ? Icons.today_outlined
+                    : Icons.today_rounded,
             cycle: CycleType.pastDays,
             onTap: () {
               setState(() {
@@ -546,6 +573,12 @@ DateTime? getStartDateOfSelectedCustomPeriod(
     DateTimeRange budgetRange = getCycleDateTimeRange(cycleSettingsExtension);
     DateTime startDate = budgetRange.start;
     return startDate.justDay();
+  } else if (selectedPeriodType == CycleType.pastDays &&
+      cycleUsesFutureDays(cycleSettingsExtension)) {
+    return futureDaysRange(appStateSettings[
+                customPeriodDaysSettingsKey(cycleSettingsExtension)] ??
+            0)
+        .start;
   } else if (selectedPeriodType == CycleType.pastDays) {
     DateTime startDate = DateTime.now().subtract(Duration(
         days: (appStateSettings[
@@ -584,6 +617,14 @@ DateTime? getEndDateOfSelectedCustomPeriod(
     return endDate.justDay();
   }
 
+  if (selectedPeriodType == CycleType.pastDays &&
+      cycleUsesFutureDays(cycleSettingsExtension)) {
+    return futureDaysRange(appStateSettings[
+                customPeriodDaysSettingsKey(cycleSettingsExtension)] ??
+            0)
+        .end;
+  }
+
   if (selectedPeriodType == CycleType.pastDays) {
     DateTime endDate = DateTime.now().justDay();
     return endDate.justDay();
@@ -611,9 +652,12 @@ String getLabelOfSelectedCustomPeriod(String cycleSettingsExtension) {
         " – " +
         getWordedDateShort(dateRange.end);
   } else if (selectedPeriodType == CycleType.pastDays) {
-    int days =
-        appStateSettings["customPeriodPastDays" + cycleSettingsExtension] ?? 1;
-    return "previous".tr() +
+    int days = appStateSettings[
+            customPeriodDaysSettingsKey(cycleSettingsExtension)] ??
+        1;
+    return (cycleUsesFutureDays(cycleSettingsExtension)
+            ? "next".tr()
+            : "previous".tr()) +
         " " +
         days.toString() +
         " " +
@@ -642,11 +686,12 @@ class PastDaysSelection extends StatefulWidget {
 class _PastDaysSelectionState extends State<PastDaysSelection> {
   late int selectedPeriodLength;
 
+  late String daysSettingsKey =
+      customPeriodDaysSettingsKey(widget.cycleSettingsExtension);
+
   @override
   void initState() {
-    selectedPeriodLength = appStateSettings[
-            "customPeriodPastDays" + widget.cycleSettingsExtension] ??
-        1;
+    selectedPeriodLength = appStateSettings[daysSettingsKey] ?? 1;
     super.initState();
   }
 
@@ -683,8 +728,7 @@ class _PastDaysSelectionState extends State<PastDaysSelection> {
         selectedPeriodLength = 0;
       });
     }
-    updateSettings("customPeriodPastDays" + widget.cycleSettingsExtension,
-        selectedPeriodLength,
+    updateSettings(daysSettingsKey, selectedPeriodLength,
         updateGlobalState: false);
     return;
   }
@@ -699,7 +743,9 @@ class _PastDaysSelectionState extends State<PastDaysSelection> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               TextFont(
-                text: "previous".tr(),
+                text: cycleUsesFutureDays(widget.cycleSettingsExtension)
+                    ? "next".tr()
+                    : "previous".tr(),
                 fontSize: 20,
               ),
               Flexible(

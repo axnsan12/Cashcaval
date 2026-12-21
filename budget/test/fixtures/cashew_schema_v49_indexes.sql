@@ -1,0 +1,5 @@
+CREATE INDEX transactions_category_date ON transactions (category_fk, date_created)
+CREATE INDEX transactions_date_time_modified ON transactions (date_time_modified)
+CREATE INDEX transactions_date_wallet_totals ON transactions (date_created, wallet_fk, paid, amount, category_fk, sub_category_fk, income, type, skip_paid, objective_fk, objective_loan_fk, shared_reference_budget_pk, transaction_pk)
+CREATE INDEX transactions_subcategory_date ON transactions (sub_category_fk, date_created)
+CREATE INDEX transactions_wallet_date_totals ON transactions (wallet_fk, date_created, paid, amount, category_fk, sub_category_fk, income, type, skip_paid, objective_fk, objective_loan_fk, shared_reference_budget_pk, transaction_pk)

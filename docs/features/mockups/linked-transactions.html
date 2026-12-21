@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cashcaval mockups: linked transactions and deposits</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  /* Additions for this page only; everything else comes from kit.css. */
+
+  /* Chevrons drawn with borders, so they sit centered whatever the font. */
+  .chev { width: 14px; height: 14px; flex: none; position: relative; }
+  .chev.down::before, .chev.up::before { content: ""; position: absolute; left: 3px; width: 6px; height: 6px; border-right: 2px solid var(--text-3); border-bottom: 2px solid var(--text-3); }
+  .chev.down::before { top: 1px; transform: rotate(45deg); }
+  .chev.up::before { top: 5px; transform: rotate(-135deg); }
+
+  /* Slim rows: 30px icons. Their item lines move to the smaller icon's center (17px). */
+  .tx.slim { padding: 4px 2px; }
+  .tx.slim .cat { width: 30px; height: 30px; font-size: 14px; }
+  .tx.slim .name { font-size: 14px; }
+  .tx.slim .amount { font-size: 14px; }
+  .tx.slim:has(+ .tx.child):not(.child)::after { left: 16px; top: calc(50% + 15px); }
+  .tx.slim.child { padding: 3px 2px 3px 30px; }
+  .tx.slim.child::before { left: 16px; }
+  .tx.slim.child::after { left: 18px; width: 12px; }
+  .tx.slim.child:not(:has(+ .tx.child))::before { width: 12px; }
+
+  /* The best match: a tinted row with room around its content. */
+  .tx.best { background: #26314a; border-radius: 12px; border: 1.5px solid #4a5a8a; padding: 8px 10px; }
+
+  /* Trailing selection column: a radio or a chevron, always 18px wide. */
+  .mark { width: 18px; flex: none; display: flex; justify-content: center; align-items: center; }
+  .radio { width: 16px; height: 16px; border-radius: 9px; border: 2px solid var(--outline); box-sizing: border-box; }
+  .radio.on { border-color: var(--accent); background: radial-gradient(var(--accent) 38%, transparent 44%); }
+
+  .field { border: 1.5px solid var(--outline); border-radius: 12px; padding: 7px 12px; font-size: 15px; }
+  .field .label { font-size: 11px; color: var(--text-2); }
+  .total { text-align: center; font-size: 34px; font-weight: 700; padding-top: 4px; }
+  .bottom-btn { flex: none; margin: 0 12px 12px; }
+  .sheet .chips { flex-wrap: wrap; }
+  .budget-head { display: flex; align-items: baseline; gap: 8px; }
+</style>
+</head>
+<body>
+<h1 class="gallery">Linked transactions and deposits</h1>
+<p class="gallery-note">Mockups for <a href="../linked-transactions.md" style="color: var(--link)">linked-transactions.md</a>.
+Money that comes back for an earlier payment: refunds, cashback, an employer's reimbursement (screens 1–5); discount,
+voucher and deposit lines on receipts, with deposits as ordinary rows in a Deposits category (screens 6–7); the
+setting (screen 8). Screens are numbered as the plan refers to them. All names and amounts are invented.</p>
+
+<div class="row-of-phones">
+
+  <!-- 1. Purchase edit page with refunds -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Edit Transaction</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="segmented"><div class="on">Expense</div><div>Income</div><div>Transfer</div></div>
+        <div class="total expense">−120.00</div>
+        <div class="field"><div class="label">Title</div>Running shoes</div>
+        <div class="card hstack" style="gap: 12px;"><div class="tx" style="padding:0"><div class="cat">👟</div></div><div><div class="bold">Clothing</div><div class="tiny muted">Category</div></div></div>
+        <div class="chips"><span class="chip">📅 Mar 28</span><span class="chip">16:20</span><span class="chip on">Card</span><span class="chip">Cash</span></div>
+        <div class="field small faint">Note</div>
+        <div class="card">
+          <div class="bold" style="margin-bottom: 4px;">Refunds and Returns</div>
+          <div class="tx slim">
+            <div class="cat">↩</div>
+            <div class="body"><div class="name">Refund · Apr 3</div><div class="meta"><span class="tiny muted">Price adjustment</span></div></div>
+            <div class="amount income">+40.00</div>
+          </div>
+          <div class="divider" style="margin: 8px 0;"></div>
+          <div class="small muted">Paid 120.00 · back 40.00 · <span class="bold" style="color: var(--text)">net 80.00</span></div>
+          <div class="hstack" style="margin-top: 10px;"><span class="chip">＋ Add Refund</span></div>
+        </div>
+      </div>
+      <div class="bottom-btn"><div class="btn block">Save Changes</div></div>
+    </div>
+    <div class="caption"><b>1. The purchase, with its refund.</b> A card lists what came back and the net. "Add Refund"
+      opens a new income prefilled with the amount still open (80.00), this category, account and title, today's date,
+      and the link. A tap on a refund row opens it.</div>
+  </div>
+
+  <!-- 2. Link picker -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Add Transaction</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="segmented"><div>Expense</div><div class="on">Income</div><div>Transfer</div></div>
+        <div class="total income">+40.00</div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Link To…</div>
+        <div class="sheet-sub">Money that comes back for an earlier transaction</div>
+        <div class="chips"><span class="chip on">Refund</span><span class="chip">Cashback</span><span class="chip">Reimbursement</span></div>
+        <div class="field small faint">⌕&nbsp; Search title, note, amount</div>
+        <div class="section-header">Best match</div>
+        <div class="tx slim best">
+          <div class="cat">👟</div>
+          <div class="body"><div class="name">Running shoes</div><div class="meta"><span class="chip tag">Card</span><span class="tiny muted">Mar 28 · Clothing</span></div></div>
+          <div class="amount expense">−120.00</div>
+          <div class="mark"><div class="radio on"></div></div>
+        </div>
+        <div class="section-header">Last 120 days</div>
+        <div class="vstack" style="gap: 6px; --tree-gap: 6px;">
+          <div class="tx slim">
+            <div class="cat">🧾</div>
+            <div class="body"><div class="name">Sports store</div><div class="meta"><span class="chip tag blue">3 items</span><span class="tiny muted">Mar 21 · pick an item</span></div></div>
+            <div class="amount expense">−54.00</div>
+            <div class="mark"><div class="chev up"></div></div>
+          </div>
+          <div class="tx slim child"><div class="cat">🧦</div><div class="body"><div class="name">Socks</div></div><div class="amount expense">−12.00</div><div class="mark"><div class="radio"></div></div></div>
+          <div class="tx slim child"><div class="cat">🍶</div><div class="body"><div class="name">Water bottle</div><div class="meta"><span class="tiny muted">18.00 back</span></div></div><div class="amount expense">−18.00</div><div class="mark"><div class="radio"></div></div></div>
+          <div class="tx slim">
+            <div class="cat">🧥</div>
+            <div class="body"><div class="name">Rain jacket</div><div class="meta"><span class="tiny muted">Feb 14 · Clothing</span></div></div>
+            <div class="amount expense">−89.00</div>
+            <div class="mark"><div class="radio"></div></div>
+          </div>
+        </div>
+        <div class="hstack" style="margin-top: 4px;"><div class="btn secondary" style="flex:1">Show Older</div><div class="btn" style="flex:1">Link</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>2. Link picker.</b> Opened from "Linked To" in More Options. Three kinds: Refund, Cashback and
+      Reimbursement. Candidates have the opposite sign, are not transfers or loans, and are not linked themselves. The
+      selection mark trails each row so amounts line up. A receipt expands to its items; a link names one item. Linking
+      copies the purchase's category, with Undo.</div>
+  </div>
+
+  <!-- 3. Refund day -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">⌕</div><div class="title"></div><div class="icon">⋮</div></div>
+      <div class="big-title">Transactions</div>
+      <div class="content">
+        <div class="chips"><span class="chip">March</span><span class="chip on">April</span><span class="chip">May</span></div>
+        <div class="card hstack small"><span class="muted">April</span><span class="right income">+2,340.00</span><span class="expense">−612.40</span></div>
+        <div class="day-banner"><span>April 3</span><span>+18.80</span></div>
+        <div class="tx">
+          <div class="cat">👟</div>
+          <div class="body">
+            <div class="name">Running shoes</div>
+            <div class="meta"><span class="chip tag">Card</span><span class="chip tag green">↩ Running shoes, Mar 28</span><span class="chip tag blue">counts in March</span></div>
+          </div>
+          <div><div class="time">11:02</div><div class="amount income">+40.00</div></div>
+        </div>
+        <div class="tx">
+          <div class="cat">🍽</div>
+          <div class="body"><div class="name">Lunch</div><div class="meta"><span class="chip tag">Card</span></div></div>
+          <div><div class="time">13:15</div><div class="amount expense">−21.20</div></div>
+        </div>
+        <div class="day-banner"><span>April 1</span><span>+2,280.00</span></div>
+        <div class="tx">
+          <div class="cat">💼</div>
+          <div class="body"><div class="name">Salary</div><div class="meta"><span class="chip tag">Current</span></div></div>
+          <div><div class="time">09:00</div><div class="amount income">+2,300.00</div></div>
+        </div>
+        <div class="tx">
+          <div class="cat">🚌</div>
+          <div class="body"><div class="name">Bus pass</div><div class="meta"><span class="chip tag">Card</span></div></div>
+          <div><div class="time">07:50</div><div class="amount expense">−20.00</div></div>
+        </div>
+      </div>
+      <div class="note" style="right: 14px; top: 612px;">Header and day totals stay on real dates</div>
+      <div class="navbar">
+        <div class="tab"><div class="ic">⌂</div>Home</div>
+        <div class="tab on"><div class="ic">▤</div>Transactions</div>
+        <div class="tab"><div class="ic">▦</div>Summary</div>
+        <div class="tab"><div class="ic">⋯</div>More</div>
+      </div>
+    </div>
+    <div class="caption"><b>3. The refund's day.</b> The refund stays on April 3, where the money arrived. Its chip names the
+      purchase and opens it; "counts in March" shows where budgets and the Summary put it while "Count with the
+      Purchase" is on.</div>
+  </div>
+
+  <!-- 4. Purchase day -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">⌕</div><div class="title"></div><div class="icon">⋮</div></div>
+      <div class="big-title">Transactions</div>
+      <div class="content">
+        <div class="chips"><span class="chip">February</span><span class="chip on">March</span><span class="chip">April</span></div>
+        <div class="day-banner"><span>March 28</span><span>−134.50</span></div>
+        <div class="tx">
+          <div class="cat">👟</div>
+          <div class="body">
+            <div class="name">Running shoes</div>
+            <div class="meta"><span class="chip tag">Card</span><span class="chip tag green">↩ 40.00 back</span><span class="tiny muted">net −80.00</span></div>
+          </div>
+          <div><div class="time">16:20</div><div class="amount expense">−120.00</div></div>
+        </div>
+        <div class="tx">
+          <div class="cat">☕</div>
+          <div class="body"><div class="name">Coffee</div><div class="meta"><span class="chip tag">Card</span></div></div>
+          <div><div class="time">08:40</div><div class="amount expense">−14.50</div></div>
+        </div>
+        <div class="day-banner"><span>March 27</span><span>−9.00</span></div>
+        <div class="tx">
+          <div class="cat">🥐</div>
+          <div class="body"><div class="name">Corner bakery</div><div class="meta"><span class="chip tag">Cash</span></div></div>
+          <div><div class="time">08:05</div><div class="amount expense">−9.00</div></div>
+        </div>
+        <div class="day-banner"><span>March 20</span><span>+240.00</span></div>
+        <div class="tx">
+          <div class="cat">🏢</div>
+          <div class="body"><div class="name">Travel expenses</div><div class="meta"><span class="chip tag">Current</span><span class="chip tag green">↩ Train ticket, Mar 5</span></div></div>
+          <div><div class="time">10:30</div><div class="amount income">+240.00</div></div>
+        </div>
+      </div>
+      <div class="navbar">
+        <div class="tab"><div class="ic">⌂</div>Home</div>
+        <div class="tab on"><div class="ic">▤</div>Transactions</div>
+        <div class="tab"><div class="ic">▦</div>Summary</div>
+        <div class="tab"><div class="ic">⋯</div>More</div>
+      </div>
+    </div>
+    <div class="caption"><b>4. The purchase's day.</b> The purchase keeps its amount and shows "40.00 back" and the net. A
+      tap on the chip opens its refunds card (1). Lower down, an employer's payment is linked to a work train ticket as
+      a reimbursement. Friends paying back their share are transfers from a pending-reimbursements account, not
+      links.</div>
+  </div>
+
+  <!-- 5. Budget with a refund counted with the purchase -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Clothes</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="card">
+          <div class="small muted">March · monthly budget</div>
+          <div class="budget-head" style="margin-top: 2px;"><span class="bold" style="font-size: 26px;">80.00</span><span class="muted">of 100.00</span><span class="right small income">20.00 left</span></div>
+          <div class="bar" style="margin: 10px 0 8px;"><span style="width: 80%"></span></div>
+          <div class="small muted">Spent 120.00 − 40.00 back</div>
+        </div>
+        <div class="section-header">Transactions</div>
+        <div class="day-banner"><span>March 28</span><span>−80.00</span></div>
+        <div class="tx">
+          <div class="cat">👟</div>
+          <div class="body"><div class="name">Running shoes</div><div class="meta"><span class="chip tag">Card</span></div></div>
+          <div><div class="time">16:20</div><div class="amount expense">−120.00</div></div>
+        </div>
+        <div class="tx child">
+          <div class="cat">↩</div>
+          <div class="body"><div class="name">Refund</div><div class="meta"><span class="tiny muted">Apr 3 · counts here</span></div></div>
+          <div class="amount income">+40.00</div>
+        </div>
+        <div class="card outline small muted" style="margin-top: 6px;">With "Count with the Purchase" off, March would show
+          120.00 of 100.00 and the refund would be April income, ignored by this budget.</div>
+        <div class="card tint small">April: 0.00 of 100.00. The refund adds no income to April in the Summary.</div>
+      </div>
+    </div>
+    <div class="caption"><b>5. Budgets and the Summary.</b> The refund counts in the purchase's month and category, as less
+      spending. The budget's list takes linked rows by the date they count on, so it adds up to the total, and nests the
+      refund under the purchase with its own date.</div>
+  </div>
+
+  <!-- 6. Deposits on receipts -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">⌕</div><div class="title"></div><div class="icon">⋮</div></div>
+      <div class="big-title">Transactions</div>
+      <div class="content">
+        <div class="day-banner"><span>March 10</span><span>−42.60</span></div>
+        <div class="tx">
+          <div class="cat">🧾</div>
+          <div class="body"><div class="name">Supermarket</div><div class="meta"><span class="chip tag">Card</span><span class="chip tag blue">4 items</span><span class="tiny muted">Groceries, Deposits</span></div></div>
+          <div><div class="time">18:40</div><div class="amount expense">−42.60</div></div>
+          <div class="chev up"></div>
+        </div>
+        <div class="tx child"><div class="cat">🥚</div><div class="body"><div class="name">Eggs</div></div><div class="amount expense">−9.80</div><div class="chev"></div></div>
+        <div class="tx child"><div class="cat">🍎</div><div class="body"><div class="name">Apples</div></div><div class="amount expense">−7.30</div><div class="chev"></div></div>
+        <div class="tx child"><div class="cat">🛒</div><div class="body"><div class="name muted">Groceries</div></div><div class="amount expense">−28.50</div><div class="chev"></div></div>
+        <div class="tx child">
+          <div class="cat">♻</div>
+          <div class="body"><div class="name">Deposit refund</div><div class="meta"><span class="chip tag blue">Deposits · Bottles</span></div></div>
+          <div class="amount income">+3.00</div><div class="chev"></div>
+        </div>
+        <div class="day-banner"><span>March 2</span><span>−10.00</span></div>
+        <div class="tx">
+          <div class="cat">🧾</div>
+          <div class="body"><div class="name">Corner shop</div><div class="meta"><span class="chip tag">Card</span><span class="chip tag blue">2 items</span><span class="tiny muted">Groceries, Deposits</span></div></div>
+          <div><div class="time">12:15</div><div class="amount expense">−10.00</div></div>
+          <div class="chev up"></div>
+        </div>
+        <div class="tx child"><div class="cat">🧃</div><div class="body"><div class="name">Juice 4×</div></div><div class="amount expense">−8.00</div><div class="chev"></div></div>
+        <div class="tx child">
+          <div class="cat">🍾</div>
+          <div class="body"><div class="name">Deposit</div><div class="meta"><span class="chip tag blue">Deposits · Bottles</span></div></div>
+          <div class="amount expense">−2.00</div><div class="chev"></div>
+        </div>
+      </div>
+      <div class="navbar">
+        <div class="tab"><div class="ic">⌂</div>Home</div>
+        <div class="tab on"><div class="ic">▤</div>Transactions</div>
+        <div class="tab"><div class="ic">▦</div>Summary</div>
+        <div class="tab"><div class="ic">⋯</div>More</div>
+      </div>
+    </div>
+    <div class="caption"><b>6. Deposits on receipts.</b> Deposit lines are ordinary items in the Deposits category and show
+      its chip, as any item in another category does. The machine's 3.00 voucher paid part of the March 10 bill: an income
+      item that counts against the receipt, as 3.00 less spending in Deposits. The card shows −42.60 and the groceries
+      count at 45.60. A discount line works the same way in its own category.</div>
+  </div>
+
+  <!-- 7. Item sheet for a deposit refund -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Edit Transaction</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="total expense">−42.60</div>
+        <div class="card" style="height: 300px;"></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Edit Item</div>
+        <div class="field"><div class="label">Name</div>Deposit refund</div>
+        <div class="hstack" style="gap: 12px;">
+          <div class="segmented" style="flex:1"><div>Expense</div><div class="on">Income</div></div>
+          <div class="bold income" style="font-size: 24px;">+3.00</div>
+        </div>
+        <div class="section-header">Category</div>
+        <div class="chips"><span class="chip">🛒 Groceries</span><span class="chip on">♻ Deposits</span><span class="chip">🧽 Household</span><span class="chip">🍽 Restaurants</span></div>
+        <div class="section-header">Subcategory</div>
+        <div class="chips"><span class="chip on">Bottles</span><span class="chip">Cups</span><span class="chip">Rentals</span></div>
+        <div class="card tint small" style="text-wrap: balance; line-height: 1.4;">Counts against the receipt: 3.00 less spending in Deposits.</div>
+        <div class="setting" style="padding: 4px;"><div class="ic">✎</div><div class="text"><div class="t">Note</div></div><div class="faint">›</div></div>
+        <div class="setting" style="padding: 4px;"><div class="ic">↩</div><div class="text"><div class="t">Linked To</div><div class="d">None</div></div><div class="faint">›</div></div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Delete Item</div><div class="btn" style="flex:1">Done</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>7. Item sheet for a deposit refund.</b> No kind to pick: the item is income in Deposits ›
+      Bottles, the category the receipt scan gives deposit refund lines. An income item in an expense category counts
+      against the receipt, whatever the setting, and the line under the category says so. "Linked To" is only for an item
+      that refunds another transaction.</div>
+  </div>
+
+  <!-- 8. Settings -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Transactions</div><div class="icon"></div></div>
+      <div class="content">
+        <div class="section-header">Adding</div>
+        <div class="setting"><div class="ic">⇅</div><div class="text"><div class="t">Add Transaction Steps</div><div class="d">Title, Category, Amount</div></div><div class="faint">›</div></div>
+        <div class="setting"><div class="ic">📎</div><div class="text"><div class="t">Attachments Button</div></div><div class="switch on"></div></div>
+        <div class="section-header">Refunds</div>
+        <div class="setting">
+          <div class="ic">↩</div>
+          <div class="text"><div class="t">Count with the Purchase</div><div class="d">Money that comes back counts in the purchase's month and
+            category, as less spending. Account balances always use the real dates.</div></div>
+          <div class="switch on"></div>
+        </div>
+        <div class="section-header">Transactions List</div>
+        <div class="setting"><div class="ic">▤</div><div class="text"><div class="t">List Layout</div><div class="d">Receipt items collapsed</div></div><div class="faint">›</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>8. The setting.</b> More → Transactions gains "Refunds" with one switch, on by default. Off,
+      separate refunds count as income on their own date, as in Cashew. Receipt lines and deposits count the same either
+      way. An info button on the switch shows the plan's examples.</div>
+  </div>
+
+</div>
+</body>
+</html>

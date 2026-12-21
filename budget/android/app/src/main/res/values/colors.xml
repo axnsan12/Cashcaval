@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#1b1f3b</color>
+
+    <!-- Home-screen widget colours in the widget picker's previews. Placed widgets take their colours
+         from the Widget Theme settings. -->
+    <color name="widget_preview_background">#FFE3E6F4</color>
+    <color name="widget_preview_text">#FF1C1E2A</color>
+    <color name="widget_preview_subtext">#B31C1E2A</color>
+    <color name="widget_preview_track">#1F1C1E2A</color>
+    <color name="widget_preview_fill">#FF8C98C7</color>
+    <color name="widget_preview_button">#241B447A</color>
+    <color name="widget_preview_card">#2E5D6FB0</color>
+    <color name="widget_preview_expense">#FFCA5A5A</color>
+    <color name="widget_preview_income">#FF59A849</color>
+    <color name="widget_preview_account_1">#FF7986CB</color>
+    <color name="widget_preview_account_2">#FF66BB6A</color>
+    <color name="widget_preview_account_3">#FFEF5350</color>
+</resources>

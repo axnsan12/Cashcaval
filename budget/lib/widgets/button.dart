@@ -26,6 +26,7 @@ class Button extends StatefulWidget {
     this.icon,
     this.iconColor,
     this.borderRadius,
+    this.customBorderRadius,
     this.changeScale = true,
     this.expandedLayout = false,
     this.flexibleLayout = false,
@@ -46,6 +47,8 @@ class Button extends StatefulWidget {
   final IconData? icon;
   final Color? iconColor;
   final double? borderRadius;
+  // Replaces borderRadius when the corners differ, such as a bottom bar rounded at the top only.
+  final BorderRadius? customBorderRadius;
   final bool changeScale;
   final bool expandedLayout;
   final bool flexibleLayout;
@@ -128,6 +131,7 @@ class _ButtonState extends State<Button> with TickerProviderStateMixin {
               widget.onDisabled!();
           },
           onLongPress: widget.onLongPress,
+          customBorderRadius: widget.customBorderRadius,
           borderRadius:
               getPlatform() == PlatformOS.isIOS && widget.borderRadius == null
                   ? 10

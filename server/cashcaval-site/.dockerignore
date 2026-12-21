@@ -1,0 +1,4 @@
+# The image takes only the nginx config and the content.
+*
+!conf.d/default.conf
+!content/

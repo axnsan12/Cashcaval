@@ -168,7 +168,7 @@ class _CurrencyPickerState extends State<CurrencyPicker> {
                               onSubmit: () async {
                                 checkIfExchangeRateChangeBefore();
                                 popRoute(context);
-                                await pushRoute(context, ExchangeRates());
+                                await pushRoute(context, ExchangeRatesPage());
                                 checkIfExchangeRateChangeAfter();
                               },
                               onSubmitLabel: "exchange-rates".tr(),

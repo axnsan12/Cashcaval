@@ -472,7 +472,7 @@
   "error-getting-products": "Erro ao obter produtos",
   "error-getting-products-description": "Ocorreu um erro ao ligar-se à loja de aplicações. Por favor, tente novamente mais tarde.",
   "error-processing-order": "Ocorreu um erro no processamento da sua compra. Por favor, tente novamente.",
-  "order-confirmation": "Obrigado por apoiar o Cashew!",
+  "order-confirmation": "Obrigado por apoiar o Cashcaval!",
   "any-previous-purchases-restored": "Quaisquer compras anteriores foram restauradas",
   "already-purchased": "Já comprado",
   "current-plan": "Plano atual",
@@ -891,9 +891,7 @@
   "formatting": "Formatação",
   "number-format": "Formato numérico",
   "remove-tip": "Remova insight",
-  "why-is-auto-login-disabled-on-web": "O login automático não é possível no aplicativo da web. Esta é uma limitação imposta pelo Google.",
   "read-more-here": "Leia mais aqui",
-  "auto-login-disabled-on-web": "Login automático desativado na web",
   "decimal-precision-edit-account-info": "Pode alterar a quantidade de casas decimais editando contas/carteiras específicas",
   "sync-fail-reason": "Um dispositivo está a executar uma versão antiga do aplicativo. Actualize o aplicativo do seu dispositivo e re-sincronize ou elimine o backup de sincronização do dispositivo.",
   "spending-totals": "Totais de gastos",
@@ -1178,7 +1176,7 @@
   "loans-details": "Detalhes dos empréstimos",
   "set-details": "Definir detalhes",
   "import-warning": "Aviso de importação",
-  "import-warning-description": "A importação pode falhar! Certifique-se de ter selecionado um arquivo de backup válido do Cashew [.sqlite] ou [.sql]",
+  "import-warning-description": "A importação pode falhar! Certifique-se de ter selecionado um arquivo de backup válido do Cashcaval [.sqlite] ou [.sql]",
   "duplicate-budget-question": "Orçamento duplicado?",
   "duplicate-budget": "Orçamento duplicado"
 }

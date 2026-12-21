@@ -1,6 +1,10 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/objectivesListPage.dart';
+import 'package:budget/struct/transactionLinks.dart';
+import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/categoryIcon.dart';
@@ -20,9 +24,18 @@ class TransactionEntryTag extends StatelessWidget {
     this.objective,
     this.objectiveLoan,
     this.showExcludedBudgetTag,
+    this.shrinkWrap = false,
+    this.receiptChip,
+    this.nestedUnderTarget = false,
     super.key,
   });
+  // Whether the row hangs under its purchase in the list, so the purchase's chip would repeat it.
+  final bool nestedUnderTarget;
   final Transaction transaction;
+  // Sizes the tags to their content instead of the full width available.
+  final bool shrinkWrap;
+  // Labels a chip with a receipt icon, ahead of the other tags.
+  final String? receiptChip;
   final bool showObjectivePercentage;
   final TransactionCategory? subCategory;
   final Budget? budget;
@@ -32,7 +45,8 @@ class TransactionEntryTag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    bool showObjectivePercentageCheck = showObjectivePercentage;
+    bool showObjectivePercentageCheck = showObjectivePercentage &&
+        appStateSettings["transactionEntryShowObjectivePercentage"] != false;
     if (transaction.sharedReferenceBudgetPk != null ||
         transaction.subCategoryFk != null ||
         (objective != null && getIsDifferenceOnlyLoan(objective!)))
@@ -50,6 +64,14 @@ class TransactionEntryTag extends StatelessWidget {
         padding: const EdgeInsetsDirectional.only(top: 1.0),
         child: LayoutBuilder(builder: (context, constraints) {
           double maxWidth = constraints.maxWidth;
+          List<Tag> transactionTags = Provider.of<AllTags>(context)
+              .forTransaction(transaction.transactionPk);
+          AllLinks links = allLinksOf(context);
+          Transaction? linkTarget =
+              transaction.linkedTransactionFk == null || nestedUnderTarget
+              ? null
+              : links.targets[transaction.linkedTransactionFk!];
+          double? back = links.backByTarget[transaction.transactionPk];
           List<bool> tagsToShow = [
             appStateSettings["showAccountLabelTagInTransactionEntry"] ==
                 true, //0
@@ -58,6 +80,10 @@ class TransactionEntryTag extends StatelessWidget {
             transaction.objectiveLoanFk != null, //3
             transaction.objectiveFk != null, //4
             showExcludedBudgetTagCheck, //5
+            transactionTags.isNotEmpty, //6
+            receiptChip != null, //7
+            linkTarget != null, //8
+            back != null, //9
           ];
           int tagCount = tagsToShow.where((element) => element == true).length;
           List<Widget> tags = [
@@ -173,7 +199,37 @@ class TransactionEntryTag extends StatelessWidget {
               color: Colors.grey,
               name: "excluded".tr(),
             ),
+            // 6
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (Tag tag in transactionTags)
+                  Flexible(child: UserTagChip(tag: tag)),
+              ],
+            ),
+            // 7
+            TransactionTag(
+              color: Theme.of(context).colorScheme.tertiary,
+              name: receiptChip ?? "",
+              leading: Padding(
+                padding: const EdgeInsetsDirectional.only(end: 2),
+                child: Icon(
+                  appStateSettings["outlinedIcons"]
+                      ? Icons.receipt_long_outlined
+                      : Icons.receipt_long_rounded,
+                  size: 12,
+                  color: getColor(context, "black").withOpacity(0.7),
+                ),
+              ),
+            ),
           ];
+          if (tagsToShow[8] || tagsToShow[9]) {
+            tags.addAll(linkChips(context, linkTarget, back));
+          } else {
+            tags.addAll([SizedBox.shrink(), SizedBox.shrink()]);
+          }
+          // The receipt and link chips lead the row.
+          List<int> order = [7, 8, 9, 0, 1, 2, 3, 4, 5, 6];
           // work in preogress...
           // if maxwidth > maxWidth/tagCount, wrap in flexible, otherwise dont
           return Column(
@@ -181,8 +237,10 @@ class TransactionEntryTag extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
+                mainAxisSize:
+                    shrinkWrap ? MainAxisSize.min : MainAxisSize.max,
                 children: [
-                  for (int i = 0; i < tags.length; i++)
+                  for (int i in order)
                     if (tagsToShow[i]) Flexible(child: tags[i])
                 ],
               ),
@@ -193,6 +251,108 @@ class TransactionEntryTag extends StatelessWidget {
           );
         }),
       ),
+    );
+  }
+}
+
+// The text of the chip on a row titled `rowName` that names `target`: "↩ Running shoes, Mar 28", or
+// "↩ Mar 28" when the row has the target's title.
+String linkChipName(Transaction target, String rowName) {
+  String name = target.name.trim();
+  bool sameTitle = name.toLowerCase() == rowName.trim().toLowerCase();
+  return "↩ " +
+      (name == "" || sameTitle ? "" : name + ", ") +
+      getWordedDateShort(target.dateCreated,
+          includeYear: target.dateCreated.year != DateTime.now().year,
+          showTodayTomorrow: false);
+}
+
+// The text of the chip on a purchase that money came back for: "↩ 40.00 back".
+String backChipName(String money) => "↩ " + "amount-back".tr(args: [money]);
+
+extension on TransactionEntryTag {
+  // The chips of a link, in tag slots 8 and 9: on a refund, the purchase it belongs to (its date
+  // alone when the refund has the purchase's title); on a purchase, what came back. A tap on the
+  // refund's chip opens the purchase.
+  List<Widget> linkChips(BuildContext context, Transaction? target, double? back) {
+    AllWallets wallets = Provider.of<AllWallets>(context);
+    TransactionWallet? account = wallets.indexedByPk[transaction.walletFk];
+    Color green = getColor(context, "incomeAmount");
+    String money(double amount) => convertToMoney(wallets, amount.abs(),
+        currencyKey: account?.currency, decimals: account?.decimals);
+    return [
+      // 8
+      target == null
+          ? SizedBox.shrink()
+          : GestureDetector(
+              key: const ValueKey("link-chip"),
+              onTap: () => pushRoute(
+                context,
+                AddTransactionPage(
+                  transaction: target,
+                  routesToPopAfterDelete: RoutesToPopAfterDelete.One,
+                ),
+              ),
+              child: TransactionTag(
+                color: green,
+                name: linkChipName(target, transaction.name),
+              ),
+            ),
+      // 9
+      back == null
+          ? SizedBox.shrink()
+          : KeyedSubtree(
+              key: const ValueKey("back-chip"),
+              child: TransactionTag(
+                color: green,
+                name: backChipName(money(back)),
+              ),
+            ),
+    ];
+  }
+}
+
+/// Shows one of the user's tags in its colour, led by its icon or emoji when
+/// tag icons are on.
+class UserTagChip extends StatelessWidget {
+  const UserTagChip({required this.tag, super.key});
+  final Tag tag;
+
+  @override
+  Widget build(BuildContext context) {
+    bool showIcon = appStateSettings["transactionEntryShowTagIcon"] != false;
+    bool hasEmoji = showIcon && (tag.emojiIconName ?? "") != "";
+    bool hasIcon = showIcon && !hasEmoji && (tag.iconName ?? "") != "";
+    return TransactionTag(
+      color: HexColor(tag.colour,
+          defaultColor: Theme.of(context).colorScheme.secondary),
+      name: (hasEmoji ? tag.emojiIconName! + " " : "") +
+          (showIcon ? "" : "#") +
+          tag.name,
+      leading: hasIcon
+          ? Padding(
+              padding: const EdgeInsetsDirectional.only(end: 3),
+              child: CategoryIcon(
+                categoryPk: "-1",
+                category: TransactionCategory(
+                  categoryPk: "-1",
+                  name: tag.name,
+                  colour: tag.colour,
+                  iconName: tag.iconName,
+                  dateCreated: tag.dateCreated,
+                  dateTimeModified: null,
+                  order: 0,
+                  income: false,
+                  archived: false,
+                ),
+                size: 14,
+                sizePadding: 1,
+                noBackground: true,
+                canEditByLongPress: false,
+                margin: EdgeInsetsDirectional.zero,
+              ),
+            )
+          : null,
     );
   }
 }
@@ -269,6 +429,8 @@ class TransactionTag extends StatelessWidget {
   final EdgeInsetsDirectional margin;
   final EdgeInsetsDirectional padding;
   final Widget? leading;
+  // Cashcaval: a widget after the name, such as the chevron of a receipt's items chip.
+  final Widget? trailing;
   final double? progress;
 
   TransactionTag({
@@ -278,6 +440,7 @@ class TransactionTag extends StatelessWidget {
     this.padding =
         const EdgeInsetsDirectional.symmetric(horizontal: 4.5, vertical: 1.05),
     this.leading,
+    this.trailing,
     this.progress,
   });
 
@@ -312,6 +475,7 @@ class TransactionTag extends StatelessWidget {
                       : false,
             ),
           ),
+          if (trailing != null) trailing!,
         ],
       ),
     );

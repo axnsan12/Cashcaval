@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cashcaval mockups: merchant rename rules</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+/* Page additions on top of kit.css: section headings, monospace patterns, form fields, matched-text
+   highlights, merchant-key token chips, a snackbar and ticked rows. */
+h2.section { font-size: 17px; margin: 36px 0 14px; color: var(--text); }
+.chip.tag.violet { background: #33264a; color: #cdb2f5; }
+.chip.tag.grey { background: #2e3240; color: #a3a8b8; }
+.mono { font-family: Consolas, "JetBrains Mono", monospace; font-size: 12px; }
+.link { color: var(--link); }
+.field { border: 1.2px solid var(--outline); border-radius: 10px; padding: 7px 12px; font-size: 14px; }
+.field .label { font-size: 11px; color: var(--text-2); }
+.hl { background: #23324a; color: #9fc2ff; border-radius: 3px; padding: 0 2px; }
+.tok { display: inline-flex; padding: 5px 9px; border-radius: 8px; border: 1.2px solid var(--outline); font-family: Consolas, monospace; font-size: 12px; }
+.tok.in { background: #23324a; border-color: #4f6fb0; color: #cfe0ff; }
+.snack { position: absolute; left: 12px; right: 12px; bottom: 84px; background: #e6e8f0; color: #1a1d2a; border-radius: 10px; padding: 12px 14px; display: flex; gap: 12px; align-items: center; font-size: 13px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5); }
+.snack .act { color: #3b4aa8; font-weight: 700; white-space: nowrap; }
+.rule { display: flex; flex-direction: column; gap: 4px; padding: 8px 4px; border-bottom: 1px solid #2c2f3a; }
+/* A pattern → name line: the monospace pattern and the name share one baseline. */
+.hstack.pr { align-items: baseline; }
+/* Ticked rows: a checkbox column, the title with its date, and the amount column. */
+.pick { display: flex; align-items: center; gap: 12px; padding: 5px 2px; }
+.pick .body { flex: 1; min-width: 0; }
+.pick .name { font-size: 14px; }
+.pick .amount { font-weight: 700; font-size: 15px; text-align: right; white-space: nowrap; }
+.cb { width: 18px; height: 18px; box-sizing: border-box; border-radius: 4px; border: 2px solid var(--outline); flex: none; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--on-accent); }
+.cb.on { background: var(--accent); border-color: var(--accent); }
+.textbtn { color: var(--link); font-weight: 600; text-align: center; padding: 4px 0; }
+</style>
+</head>
+<body>
+<h1 class="gallery">Merchant rename rules</h1>
+<p class="gallery-note">Mockups for <a class="link" href="../merchant-rename-rules.md">merchant-rename-rules.md</a>. Each screen has
+an id (RR-nn) that the plan cites. Merchants, banks and amounts are invented. Patterns are shown in monospace:
+<span class="mono">*</span> matches anything; without <span class="mono">*</span> at the start, the merchant must start with
+the text.</p>
+
+<h2 class="section">Rules and learning</h2>
+<div class="row-of-phones">
+
+  <!-- RR-01 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Merchant rename rules</div><div class="icon">⋮</div></div>
+      <div class="content" style="gap:6px">
+        <div class="field">⌕ <span class="faint">Search patterns, names, merchants</span></div>
+        <div class="card tint hstack"><div><div class="bold small">3 suggested from your history</div><div class="tiny muted">Merchants you already name the same way</div></div><span class="right">›</span></div>
+        <div class="section-header">Rules</div>
+        <div class="rule"><div class="hstack pr"><span class="mono">ZIPRIDE*</span><span class="faint">→</span><span class="bold">ZipRide</span></div><div class="chips"><span class="chip tag grey">All accounts</span><span class="chip tag blue">Transport</span><span class="chip tag">Learned</span><span class="chip tag green">Matches 14</span></div></div>
+        <div class="rule"><div class="hstack pr"><span class="mono">ZIPRIDE*EATS*</span><span class="faint">→</span><span class="bold">ZipRide Eats</span></div><div class="chips"><span class="chip tag grey">All accounts</span><span class="chip tag blue">Eating out</span><span class="chip tag">Manual</span><span class="chip tag green">Matches 3</span></div></div>
+        <div class="rule"><div class="hstack pr"><span class="mono">FRESHMART*</span><span class="faint">→</span><span class="bold">FreshMart</span></div><div class="chips"><span class="chip tag grey">All accounts</span><span class="chip tag">Learned</span><span class="chip tag green">Matches 22</span><span class="chip tag red">Conflict</span></div></div>
+        <div class="rule"><div class="hstack pr"><span class="mono">*EXPRESS*</span><span class="faint">→</span><span class="bold">Express Fuel</span></div><div class="chips"><span class="chip tag grey">Northbank card</span><span class="chip tag blue">Fuel</span><span class="chip tag">Manual</span><span class="chip tag red">Conflict</span></div></div>
+        <div class="rule"><div class="hstack pr"><span class="mono">*GADGETHUB*</span><span class="faint">→</span><span class="bold">GadgetHub</span></div><div class="chips"><span class="chip tag grey">All accounts</span><span class="chip tag violet">From history</span><span class="chip tag green">Matches 9</span></div></div>
+        <div class="rule"><div class="hstack pr"><span class="mono">CAFE LUNA*</span><span class="faint">→</span><span class="bold">Café Luna</span></div><div class="chips"><span class="chip tag grey">All accounts</span><span class="chip tag blue">Coffee</span><span class="chip tag">Learned</span><span class="chip tag green">Matches 31</span></div></div>
+        <div class="section-header faint">Off and declined (2) ›</div>
+      </div>
+      <div class="fab" style="bottom:84px">+</div>
+      <div class="snack" style="bottom:16px"><span>Rule saved. Rename 9 past transactions too?</span><span class="act right">REVIEW</span></div>
+    </div>
+    <div class="caption"><b>RR-01 Rule list.</b> Settings → Tools and extras. Each rule shows its pattern, name, account scope,
+    category, origin and match count (computed when the list opens). Red "Conflict" chips open RR-07; + opens RR-05.
+    After every save in the editor, even one that changed nothing, the snackbar offers the past transactions that still
+    have raw titles; Review opens RR-12.</div>
+  </div>
+
+  <!-- RR-02 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Review</div></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Rename all ZIPRIDE* to ZipRide?</div>
+        <div class="mono faint">ZIPRIDE *TRIP HELP.ZIPRIDE.COM NL</div>
+        <div class="hstack"><span class="tok in">ZIPRIDE*</span><span class="link small">Edit pattern</span></div>
+        <div class="small muted">Matches 14 bank and statement rows.</div>
+        <div class="setting" style="padding:4px"><div class="text"><div class="t">Also rename 9 past transactions</div><div class="d">Titled "Zipride*trip" · <span class="link">Show</span></div></div><div class="switch"></div></div>
+        <div class="setting" style="padding:4px"><div class="text"><div class="t">Also set category</div><div class="d">Transport, as you chose here</div></div><div class="switch on"></div></div>
+        <div class="segmented"><div class="on">All accounts</div><div>Only Northbank card</div></div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Just this one</div><div class="btn" style="flex:1">Create rule</div></div>
+        <div class="small textbtn">Never for this merchant</div>
+      </div>
+    </div>
+    <div class="caption"><b>RR-02 Learning prompt.</b> After the user saves a transaction created from a bank row (EA-26) with
+    a new title. "Also rename 9 past transactions" starts off; "Show" opens the list of RR-12, and the rule's page
+    (RR-05) and every later save offer it again. "Just this one" waits 30 days before asking about this merchant
+    again; "Never" stores a declined rule that every device respects.</div>
+  </div>
+
+  <!-- RR-03 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">⌕</div><div class="title"></div><div class="icon">⋮</div></div>
+      <div class="big-title">Transactions</div>
+      <div class="content">
+        <div class="day-banner"><span>Nov 3</span><span>−23.40</span></div>
+        <div class="tx"><div class="cat">🚕</div><div class="body"><div class="name">ZipRide</div><div class="meta"><span class="chip tag">Card</span><span class="chip tag blue">Transport</span></div></div><div><div class="time">18:42</div><div class="amount expense">−23.40</div></div></div>
+        <div class="day-banner"><span>Nov 1</span><span>−19.80</span></div>
+        <div class="tx"><div class="cat">🚕</div><div class="body"><div class="name">Zipride*trip</div><div class="meta"><span class="chip tag">Card</span></div></div><div><div class="time">22:10</div><div class="amount expense">−19.80</div></div></div>
+        <div class="tx"><div class="cat">☕</div><div class="body"><div class="name">Café Luna</div><div class="meta"><span class="chip tag">Card</span></div></div><div><div class="time">08:30</div><div class="amount expense">−9.50</div></div></div>
+      </div>
+      <div class="snack"><span>Renamed to ZipRide. Rename all ZIPRIDE*?</span><span class="act right">RENAME ALL</span></div>
+      <div class="navbar">
+        <div class="tab"><div class="ic">⌂</div>Home</div>
+        <div class="tab on"><div class="ic">▤</div>Transactions</div>
+        <div class="tab"><div class="ic">▦</div>Summary</div>
+        <div class="tab"><div class="ic">⋯</div>More</div>
+      </div>
+    </div>
+    <div class="caption"><b>RR-03 After editing a title.</b> The edited transaction held "Zipride*trip", a title from Cashew's
+    notification parsing, and matching had linked it to a bank row. Renaming it to "ZipRide" closes the page as usual;
+    the snackbar offers the rule, and "Rename all" opens RR-02. The same edit on a transaction without a bank row
+    renames that transaction only and offers nothing.</div>
+  </div>
+
+  <!-- RR-04 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Review</div></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Edit pattern</div>
+        <div class="sheet-sub">Tap the parts of the merchant that always appear.</div>
+        <div class="small muted">Merchant key</div>
+        <div class="hstack" style="flex-wrap:wrap"><span class="tok">PAYFLOW</span><span class="faint mono">*</span><span class="tok in">GADGETHUB</span><span class="faint mono">.</span><span class="tok">RO</span></div>
+        <div class="segmented"><div>Starts with</div><div class="on">Contains</div></div>
+        <div class="card hstack"><span class="small muted">Pattern</span><span class="mono bold right">*GADGETHUB*</span></div>
+        <div class="small bold">Matches 9 merchants</div>
+        <div class="hstack small"><span class="mono">PAYFLOW*GADGETHUB.RO</span><span class="right muted">now Gadgethub.ro</span></div>
+        <div class="hstack small"><span class="mono">GADGETHUB MARKETPLACE</span><span class="right muted">now Gadgethub Marketplace</span></div>
+        <div class="hstack small"><span class="mono">SUMUP *GADGETHUB</span><span class="right muted">now Gadgethub</span></div>
+        <div class="tiny faint">PAYFLOW is a payment service, so Cashcaval never starts a pattern there.</div>
+        <div class="btn block">Use this pattern</div>
+      </div>
+    </div>
+    <div class="caption"><b>RR-04 Edit pattern.</b> The merchant key as tokens. Chosen tokens and Starts with / Contains build
+    the pattern; the match list updates live and the guards of RR-11 show inline.</div>
+  </div>
+
+</div>
+
+<h2 class="section">Editing, past transactions, testing, conflicts</h2>
+<div class="row-of-phones">
+
+  <!-- RR-05 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">✕</div><div class="title left">Edit rule</div><div class="icon">🗑</div></div>
+      <div class="content" style="gap:9px">
+        <div class="field"><div class="label">Pattern</div><span class="mono">ZIPRIDE*</span></div>
+        <div class="tiny faint" style="margin-top:-4px">* matches anything. Without * at the start, the merchant must start with this text.</div>
+        <div class="field"><div class="label">Name</div>ZipRide</div>
+        <div class="hstack"><div class="field" style="flex:1"><div class="label">Category (optional)</div>🚕 Transport</div><div class="field" style="flex:1"><div class="label">Subcategory</div><span class="faint">None</span></div></div>
+        <div class="tiny faint" style="margin-top:-4px">Wins over associated titles. Left empty, they pick the category.</div>
+        <div class="field"><div class="label">Account</div>All accounts ▾</div>
+        <div class="section-header">Applies to</div>
+        <div class="chips"><span class="chip on">✓ External accounts</span><span class="chip on">✓ CSV imports</span></div>
+        <div class="setting" style="padding:2px 4px"><div class="text"><div class="t">On</div></div><div class="switch on"></div></div>
+        <div class="section-header">Learned from</div>
+        <div class="mono faint">ZIPRIDE *TRIP HELP.ZIPRIDE.COM NL</div>
+        <div class="mono faint">ZipRide*Trip 2611</div>
+        <div class="card setting" style="padding:10px 14px"><div class="text"><div class="t">Apply to past transactions</div><div class="d">9 titles still look like merchant text</div></div><span class="muted">›</span></div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Test</div><div class="btn secondary" style="flex:1">Matches 14</div></div>
+        <div class="btn block">Save</div>
+      </div>
+    </div>
+    <div class="caption"><b>RR-05 Rule editor, also the rule's page.</b> Typed patterns are normalised as they are typed
+    (upper case, no diacritics). The rule's category wins over associated titles. "Apply to past transactions" opens
+    RR-12 with the raw-looking titles the rule would rename. Test opens RR-06; "Matches 14" lists the merchants. Every
+    save, even one that changes nothing, leads to the RR-01 snackbar when past titles qualify.</div>
+  </div>
+
+  <!-- RR-12 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Rename past transactions</div></div>
+      <div class="content" style="gap:4px">
+        <div class="card">
+          <div class="hstack pr"><span class="mono">ZIPRIDE*</span><span class="faint">→</span><span class="bold">ZipRide</span><span class="right small muted">All accounts</span></div>
+          <div class="small muted" style="margin-top:6px">9 past titles still look like merchant text. Each ticked one becomes "ZipRide" in Transport.</div>
+        </div>
+        <div class="pick"><span class="cb on">✓</span><div class="body"><div class="name">Zipride*trip</div><div class="tiny faint">Nov 1 · Card · Other → <span class="muted">Transport</span></div></div><div class="amount expense">−19.80</div></div>
+        <div class="pick"><span class="cb on">✓</span><div class="body"><div class="name">Zipride*trip</div><div class="tiny faint">Oct 27 · Card</div></div><div class="amount expense">−23.10</div></div>
+        <div class="pick"><span class="cb on">✓</span><div class="body"><div class="name">Zipride*trip</div><div class="tiny faint">Oct 19 · Card · Other → <span class="muted">Transport</span></div></div><div class="amount expense">−14.60</div></div>
+        <div class="pick"><span class="cb"></span><div class="body"><div class="name">Zipride*trip</div><div class="tiny faint">Oct 12 · Card</div></div><div class="amount expense">−131.25</div></div>
+        <div class="pick"><span class="cb on">✓</span><div class="body"><div class="name">Zipride*trip</div><div class="tiny faint">Oct 3 · Card</div></div><div class="amount expense">−18.90</div></div>
+        <div class="pick"><span class="cb on">✓</span><div class="body"><div class="name">Zipride*trip</div><div class="tiny faint">Sep 28 · Card</div></div><div class="amount expense">−22.40</div></div>
+        <div class="pick"><span class="cb on">✓</span><div class="body"><div class="name">Zipride*trip</div><div class="tiny faint">Sep 20 · Card · Other → <span class="muted">Transport</span></div></div><div class="amount expense">−16.75</div></div>
+        <div class="pick"><span class="cb on">✓</span><div class="body"><div class="name">Zipride*trip</div><div class="tiny faint">Sep 9 · Card</div></div><div class="amount expense">−27.30</div></div>
+        <div class="pick"><span class="cb on">✓</span><div class="body"><div class="name">Zipride*trip</div><div class="tiny faint">Aug 30 · Card</div></div><div class="amount expense">−12.80</div></div>
+        <div class="tiny faint" style="margin-top:4px">Titles you wrote yourself, such as "ZipRide to the airport", are never listed.</div>
+        <div style="flex:1"></div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Cancel</div><div class="btn" style="flex:1">Rename 8</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>RR-12 Rename past transactions.</b> Opened from "Apply to past transactions" (RR-05) or the snackbar
+    after a save (RR-01). Only titles that still look like merchant text are listed, whether a bank row links to them or
+    not; unticking keeps a title. Rows whose category differs from the rule's show the change; rows already in
+    Transport show none. Renaming is one step with one Undo, for titles and categories. From RR-02's "Show" the button reads "Use these";
+    with unsaved edits in the editor, "Save and rename 8".</div>
+  </div>
+
+  <!-- RR-06 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Test rule</div></div>
+      <div class="content" style="gap:8px">
+        <div class="field"><div class="label">Merchant text</div><span class="mono">ZipRide*Eats 2611 Lakeside</span> <span class="link small">Recent ▾</span></div>
+        <div class="card">
+          <div class="tiny muted">Merchant key</div>
+          <div class="mono" style="margin:3px 0"><span class="hl">ZIPRIDE</span>*<span class="hl">EATS</span></div>
+          <div class="tiny faint">2611 (a number) and LAKESIDE (a place) are dropped.</div>
+        </div>
+        <div class="card">
+          <div class="small">Result: <b>ZipRide Eats</b>, from <span class="mono">ZIPRIDE*EATS*</span></div>
+          <div class="tiny muted" style="margin-top:4px">This rule, <span class="mono">ZIPRIDE*</span>, also matches but loses: less specific (7 letters against 11).</div>
+        </div>
+        <div class="section-header">Your merchants</div>
+        <div class="hstack small"><span class="mono">ZIPRIDE *TRIP</span><span class="right">Zipride → <b>ZipRide</b></span></div>
+        <div class="hstack small"><span class="mono">ZIPRIDE*RIDE</span><span class="right">Zipride → <b>ZipRide</b></span></div>
+        <div class="hstack small"><span class="mono">ZIPRIDE*EATS</span><span class="right muted">stays ZipRide Eats</span></div>
+        <div class="hstack small"><span class="mono">ZIPRIDE SCOOTER</span><span class="right">Zipride Scooter → <b>ZipRide</b></span></div>
+        <div class="tiny faint">"stays": another rule wins for that merchant.</div>
+      </div>
+    </div>
+    <div class="caption"><b>RR-06 Test.</b> The normalised key with the matched parts highlighted, the winning rule, rules that
+    lose and why, and what changes for each of the user's merchants.</div>
+  </div>
+
+  <!-- RR-07 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Conflict</div></div>
+      <div class="content" style="gap:9px">
+        <div class="bold">2 rules name FRESHMART EXPRESS differently</div>
+        <div class="card"><div class="hstack pr"><span class="mono">FRESHMART*</span><span class="faint">→</span><span class="bold">FreshMart</span><span class="right tiny income">wins today</span></div><div class="tiny muted">All accounts · Learned</div></div>
+        <div class="card"><div class="hstack pr"><span class="mono">*EXPRESS*</span><span class="faint">→</span><span class="bold">Express Fuel</span></div><div class="tiny muted">Northbank card · Manual</div></div>
+        <div class="small muted">FreshMart wins because its pattern is longer. Neither rule is a narrower version of the other.</div>
+        <div class="section-header">Merchants both match (2)</div>
+        <div class="tx"><div class="cat">⛽</div><div class="body"><div class="name">FreshMart</div><div class="meta"><span class="tiny faint mono">FRESHMART EXPRESS 0412 · 6 rows</span></div></div><div class="amount expense">−54.00</div></div>
+        <div class="tx"><div class="cat">⛽</div><div class="body"><div class="name">FreshMart</div><div class="meta"><span class="tiny faint mono">FRESHMART EXPRESS A3 · 2 rows</span></div></div><div class="amount expense">−60.00</div></div>
+        <div class="btn secondary block">Use FreshMart for these</div>
+        <div class="btn block">Use Express Fuel for these</div>
+        <div class="hstack small"><span class="link">Edit FRESHMART*</span><span class="link right">Edit *EXPRESS*</span></div>
+      </div>
+    </div>
+    <div class="caption"><b>RR-07 Conflict.</b> Picking a winner raises its priority above the other rule. The same screen
+    appears before saving a rule that would create a conflict.</div>
+  </div>
+
+  <!-- RR-11 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">✕</div><div class="title left">New rule</div></div>
+      <div class="content" style="gap:9px">
+        <div class="field" style="border-color:var(--expense)"><div class="label">Pattern</div><span class="mono">*AB*</span></div>
+        <div class="small expense" style="margin-top:-4px">Too short to be safe. Use at least 3 letters or digits.</div>
+        <div class="field" style="border-color:var(--warning)"><div class="label">Pattern</div><span class="mono">*MART*</span></div>
+        <div class="small warning" style="margin-top:-4px">Would rename 64 merchants, 23 % of yours. Tap Save again to keep it.</div>
+        <div class="section-header">When Cashcaval doesn't offer a rule</div>
+        <div class="card">
+          <div class="small bold">Transfers to people</div>
+          <div class="small muted">"ILINCA BRAD" renamed to "Rent": you name people by what the money was for, so the new name
+          applies to this transaction only.</div>
+        </div>
+        <div class="card">
+          <div class="small bold">Titles without a bank row</div>
+          <div class="small muted">"Zipride*trip" came from Cashew and no bank row links to it, so editing it renames that
+          transaction only. A rule's "Apply to past transactions" can still rename it.</div>
+        </div>
+        <div class="card">
+          <div class="small bold">Merchants you name in different ways</div>
+          <div class="small muted">You've named "PETRO+ 112" 4 different ways. The prompt starts on "Just this one".</div>
+        </div>
+        <div class="card">
+          <div class="small bold">Declined merchants</div>
+          <div class="small muted">*MART* also matches SMARTPARK 22, which you asked never to rename.</div>
+        </div>
+      </div>
+    </div>
+    <div class="caption"><b>RR-11 Guards.</b> Too short is refused; too broad needs a second tap. Cashcaval offers no rule for
+    people, for titles without a bank row or for declined merchants, and starts on "Just this one" for a merchant named
+    several ways.</div>
+  </div>
+
+</div>
+
+<h2 class="section">History, where names show, imports</h2>
+<div class="row-of-phones">
+
+  <!-- RR-08 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Suggested rules</div></div>
+      <div class="content" style="gap:8px">
+        <div class="small muted">Merchants you named the same way at least 3 times.</div>
+        <div class="card">
+          <div class="hstack pr"><span class="mono">*GADGETHUB*</span><span class="faint">→</span><span class="bold">GadgetHub</span></div>
+          <div class="tiny muted">8 of 9 named this way · from PAYFLOW*GADGETHUB.RO</div>
+          <div class="hstack" style="margin-top:6px"><div class="btn" style="padding:7px 14px">Add</div><div class="btn secondary" style="padding:7px 14px">Dismiss</div></div>
+        </div>
+        <div class="card">
+          <div class="hstack pr"><span class="mono">STREAMBOX*</span><span class="faint">→</span><span class="bold">Streambox</span></div>
+          <div class="tiny muted">12 of 12 named this way · from STREAMBOX.COM AMSTERDAM</div>
+          <div class="hstack" style="margin-top:6px"><div class="btn" style="padding:7px 14px">Add</div><div class="btn secondary" style="padding:7px 14px">Dismiss</div></div>
+        </div>
+        <div class="card">
+          <div class="hstack pr"><span class="mono">PETRO+*</span><span class="faint">→</span><span class="bold">Petro Plus</span></div>
+          <div class="tiny muted">5 of 7 named this way · from PETRO+ 112</div>
+          <div class="hstack" style="margin-top:6px"><div class="btn" style="padding:7px 14px">Add</div><div class="btn secondary" style="padding:7px 14px">Dismiss</div></div>
+        </div>
+        <div class="btn secondary block">Add all 3</div>
+        <div class="card outline tiny muted">Transfers to people aren't suggested: you name them by what they were for.</div>
+      </div>
+    </div>
+    <div class="caption"><b>RR-08 Suggestions from history.</b> One name must hold 60 % of at least 3 linked transactions.
+    Dismiss stores a declined rule. The same list appears once in the review queue after a large first import.</div>
+  </div>
+
+  <!-- RR-09 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Northbank card</div><div class="icon">⌕</div></div>
+      <div class="content" style="gap:6px">
+        <div class="day-banner"><span>Dec 13</span></div>
+        <div class="tx"><div class="cat">🚕</div><div class="body"><div class="name">ZipRide</div><div class="meta"><span class="chip tag blue">Bank</span><span class="tiny faint mono">ZIPRIDE *TRIP</span></div></div><div class="amount expense">−23.40</div></div>
+        <div class="tx"><div class="cat">📦</div><div class="body"><div class="name">GadgetHub</div><div class="meta"><span class="chip tag blue">Bank</span><span class="tiny faint mono">PAYFLOW*GADGETHUB.RO</span></div></div><div class="amount expense">−49.90</div></div>
+        <div class="tx"><div class="cat">🛍</div><div class="body"><div class="name">Technova</div><div class="meta"><span class="chip tag blue">Bank</span><span class="tiny faint">no rule</span></div></div><div class="amount expense">−1,234.56</div></div>
+        <div class="divider"></div>
+        <div class="small muted">In a transaction's detail:</div>
+        <div class="card">
+          <div class="small">Renamed by rule <span class="mono">ZIPRIDE*</span> → <b>ZipRide</b></div>
+          <div class="small link" style="margin-top:4px">Edit rule</div>
+        </div>
+        <div class="card">
+          <div class="small">Name from merchant text <span class="mono">TECHNOVA SRL 0091</span></div>
+          <div class="small link" style="margin-top:4px">Rename merchant</div>
+        </div>
+      </div>
+    </div>
+    <div class="caption"><b>RR-09 Renamed names.</b> Lists show the renamed name with the raw text below. Without a rule the
+    fallback name is cleaned from the raw text ("Technova"); "Rename merchant" starts RR-02.</div>
+  </div>
+
+  <!-- RR-10 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Import CSV</div></div>
+      <div class="content" style="gap:8px">
+        <div class="field"><div class="label">Date</div>date</div>
+        <div class="field"><div class="label">Amount</div>amount</div>
+        <div class="field"><div class="label">Category</div>category</div>
+        <div class="field"><div class="label">Title</div>description</div>
+        <div class="field"><div class="label">Account</div>Card</div>
+        <div class="card">
+          <div class="setting" style="padding:2px 0"><div class="text"><div class="t">Apply rename rules to titles</div><div class="d">3 rules match 41 rows</div></div><div class="switch on"></div></div>
+          <div class="divider"></div>
+          <div class="hstack small"><span class="mono faint">ZIPRIDE *TRIP</span><span class="right">→ ZipRide</span></div>
+          <div class="hstack small"><span class="mono faint">FRESHMART 0423 LAKESIDE</span><span class="right">→ FreshMart</span></div>
+          <div class="hstack small"><span class="mono faint">CAFE LUNA SRL</span><span class="right">→ Café Luna</span></div>
+          <div class="tiny faint" style="margin-top:4px">The file's category column wins over a rule's category.</div>
+        </div>
+        <div style="flex:1"></div>
+        <div class="btn block">Import</div>
+      </div>
+    </div>
+    <div class="caption"><b>RR-10 CSV import.</b> The existing column screen gains one switch, on when any rule matches, with a
+    before-and-after preview. Notifications, statements and bank rows need no switch: they go through external
+    accounts, where rules always apply.</div>
+  </div>
+
+</div>
+</body>
+</html>

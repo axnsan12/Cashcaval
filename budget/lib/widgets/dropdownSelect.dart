@@ -343,9 +343,13 @@ class CustomPopupMenuButton extends StatelessWidget {
                             ],
                           ),
                           SizedBox(width: 9),
-                          TextFont(
-                            text: menuItem.label,
-                            fontSize: 14.5,
+                          // Cashcaval: a long label wraps instead of overflowing the menu.
+                          Flexible(
+                            child: TextFont(
+                              text: menuItem.label,
+                              fontSize: 14.5,
+                              maxLines: 3,
+                            ),
                           ),
                         ],
                       ),

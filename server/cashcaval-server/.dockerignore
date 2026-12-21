@@ -1,0 +1,7 @@
+# The build takes only the package's sources.
+*
+!pubspec.yaml
+!pubspec.lock
+!bin/
+!lib/
+!test/

@@ -2,6 +2,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
+import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/editBudgetPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
@@ -11,10 +12,10 @@ import 'package:budget/widgets/budgetContainer.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/selectItems.dart';
+import 'package:budget/widgets/settingsContainers.dart';
 import 'package:carousel_slider/carousel_slider.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
-import 'package:budget/widgets/util/widgetSize.dart';
 import 'package:budget/pages/addButton.dart';
 
 class HomePageBudgets extends StatefulWidget {
@@ -25,7 +26,17 @@ class HomePageBudgets extends StatefulWidget {
 }
 
 class _HomePageBudgetsState extends State<HomePageBudgets> {
-  double height = 0;
+  static const double viewportFraction = 0.95;
+  static const double fullScreenItemWidth = 500;
+
+  // Builds a copy of a budget card that only sets the height of the row. It
+  // draws the plain background, since nobody sees it.
+  Widget measuringCopy(Budget budget) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 3),
+      child: BudgetContainer(budget: budget, animatedBackground: false),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -62,6 +73,7 @@ class _HomePageBudgetsState extends State<HomePageBudgets> {
             //     ),
             //   );
             // }
+            bool fullScreen = getIsFullScreen(context);
             List<Widget> budgetItems = [
               ...(snapshot.data?.map((Budget budget) {
                     return Padding(
@@ -94,73 +106,84 @@ class _HomePageBudgetsState extends State<HomePageBudgets> {
                 ),
               ),
             ];
-            return Stack(
-              children: [
-                IgnorePointer(
-                  child: Visibility(
-                    maintainSize: true,
-                    maintainAnimation: true,
-                    maintainState: true,
-                    child: Opacity(
-                      opacity: 0,
-                      child: WidgetSize(
-                        onChange: (Size size) {
-                          setState(() {
-                            height = size.height;
-                          });
-                        },
-                        child: BudgetContainer(
-                          budget: snapshot.data![0],
-                        ),
+            // Invisible copies of the cards give the Stack the height of the
+            // tallest card. Each copy is laid out at the width its card gets
+            // in the row, so its text wraps the same way. The row fills the
+            // Stack, so it follows changes to the text scale and to the
+            // budgets in the same layout pass. The copies keep the padding
+            // around the timeline, and the cards in the row spread that
+            // height around it.
+            List<Widget> measuringCopies = [
+              for (Budget budget in snapshot.data!)
+                fullScreen
+                    ? SizedBox(
+                        width: fullScreenItemWidth,
+                        child: measuringCopy(budget),
+                      )
+                    : FractionallySizedBox(
+                        widthFactor: viewportFraction,
+                        child: measuringCopy(budget),
+                      ),
+            ];
+            return Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: 13),
+              child: SizedBox(
+                width: double.infinity,
+                child: Stack(
+                  children: [
+                    IgnorePointer(
+                      child: Opacity(
+                        opacity: 0,
+                        child: Stack(children: measuringCopies),
                       ),
                     ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(bottom: 13),
-                  child: getIsFullScreen(context)
-                      ? SizedBox(
-                          height: height,
-                          child: ListView(
-                            addAutomaticKeepAlives: true,
-                            clipBehavior: Clip.none,
-                            scrollDirection: Axis.horizontal,
-                            children: [
-                              for (Widget widget in budgetItems)
-                                Padding(
-                                  padding:
-                                      const EdgeInsetsDirectional.only(end: 7),
-                                  child: SizedBox(
-                                    width: 500,
-                                    child: widget,
-                                  ),
-                                )
-                            ],
-                            padding: EdgeInsetsDirectional.symmetric(
-                              horizontal: 10,
+                    Positioned.fill(
+                      child: fullScreen
+                          ? ListView(
+                              addAutomaticKeepAlives: true,
+                              clipBehavior: Clip.none,
+                              scrollDirection: Axis.horizontal,
+                              children: [
+                                for (Widget widget in budgetItems)
+                                  Padding(
+                                    padding: const EdgeInsetsDirectional.only(
+                                        end: 7),
+                                    child: SizedBox(
+                                      width: fullScreenItemWidth,
+                                      child: widget,
+                                    ),
+                                  )
+                              ],
+                              padding: EdgeInsetsDirectional.symmetric(
+                                horizontal: 10,
+                              ),
+                            )
+                          : LayoutBuilder(
+                              builder: (context, constraints) =>
+                                  CarouselSlider(
+                                options: CarouselOptions(
+                                  height: constraints.maxHeight,
+                                  enableInfiniteScroll: false,
+                                  enlargeCenterPage: true,
+                                  enlargeStrategy:
+                                      CenterPageEnlargeStrategy.zoom,
+                                  viewportFraction: viewportFraction,
+                                  clipBehavior: Clip.none,
+                                  // onPageChanged: (index, reason) {
+                                  //   if (index == snapshot.data!.length) {
+                                  //     pushRoute(context,
+                                  //         AddBudgetPage());
+                                  //   }
+                                  // },
+                                  enlargeFactor: 0.3,
+                                ),
+                                items: budgetItems,
+                              ),
                             ),
-                          ),
-                        )
-                      : CarouselSlider(
-                          options: CarouselOptions(
-                            height: height,
-                            enableInfiniteScroll: false,
-                            enlargeCenterPage: true,
-                            enlargeStrategy: CenterPageEnlargeStrategy.zoom,
-                            viewportFraction: 0.95,
-                            clipBehavior: Clip.none,
-                            // onPageChanged: (index, reason) {
-                            //   if (index == snapshot.data!.length) {
-                            //     pushRoute(context,
-                            //         AddBudgetPage());
-                            //   }
-                            // },
-                            enlargeFactor: 0.3,
-                          ),
-                          items: budgetItems,
-                        ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             );
           } else {
             return SizedBox.shrink();
@@ -198,6 +221,26 @@ class EditHomePagePinnedBudgetsPopup extends StatelessWidget {
                   ClipRRect(
                     borderRadius: BorderRadiusDirectional.circular(15),
                     child: TotalSpentToggle(),
+                  ),
+                if (showBudgetsTotalLabelSetting)
+                  SettingsContainerSwitch(
+                    enableBorderRadius: true,
+                    title: "animated-budget-background".tr(),
+                    description: "animated-budget-background-description".tr(),
+                    icon: appStateSettings["outlinedIcons"]
+                        ? Icons.animation_outlined
+                        : Icons.animation_rounded,
+                    onSwitched: (value) {
+                      updateSettings("animatedBudgetBackground", value,
+                          updateGlobalState: false,
+                          pagesNeedingRefresh: [0, 2]);
+                    },
+                    initialValue:
+                        appStateSettings["animatedBudgetBackground"] != false,
+                  ),
+                if (showBudgetsTotalLabelSetting)
+                  HorizontalBreak(
+                    padding: EdgeInsetsDirectional.only(top: 10, bottom: 5),
                   ),
                 if (allBudgets.length <= 0)
                   NoResultsCreate(

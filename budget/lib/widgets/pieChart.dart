@@ -43,6 +43,28 @@ Future<List<CategoryTotalDetailed>> getCategoryDetails(
   return output;
 }
 
+/// Returns the colour of the section at [index] of a category pie drawn from
+/// [data]. A section next to one of the same category colour gets a lighter
+/// tone, so the two stay apart. Other charts of the same data call this to
+/// match the pie.
+Color categoryPieSectionColor(
+    BuildContext context, List<CategoryWithTotal> data, int index) {
+  String? colour = data[index].category.colour;
+  bool isTouchingSameColorSection =
+      nullIfIndexOutOfRange(data, index - 1)?.category.colour == colour ||
+          nullIfIndexOutOfRange(data, index + 1)?.category.colour == colour;
+  return dynamicPastel(
+    context,
+    HexColor(colour, defaultColor: Theme.of(context).colorScheme.primary),
+    amountLight: 0.3 +
+        (isTouchingSameColorSection && index % 3 == 0 ? 0.2 : 0) +
+        (isTouchingSameColorSection && index % 3 == 1 ? 0.35 : 0),
+    amountDark: 0.1 +
+        (isTouchingSameColorSection && index % 3 == 0 ? 0.2 : 0) +
+        (isTouchingSameColorSection && index % 3 == 1 ? 0.35 : 0),
+  );
+}
+
 class EmptyPieChart extends StatelessWidget {
   const EmptyPieChart({super.key});
 
@@ -283,24 +305,7 @@ class PieChartDisplayState extends State<PieChartDisplay> {
                   ? 146.0
                   : 136.0;
       final double widgetScale = isTouched ? 1.3 : 1.0;
-      bool isTouchingSameColorSection = false;
-      if (nullIfIndexOutOfRange(widget.data, i - 1)?.category?.colour ==
-              widget.data[i].category.colour ||
-          nullIfIndexOutOfRange(widget.data, i + 1)?.category?.colour ==
-              widget.data[i].category.colour) {
-        isTouchingSameColorSection = true;
-      }
-      final Color color = dynamicPastel(
-        context,
-        HexColor(widget.data[i].category.colour,
-            defaultColor: Theme.of(context).colorScheme.primary),
-        amountLight: 0.3 +
-            (isTouchingSameColorSection && i % 3 == 0 ? 0.2 : 0) +
-            (isTouchingSameColorSection && i % 3 == 1 ? 0.35 : 0),
-        amountDark: 0.1 +
-            (isTouchingSameColorSection && i % 3 == 0 ? 0.2 : 0) +
-            (isTouchingSameColorSection && i % 3 == 1 ? 0.35 : 0),
-      );
+      final Color color = categoryPieSectionColor(context, widget.data, i);
       double percent = widget.totalSpent == 0
           ? 0
           : (widget.data[i].total / widget.totalSpent * 100).abs();

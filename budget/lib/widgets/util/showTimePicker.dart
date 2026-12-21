@@ -1,15 +1,57 @@
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/dateFormats.dart';
 import 'package:budget/struct/dateTimePickerLocalizationsDelegate.dart';
+import 'package:budget/widgets/util/scrollingPickers.dart';
+import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/timeDigits.dart';
 import 'package:flutter/material.dart';
 
+// With onSkip and skipLabel, a button at the bottom start of the screen, outside the dialog, calls
+// onSkip and closes the dialog. The picker then returns null.
 Future<TimeOfDay?> showCustomTimePicker(
     BuildContext context, TimeOfDay initialTime,
-    {String? confirmText}) async {
+    {String? confirmText,
+    VoidCallback? onSkip,
+    String? skipLabel,
+    TimePickerStyle? style}) async {
   minimizeKeyboard(context);
+  if ((style ?? timePickerStyleOf(appStateSettings)) ==
+      TimePickerStyle.scrollingList) {
+    return await showScrollingTimePicker(
+      context,
+      initialTime,
+      use24HourFormat: isSetting24HourFormat(),
+      confirmText: confirmText,
+      onSkip: onSkip,
+      skipLabel: skipLabel,
+    );
+  }
+  Widget addSkipButton(BuildContext context, Widget dialog) {
+    if (onSkip == null || skipLabel == null) return dialog;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        dialog,
+        PositionedDirectional(
+          start: 15,
+          bottom: MediaQuery.paddingOf(context).bottom + 15,
+          child: Button(
+            label: skipLabel,
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+            onTap: () {
+              onSkip();
+              popRoute(context);
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
   TimeOfDay? newTime = await showTimePicker(
     context: context,
     useRootNavigator: false,
@@ -20,7 +62,7 @@ Future<TimeOfDay?> showCustomTimePicker(
     builder: (BuildContext context, Widget? child) {
       child = Apply24HourFormatSetting(
           materialLocalizations: MaterialLocalizations.of(context),
-          child: child ?? SizedBox.shrink());
+          child: addSkipButton(context, child ?? SizedBox.shrink()));
 
       if (appStateSettings["materialYou"]) {
         return Theme(

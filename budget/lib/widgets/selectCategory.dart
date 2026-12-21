@@ -143,6 +143,7 @@ class _SelectCategoryState extends State<SelectCategory> {
       stream: database.watchAllCategories(
         mainCategoryPks: widget.mainCategoryPks,
         selectedIncome: widget.selectedIncome,
+        hideArchived: true,
       ),
       builder: (context, snapshot) {
         if (snapshot.hasData) {
@@ -430,7 +431,6 @@ class _SelectCategoryState extends State<SelectCategory> {
                         await database.moveCategory(
                             oldCategory.categoryPk, _intNew, oldCategory.order);
                       }
-                      return true;
                     },
                     onDragStart: (_) {
                       database.fixOrderCategories();

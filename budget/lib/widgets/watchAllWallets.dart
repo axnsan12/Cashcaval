@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:flutter/material.dart';
+import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/transactionLinks.dart';
 import 'package:provider/provider.dart';
 
 // Provider.of<AllWallets>(context).list
@@ -22,6 +26,96 @@ class WatchAllWallets extends StatelessWidget {
       value: database.watchAllWalletsIndexed(),
       child: child,
     );
+  }
+}
+
+// Provider.of<DatedRates>(context): the exchange rate cache and custom rate history in memory. Widgets
+// that read it rebuild when rates arrive.
+class WatchDatedRates extends StatelessWidget {
+  const WatchDatedRates({required this.child, super.key});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamProvider<DatedRates>.value(
+      initialData: currentDatedRates,
+      value: watchDatedRates(database),
+      child: child,
+    );
+  }
+}
+
+// Returns the rates and rebuilds the calling widget when they change. Where no WatchDatedRates is
+// above, it returns currentDatedRates.
+DatedRates watchDatedRatesOf(BuildContext context) {
+  try {
+    return Provider.of<DatedRates>(context);
+  } on ProviderNotFoundException {
+    return currentDatedRates;
+  }
+}
+
+// Provider.of<AllTags>(context).forTransaction(transactionPk)
+class WatchAllTags extends StatelessWidget {
+  const WatchAllTags({required this.child, super.key});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamProvider<AllTags>.value(
+      initialData: AllTags(list: [], byTransactionPk: {}),
+      value: database.watchAllTagsIndexed(),
+      child: child,
+    );
+  }
+}
+
+// Provides AllComposites, what lists need to group the items of composite transactions.
+class WatchAllComposites extends StatelessWidget {
+  const WatchAllComposites({required this.child, super.key});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamProvider<AllComposites>.value(
+      initialData: AllComposites.empty(),
+      value: watchAllCompositesIndexed(database),
+      child: child,
+    );
+  }
+}
+
+// Provides AllLinks, what lists need to label refunds and the purchases they belong to.
+class WatchAllLinks extends StatelessWidget {
+  const WatchAllLinks({required this.child, super.key});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamProvider<AllLinks>.value(
+      initialData: const AllLinks.empty(),
+      value: watchAllLinks(database),
+      child: child,
+    );
+  }
+}
+
+// The links from the provider, or none when no provider is above `context`.
+AllLinks allLinksOf(BuildContext context, {bool listen = true}) {
+  try {
+    return Provider.of<AllLinks>(context, listen: listen);
+  } on ProviderNotFoundException {
+    return const AllLinks.empty();
+  }
+}
+
+// The composites from the provider, or none when no provider is above `context`, as in tests that
+// build a single widget.
+AllComposites allCompositesOf(BuildContext context, {bool listen = true}) {
+  try {
+    return Provider.of<AllComposites>(context, listen: listen);
+  } on ProviderNotFoundException {
+    return AllComposites.empty();
   }
 }
 

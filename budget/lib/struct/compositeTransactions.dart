@@ -1,0 +1,1282 @@
+import 'package:budget/database/tables.dart';
+import 'package:budget/pages/addWalletPage.dart';
+import 'package:budget/struct/databaseGlobal.dart' show uuid;
+import 'package:budget/struct/balanceTransfer.dart';
+import 'package:drift/drift.dart' hide Column;
+
+// Composite transactions: one payment split into items. Each item is a row in `transactions` whose
+// `compositeFk` names a row of `composite_transactions`, the header. A transfer item is a Balance
+// Correction row of the composite, paired through `pairedTransactionFk` with a leg in another account.
+//
+// This file is the only code that writes items and their paired legs. It keeps these invariants:
+// 1. The items of a composite share the account, date, paid state, method and exchange rate.
+// 2. Items have no type, recurrence or loan.
+// 3. An expense or income item has a category other than "0" and no paired transaction. A transfer
+//    item has category "0", no subcategory or quantity, and names its leg in pairedTransactionFk.
+// 4. A leg is a row in another account with category "0", the opposite sign, and the item's date and
+//    paid state. In one currency its amount is the item's amount negated.
+// 5. A composite has at least two items: with one it dissolves, with none it goes.
+// 6. compositeOrder runs 0…n−1 within a composite.
+// 7. One save stamps every row it writes with the same modification time, in one database
+//    transaction.
+
+enum CompositeItemKind { expense, income, transfer }
+
+// The id of the Balance Correction category, which transfers and transfer items use.
+const String balanceCorrectionCategoryPk = "0";
+
+// One item of a composite the editor is working on.
+class CompositeItemDraft {
+  CompositeItemDraft({
+    this.transactionPk,
+    this.name = "",
+    required this.amount,
+    required this.kind,
+    this.categoryPk,
+    this.subCategoryPk,
+    this.note = "",
+    List<String>? tagPks,
+    this.objectiveFk,
+    this.budgetFksExclude,
+    this.quantity,
+    this.quantityUnit,
+    this.unitPrice,
+    this.transferWalletPk,
+    this.legPk,
+    this.legAmount,
+    this.savedAmount,
+    this.savedLegAmount,
+    this.linkedTransactionFk,
+    this.linkType,
+  }) : tagPks = tagPks ?? [];
+
+  // The row this item is, or null for a new item.
+  String? transactionPk;
+  String name;
+  // Signed, in the composite's account currency: an expense or a transfer out is negative.
+  double amount;
+  CompositeItemKind kind;
+  String? categoryPk;
+  String? subCategoryPk;
+  String note;
+  // Every tag of the item, the shared ones included.
+  List<String> tagPks;
+  String? objectiveFk;
+  List<String>? budgetFksExclude;
+  double? quantity;
+  String? quantityUnit;
+  double? unitPrice;
+  // For a transfer: the other account, its leg, and the leg's signed amount in that account's
+  // currency when the user set it, which fixes the transfer's rate. A null legAmount scales the
+  // saved leg with the item, or converts the item at the known rate.
+  String? transferWalletPk;
+  String? legPk;
+  double? legAmount;
+  // The item's amount and its leg's amount as saved, for showing the leg before the next save.
+  double? savedAmount;
+  double? savedLegAmount;
+  // The transaction this item gives money back for, such as a returned item of a refund receipt.
+  String? linkedTransactionFk;
+  TransactionLinkType? linkType;
+
+  bool get isTransfer => kind == CompositeItemKind.transfer;
+
+  // The rest takes up the difference when the total is kept: an expense or income item without a
+  // name, a quantity or a link.
+  bool get canBeRest =>
+      !isTransfer &&
+      name.trim() == "" &&
+      quantity == null &&
+      linkedTransactionFk == null;
+
+  CompositeItemDraft copy() => CompositeItemDraft(
+        transactionPk: transactionPk,
+        name: name,
+        amount: amount,
+        kind: kind,
+        categoryPk: categoryPk,
+        subCategoryPk: subCategoryPk,
+        note: note,
+        tagPks: [...tagPks],
+        objectiveFk: objectiveFk,
+        budgetFksExclude:
+            budgetFksExclude == null ? null : [...budgetFksExclude!],
+        quantity: quantity,
+        quantityUnit: quantityUnit,
+        unitPrice: unitPrice,
+        transferWalletPk: transferWalletPk,
+        legPk: legPk,
+        legAmount: legAmount,
+        savedAmount: savedAmount,
+        savedLegAmount: savedLegAmount,
+        linkedTransactionFk: linkedTransactionFk,
+        linkType: linkType,
+      );
+}
+
+// A composite the editor is working on: the header and the fields its items share.
+class CompositeDraft {
+  CompositeDraft({
+    this.compositePk,
+    this.name = "",
+    this.note = "",
+    required this.walletPk,
+    required this.date,
+    this.paid = true,
+    this.skipPaid = false,
+    this.methodAdded,
+    this.total,
+    this.source = CompositeSource.manual,
+    List<CompositeItemDraft>? items,
+    this.restCategoryPk,
+    this.restSubCategoryPk,
+    this.restLinkedTransactionFk,
+    this.restLinkType,
+    this.adoptPk,
+    this.exchangeRate,
+    this.exchangeRateCurrency,
+    this.exchangeRateOrigin,
+    List<String>? newItemTagPks,
+  })  : items = items ?? [],
+        newItemTagPks = newItemTagPks ?? [];
+
+  String? compositePk;
+  String name;
+  String note;
+  String walletPk;
+  DateTime date;
+  bool paid;
+  bool skipPaid;
+  MethodAdded? methodAdded;
+  // The amount the items must add up to ("Keep Total" on), or null when the total follows them.
+  double? total;
+  CompositeSource source;
+  List<CompositeItemDraft> items;
+  // The category of the "Not itemized" line, which becomes an item when the composite is saved with
+  // a difference left.
+  String? restCategoryPk;
+  String? restSubCategoryPk;
+  // The link of the "Not itemized" line: the link of the transaction being split, which it keeps.
+  String? restLinkedTransactionFk;
+  TransactionLinkType? restLinkType;
+  // A row that is not an item yet and becomes one on save, keeping its primary key: the transaction
+  // being split. It becomes the rest, or else the first expense or income item without a row.
+  String? adoptPk;
+  double? exchangeRate;
+  String? exchangeRateCurrency;
+  FixedRateOrigin? exchangeRateOrigin;
+  // Tags that every new item gets, such as the split transaction's tags.
+  List<String> newItemTagPks;
+
+  bool get keepTotal => total != null;
+
+  double get itemsSum => sumOf(items.map((item) => item.amount));
+
+  // The index of the rest item, or null.
+  int? get restIndex {
+    for (int i = 0; i < items.length; i++) {
+      if (items[i].canBeRest) return i;
+    }
+    return null;
+  }
+
+  // With Keep Total on: what the items lack to reach the total, the "Not itemized" amount. Zero when
+  // the items add up or the total follows them.
+  double get notItemized =>
+      keepTotal ? roundToDecimals(total! - itemsSum, 9) : 0;
+
+  // Whether the items add up to more than the total, which blocks saving ("Items are 0.50 more than
+  // the total").
+  bool get itemsExceedTotal =>
+      keepTotal && notItemized != 0 && notItemized.isNegative != total!.isNegative;
+
+  int get transferCount => items.where((item) => item.isTransfer).length;
+
+  Set<String> get categoryPks => {
+        for (CompositeItemDraft item in items)
+          if (!item.isTransfer && item.categoryPk != null) item.categoryPk!,
+      };
+}
+
+double sumOf(Iterable<double> amounts) =>
+    roundToDecimals(amounts.fold(0.0, (sum, amount) => sum + amount), 9);
+
+// The amount the rest item gets with Keep Total on: the total minus every other item. Null when the
+// total follows the items or there is no rest.
+double? restAmount(CompositeDraft draft) {
+  int? rest = draft.restIndex;
+  if (!draft.keepTotal || rest == null) return null;
+  return roundToDecimals(
+      draft.total! -
+          sumOf([
+            for (int i = 0; i < draft.items.length; i++)
+              if (i != rest) draft.items[i].amount,
+          ]),
+      9);
+}
+
+// After an edit to item `changedIndex`, lets the rest absorb the change so the total stays. Does
+// nothing when the total follows the items, when there is no rest, or when the rest itself changed.
+void applyKeepTotal(CompositeDraft draft, int? changedIndex) {
+  int? rest = draft.restIndex;
+  if (!draft.keepTotal || rest == null || rest == changedIndex) return;
+  draft.items[rest].amount = restAmount(draft)!;
+}
+
+// The sign an item's amount takes for its kind: expenses negative, income positive. A transfer keeps
+// the sign it has: negative when money leaves the composite's account.
+double signedForKind(double amount, CompositeItemKind kind) {
+  switch (kind) {
+    case CompositeItemKind.expense:
+      return -amount.abs();
+    case CompositeItemKind.income:
+      return amount.abs();
+    case CompositeItemKind.transfer:
+      return amount;
+  }
+}
+
+// Recalculates an item from its quantity row. Quantity or unit price edits set the amount to their
+// product, rounded to `decimals`. An amount typed while a quantity is set keeps the quantity and sets
+// the unit price. Clearing the quantity clears the unit price. Amounts keep the item's sign.
+void applyQuantity(
+  CompositeItemDraft item, {
+  double? quantity,
+  double? unitPrice,
+  double? amount,
+  bool clearQuantity = false,
+  required int decimals,
+}) {
+  if (clearQuantity) {
+    item.quantity = null;
+    item.unitPrice = null;
+    item.quantityUnit = null;
+    return;
+  }
+  if (amount != null) {
+    item.amount = signedForKind(amount, item.kind);
+    if (item.quantity != null && item.quantity! > 0) {
+      item.unitPrice = amount.abs() / item.quantity!;
+    }
+    return;
+  }
+  if (quantity != null) item.quantity = quantity;
+  if (unitPrice != null) item.unitPrice = unitPrice.abs();
+  if (item.quantity != null && item.unitPrice != null) {
+    item.amount = signedForKind(
+        roundToDecimals(item.quantity! * item.unitPrice!, decimals), item.kind);
+  }
+}
+
+// Whether a transaction can be split into items: not a transfer, a loan, a credit or debt, a
+// scheduled or repeating transaction, and not already an item.
+bool canSplit(Transaction t) =>
+    t.categoryFk != balanceCorrectionCategoryPk &&
+    t.pairedTransactionFk == null &&
+    t.type == null &&
+    t.objectiveLoanFk == null &&
+    t.compositeFk == null &&
+    t.sharedKey == null;
+
+// The draft that "Split into Items" opens: the transaction's total kept, no items, and a Not
+// itemized line in its category. On save the transaction becomes the rest and keeps its key.
+CompositeDraft draftFromTransaction(Transaction t, {List<String>? tagPks}) {
+  return CompositeDraft(
+    name: t.name,
+    note: t.note,
+    walletPk: t.walletFk,
+    date: t.dateCreated,
+    paid: t.paid,
+    skipPaid: t.skipPaid,
+    methodAdded: t.methodAdded,
+    total: t.amount,
+    source: CompositeSource.split,
+    restCategoryPk: t.categoryFk,
+    restSubCategoryPk: t.subCategoryFk,
+    restLinkedTransactionFk: t.linkedTransactionFk,
+    restLinkType: t.linkType,
+    adoptPk: t.transactionPk,
+    exchangeRate: t.exchangeRate,
+    exchangeRateCurrency: t.exchangeRateCurrency,
+    exchangeRateOrigin: t.exchangeRateOrigin,
+    items: [],
+    newItemTagPks: [...?tagPks],
+  );
+}
+
+// The tags every item carries, which the editor shows as the composite's tags.
+List<String> sharedTags(List<CompositeItemDraft> items) {
+  if (items.isEmpty) return [];
+  Set<String> shared = items.first.tagPks.toSet();
+  for (CompositeItemDraft item in items.skip(1)) {
+    shared = shared.intersection(item.tagPks.toSet());
+  }
+  return [
+    for (String tagPk in items.first.tagPks)
+      if (shared.contains(tagPk)) tagPk
+  ];
+}
+
+// Sets the tags every item of a draft shares: a tag added goes on every item, and a removed one comes
+// off every item. Tags of single items stay. Without items, the tags wait for the first item.
+void setSharedTagsOf(CompositeDraft draft, List<String> tagPks) {
+  List<String> before = sharedTags(draft.items);
+  bool kept(String tagPk) => !before.contains(tagPk) || tagPks.contains(tagPk);
+  for (CompositeItemDraft item in draft.items) {
+    item.tagPks = [
+      ...item.tagPks.where(kept),
+      ...tagPks.where((t) => !item.tagPks.contains(t)),
+    ];
+  }
+  if (draft.items.isEmpty) {
+    draft.newItemTagPks = [...tagPks];
+  } else {
+    draft.newItemTagPks = draft.newItemTagPks.where(kept).toList();
+  }
+}
+
+// Folds expense and income items into one per category, in the order each category first appears.
+// Transfer items and linked items stay as they are.
+List<CompositeItemDraft> foldByCategory(List<CompositeItemDraft> items) {
+  Map<String, CompositeItemDraft> byCategory = {};
+  List<CompositeItemDraft> result = [];
+  for (CompositeItemDraft item in items) {
+    if (item.isTransfer ||
+        item.categoryPk == null ||
+        item.linkedTransactionFk != null) {
+      result.add(item.copy());
+      continue;
+    }
+    String key = "${item.categoryPk}/${item.subCategoryPk ?? ""}";
+    CompositeItemDraft? folded = byCategory[key];
+    if (folded == null) {
+      folded = item.copy()
+        ..name = ""
+        ..quantity = null
+        ..quantityUnit = null
+        ..unitPrice = null;
+      byCategory[key] = folded;
+      result.add(folded);
+    } else {
+      folded.amount = sumOf([folded.amount, item.amount]);
+    }
+  }
+  for (CompositeItemDraft folded in byCategory.values) {
+    folded.kind = folded.amount > 0
+        ? CompositeItemKind.income
+        : CompositeItemKind.expense;
+  }
+  return result;
+}
+
+// The signed amount of a transfer item's leg: the item's amount negated, converted at `rate` other
+// units per unit of the composite's currency and rounded to `decimals`.
+double legAmount(double itemAmount, double rate, int decimals) {
+  BalanceTransferLegs legs = buildBalanceTransferLegs(
+    amount: itemAmount.abs(),
+    rate: rate,
+    sourceReceives: itemAmount > 0,
+    destinationDecimals: decimals,
+  );
+  return legs.destinationAmount;
+}
+
+// A Cashcaval entry that other features (external accounts) point to: a plain transaction or a
+// composite. Items are never entries of their own.
+class CashcavalEntryRef {
+  const CashcavalEntryRef({this.transactionPk, this.compositePk});
+  final String? transactionPk;
+  final String? compositePk;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CashcavalEntryRef &&
+      other.transactionPk == transactionPk &&
+      other.compositePk == compositePk;
+
+  @override
+  int get hashCode => Object.hash(transactionPk, compositePk);
+}
+
+CashcavalEntryRef entryRefOf(Transaction t) => t.compositeFk != null
+    ? CashcavalEntryRef(compositePk: t.compositeFk)
+    : CashcavalEntryRef(transactionPk: t.transactionPk);
+
+class ResolvedEntry {
+  const ResolvedEntry({
+    required this.date,
+    required this.walletPk,
+    required this.total,
+    required this.name,
+  });
+  final DateTime date;
+  final String walletPk;
+  final double total;
+  final String name;
+}
+
+// Returns an entry's date, account, total and display name, or null when it no longer exists.
+Future<ResolvedEntry?> resolveEntry(FinanceDatabase db, CashcavalEntryRef ref) async {
+  if (ref.compositePk != null) {
+    CompositeTransaction? header = await (db.select(db.compositeTransactions)
+          ..where((c) => c.compositePk.equals(ref.compositePk!)))
+        .getSingleOrNull();
+    List<Transaction> items = await itemsOf(db, ref.compositePk!);
+    if (header == null || items.isEmpty) return null;
+    return ResolvedEntry(
+      date: items.first.dateCreated,
+      walletPk: items.first.walletFk,
+      total: header.total ?? sumOf(items.map((t) => t.amount)),
+      name: header.name,
+    );
+  }
+  Transaction? t = await db.tryGetTransactionFromPk(ref.transactionPk!);
+  if (t == null) return null;
+  return ResolvedEntry(
+      date: t.dateCreated, walletPk: t.walletFk, total: t.amount, name: t.name);
+}
+
+// Hooks for features that keep references to entries; external accounts move their mappings here.
+// onSplit and onMerge run inside the database transaction of the split or merge, so the moved
+// references commit with it. onDeleted runs after a composite is deleted.
+class CompositeHooks {
+  static final List<
+          Future<void> Function(String transactionPk, String compositePk)>
+      onSplit = [];
+  static final List<
+          Future<void> Function(String compositePk, String transactionPk)>
+      onMerge = [];
+  static final List<Future<void> Function(CashcavalEntryRef ref)> onDeleted = [];
+}
+
+// The items of a composite, in order.
+Future<List<Transaction>> itemsOf(FinanceDatabase db, String compositePk) {
+  return (db.select(db.transactions)
+        ..where((t) => t.compositeFk.equals(compositePk))
+        ..orderBy([
+          (t) => OrderingTerm.asc(t.compositeOrder),
+          (t) => OrderingTerm.asc(t.transactionPk),
+        ]))
+      .get();
+}
+
+CompositeItemKind kindOf(Transaction t) => t.categoryFk ==
+        balanceCorrectionCategoryPk
+    ? CompositeItemKind.transfer
+    : (t.income ? CompositeItemKind.income : CompositeItemKind.expense);
+
+// Loads a saved composite as a draft for the editor.
+Future<CompositeDraft?> loadCompositeDraft(
+    FinanceDatabase db, String compositePk) async {
+  CompositeTransaction? header = await (db.select(db.compositeTransactions)
+        ..where((c) => c.compositePk.equals(compositePk)))
+      .getSingleOrNull();
+  List<Transaction> items = await itemsOf(db, compositePk);
+  if (header == null || items.isEmpty) return null;
+  Map<String, List<String>> tags = await db.getTagPksOfTransactions(
+      items.map((t) => t.transactionPk).toList());
+  Transaction first = items.first;
+  List<CompositeItemDraft> drafts = [];
+  for (Transaction t in items) {
+    Transaction? leg = t.pairedTransactionFk == null
+        ? null
+        : await db.tryGetTransactionFromPk(t.pairedTransactionFk!);
+    drafts.add(CompositeItemDraft(
+      transactionPk: t.transactionPk,
+      name: t.name,
+      amount: t.amount,
+      kind: kindOf(t),
+      categoryPk: t.categoryFk == balanceCorrectionCategoryPk ? null : t.categoryFk,
+      subCategoryPk: t.subCategoryFk,
+      note: t.note,
+      tagPks: tags[t.transactionPk] ?? [],
+      objectiveFk: t.objectiveFk,
+      budgetFksExclude: t.budgetFksExclude,
+      quantity: t.quantity,
+      quantityUnit: t.quantityUnit,
+      unitPrice: t.unitPrice,
+      transferWalletPk: leg?.walletFk,
+      legPk: t.pairedTransactionFk,
+      savedAmount: t.amount,
+      savedLegAmount: leg?.amount,
+      linkedTransactionFk: t.linkedTransactionFk,
+      linkType: t.linkType,
+    ));
+  }
+  return CompositeDraft(
+    compositePk: header.compositePk,
+    name: header.name,
+    note: header.note,
+    walletPk: first.walletFk,
+    date: first.dateCreated,
+    paid: first.paid,
+    skipPaid: first.skipPaid,
+    methodAdded: first.methodAdded,
+    total: header.total,
+    source: header.source ?? CompositeSource.manual,
+    items: drafts,
+    exchangeRate: first.exchangeRate,
+    exchangeRateCurrency: first.exchangeRateCurrency,
+    exchangeRateOrigin: first.exchangeRateOrigin,
+  );
+}
+
+// Why a draft cannot be saved, as a translation key, or null when it can.
+String? saveBlocker(CompositeDraft draft) {
+  for (CompositeItemDraft item in draft.items) {
+    if (item.isTransfer) {
+      if (item.transferWalletPk == null) return "transfer-item-needs-account";
+      if (item.transferWalletPk == draft.walletPk) {
+        return "transfer-item-own-account";
+      }
+    } else if (item.categoryPk == null) {
+      return "item-needs-category";
+    }
+  }
+  if (draft.itemsExceedTotal) return "items-exceed-total";
+  if (draft.items.isEmpty && draft.notItemized == 0) return "composite-needs-items";
+  return null;
+}
+
+class CompositeError implements Exception {
+  CompositeError(this.reason);
+  // A translation key.
+  final String reason;
+  @override
+  String toString() => reason;
+}
+
+// Saves a composite: the header, every item and the legs of transfer items, in one database
+// transaction with one modification time. Items the draft no longer holds are deleted with their
+// legs. A Not itemized difference becomes an unnamed item in the rest category. With fewer than two
+// items the composite dissolves into a plain transaction. Returns the composite's key, or null when
+// it dissolved. `modifiedAt` replaces the current time as the rows' modification time.
+Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
+    {DateTime? modifiedAt}) async {
+  String? blocker = saveBlocker(draft);
+  if (blocker != null) throw CompositeError(blocker);
+  List<CompositeItemDraft> items = [...draft.items];
+  double difference = draft.notItemized;
+  if (difference != 0) {
+    items.add(CompositeItemDraft(
+      amount: difference,
+      kind: difference > 0 ? CompositeItemKind.income : CompositeItemKind.expense,
+      categoryPk: draft.restCategoryPk ??
+          (items.where((i) => !i.isTransfer).firstOrNull?.categoryPk),
+      subCategoryPk: draft.restCategoryPk != null ? draft.restSubCategoryPk : null,
+      tagPks: [...draft.newItemTagPks],
+      linkedTransactionFk: draft.restLinkedTransactionFk,
+      linkType: draft.restLinkType,
+    ));
+    if (items.last.categoryPk == null) throw CompositeError("item-needs-category");
+  }
+  if (draft.adoptPk != null &&
+      !items.any((item) => item.transactionPk == draft.adoptPk)) {
+    int? target;
+    for (int i = 0; i < items.length; i++) {
+      if (items[i].transactionPk == null && items[i].canBeRest) {
+        target = i;
+        break;
+      }
+    }
+    target ??= items.indexWhere(
+        (item) => item.transactionPk == null && !item.isTransfer);
+    if (target >= 0) items[target].transactionPk = draft.adoptPk;
+  }
+
+  late String? result;
+  await db.transaction(() async {
+    DateTime now = modifiedAt ?? DateTime.now();
+    Map<String, TransactionWallet> wallets = {
+      for (TransactionWallet wallet in await db.select(db.wallets).get())
+        wallet.walletPk: wallet
+    };
+    TransactionWallet? account = wallets[draft.walletPk];
+    if (account == null) throw CompositeError("account-no-longer-exists");
+
+    List<Transaction> existingItems = draft.compositePk == null
+        ? []
+        : await itemsOf(db, draft.compositePk!);
+    Map<String, Transaction> base = {
+      for (Transaction t in existingItems) t.transactionPk: t,
+    };
+    for (CompositeItemDraft item in items) {
+      String? pk = item.transactionPk;
+      if (pk != null && !base.containsKey(pk)) {
+        Transaction? row = await db.tryGetTransactionFromPk(pk);
+        if (row != null) base[pk] = row;
+      }
+    }
+
+    // A link holds only while its target is there with the opposite sign of the item.
+    Map<String, Transaction> targets = {
+      for (Transaction t in await (db.select(db.transactions)
+            ..where((t) => t.transactionPk.isIn([
+                  for (CompositeItemDraft item in items)
+                    if (item.linkedTransactionFk != null) item.linkedTransactionFk!
+                ])))
+          .get())
+        t.transactionPk: t
+    };
+    for (CompositeItemDraft item in items) {
+      if (item.linkedTransactionFk == null) continue;
+      Transaction? target = targets[item.linkedTransactionFk];
+      if (item.isTransfer ||
+          target == null ||
+          target.income == (signedForKind(item.amount, item.kind) > 0)) {
+        item.linkedTransactionFk = null;
+        item.linkType = null;
+      }
+    }
+
+    // Items the draft dropped go, with their legs.
+    Set<String> kept = {
+      for (CompositeItemDraft item in items)
+        if (item.transactionPk != null) item.transactionPk!
+    };
+    List<String> toDelete = [];
+    for (Transaction t in existingItems) {
+      if (kept.contains(t.transactionPk)) continue;
+      toDelete.add(t.transactionPk);
+      if (t.pairedTransactionFk != null) toDelete.add(t.pairedTransactionFk!);
+    }
+    // An item that stopped being a transfer drops its leg; a transfer item keeps the leg it has.
+    for (CompositeItemDraft item in items) {
+      String? oldLeg = base[item.transactionPk]?.pairedTransactionFk;
+      if (oldLeg == null) continue;
+      if (item.isTransfer) {
+        item.legPk ??= oldLeg;
+      } else {
+        toDelete.add(oldLeg);
+      }
+    }
+    if (items.any((item) => item.isTransfer)) {
+      await initializeBalanceCorrectionCategory();
+    }
+
+    String compositePk = draft.compositePk ?? uuid.v4();
+    bool dissolve = items.length < 2;
+    Set<String> categoriesUsed = {};
+    List<Transaction> rows = [];
+
+    for (int i = 0; i < items.length; i++) {
+      CompositeItemDraft item = items[i];
+      Transaction? old = base[item.transactionPk];
+      String pk = item.transactionPk ?? uuid.v4();
+      item.transactionPk = pk;
+      String categoryPk =
+          item.isTransfer ? balanceCorrectionCategoryPk : item.categoryPk!;
+      double amount = signedForKind(item.amount, item.kind);
+      String name = item.name.trim();
+      String note = item.note;
+      if (dissolve) {
+        if (name == "") name = draft.name.trim();
+        note = [draft.note, item.note].where((n) => n.trim() != "").join("\n");
+      }
+      Transaction row = Transaction(
+        transactionPk: pk,
+        pairedTransactionFk: null,
+        name: name,
+        amount: amount,
+        note: note,
+        categoryFk: categoryPk,
+        subCategoryFk: item.isTransfer ? null : item.subCategoryPk,
+        walletFk: draft.walletPk,
+        dateCreated: draft.date,
+        dateTimeModified: now,
+        originalDateDue: old?.originalDateDue,
+        income: amount > 0,
+        paid: draft.paid,
+        skipPaid: draft.skipPaid,
+        methodAdded: draft.methodAdded,
+        createdAnotherFutureTransaction: old?.createdAnotherFutureTransaction,
+        transactionOwnerEmail: old?.transactionOwnerEmail,
+        transactionOriginalOwnerEmail: old?.transactionOriginalOwnerEmail,
+        objectiveFk: item.isTransfer ? null : item.objectiveFk,
+        budgetFksExclude: item.isTransfer ? null : item.budgetFksExclude,
+        exchangeRate: draft.exchangeRate,
+        exchangeRateCurrency: draft.exchangeRateCurrency,
+        exchangeRateOrigin: draft.exchangeRateOrigin,
+        compositeFk: dissolve ? null : compositePk,
+        compositeOrder: dissolve ? null : i,
+        quantity: item.isTransfer ? null : item.quantity,
+        quantityUnit:
+            item.isTransfer || item.quantity == null ? null : item.quantityUnit,
+        unitPrice: item.isTransfer || item.quantity == null ? null : item.unitPrice,
+        linkedTransactionFk: item.linkedTransactionFk,
+        linkType: item.linkedTransactionFk == null
+            ? null
+            : item.linkType ?? TransactionLinkType.refund,
+      );
+      categoriesUsed.add(categoryPk);
+      if (row.subCategoryFk != null) categoriesUsed.add(row.subCategoryFk!);
+
+      if (item.isTransfer) {
+        TransactionWallet? other = wallets[item.transferWalletPk];
+        if (other == null) throw CompositeError("account-no-longer-exists");
+        Transaction? oldLeg = item.legPk == null
+            ? null
+            : await db.tryGetTransactionFromPk(item.legPk!);
+        bool sameLegAccount = oldLeg?.walletFk == other.walletPk;
+        double leg = transferLegAmount(
+          itemAmount: amount,
+          from: account,
+          to: other,
+          draftLegAmount: item.legAmount,
+          oldItemAmount: sameLegAccount ? old?.amount : null,
+          oldLegAmount: sameLegAccount ? oldLeg?.amount : null,
+        );
+        String legPk = oldLeg?.transactionPk ?? uuid.v4();
+        item.legPk = legPk;
+        item.savedLegAmount = leg;
+        rows.add(Transaction(
+          transactionPk: legPk,
+          name: name,
+          amount: leg,
+          note: oldLeg?.note ?? "",
+          categoryFk: balanceCorrectionCategoryPk,
+          walletFk: other.walletPk,
+          dateCreated: draft.date,
+          dateTimeModified: now,
+          income: leg > 0,
+          paid: draft.paid,
+          skipPaid: draft.skipPaid,
+          methodAdded: oldLeg?.methodAdded ?? draft.methodAdded,
+          exchangeRate: oldLeg?.exchangeRate,
+          exchangeRateCurrency: oldLeg?.exchangeRateCurrency,
+          exchangeRateOrigin: oldLeg?.exchangeRateOrigin,
+        ));
+        row = row.copyWith(pairedTransactionFk: Value(legPk));
+      }
+      item.savedAmount = amount;
+      rows.add(row);
+    }
+
+    await _touchCategories(db, categoriesUsed, now);
+    if (toDelete.isNotEmpty) {
+      await db.deleteTransactions(toDelete.toSet().toList());
+    }
+    for (Transaction row in rows) {
+      await db
+          .into(db.transactions)
+          .insert(row.toCompanion(true), mode: InsertMode.insertOrReplace);
+    }
+    for (CompositeItemDraft item in items) {
+      await db.setTransactionTags(item.transactionPk!, item.tagPks);
+    }
+
+    if (dissolve) {
+      if (draft.compositePk != null) {
+        await _deleteHeader(db, draft.compositePk!);
+        if (items.length == 1) {
+          for (var hook in CompositeHooks.onMerge) {
+            await hook(draft.compositePk!, items.single.transactionPk!);
+          }
+        }
+      }
+      result = null;
+    } else {
+      await db.into(db.compositeTransactions).insert(
+            CompositeTransactionsCompanion(
+              compositePk: Value(compositePk),
+              name: Value(draft.name.trim()),
+              note: Value(draft.note),
+              total: Value(draft.total),
+              source: Value(draft.source),
+              dateCreated: Value(draft.date),
+              dateTimeModified: Value(now),
+            ),
+            mode: InsertMode.insertOrReplace,
+          );
+      result = compositePk;
+      if (draft.adoptPk != null && draft.compositePk == null) {
+        for (var hook in CompositeHooks.onSplit) {
+          await hook(draft.adoptPk!, compositePk);
+        }
+      }
+    }
+  });
+  draft.compositePk = result;
+  draft.items = items;
+  draft.adoptPk = null;
+  return result;
+}
+
+// The amount of a transfer item's leg. In one currency it is the item's amount negated. Across
+// currencies it is the draft's own leg amount, or the old leg scaled with the item so the transfer
+// keeps its rate, or the item converted at the known rate.
+double transferLegAmount({
+  required double itemAmount,
+  required TransactionWallet from,
+  required TransactionWallet to,
+  double? draftLegAmount,
+  double? oldItemAmount,
+  double? oldLegAmount,
+}) {
+  if (from.currency == to.currency) return -itemAmount;
+  int decimals = to.decimals;
+  if (draftLegAmount != null && draftLegAmount != 0) {
+    return roundToDecimals(-itemAmount.sign * draftLegAmount.abs(), decimals);
+  }
+  if (oldItemAmount != null && oldItemAmount != 0 && oldLegAmount != null) {
+    return roundToDecimals(
+        -itemAmount.sign * oldLegAmount.abs() * itemAmount.abs() / oldItemAmount.abs(),
+        decimals);
+  }
+  double rate = defaultTransferRate(from.currency, to.currency) ?? 1;
+  return legAmount(itemAmount, rate, decimals);
+}
+
+// Marks the categories rows use as still needed, so sync keeps them, as createOrUpdateTransaction
+// does for one row.
+Future<void> _touchCategories(
+    FinanceDatabase db, Set<String> categoryPks, DateTime now) async {
+  for (String categoryPk in categoryPks) {
+    TransactionCategory category;
+    try {
+      category = await db.getCategoryInstance(categoryPk);
+    } catch (e) {
+      throw CompositeError("category-no-longer-exists");
+    }
+    await db.createOrUpdateCategory(
+      category.copyWith(dateTimeModified: Value(now)),
+      updateSharedEntry: false,
+    );
+  }
+}
+
+Future<void> _deleteHeader(FinanceDatabase db, String compositePk) async {
+  await db.createDeleteLog(DeleteLogType.CompositeTransaction, compositePk);
+  await (db.delete(db.compositeTransactions)
+        ..where((c) => c.compositePk.equals(compositePk)))
+      .go();
+}
+
+// Turns a composite back into one plain transaction in `categoryPk`. The rest, or else the first
+// expense or income item, survives with the sum of the expense and income items, the composite's
+// name and note, and every item's tags. Transfer items stay as stand-alone transfers with their legs.
+// Returns the surviving transaction's key, or null when the composite has no expense or income item.
+Future<String?> mergeComposite(
+    FinanceDatabase db, String compositePk, String categoryPk) async {
+  CompositeTransaction? header = await (db.select(db.compositeTransactions)
+        ..where((c) => c.compositePk.equals(compositePk)))
+      .getSingleOrNull();
+  List<Transaction> items = await itemsOf(db, compositePk);
+  List<Transaction> flows =
+      items.where((t) => t.categoryFk != balanceCorrectionCategoryPk).toList();
+  if (header == null || flows.isEmpty) return null;
+  Transaction survivor = flows.firstWhere(
+      (t) => t.name.trim() == "" && t.quantity == null,
+      orElse: () => flows.first);
+  Map<String, List<String>> tags = await db
+      .getTagPksOfTransactions(items.map((t) => t.transactionPk).toList());
+  List<String> allTags = {
+    for (Transaction t in flows) ...?tags[t.transactionPk],
+  }.toList();
+  double total = sumOf(flows.map((t) => t.amount));
+  DateTime now = DateTime.now();
+  await db.transaction(() async {
+    await _touchCategories(db, {categoryPk}, now);
+    for (Transaction t in items) {
+      if (t.categoryFk != balanceCorrectionCategoryPk) continue;
+      await db.into(db.transactions).insert(
+          t
+              .copyWith(
+                name: t.name.trim() == "" ? header.name : t.name,
+                compositeFk: Value(null),
+                compositeOrder: Value(null),
+                dateTimeModified: Value(now),
+              )
+              .toCompanion(true),
+          mode: InsertMode.insertOrReplace);
+    }
+    // Refunds of the merged items follow the row that holds them all.
+    List<String> merged = [
+      for (Transaction t in flows)
+        if (t.transactionPk != survivor.transactionPk) t.transactionPk
+    ];
+    await (db.update(db.transactions)
+          ..where((t) => t.linkedTransactionFk.isIn(merged)))
+        .write(TransactionsCompanion(
+            linkedTransactionFk: Value(survivor.transactionPk),
+            dateTimeModified: Value(now)));
+    await db.deleteTransactions(merged);
+    await db.into(db.transactions).insert(
+        survivor
+            .copyWith(
+              name: header.name,
+              note: [header.note, survivor.note]
+                  .where((n) => n.trim() != "")
+                  .join("\n"),
+              amount: total,
+              income: total > 0,
+              categoryFk: categoryPk,
+              subCategoryFk: Value(
+                  categoryPk == survivor.categoryFk ? survivor.subCategoryFk : null),
+              compositeFk: Value(null),
+              compositeOrder: Value(null),
+              quantity: Value(null),
+              quantityUnit: Value(null),
+              unitPrice: Value(null),
+              dateTimeModified: Value(now),
+            )
+            .toCompanion(true),
+        mode: InsertMode.insertOrReplace);
+    await db.setTransactionTags(survivor.transactionPk, allTags);
+    await _deleteHeader(db, compositePk);
+    for (var hook in CompositeHooks.onMerge) {
+      await hook(compositePk, survivor.transactionPk);
+    }
+  });
+  return survivor.transactionPk;
+}
+
+// Deletes a composite: every item, the legs of transfer items, and the header.
+Future<void> deleteComposite(FinanceDatabase db, String compositePk) async {
+  List<Transaction> items = await itemsOf(db, compositePk);
+  await db.transaction(() async {
+    await db.deleteTransactions([
+      for (Transaction t in items) ...[
+        t.transactionPk,
+        if (t.pairedTransactionFk != null) t.pairedTransactionFk!,
+      ]
+    ]);
+    await _deleteHeader(db, compositePk);
+  });
+  for (var hook in CompositeHooks.onDeleted) {
+    await hook(CashcavalEntryRef(compositePk: compositePk));
+  }
+}
+
+// Returns the transfer item a leg belongs to, or null when the row is no leg.
+Future<Transaction?> itemOfLeg(FinanceDatabase db, String legPk) {
+  return (db.select(db.transactions)
+        ..where((t) =>
+            t.pairedTransactionFk.equals(legPk) & t.compositeFk.isNotNull())
+        ..limit(1))
+      .getSingleOrNull();
+}
+
+// Deletes items of composites by key. A leg's key deletes its transfer item, and a transfer item
+// takes its leg along. With `moveToRest`, a composite that keeps its total and has a rest left gives
+// the deleted amount to the rest; otherwise a kept total becomes the new sum. A composite left with
+// one item dissolves, one left with none goes. Keys of rows that are no items or legs are ignored.
+Future<void> deleteItems(FinanceDatabase db, List<String> pks,
+    {bool moveToRest = false}) async {
+  Map<String, Set<String>> byComposite = {};
+  for (String pk in pks) {
+    Transaction? row = await db.tryGetTransactionFromPk(pk);
+    if (row == null) continue;
+    if (row.compositeFk == null) {
+      Transaction? item = await itemOfLeg(db, pk);
+      if (item == null) continue;
+      row = item;
+    }
+    byComposite.putIfAbsent(row.compositeFk!, () => {}).add(row.transactionPk);
+  }
+  for (MapEntry<String, Set<String>> entry in byComposite.entries) {
+    CompositeDraft? draft = await loadCompositeDraft(db, entry.key);
+    if (draft == null) continue;
+    List<CompositeItemDraft> removed = draft.items
+        .where((item) => entry.value.contains(item.transactionPk))
+        .toList();
+    draft.items.removeWhere((item) => entry.value.contains(item.transactionPk));
+    if (draft.items.isEmpty) {
+      await deleteComposite(db, entry.key);
+      continue;
+    }
+    if (draft.keepTotal) {
+      int? rest = draft.restIndex;
+      if (moveToRest && rest != null) {
+        draft.items[rest].amount = sumOf(
+            [draft.items[rest].amount, ...removed.map((item) => item.amount)]);
+      } else {
+        draft.total = draft.itemsSum;
+      }
+    }
+    await saveComposite(db, draft);
+  }
+}
+
+// Turns 2–4 transactions of one account into a composite and returns its reference. A transfer leg
+// among them becomes a transfer item paired with its other side.
+Future<CashcavalEntryRef> combineIntoComposite(
+    FinanceDatabase db, List<String> transactionPks,
+    {String? name}) async {
+  List<Transaction> rows = [
+    for (String pk in transactionPks) (await db.tryGetTransactionFromPk(pk))!,
+  ];
+  if (rows.length < 2 || rows.map((t) => t.walletFk).toSet().length != 1) {
+    throw CompositeError("combine-needs-one-account");
+  }
+  Map<String, List<String>> tags =
+      await db.getTagPksOfTransactions(transactionPks);
+  List<CompositeItemDraft> items = [];
+  List<String> releasedLegs = [];
+  for (Transaction t in rows) {
+    if (t.categoryFk == balanceCorrectionCategoryPk) {
+      Transaction? other = t.pairedTransactionFk != null
+          ? await db.tryGetTransactionFromPk(t.pairedTransactionFk!)
+          : await (db.select(db.transactions)
+                ..where((o) => o.pairedTransactionFk.equals(t.transactionPk))
+                ..limit(1))
+              .getSingleOrNull();
+      if (other != null) releasedLegs.add(other.transactionPk);
+      items.add(CompositeItemDraft(
+        transactionPk: t.transactionPk,
+        name: t.name,
+        amount: t.amount,
+        kind: CompositeItemKind.transfer,
+        note: t.note,
+        tagPks: tags[t.transactionPk] ?? [],
+        transferWalletPk: other?.walletFk,
+        legPk: other?.transactionPk,
+        legAmount: other?.amount,
+        savedAmount: t.amount,
+        savedLegAmount: other?.amount,
+      ));
+    } else {
+      items.add(CompositeItemDraft(
+        transactionPk: t.transactionPk,
+        name: t.name,
+        amount: t.amount,
+        kind: t.income ? CompositeItemKind.income : CompositeItemKind.expense,
+        categoryPk: t.categoryFk,
+        subCategoryPk: t.subCategoryFk,
+        note: t.note,
+        tagPks: tags[t.transactionPk] ?? [],
+        objectiveFk: t.objectiveFk,
+        budgetFksExclude: t.budgetFksExclude,
+        linkedTransactionFk: t.linkedTransactionFk,
+        linkType: t.linkType,
+      ));
+    }
+  }
+  // The other side of a transfer may point at the row that becomes the item; the item holds the
+  // link from now on.
+  if (releasedLegs.isNotEmpty) {
+    await (db.update(db.transactions)
+          ..where((t) => t.transactionPk.isIn(releasedLegs)))
+        .write(TransactionsCompanion(pairedTransactionFk: Value(null)));
+  }
+  Transaction first = rows.first;
+  String? pk = await saveComposite(
+    db,
+    CompositeDraft(
+      name: name ?? first.name,
+      walletPk: first.walletFk,
+      date: first.dateCreated,
+      paid: first.paid,
+      skipPaid: first.skipPaid,
+      methodAdded: first.methodAdded,
+      source: CompositeSource.external,
+      items: items,
+      exchangeRate: first.exchangeRate,
+      exchangeRateCurrency: first.exchangeRateCurrency,
+      exchangeRateOrigin: first.exchangeRateOrigin,
+    ),
+  );
+  return CashcavalEntryRef(compositePk: pk);
+}
+
+// Restores the invariants after a sync merge or an import, where another device or other code may
+// have changed one item alone. Returns whether it changed anything.
+Future<bool> repairComposites(FinanceDatabase db) async {
+  bool changed = false;
+  DateTime now = DateTime.now();
+  await db.transaction(() async {
+    Map<String, CompositeTransaction> headers = {
+      for (CompositeTransaction c in await db.select(db.compositeTransactions).get())
+        c.compositePk: c
+    };
+    List<Transaction> allItems = await (db.select(db.transactions)
+          ..where((t) => t.compositeFk.isNotNull()))
+        .get();
+    Map<String, List<Transaction>> byComposite = {};
+    for (Transaction t in allItems) {
+      byComposite.putIfAbsent(t.compositeFk!, () => []).add(t);
+    }
+
+    Future<void> write(Transaction row) async {
+      changed = true;
+      await db.into(db.transactions).insert(
+          row.copyWith(dateTimeModified: Value(now)).toCompanion(true),
+          mode: InsertMode.insertOrReplace);
+    }
+
+    for (MapEntry<String, List<Transaction>> entry in byComposite.entries) {
+      CompositeTransaction? header = headers[entry.key];
+      List<Transaction> items = entry.value;
+      if (header == null) {
+        for (Transaction t in items) {
+          await write(t.copyWith(
+              compositeFk: Value(null), compositeOrder: Value(null)));
+        }
+        continue;
+      }
+      if (items.length == 1) {
+        Transaction last = items.single;
+        await write(last.copyWith(
+          name: last.name.trim() == "" ? header.name : last.name,
+          note: [header.note, last.note].where((n) => n.trim() != "").join("\n"),
+          compositeFk: Value(null),
+          compositeOrder: Value(null),
+        ));
+        await _deleteHeader(db, header.compositePk);
+        changed = true;
+        continue;
+      }
+      Transaction newest = items.reduce((a, b) =>
+          (b.dateTimeModified ?? DateTime(0)).isAfter(a.dateTimeModified ?? DateTime(0))
+              ? b
+              : a);
+      items.sort((a, b) {
+        int byOrder = (a.compositeOrder ?? 1 << 30).compareTo(b.compositeOrder ?? 1 << 30);
+        return byOrder != 0 ? byOrder : a.transactionPk.compareTo(b.transactionPk);
+      });
+      for (int i = 0; i < items.length; i++) {
+        Transaction t = items[i];
+        Transaction fixed = t.copyWith(
+          walletFk: newest.walletFk,
+          dateCreated: newest.dateCreated,
+          paid: newest.paid,
+          skipPaid: newest.skipPaid,
+          methodAdded: Value(newest.methodAdded),
+          exchangeRate: Value(newest.exchangeRate),
+          exchangeRateCurrency: Value(newest.exchangeRateCurrency),
+          exchangeRateOrigin: Value(newest.exchangeRateOrigin),
+          type: Value(null),
+          reoccurrence: Value(null),
+          periodLength: Value(null),
+          endDate: Value(null),
+          objectiveLoanFk: Value(null),
+          compositeOrder: Value(i),
+        );
+        if (fixed != t) await write(fixed);
+        if (t.pairedTransactionFk != null) {
+          Transaction? leg = await db.tryGetTransactionFromPk(t.pairedTransactionFk!);
+          if (leg == null) continue;
+          TransactionWallet? from = await db.getWalletInstanceOrNull(fixed.walletFk);
+          TransactionWallet? to = await db.getWalletInstanceOrNull(leg.walletFk);
+          double legAmount = leg.amount;
+          if (from != null && to != null && from.currency == to.currency) {
+            legAmount = -fixed.amount;
+          } else if (legAmount != 0 && legAmount.isNegative == fixed.amount.isNegative) {
+            legAmount = -legAmount;
+          }
+          Transaction fixedLeg = leg.copyWith(
+            dateCreated: fixed.dateCreated,
+            paid: fixed.paid,
+            amount: legAmount,
+            income: legAmount > 0,
+            compositeFk: Value(null),
+            compositeOrder: Value(null),
+            pairedTransactionFk: Value(null),
+            quantity: Value(null),
+            quantityUnit: Value(null),
+            unitPrice: Value(null),
+          );
+          if (fixedLeg != leg) await write(fixedLeg);
+        }
+      }
+    }
+    for (CompositeTransaction header in headers.values) {
+      if (!byComposite.containsKey(header.compositePk)) {
+        await _deleteHeader(db, header.compositePk);
+        changed = true;
+      }
+    }
+  });
+  return changed;
+}
+
+// What lists need to know about composites: each header, its items' total and count, the categories
+// of its expense and income items (largest first), and for each leg the item it belongs to.
+class AllComposites {
+  AllComposites({
+    required this.byPk,
+    required this.totals,
+    required this.itemCounts,
+    required this.categoryPksByComposite,
+    required this.itemByLegPk,
+    this.legAccountByItemPk = const {},
+  });
+  AllComposites.empty()
+      : byPk = const {},
+        totals = const {},
+        itemCounts = const {},
+        categoryPksByComposite = const {},
+        itemByLegPk = const {},
+        legAccountByItemPk = const {};
+
+  final Map<String, CompositeTransaction> byPk;
+  final Map<String, double> totals;
+  final Map<String, int> itemCounts;
+  final Map<String, List<String>> categoryPksByComposite;
+  final Map<String, Transaction> itemByLegPk;
+  // The account of each transfer item's leg, by the item's key.
+  final Map<String, String> legAccountByItemPk;
+
+  // The amount a composite stands for: its kept total, or the sum of its items.
+  double totalOf(String compositePk) =>
+      byPk[compositePk]?.total ?? totals[compositePk] ?? 0;
+}
+
+Stream<AllComposites> watchAllCompositesIndexed(FinanceDatabase db) {
+  return db
+      .customSelect(
+        "SELECT composite_fk, COUNT(*) AS n FROM transactions "
+        "WHERE composite_fk IS NOT NULL GROUP BY composite_fk",
+        readsFrom: {db.transactions, db.compositeTransactions},
+      )
+      .watch()
+      .asyncMap((_) => loadAllComposites(db));
+}
+
+Future<AllComposites> loadAllComposites(FinanceDatabase db) async {
+  Map<String, CompositeTransaction> byPk = {
+    for (CompositeTransaction c in await db.select(db.compositeTransactions).get())
+      c.compositePk: c
+  };
+  List<Transaction> items = await (db.select(db.transactions)
+        ..where((t) => t.compositeFk.isNotNull()))
+      .get();
+  Map<String, double> totals = {};
+  Map<String, int> counts = {};
+  Map<String, String> legAccountByItemPk = {};
+  Map<String, Map<String, double>> byCategory = {};
+  Map<String, Transaction> itemByLegPk = {};
+  for (Transaction t in items) {
+    String c = t.compositeFk!;
+    totals[c] = sumOf([totals[c] ?? 0, t.amount]);
+    counts[c] = (counts[c] ?? 0) + 1;
+    if (t.categoryFk == balanceCorrectionCategoryPk) {
+      if (t.pairedTransactionFk != null) itemByLegPk[t.pairedTransactionFk!] = t;
+    } else {
+      Map<String, double> categories = byCategory.putIfAbsent(c, () => {});
+      categories[t.categoryFk] = (categories[t.categoryFk] ?? 0) + t.amount.abs();
+    }
+  }
+  if (itemByLegPk.isNotEmpty) {
+    List<Transaction> legs = await (db.select(db.transactions)
+          ..where((t) => t.transactionPk.isIn(itemByLegPk.keys)))
+        .get();
+    for (Transaction leg in legs) {
+      legAccountByItemPk[itemByLegPk[leg.transactionPk]!.transactionPk] = leg.walletFk;
+    }
+  }
+  return AllComposites(
+    byPk: byPk,
+    totals: totals,
+    itemCounts: counts,
+    categoryPksByComposite: {
+      for (MapEntry<String, Map<String, double>> e in byCategory.entries)
+        e.key: (e.value.entries.toList()
+              ..sort((a, b) => b.value.compareTo(a.value)))
+            .map((c) => c.key)
+            .toList(),
+    },
+    itemByLegPk: itemByLegPk,
+    legAccountByItemPk: legAccountByItemPk,
+  );
+}

@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Cashcaval: bank login</title>
+<!--
+  Enable Banking sends the user here after the bank login, with code and state (or error and
+  error_description) in the query. Cashcaval's App Link normally opens the app before this page loads.
+  The page covers a browser that loads it anyway: "Back to Cashcaval" hands the same query to the app.
+  The script only reads the query and sets the link. It logs nothing and sends nothing anywhere, and
+  the server's Content-Security-Policy blocks any request it could make.
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    background: Canvas;
+    color: CanvasText;
+  }
+  main {
+    max-width: 26rem;
+    padding: 2rem 1.5rem;
+    text-align: center;
+  }
+  h1 {
+    font-size: 1.4rem;
+    margin: 0 0 0.75rem;
+  }
+  p {
+    line-height: 1.5;
+    margin: 0 0 1rem;
+  }
+  .note {
+    font-size: 0.95rem;
+    opacity: 0.75;
+  }
+  .detail {
+    font-size: 0.85rem;
+    opacity: 0.75;
+    overflow-wrap: anywhere;
+  }
+  .button {
+    display: inline-block;
+    margin: 0.5rem 0 1.5rem;
+    padding: 0.8rem 1.75rem;
+    border-radius: 999px;
+    background: #1f6f55;
+    color: #fff;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .button:focus-visible {
+    outline: 3px solid #1f6f55;
+    outline-offset: 3px;
+  }
+  [hidden] {
+    display: none !important;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Bank login</h1>
+  <p id="message">Go back to Cashcaval on the phone where you started connecting the bank.</p>
+  <p id="detail" class="detail" hidden></p>
+  <a id="back" class="button" href="https://cashcaval.cvjd.me/eb/callback" hidden>Back to Cashcaval</a>
+  <p id="fallback" class="note" hidden>If Cashcaval doesn't open, open it on the phone where you started connecting the bank.</p>
+</main>
+<script>
+  (function () {
+    "use strict";
+
+    var APP_LINK_HOST_PATH = "cashcaval.cvjd.me/eb/callback";
+    var APP_PACKAGE = "me.cvjd.cashcaval";
+
+    var query = window.location.search;
+    var params = new URLSearchParams(query);
+    var code = params.get("code");
+    var error = params.get("error");
+
+    function show(id, text) {
+      var element = document.getElementById(id);
+      if (text !== undefined) {
+        element.textContent = text;
+      }
+      element.hidden = false;
+    }
+
+    if (!code && !error) {
+      document.getElementById("title").textContent = "Cashcaval";
+      document.getElementById("message").textContent =
+        "This page finishes connecting a bank in Cashcaval. Start from the Cashcaval app.";
+      return;
+    }
+
+    if (error) {
+      document.getElementById("title").textContent = "The bank login didn't finish";
+      document.getElementById("message").textContent = "Go back to Cashcaval to try again.";
+      var description = (params.get("error_description") || error).slice(0, 300);
+      show("detail", description);
+    } else {
+      document.getElementById("title").textContent = "Almost done";
+      document.getElementById("message").textContent =
+        "Go back to Cashcaval to finish connecting the bank.";
+    }
+
+    // The link carries the query exactly as it arrived, so Cashcaval receives the same code and state.
+    // Android browsers don't reliably hand a link to the page's own URL to the app, so Android gets
+    // an intent:// link that names Cashcaval's package. When no installed Cashcaval handles it, the browser
+    // opens the plain https URL instead.
+    var httpsLink = "https://" + APP_LINK_HOST_PATH + query;
+    var back = document.getElementById("back");
+    if (/Android/i.test(navigator.userAgent)) {
+      back.href = "intent://" + APP_LINK_HOST_PATH + query +
+        "#Intent;scheme=https;package=" + APP_PACKAGE +
+        ";S.browser_fallback_url=" + encodeURIComponent(httpsLink) + ";end";
+    } else {
+      back.href = httpsLink;
+    }
+    show("back");
+    show("fallback");
+  })();
+</script>
+</body>
+</html>

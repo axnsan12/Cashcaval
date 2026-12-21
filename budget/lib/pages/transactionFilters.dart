@@ -39,6 +39,7 @@ class SearchFilters {
     this.budgetTransactionFilters = const [],
     // this.reoccurence,
     this.methodAdded = const [],
+    this.tagPks = const [],
     this.amountRange,
     this.dateTimeRange,
     this.searchQuery,
@@ -65,6 +66,7 @@ class SearchFilters {
         : this.budgetTransactionFilters;
     // reoccurence = [];
     methodAdded = this.methodAdded.isEmpty ? [] : this.methodAdded;
+    tagPks = this.tagPks.isEmpty ? [] : this.tagPks;
   }
   //if the value is empty, it means all/ignore
   // think of it, if the tag is added it will be considered in the search
@@ -83,6 +85,8 @@ class SearchFilters {
   List<BudgetTransactionFilters> budgetTransactionFilters;
   // List<BudgetReoccurence> reoccurence;
   List<MethodAdded?> methodAdded;
+  // Transactions with any of these tags.
+  List<String> tagPks;
   RangeValues? amountRange;
   DateTimeRange? dateTimeRange;
   String? searchQuery;
@@ -103,6 +107,7 @@ class SearchFilters {
     List<TransactionSpecialType?>? transactionTypes,
     List<BudgetTransactionFilters>? budgetTransactionFilters,
     List<MethodAdded>? methodAdded,
+    List<String>? tagPks,
     RangeValues? amountRange,
     DateTimeRange? dateTimeRange,
     bool forceSetDateTimeRange = false,
@@ -125,6 +130,7 @@ class SearchFilters {
       budgetTransactionFilters:
           budgetTransactionFilters ?? this.budgetTransactionFilters,
       methodAdded: methodAdded ?? this.methodAdded,
+      tagPks: tagPks ?? this.tagPks,
       amountRange: amountRange ?? this.amountRange,
       dateTimeRange: forceSetDateTimeRange == true
           ? dateTimeRange
@@ -150,6 +156,7 @@ class SearchFilters {
     budgetTransactionFilters = [];
     // reoccurence = [];
     methodAdded = [];
+    tagPks = [];
     amountRange = null;
     dateTimeRange = null;
     searchQuery = null;
@@ -172,6 +179,7 @@ class SearchFilters {
         budgetTransactionFilters.isEmpty &&
         // reoccurence == [] &&
         methodAdded.isEmpty &&
+        tagPks.isEmpty &&
         amountRange == null &&
         (ignoreDateTimeRange == true || dateTimeRange == null) &&
         (ignoreSearchQuery == true || searchQuery == null) &&
@@ -259,6 +267,9 @@ class SearchFilters {
             break;
           case 'methodAdded':
             methodAdded.add(MethodAdded.values[int.parse(value)]);
+            break;
+          case 'tagPks':
+            tagPks.add(value);
             break;
           case 'amountRange':
             if (value == "null") {
@@ -364,6 +375,9 @@ class SearchFilters {
     for (MethodAdded? element in methodAdded) {
       outString +=
           "methodAdded:-:" + (element?.index ?? null).toString() + ":-:";
+    }
+    for (String element in tagPks) {
+      outString += "tagPks:-:" + element + ":-:";
     }
     outString += "amountRange:-:" + amountRange.toString() + ":-:";
     outString += "dateTimeRange:-:" + dateTimeRange.toString() + ":-:";
@@ -854,6 +868,23 @@ class _TransactionFiltersSelectionState
           },
         ),
 
+        if (Provider.of<AllTags>(context).list.isNotEmpty)
+          SelectChips(
+            items: Provider.of<AllTags>(context).list,
+            getLabel: (Tag item) => item.name,
+            onSelected: (Tag item) {
+              if (selectedFilters.tagPks.contains(item.tagPk)) {
+                selectedFilters.tagPks.remove(item.tagPk);
+              } else {
+                selectedFilters.tagPks.add(item.tagPk);
+              }
+              setSearchFilters();
+            },
+            getSelected: (Tag item) {
+              return selectedFilters.tagPks.contains(item.tagPk);
+            },
+          ),
+
         StreamBuilder<List<Budget>>(
           stream: database.watchAllAddableBudgets(),
           builder: (context, snapshot) {
@@ -1266,6 +1297,7 @@ class AppliedFilterChips extends StatelessWidget {
     required this.clearSearchFilters,
     this.openSelectDate,
     this.padding = const EdgeInsetsDirectional.only(bottom: 8.0),
+    this.hideAccounts = false,
     super.key,
   });
   final SearchFilters searchFilters;
@@ -1273,6 +1305,8 @@ class AppliedFilterChips extends StatelessWidget {
   final Function clearSearchFilters;
   final Function? openSelectDate;
   final EdgeInsetsDirectional padding;
+  // Leaves out the account chips, for a page that shows its own account row.
+  final bool hideAccounts;
 
   Future<List<Widget>> getSearchFilterWidgets(BuildContext context) async {
     AllWallets allWallets = Provider.of<AllWallets>(context);
@@ -1420,7 +1454,7 @@ class AppliedFilterChips extends StatelessWidget {
       ));
     }
     // Wallets
-    for (String walletPk in searchFilters.walletPks) {
+    for (String walletPk in hideAccounts ? [] : searchFilters.walletPks) {
       out.add(AppliedFilterChip(
         label: getWalletStringName(
             Provider.of<AllWallets>(context, listen: false),
@@ -1541,6 +1575,16 @@ class AppliedFilterChips extends StatelessWidget {
         label: "= " + lowerBound.toString(),
         openFiltersSelection: () => {openSelectDate!()},
       ));
+    }
+
+    // Tags
+    AllTags allTags = Provider.of<AllTags>(context, listen: false);
+    for (Tag tag in allTags.list) {
+      if (searchFilters.tagPks.contains(tag.tagPk))
+        out.add(AppliedFilterChip(
+          label: "#" + tag.name,
+          openFiltersSelection: openFiltersSelection,
+        ));
     }
 
     // Method Added

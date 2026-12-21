@@ -1,6 +1,6 @@
 import 'package:budget/functions.dart';
 import 'package:budget/pages/accountsPage.dart';
-import 'package:budget/pages/autoTransactionsPageEmail.dart';
+import 'package:budget/struct/external/matchRunner.dart' show startExternalMatching;
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/iconObjects.dart';
 import 'package:budget/struct/keyboardIntents.dart';
@@ -15,6 +15,7 @@ import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/struct/notificationsGlobal.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:budget/widgets/globalLoadingProgress.dart';
@@ -25,49 +26,73 @@ import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/restartApp.dart';
 import 'package:budget/struct/customDelayedCurve.dart';
 import 'package:flutter/foundation.dart';
+import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/colors.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:device_preview/device_preview.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter_timezone/flutter_timezone.dart';
-import 'firebase_options.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'dart:ui' show DartPluginRegistrant;
+import 'package:budget/struct/backgroundJobs.dart';
+import 'package:budget/struct/external/enableBanking/ebRuntime.dart';
+import 'package:budget/struct/external/notificationRuntime.dart';
 
 // Requires hot restart when changed
-bool enableDevicePreview = false && kDebugMode;
 bool allowDebugFlags = true || kIsWeb;
 bool allowDangerousDebugFlags = kDebugMode;
+
+// The entry point of background jobs (lib/struct/backgroundJobs.dart): Android starts it in an engine
+// without a UI while Cashcaval is closed.
+@pragma('vm:entry-point')
+Future<void> cashcavalBackgroundMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  await runBackgroundJob({
+    backgroundTaskNotifications: drainNotificationsInBackground,
+    backgroundTaskBank: fetchBanksInBackground,
+  });
+}
 
 void main() async {
   captureLogs(() async {
     WidgetsFlutterBinding.ensureInitialized();
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
     await EasyLocalization.ensureInitialized();
     sharedPreferences = await SharedPreferences.getInstance();
     database = await constructDb('db');
+    // Loads Google's sign-in script early on web, so the sign-in popup can open right from a tap.
+    if (kIsWeb) {
+      initializeGoogleSignIn().catchError((Object error) =>
+          print("Google sign-in did not initialize: " + error.toString()));
+    }
     notificationPayload = await initializeNotifications();
     entireAppLoaded = false;
     await loadCurrencyJSON();
     await loadLanguageNamesJSON();
     await initializeSettings();
+    // Cashcaval: pairs bank rows with Cashcaval transactions in the background.
+    startExternalMatching(database);
+    // Cashcaval: reads the notifications of bank and wallet apps on Android, without holding up the start.
+    startNotificationSource(database);
+    // Cashcaval: fetches the bank connections of this phone on start and resume, when due.
+    startBankSources(database);
+    restoreWebGoogleSignIn();
     tz.initializeTimeZones();
-    final String? locationName = await FlutterTimezone.getLocalTimezone();
-    tz.setLocalLocation(tz.getLocation(locationName ?? "America/New_York"));
+    String locationName = "America/New_York";
+    try {
+      locationName = (await FlutterTimezone.getLocalTimezone()).identifier;
+    } catch (e) {
+      print("Error getting the local timezone: " + e.toString());
+    }
+    tz.setLocalLocation(tz.getLocation(locationName));
     iconObjects.sort((a, b) => (a.mostLikelyCategoryName ?? a.icon)
         .compareTo((b.mostLikelyCategoryName ?? b.icon)));
     setHighRefreshRate();
     runApp(
-      DevicePreview(
-        enabled: enableDevicePreview,
-        builder: (context) => InitializeLocalizations(
-          child: RestartApp(
-            child: InitializeApp(key: appStateKey),
-          ),
+      InitializeLocalizations(
+        child: RestartApp(
+          child: InitializeApp(key: appStateKey),
         ),
       ),
     );
@@ -106,14 +131,13 @@ class App extends StatelessWidget {
       showPerformanceOverlay: kProfileMode,
       localizationsDelegates: context.localizationDelegates,
       supportedLocales: context.supportedLocales,
-      locale:
-          enableDevicePreview ? DevicePreview.locale(context) : context.locale,
+      locale: context.locale,
       shortcuts: shortcuts,
       actions: keyboardIntents,
       themeAnimationDuration: Duration(milliseconds: 400),
       themeAnimationCurve: CustomDelayedCurve(),
       key: ValueKey('CashewAppMain'),
-      title: 'Cashew',
+      title: 'Cashcaval',
       theme: getLightTheme(),
       darkTheme: getDarkTheme(),
       scrollBehavior: ScrollBehaviorOverride(),
@@ -152,18 +176,33 @@ class App extends StatelessWidget {
             await setHighRefreshRate();
           },
           child: InitializeBiometrics(
-            child: InitializeNotificationService(
-              child: InitializeAppLinks(
+            child: InitializeAppLinks(
                 child: WatchForDayChange(
                   child: WatchSelectedWalletPk(
                     child: WatchAllWallets(
-                      child: child ?? SizedBox.shrink(),
+                      child: WatchAllTags(
+                        child: WatchDatedRates(
+                          child: WatchAllComposites(
+                            child: WatchAllLinks(
+                              child: child ?? SizedBox.shrink(),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
+        );
+
+        // Text Size multiplies the size the system gives each font size, so
+        // the system's own curve still applies. The MediaQuery stays in the
+        // tree at a scale of 1, so changing it keeps the open pages.
+        mainWidget = MediaQuery(
+          data: withTextSize(
+              MediaQuery.of(context), fontScaleOf(appStateSettings)),
+          child: mainWidget,
         );
 
         if (kIsWeb) {

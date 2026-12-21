@@ -1,0 +1,310 @@
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart' show pushRoute;
+import 'package:budget/pages/external/statementPreviewPage.dart';
+import 'package:budget/pages/external/statementUploadPage.dart';
+import 'package:budget/struct/external/externalImporter.dart';
+import 'package:budget/struct/external/statementImport.dart';
+import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fakes/fake_drive_files.dart';
+import 'helpers/statement_harness.dart';
+
+// The statement preview (EA-08, EA-09): the totals check, the import and its result line, the
+// same-file notice, and the file kept in Drive with Try Again. Data is invented.
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  late FinanceDatabase db;
+  late ExternalAccount account;
+  late ExternalSource source;
+  late FakeDriveFiles drive;
+
+  setUpAll(setUpStatementTests);
+
+  setUp(() {
+    drive = FakeDriveFiles();
+    statementDriveFiles = () async => drive;
+  });
+
+  Future<void> seed(WidgetTester tester) async {
+    (db, account) = await openStatementDatabase(tester);
+    source = await run(
+      tester,
+      () => db.externalAccountsDao.sourceOfKind(
+        account.externalAccountPk,
+        ExternalSourceKind.statement,
+        label: "Statements",
+      ),
+    );
+  }
+
+  Future<StatementUploadFlow> flowFor(
+    WidgetTester tester,
+    StatementFile file,
+  ) async {
+    StatementSetup setup = await run(
+      tester,
+      () => setupStatement(db, source, readStatementTables(file), locale: "en"),
+    );
+    return StatementUploadFlow(
+      account: account,
+      source: source,
+      file: file,
+      setup: setup,
+      preferDayFirst: true,
+      locale: "en",
+      saveTemplate: !setup.fromSavedTemplate,
+    );
+  }
+
+  Future<StatementPreviewExit?> openPreview(
+    WidgetTester tester,
+    StatementFile file, {
+    double textScale = 1,
+  }) async {
+    StatementUploadFlow flow = await flowFor(tester, file);
+    StatementPreviewExit? exit;
+    await pumpAndOpen(
+      tester,
+      (context) async =>
+          exit = await pushRoute(context, StatementPreviewPage(flow: flow)),
+      textScale: textScale,
+    );
+    return exit;
+  }
+
+  String textOf(WidgetTester tester, Finder finder) => [
+    for (RichText text in tester.widgetList<RichText>(
+      find.descendant(of: finder, matching: find.byType(RichText)),
+    ))
+      text.text.toPlainText(),
+  ].join(" ");
+
+  Future<List<ExternalImport>> imports(WidgetTester tester) =>
+      run(tester, () => db.select(db.externalImports).get());
+
+  testWidgets(
+    'totals that add up: ✓ lines, Import writes the rows and shows the result line',
+    (tester) async {
+      phoneScreen(tester);
+      await seed(tester);
+      await openPreview(tester, novemberStatement());
+
+      expect(find.text("Statement Preview"), findsOneWidget);
+      expect(find.text("Nov 3 – Nov 5, 2026"), findsOneWidget);
+      expect(
+        textOf(tester, find.byKey(const ValueKey("statement-total-closing"))),
+        contains("✓"),
+      );
+      expect(
+        find.text("The rows add up to the statement's totals."),
+        findsOneWidget,
+      );
+      expect(find.text("Read with the columns you chose"), findsOneWidget);
+      expect(find.text("ZIPRIDE*TRIP"), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey("statement-preview-same-file")),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey("statement-preview-replaces")),
+        findsNothing,
+      );
+      expect(find.text("Keep the Statement in Drive"), findsOneWidget);
+
+      await tester.tap(find.text("Import 3 Rows"));
+      await settle(tester);
+
+      expect(find.text("3 rows · 3 new"), findsOneWidget);
+      expect(
+        await run(tester, () => db.select(db.externalTransactions).get()),
+        hasLength(3),
+      );
+      ExternalImport stored = (await imports(tester)).single;
+      expect(stored.totalsCheck, ExternalTotalsCheck.passed);
+      expect(stored.driveFileId, isNotNull);
+      expect(drive.media[stored.driveFileId], isNotNull);
+      expect(
+        find.text("Saved in Drive as 2026-11-05 Meridian Card statement.csv"),
+        findsOneWidget,
+      );
+      // The keep choice is stored, and the format too.
+      ExternalSource saved = (await run(
+        tester,
+        () => db.externalAccountsDao.getSource(source.externalSourcePk),
+      ))!;
+      expect(db.externalAccountsDao.configOf(saved)["keepFiles"], "original");
+      expect(
+        await run(tester, () => db.externalAccountsDao.tableTemplatesOf(saved)),
+        hasLength(1),
+      );
+      expect(find.text("See Transactions"), findsOneWidget);
+      expect(find.text("Done"), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'totals that fail: the missing amount, then Import Anyway marks them accepted',
+    (tester) async {
+      phoneScreen(tester);
+      await seed(tester);
+      await openPreview(tester, brokenStatement());
+
+      String verdict = textOf(
+        tester,
+        find.byKey(const ValueKey("statement-preview-verdict")),
+      );
+      expect(
+        verdict,
+        startsWith("The rows don't add up to the statement. Closing balance:"),
+      );
+      expect(verdict, contains("20.50"));
+      expect(verdict, endsWith("is missing."));
+      expect(
+        textOf(tester, find.byKey(const ValueKey("statement-total-closing"))),
+        contains("✗"),
+      );
+      expect(find.text("Review Rows"), findsOneWidget);
+      expect(find.text("Cancel"), findsOneWidget);
+      expect(find.text("Import 3 Rows"), findsNothing);
+
+      await tester.tap(find.text("Review Rows"));
+      await settle(tester);
+      await tester.tap(find.text("Import Anyway"));
+      await settle(tester);
+
+      ExternalImport stored = (await imports(tester)).single;
+      expect(stored.totalsCheck, ExternalTotalsCheck.acceptedByUser);
+      expect(stored.rowCount, 3);
+      expect(find.text("3 rows · 3 new"), findsOneWidget);
+    },
+  );
+
+  testWidgets('the same file again says it changes nothing', (tester) async {
+    phoneScreen(tester);
+    await seed(tester);
+    StatementUploadFlow first = await flowFor(tester, novemberStatement());
+    await run(tester, () async {
+      // The first upload's choice of the copy to keep, as the preview stores it.
+      await db.externalAccountsDao.setSourceConfig(
+        source.externalSourcePk,
+        "keepFiles",
+        ExternalKeptCopy.original.name,
+      );
+      StatementPreview preview = await previewStatement(
+        db,
+        account: account,
+        source: source,
+        file: first.file,
+        setup: first.setup,
+        locale: "en",
+      );
+      await importStatement(
+        db,
+        account: account,
+        source: source,
+        file: first.file,
+        setup: first.setup,
+        preview: preview,
+        saveTemplate: true,
+        importer: ExternalImporter(db),
+      );
+    });
+
+    await openPreview(tester, novemberStatement());
+    Finder notice = find.byKey(const ValueKey("statement-preview-same-file"));
+    expect(notice, findsOneWidget);
+    expect(
+      textOf(tester, notice),
+      startsWith("You imported this statement on "),
+    );
+    expect(
+      textOf(tester, notice),
+      endsWith("Importing it again changes nothing."),
+    );
+    expect(find.text("Read with your saved format"), findsOneWidget);
+    expect(
+      textOf(tester, find.byKey(const ValueKey("statement-preview-replaces"))),
+      "Replaces 3 statement rows from Nov 3 – Nov 5, 2026. Rows from other sources stay.",
+    );
+    // The keep choice was made at the first upload.
+    expect(find.text("Keep the Statement in Drive"), findsNothing);
+  });
+
+  testWidgets(
+    'a failed Drive upload offers Try Again, and the retry stores the file ID',
+    (tester) async {
+      phoneScreen(tester);
+      await seed(tester);
+      drive.failingCreates = 1;
+      await openPreview(tester, novemberStatement());
+      await tester.tap(find.text("Import 3 Rows"));
+      await settle(tester);
+
+      expect(
+        find.text(
+          "The statement was imported, but Cashcaval couldn't save the file to Drive.",
+        ),
+        findsOneWidget,
+      );
+      expect((await imports(tester)).single.driveFileId, isNull);
+      expect(
+        await run(tester, () => db.select(db.externalSourceRows).get()),
+        hasLength(3),
+      );
+
+      await tester.tap(find.text("Try Again"));
+      await settle(tester);
+      String? fileId = (await imports(tester)).single.driveFileId;
+      expect(fileId, isNotNull);
+      expect(drive.media[fileId], isNotNull);
+      expect(find.text("Try Again"), findsNothing);
+      expect(
+        find.text("Saved in Drive as 2026-11-05 Meridian Card statement.csv"),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('Don\'t Keep stores the choice and uploads nothing', (
+    tester,
+  ) async {
+    phoneScreen(tester);
+    await seed(tester);
+    await openPreview(tester, novemberStatement());
+    await tester.tap(find.text("Don't Keep"));
+    await settle(tester);
+    await tester.tap(find.text("Import 3 Rows"));
+    await settle(tester);
+    expect(find.text("3 rows · 3 new"), findsOneWidget);
+    expect(drive.files, isEmpty);
+    ExternalImport stored = (await imports(tester)).single;
+    expect(stored.keptCopy, ExternalKeptCopy.none);
+    expect(stored.driveFileId, isNull);
+  });
+
+  testWidgets('at twice the text size the preview lays out and imports', (
+    tester,
+  ) async {
+    phoneScreen(tester, width: 360, height: 1600);
+    await seed(tester);
+    await openPreview(tester, brokenStatement(), textScale: 2);
+    expect(tester.takeException(), isNull);
+    expect(find.text("Import Anyway"), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text("FRESHMART 0423"),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await settle(tester, rounds: 2);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text("Import Anyway"));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(
+      (await imports(tester)).single.totalsCheck,
+      ExternalTotalsCheck.acceptedByUser,
+    );
+  });
+}

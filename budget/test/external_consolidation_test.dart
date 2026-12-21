@@ -1,0 +1,254 @@
+import 'dart:io';
+
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/externalImporter.dart';
+import 'package:budget/struct/external/parsedRow.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers/sync_harness.dart';
+
+// Consolidation after sync (EA2, docs/features/external-accounts.md §7.2.3): two devices import
+// different sources of the same purchases, in either order, and end with the same external
+// transactions after syncing. Data is invented.
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  late Directory folder;
+  late DateTime now;
+  late FakeRemote remote;
+  DateTime clock() => now;
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    global.sharedPreferences = await SharedPreferences.getInstance();
+  });
+
+  setUp(() {
+    folder = Directory.systemTemp.createTempSync('cashcaval-consolidation');
+    now = DateTime(2026, 12, 14, 10);
+    remote = FakeRemote(clock);
+  });
+  tearDown(() {
+    try {
+      folder.deleteSync(recursive: true);
+    } on FileSystemException catch (e) {
+      print("Could not remove ${folder.path}: $e");
+    }
+  });
+
+  List<ParsedRow> notifications() => [
+    ParsedRow(
+      eventDate: DateTime(2026, 11, 3, 18, 42),
+      eventTimeKnown: true,
+      status: ExternalRowStatus.pending,
+      amount: -23.4,
+      counterparty: "ZIPRIDE*TRIP",
+      sourceId: "n:1",
+    ),
+    ParsedRow(
+      eventDate: DateTime(2026, 11, 4, 8, 12),
+      eventTimeKnown: true,
+      status: ExternalRowStatus.pending,
+      amount: -9.5,
+      counterparty: "CAFE LUNA SRL",
+      sourceId: "n:2",
+    ),
+    ParsedRow(
+      eventDate: DateTime(2026, 11, 4, 12, 5),
+      eventTimeKnown: true,
+      status: ExternalRowStatus.pending,
+      amount: -84,
+      counterparty: "FRESHMART 0423",
+      sourceId: "n:3",
+    ),
+  ];
+
+  // The statement lists the same purchases by posting date, newest first.
+  List<ParsedRow> statement() => [
+    ParsedRow(
+      eventDate: DateTime(2026, 11, 5),
+      eventDateFromBooking: true,
+      bookingDate: DateTime(2026, 11, 5),
+      amount: -84,
+      counterparty: "FRESHMART 0423 LAKESIDE",
+      lineText: "05.11 FRESHMART 0423 LAKESIDE 84.00",
+    ),
+    ParsedRow(
+      eventDate: DateTime(2026, 11, 5),
+      eventDateFromBooking: true,
+      bookingDate: DateTime(2026, 11, 5),
+      amount: -9.5,
+      counterparty: "CAFE LUNA",
+      lineText: "05.11 CAFE LUNA 9.50",
+    ),
+    ParsedRow(
+      eventDate: DateTime(2026, 11, 5),
+      eventDateFromBooking: true,
+      bookingDate: DateTime(2026, 11, 5),
+      amount: -23.4,
+      counterparty: "ZIPRIDE*TRIP AMSTERDAM",
+      lineText: "05.11 ZIPRIDE*TRIP AMSTERDAM 23.40",
+    ),
+  ];
+
+  Future<void> importInto(
+    Device device,
+    String accountPk,
+    ExternalSourceKind kind,
+    List<ParsedRow> rows,
+  ) async {
+    global.database = device.db;
+    ExternalSource source = (await device.db.externalAccountsDao.getSources(accountPk))
+        .firstWhere((s) => s.kind == kind);
+    await ExternalImporter(device.db).apply(ExternalImportRequest(
+      accountPk: accountPk,
+      sourcePk: source.externalSourcePk,
+      rows: rows,
+      periodStart: kind == ExternalSourceKind.statement ? DateTime(2026, 10, 6) : null,
+      periodEnd: kind == ExternalSourceKind.statement ? DateTime(2026, 11, 5) : null,
+      complete: kind == ExternalSourceKind.statement,
+    ));
+  }
+
+  Future<void> sync(Device device) async {
+    global.database = device.db;
+    await device.sync(remote, clock: clock);
+    now = now.add(const Duration(minutes: 1));
+  }
+
+  // What a device holds: each external transaction with its merged values, and each row's
+  // transaction.
+  Future<Map<String, Object?>> state(Device device) async {
+    FinanceDatabase db = device.db;
+    return {
+      "transactions": {
+        for (ExternalTransaction t in await db.select(db.externalTransactions).get())
+          t.externalTransactionPk: [
+            t.status,
+            t.eventDate,
+            t.bookingDate,
+            t.amount,
+            t.displayName,
+            t.sourceKinds,
+            t.primaryRowFk,
+            t.sourcesDisagree,
+          ],
+      },
+      "rows": {
+        for (ExternalSourceRow r in await db.select(db.externalSourceRows).get())
+          r.externalSourceRowPk: r.externalTransactionFk,
+      },
+      "decisions": {
+        for (ExternalMatchDecision d in await db.select(db.externalMatchDecisions).get())
+          d.externalTransactionFk: d.kind,
+      },
+    };
+  }
+
+  for (bool statementFirst in [false, true]) {
+    test(
+        'two devices converge when ${statementFirst ? "the statement" : "the notifications"} '
+        'arrive first', () async {
+      Device a = Device("a", folder);
+      Device b = Device("b", folder);
+      global.database = a.db;
+      ExternalAccount account = await a.db.externalAccountsDao.createAccount(
+        walletPk: "0",
+        currency: "ron",
+        name: "Northbank card",
+        kind: ExternalAccountKind.card,
+        matchFrom: DateTime(2026, 10, 1),
+      );
+      String accountPk = account.externalAccountPk;
+      for (ExternalSourceKind kind in [
+        ExternalSourceKind.notification,
+        ExternalSourceKind.statement,
+      ]) {
+        await a.db.externalAccountsDao.sourceOfKind(accountPk, kind, label: kind.name);
+      }
+      await sync(a);
+      await sync(b);
+
+      // Device a reads the notifications and device b the statement, each on its own. The first
+      // import founds the external transactions that survive.
+      Device notified = statementFirst ? b : a;
+      Device uploaded = statementFirst ? a : b;
+      Future<void> notify() =>
+          importInto(notified, accountPk, ExternalSourceKind.notification, notifications());
+      Future<void> upload() =>
+          importInto(uploaded, accountPk, ExternalSourceKind.statement, statement());
+      if (statementFirst) {
+        await upload();
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+        await notify();
+      } else {
+        await notify();
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+        await upload();
+      }
+      for (Device device in [a, b]) {
+        expect(await device.db.select(device.db.externalTransactions).get(), hasLength(3));
+      }
+
+      // The later device ignores FreshMart before it ever syncs.
+      Device later = statementFirst ? notified : uploaded;
+      global.database = later.db;
+      ExternalTransaction freshMart =
+          (await later.db.select(later.db.externalTransactions).get())
+              .firstWhere((t) => t.amount == -84);
+      await later.db.into(later.db.externalMatchDecisions).insert(
+            ExternalMatchDecisionsCompanion.insert(
+              externalTransactionFk: freshMart.externalTransactionPk,
+              externalAccountFk: accountPk,
+              kind: ExternalDecisionKind.ignored,
+              dateTimeModified: Value(DateTime.now()),
+            ),
+          );
+
+      await sync(a);
+      await sync(b);
+      await sync(a);
+      await sync(b);
+
+      Map<String, Object?> onA = await state(a);
+      expect(onA, await state(b));
+      Map transactions = onA["transactions"] as Map;
+      expect(transactions, hasLength(3));
+      for (List values in transactions.values) {
+        // Each transaction holds a notification and a statement row.
+        expect(values[5], 1 << ExternalSourceKind.notification.index |
+            1 << ExternalSourceKind.statement.index);
+        // The statement's booked row decides the status and the booking date.
+        expect(values[0], ExternalRowStatus.booked);
+        expect(values[2], DateTime(2026, 11, 5));
+      }
+      // The founders survive: the external transactions of the first import's rows.
+      ExternalSourceKind firstKind =
+          statementFirst ? ExternalSourceKind.statement : ExternalSourceKind.notification;
+      String firstSource = (await a.db.externalAccountsDao.getSources(accountPk))
+          .firstWhere((s) => s.kind == firstKind)
+          .externalSourcePk;
+      expect(transactions.keys.toSet(), {
+        for (ExternalSourceRow r in await a.db.select(a.db.externalSourceRows).get())
+          if (r.externalSourceFk == firstSource) "e-${r.externalSourceRowPk}",
+      });
+      // The decision went to FreshMart's survivor.
+      String survivor = (onA["transactions"] as Map)
+          .entries
+          .firstWhere((e) => (e.value as List)[3] == -84)
+          .key;
+      expect(onA["decisions"], {survivor: ExternalDecisionKind.ignored});
+
+      // Another sync changes nothing.
+      for (Device device in [a, b]) {
+        global.database = device.db;
+        expect(await repairExternalAccounts(device.db), isFalse);
+      }
+      await a.db.close();
+      await b.db.close();
+    });
+  }
+}

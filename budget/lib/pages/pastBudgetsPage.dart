@@ -134,6 +134,7 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                 ? widget.budget.budgetPk
                 : null,
         budget: widget.budget,
+        toCurrency: budgetCurrencyOf(context, widget.budget),
       ));
       for (String categoryFk in [...(selectedCategoryFks)]) {
         try {
@@ -159,6 +160,7 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                   ? widget.budget.budgetPk
                   : null,
           budget: widget.budget,
+          toCurrency: budgetCurrencyOf(context, widget.budget),
         ));
       }
     }
@@ -268,8 +270,7 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                 ? dynamicPastel(context, Theme.of(context).colorScheme.primary,
                     amount: 0.92)
                 : Theme.of(context).colorScheme.background;
-    double budgetAmount = budgetAmountToPrimaryCurrency(
-        Provider.of<AllWallets>(context, listen: true), widget.budget);
+    double budgetAmount = widget.budget.amount;
 
     return PageFramework(
       backgroundColor: pageBackgroundColor,
@@ -650,6 +651,8 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                                             if (category != null) {
                                               children.add(
                                                 CategoryAverageSpent(
+                                                  currencyKey: budgetCurrencyOf(
+                                                      context, widget.budget),
                                                   category: category,
                                                   amountPeriods:
                                                       totalNonZeroPeriods,
@@ -962,8 +965,7 @@ class PastBudgetContainer extends StatelessWidget {
     Color progressBackgroundColor =
         Theme.of(context).colorScheme.secondaryContainer;
     Color progressOverageColor = Theme.of(context).colorScheme.tertiary;
-    double budgetAmount = budgetAmountToPrimaryCurrency(
-        Provider.of<AllWallets>(context, listen: true), budget);
+    double budgetAmount = budget.amount;
     DateTime dateForRangeLocal =
         dateForRange == null ? DateTime.now() : dateForRange!;
     DateTimeRange budgetRange = getBudgetDate(budget, dateForRangeLocal);
@@ -981,6 +983,7 @@ class PastBudgetContainer extends StatelessWidget {
                 ? budget.budgetPk
                 : null,
         budget: budget,
+        toCurrency: budgetCurrencyOf(context, budget),
       ),
       builder: (context, snapshot) {
         if (snapshot.hasData) {
@@ -1053,6 +1056,7 @@ class PastBudgetContainer extends StatelessWidget {
                                           textBuilder: (number) {
                                             return TextFont(
                                               text: convertToMoney(
+                                                  currencyKey: budgetCurrencyOf(context, budget),
                                                   Provider.of<AllWallets>(
                                                       context),
                                                   number,
@@ -1077,6 +1081,7 @@ class PastBudgetContainer extends StatelessWidget {
                                             text: getBudgetSpentText(
                                                     budget.income) +
                                                 convertToMoney(
+                                                    currencyKey: budgetCurrencyOf(context, budget),
                                                     Provider.of<AllWallets>(
                                                         context),
                                                     budgetAmount),
@@ -1103,6 +1108,7 @@ class PastBudgetContainer extends StatelessWidget {
                                       textBuilder: (number) {
                                         return TextFont(
                                           text: convertToMoney(
+                                              currencyKey: budgetCurrencyOf(context, budget),
                                               Provider.of<AllWallets>(context),
                                               number,
                                               finalNumber: appStateSettings[
@@ -1124,6 +1130,7 @@ class PastBudgetContainer extends StatelessWidget {
                                         text: getBudgetOverSpentText(
                                                 budget.income) +
                                             convertToMoney(
+                                                currencyKey: budgetCurrencyOf(context, budget),
                                                 Provider.of<AllWallets>(
                                                     context),
                                                 budgetAmount),
@@ -1246,6 +1253,7 @@ class CategoryAverageSpent extends StatelessWidget {
     required this.amountSpent,
     required this.onTap,
     required this.isSavingsBudget,
+    this.currencyKey,
     super.key,
   });
   final TransactionCategory category;
@@ -1253,6 +1261,8 @@ class CategoryAverageSpent extends StatelessWidget {
   final double amountSpent;
   final VoidCallback onTap;
   final bool isSavingsBudget;
+  // The currency of the amounts: the budget's own currency.
+  final String? currencyKey;
 
   @override
   Widget build(BuildContext context) {
@@ -1315,7 +1325,8 @@ class CategoryAverageSpent extends StatelessWidget {
                               textBuilder: (number) {
                                 return TextFont(
                                   text: convertToMoney(
-                                          Provider.of<AllWallets>(context),
+                                      currencyKey: currencyKey,
+                                      Provider.of<AllWallets>(context),
                                           number,
                                           finalNumber: amountPeriods == 0
                                               ? 0
@@ -1357,6 +1368,7 @@ class CategoryAverageSpent extends StatelessWidget {
                   return TextFont(
                     fontWeight: FontWeight.bold,
                     text: convertToMoney(
+                        currencyKey: currencyKey,
                         Provider.of<AllWallets>(context), number,
                         finalNumber: amountSpent.abs()),
                     fontSize: 20,

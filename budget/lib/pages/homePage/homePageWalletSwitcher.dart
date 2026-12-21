@@ -31,7 +31,8 @@ class HomePageWalletSwitcher extends StatelessWidget {
         padding: const EdgeInsetsDirectional.only(bottom: 13.0),
         child: StreamBuilder<List<WalletWithDetails>>(
           stream: database.watchAllWalletsWithDetails(
-              homePageWidgetDisplay: HomePageWidgetDisplay.WalletSwitcher),
+              homePageWidgetDisplay: HomePageWidgetDisplay.WalletSwitcher,
+              hideArchived: true),
           builder: (context, snapshot) {
             if (snapshot.hasData) {
               return SingleChildScrollView(
@@ -132,8 +133,48 @@ class EditHomePagePinnedWalletsPopup extends StatelessWidget {
             Provider.of<AllWallets>(context).indexedByPk;
         List<String> allWalletsPks = walletsIndexedByPk.keys.toList();
         List<TransactionWallet> allPinnedWallets = snapshot2.data ?? [];
+        bool showAccountsListOptions =
+            homePageWidgetDisplay == HomePageWidgetDisplay.WalletList &&
+                includeFramework;
         Widget child = Column(
           children: [
+            if (showAccountsListOptions &&
+                Provider.of<AllWallets>(context).allContainSameCurrency() ==
+                    false &&
+                Provider.of<AllWallets>(context)
+                        .containsMultipleAccountsWithSameCurrency() ==
+                    true)
+              SettingsContainerSwitch(
+                enableBorderRadius: true,
+                title: "currency-total".tr(),
+                description: "currency-total-description".tr(),
+                onSwitched: (value) {
+                  updateSettings("walletsListCurrencyBreakdown", value,
+                      updateGlobalState: false, pagesNeedingRefresh: [0]);
+                },
+                initialValue: appStateSettings["walletsListCurrencyBreakdown"],
+                icon: appStateSettings["outlinedIcons"]
+                    ? Icons.view_list_outlined
+                    : Icons.view_list_rounded,
+              ),
+            if (showAccountsListOptions)
+              SettingsContainerSwitch(
+                enableBorderRadius: true,
+                title: "group-by-color".tr(),
+                description: "group-by-color-description".tr(),
+                onSwitched: (value) {
+                  updateSettings("walletsListGroupByColor", value,
+                      updateGlobalState: false, pagesNeedingRefresh: [0]);
+                },
+                initialValue: appStateSettings["walletsListGroupByColor"],
+                icon: appStateSettings["outlinedIcons"]
+                    ? Icons.palette_outlined
+                    : Icons.palette_rounded,
+              ),
+            if (showAccountsListOptions)
+              HorizontalBreak(
+                padding: EdgeInsetsDirectional.only(top: 10, bottom: 5),
+              ),
             if (allWalletsPks.length <= 0)
               NoResultsCreate(
                 message: "no-accounts-found".tr(),
@@ -213,29 +254,6 @@ class EditHomePagePinnedWalletsPopup extends StatelessWidget {
                     bottomSheetControllerGlobalCustomAssigned?.snapToExtent(0);
                   });
                 },
-              ),
-            if (homePageWidgetDisplay == HomePageWidgetDisplay.WalletList &&
-                Provider.of<AllWallets>(context).allContainSameCurrency() ==
-                    false &&
-                Provider.of<AllWallets>(context)
-                        .containsMultipleAccountsWithSameCurrency() ==
-                    true)
-              HorizontalBreakAbove(
-                enabled: true,
-                child: SettingsContainerSwitch(
-                  enableBorderRadius: true,
-                  title: "currency-total".tr(),
-                  description: "currency-total-description".tr(),
-                  onSwitched: (value) {
-                    updateSettings("walletsListCurrencyBreakdown", value,
-                        updateGlobalState: false, pagesNeedingRefresh: [1]);
-                  },
-                  initialValue:
-                      appStateSettings["walletsListCurrencyBreakdown"],
-                  icon: appStateSettings["outlinedIcons"]
-                      ? Icons.view_list_outlined
-                      : Icons.view_list_rounded,
-                ),
               ),
             // if (showCyclePicker &&
             //         homePageWidgetDisplay ==

@@ -1,0 +1,367 @@
+name: Deploy site
+
+# Builds the images of cashcaval.cvjd.me, the site (server/cashcaval-site) and Cashcaval's server
+# (server/cashcaval-server), and pushes them to the repository owner's private packages
+# ghcr.io/<owner>/cashcaval-site and ghcr.io/<owner>/cashcaval-server. The server pulls new images itself,
+# so this workflow holds no credentials for the server (docs/google-cloud-setup.md §6).
+#
+# Pushes and pull requests that touch them run the server's tests, build both images without the web
+# app and the APK, and check what they serve together. Only a manual run on main, started and re-run
+# by the repository owner, builds the web app and the signed release APK, checks the full images and
+# pushes them. A manual run can also only check the signing key secrets. Actions are pinned to
+# commits.
+#
+# The web app and the APK are kept in the Actions cache under the git tree of budget/ and the hash
+# of the job that builds them and of the local actions, so a deploy that changes neither reuses them
+# instead of building them again. The APK job checks the signature of a reused APK just like a new
+# one.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - server/**
+      - .github/workflows/deploy-site.yml
+      - .github/actions/release-key/**
+  pull_request:
+    paths:
+      - server/**
+      - .github/workflows/deploy-site.yml
+      - .github/actions/release-key/**
+  workflow_dispatch:
+    inputs:
+      signing_key_only:
+        description: Only check the signing key secrets, without building or deploying
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  SITE_IMAGE: ghcr.io/${{ github.repository_owner }}/cashcaval-site
+  SERVER_IMAGE: ghcr.io/${{ github.repository_owner }}/cashcaval-server
+  # The SHA-256 of the release signing certificate (docs/google-cloud-setup.md §4). The APK job
+  # refuses an APK signed with any other key.
+  RELEASE_CERT_SHA256: 0e7f72d2e1f2596881645abf571a9ef121cba3d9f10718ef2f61603090326341
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the server
+        run: docker build --target test server/cashcaval-server
+      - name: Build the images
+        run: |
+          docker build --tag cashcaval-server:check server/cashcaval-server
+          docker build --tag cashcaval-site:check server/cashcaval-site
+      - name: Check what they serve
+        run: bash server/cashcaval-site/test-image.sh cashcaval-site:check --api cashcaval-server:check
+
+  # Ends a manual run that isn't on main or wasn't started by the owner, before any job reads a
+  # secret: the jobs after it run only when it succeeds.
+  authorize:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the branch and who started the run
+        env:
+          OWNER: ${{ github.repository_owner }}
+          # `actor` started the run and `triggering_actor` started this attempt, which differs for
+          # a re-run.
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != refs/heads/main ]; then
+            echo "::error::Deploys run from main only, not $REF."
+            exit 1
+          fi
+          if [ "$ACTOR" != "$OWNER" ] || [ "$TRIGGERING_ACTOR" != "$OWNER" ]; then
+            echo "::error::Only $OWNER deploys. This run was started by $ACTOR and $TRIGGERING_ACTOR."
+            exit 1
+          fi
+
+  signing-key:
+    needs: authorize
+    if: ${{ inputs.signing_key_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/release-key
+        with:
+          keystore: ${{ secrets.CASHCAVAL_UPLOAD_KEYSTORE }}
+          password: ${{ secrets.CASHCAVAL_UPLOAD_KEYSTORE_PASSWORD }}
+          certificate-sha256: ${{ env.RELEASE_CERT_SHA256 }}
+      - name: Remove the signing config
+        if: always()
+        run: rm -f budget/android/key.properties "$RUNNER_TEMP/cashcaval-upload.jks"
+
+  web:
+    needs: authorize
+    if: ${{ !inputs.signing_key_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: budget
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The key names the app's source, the git tree of budget/, and the recipe: this job's own
+      # section of the workflow and the local actions. Edits to the other jobs keep the key.
+      - name: Name the build
+        id: build
+        working-directory: .
+        run: |
+          recipe=$({
+            awk '/^  [A-Za-z0-9_-]+:$/ { job = ($0 == "  " ENVIRON["GITHUB_JOB"] ":") } job' \
+              .github/workflows/deploy-site.yml
+            cat .github/actions/*/action.yml
+          } | sha256sum | cut -c 1-16)
+          echo "key=$GITHUB_JOB-$(git rev-parse HEAD:budget)-$recipe" >> "$GITHUB_OUTPUT"
+      - name: Restore the web app of this source
+        id: cached
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: budget/build/web
+          key: ${{ steps.build.outputs.key }}
+      - if: steps.cached.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-flutter
+        with:
+          version: 3.50.3
+      - if: steps.cached.outputs.cache-hit != 'true'
+        run: flutter pub get
+      - if: steps.cached.outputs.cache-hit != 'true'
+        run: flutter build web --release --base-href /app/
+      - if: steps.cached.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: budget/build/web
+          key: ${{ steps.build.outputs.key }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web
+          path: budget/build/web
+          if-no-files-found: error
+          retention-days: 1
+
+  apk:
+    needs: authorize
+    if: ${{ !inputs.signing_key_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: budget
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The key names the app's source, the git tree of budget/, and the recipe: this job's own
+      # section of the workflow and the local actions. Edits to the other jobs keep the key.
+      - name: Name the build
+        id: build
+        working-directory: .
+        run: |
+          recipe=$({
+            awk '/^  [A-Za-z0-9_-]+:$/ { job = ($0 == "  " ENVIRON["GITHUB_JOB"] ":") } job' \
+              .github/workflows/deploy-site.yml
+            cat .github/actions/*/action.yml
+          } | sha256sum | cut -c 1-16)
+          echo "key=$GITHUB_JOB-$(git rev-parse HEAD:budget)-$recipe" >> "$GITHUB_OUTPUT"
+      - name: Restore the APK of this source
+        id: cached
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/download/cashcaval.apk
+          key: ${{ steps.build.outputs.key }}
+      # The key check comes first, so a missing or wrong secret fails the job within a minute.
+      - if: steps.cached.outputs.cache-hit != 'true'
+        uses: ./.github/actions/release-key
+        with:
+          keystore: ${{ secrets.CASHCAVAL_UPLOAD_KEYSTORE }}
+          password: ${{ secrets.CASHCAVAL_UPLOAD_KEYSTORE_PASSWORD }}
+          certificate-sha256: ${{ env.RELEASE_CERT_SHA256 }}
+      - name: Use JDK 17
+        if: steps.cached.outputs.cache-hit != 'true'
+        run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+      - if: steps.cached.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-flutter
+        with:
+          version: 3.50.3
+      # Gradle keeps its downloads and the outputs of its tasks, such as the plugins' compiled
+      # Kotlin and Java, in the Actions cache between builds. The build stores only the signature
+      # schemes of its signing config, never the keystore or its password.
+      - name: Restore the Gradle caches
+        id: gradle
+        if: steps.cached.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('budget/android/**/*.gradle.kts', 'budget/android/gradle.properties', 'budget/android/gradle/wrapper/gradle-wrapper.properties', 'budget/pubspec.lock') }}
+          restore-keys: gradle-${{ runner.os }}-
+      # Settings in ~/.gradle/gradle.properties override the project's. The project lets Gradle grow
+      # to 8 GB, and the Kotlin daemon inherits that, but the runner of a private repository has
+      # about 8 GB in all, which the Dart compiler shares. So Gradle gets 3 GB here, and Kotlin
+      # compiles inside it instead of in a daemon of its own.
+      - name: Configure Gradle for the runner
+        if: steps.cached.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.gradle
+          {
+            echo "org.gradle.caching=true"
+            echo "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError"
+            echo "kotlin.compiler.execution.strategy=in-process"
+          } >> ~/.gradle/gradle.properties
+          free --mega
+          df --human-readable / "$RUNNER_TEMP"
+      - if: steps.cached.outputs.cache-hit != 'true'
+        run: flutter pub get
+      # The published APK carries 64-bit ARM code only, which every current phone runs. With the
+      # 32-bit ARM and x86_64 code as well it would be almost three times the size.
+      - if: steps.cached.outputs.cache-hit != 'true'
+        run: |
+          flutter build apk --release --target-platform android-arm64
+          mkdir -p "$RUNNER_TEMP/download"
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/download/cashcaval.apk"
+      # Saves the Gradle caches as soon as the build succeeds, so a later failing step doesn't
+      # cost them.
+      - name: Keep the Gradle caches
+        if: steps.cached.outputs.cache-hit != 'true' && steps.gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle.outputs.cache-primary-key }}
+      - name: Remove the signing config
+        if: always()
+        run: rm -f android/key.properties "$RUNNER_TEMP/cashcaval-upload.jks"
+      - name: Check the signature
+        run: |
+          apk="$RUNNER_TEMP/download/cashcaval.apk"
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          # apksigner names the signer "Signer #1" or "V2 Signer", depending on its version and on
+          # the signature schemes of the APK. Every signer must carry the release certificate.
+          digests=$("$tools/apksigner" verify --print-certs "$apk" |
+            sed -n '/^Source Stamp/d; s/^.*[Ss]igner.*certificate SHA-256 digest: //p' | sort -u)
+          if [ -z "$digests" ]; then
+            echo "::error::apksigner reports no signer certificate for the APK."
+            exit 1
+          fi
+          if [ "$digests" != "$RELEASE_CERT_SHA256" ]; then
+            echo "::error::The APK is signed with the certificates $(echo $digests), not the release key."
+            exit 1
+          fi
+          echo "The APK is signed with the release key."
+      - name: Keep the APK of this source
+        if: steps.cached.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/download/cashcaval.apk
+          key: ${{ steps.build.outputs.key }}
+      - name: Describe the APK
+        run: |
+          apk="$RUNNER_TEMP/download/cashcaval.apk"
+          version=$(sed -n 's/^version: *//p' pubspec.yaml)
+          printf '{"version":"%s","size":%s,"sha256":"%s","commit":"%s"}\n' \
+            "${version%%+*}" "$(stat -c %s "$apk")" "$(sha256sum "$apk" | cut -d ' ' -f 1)" \
+            "$GITHUB_SHA" > "$RUNNER_TEMP/download/latest.json"
+          cat "$RUNNER_TEMP/download/latest.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk
+          path: ${{ runner.temp }}/download
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: [check, web, apk]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: publish-site
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web
+          path: server/cashcaval-site/content/app
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk
+          path: server/cashcaval-site/content/download
+      - name: Build the images
+        run: |
+          tag="sha-${GITHUB_SHA::12}"
+          revision="org.opencontainers.image.revision=$GITHUB_SHA"
+          docker build --tag "$SERVER_IMAGE:latest" --tag "$SERVER_IMAGE:$tag" --label "$revision" \
+            server/cashcaval-server
+          docker build --tag "$SITE_IMAGE:latest" --tag "$SITE_IMAGE:$tag" --label "$revision" \
+            server/cashcaval-site
+      - name: Check what they serve
+        run: bash server/cashcaval-site/test-image.sh "$SITE_IMAGE:latest" --full --api "$SERVER_IMAGE:latest"
+      - name: Push the images
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        # ghcr.io can refuse the manifest of a first push with a bare "denied", after taking every
+        # layer. Pushing again then succeeds, so each image gets three attempts.
+        run: |
+          push() {
+            for attempt in 1 2 3; do
+              if docker push --all-tags "$1"; then
+                return 0
+              fi
+              echo "::warning::Pushing $1 failed on attempt $attempt."
+              sleep 10
+            done
+            return 1
+          }
+          printf '%s' "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+          push "$SERVER_IMAGE"
+          push "$SITE_IMAGE"
+          docker logout ghcr.io
+
+  # The server pulls new images on a timer. This waits until the public site serves the APK of this
+  # commit, then checks that Cashcaval's server answers behind it.
+  live:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Wait for the site to run the new image
+        run: |
+          commit=
+          for _ in $(seq 1 36); do
+            commit=$(curl --silent --fail https://cashcaval.cvjd.me/download/latest.json | jq -r .commit || true)
+            if [ "$commit" = "$GITHUB_SHA" ]; then
+              echo "cashcaval.cvjd.me runs the image of $GITHUB_SHA."
+              if ! curl --silent --fail https://cashcaval.cvjd.me/api/health | jq -e .ok >/dev/null; then
+                echo "::error::cashcaval.cvjd.me/api/health doesn't answer. Check the cashcaval-api container and api.env."
+                exit 1
+              fi
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::After 18 minutes cashcaval.cvjd.me still serves the APK of ${commit:-no commit}. Check the server's update timer."
+          exit 1

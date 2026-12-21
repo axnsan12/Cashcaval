@@ -472,7 +472,7 @@
   "error-getting-products": "Fout bij het krijgen van producten",
   "error-getting-products-description": "Er was een fout die verbinding maakte met de App Store. Probeer het later opnieuw.",
   "error-processing-order": "Er was een foutverwerking van uw aankoop. Probeer het opnieuw.",
-  "order-confirmation": "Bedankt voor het steunen van Cashew!",
+  "order-confirmation": "Bedankt voor het steunen van Cashcaval!",
   "any-previous-purchases-restored": "Eerdere aankopen zijn hersteld",
   "already-purchased": "Al gekocht",
   "current-plan": "Huidige plan",
@@ -891,9 +891,7 @@
   "formatting": "Opmaak",
   "number-format": "Nummer formaat",
   "remove-tip": "Verwijder inzicht",
-  "why-is-auto-login-disabled-on-web": "Automatische login is niet mogelijk op de web -app. Dit is een beperking opgelegd door Google.",
   "read-more-here": "Lees hier meer",
-  "auto-login-disabled-on-web": "Auto -aanmelding uitgeschakeld op web",
   "decimal-precision-edit-account-info": "U kunt de hoeveelheid decimalen wijzigen door specifieke rekeningen/portefeuilles te bewerken",
   "sync-fail-reason": "Een apparaat heeft een oude versie van de app. Werk de toepassing van uw apparaat bij en synchroniseer of verwijder de synchronisatieback-up van het apparaat.",
   "spending-totals": "Uitgaventotalen",
@@ -1178,7 +1176,7 @@
   "loans-details": "Leningendetails",
   "set-details": "Details instellen",
   "import-warning": "Importwaarschuwing",
-  "import-warning-description": "Het importeren mislukt mogelijk! Zorg ervoor dat u een geldig Cashew-back-upbestand [.sqlite] of [.sql] hebt geselecteerd",
+  "import-warning-description": "Het importeren mislukt mogelijk! Zorg ervoor dat u een geldig Cashcaval-back-upbestand [.sqlite] of [.sql] hebt geselecteerd",
   "duplicate-budget-question": "Dubbele begroting?",
   "duplicate-budget": "Dubbele begroting"
 }

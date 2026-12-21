@@ -34,6 +34,7 @@ class SelectChips<T> extends StatefulWidget {
     this.allowMultipleSelected = true,
     this.extraWidgetBeforeSticky = false,
     this.backgroundColor,
+    this.maxLabelWidth,
   });
   final List<T> items;
   final bool Function(T) getSelected;
@@ -53,6 +54,8 @@ class SelectChips<T> extends StatefulWidget {
   final bool allowMultipleSelected;
   final bool extraWidgetBeforeSticky;
   final Color? backgroundColor;
+  // Keeps each label on one line, cut with an ellipsis past this width.
+  final double? maxLabelWidth;
 
   @override
   State<SelectChips<T>> createState() => _SelectChipsState<T>();
@@ -78,8 +81,9 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
           }
           currentIndex++;
         }
-        // Extra widget at beginning
+        // A non-sticky leading widget is the first item of the list.
         if (widget.extraWidgetBefore != null &&
+            widget.extraWidgetBeforeSticky == false &&
             scrollToIndex != null &&
             scrollToIndex > 0) {
           scrollToIndex = scrollToIndex + 1;
@@ -89,9 +93,11 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
             index: scrollToIndex,
             duration: Duration(milliseconds: 500),
             curve: Curves.easeInOutCubicEmphasized,
+            // A sticky leading widget sits outside the list, so the selected
+            // chip can start right at the list's leading edge.
             alignment: widget.extraWidgetBeforeSticky &&
                     widget.extraWidgetBefore != null
-                ? 0.4
+                ? 0.03
                 : 0.06,
           );
         }
@@ -188,10 +194,21 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
                           : BorderSide(
                               color: widget.getCustomBorderColor!(item)!,
                             ),
-                      label: TextFont(
-                        text: label,
-                        fontSize: 15,
-                      ),
+                      label: widget.maxLabelWidth == null
+                          ? TextFont(
+                              text: label,
+                              fontSize: 15,
+                            )
+                          : ConstrainedBox(
+                              constraints: BoxConstraints(
+                                  maxWidth: widget.maxLabelWidth!),
+                              child: TextFont(
+                                text: label,
+                                fontSize: 15,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                       selected: selected,
                       onSelected: (bool selected) {
                         widget.onSelected(item);

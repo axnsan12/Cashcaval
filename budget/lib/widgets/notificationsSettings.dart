@@ -7,6 +7,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/initializeNotifications.dart';
+import 'package:budget/struct/notificationPlans.dart';
 import 'package:budget/struct/notificationsGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
@@ -316,9 +317,45 @@ List<String> _reminderStrings = [
   for (int i = 1; i <= 26; i++) "notification-reminder-" + i.toString()
 ];
 
+// Schedules two weeks of daily reminders, each with a message picked at random. Skips the platform
+// calls when reminders for the same days and time are already scheduled: they keep their messages.
 Future<bool> scheduleDailyNotification(
     BuildContext context, TimeOfDay timeOfDay,
     {bool scheduleNowDebug = false}) async {
+  int firstDay = ReminderNotificationType
+              .values[appStateSettings["notificationsReminderType"]] ==
+          ReminderNotificationType.Everyday
+      ? 0
+      : 1;
+  String title = 'notification-reminder-title'.tr();
+  Color color = Theme.of(context).colorScheme.primary;
+  tz.TZDateTime now = tz.TZDateTime.now(tz.local);
+  List<PlannedNotification> plan = [
+    for (int i = firstDay; i <= 14; i++)
+      PlannedNotification(
+        id: i,
+        time: _nextInstanceOfSetTime(timeOfDay, dayOffset: i),
+        title: title,
+        body: "",
+      ),
+  ];
+  // Which reminders have passed is part of the plan, so opening Cashcaval after one fires schedules
+  // again, and the cancel calls clear it, as on the first opening of a day.
+  String description = describeNotificationPlan([
+    "dailyReminders",
+    tz.local.name,
+    color.toARGB32(),
+    _reminderStrings.first.tr(),
+    for (PlannedNotification notification in plan)
+      notification.time.isAfter(now),
+  ], plan, includeBodies: false);
+  if (!scheduleNowDebug &&
+      await notificationPlanIsScheduled(dailyNotificationsPlanKey,
+          description, [for (PlannedNotification p in plan) p.id])) {
+    print("Daily reminders unchanged");
+    return true;
+  }
+
   // If the app was opened on the day the notification was scheduled it will be
   // cancelled and set to the next day because of _nextInstanceOfSetTime
   // If ReminderNotificationType.Everyday is not true
@@ -330,20 +367,15 @@ Future<bool> scheduleDailyNotification(
     'Transaction Reminders',
     importance: Importance.max,
     priority: Priority.high,
-    color: Theme.of(context).colorScheme.primary,
+    color: color,
   );
 
   DarwinNotificationDetails darwinNotificationDetails =
       DarwinNotificationDetails(threadIdentifier: 'transactionReminders');
 
   // schedule 2 weeks worth of notifications
-  for (int i = (ReminderNotificationType
-                  .values[appStateSettings["notificationsReminderType"]] ==
-              ReminderNotificationType.Everyday
-          ? 0
-          : 1);
-      i <= 14;
-      i++) {
+  for (PlannedNotification notification in plan) {
+    int i = notification.id;
     String chosenMessage =
         _reminderStrings[Random().nextInt(_reminderStrings.length)].tr();
     tz.TZDateTime dateTime = _nextInstanceOfSetTime(timeOfDay, dayOffset: i);
@@ -354,15 +386,12 @@ Future<bool> scheduleDailyNotification(
       iOS: darwinNotificationDetails,
     );
     await flutterLocalNotificationsPlugin.zonedSchedule(
-      i,
-      'notification-reminder-title'.tr(),
-      chosenMessage,
-      dateTime,
-      notificationDetails,
-      androidAllowWhileIdle: true,
+      id: i,
+      title: notification.title,
+      body: chosenMessage,
+      scheduledDate: dateTime,
+      notificationDetails: notificationDetails,
       payload: 'addTransaction',
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
       matchDateTimeComponents: DateTimeComponents.dateAndTime,
 
       // If exact time was used, need USE_EXACT_ALARM and SCHEDULE_EXACT_ALARM permissions
@@ -380,19 +409,51 @@ Future<bool> scheduleDailyNotification(
   // final List<PendingNotificationRequest> pendingNotificationRequests =
   //     await flutterLocalNotificationsPlugin.pendingNotificationRequests();
 
+  if (!scheduleNowDebug) {
+    await rememberNotificationPlan(dailyNotificationsPlanKey, description);
+  }
   return true;
 }
 
 Future<bool> cancelDailyNotification() async {
+  await forgetNotificationPlan(dailyNotificationsPlanKey);
   // Need to cancel all, including the one at 0 - even if it does not exist
   for (int i = 0; i <= 14; i++) {
-    await flutterLocalNotificationsPlugin.cancel(i);
+    await flutterLocalNotificationsPlugin.cancel(id: i);
   }
   print("Cancelled notifications for daily reminder");
   return true;
 }
 
+// Schedules a notification for each upcoming transaction of the next year that has one turned on.
+// Skips the platform calls when the same notifications are already scheduled.
 Future<bool> scheduleUpcomingTransactionsNotification(context) async {
+  DateTime now = DateTime.now();
+  List<Transaction> upcomingTransactions =
+      await database.getAllUpcomingTransactions(
+    startDate: now.justDay(dayOffset: -1),
+    endDate: now.justDay(yearOffset: 1),
+  );
+  String title = 'notification-upcoming-transaction-title'.tr();
+  List<PlannedNotification> plan = [
+    for ((int, Transaction) entry
+        in upcomingTransactionsToNotify(upcomingTransactions, now))
+      PlannedNotification(
+        id: entry.$1,
+        time: notificationMinute(entry.$2.dateCreated),
+        title: title,
+        body: await getTransactionLabel(entry.$2),
+      ),
+  ];
+  Color color = Theme.of(context).colorScheme.primary;
+  String description = describeNotificationPlan(
+      ["upcomingTransactions", tz.local.name, color.toARGB32()], plan);
+  if (await notificationPlanIsScheduled(upcomingNotificationsPlanKey,
+      description, [for (PlannedNotification p in plan) p.id])) {
+    print("Upcoming notifications unchanged");
+    return true;
+  }
+
   await cancelUpcomingTransactionsNotification();
 
   AndroidNotificationDetails androidNotificationDetails =
@@ -401,84 +462,60 @@ Future<bool> scheduleUpcomingTransactionsNotification(context) async {
     'Upcoming Transactions',
     importance: Importance.max,
     priority: Priority.high,
-    color: Theme.of(context).colorScheme.primary,
+    color: color,
   );
 
   DarwinNotificationDetails darwinNotificationDetails =
       DarwinNotificationDetails(threadIdentifier: 'upcomingTransactions');
 
-  List<Transaction> upcomingTransactions =
-      await database.getAllUpcomingTransactions(
-    startDate: DateTime.now().justDay(dayOffset: -1),
-    endDate: DateTime.now().justDay(yearOffset: 1),
+  NotificationDetails notificationDetails = NotificationDetails(
+    android: androidNotificationDetails,
+    iOS: darwinNotificationDetails,
   );
-  // print(upcomingTransactions);
-  int idStart = 100;
-  for (Transaction upcomingTransaction in upcomingTransactions) {
-    idStart++;
-    // Note: if upcomingTransactionNotification is NULL the loop will continue and schedule a notification
-    if (upcomingTransaction.upcomingTransactionNotification == false) continue;
-    if (upcomingTransaction.dateCreated.justDay() == DateTime.now().justDay() &&
-        (upcomingTransaction.dateCreated.hour < DateTime.now().hour ||
-            (upcomingTransaction.dateCreated.hour == DateTime.now().hour &&
-                upcomingTransaction.dateCreated.minute <=
-                    DateTime.now().minute))) {
-      continue;
-    }
-    String chosenMessage = await getTransactionLabel(upcomingTransaction);
+  for (PlannedNotification notification in plan) {
     tz.TZDateTime dateTime = tz.TZDateTime(
       tz.local,
-      upcomingTransaction.dateCreated.year,
-      upcomingTransaction.dateCreated.month,
-      upcomingTransaction.dateCreated.day,
-      upcomingTransaction.dateCreated.hour,
-      upcomingTransaction.dateCreated.minute,
+      notification.time.year,
+      notification.time.month,
+      notification.time.day,
+      notification.time.hour,
+      notification.time.minute,
     );
-    NotificationDetails notificationDetails = NotificationDetails(
-      android: androidNotificationDetails,
-      iOS: darwinNotificationDetails,
+    await flutterLocalNotificationsPlugin.zonedSchedule(
+      id: notification.id,
+      title: notification.title,
+      body: notification.body,
+      scheduledDate: dateTime,
+      notificationDetails: notificationDetails,
+      payload: 'upcomingTransaction',
+
+      // If exact time was used, need USE_EXACT_ALARM and SCHEDULE_EXACT_ALARM permissions
+      // which are only meant for calendar/reminder based applications
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
     );
-    if (upcomingTransaction.dateCreated.isAfter(DateTime.now())) {
-      await flutterLocalNotificationsPlugin.zonedSchedule(
-        idStart,
-        'notification-upcoming-transaction-title'.tr(),
-        chosenMessage,
-        dateTime,
-        notificationDetails,
-        androidAllowWhileIdle: true,
-        payload: 'upcomingTransaction',
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
-
-        // If exact time was used, need USE_EXACT_ALARM and SCHEDULE_EXACT_ALARM permissions
-        // which are only meant for calendar/reminder based applications
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-      );
-    } else {
-      print("Cannot set up notification before current time!");
-    }
-
     print("Notification " +
-        chosenMessage +
+        notification.body +
         " scheduled for " +
         dateTime.toString() +
         " with id " +
-        upcomingTransaction.transactionPk.toString());
+        notification.id.toString());
   }
+  await rememberNotificationPlan(upcomingNotificationsPlanKey, description);
 
   return true;
 }
 
 Future<bool> cancelUpcomingTransactionsNotification() async {
+  await forgetNotificationPlan(upcomingNotificationsPlanKey);
   List<Transaction> upcomingTransactions =
       await database.getAllUpcomingTransactions(
     startDate: DateTime.now().justDay(dayOffset: -1),
     endDate: DateTime.now().justDay(dayOffset: 30),
   );
-  int idStart = 100;
+  int idStart = upcomingNotificationIdStart;
   for (Transaction upcomingTransaction in upcomingTransactions) {
     idStart++;
-    await flutterLocalNotificationsPlugin.cancel(idStart);
+    await flutterLocalNotificationsPlugin.cancel(id: idStart);
   }
   print("Cancelled notifications for upcoming");
   return true;

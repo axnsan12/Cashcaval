@@ -1,6 +1,8 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/pages/editBudgetPage.dart';
 import 'package:budget/pages/homePage/homePageAllSpendingSummary.dart';
 import 'package:budget/pages/homePage/homePageBudgets.dart';
 import 'package:budget/pages/homePage/homePageCreditDebts.dart';
@@ -10,23 +12,24 @@ import 'package:budget/pages/homePage/homePageNetWorth.dart';
 import 'package:budget/pages/homePage/homePageObjectives.dart';
 import 'package:budget/pages/homePage/homePageUpcomingTransactions.dart';
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
+import 'package:budget/pages/pinnedTransactionsPage.dart';
 import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/modified/reorderable_list.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/editRowEntry.dart';
+import 'package:budget/widgets/incomeExpenseTabSelector.dart';
 import 'package:budget/widgets/listItem.dart';
 import 'package:budget/widgets/moreIcons.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
 import 'package:budget/widgets/radioItems.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
-import 'package:budget/widgets/util/showDatePicker.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/cupertino.dart' hide SliverReorderableList;
 import 'package:flutter/material.dart' hide SliverReorderableList;
@@ -42,6 +45,7 @@ class EditHomePageItem {
   final IconData icon;
   final String name;
   bool isEnabled;
+  // Writes the section's show setting.
   final Function(bool value) onSwitched;
   final Function()? onTap;
   List<Widget>? extraWidgetsBelow;
@@ -68,7 +72,8 @@ class _EditHomePageState extends State<EditHomePage> {
   int currentReorder = -1;
 
   Map<String, EditHomePageItem> editHomePageItems = {};
-  List<dynamic> keyOrder = [];
+  // The stored order: enabled and disabled sections, and the panel markers.
+  List<String> keyOrder = [];
 
   @override
   void initState() {
@@ -94,6 +99,18 @@ class _EditHomePageState extends State<EditHomePage> {
                 ),
                 useCustomController: true,
               );
+            },
+          ),
+          "pinnedTransactions": EditHomePageItem(
+            icon: pinIcon(),
+            name: "pinned-transactions".tr(),
+            isEnabled:
+                isHomeScreenSectionEnabled(context, "showPinnedTransactions"),
+            onSwitched: (value) {
+              switchHomeScreenSection(context, "showPinnedTransactions", value);
+            },
+            onTap: () {
+              pushRoute(context, PinnedTransactionsPage());
             },
           ),
           "walletsList": EditHomePageItem(
@@ -238,125 +255,7 @@ class _EditHomePageState extends State<EditHomePage> {
             },
             extraWidgetsBelow: [],
             onTap: () async {
-              String defaultLabel = "default-line-graph".tr();
-              String allTimeLabel = "all-time".tr();
-              String customLabel = "custom-line-graph".tr();
-              List<Budget> allBudgets = await database.getAllBudgets();
-              openBottomSheet(
-                context,
-                PopupFramework(
-                  title: "select-graph".tr(),
-                  child: RadioItems(
-                    items: [
-                      defaultLabel,
-                      allTimeLabel,
-                      customLabel,
-                      ...[
-                        for (Budget budget in allBudgets)
-                          budget.budgetPk.toString()
-                      ],
-                    ],
-                    colorFilter: (budgetPk) {
-                      for (Budget budget in allBudgets)
-                        if (budget.budgetPk.toString() == budgetPk.toString()) {
-                          return dynamicPastel(
-                            context,
-                            lightenPastel(
-                              HexColor(
-                                budget.colour,
-                                defaultColor:
-                                    Theme.of(context).colorScheme.primary,
-                              ),
-                              amount: 0.2,
-                            ),
-                            amount: 0.1,
-                          );
-                        }
-                      return null;
-                    },
-                    displayFilter: (budgetPk) {
-                      for (Budget budget in allBudgets)
-                        if (budget.budgetPk.toString() == budgetPk.toString()) {
-                          return budget.name;
-                        }
-                      if (budgetPk == customLabel)
-                        return ('${customLabel} (${getWordedDateShortMore(DateTime.parse(appStateSettings["lineGraphStartDate"]), includeYear: true)})');
-                      return budgetPk;
-                    },
-                    initial: appStateSettings["lineGraphDisplayType"] ==
-                            LineGraphDisplay.Default30Days.index
-                        ? defaultLabel
-                        : appStateSettings["lineGraphDisplayType"] ==
-                                LineGraphDisplay.AllTime.index
-                            ? allTimeLabel
-                            : appStateSettings["lineGraphDisplayType"] ==
-                                    LineGraphDisplay.CustomStartDate.index
-                                ? customLabel
-                                : appStateSettings["lineGraphReferenceBudgetPk"]
-                                    .toString(),
-                    onChanged: (value) async {
-                      if (value == defaultLabel) {
-                        updateSettings(
-                          "lineGraphDisplayType",
-                          LineGraphDisplay.Default30Days.index,
-                          pagesNeedingRefresh: [],
-                          updateGlobalState: false,
-                        );
-                      } else if (value == allTimeLabel) {
-                        updateSettings(
-                          "lineGraphDisplayType",
-                          LineGraphDisplay.AllTime.index,
-                          pagesNeedingRefresh: [],
-                          updateGlobalState: false,
-                        );
-                      } else if (value == customLabel) {
-                        DateTime? picked = await showCustomDatePicker(
-                          context,
-                          DateTime.parse(
-                              appStateSettings["lineGraphStartDate"]),
-                        );
-                        if (picked == null || picked.isAfter(DateTime.now())) {
-                          if (DateTime.parse(
-                                  appStateSettings["lineGraphStartDate"])
-                              .isAfter(DateTime.now())) {
-                            picked = DateTime.now();
-                          } else {
-                            picked = DateTime.parse(
-                                appStateSettings["lineGraphStartDate"]);
-                          }
-                        }
-                        updateSettings(
-                          "lineGraphStartDate",
-                          (picked ?? appStateSettings["lineGraphDisplayType"])
-                              .toString(),
-                          pagesNeedingRefresh: [],
-                          updateGlobalState: false,
-                        );
-                        updateSettings(
-                          "lineGraphDisplayType",
-                          LineGraphDisplay.CustomStartDate.index,
-                          pagesNeedingRefresh: [],
-                          updateGlobalState: false,
-                        );
-                      } else {
-                        updateSettings(
-                          "lineGraphReferenceBudgetPk",
-                          value,
-                          pagesNeedingRefresh: [],
-                          updateGlobalState: false,
-                        );
-                        updateSettings(
-                          "lineGraphDisplayType",
-                          LineGraphDisplay.Budget.index,
-                          pagesNeedingRefresh: [],
-                          updateGlobalState: false,
-                        );
-                      }
-                      popRoute(context);
-                    },
-                  ),
-                ),
-              );
+              await openLineGraphHomePageBottomSheetSettings(context);
             },
           ),
           "pieChart": EditHomePageItem(
@@ -371,6 +270,21 @@ class _EditHomePageState extends State<EditHomePage> {
             extraWidgetsBelow: [],
             onTap: () {
               openPieChartHomePageBottomSheetSettings(context);
+            },
+          ),
+          "stackedBarGraph": EditHomePageItem(
+            icon: appStateSettings["outlinedIcons"]
+                ? Icons.align_horizontal_left_outlined
+                : Icons.align_horizontal_left_rounded,
+            name: "stacked-bar-graph".tr(),
+            isEnabled:
+                isHomeScreenSectionEnabled(context, "showStackedBarGraph"),
+            onSwitched: (value) {
+              switchHomeScreenSection(context, "showStackedBarGraph", value);
+            },
+            extraWidgetsBelow: [],
+            onTap: () {
+              openStackedBarGraphHomePageBottomSheetSettings(context);
             },
           ),
           "heatMap": EditHomePageItem(
@@ -404,23 +318,32 @@ class _EditHomePageState extends State<EditHomePage> {
         keyOrder = List<String>.from(
             appStateSettings[getHomePageOrderSettingsKey(context)]
                 .map((element) => element.toString()));
-        print(keyOrder);
       });
     });
     super.initState();
   }
 
-  toggleSwitch(String key) {
-    editHomePageItems[key]
-        ?.onSwitched(!(editHomePageItems[key]?.isEnabled ?? false));
+  // Flips the section's show setting. The section keeps its place in the stored order, so it moves
+  // between the two lists and comes back where it was.
+  void toggleSection(String key) {
+    EditHomePageItem? item = editHomePageItems[key];
+    if (item == null) return;
+    item.onSwitched(!item.isEnabled);
     setState(() {
-      editHomePageItems[key]?.isEnabled =
-          !(editHomePageItems[key]?.isEnabled ?? false);
+      item.isEnabled = !item.isEnabled;
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    ({List<String> enabled, List<String> disabled}) sections =
+        splitHomePageOrder(
+            keyOrder, (key) => editHomePageItems[key]?.isEnabled ?? false);
+    List<String> enabledKeys = sections.enabled;
+    List<String> disabledKeys = [
+      for (String key in sections.disabled)
+        if (editHomePageItems[key] != null) key
+    ];
     return WillPopScope(
       onWillPop: () async {
         // We need to refresh the home page when this route is popped
@@ -454,21 +377,19 @@ class _EditHomePageState extends State<EditHomePage> {
                 orderKey: "ORDER:CENTER",
               ),
             ),
+          // The banner row is always first: it has options but no add or remove button, and it
+          // does not move.
           SliverToBoxAdapter(
-            child: HomePageEditRowEntryUsername(
+            child: HomePageEditRowEntry(
+              canReorder: false,
+              text: "homepage-banner".tr(),
               iconData: appStateSettings["outlinedIcons"]
-                  ? Icons.edit_outlined
-                  : Icons.edit_rounded,
-              initialValue: isHomeScreenSectionEnabled(
-                  context, "showUsernameWelcomeBanner"),
-              name: appStateSettings["username"] == null ||
-                      appStateSettings["username"] == ""
-                  ? "homepage-banner".tr()
-                  : "username-banner".tr(),
-              onChanged: (value) {
-                switchHomeScreenSection(
-                    context, "showUsernameWelcomeBanner", value);
-              },
+                  ? Icons.web_asset_outlined
+                  : Icons.web_asset_rounded,
+              currentReorder: false,
+              onTap: () => openHomePageBannerSettings(context),
+              extraWidgetsBelow: null,
+              index: 0,
             ),
           ),
           SliverReorderableList(
@@ -486,11 +407,11 @@ class _EditHomePageState extends State<EditHomePage> {
               });
             },
             itemBuilder: (context, index) {
-              if (keyOrder.length <= index)
+              if (enabledKeys.length <= index)
                 return Container(
                   key: ValueKey(index),
                 );
-              String key = keyOrder[index];
+              String key = enabledKeys[index];
 
               if (["ORDER:LEFT", "ORDER:RIGHT"].contains(key)) {
                 return PanelSectionSeparator(
@@ -508,8 +429,8 @@ class _EditHomePageState extends State<EditHomePage> {
                 key: ValueKey(key),
                 text: editHomePageItems[key]!.name,
                 iconData: editHomePageItems[key]!.icon,
-                toggleSwitch: () => toggleSwitch(key),
-                switchValue: editHomePageItems[key]?.isEnabled ?? false,
+                isEnabled: true,
+                onToggle: () => toggleSection(key),
                 canReorder: true,
                 currentReorder: currentReorder != -1 && currentReorder != index,
                 onTap: editHomePageItems[key]?.onTap,
@@ -517,20 +438,49 @@ class _EditHomePageState extends State<EditHomePage> {
                 index: index,
               );
             },
-            itemCount: keyOrder.length,
+            itemCount: enabledKeys.length,
             onReorder: (oldIndex, newIndex) async {
+              List<String> reorderedKeys = [...enabledKeys];
+              if (oldIndex < newIndex) {
+                newIndex -= 1;
+              }
+              final String item = reorderedKeys.removeAt(oldIndex);
+              reorderedKeys.insert(newIndex, item);
               setState(() {
-                if (oldIndex < newIndex) {
-                  newIndex -= 1;
-                }
-                final String item = keyOrder.removeAt(oldIndex);
-                keyOrder.insert(newIndex, item);
+                keyOrder = mergeHomePageOrder(keyOrder, reorderedKeys);
               });
               updateSettings(getHomePageOrderSettingsKey(context), keyOrder,
                   pagesNeedingRefresh: [], updateGlobalState: false);
               return true;
             },
           ),
+          // The sections removed from Home, in their stored order. A plus brings one back to its
+          // place in the list above.
+          if (disabledKeys.isNotEmpty)
+            SliverToBoxAdapter(
+              child: Column(
+                children: [
+                  HorizontalBreak(
+                    padding: EdgeInsetsDirectional.symmetric(
+                        horizontal: 20, vertical: 15),
+                  ),
+                  for (String key in disabledKeys)
+                    HomePageEditRowEntry(
+                      key: ValueKey(key),
+                      text: editHomePageItems[key]!.name,
+                      iconData: editHomePageItems[key]!.icon,
+                      isEnabled: false,
+                      onToggle: () => toggleSection(key),
+                      canReorder: false,
+                      currentReorder: currentReorder != -1,
+                      onTap: editHomePageItems[key]?.onTap,
+                      extraWidgetsBelow:
+                          editHomePageItems[key]?.extraWidgetsBelow,
+                      index: 0,
+                    ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -542,18 +492,20 @@ class HomePageEditRowEntry extends StatelessWidget {
     super.key,
     required this.currentReorder,
     required this.canReorder,
-    required this.switchValue,
-    required this.toggleSwitch,
     required this.iconData,
     required this.text,
     required this.extraWidgetsBelow,
     required this.index,
     required this.onTap,
+    this.isEnabled,
+    this.onToggle,
   });
   final bool currentReorder;
   final bool canReorder;
-  final bool switchValue;
-  final VoidCallback toggleSwitch;
+  // Shows a remove button while true, and an add button without a drag handle while false. Null
+  // shows neither button.
+  final bool? isEnabled;
+  final VoidCallback? onToggle;
   final IconData iconData;
   final String text;
   final List<Widget>? extraWidgetsBelow;
@@ -563,26 +515,21 @@ class HomePageEditRowEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     return EditRowEntry(
       canReorder: canReorder,
+      hideReorder: isEnabled == false,
       key: ValueKey(key),
       currentReorder: currentReorder,
       padding:
           EdgeInsetsDirectional.only(start: 18, end: 0, top: 16, bottom: 16),
-      extraWidget: Row(
-        children: [
-          getPlatform() == PlatformOS.isIOS
-              ? CupertinoSwitch(
-                  activeColor: Theme.of(context).colorScheme.primary,
-                  value: switchValue,
-                  onChanged: (value) => toggleSwitch(),
-                )
-              : Switch(
-                  activeColor: Theme.of(context).colorScheme.primary,
-                  value: switchValue,
-                  onChanged: (value) => toggleSwitch(),
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-        ],
-      ),
+      extraWidget: isEnabled == null
+          ? null
+          : Padding(
+              padding: EdgeInsetsDirectional.only(
+                  start: 2, end: isEnabled == false ? 8 : 0),
+              child: HomePageSectionToggleButton(
+                isEnabled: isEnabled!,
+                onPressed: onToggle,
+              ),
+            ),
       content: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -605,8 +552,32 @@ class HomePageEditRowEntry extends StatelessWidget {
       extraWidgetsBelow: extraWidgetsBelow,
       canDelete: false,
       index: index,
-      onTap: onTap ?? () => toggleSwitch(),
+      onTap: onTap ?? onToggle,
       openPage: Container(),
+    );
+  }
+}
+
+// The round button that removes a section from Home (red minus) or adds it back (green plus).
+class HomePageSectionToggleButton extends StatelessWidget {
+  const HomePageSectionToggleButton(
+      {required this.isEnabled, required this.onPressed, super.key});
+  final bool isEnabled;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: isEnabled ? "hide-from-home".tr() : "show-on-home".tr(),
+      onPressed: onPressed,
+      visualDensity: VisualDensity.compact,
+      icon: Icon(
+        isEnabled ? Icons.remove_circle_rounded : Icons.add_circle_rounded,
+        color: isEnabled
+            ? getColor(context, "expenseAmount")
+            : getColor(context, "incomeAmount"),
+        size: 27,
+      ),
     );
   }
 }
@@ -707,42 +678,46 @@ class _TransactionsListHomePageBottomSheetSettingsState
                 ? Symbols.event_upcoming_sharp
                 : Symbols.event_upcoming_rounded,
           ),
-          HorizontalBreakAbove(
-            padding: EdgeInsetsDirectional.symmetric(vertical: 15),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(horizontal: 5),
-                  child: TextFont(
-                    text:
-                        "applies-when-switching-tabs-in-the-homepage-transactions-list"
-                            .tr(),
-                    maxLines: 10,
-                    fontSize: getPlatform() == PlatformOS.isIOS ? 14 : 16,
-                    textAlign: getPlatform() == PlatformOS.isIOS
-                        ? TextAlign.center
-                        : TextAlign.start,
-                  ),
-                ),
-                SizedBox(height: 15),
-                IncomeAndExpenseOnlyPicker(
-                  initialValue: appStateSettings[
-                          "homePageTransactionsListIncomeAndExpenseOnly"] ==
-                      true,
-                  onChanged: (value) {
-                    updateSettings(
-                        "homePageTransactionsListIncomeAndExpenseOnly", value,
-                        updateGlobalState: false);
-                  },
-                ),
-              ],
-            ),
-          ),
           SizedBox(height: 10),
         ],
       ),
     );
   }
+}
+
+/// Opens the Stacked Bar Graph sheet: the accounts and period of the home
+/// section, and whether it counts only expenses and income.
+Future openStackedBarGraphHomePageBottomSheetSettings(
+    BuildContext context) async {
+  await openBottomSheet(
+    context,
+    PopupFramework(
+      title: "stacked-bar-graph".tr(),
+      subtitle: "applies-to-homepage".tr(),
+      child: Column(
+        children: [
+          WalletPickerPeriodCycle(
+            allWalletsSettingKey: "stackedBarGraphAllWallets",
+            cycleSettingsExtension: "StackedBarGraph",
+            homePageWidgetDisplay: HomePageWidgetDisplay.StackedBarGraph,
+          ),
+          HorizontalBreakAbove(
+            padding: EdgeInsetsDirectional.symmetric(vertical: 15),
+            child: IncomeAndExpenseOnlyPicker(
+              initialValue:
+                  appStateSettings["stackedBarGraphIncomeAndExpenseOnly"] ==
+                      true,
+              onChanged: (value) {
+                updateSettings("stackedBarGraphIncomeAndExpenseOnly", value,
+                    updateGlobalState: false);
+              },
+            ),
+          ),
+          SizedBox(height: 10),
+        ],
+      ),
+    ),
+  );
 }
 
 Future openPieChartHomePageBottomSheetSettings(BuildContext context) async {
@@ -801,6 +776,134 @@ Future openPieChartHomePageBottomSheetSettings(BuildContext context) async {
       // ),
     ),
   );
+}
+
+Future openLineGraphHomePageBottomSheetSettings(BuildContext context) async {
+  List<Budget> allBudgets = await database.getAllBudgets();
+  await openBottomSheet(
+    context,
+    PopupFramework(
+      title: "spending-graph".tr(),
+      child: HomePageLineGraphSettings(allBudgets: allBudgets),
+    ),
+  );
+}
+
+// Switches the home line graph between all transactions, over a period and a choice of accounts,
+// and the line graph of one budget.
+class HomePageLineGraphSettings extends StatefulWidget {
+  const HomePageLineGraphSettings({required this.allBudgets, super.key});
+  final List<Budget> allBudgets;
+
+  @override
+  State<HomePageLineGraphSettings> createState() =>
+      _HomePageLineGraphSettingsState();
+}
+
+class _HomePageLineGraphSettingsState extends State<HomePageLineGraphSettings> {
+  late bool budgetTab = lineGraphShowsBudget(appStateSettings);
+
+  bool referenceBudgetExists() => widget.allBudgets.any((budget) =>
+      budget.budgetPk == appStateSettings["lineGraphReferenceBudgetPk"]);
+
+  void selectTab(bool selectedBudgetTab) {
+    setState(() {
+      budgetTab = selectedBudgetTab;
+    });
+    // The budget tab takes effect at once only when its budget still exists; otherwise the graph
+    // changes when a budget is picked.
+    if (selectedBudgetTab == false) {
+      updateSettings(
+          "lineGraphDisplayType", LineGraphDisplay.Default30Days.index,
+          updateGlobalState: false);
+    } else if (referenceBudgetExists()) {
+      updateSettings("lineGraphDisplayType", LineGraphDisplay.Budget.index,
+          updateGlobalState: false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        IncomeExpenseTabSelector(
+          hasBorderRadius: true,
+          onTabChanged: selectTab,
+          initialTabIsIncome: budgetTab,
+          showIcons: false,
+          expenseLabel: "all-transactions".tr(),
+          incomeLabel: "budget".tr(),
+          expenseCustomIcon: Icon(
+            appStateSettings["outlinedIcons"]
+                ? Icons.receipt_long_outlined
+                : Icons.receipt_long_rounded,
+          ),
+          incomeCustomIcon: Icon(
+            appStateSettings["outlinedIcons"]
+                ? Icons.donut_small_outlined
+                : MoreIcons.chart_pie,
+          ),
+        ),
+        HorizontalBreak(padding: EdgeInsetsDirectional.symmetric(vertical: 15)),
+        if (budgetTab == false)
+          WalletPickerPeriodCycle(
+            allWalletsSettingKey: "lineGraphAllWallets",
+            cycleSettingsExtension: "LineGraph",
+            homePageWidgetDisplay: HomePageWidgetDisplay.LineGraph,
+          ),
+        if (budgetTab && widget.allBudgets.isEmpty)
+          NoResultsCreate(
+            message: "no-budgets-found".tr(),
+            buttonLabel: "create-budget".tr(),
+            route: AddBudgetPage(
+              routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+            ),
+          ),
+        if (budgetTab && widget.allBudgets.isNotEmpty)
+          RadioItems<String?>(
+            ifNullSelectNone: true,
+            items: [
+              for (Budget budget in widget.allBudgets) budget.budgetPk
+            ],
+            initial: lineGraphShowsBudget(appStateSettings) &&
+                    referenceBudgetExists()
+                ? appStateSettings["lineGraphReferenceBudgetPk"].toString()
+                : null,
+            colorFilter: (budgetPk) {
+              for (Budget budget in widget.allBudgets)
+                if (budget.budgetPk == budgetPk) {
+                  return dynamicPastel(
+                    context,
+                    lightenPastel(
+                      HexColor(
+                        budget.colour,
+                        defaultColor: Theme.of(context).colorScheme.primary,
+                      ),
+                      amount: 0.2,
+                    ),
+                    amount: 0.1,
+                  );
+                }
+              return null;
+            },
+            displayFilter: (budgetPk) {
+              for (Budget budget in widget.allBudgets)
+                if (budget.budgetPk == budgetPk) return budget.name;
+              return "";
+            },
+            onChanged: (budgetPk) {
+              updateSettings("lineGraphReferenceBudgetPk", budgetPk,
+                  updateGlobalState: false);
+              updateSettings(
+                  "lineGraphDisplayType", LineGraphDisplay.Budget.index,
+                  updateGlobalState: false);
+              popRoute(context);
+            },
+          ),
+        SizedBox(height: 10),
+      ],
+    );
+  }
 }
 
 Future openHeatMapHomePageBottomSheetSettings(BuildContext context) async {
@@ -909,69 +1012,66 @@ class _IncomeAndExpenseOnlyPickerState
   }
 }
 
-class HomePageEditRowEntryUsername extends StatefulWidget {
-  const HomePageEditRowEntryUsername(
-      {required this.initialValue,
-      required this.onChanged,
-      required this.iconData,
-      required this.name,
-      super.key});
-
-  final bool initialValue;
-  final Function(bool value) onChanged;
-  final IconData iconData;
-  final String name;
-
-  @override
-  State<HomePageEditRowEntryUsername> createState() =>
-      _HomePageEditRowEntryUsernameState();
+Future openHomePageBannerSettings(BuildContext context) {
+  return openBottomSheet(
+    context,
+    PopupFramework(
+      title: "homepage-banner".tr(),
+      child: HomePageBannerSettings(),
+    ),
+  );
 }
 
-class _HomePageEditRowEntryUsernameState
-    extends State<HomePageEditRowEntryUsername> {
-  late bool value = widget.initialValue;
-  @override
-  Widget build(BuildContext context) {
-    return HomePageEditRowEntry(
-      canReorder: false,
-      text: widget.name,
-      iconData: widget.iconData,
-      toggleSwitch: () {
-        bool newValue = !this.value;
-        widget.onChanged(newValue);
-        setState(() {
-          this.value = newValue;
-        });
-      },
-      switchValue: this.value,
-      currentReorder: false,
-      onTap: () => openBottomSheet(
-        context,
-        PopupFramework(
-          title: "homepage-banner".tr(),
-          child: HomePageBannerSettings(),
-        ),
-        useCustomController: true,
-      ),
-      extraWidgetsBelow: null,
-      index: 0,
-    );
-  }
-}
-
-class HomePageBannerSettings extends StatefulWidget {
+// The options above Home's sections: the overdue banner (H3), the space above the title, the
+// greeting and the name.
+class HomePageBannerSettings extends StatelessWidget {
   const HomePageBannerSettings({super.key});
-  @override
-  State<HomePageBannerSettings> createState() => _HomePageBannerSettingsState();
-}
-
-class _HomePageBannerSettingsState extends State<HomePageBannerSettings> {
-  late String username = appStateSettings["username"] ?? "";
 
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
+        SettingsContainerSwitch(
+          enableBorderRadius: true,
+          title: "overdue-banner-setting".tr(),
+          description: "overdue-banner-setting-description".tr(),
+          icon: appStateSettings["outlinedIcons"]
+              ? Icons.event_busy_outlined
+              : Icons.event_busy_rounded,
+          onSwitched: (value) {
+            updateSettings("showOverdueTransactionsWarning", value,
+                updateGlobalState: false, pagesNeedingRefresh: [0]);
+          },
+          initialValue: appStateSettings["showOverdueTransactionsWarning"],
+        ),
+        HorizontalBreak(padding: EdgeInsetsDirectional.symmetric(vertical: 8)),
+        // Cashew's Empty Vertical Spacing. The tall banner moves the title and the sections down.
+        SettingsContainerSwitch(
+          enableBorderRadius: true,
+          title: "extra-top-space".tr(),
+          description: "extra-top-space-description".tr(),
+          icon: appStateSettings["outlinedIcons"]
+              ? Icons.height_outlined
+              : Icons.height_rounded,
+          onSwitched: (value) {
+            switchHomeScreenSection(
+                context, "showUsernameWelcomeBanner", value);
+          },
+          initialValue:
+              isHomeScreenSectionEnabled(context, "showUsernameWelcomeBanner"),
+        ),
+        SettingsContainerSwitch(
+          enableBorderRadius: true,
+          title: "greeting-message".tr(),
+          icon: appStateSettings["outlinedIcons"]
+              ? Icons.waving_hand_outlined
+              : Icons.waving_hand_rounded,
+          onSwitched: (value) {
+            updateSettings("enableGreetingMessage", value,
+                updateGlobalState: false);
+          },
+          initialValue: appStateSettings["enableGreetingMessage"],
+        ),
         SettingsContainer(
           afterWidget:
               MoreChevron(color: Theme.of(context).colorScheme.secondary),
@@ -981,32 +1081,8 @@ class _HomePageBannerSettingsState extends State<HomePageBannerSettings> {
               : Icons.edit_rounded,
           title: "username".tr(),
           onTap: () async {
-            dynamic result =
-                await enterNameBottomSheet(context, updatePageWhenSet: false);
-            if (result is String)
-              setState(() {
-                username = result;
-              });
-            // Update the size of the bottom sheet
-            Future.delayed(Duration(milliseconds: 250), () {
-              bottomSheetControllerGlobalCustomAssigned?.snapToExtent(0);
-            });
+            await enterNameBottomSheet(context, updatePageWhenSet: false);
           },
-        ),
-        AnimatedExpanded(
-          expand: username != "",
-          child: SettingsContainerSwitch(
-            enableBorderRadius: true,
-            title: "greeting-message".tr(),
-            icon: appStateSettings["outlinedIcons"]
-                ? Icons.waving_hand_outlined
-                : Icons.waving_hand_rounded,
-            onSwitched: (value) {
-              updateSettings("enableGreetingMessage", value,
-                  updateGlobalState: false);
-            },
-            initialValue: appStateSettings["enableGreetingMessage"],
-          ),
         ),
       ],
     );
@@ -1042,6 +1118,38 @@ String getHomePageOrderSettingsKey(BuildContext context) {
   } else {
     return "homePageOrder";
   }
+}
+
+const List<String> homePagePanelMarkers = ["ORDER:LEFT", "ORDER:RIGHT"];
+
+// Splits the stored order into the enabled sections and the disabled ones, each in stored order.
+// The panel markers stay with the enabled sections.
+({List<String> enabled, List<String> disabled}) splitHomePageOrder(
+    List<String> order, bool Function(String key) isEnabled) {
+  List<String> enabled = [];
+  List<String> disabled = [];
+  for (String key in order) {
+    if (homePagePanelMarkers.contains(key) || isEnabled(key)) {
+      enabled.add(key);
+    } else {
+      disabled.add(key);
+    }
+  }
+  return (enabled: enabled, disabled: disabled);
+}
+
+// Returns the stored order with the enabled sections in their new order. Each disabled section
+// stays right after the key that preceded it in the stored order, or first if nothing did.
+List<String> mergeHomePageOrder(
+    List<String> stored, List<String> reorderedEnabled) {
+  List<String> merged = [...reorderedEnabled];
+  for (int index = 0; index < stored.length; index++) {
+    String key = stored[index];
+    if (reorderedEnabled.contains(key)) continue;
+    int predecessorIndex = index == 0 ? -1 : merged.indexOf(stored[index - 1]);
+    merged.insert(predecessorIndex + 1, key);
+  }
+  return merged;
 }
 
 fixHomePageOrder(Map<String, dynamic> defaultPreferences, settingsKey) {

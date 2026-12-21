@@ -1,0 +1,276 @@
+/* Shared by the home page, the privacy policy and the FAQ. */
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7fb;
+  --surface: #ffffff;
+  --text: #1b1f3b;
+  --muted: #5b6078;
+  --line: #e2e4ee;
+  --accent: #4b5bd6;
+  --accent-text: #ffffff;
+  --accent-soft: #e8eafb;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.55;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12142a;
+    --surface: #1b1f3b;
+    --text: #eceefa;
+    --muted: #a5a9c4;
+    --line: #2c3156;
+    --accent: #8f9bff;
+    --accent-text: #12142a;
+    --accent-soft: #262b52;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+a {
+  color: var(--accent);
+}
+
+.wrap {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 0 1.25rem;
+}
+
+header.bar {
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+header.bar .wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3.5rem;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 700;
+  font-size: 1.1rem;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.brand img {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+}
+
+nav a {
+  color: var(--muted);
+  text-decoration: none;
+  margin-left: 1rem;
+}
+
+nav a:hover {
+  color: var(--text);
+}
+
+.hero {
+  padding: 4rem 0 3rem;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2rem;
+  align-items: center;
+}
+
+.hero img {
+  width: 7rem;
+  height: 7rem;
+  border-radius: 1.6rem;
+  box-shadow: 0 0.6rem 2rem rgb(0 0 0 / 0.18);
+}
+
+.hero h1 {
+  font-size: clamp(2rem, 5vw, 2.8rem);
+  line-height: 1.15;
+  margin: 0 0 0.6rem;
+}
+
+.hero p {
+  font-size: 1.15rem;
+  color: var(--muted);
+  margin: 0 0 1.5rem;
+  max-width: 36rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.button {
+  display: inline-block;
+  padding: 0.75rem 1.3rem;
+  border-radius: 999px;
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid var(--accent);
+}
+
+.button.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.button.secondary {
+  color: var(--accent);
+  background: transparent;
+}
+
+.hero p.release {
+  max-width: none;
+  margin: 0.8rem 0 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.release code {
+  font-size: 0.85em;
+  word-break: break-all;
+}
+
+h2 {
+  font-size: 1.5rem;
+  margin: 2.5rem 0 1rem;
+}
+
+.features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 1rem;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 1.1rem 1.2rem;
+}
+
+.card h3 {
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+}
+
+.card p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.note {
+  background: var(--accent-soft);
+  border-radius: 1rem;
+  padding: 1.1rem 1.3rem;
+  margin: 2.5rem 0 0;
+}
+
+.note p {
+  margin: 0.3rem 0 0;
+}
+
+article {
+  max-width: 44rem;
+  padding: 2.5rem 0 1rem;
+}
+
+article h1 {
+  font-size: 2rem;
+  margin: 0 0 0.3rem;
+}
+
+article h2 {
+  font-size: 1.3rem;
+  margin: 2rem 0 0.6rem;
+  scroll-margin-top: 1rem;
+}
+
+article .updated {
+  color: var(--muted);
+  margin: 0 0 1.5rem;
+}
+
+article code {
+  background: var(--accent-soft);
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.3rem;
+  font-size: 0.92em;
+  word-break: break-word;
+}
+
+article pre {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  padding: 0.8rem 1rem;
+  overflow-x: auto;
+}
+
+article pre code {
+  background: none;
+  padding: 0;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.6rem 0;
+}
+
+th,
+td {
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  padding: 0.45rem 0.6rem 0.45rem 0;
+  vertical-align: top;
+}
+
+footer {
+  border-top: 1px solid var(--line);
+  margin-top: 3.5rem;
+  padding: 1.5rem 0 2.5rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+footer p {
+  margin: 0.3rem 0;
+}
+
+@media (max-width: 40rem) {
+  .hero {
+    grid-template-columns: 1fr;
+    padding-top: 2.5rem;
+    gap: 1.2rem;
+  }
+
+  .hero img {
+    width: 5rem;
+    height: 5rem;
+    border-radius: 1.2rem;
+  }
+
+  nav a {
+    margin-left: 0.7rem;
+  }
+}

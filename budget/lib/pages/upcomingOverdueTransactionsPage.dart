@@ -499,6 +499,7 @@ class MarkAsPaidOnDaySetting extends StatelessWidget {
   Widget build(BuildContext context) {
     return SettingsContainerDropdown(
       title: "paid-date".tr(),
+      description: "paid-date-description".tr(),
       icon: appStateSettings["outlinedIcons"]
           ? Icons.event_available_outlined
           : Icons.event_available_rounded,
@@ -512,6 +513,32 @@ class MarkAsPaidOnDaySetting extends StatelessWidget {
       getLabel: (item) {
         if (item == "false") return "current-date".tr().capitalizeFirst;
         if (item == "true") return "transaction-date".tr().capitalizeFirst;
+      },
+    );
+  }
+}
+
+class ConfirmPaidAmountSetting extends StatelessWidget {
+  const ConfirmPaidAmountSetting({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsContainerDropdown(
+      title: "check-paid-amount".tr(),
+      description: "check-paid-amount-description".tr(),
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.price_check_outlined
+          : Icons.price_check_rounded,
+      initial: (appStateSettings["confirmUpcomingAmount"] ?? 1).toString(),
+      items: ["0", "1", "2"],
+      onChanged: (value) async {
+        updateSettings("confirmUpcomingAmount", int.parse(value),
+            updateGlobalState: false);
+      },
+      getLabel: (item) {
+        if (item == "0") return "never".tr().capitalizeFirst;
+        if (item == "1") return "when-amount-is-zero".tr();
+        if (item == "2") return "always".tr();
       },
     );
   }

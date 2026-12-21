@@ -33,6 +33,7 @@ class CategoryLimits extends StatefulWidget {
     required this.categoryFksExclude,
     required this.showAddCategoryButton,
     required this.isAbsoluteSpendingLimit,
+    this.currencyKey,
     super.key,
   });
   final bool isIncomeBudget;
@@ -42,6 +43,8 @@ class CategoryLimits extends StatefulWidget {
   final double budgetLimit;
   final bool showAddCategoryButton;
   final bool isAbsoluteSpendingLimit;
+  // The currency of the budget's amounts: the budget's own currency. Null is the primary currency.
+  final String? currencyKey;
 
   @override
   State<CategoryLimits> createState() => _CategoryLimitsState();
@@ -69,6 +72,7 @@ class _CategoryLimitsState extends State<CategoryLimits> {
                   categoryPks: widget.categoryFks,
                   categoryPksExclude: widget.categoryFksExclude,
                   isAbsoluteSpendingLimit: widget.isAbsoluteSpendingLimit,
+                  toCurrency: widget.currencyKey,
                 ),
                 builder: (context, snapshot) {
                   bool isOver = widget.isAbsoluteSpendingLimit
@@ -93,11 +97,13 @@ class _CategoryLimitsState extends State<CategoryLimits> {
                                         : 0.5),
                             text: widget.isAbsoluteSpendingLimit
                                 ? (convertToMoney(
-                                        Provider.of<AllWallets>(context),
+                                    currencyKey: widget.currencyKey,
+                                    Provider.of<AllWallets>(context),
                                         number,
                                         finalNumber: number) +
                                     " / " +
                                     convertToMoney(
+                                        currencyKey: widget.currencyKey,
                                         Provider.of<AllWallets>(context),
                                         widget.budgetLimit))
                                 : (convertToPercent(number,
@@ -120,6 +126,7 @@ class _CategoryLimitsState extends State<CategoryLimits> {
                                   : getColor(context, "textLight"),
                               text: (widget.isAbsoluteSpendingLimit
                                       ? (convertToMoney(
+                                          currencyKey: widget.currencyKey,
                                           Provider.of<AllWallets>(context),
                                           (widget.budgetLimit - number).abs(),
                                           finalNumber:
@@ -154,6 +161,7 @@ class _CategoryLimitsState extends State<CategoryLimits> {
                                 .$1,
                             builder: (context, snapshot) {
                               return CategoryLimitEntry(
+                                currencyKey: widget.currencyKey,
                                 category: category,
                                 key: ValueKey(category.categoryPk),
                                 budgetLimit: widget.budgetLimit,
@@ -208,6 +216,7 @@ class CategoryLimitEntry extends StatelessWidget {
     required this.categoryFks,
     required this.categoryFksExclude,
     required this.isAbsoluteSpendingLimit,
+    this.currencyKey,
     this.isSubCategory = false,
     super.key,
   });
@@ -219,6 +228,8 @@ class CategoryLimitEntry extends StatelessWidget {
   final List<String>? categoryFks;
   final List<String>? categoryFksExclude;
   final bool isAbsoluteSpendingLimit;
+  // The currency of the budget's amounts: the budget's own currency. Null is the primary currency.
+  final String? currencyKey;
   final bool isSubCategory;
 
   @override
@@ -226,8 +237,12 @@ class CategoryLimitEntry extends StatelessWidget {
     double categoryLimitAmount = categoryLimit == null
         ? 0
         : isAbsoluteSpendingLimit
-            ? categoryBudgetLimitToPrimaryCurrency(
-                Provider.of<AllWallets>(context, listen: true), categoryLimit!)
+            ? categoryLimit!.amount *
+                amountRatioToPrimaryCurrencyGivenPk(
+                  Provider.of<AllWallets>(context, listen: true),
+                  categoryLimit!.walletFk,
+                  to: currencyKey,
+                )
             : categoryLimit!.amount;
     return StreamBuilder<List<TransactionCategory>>(
       stream: database.watchAllSubCategoriesOfMainCategory(category.categoryPk),
@@ -303,7 +318,9 @@ class CategoryLimitEntry extends StatelessWidget {
                                 (isSubCategory == true
                                     ? "of-category".tr().toLowerCase()
                                     : "of-budget".tr().toLowerCase())
-                            : (convertToMoney(Provider.of<AllWallets>(context),
+                            : (convertToMoney(
+                                currencyKey: currencyKey,
+                                Provider.of<AllWallets>(context),
                                     budgetLimit * categoryLimitAmount / 100) +
                                 " " +
                                 (isSubCategory == true
@@ -381,7 +398,8 @@ class CategoryLimitEntry extends StatelessWidget {
                       .colorScheme
                       .secondaryContainer
                       .withOpacity(0.3),
-                  info: "total".tr(),
+                  info: "category-total"
+                      .tr(namedArgs: {"category": category.name}),
                   extraInfoWidget: StreamBuilder<double?>(
                     stream: database
                         .watchTotalOfCategoryLimitsInBudgetWithSubCategories(
@@ -392,6 +410,7 @@ class CategoryLimitEntry extends StatelessWidget {
                       categoryPks: categoryFks,
                       categoryPksExclude: categoryFksExclude,
                       isAbsoluteSpendingLimit: isAbsoluteSpendingLimit,
+                      toCurrency: currencyKey,
                     ),
                     builder: (context, snapshot) {
                       bool isOver = isAbsoluteSpendingLimit
@@ -409,11 +428,13 @@ class CategoryLimitEntry extends StatelessWidget {
                                 : getColor(context, "textLight"),
                             text: isAbsoluteSpendingLimit
                                 ? (convertToMoney(
-                                        Provider.of<AllWallets>(context),
+                                    currencyKey: currencyKey,
+                                    Provider.of<AllWallets>(context),
                                         number,
                                         finalNumber: snapshot.data ?? 0) +
                                     " / " +
                                     convertToMoney(
+                                        currencyKey: currencyKey,
                                         Provider.of<AllWallets>(context),
                                         subCategoryBudgetLimit))
                                 : (convertToPercent(number,
@@ -440,6 +461,7 @@ class CategoryLimitEntry extends StatelessWidget {
                         .$1,
                     builder: (context, snapshot) {
                       return CategoryLimitEntry(
+                        currencyKey: currencyKey,
                         category: category,
                         key: ValueKey(category.categoryPk),
                         budgetLimit: subCategoryBudgetLimit,

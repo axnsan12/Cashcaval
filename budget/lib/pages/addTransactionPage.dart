@@ -1,16 +1,32 @@
+import 'package:budget/pages/editBudgetPage.dart';
+import 'package:budget/pages/editObjectivesPage.dart';
+import 'package:budget/struct/addTransactionPrompts.dart';
+import 'package:budget/pages/transferBalancePage.dart';
 import 'package:budget/database/generatePreviewData.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/widgets/cashewAttachmentsAccess.dart';
+import 'package:budget/struct/cashewAttachments.dart';
+import 'package:budget/struct/localBackups.dart';
+import 'package:budget/pages/editTagsPage.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/addCategoryPage.dart';
 import 'package:budget/pages/addObjectivePage.dart';
 import 'package:budget/pages/addWalletPage.dart';
+import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/struct/compositeSelection.dart';
+import 'package:budget/struct/compositeTransactions.dart'
+    show CompositeDraft, CashcavalEntryRef, canSplit;
+// Cashcaval: Add and Edit on a bank row (EA-26) and the chip of linked bank rows (EA-30).
+import 'package:budget/pages/external/addFromExternal.dart';
+import 'package:budget/widgets/renameRulePrompt.dart'
+    show offerRenameRuleForTransaction;
+import 'package:budget/widgets/externalTransactionChip.dart';
 import 'package:budget/pages/editAssociatedTitlesPage.dart';
 import 'package:budget/pages/editWalletsPage.dart';
-import 'package:budget/pages/premiumPage.dart';
 import 'package:budget/pages/settingsPage.dart';
-import 'package:budget/pages/sharedBudgetSettings.dart';
 import 'package:budget/pages/transactionsListPage.dart';
+import 'package:budget/pages/editCategoriesPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
@@ -24,6 +40,11 @@ import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/linkPickerSheet.dart';
+import 'package:budget/widgets/transactionLinksSection.dart';
+import 'package:budget/struct/transactionLinks.dart';
+import 'package:budget/struct/depositWords.dart';
+import 'package:budget/struct/depositsCategory.dart';
 import 'package:budget/widgets/incomeExpenseTabSelector.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:budget/widgets/selectedTransactionsAppBar.dart';
@@ -61,6 +82,8 @@ import 'package:budget/widgets/util/showTimePicker.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/struct/currencyFunctions.dart';
+import 'package:budget/widgets/watchAllWallets.dart';
+import 'package:budget/widgets/transactionExchangeRate.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/iconButtonScaled.dart';
 import 'package:budget/struct/linkHighlighter.dart';
@@ -104,9 +127,22 @@ class AddTransactionPage extends StatefulWidget {
     this.selectedDate,
     this.selectedNotes,
     this.startInitialAddTransactionSequence = true,
-    this.transferBalancePopup = false,
+    this.templateTransaction,
+    this.linkTarget,
+    this.linkType = TransactionLinkType.refund,
+    this.fromExternalTransaction,
     required this.routesToPopAfterDelete,
   }) : super(key: key);
+
+  // Cashcaval: the add page on a bank row (EA-26), prefilled from the row's draft and dated on its event
+  // day.
+  factory AddTransactionPage.fromExternal(ExternalAddSource source) =>
+      AddTransactionPage(
+        templateTransaction: source.template,
+        selectedDate: source.draft.date,
+        fromExternalTransaction: source,
+        routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+      );
 
   //When a transaction is passed in, we are editing that transaction
   final Transaction? transaction;
@@ -124,7 +160,15 @@ class AddTransactionPage extends StatefulWidget {
   final DateTime? selectedDate;
   final String? selectedNotes;
   final bool startInitialAddTransactionSequence;
-  final bool transferBalancePopup;
+  // A transaction to copy. The page fills its fields from it but saves a new
+  // transaction dated now, without the initial prompts or the Transfer tab.
+  final Transaction? templateTransaction;
+  // A new transaction's link: the transaction it gives money back for, as Add Refund opens it.
+  final Transaction? linkTarget;
+  final TransactionLinkType linkType;
+  // Cashcaval: the bank row a new transaction is added from (EA-26). The page shows its banner, keeps the
+  // linked account, and records the decision `created` on save.
+  final ExternalAddSource? fromExternalTransaction;
 
   @override
   _AddTransactionPageState createState() => _AddTransactionPageState();
@@ -137,6 +181,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   double? selectedAmount;
   String? selectedAmountCalculation;
   String? selectedTitle;
+  // Null until the tags of the edited transaction are loaded, so saving never drops them by mistake.
+  List<String>? selectedTagPks;
   TransactionSpecialType? selectedType = null;
   DateTime selectedDate = DateTime.now();
   DateTime? selectedEndDate = null;
@@ -154,28 +200,93 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   bool selectedPaid = true;
   bool selectedBudgetIsShared = false;
   String selectedWalletPk = appStateSettings["selectedWalletPk"];
+  // The transaction's fixed exchange rate, saved with it: 1 unit of the account's currency equals
+  // selectedExchangeRate units of selectedExchangeRateCurrency.
+  double? selectedExchangeRate;
+  String? selectedExchangeRateCurrency;
+  FixedRateOrigin? selectedExchangeRateOrigin;
   bool notesInputFocused = false;
   bool showMoreOptions = false;
   List<String> selectedExcludedBudgetPks = [];
+  // The transaction this one gives money back for. The key is set at once; the row loads after.
+  String? selectedLinkTargetPk;
+  Transaction? selectedLinkTarget;
+  TransactionLinkType selectedLinkType = TransactionLinkType.refund;
+  // The rows linked to the transaction being edited.
+  List<Transaction> linkedRows = [];
+  StreamSubscription<List<Transaction>>? linkedRowsSubscription;
   late bool isAddedToLoanObjective =
       widget.selectedObjective?.type == ObjectiveType.loan ||
-          widget.transaction?.objectiveLoanFk != null;
+          widget.transaction?.objectiveLoanFk != null ||
+          widget.templateTransaction?.objectiveLoanFk != null;
   // bool isSettingUpBalanceTransfer = false;
 
   String? textAddTransaction = "add-transaction".tr();
 
+  // A repeat count entered by the user. It sets selectedEndDate and is not
+  // saved; a reopened transaction derives its count from the end date.
+  int? selectedRepeatCount;
+
   Future<void> selectEndDate(BuildContext context) async {
-    final DateTime? picked =
-        await showCustomDatePicker(context, selectedEndDate ?? DateTime.now());
-    if (picked != null) setSelectedEndDate(picked);
+    DateTime firstDate = selectedDate.justDay();
+    DateTime initialDate = selectedEndDate ?? DateTime.now();
+    if (initialDate.isBefore(firstDate)) initialDate = firstDate;
+    final DateTime? picked = await showCustomDatePicker(
+      context,
+      initialDate,
+      firstDate: firstDate,
+    );
+    if (picked != null) {
+      selectedRepeatCount = null;
+      setSelectedEndDate(picked);
+    }
   }
 
   setSelectedEndDate(DateTime? date) {
-    if (date != selectedEndDate) {
-      setState(() {
-        selectedEndDate = date;
-      });
-    }
+    if (date == null) selectedRepeatCount = null;
+    setState(() {
+      selectedEndDate = date;
+    });
+  }
+
+  Future<void> selectRepeatCount(BuildContext context, int? shownCount) async {
+    int? enteredCount;
+    await openBottomSheet(
+      context,
+      PopupFramework(
+        title: "repeat-count".tr(),
+        subtitle: "repeat-count-description".tr(),
+        child: SelectAmountValue(
+          enableDecimal: false,
+          amountPassed: shownCount?.toString() ?? "",
+          setSelectedAmount: (amount, _) {
+            enteredCount = amount.toInt();
+          },
+          next: () async {
+            popRoute(context);
+          },
+          nextLabel: "set-repeat-count".tr(),
+        ),
+      ),
+    );
+    if (enteredCount == null || enteredCount! < 1) return;
+    selectedRepeatCount = enteredCount! > 999 ? 999 : enteredCount;
+    setState(() {
+      refreshRepeatEndFromCount();
+    });
+  }
+
+  // Recomputes the end date from an entered repeat count after the start date
+  // or the period changes, so the entered count stays the same.
+  void refreshRepeatEndFromCount() {
+    if (selectedRepeatCount == null) return;
+    selectedEndDate = repeatEndForCount(
+          dateCreated: selectedDate,
+          reoccurrence: selectedRecurrenceEnum,
+          periodLength: selectedPeriodLength,
+          count: selectedRepeatCount!,
+        ) ??
+        selectedEndDate;
   }
 
   void clearSelectedCategory() {
@@ -189,6 +300,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       {bool setIncome = true}) {
     if (isAddedToLoanObjective == false &&
         setIncome &&
+        !signLocked &&
         category.categoryPk != "0" &&
         selectedType != TransactionSpecialType.credit &&
         selectedType != TransactionSpecialType.debt) {
@@ -365,8 +477,28 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   }
 
   void setSelectedWalletPk(String selectedWalletPkPassed) {
+    // Cashcaval: a transaction added from a bank row stays in the linked account.
+    if (widget.fromExternalTransaction != null) return;
+    AllWallets allWallets = Provider.of<AllWallets>(context, listen: false);
+    bool currencyChanged =
+        allWallets.indexedByPk[selectedWalletPkPassed]?.currency !=
+            allWallets.indexedByPk[selectedWalletPk]?.currency;
     setState(() {
       selectedWalletPk = selectedWalletPkPassed;
+      // A fixed rate is per unit of the account's currency, so another currency drops it.
+      if (currencyChanged) {
+        selectedExchangeRate = null;
+        selectedExchangeRateCurrency = null;
+        selectedExchangeRateOrigin = null;
+      }
+    });
+  }
+
+  void setSelectedExchangeRate(FixedRateChoice choice) {
+    setState(() {
+      selectedExchangeRate = choice.rate;
+      selectedExchangeRateCurrency = choice.currency;
+      selectedExchangeRateOrigin = choice.origin;
     });
   }
 
@@ -541,6 +673,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                   allWallets,
                   createdTransaction,
                   closelyRelatedTransferCorrectionTransaction,
+                  editedLegBefore: widget.transaction,
                 );
                 popRoute(context);
               },
@@ -561,6 +694,33 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             await database.getTransactionFromRowId(rowId);
         print("Transaction just added:");
         print(transactionJustAdded);
+        if (selectedTagPks != null) {
+          await database.setTransactionTags(
+              transactionJustAdded.transactionPk, selectedTagPks!);
+        }
+        await afterTargetSaved(transactionJustAdded);
+        if (widget.transaction == null) {
+          offerLinkSuggestion(transactionJustAdded);
+        }
+        // Cashcaval: records the bank row's decision and offers a rename rule (EA-26, RR-02).
+        if (widget.transaction == null &&
+            widget.fromExternalTransaction != null &&
+            mounted) {
+          await afterAddFromExternal(
+              context, widget.fromExternalTransaction!, transactionJustAdded);
+        }
+        // Cashcaval: a new title on a transaction linked to a bank row offers a rename rule (RR-03).
+        if (widget.transaction != null &&
+            widget.transaction!.name.trim() != transactionJustAdded.name.trim()) {
+          offerRenameRuleForTransaction(
+            context,
+            transactionPk: transactionJustAdded.transactionPk,
+            oldTitle: widget.transaction!.name,
+            newTitle: transactionJustAdded.name,
+            categoryPk: transactionJustAdded.categoryFk,
+            subCategoryPk: transactionJustAdded.subCategoryFk,
+          );
+        }
 
         // Do the flash animation only if the date was changed
         if (transactionJustAdded.dateCreated !=
@@ -591,13 +751,6 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
       // recentlyAddedTransactionID.value =
 
-      if (widget.transaction == null &&
-          appStateSettings["purchaseID"] == null) {
-        updateSettings("premiumPopupAddTransactionCount",
-            (appStateSettings["premiumPopupAddTransactionCount"] ?? 0) + 1,
-            updateGlobalState: false);
-      }
-
       return true;
     } catch (e) {
       if (e.toString() == "category-no-longer-exists") {
@@ -622,13 +775,257 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     }
   }
 
+  // Saves the page, then opens the saved transaction in the composite editor to split it. With
+  // `scan`, the editor starts a receipt scan that fills the items.
+  Future<void> splitIntoItems({bool scan = false}) async {
+    bool result = await addTransaction();
+    if (result == false) return;
+    Transaction? saved =
+        await database.tryGetTransactionFromPk(widget.transaction!.transactionPk);
+    if (mounted) popRoute(context);
+    if (saved == null) return;
+    await openSplitEditor(null, saved, scan: scan);
+  }
+
+  // Whether the page can start a receipt scan: a new expense or income, or a transaction that can be
+  // split.
+  bool get canScanReceipt =>
+      selectedType == null &&
+      (widget.transaction == null || canSplit(widget.transaction!));
+
+  // Scans a receipt into a composite. A new transaction becomes a new composite in the page's account
+  // at the page's date. A transaction being edited is saved and split, and the scan fills its items.
+  Future<void> scanReceipt() async {
+    if (widget.transaction != null) {
+      await splitIntoItems(scan: true);
+      return;
+    }
+    CompositeDraft draft = CompositeDraft(
+      walletPk: selectedWalletPk,
+      date: selectedDate,
+      paid: selectedPaid,
+    );
+    popRoute(context);
+    await pushRoute(
+        null, CompositeTransactionPage(draft: draft, startWithScan: true));
+  }
+
+  // Saves the edits, makes a copy of the saved transaction and opens the copy's edit page in place
+  // of this one. Stops when the save fails. The copy keeps the original's date unless
+  // useCurrentDate is set.
+  Future<void> duplicateAndEdit({required bool useCurrentDate}) async {
+    bool result = await addTransaction();
+    if (result == false) return;
+    Transaction? copy = await duplicateTransaction(
+      context,
+      widget.transaction!.transactionPk,
+      showDuplicatedMessage: false,
+      useCurrentDate: useCurrentDate,
+    );
+    if (mounted) popRoute(context);
+    if (copy == null) return;
+    pushRoute(
+      null,
+      AddTransactionPage(
+        transaction: copy,
+        routesToPopAfterDelete: RoutesToPopAfterDelete.One,
+      ),
+    );
+  }
+
+  // Runs after a purchase with linked refunds is saved. The refunds lose their link when the purchase
+  // can no longer have one, such as after it joined a loan; otherwise they follow a new category or
+  // subcategory when the user agrees.
+  Future<void> afterTargetSaved(Transaction saved) async {
+    Transaction? before = widget.transaction;
+    if (before == null || linkedRows.isEmpty) return;
+    if (!canBeTarget(saved) || saved.income == linkedRows.first.income) {
+      for (Transaction t in linkedRows) {
+        await unlinkTransaction(database, t);
+      }
+      return;
+    }
+    TransactionCategory? shown = selectedSubCategory ?? selectedCategory;
+    if (shown == null || !mounted) return;
+    if (saved.categoryFk != before.categoryFk ||
+        saved.subCategoryFk != before.subCategoryFk) {
+      await offerToMoveLinkedRows(context,
+          targetPks: [saved.transactionPk], category: shown);
+    }
+  }
+
+  // After a new income in an expense category is saved without a link, offers the purchase it most
+  // likely refunds with a snackbar. A tap on the snackbar links them as a refund.
+  Future<void> offerLinkSuggestion(Transaction saved) async {
+    Transaction? target = await suggestedLinkTarget(database, saved);
+    if (target == null) return;
+    openSnackbar(SnackbarMessage(
+      title: "refund-for-question".tr(args: [
+        (target.name.trim() == "" ? "" : target.name.trim() + ", ") +
+            getWordedDateShort(target.dateCreated,
+                includeYear: target.dateCreated.year != DateTime.now().year,
+                showTodayTomorrow: false)
+      ]),
+      description: "tap-to-link".tr(),
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.link_outlined
+          : Icons.link_rounded,
+      timeout: const Duration(milliseconds: 6000),
+      onTap: () async {
+        Transaction? row = await database.tryGetTransactionFromPk(saved.transactionPk);
+        if (row == null) return;
+        await linkTransaction(database, row, target, TransactionLinkType.refund,
+            copyCategory: true);
+      },
+    ));
+  }
+
+  // Puts the transaction in the Deposits category when a typed title holds a deposit word and no
+  // category is chosen yet. The transaction keeps its sign: deposit money coming back stays income.
+  Future<void> maybePickDeposits(String title) async {
+    if (selectedCategory != null || !mentionsDeposit(title)) return;
+    TransactionCategory? deposits =
+        await database.getCategoryInstanceOrNull(depositsCategoryPk);
+    if (deposits == null || deposits.archived) return;
+    if (!mounted || selectedCategory != null) return;
+    setSelectedCategory(deposits, setIncome: false);
+  }
+
+  // Whether the sign stays as it is: a linked row and the purchase it names have opposite signs.
+  bool get signLocked => linkedRows.isNotEmpty || selectedLinkTargetPk != null;
+
+  // Changes the sign from the Expense and Income tabs, unless signLocked. A refused change names
+  // what to undo first, and the tabs go back to the current sign.
+  void onIncomeTabChanged(bool income) {
+    if (signLocked && income != selectedIncome) {
+      openSnackbar(SnackbarMessage(
+        title: linkedRows.isNotEmpty
+            ? "unlink-refunds-first".tr()
+            : "remove-link-first".tr(),
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.link_outlined
+            : Icons.link_rounded,
+      ));
+      setState(() {});
+      return;
+    }
+    setSelectedIncome(income);
+  }
+
+  // Whether the transaction as edited can name another one: not a transfer, a loan's transaction,
+  // credit or debt, or a scheduled type, and not on the same side as the target.
+  bool get linkAllowed =>
+      selectedType == null &&
+      selectedObjectiveLoanPk == null &&
+      selectedCategory?.categoryPk != "0" &&
+      linkedRows.isEmpty &&
+      (selectedLinkTarget == null || selectedLinkTarget!.income != selectedIncome);
+
+  // Whether the "Linked To" row shows: a link can be made here, and either one exists or More
+  // Options is open.
+  bool get showLinkedToRow =>
+      selectedType == null &&
+      isAddedToLoanObjective == false &&
+      selectedCategory?.categoryPk != "0" &&
+      linkedRows.isEmpty &&
+      (selectedLinkTargetPk != null || showMoreOptions);
+
+  // Makes this transaction a receipt of money back for several items of one purchase, with a linked
+  // item for each, and opens the receipt editor in place of this page. Without an amount the receipt
+  // takes the items' total. Nothing is saved until the editor saves.
+  Future<void> refundSeveralItems(
+      List<Transaction> items, TransactionLinkType type) async {
+    Transaction first = items.first;
+    Transaction row = createTransaction().copyWith(
+      linkedTransactionFk: const Value(null),
+      linkType: const Value(null),
+    );
+    if (row.name.trim() == "") {
+      row = row.copyWith(
+          name: allCompositesOf(context, listen: false)
+                  .byPk[first.compositeFk]
+                  ?.name ??
+              "");
+    }
+    if (selectedCategory == null) {
+      row = row.copyWith(
+          categoryFk: first.categoryFk,
+          subCategoryFk: Value(first.subCategoryFk));
+    }
+    CompositeDraft draft = await refundItemsDraft(database, items,
+        refund: row, type: type, tagPks: selectedTagPks);
+    if (!mounted) return;
+    bool splitting = widget.transaction != null;
+    popRoute(context);
+    await pushRoute(
+        null, CompositeTransactionPage(draft: draft, splitting: splitting));
+  }
+
+  // Opens the link picker. Choosing a transaction links to it and copies its category, subcategory
+  // and budget exclusions, with a snackbar that undoes the copy.
+  Future<void> pickLinkTarget() async {
+    LinkPick? pick = await openLinkPicker(
+      context,
+      row: createTransaction(),
+      current: selectedLinkTarget,
+      currentType: selectedLinkTargetPk == null ? null : selectedLinkType,
+    );
+    if (pick == null || !mounted) return;
+    if (pick.remove) {
+      setState(() {
+        selectedLinkTargetPk = null;
+        selectedLinkTarget = null;
+      });
+      return;
+    }
+    if (pick.items.isNotEmpty) {
+      await refundSeveralItems(pick.items, pick.type ?? TransactionLinkType.refund);
+      return;
+    }
+    Transaction target = pick.target!;
+    TransactionCategory? previousCategory = selectedCategory;
+    TransactionCategory? previousSubCategory = selectedSubCategory;
+    List<String> previousExcluded = [...selectedExcludedBudgetPks];
+    TransactionCategory? category =
+        await database.getCategoryInstanceOrNull(target.categoryFk);
+    TransactionCategory? subCategory = target.subCategoryFk == null
+        ? null
+        : await database.getCategoryInstanceOrNull(target.subCategoryFk!);
+    if (!mounted) return;
+    setState(() {
+      selectedLinkTargetPk = target.transactionPk;
+      selectedLinkTarget = target;
+      selectedLinkType = pick.type ?? TransactionLinkType.refund;
+      selectedIncome = !target.income;
+      if (category != null) {
+        selectedCategory = category;
+        selectedSubCategory = subCategory;
+      }
+      selectedExcludedBudgetPks = [...?target.budgetFksExclude];
+    });
+    if (category != null && category.categoryPk != previousCategory?.categoryPk) {
+      openSnackbar(SnackbarMessage(
+        title: "category-set-as-purchase".tr(args: [category.name]),
+        description: "tap-to-undo".tr(),
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.link_outlined
+            : Icons.link_rounded,
+        onTap: () {
+          if (!mounted) return;
+          setState(() {
+            selectedCategory = previousCategory;
+            selectedSubCategory = previousSubCategory;
+            selectedExcludedBudgetPks = previousExcluded;
+          });
+        },
+      ));
+    }
+  }
+
   Transaction createTransaction({bool removeShared = false}) {
     bool? createdAnotherFutureTransaction = widget.transaction != null
         ? widget.transaction!.createdAnotherFutureTransaction
         : null;
-    bool paid = widget.transaction != null
-        ? widget.transaction!.paid
-        : selectedType == null;
     bool skipPaid = widget.transaction != null
         ? widget.transaction!.skipPaid
         : selectedType == null;
@@ -638,14 +1035,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         widget.transaction!.type != selectedType) {
       createdAnotherFutureTransaction = false;
 
-      if ([TransactionSpecialType.credit, TransactionSpecialType.debt]
-          .contains(selectedType)) {
-        paid = true;
-        skipPaid = false;
-      } else {
-        paid = false;
-        skipPaid = false;
-      }
+      skipPaid = false;
     }
 
     Transaction createdTransaction = Transaction(
@@ -660,7 +1050,11 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       categoryFk: selectedCategory?.categoryPk ?? "-1",
       subCategoryFk: selectedSubCategory?.categoryPk,
       dateCreated: selectedDate,
-      endDate: selectedEndDate,
+      // Only repeating types keep an end date.
+      endDate: selectedType == TransactionSpecialType.subscription ||
+              selectedType == TransactionSpecialType.repetitive
+          ? selectedEndDate
+          : null,
       dateTimeModified: null,
       income: selectedIncome,
       walletFk: selectedWalletPk,
@@ -701,6 +1095,12 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       objectiveLoanFk: selectedObjectiveLoanPk,
       budgetFksExclude:
           selectedExcludedBudgetPks.isEmpty ? null : selectedExcludedBudgetPks,
+      exchangeRate: selectedExchangeRate,
+      exchangeRateCurrency:
+          selectedExchangeRate == null ? null : selectedExchangeRateCurrency,
+      exchangeRateOrigin: selectedExchangeRateOrigin,
+      linkedTransactionFk: linkAllowed ? selectedLinkTargetPk : null,
+      linkType: linkAllowed && selectedLinkTargetPk != null ? selectedLinkType : null,
     );
 
     return createdTransaction;
@@ -726,6 +1126,15 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   @override
   void initState() {
     super.initState();
+    String? tagSourcePk = widget.transaction?.transactionPk ??
+        widget.templateTransaction?.transactionPk;
+    if (tagSourcePk != null) {
+      database.getTagPksOfTransaction(tagSourcePk).then((tagPks) {
+        if (mounted) setState(() => selectedTagPks = tagPks);
+      });
+    } else {
+      selectedTagPks = [];
+    }
     if (widget.transaction != null) {
       //We are editing a transaction
       //Fill in the information from the passed in transaction
@@ -737,6 +1146,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       selectedDate = widget.transaction!.dateCreated;
       selectedEndDate = widget.transaction!.endDate;
       selectedWalletPk = widget.transaction!.walletFk;
+      selectedExchangeRate = widget.transaction!.exchangeRate;
+      selectedExchangeRateCurrency = widget.transaction!.exchangeRateCurrency;
+      selectedExchangeRateOrigin = widget.transaction!.exchangeRateOrigin;
       selectedAmount = widget.transaction!.amount.abs();
       selectedType = widget.transaction!.type;
       selectedPeriodLength = widget.transaction!.periodLength ?? 1;
@@ -772,43 +1184,15 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         setSelectedType(transactionTypeDisplayToEnum[widget.selectedType]);
       }
 
-      _titleInputController = new TextEditingController();
-      _noteInputController = new LinkHighlighter();
+      _titleInputController = new TextEditingController(
+          text: widget.templateTransaction?.name);
+      _noteInputController =
+          new LinkHighlighter(initialText: widget.templateTransaction?.note);
 
       Future.delayed(Duration(milliseconds: 0), () async {
-        if (widget.transferBalancePopup) {
-          openTransferBalancePopup();
-          return;
-        }
-        await premiumPopupAddTransaction(context);
-        if (widget.startInitialAddTransactionSequence == false) return;
-        if (appStateSettings["askForTransactionTitle"]) {
-          openBottomSheet(
-            context,
-            // Only allow full snap when entering a title
-            popupWithKeyboard: true,
-            SelectTitle(
-              selectedTitle: selectedTitle,
-              setSelectedNote: setSelectedNoteController,
-              setSelectedTitle: setSelectedTitleController,
-              setSelectedCategory: setSelectedCategory,
-              setSelectedSubCategory: setSelectedSubCategory,
-              next: () {
-                afterSetTitle();
-              },
-              noteInputController: _noteInputController,
-              setSelectedNoteController: setSelectedNoteController,
-              setSelectedDateTime: (DateTime date) {
-                setState(() {
-                  selectedDate = date;
-                });
-              },
-              selectedDate: widget.selectedDate,
-            ),
-          );
-        } else {
-          afterSetTitle();
-        }
+        if (widget.startInitialAddTransactionSequence == false ||
+            widget.templateTransaction != null) return;
+        runInitialPrompts();
       });
     }
     if (widget.selectedBudget != null) {
@@ -854,6 +1238,29 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     if (widget.selectedNotes != null) {
       setSelectedNoteController(widget.selectedNotes ?? "");
     }
+    if (widget.templateTransaction != null) {
+      fillFromTemplate(widget.templateTransaction!);
+    }
+    if (widget.transaction?.linkedTransactionFk != null) {
+      selectedLinkTargetPk = widget.transaction!.linkedTransactionFk;
+      selectedLinkType = widget.transaction!.linkType ?? TransactionLinkType.refund;
+    } else if (widget.linkTarget != null) {
+      selectedLinkTargetPk = widget.linkTarget!.transactionPk;
+      selectedLinkTarget = widget.linkTarget;
+      selectedLinkType = widget.linkType;
+    }
+    if (selectedLinkTargetPk != null && selectedLinkTarget == null) {
+      database.tryGetTransactionFromPk(selectedLinkTargetPk!).then((target) {
+        if (mounted) setState(() => selectedLinkTarget = target);
+      });
+    }
+    if (widget.transaction != null) {
+      linkedRowsSubscription =
+          watchLinkedRowsOf(database, widget.transaction!.transactionPk)
+              .listen((rows) {
+        if (mounted) setState(() => linkedRows = rows);
+      });
+    }
     if (widget.transaction == null) {
       Future.delayed(Duration.zero, () {
         transactionInitial = createTransaction();
@@ -861,6 +1268,53 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     }
 
     setState(() {});
+  }
+
+  @override
+  void dispose() {
+    linkedRowsSubscription?.cancel();
+    super.dispose();
+  }
+
+  // Fills the fields from a transaction to copy, the way edit mode does, and
+  // keeps the date and key of a new transaction. The categories and budget
+  // load afterwards; the initial snapshot is retaken then, so leaving without
+  // changes shows no discard dialog.
+  void fillFromTemplate(Transaction template) {
+    selectedTitle = template.name;
+    selectedAmount = template.amount.abs();
+    selectedIncome = template.income;
+    bool walletExists = Provider.of<AllWallets>(context, listen: false)
+            .indexedByPk[template.walletFk] !=
+        null;
+    if (walletExists) selectedWalletPk = template.walletFk;
+    selectedPayer = template.transactionOwnerEmail;
+    selectedBudgetPk = template.sharedReferenceBudgetPk;
+    selectedObjectivePk = template.objectiveFk;
+    selectedObjectiveLoanPk = template.objectiveLoanFk;
+    selectedExcludedBudgetPks = [...?template.budgetFksExclude];
+    Future.delayed(Duration.zero, () async {
+      TransactionCategory? category =
+          await database.getCategoryInstanceOrNull(template.categoryFk);
+      TransactionCategory? subCategory = template.subCategoryFk == null
+          ? null
+          : await database.getCategoryInstanceOrNull(template.subCategoryFk!);
+      Budget? budget;
+      try {
+        if (template.sharedReferenceBudgetPk != null)
+          budget = await database
+              .getBudgetInstance(template.sharedReferenceBudgetPk!);
+      } catch (e) {}
+      if (!mounted) return;
+      setState(() {
+        selectedCategory = category;
+        selectedSubCategory = category == null ? null : subCategory;
+        selectedBudget = budget;
+        selectedBudgetPk = budget?.budgetPk;
+        selectedBudgetIsShared = budget?.sharedKey != null;
+      });
+      transactionInitial = createTransaction();
+    });
   }
 
   updateInitial() async {
@@ -900,51 +1354,232 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     }
   }
 
-  Future afterSetTitle() async {
-    MainAndSubcategory mainAndSubcategory = await selectCategorySequence(
-      context,
-      selectedCategory: selectedCategory,
-      setSelectedCategory: (TransactionCategory category) {
-        setSelectedCategory(category,
-            setIncome: initiallySettingSelectedIncome == false);
-      },
-      selectedSubCategory: selectedSubCategory,
-      setSelectedSubCategory: setSelectedSubCategory,
-      setSelectedIncome: (value) {
-        setSelectedIncome(value == true, initiallySetting: value != null);
-      },
-      skipIfSet: true,
-      selectedIncomeInitial: null,
-      extraWidgetAfter: Column(
-        children: [
-          SelectAddedBudget(
-            setSelectedBudget: setSelectedBudgetPk,
-            selectedBudgetPk: selectedBudgetPk,
-            extraHorizontalPadding: 13,
-            wrapped: false,
-          ),
-          SelectObjective(
-            setSelectedObjective: setSelectedObjectivePk,
-            selectedObjectivePk: selectedObjectivePk,
-            extraHorizontalPadding: 13,
-            wrapped: false,
-            objectiveType: ObjectiveType.goal,
-          ),
-        ],
-      ),
+  // Asks for each enabled step in turn (More → Transactions → Add
+  // Transaction Steps). Closing a step's sheet ends the sequence and leaves
+  // the full form open. After the last step the transaction is saved when
+  // that setting is on and a category and amount are set.
+  Future<void> runInitialPrompts() async {
+    List<String> steps = promptsToRun(
+      appStateSettings,
+      walletCount: Provider.of<AllWallets>(context, listen: false).list.length,
+      dateGiven: widget.selectedDate != null,
     );
-
-    if (mainAndSubcategory.main != null &&
-        mainAndSubcategory.ignoredSubcategorySelection == false) {
-      selectAmountPopup(
-        next: () async {
-          await addTransaction();
-          popRoute(context);
-          popRoute(context);
-        },
-        nextLabel: textAddTransaction,
-      );
+    bool saveAtEnd = appStateSettings["addTransactionAfterPrompts"] != false;
+    for (int i = 0; i < steps.length; i++) {
+      if (!mounted) return;
+      String nextLabel = nextStepLabelKey(
+              i + 1 < steps.length ? steps[i + 1] : null,
+              saveAtEnd: saveAtEnd)
+          .tr();
+      bool completed = await runPromptStep(steps[i], nextLabel);
+      if (!completed) return;
+      // A deposit word in the title picks the Deposits category, and the category step then asks
+      // only for its subcategory.
+      if (steps[i] == promptTitle) await maybePickDeposits(selectedTitle ?? "");
     }
+    if (!mounted || steps.isEmpty) return;
+    if (saveAtEnd && selectedCategory != null && selectedAmount != null) {
+      bool result = await addTransaction();
+      if (result && mounted) popRoute(context);
+    }
+  }
+
+  // Runs one step and returns whether it was completed rather than closed.
+  Future<bool> runPromptStep(String step, String nextLabel) async {
+    switch (step) {
+      case promptTitle:
+        bool advanced = false;
+        await openBottomSheet(
+          context,
+          // Only allow full snap when entering a title
+          popupWithKeyboard: true,
+          SelectTitle(
+            selectedTitle: selectedTitle,
+            setSelectedNote: setSelectedNoteController,
+            setSelectedTitle: setSelectedTitleController,
+            setSelectedCategory: setSelectedCategory,
+            setSelectedSubCategory: setSelectedSubCategory,
+            next: () {
+              advanced = true;
+            },
+            nextLabel: nextLabel,
+            noteInputController: _noteInputController,
+            setSelectedNoteController: setSelectedNoteController,
+            setSelectedDateTime: (DateTime date) {
+              setState(() {
+                selectedDate = date;
+              });
+            },
+            selectedDate: widget.selectedDate,
+          ),
+        );
+        return advanced;
+      case promptCategory:
+        MainAndSubcategory mainAndSubcategory = await selectCategorySequence(
+          context,
+          selectedCategory: selectedCategory,
+          setSelectedCategory: (TransactionCategory category) {
+            setSelectedCategory(category,
+                setIncome: initiallySettingSelectedIncome == false);
+          },
+          selectedSubCategory: selectedSubCategory,
+          setSelectedSubCategory: setSelectedSubCategory,
+          setSelectedIncome: (value) {
+            setSelectedIncome(value == true, initiallySetting: value != null);
+          },
+          skipIfSet: true,
+          selectedIncomeInitial: null,
+        );
+        return mainAndSubcategory.main != null &&
+            mainAndSubcategory.ignoredSubcategorySelection == false;
+      case promptAmount:
+        bool advanced = false;
+        await selectAmountPopup(
+          next: () {
+            advanced = true;
+            popRoute(context);
+          },
+          nextLabel: nextLabel,
+        );
+        return advanced;
+      case promptDate:
+        DateTime? date = await showCustomDatePicker(context, selectedDate,
+            confirmText: nextLabel);
+        if (date == null) return false;
+        setState(() {
+          selectedDate = date.copyWith(
+              hour: selectedDate.hour, minute: selectedDate.minute);
+        });
+        return true;
+      case promptTime:
+        TimeOfDay? time = await showCustomTimePicker(
+          context,
+          TimeOfDay(hour: selectedDate.hour, minute: selectedDate.minute),
+          confirmText: nextLabel,
+        );
+        if (time == null) return false;
+        setState(() {
+          selectedDate =
+              selectedDate.copyWith(hour: time.hour, minute: time.minute);
+        });
+        return true;
+      case promptNote:
+        bool advanced = false;
+        await openBottomSheet(
+          context,
+          popupWithKeyboard: true,
+          PopupFramework(
+            title: "add-note".tr(),
+            child: Column(
+              children: [
+                TransactionNotesTextInput(
+                  noteInputController: _noteInputController,
+                  setNotesInputFocused: (_) {},
+                  setSelectedNoteController: setSelectedNoteController,
+                ),
+                SizedBox(height: 15),
+                Button(
+                  label: nextLabel,
+                  onTap: () {
+                    advanced = true;
+                    popRoute(context);
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+        return advanced;
+      case promptAccount:
+        TransactionWallet? wallet = await selectWalletPopup(
+          context,
+          selectedWallet: Provider.of<AllWallets>(context, listen: false)
+              .indexedByPk[selectedWalletPk],
+          allowEditWallet: false,
+        );
+        if (wallet == null) return false;
+        setSelectedWalletPk(wallet.walletPk);
+        return true;
+      case promptBudget:
+        dynamic budget = await selectAddableBudgetPopup(context);
+        if (budget == null) return false;
+        setSelectedBudgetPk(budget is Budget ? budget : null);
+        return true;
+      case promptGoal:
+      case promptLoan:
+        bool isLoan = step == promptLoan;
+        dynamic objective = await selectObjectivePopup(
+          context,
+          objectiveType: isLoan ? ObjectiveType.loan : ObjectiveType.goal,
+        );
+        if (objective == null) return false;
+        String? objectivePk = objective is Objective
+            ? objective.objectivePk
+            : null;
+        if (isLoan)
+          setSelectedLoanObjectivePk(objectivePk);
+        else
+          setSelectedObjectivePk(objectivePk);
+        return true;
+      case promptOptionalParams:
+        bool advanced = false;
+        await openBottomSheet(
+          context,
+          PopupFramework(
+            title: "budget-goal-and-loan".tr(),
+            hasPadding: false,
+            child: StatefulBuilder(builder: (context, setSheetState) {
+              return Column(
+                children: [
+                  SelectAddedBudget(
+                    setSelectedBudget: (budget, {bool isSharedBudget = false}) {
+                      setSelectedBudgetPk(budget,
+                          isSharedBudget: isSharedBudget);
+                      setSheetState(() {});
+                    },
+                    selectedBudgetPk: selectedBudgetPk,
+                    extraHorizontalPadding: 13,
+                    wrapped: false,
+                  ),
+                  SelectObjective(
+                    setSelectedObjective: (pk) {
+                      setSelectedObjectivePk(pk);
+                      setSheetState(() {});
+                    },
+                    selectedObjectivePk: selectedObjectivePk,
+                    extraHorizontalPadding: 13,
+                    wrapped: false,
+                    objectiveType: ObjectiveType.goal,
+                  ),
+                  SelectObjective(
+                    setSelectedObjective: (pk) {
+                      setSelectedLoanObjectivePk(pk);
+                      setSheetState(() {});
+                    },
+                    selectedObjectivePk: selectedObjectiveLoanPk,
+                    extraHorizontalPadding: 13,
+                    wrapped: false,
+                    objectiveType: ObjectiveType.loan,
+                  ),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 18, vertical: 10),
+                    child: Button(
+                      label: nextLabel,
+                      onTap: () {
+                        advanced = true;
+                        popRoute(context);
+                      },
+                    ),
+                  ),
+                ],
+              );
+            }),
+          ),
+        );
+        return advanced;
+    }
+    return true;
   }
 
   selectAmountPopup({VoidCallback? next, String? nextLabel}) async {
@@ -956,7 +1591,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         hasPadding: false,
         underTitleSpace: false,
         child: SelectAmount(
-          enableWalletPicker: true,
+          // Cashcaval: a transaction added from a bank row keeps the linked account.
+          enableWalletPicker: widget.fromExternalTransaction == null,
           selectedWalletPk: selectedWalletPk,
           setSelectedWalletPk: setSelectedWalletPk,
           padding: EdgeInsetsDirectional.symmetric(horizontal: 18),
@@ -999,27 +1635,24 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   //   }
   // }
 
+  // Opens the Transfer Balance page with this page's account, amount, date,
+  // title and loan. This page closes after a completed transfer.
   Future openTransferBalancePopup() async {
     bool? initialIsNegative;
     if (selectedObjectiveLoanPk != null) {
       initialIsNegative = selectedIncome;
     }
-    dynamic result = await openBottomSheet(
+    bool transferred = await openTransferBalancePage(
       context,
-      fullSnap: true,
-      TransferBalancePopup(
-        allowEditWallet: true,
-        wallet: Provider.of<AllWallets>(context, listen: false)
-            .indexedByPk[appStateSettings["selectedWalletPk"]]!,
-        showAllEditDetails: true,
-        initialAmount: selectedAmount,
-        initialDate: selectedDate,
-        initialTitle: selectedTitle,
-        initialObjectiveLoanPk: selectedObjectiveLoanPk,
-        initialIsNegative: initialIsNegative,
-      ),
+      walletFrom: Provider.of<AllWallets>(context, listen: false)
+          .indexedByPk[selectedWalletPk],
+      initialAmount: selectedAmount,
+      initialDate: selectedDate,
+      initialTitle: selectedTitle,
+      initialObjectiveLoanPk: selectedObjectiveLoanPk,
+      initialIsNegative: initialIsNegative,
     );
-    if (result == true) {
+    if (transferred) {
       popRoute(context);
     }
   }
@@ -1074,6 +1707,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           tryToCompleteSearch: true,
           setSelectedTitle: (title) {
             setSelectedTitle(title, setInput: false);
+            maybePickDeposits(title);
           },
           titleInputController: _titleInputController,
           setSelectedCategory: setSelectedCategory,
@@ -1090,8 +1724,17 @@ class _AddTransactionPageState extends State<AddTransactionPage>
               });
             },
             setSelectedNoteController: setSelectedNoteController,
+            onScanReceipt: canScanReceipt ? scanReceipt : null,
           ),
         ),
+        if (selectedTagPks != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: 10),
+            child: TagPicker(
+              selectedTagPks: selectedTagPks!,
+              onChanged: (tagPks) => setState(() => selectedTagPks = tagPks),
+            ),
+          ),
       ],
     );
 
@@ -1115,11 +1758,17 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                     initialSelectedTime: TimeOfDay(
                         hour: selectedDate.hour, minute: selectedDate.minute),
                     setSelectedDate: (date) {
-                      selectedDate = date;
+                      setState(() {
+                        selectedDate = date;
+                        refreshRepeatEndFromCount();
+                      });
                     },
                     setSelectedTime: (time) {
-                      selectedDate = selectedDate.copyWith(
-                          hour: time.hour, minute: time.minute);
+                      setState(() {
+                        selectedDate = selectedDate.copyWith(
+                            hour: time.hour, minute: time.minute);
+                        refreshRepeatEndFromCount();
+                      });
                     },
                   ),
                 ),
@@ -1240,7 +1889,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                               selectedPeriodLength;
                                           this.selectedRecurrenceDisplay =
                                               selectedRecurrenceDisplay;
-                                          setState(() {});
+                                          setState(() {
+                                            refreshRepeatEndFromCount();
+                                          });
                                         },
                                       ),
                                     );
@@ -1276,7 +1927,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                             selectedRecurrenceEnum;
                                         this.selectedRecurrenceDisplay =
                                             selectedRecurrenceDisplay;
-                                        setState(() {});
+                                        setState(() {
+                                          refreshRepeatEndFromCount();
+                                        });
                                       },
                                     );
                                   },
@@ -1322,6 +1975,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                         ? "until-goal-reached".tr()
                                         : "until-forever".tr(),
                                 showPlaceHolderWhenTextEquals: "",
+                                addTappableBackground: true,
+                                dimmed: selectedRepeatCount != null,
                                 onTap: () {
                                   selectEndDate(context);
                                 },
@@ -1334,38 +1989,40 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                     vertical: 0, horizontal: 5),
                               ),
                             ),
-                            Builder(builder: (context) {
-                              int? numberRepeats = widget.transaction
-                                          ?.createdAnotherFutureTransaction ==
-                                      true
-                                  ? null
-                                  : countTransactionOccurrences(
-                                      type: selectedType,
-                                      reoccurrence: selectedRecurrenceEnum,
-                                      periodLength: selectedPeriodLength,
-                                      dateCreated: selectedDate,
-                                      endDate: selectedEndDate,
-                                    );
-                              return AnimatedSizeSwitcher(
-                                child: numberRepeats != null
-                                    ? Padding(
-                                        padding: const EdgeInsetsDirectional
-                                            .symmetric(horizontal: 4),
-                                        child: TextFont(
-                                          key: ValueKey(1),
-                                          fontSize: 14.5,
-                                          textColor:
-                                              getColor(context, "textLight"),
-                                          text: "( ×" +
-                                              numberRepeats.toString() +
-                                              " )",
-                                        ),
-                                      )
-                                    : Container(
-                                        key: ValueKey(2),
-                                      ),
-                              );
-                            }),
+                            if (widget.transaction
+                                    ?.createdAnotherFutureTransaction !=
+                                true)
+                              Builder(builder: (context) {
+                                int? derivedCount = countTransactionOccurrences(
+                                  type: selectedType,
+                                  reoccurrence: selectedRecurrenceEnum,
+                                  periodLength: selectedPeriodLength,
+                                  dateCreated: selectedDate,
+                                  endDate: selectedEndDate,
+                                );
+                                int? shownCount = selectedEndDate == null
+                                    ? null
+                                    : selectedRepeatCount ?? derivedCount;
+                                return TappableTextEntry(
+                                  title: shownCount == null
+                                      ? ""
+                                      : "×" + shownCount.toString(),
+                                  placeholder: "×?",
+                                  showPlaceHolderWhenTextEquals: "",
+                                  addTappableBackground: true,
+                                  dimmed: selectedRepeatCount == null,
+                                  onTap: () {
+                                    selectRepeatCount(context, shownCount);
+                                  },
+                                  fontSize: 23,
+                                  fontWeight: FontWeight.bold,
+                                  internalPadding:
+                                      EdgeInsetsDirectional.symmetric(
+                                          vertical: 5, horizontal: 4),
+                                  padding: EdgeInsetsDirectional.symmetric(
+                                      vertical: 0, horizontal: 5),
+                                );
+                              }),
                             AnimatedSizeSwitcher(
                               child: selectedEndDate != null
                                   ? Opacity(
@@ -1393,7 +2050,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                 ),
               ),
               // Wallet picker is in Select Amount... consider removing?
-              Provider.of<AllWallets>(context).list.length <= 1
+              // Cashcaval: the banner names the locked account of a bank row (EA-26).
+              Provider.of<AllWallets>(context).activeWith(selectedWalletPk).length <= 1 ||
+                      widget.fromExternalTransaction != null
                   ? SizedBox.shrink()
                   : HorizontalBreakAbove(
                       enabled: enableDoubleColumn(context),
@@ -1413,7 +2072,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                               ),
                             );
                           },
-                          items: Provider.of<AllWallets>(context).list,
+                          items: Provider.of<AllWallets>(context).activeWith(selectedWalletPk),
                           getSelected: (TransactionWallet wallet) {
                             return getSelectedWallet(listen: false)?.walletPk ==
                                 wallet.walletPk;
@@ -1515,9 +2174,6 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                     getSelected: (String item) {
                       return selectedPayer == item;
                     },
-                    onLongPress: (String item) {
-                      memberPopup(context, item);
-                    },
                   ),
                 ),
               ),
@@ -1558,12 +2214,6 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       widget.transaction?.budgetFksExclude != null,
                   child: Column(
                     children: [
-                      HorizontalBreakAbove(
-                        enabled: enableDoubleColumn(context),
-                        child: StickyLabelDivider(
-                          info: "exclude-from-budget".tr(),
-                        ),
-                      ),
                       SelectExcludeBudget(
                         setSelectedExcludedBudgets:
                             setSelectedExcludedBudgetPks,
@@ -1571,6 +2221,27 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       ),
                     ],
                   )),
+              // A link shows above More Options; without one, the row to make one is in More
+              // Options.
+              AnimatedExpanded(
+                expand: showLinkedToRow && selectedLinkTargetPk != null,
+                child: LinkedToRow(
+                  target: selectedLinkTarget,
+                  type: selectedLinkType,
+                  rowDate: selectedDate,
+                  onTap: pickLinkTarget,
+                ),
+              ),
+              if (widget.transaction != null && linkedRows.isNotEmpty)
+                RefundsCard(target: widget.transaction!, linked: linkedRows),
+              // Cashcaval: the bank rows that saw the transaction (EA-30). A composite's items leave it to
+              // the composite's editor.
+              if (widget.transaction != null &&
+                  widget.transaction!.compositeFk == null)
+                ExternalTransactionChip(
+                  entry: CashcavalEntryRef(
+                      transactionPk: widget.transaction!.transactionPk),
+                ),
               AnimatedSizeSwitcher(
                 child: showMoreOptions == false
                     ? Padding(
@@ -1588,6 +2259,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                     : Column(
                         key: ValueKey(2),
                         children: [
+                          LabeledHorizontalBreak(label: "more-options".tr()),
+                          if (showLinkedToRow && selectedLinkTargetPk == null)
+                            LinkedToRow(
+                              target: null,
+                              type: selectedLinkType,
+                              onTap: pickLinkTarget,
+                            ),
                           HorizontalBreakAbove(
                             enabled: enableDoubleColumn(context) &&
                                 (selectedType == null ||
@@ -1624,20 +2302,66 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                       icon: appStateSettings["outlinedIcons"]
                                           ? Icons.file_copy_outlined
                                           : Icons.file_copy_rounded,
-                                      label: "duplicate".tr(),
-                                      onTap: () async {
-                                        bool result = await addTransaction();
-                                        if (result) popRoute(context);
-                                        duplicateTransaction(context,
-                                            widget.transaction!.transactionPk);
-                                      },
-                                      onLongPress: () async {
-                                        bool result = await addTransaction();
-                                        if (result) popRoute(context);
-                                        duplicateTransaction(context,
-                                            widget.transaction!.transactionPk,
-                                            useCurrentDate: true);
-                                      },
+                                      label: "duplicate-and-edit".tr(),
+                                      onTap: () => duplicateAndEdit(
+                                          useCurrentDate: false),
+                                      onLongPress: () => duplicateAndEdit(
+                                          useCurrentDate: true),
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .secondaryContainer,
+                                      textColor: Theme.of(context)
+                                          .colorScheme
+                                          .onSecondaryContainer,
+                                    ),
+                                  ),
+                                if (widget.transaction != null &&
+                                    canSplit(widget.transaction!) &&
+                                    selectedType == null)
+                                  Padding(
+                                    padding: const EdgeInsetsDirectional.only(
+                                      start: 22,
+                                      end: 22,
+                                      bottom: 8,
+                                      top: 5,
+                                    ),
+                                    child: Button(
+                                      key: const ValueKey("split-into-items"),
+                                      flexibleLayout: true,
+                                      icon: appStateSettings["outlinedIcons"]
+                                          ? Icons.call_split_outlined
+                                          : Icons.call_split_rounded,
+                                      label: "split-into-items".tr(),
+                                      onTap: splitIntoItems,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .secondaryContainer,
+                                      textColor: Theme.of(context)
+                                          .colorScheme
+                                          .onSecondaryContainer,
+                                    ),
+                                  ),
+                                if (widget.transaction != null &&
+                                    linkedRows.isEmpty &&
+                                    selectedLinkTargetPk == null &&
+                                    selectedType == null &&
+                                    canAddRefund(widget.transaction!))
+                                  Padding(
+                                    padding: const EdgeInsetsDirectional.only(
+                                      start: 22,
+                                      end: 22,
+                                      bottom: 8,
+                                      top: 5,
+                                    ),
+                                    child: Button(
+                                      key: const ValueKey("add-refund"),
+                                      flexibleLayout: true,
+                                      icon: appStateSettings["outlinedIcons"]
+                                          ? Icons.undo_outlined
+                                          : Icons.undo_rounded,
+                                      label: "add-refund".tr(),
+                                      onTap: () =>
+                                          openAddRefund(context, widget.transaction!),
                                       color: Theme.of(context)
                                           .colorScheme
                                           .secondaryContainer,
@@ -1647,15 +2371,6 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                     ),
                                   ),
                               ],
-                            ),
-                          ),
-                          HorizontalBreakAbove(
-                            enabled: enableDoubleColumn(context),
-                            child: Padding(
-                              padding: const EdgeInsetsDirectional.only(top: 4),
-                              child: StickyLabelDivider(
-                                info: "exclude-from-budget".tr(),
-                              ),
                             ),
                           ),
                           SelectExcludeBudget(
@@ -1730,6 +2445,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     );
 
     bool enableBalanceTransferTab = widget.transaction == null &&
+        widget.templateTransaction == null &&
         Provider.of<AllWallets>(context).indexedByPk.keys.length > 1;
 
     Widget transactionAmountAndCategoryHeader = AnimatedContainer(
@@ -1758,7 +2474,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                     flex: 2,
                     child: IncomeExpenseTabSelector(
                       hasBorderRadius: false,
-                      onTabChanged: setSelectedIncome,
+                      onTabChanged: onIncomeTabChanged,
                       initialTabIsIncome: selectedIncome,
                       syncWithInitial: true,
                       color: categoryColor,
@@ -1770,7 +2486,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                   selectedType == TransactionSpecialType.credit
                               ? "borrowed".tr()
                               : selectedCategory?.categoryPk == "0"
-                                  ? "transfer-in".tr()
+                                  ? "incoming".tr()
                                   : null,
                       incomeIconColor: isAddedToLoanObjective ||
                               selectedType == TransactionSpecialType.debt ||
@@ -1783,7 +2499,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                   selectedType == TransactionSpecialType.credit
                               ? "lent".tr()
                               : selectedCategory?.categoryPk == "0"
-                                  ? "transfer-out".tr()
+                                  ? "outgoing".tr()
                                   : null,
                       expenseIconColor: isAddedToLoanObjective ||
                               selectedType == TransactionSpecialType.debt ||
@@ -1812,8 +2528,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                 isIncome: true,
                                 customIcon: Icon(
                                   appStateSettings["outlinedIcons"]
-                                      ? Icons.compare_arrows_outlined
-                                      : Icons.compare_arrows_rounded,
+                                      ? Icons.swap_horiz_outlined
+                                      : Icons.swap_horiz_rounded,
                                 ),
                               ),
                             ),
@@ -1954,7 +2670,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                 ),
                               ),
                             ),
-                            Provider.of<AllWallets>(context).list.length <= 1 ||
+                            Provider.of<AllWallets>(context).activeWith(selectedWalletPk).length <= 1 ||
                                     selectedWalletPk ==
                                         appStateSettings["selectedWalletPk"] ||
                                     ((getSelectedWallet(listen: true)
@@ -1984,13 +2700,14 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                       alignment: AlignmentDirectional.centerEnd,
                                       child: TextFont(
                                         textAlign: TextAlign.end,
+                                        // At the rate of the date or the fixed rate.
                                         text: convertToMoney(
                                           Provider.of<AllWallets>(context),
-                                          (selectedAmount ?? 0) *
-                                              (amountRatioToPrimaryCurrencyGivenPk(
-                                                  Provider.of<AllWallets>(
-                                                      context),
-                                                  selectedWalletPk)),
+                                          transactionAmountInTotal(
+                                            Provider.of<AllWallets>(context),
+                                            createTransaction(),
+                                            rates: watchDatedRatesOf(context),
+                                          ).abs(),
                                         ),
                                         fontSize: 18,
                                         maxLines: 1,
@@ -2015,7 +2732,11 @@ class _AddTransactionPageState extends State<AddTransactionPage>
               selectedCategoryPk: selectedCategory!.categoryPk,
               selectedSubCategoryPk: selectedSubCategory?.categoryPk,
               padding: const EdgeInsetsDirectional.only(bottom: 6),
-            )
+            ),
+          TransactionRateLine(
+            transaction: createTransaction(),
+            onChanged: setSelectedExchangeRate,
+          ),
         ],
       ),
     );
@@ -2085,7 +2806,26 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       ? Icons.delete_outlined
                       : Icons.delete_rounded),
                 )
-              : SizedBox.shrink()
+              : IconButton(
+                  padding: EdgeInsetsDirectional.all(15),
+                  tooltip: "adding-transactions".tr(),
+                  onPressed: () async {
+                    await openBottomSheet(
+                      context,
+                      PopupFramework(
+                        title: "adding-transactions".tr(),
+                        hasPadding: false,
+                        child: AddingTransactionsSettings(),
+                      ),
+                    );
+                    // The sheet's switches skip the global rebuild, so the
+                    // page refreshes itself to follow them.
+                    if (mounted) setState(() {});
+                  },
+                  icon: Icon(appStateSettings["outlinedIcons"]
+                      ? Icons.more_vert_outlined
+                      : Icons.more_vert_rounded),
+                )
         ],
         overlay: MinimizeKeyboardFABOverlay(isEnabled: notesInputFocused),
         staticOverlay: Align(
@@ -2097,6 +2837,11 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                   child: selectedCategory == null
                       ? Button(
                           hasBottomExtraSafeArea: true,
+                          expandToFillBottomExtraSafeArea: true,
+                          customBorderRadius: bottomBarBorderRadius,
+                          color: Theme.of(context).colorScheme.tertiaryContainer,
+                          textColor:
+                              Theme.of(context).colorScheme.onTertiaryContainer,
                           label: "select-category".tr(),
                           onTap: () {
                             selectCategorySequence(
@@ -2113,6 +2858,14 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       : selectedAmount == null
                           ? Button(
                               hasBottomExtraSafeArea: true,
+                              expandToFillBottomExtraSafeArea: true,
+                              customBorderRadius: bottomBarBorderRadius,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .tertiaryContainer,
+                              textColor: Theme.of(context)
+                                  .colorScheme
+                                  .onTertiaryContainer,
                               label: "enter-amount".tr(),
                               onTap: () {
                                 selectAmountPopup();
@@ -2120,6 +2873,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                             )
                           : Button(
                               hasBottomExtraSafeArea: true,
+                              expandToFillBottomExtraSafeArea: true,
+                              customBorderRadius: bottomBarBorderRadius,
                               label: widget.transaction != null
                                   ? "save-changes".tr()
                                   : textAddTransaction ?? "",
@@ -2178,6 +2933,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           ),
         ),
         listWidgets: [
+          // Cashcaval: the bank row a new transaction is added from (EA-26).
+          if (widget.fromExternalTransaction != null)
+            ExternalAddBanner(source: widget.fromExternalTransaction!),
           enableDoubleColumn(context) == false
               ? transactionAmountAndCategoryHeader
               : SizedBox.shrink(),
@@ -2433,6 +3191,12 @@ class _DateButtonState extends State<DateButton> {
   }
 }
 
+/// Returns how many title suggestions the title sheet shows: three when
+/// Suggested Titles is set to up to three, otherwise one.
+int titleSuggestionLimit(Map<String, dynamic> settings) {
+  return settings["initialPromptRecommendedTitles"] == 1 ? 3 : 1;
+}
+
 class SelectTitle extends StatefulWidget {
   SelectTitle({
     Key? key,
@@ -2447,6 +3211,7 @@ class SelectTitle extends StatefulWidget {
     required this.setSelectedNoteController,
     this.next,
     this.disableAskForNote = false,
+    this.nextLabel,
     this.customTitleInputWidgetBuilder,
   }) : super(key: key);
   final Function(String) setSelectedTitle;
@@ -2460,6 +3225,8 @@ class SelectTitle extends StatefulWidget {
   final dynamic Function(String, {bool setInput}) setSelectedNoteController;
   final VoidCallback? next;
   final bool disableAskForNote;
+  // The label of the button that leads to the next step.
+  final String? nextLabel;
   final Widget Function(FocusNode enterTitleFocus)?
       customTitleInputWidgetBuilder;
 
@@ -2471,11 +3238,67 @@ class _SelectTitleState extends State<SelectTitle> {
   int selectedIndex = 0;
   String selectedText = "";
   TransactionAssociatedTitleWithCategory? selectedAssociatedTitle;
+  // Holds the suggestions after the first when Suggested Titles is set to up to three.
+  List<TransactionAssociatedTitleWithCategory> moreSuggestions = [];
   DateTime selectedDateTime = DateTime.now();
   bool customDateTimeSelected = false;
-  bool get foundFromCategory {
-    return selectedAssociatedTitle?.type == TitleType.CategoryName ||
-        selectedAssociatedTitle?.type == TitleType.SubCategoryName;
+  bool get foundFromCategory => isFromCategory(selectedAssociatedTitle);
+
+  bool isFromCategory(TransactionAssociatedTitleWithCategory? suggestion) {
+    return suggestion?.type == TitleType.CategoryName ||
+        suggestion?.type == TitleType.SubCategoryName;
+  }
+
+  /// Builds the tappable row of [suggestion]. A tap picks it and closes the
+  /// title sheet.
+  Widget suggestionRow(TransactionAssociatedTitleWithCategory suggestion) {
+    void pick() {
+      selectedAssociatedTitle = suggestion;
+      selectTitle();
+    }
+
+    return Padding(
+      padding: EdgeInsetsDirectional.only(top: 13),
+      child: Tappable(
+        borderRadius: 15,
+        color: Colors.transparent,
+        onTap: pick,
+        child: Row(
+          children: [
+            CategoryIcon(
+              categoryPk: "-1",
+              size: 40,
+              category: suggestion.category,
+              margin: EdgeInsetsDirectional.zero,
+              onTap: pick,
+            ),
+            SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextFont(
+                    text: suggestion.category.name,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  if (!isFromCategory(suggestion))
+                    TextFont(
+                      text: "",
+                      richTextSpan: generateSpans(
+                        context: context,
+                        fontSize: 16,
+                        mainText: suggestion.title.title,
+                        boldedText: suggestion.partialTitleString,
+                      ),
+                    ),
+                ],
+              ),
+            )
+          ],
+        ),
+      ),
+    );
   }
 
   FocusNode enterTitleFocus = FocusNode();
@@ -2524,6 +3347,7 @@ class _SelectTitleState extends State<SelectTitle> {
   void resetTitleSearch() {
     setState(() {
       selectedAssociatedTitle = null;
+      moreSuggestions = [];
     });
     // Update the size of the bottom sheet
     Future.delayed(Duration(milliseconds: 300), () {
@@ -2539,7 +3363,8 @@ class _SelectTitleState extends State<SelectTitle> {
               getIsFullScreen(context)
           ? null
           : "enter-title".tr(),
-      outsideExtraWidget: customDateTimeSelected
+      outsideExtraWidget: customDateTimeSelected ||
+              appStateSettings["askForDateTimeWithTitle"] == false
           ? null
           : OutsideExtraWidgetIconButton(
               iconData: appStateSettings["outlinedIcons"]
@@ -2617,11 +3442,13 @@ class _SelectTitleState extends State<SelectTitle> {
                         return;
                       }
 
+                      List<TransactionAssociatedTitleWithCategory>
+                          suggestions =
+                          await database.getSimilarAssociatedTitles(
+                              title: text,
+                              limit: titleSuggestionLimit(appStateSettings));
                       TransactionAssociatedTitleWithCategory?
-                          selectedTitleLocal =
-                          (await database.getSimilarAssociatedTitles(
-                                  title: text, limit: 1))
-                              .firstOrNull;
+                          selectedTitleLocal = suggestions.firstOrNull;
 
                       if (selectedTitleLocal != null) {
                         // Update the size of the bottom sheet
@@ -2630,6 +3457,7 @@ class _SelectTitleState extends State<SelectTitle> {
                         });
                         setState(() {
                           selectedAssociatedTitle = selectedTitleLocal;
+                          moreSuggestions = suggestions.skip(1).toList();
                         });
                       } else {
                         resetTitleSearch();
@@ -2645,62 +3473,15 @@ class _SelectTitleState extends State<SelectTitle> {
                         ? Container(
                             key: ValueKey(0),
                           )
-                        : Container(
+                        : Column(
                             key: ValueKey(
                                 selectedAssociatedTitle?.category.categoryPk),
-                            padding: EdgeInsetsDirectional.only(top: 13),
-                            child: Tappable(
-                              borderRadius: 15,
-                              color: Colors.transparent,
-                              onTap: () {
-                                selectTitle();
-                              },
-                              child: Row(
-                                children: [
-                                  CategoryIcon(
-                                    categoryPk: "-1",
-                                    size: 40,
-                                    category: selectedAssociatedTitle?.category,
-                                    margin: EdgeInsetsDirectional.zero,
-                                    onTap: () {
-                                      selectTitle();
-                                    },
-                                  ),
-                                  SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        TextFont(
-                                          text: selectedAssociatedTitle
-                                                  ?.category.name ??
-                                              "",
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                        !foundFromCategory
-                                            ? TextFont(
-                                                text: "",
-                                                richTextSpan: generateSpans(
-                                                  context: context,
-                                                  fontSize: 16,
-                                                  mainText:
-                                                      selectedAssociatedTitle
-                                                              ?.title.title ??
-                                                          "",
-                                                  boldedText:
-                                                      selectedAssociatedTitle
-                                                          ?.partialTitleString,
-                                                ),
-                                              )
-                                            : Container(),
-                                      ],
-                                    ),
-                                  )
-                                ],
-                              ),
-                            ),
+                            children: [
+                              suggestionRow(selectedAssociatedTitle!),
+                              for (TransactionAssociatedTitleWithCategory suggestion
+                                  in moreSuggestions)
+                                suggestionRow(suggestion),
+                            ],
                           ),
                   ),
                   if (widget.disableAskForNote == false &&
@@ -2748,7 +3529,7 @@ class _SelectTitleState extends State<SelectTitle> {
                   SizedBox(height: 15),
                   widget.next != null
                       ? Button(
-                          label: "select-category".tr(),
+                          label: widget.nextLabel ?? "select-category".tr(),
                           onTap: () {
                             popRoute(context);
                             if (widget.next != null) {
@@ -3040,6 +3821,7 @@ Future<bool> addAssociatedTitles(
         await database.createOrUpdateAssociatedTitle(
           insert: true,
           TransactionAssociatedTitle(
+            archived: false,
             associatedTitlePk: "-1",
             categoryFk: selectedCategory.categoryPk,
             isExactMatch: false,
@@ -3095,7 +3877,10 @@ class _SelectAddedBudgetState extends State<SelectAddedBudget> {
       stream: database.watchAllAddableBudgets(),
       builder: (context, snapshot) {
         if (snapshot.hasData) {
-          if (snapshot.data!.length <= 0) return Container();
+          List<Budget> budgets = activeOrSelected(snapshot.data!,
+              isArchived: (budget) => budget.archived,
+              isSelected: (budget) => budget.budgetPk == selectedBudgetPk);
+          if (budgets.length <= 0) return Container();
           return HorizontalBreakAbove(
             enabled:
                 enableDoubleColumn(context) && widget.horizontalBreak == true,
@@ -3121,7 +3906,7 @@ class _SelectAddedBudgetState extends State<SelectAddedBudget> {
                       routesToPopAfterDelete: RoutesToPopAfterDelete.One,
                     ),
                   ),
-                  items: [null, ...snapshot.data!],
+                  items: [null, ...budgets],
                   getLabel: (Budget? item) {
                     return item?.name ?? "no-budget".tr();
                   },
@@ -3203,7 +3988,11 @@ class _SelectObjectiveState extends State<SelectObjective> {
           objectiveType: widget.objectiveType, archivedLast: true),
       builder: (context, snapshot) {
         if (snapshot.hasData) {
-          if (snapshot.data!.length <= 0) return Container();
+          List<Objective> objectives = activeOrSelected(snapshot.data!,
+              isArchived: (objective) => objective.archived,
+              isSelected: (objective) =>
+                  objective.objectivePk == selectedObjectivePk);
+          if (objectives.length <= 0) return Container();
           return HorizontalBreakAbove(
             enabled:
                 enableDoubleColumn(context) && widget.horizontalBreak == true,
@@ -3230,7 +4019,7 @@ class _SelectObjectiveState extends State<SelectObjective> {
                       routesToPopAfterDelete: RoutesToPopAfterDelete.One,
                     ),
                   ),
-                  items: [null, ...snapshot.data!],
+                  items: [null, ...objectives],
                   getLabel: (Objective? item) {
                     return item?.name ??
                         (widget.objectiveType == ObjectiveType.loan
@@ -3312,21 +4101,21 @@ class _SelectExcludeBudgetState extends State<SelectExcludeBudget> {
       stream: database.watchAllNonAddableBudgets(),
       builder: (context, snapshot) {
         if (snapshot.hasData) {
-          if (snapshot.data!.length <= 0)
-            return Padding(
-              padding: const EdgeInsetsDirectional.only(
-                  start: 17, end: 17, top: 6, bottom: 15),
-              child: Row(
-                children: [
-                  TextFont(
-                    text: "no-budgets-found".tr(),
-                    fontSize: 15,
-                    textAlign: TextAlign.start,
-                  ),
-                ],
+          List<Budget> budgets = activeOrSelected(snapshot.data!,
+              isArchived: (budget) => budget.archived,
+              isSelected: (budget) =>
+                  selectedExcludedBudgetPks.contains(budget.budgetPk));
+          // Without automatic budgets there is nothing to exclude from, so the section stays hidden.
+          if (budgets.length <= 0) return SizedBox.shrink();
+          return Column(children: [
+            HorizontalBreakAbove(
+              enabled: enableDoubleColumn(context),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(top: 4),
+                child: StickyLabelDivider(info: "exclude-from-budget".tr()),
               ),
-            );
-          return Padding(
+            ),
+            Padding(
               padding: const EdgeInsetsDirectional.only(top: 5),
               child: SelectChips(
                 wrapped: widget.wrapped ?? enableDoubleColumn(context),
@@ -3346,7 +4135,7 @@ class _SelectExcludeBudgetState extends State<SelectExcludeBudget> {
                     routesToPopAfterDelete: RoutesToPopAfterDelete.One,
                   ),
                 ),
-                items: snapshot.data!,
+                items: budgets,
                 getLabel: (Budget item) {
                   return item.name;
                 },
@@ -3381,7 +4170,9 @@ class _SelectExcludeBudgetState extends State<SelectExcludeBudget> {
                     amount: 0.4,
                   );
                 },
-              ));
+              ),
+            ),
+          ]);
         } else {
           return Container();
         }
@@ -3435,6 +4226,44 @@ class HorizontalBreak extends StatelessWidget {
   }
 }
 
+// Corners of a button that fills the bottom edge of the screen.
+const BorderRadius bottomBarBorderRadius = BorderRadius.only(
+  topLeft: Radius.circular(20),
+  topRight: Radius.circular(20),
+);
+
+// A divider with a centred label, for the start of a section.
+class LabeledHorizontalBreak extends StatelessWidget {
+  const LabeledHorizontalBreak({
+    required this.label,
+    this.padding = const EdgeInsetsDirectional.symmetric(vertical: 10),
+    super.key,
+  });
+  final String label;
+  final EdgeInsetsDirectional padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: padding,
+      child: Row(
+        children: [
+          Expanded(child: HorizontalBreak(padding: EdgeInsetsDirectional.zero)),
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 12),
+            child: TextFont(
+              text: label,
+              fontSize: 13,
+              textColor: getColor(context, "textLight"),
+            ),
+          ),
+          Expanded(child: HorizontalBreak(padding: EdgeInsetsDirectional.zero)),
+        ],
+      ),
+    );
+  }
+}
+
 void deleteTransactionPopup(
   BuildContext context, {
   required Transaction transaction,
@@ -3443,11 +4272,51 @@ void deleteTransactionPopup(
 }) async {
   String? transactionName =
       await getTransactionLabel(transaction, category: category);
-  DeletePopupAction? action = await openDeletePopup(
-    context,
-    title: "delete-transaction-question".tr(),
-    subtitle: transactionName,
-  );
+  // An item or a leg of a composite goes through the composite's delete.
+  CompositeSelection selection = await readSelection(database, [transaction]);
+  if (selection.touchesComposites) {
+    if (!context.mounted) return;
+    DeletePopupAction? action = await openCompositeDeletePopup(
+        context, selection,
+        title: "delete-transaction-question".tr(), subtitle: transactionName);
+    if (action != DeletePopupAction.Delete && action != DeletePopupAction.Extra) {
+      return;
+    }
+    if (routesToPopAfterDelete == RoutesToPopAfterDelete.All) {
+      popAllRoutes(context);
+    } else if (routesToPopAfterDelete == RoutesToPopAfterDelete.One) {
+      popRoute(context);
+    }
+    openLoadingPopupTryCatch(() async {
+      await deleteSelection(database, selection,
+          moveToRest: action == DeletePopupAction.Extra);
+    });
+    return;
+  }
+  // A purchase with linked refunds asks whether the refunds stay.
+  List<Transaction> linked =
+      await linkedRowsOf(database, transaction.transactionPk);
+  if (!context.mounted) return;
+  DeletePopupAction? action;
+  bool deleteLinked = false;
+  if (linked.isNotEmpty) {
+    TargetDeleteChoice? choice = await openTargetDeletePopup(
+      context,
+      linked: linked,
+      title: "delete-transaction-question".tr(),
+      subtitle: transactionName,
+      single: transaction,
+    );
+    if (choice == null) return;
+    action = DeletePopupAction.Delete;
+    deleteLinked = choice == TargetDeleteChoice.deleteAll;
+  } else {
+    action = await openDeletePopup(
+      context,
+      title: "delete-transaction-question".tr(),
+      subtitle: transactionName,
+    );
+  }
   if (action == DeletePopupAction.Delete) {
     await checkToDeleteCloselyRelatedBalanceCorrectionTransaction(context,
         transaction: transaction);
@@ -3457,7 +4326,14 @@ void deleteTransactionPopup(
       popRoute(context);
     }
     openLoadingPopupTryCatch(() async {
-      await database.deleteTransaction(transaction.transactionPk);
+      if (deleteLinked) {
+        await database.deleteTransactions([
+          transaction.transactionPk,
+          for (Transaction t in linked) t.transactionPk,
+        ]);
+      } else {
+        await database.deleteTransaction(transaction.transactionPk);
+      }
       openSnackbar(
         SnackbarMessage(
           title: "deleted-transaction".tr(),
@@ -3467,6 +4343,43 @@ void deleteTransactionPopup(
       );
     });
   }
+}
+
+// Asks before deleting rows that belong to composites. It names what happens to each composite that
+// keeps some items, offers Move to Rest when a composite can keep its total, and says when a leg
+// takes its item along. Returns Delete, Extra for Move to Rest, or Cancel.
+Future<DeletePopupAction?> openCompositeDeletePopup(
+  BuildContext context,
+  CompositeSelection selection, {
+  required String title,
+  String? subtitle,
+}) async {
+  List<PartialDelete> partial = await partialDeletesOf(database, selection);
+  if (!context.mounted) return null;
+  AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
+  List<String> lines = [
+    for (PartialDelete p in partial)
+      (p.count == 1 ? "partial-delete-line-one" : "partial-delete-line").tr(args: [
+        if (p.count != 1) p.count.toString(),
+        p.name.trim() == "" ? "receipt".tr() : p.name,
+        convertToMoney(wallets, p.newTotal,
+            currencyKey: wallets.indexedByPk[p.walletPk]?.currency),
+      ]),
+    for (Transaction leg in selection.loneLegs)
+      "leg-deletes-item".tr(args: [
+        selection.headers[selection.itemOfLeg[leg.transactionPk]?.compositeFk]
+                ?.name ??
+            "receipt".tr(),
+      ]),
+  ];
+  return openDeletePopup(
+    context,
+    title: title,
+    subtitle: subtitle,
+    description: lines.isEmpty ? null : lines.join("\n"),
+    extraLabel:
+        partial.any((p) => p.canMoveToRest) ? "move-to-rest".tr() : null,
+  );
 }
 
 Future checkToDeleteCloselyRelatedBalanceCorrectionTransaction(
@@ -3529,15 +4442,80 @@ Future deleteTransactionsPopup(
   required List<String> transactionPks,
   required RoutesToPopAfterDelete routesToPopAfterDelete,
 }) async {
-  DeletePopupAction? action = await openDeletePopup(
-    context,
-    title: "delete-selected-transactions".tr(),
-    subtitle: transactionPks.length.toString() +
-        " " +
-        (transactionPks.length == 1
-            ? "transaction".tr().toLowerCase()
-            : "transactions".tr().toLowerCase()),
-  );
+  // Items and legs of composites go through their composites' delete.
+  CompositeSelection selection = await readSelection(
+      database, await database.getTransactionsFromPk(transactionPks));
+  if (selection.touchesComposites) {
+    if (!context.mounted) return null;
+    DeletePopupAction? action = await openCompositeDeletePopup(
+      context,
+      selection,
+      title: "delete-selected-transactions".tr(),
+      subtitle: transactionPks.length.toString() +
+          " " +
+          (transactionPks.length == 1
+              ? "transaction".tr().toLowerCase()
+              : "transactions".tr().toLowerCase()),
+    );
+    if (action != DeletePopupAction.Delete && action != DeletePopupAction.Extra) {
+      return action;
+    }
+    if (routesToPopAfterDelete == RoutesToPopAfterDelete.All) {
+      popAllRoutes(context);
+    } else if (routesToPopAfterDelete == RoutesToPopAfterDelete.One) {
+      popRoute(context);
+    }
+    openLoadingPopupTryCatch(() async {
+      if (transactionPks.length >= safetySnapshotDeleteThreshold) {
+        await createSafetySnapshot(SafetySnapshotReason.delete);
+      }
+      await deleteSelection(database, selection,
+          moveToRest: action == DeletePopupAction.Extra);
+      openSnackbar(SnackbarMessage(
+        title: "deleted-transactions".tr(),
+        icon: Icons.delete,
+      ));
+    });
+    // Move to Rest still deletes the rows, so callers that clear the selection on Delete do so.
+    return DeletePopupAction.Delete;
+  }
+  // Refunds outside the selection whose purchases it deletes: ask whether they stay.
+  Set<String> selected = transactionPks.toSet();
+  List<Transaction> linkedOutside = [
+    for (Transaction t in await (database.select(database.transactions)
+          ..where((t) => t.linkedTransactionFk.isIn(transactionPks)))
+        .get())
+      if (!selected.contains(t.transactionPk)) t
+  ];
+  if (!context.mounted) return null;
+  String subtitle = transactionPks.length.toString() +
+      " " +
+      (transactionPks.length == 1
+          ? "transaction".tr().toLowerCase()
+          : "transactions".tr().toLowerCase());
+  DeletePopupAction? action;
+  if (linkedOutside.isNotEmpty) {
+    TargetDeleteChoice? choice = await openTargetDeletePopup(
+      context,
+      linked: linkedOutside,
+      title: "delete-selected-transactions".tr(),
+      subtitle: subtitle,
+    );
+    if (choice == null) return DeletePopupAction.Cancel;
+    action = DeletePopupAction.Delete;
+    if (choice == TargetDeleteChoice.deleteAll) {
+      transactionPks = [
+        ...transactionPks,
+        for (Transaction t in linkedOutside) t.transactionPk,
+      ];
+    }
+  } else {
+    action = await openDeletePopup(
+      context,
+      title: "delete-selected-transactions".tr(),
+      subtitle: subtitle,
+    );
+  }
   if (action == DeletePopupAction.Delete) {
     if (routesToPopAfterDelete == RoutesToPopAfterDelete.All) {
       popAllRoutes(context);
@@ -3545,6 +4523,9 @@ Future deleteTransactionsPopup(
       popRoute(context);
     }
     openLoadingPopupTryCatch(() async {
+      if (transactionPks.length >= safetySnapshotDeleteThreshold) {
+        await createSafetySnapshot(SafetySnapshotReason.delete);
+      }
       await database.deleteTransactions(transactionPks);
       openSnackbar(
         SnackbarMessage(
@@ -4065,6 +5046,17 @@ class _SelectCategoryWithIncomeExpenseSelectorState
                       openBottomSheet(context, ReorderCategoriesPopup());
                     },
                   ),
+                DropdownItemMenu(
+                  id: "edit-categories",
+                  label: "edit-categories".tr(),
+                  icon: appStateSettings["outlinedIcons"]
+                      ? Icons.edit_outlined
+                      : Icons.edit_rounded,
+                  action: () async {
+                    popRoute(context);
+                    pushRoute(context, EditCategoriesPage());
+                  },
+                ),
               ],
             ),
       child: Column(
@@ -4133,16 +5125,19 @@ String? getFileIdFromUrl(String url) {
 }
 
 Future<List<int>?> getGoogleDriveFileImageData(String url) async {
+  // Drive answers 404 for a file outside the drive.file scope, such as an attachment Cashew uploaded.
+  bool notGranted = false;
   dynamic result = await openLoadingPopupTryCatch(
     () async {
       String? fileId = getFileIdFromUrl(url);
       if (fileId == null) throw ("No file id found!");
 
-      if (googleUser == null) {
+      if (googleUser == null ||
+          !googleScopes.contains(drive.DriveApi.driveFileScope)) {
         await signInGoogle(drivePermissionsAttachments: true);
       }
 
-      final authHeaders = await googleUser!.authHeaders;
+      final authHeaders = await googleAuthHeaders();
       final authenticateClient = GoogleAuthClient(authHeaders);
       drive.DriveApi driveApi = drive.DriveApi(authenticateClient);
 
@@ -4170,10 +5165,18 @@ Future<List<int>?> getGoogleDriveFileImageData(String url) async {
     },
     onError: (error) {
       loadingProgressKey.currentState?.setProgressPercentage(0);
+      notGranted = error is drive.DetailedApiRequestError && error.status == 404;
       print(error);
     },
   );
   if (result is List<int>) return result;
+  String? fileId = getFileIdFromUrl(url);
+  BuildContext? context = navigatorKey.currentContext;
+  if (notGranted && canPickDriveFiles && fileId != null && context != null) {
+    if (await pickUnreadableDriveFiles(context, [fileId]) > 0) {
+      return getGoogleDriveFileImageData(url);
+    }
+  }
   return null;
 }
 
@@ -4284,11 +5287,14 @@ class TransactionNotesTextInput extends StatefulWidget {
     required this.noteInputController,
     required this.setNotesInputFocused,
     required this.setSelectedNoteController,
+    this.onScanReceipt,
     super.key,
   });
   final TextEditingController noteInputController;
   final Function(bool) setNotesInputFocused;
   final Function(String note, {bool setInput}) setSelectedNoteController;
+  // Cashcaval: starts a receipt scan. The Add attachment row shows a scan button when it is set.
+  final VoidCallback? onScanReceipt;
 
   @override
   State<TransactionNotesTextInput> createState() =>
@@ -4384,73 +5390,123 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
               }
             },
           ),
-          HorizontalBreak(
-            padding: EdgeInsetsDirectional.zero,
-            color: appStateSettings["materialYou"]
-                ? dynamicPastel(
-                    context,
-                    Theme.of(context).colorScheme.secondaryContainer,
-                    amount: 0.1,
-                    inverse: true,
-                  )
-                : getColor(context, "lightDarkAccent"),
-          ),
-          LinkInNotes(
-            color: (appStateSettings["materialYou"]
-                ? Theme.of(context).colorScheme.secondaryContainer
-                : getColor(context, "canvasContainer")),
-            link: "add-attachment".tr(),
-            iconData: appStateSettings["outlinedIcons"]
-                ? Icons.attachment_outlined
-                : Icons.attachment_rounded,
-            iconDataAfter: appStateSettings["outlinedIcons"]
-                ? Icons.add_outlined
-                : Icons.add_rounded,
-            onTap: () async {
-              openBottomSheet(
-                context,
-                // We need to use the custom controller because the ask for title popup uses the default controller
-                // Which we need to control separately
-                useCustomController: true,
-                reAssignBottomSheetControllerGlobal: false,
-                PopupFramework(
-                  title: "add-attachment".tr().capitalizeFirstofEach,
-                  subtitle: "add-attachment-description".tr(),
-                  child: Column(
-                    children: [
-                      if (kIsWeb == false)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(bottom: 13),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButtonStacked(
-                                  filled: false,
-                                  alignStart: true,
-                                  alignBeside: true,
-                                  padding: EdgeInsetsDirectional.symmetric(
-                                      horizontal: 20, vertical: 20),
-                                  text: "take-photo".tr(),
-                                  iconData: appStateSettings["outlinedIcons"]
-                                      ? Icons.camera_alt_outlined
-                                      : Icons.camera_alt_rounded,
-                                  onTap: () async {
-                                    popRoute(context);
-                                    if (await checkLockedFeatureIfInDemoMode(
-                                            context) ==
-                                        true) {
-                                      String? result = await getPhotoAndUpload(
-                                          source: ImageSource.camera);
-                                      if (result != null)
-                                        addAttachmentLinkToNote(result);
-                                    }
-                                  },
+          // The "Add attachment" row is a setting; links already in the note
+          // still show below.
+          if (appStateSettings["hideAddAttachmentButton"] != true) ...[
+            HorizontalBreak(
+              padding: EdgeInsetsDirectional.zero,
+              color: appStateSettings["materialYou"]
+                  ? dynamicPastel(
+                      context,
+                      Theme.of(context).colorScheme.secondaryContainer,
+                      amount: 0.1,
+                      inverse: true,
+                    )
+                  : getColor(context, "lightDarkAccent"),
+            ),
+            LinkInNotes(
+              color: (appStateSettings["materialYou"]
+                  ? Theme.of(context).colorScheme.secondaryContainer
+                  : getColor(context, "canvasContainer")),
+              link: "add-attachment".tr(),
+              iconData: appStateSettings["outlinedIcons"]
+                  ? Icons.attachment_outlined
+                  : Icons.attachment_rounded,
+              iconDataAfter: appStateSettings["outlinedIcons"]
+                  ? Icons.add_outlined
+                  : Icons.add_rounded,
+              extraWidget: widget.onScanReceipt == null
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 6),
+                      child: IconButtonScaled(
+                        key: const ValueKey("add-page-scan-receipt"),
+                        tooltip: "scan-receipt".tr(),
+                        iconData: appStateSettings["outlinedIcons"]
+                            ? Icons.document_scanner_outlined
+                            : Icons.document_scanner_rounded,
+                        iconSize: 22,
+                        scale: 1,
+                        padding: const EdgeInsetsDirectional.symmetric(
+                            horizontal: 10, vertical: 0),
+                        onTap: widget.onScanReceipt!,
+                      ),
+                    ),
+              onTap: () async {
+                openBottomSheet(
+                  context,
+                  // We need to use the custom controller because the ask for title popup uses the default controller
+                  // Which we need to control separately
+                  useCustomController: true,
+                  reAssignBottomSheetControllerGlobal: false,
+                  PopupFramework(
+                    title: "add-attachment".tr().capitalizeFirstofEach,
+                    subtitle: "add-attachment-description".tr(),
+                    child: Column(
+                      children: [
+                        if (kIsWeb == false)
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(bottom: 13),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButtonStacked(
+                                    filled: false,
+                                    alignStart: true,
+                                    alignBeside: true,
+                                    padding: EdgeInsetsDirectional.symmetric(
+                                        horizontal: 20, vertical: 20),
+                                    text: "take-photo".tr(),
+                                    iconData: appStateSettings["outlinedIcons"]
+                                        ? Icons.camera_alt_outlined
+                                        : Icons.camera_alt_rounded,
+                                    onTap: () async {
+                                      popRoute(context);
+                                      if (await checkLockedFeatureIfInDemoMode(
+                                              context) ==
+                                          true) {
+                                        String? result = await getPhotoAndUpload(
+                                            source: ImageSource.camera);
+                                        if (result != null)
+                                          addAttachmentLinkToNote(result);
+                                      }
+                                    },
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                      if (kIsWeb == false)
+                        if (kIsWeb == false)
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(bottom: 13),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButtonStacked(
+                                    filled: false,
+                                    alignStart: true,
+                                    alignBeside: true,
+                                    padding: EdgeInsetsDirectional.symmetric(
+                                        horizontal: 20, vertical: 20),
+                                    text: "select-photo".tr(),
+                                    iconData: appStateSettings["outlinedIcons"]
+                                        ? Icons.photo_library_outlined
+                                        : Icons.photo_library_rounded,
+                                    onTap: () async {
+                                      popRoute(context);
+                                      if (await checkLockedFeatureIfInDemoMode(
+                                              context) ==
+                                          true) {
+                                        String? result = await getPhotoAndUpload(
+                                            source: ImageSource.gallery);
+                                        addAttachmentLinkToNote(result);
+                                      }
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         Padding(
                           padding: const EdgeInsetsDirectional.only(bottom: 13),
                           child: Row(
@@ -4462,17 +5518,16 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
                                   alignBeside: true,
                                   padding: EdgeInsetsDirectional.symmetric(
                                       horizontal: 20, vertical: 20),
-                                  text: "select-photo".tr(),
+                                  text: "select-file".tr(),
                                   iconData: appStateSettings["outlinedIcons"]
-                                      ? Icons.photo_library_outlined
-                                      : Icons.photo_library_rounded,
+                                      ? Icons.file_open_outlined
+                                      : Icons.file_open_rounded,
                                   onTap: () async {
                                     popRoute(context);
                                     if (await checkLockedFeatureIfInDemoMode(
                                             context) ==
                                         true) {
-                                      String? result = await getPhotoAndUpload(
-                                          source: ImageSource.gallery);
+                                      String? result = await getFileAndUpload();
                                       addAttachmentLinkToNote(result);
                                     }
                                   },
@@ -4481,41 +5536,13 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
                             ],
                           ),
                         ),
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(bottom: 13),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButtonStacked(
-                                filled: false,
-                                alignStart: true,
-                                alignBeside: true,
-                                padding: EdgeInsetsDirectional.symmetric(
-                                    horizontal: 20, vertical: 20),
-                                text: "select-file".tr(),
-                                iconData: appStateSettings["outlinedIcons"]
-                                    ? Icons.file_open_outlined
-                                    : Icons.file_open_rounded,
-                                onTap: () async {
-                                  popRoute(context);
-                                  if (await checkLockedFeatureIfInDemoMode(
-                                          context) ==
-                                      true) {
-                                    String? result = await getFileAndUpload();
-                                    addAttachmentLinkToNote(result);
-                                  }
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              );
-            },
-          ),
+                );
+              },
+            ),
+          ],
           AnimatedSizeSwitcher(
             child: extractedLinks.length <= 0
                 ? Container(
@@ -4731,7 +5758,8 @@ class SelectSubcategoryChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<TransactionCategory>>(
-      stream: database.watchAllSubCategoriesOfMainCategory(selectedCategoryPk),
+      stream: database.watchAllSubCategoriesOfMainCategory(selectedCategoryPk,
+          hideArchived: true),
       builder: (context, snapshot) {
         List<TransactionCategory> subCategories = snapshot.data ?? [];
         return AnimatedSizeSwitcher(

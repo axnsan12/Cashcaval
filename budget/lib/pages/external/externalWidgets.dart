@@ -1,0 +1,263 @@
+import 'package:budget/colors.dart';
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart';
+import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+// Names, icons and badges shared by the external account screens
+// (docs/features/mockups/external-accounts.html).
+
+IconData externalIcon(IconData outlined, IconData rounded) =>
+    appStateSettings["outlinedIcons"] == true ? outlined : rounded;
+
+String externalAccountKindName(ExternalAccountKind kind) => switch (kind) {
+  ExternalAccountKind.bankAccount => "external-kind-bank-account".tr(),
+  ExternalAccountKind.card => "external-kind-card".tr(),
+  ExternalAccountKind.other => "external-kind-other".tr(),
+};
+
+// The name of a source kind in lists and settings: "Statements", "Bank connection".
+String externalSourceKindName(ExternalSourceKind kind) => switch (kind) {
+  ExternalSourceKind.statement => "external-source-statements".tr(),
+  ExternalSourceKind.psd2 => "external-source-bank".tr(),
+  ExternalSourceKind.notification => "external-source-notifications".tr(),
+  ExternalSourceKind.scan => "external-source-scan".tr(),
+  ExternalSourceKind.api => "external-source-api".tr(),
+};
+
+IconData externalSourceKindIcon(ExternalSourceKind kind) => switch (kind) {
+  ExternalSourceKind.statement => externalIcon(
+    Icons.description_outlined,
+    Icons.description_rounded,
+  ),
+  ExternalSourceKind.psd2 => externalIcon(
+    Icons.account_balance_outlined,
+    Icons.account_balance_rounded,
+  ),
+  ExternalSourceKind.notification => externalIcon(
+    Icons.notifications_outlined,
+    Icons.notifications_rounded,
+  ),
+  ExternalSourceKind.scan => externalIcon(
+    Icons.document_scanner_outlined,
+    Icons.document_scanner_rounded,
+  ),
+  ExternalSourceKind.api => externalIcon(Icons.api_outlined, Icons.api_rounded),
+};
+
+// The short label of a source's badge. A statement source shows the file type of its statements:
+// PDF, CSV or XLSX, and "Statement" before its first import.
+String externalSourceBadgeLabel(
+  ExternalSourceKind kind, {
+  String? statementExtension,
+}) => switch (kind) {
+  ExternalSourceKind.statement => switch (statementExtension) {
+    ".csv" => "CSV",
+    ".xlsx" => "XLSX",
+    ".pdf" => "PDF",
+    _ => "external-badge-statement".tr(),
+  },
+  ExternalSourceKind.psd2 => "external-badge-bank".tr(),
+  ExternalSourceKind.notification => "external-badge-notification".tr(),
+  ExternalSourceKind.scan => "external-badge-scan".tr(),
+  ExternalSourceKind.api => "API",
+};
+
+Color externalSourceColor(ExternalSourceKind kind) => switch (kind) {
+  ExternalSourceKind.psd2 => const Color(0xFF4F7FD0),
+  ExternalSourceKind.notification => const Color(0xFFC9962E),
+  ExternalSourceKind.statement => const Color(0xFF4E9A5B),
+  ExternalSourceKind.scan => const Color(0xFF8E63C9),
+  ExternalSourceKind.api => const Color(0xFF3E9C9C),
+};
+
+// One source's badge: Bank, Notif, PDF, CSV, XLSX, Scan or API in the source's colour.
+class ExternalSourceBadge extends StatelessWidget {
+  const ExternalSourceBadge({
+    required this.kind,
+    this.statementExtension,
+    super.key,
+  });
+
+  final ExternalSourceKind kind;
+  final String? statementExtension;
+
+  @override
+  Widget build(BuildContext context) {
+    return TransactionTag(
+      color: externalSourceColor(kind),
+      name: externalSourceBadgeLabel(kind, statementExtension: statementExtension),
+      margin: const EdgeInsetsDirectional.only(end: 3),
+    );
+  }
+}
+
+// The badges of every kind set in `sourceKinds`, a bit per ExternalSourceKind, in the kinds' order.
+class ExternalSourceBadges extends StatelessWidget {
+  const ExternalSourceBadges({
+    required this.sourceKinds,
+    this.statementExtension,
+    super.key,
+  });
+
+  final int sourceKinds;
+  final String? statementExtension;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      runSpacing: 2,
+      children: [
+        for (ExternalSourceKind kind in externalSourceKindsOf(sourceKinds))
+          ExternalSourceBadge(kind: kind, statementExtension: statementExtension),
+      ],
+    );
+  }
+}
+
+List<ExternalSourceKind> externalSourceKindsOf(int sourceKinds) => [
+  for (ExternalSourceKind kind in ExternalSourceKind.values)
+    if (sourceKinds & (1 << kind.index) != 0) kind,
+];
+
+// "Oct 6 – Nov 5, 2026": a statement's period. The year shows once, on the end, unless the
+// period spans two years.
+String formatExternalPeriod(DateTime start, DateTime end) {
+  bool sameYear = start.year == end.year;
+  return getWordedDateShort(start, includeYear: !sameYear, showTodayTomorrow: false) +
+      " – " +
+      getWordedDateShort(end, includeYear: true, showTodayTomorrow: false);
+}
+
+// The extension of the file an import read, for a statement source's badge.
+String? statementExtensionOf(ExternalImport? import) {
+  String name = (import?.fileName ?? "").toLowerCase();
+  int dot = name.lastIndexOf(".");
+  return dot < 0 ? null : name.substring(dot);
+}
+
+// Returns the bits of the kinds of `sources`, a bit per ExternalSourceKind, as ExternalSourceBadges
+// reads them.
+int externalSourceKindBits(Iterable<ExternalSource> sources) =>
+    sources.fold(0, (bits, source) => bits | (1 << source.kind.index));
+
+// Returns a count's text: the key's "-one" form for 1, and the key with the count otherwise.
+String externalCount(String key, int count) =>
+    count == 1 ? (key + "-one").tr() : key.tr(args: [count.toString()]);
+
+// Returns "totals ✓", "totals ✗" or "totals not verified" for an import's totals check, and null
+// for a statement that states no totals.
+String? externalTotalsLabel(ExternalTotalsCheck check) => switch (check) {
+  ExternalTotalsCheck.passed => "external-account-totals-ok".tr(),
+  ExternalTotalsCheck.failed => "external-account-totals-failed".tr(),
+  ExternalTotalsCheck.acceptedByUser => "external-account-totals-not-verified".tr(),
+  ExternalTotalsCheck.notApplicable => null,
+};
+
+// Returns an import's period with its totals check: "Oct 6 – Nov 5, 2026 · totals ✓".
+String externalImportSummary(ExternalImport import) => [
+  formatExternalPeriod(import.periodStart, import.periodEnd),
+  externalTotalsLabel(import.totalsCheck),
+].whereType<String>().join(" · ");
+
+// Returns the latest import of a source among `imports`, which come with the latest period first.
+ExternalImport? latestImportOf(String sourcePk, List<ExternalImport> imports) =>
+    imports.where((i) => i.externalSourceFk == sourcePk).firstOrNull;
+
+// A rounded card on the external account pages. With `borderColor`, an outlined card for a
+// warning.
+class ExternalCard extends StatelessWidget {
+  const ExternalCard({required this.child, this.borderColor, super.key});
+
+  final Widget child;
+  final Color? borderColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 12),
+      decoration: BoxDecoration(
+        color: borderColor != null
+            ? null
+            : appStateSettings["materialYou"] == true
+            ? Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.5)
+            : getColor(context, "canvasContainer"),
+        border: borderColor == null ? null : Border.all(color: borderColor!, width: 1.2),
+        borderRadius: BorderRadius.circular(15),
+      ),
+      child: child,
+    );
+  }
+}
+
+// Formats an amount of an external account with every decimal of its Cashcaval account: "−84.00",
+// "+5,200.00". `plus` adds the sign to amounts above zero.
+String externalAmountText(
+  BuildContext context,
+  double amount, {
+  required ExternalAccount account,
+  bool plus = true,
+}) {
+  AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
+  int decimals = wallets.indexedByPk[account.walletFk]?.decimals ?? 2;
+  String sign = amount < 0 ? "−" : (plus && amount > 0 ? "+" : "");
+  return sign +
+      convertToMoney(
+        wallets,
+        amount.abs(),
+        currencyKey: account.currency,
+        decimals: decimals,
+        allDecimals: true,
+      );
+}
+
+// Formats an amount in another currency, as a source stated it: "−12.00 EUR".
+String externalOriginalAmountText(BuildContext context, double amount, String currency) {
+  AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
+  return (amount < 0 ? "−" : "") +
+      convertToMoney(
+        wallets,
+        amount.abs(),
+        currencyKey: currency.toLowerCase(),
+        decimals: 2,
+        allDecimals: true,
+        addCurrencyName: true,
+        customSymbol: "",
+      );
+}
+
+// A row with `leading` on the left and `trailing`, usually an amount, flush right. The trailing side
+// takes at most `trailingShare` of the width and wraps beyond it, so large text never overflows.
+class ExternalAmountRow extends StatelessWidget {
+  const ExternalAmountRow({
+    required this.leading,
+    required this.trailing,
+    this.trailingShare = 0.45,
+    super.key,
+  });
+
+  final Widget leading;
+  final Widget trailing;
+  final double trailingShare;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: leading),
+          SizedBox(width: 10),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth * trailingShare),
+            child: trailing,
+          ),
+        ],
+      ),
+    );
+  }
+}

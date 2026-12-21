@@ -891,9 +891,7 @@
   "formatting": "Форматування",
   "number-format": "Формат числа",
   "remove-tip": "Видалити підказку",
-  "why-is-auto-login-disabled-on-web": "Автоматичний вхід неможливий у веб-застосунку. Це обмеження накладене Google.",
   "read-more-here": "Дізнайтесь більше тут",
-  "auto-login-disabled-on-web": "Автоматичний вхід вимкнено у Веб",
   "decimal-precision-edit-account-info": "Ви можете змінити кількість знаків після коми, відредагувавши конкретні рахунки/гаманці",
   "sync-fail-reason": "На пристрої працює стара версія застосунку. Будь ласка, оновіть застосунок та повторно синхронзуйтесь або видаліть резервну копію синхронізації на пристрої.",
   "spending-totals": "Підсумки витрат",
@@ -984,7 +982,7 @@
   "delete-currency-question": "Видалити валюту?",
   "custom-currency": "Власна валюта",
   "select-an-entry-to-set-custom-exchange-rate": "Виберіть пункт, щоб встановити власний курс обміну. Примітка: У всіх розрахунках курсу обміну використовується USD як еталон.",
-  "enjoying-cashew-question": "Подобається Cashew?",
+  "enjoying-cashew-question": "Подобається Cashcaval?",
   "consider-rating": "Залиште відгук, якщо вам подобається застосунок 😄 Дякую!",
   "no-thanks": "Ні, дякую",
   "rate": "Оцінити!",
@@ -1178,7 +1176,7 @@
   "loans-details": "Деталі кредитів",
   "set-details": "Деталі набору",
   "import-warning": "Попередження про імпорт",
-  "import-warning-description": "Імпорт може не вдатися! Переконайтеся, що ви вибрали дійсний файл резервної копії Cashew [.sqlite] або [.sql]",
+  "import-warning-description": "Імпорт може не вдатися! Переконайтеся, що ви вибрали дійсний файл резервної копії Cashcaval [.sqlite] або [.sql]",
   "duplicate-budget-question": "Дубльований бюджет?",
   "duplicate-budget": "Дубльований бюджет"
 }

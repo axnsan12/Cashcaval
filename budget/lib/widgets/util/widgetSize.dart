@@ -1,6 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+// Returns false for a widget built but not laid out yet, such as one in a
+// kept-alive list item out of view. It has no size to read, and its
+// LayoutBuilder schedules another reading after its first layout.
+bool _hasBeenLaidOut(BuildContext context) {
+  RenderObject? renderObject = context.findRenderObject();
+  return renderObject is! RenderBox || renderObject.hasSize;
+}
+
 class WidgetSize extends StatefulWidget {
   final Widget child;
   final Function(Size size) onChange;
@@ -39,7 +47,7 @@ class _WidgetSizeState extends State<WidgetSize> {
 
   void postFrameCallback(_) {
     var context = widgetKey.currentContext;
-    if (context == null) return;
+    if (context == null || !_hasBeenLaidOut(context)) return;
 
     try {
       Size newSize = context.size ?? Size(0, 0);
@@ -86,7 +94,7 @@ class _WidgetSizeBuilderState extends State<WidgetSizeBuilder> {
 
   void postFrameCallback(_) {
     var context = widgetKey.currentContext;
-    if (context == null) return;
+    if (context == null || !_hasBeenLaidOut(context)) return;
     try {
       Size newSize = context.size ?? Size(0, 0);
       if (oldSize == newSize) return;

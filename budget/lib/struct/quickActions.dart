@@ -6,14 +6,13 @@ import "package:budget/struct/databaseGlobal.dart";
 import "package:budget/struct/settings.dart";
 import "package:budget/struct/throttler.dart";
 import "package:budget/widgets/navigationFramework.dart";
-import "package:budget/widgets/openBottomSheet.dart";
 import "package:budget/widgets/openPopup.dart";
 import "package:easy_localization/easy_localization.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
 import "package:provider/provider.dart";
 import "package:quick_actions/quick_actions.dart";
-import 'package:budget/pages/addWalletPage.dart';
+import 'package:budget/pages/transferBalancePage.dart';
 
 Throttler quickActionThrottler =
     Throttler(duration: Duration(milliseconds: 350));
@@ -36,16 +35,7 @@ void runQuickActionsPayLoads(context) async {
           );
         });
       } else if (quickAction == "transferTransaction") {
-        openBottomSheet(
-          context,
-          fullSnap: true,
-          TransferBalancePopup(
-            allowEditWallet: true,
-            wallet: Provider.of<AllWallets>(context, listen: false)
-                .indexedByPk[appStateSettings["selectedWalletPk"]],
-            showAllEditDetails: true,
-          ),
-        );
+        openTransferBalancePage(context);
       } else if (quickAction.contains("openBudget")) {
         String budgetPk = quickAction.replaceAll("openBudget-", "");
         try {

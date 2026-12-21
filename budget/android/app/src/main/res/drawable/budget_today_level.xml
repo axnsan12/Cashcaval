@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The today marker on the budget progress bar. The image level (0 to 10000) sets the width of the
+     scaled area, and the thin line at its end marks today. -->
+<scale xmlns:android="http://schemas.android.com/apk/res/android"
+    android:scaleGravity="start|fill_vertical"
+    android:scaleWidth="100%">
+    <layer-list>
+        <item
+            android:width="3dp"
+            android:gravity="end|fill_vertical">
+            <shape>
+                <solid android:color="#FFFFFFFF" />
+                <corners android:radius="2dp" />
+            </shape>
+        </item>
+    </layer-list>
+</scale>

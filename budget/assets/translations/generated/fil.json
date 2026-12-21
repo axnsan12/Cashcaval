@@ -472,7 +472,7 @@
   "error-getting-products": "Error sa pagkuha ng mga produkto",
   "error-getting-products-description": "Mayroong isang error na kumokonekta sa App Store. Subukang muli mamaya.",
   "error-processing-order": "Mayroong isang error na pagproseso ng iyong pagbili. Pakisubukang muli.",
-  "order-confirmation": "Salamat sa pagsuporta sa Cashew!",
+  "order-confirmation": "Salamat sa pagsuporta sa Cashcaval!",
   "any-previous-purchases-restored": "Ang anumang mga nakaraang pagbili ay naibalik",
   "already-purchased": "Nabili na",
   "current-plan": "Kasalukuyang plano",
@@ -891,9 +891,7 @@
   "formatting": "Pag -format",
   "number-format": "Numero ng format",
   "remove-tip": "Alisin ang pananaw",
-  "why-is-auto-login-disabled-on-web": "Hindi posible ang awtomatikong pag -login sa web app. Ito ay isang limitasyong ipinataw ng Google.",
   "read-more-here": "Magbasa pa dito",
-  "auto-login-disabled-on-web": "Hindi pinagana ang Auto Login sa Web",
   "decimal-precision-edit-account-info": "Maaari mong baguhin ang dami ng mga decimals sa pamamagitan ng pag -edit ng mga tukoy na account/wallets",
   "sync-fail-reason": "Ang isang aparato ay nagpapatakbo ng isang lumang bersyon ng app. Mangyaring i-update ang application ng iyong aparato at muling pag-sync o tanggalin ang backup ng pag-sync ng aparato.",
   "spending-totals": "Paggastos ng kabuuan",
@@ -1178,7 +1176,7 @@
   "loans-details": "Mga Detalye ng Pautang",
   "set-details": "Itakda ang Mga Detalye",
   "import-warning": "Babala sa Pag-import",
-  "import-warning-description": "Maaaring mabigo ang pag-import! Pakitiyak na nakapili ka ng wastong Cashew [.sqlite] o [.sql] backup file",
+  "import-warning-description": "Maaaring mabigo ang pag-import! Pakitiyak na nakapili ka ng wastong Cashcaval [.sqlite] o [.sql] backup file",
   "duplicate-budget-question": "Duplicate na Badyet?",
   "duplicate-budget": "Dobleng Badyet"
 }

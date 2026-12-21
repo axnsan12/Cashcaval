@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name_add_transaction">Adaugă tranzacție</string>
+    <string name="widget_name_transfer">Transfer</string>
+    <string name="widget_name_shortcuts">Scurtături</string>
+    <string name="widget_name_net_total">Total net</string>
+    <string name="widget_name_net_total_plus">Total net +</string>
+    <string name="widget_name_net_total_wide">Total net (lat)</string>
+    <string name="widget_name_accounts_overview">Prezentare conturi</string>
+    <string name="widget_name_income_expense">Venituri și cheltuieli</string>
+    <string name="widget_name_budget">Buget</string>
+    <string name="widget_name_budget_compact">Buget (compact)</string>
+
+    <string name="widget_open_app_to_load">Deschide Cashcaval ca să se încarce widgetul</string>
+    <string name="accounts_widget_no_accounts">Niciun cont</string>
+    <string name="budget_widget_no_budgets">Încă nu ai bugete</string>
+    <string name="budget_widget_create_budget">Creează un buget în Cashcaval</string>
+
+    <string name="budget_widget_select_title">Alege un buget</string>
+    <string name="budget_widget_no_budgets_message">Creează un buget în Cashcaval, apoi adaugă din nou widgetul.</string>
+    <string name="budget_widget_open_app">Deschide Cashcaval</string>
+
+    <string name="shortcut_add_transaction">Adaugă tranzacție</string>
+    <string name="shortcut_transfer">Transfer</string>
+    <string name="shortcut_search">Caută tranzacții</string>
+    <string name="shortcut_summary">Toate cheltuielile</string>
+
+    <string name="widget_preview_net_worth">Valoare netă</string>
+    <string name="widget_preview_amount">1.234,56</string>
+    <string name="widget_preview_transactions">18 tranzacții</string>
+    <string name="widget_preview_period">Tot timpul</string>
+    <string name="widget_preview_expense">Cheltuieli</string>
+    <string name="widget_preview_income">Venituri</string>
+    <string name="widget_preview_expense_amount">845,20</string>
+    <string name="widget_preview_income_amount">1.320,00</string>
+    <string name="widget_preview_budget_name">Cheltuieli lunare</string>
+    <string name="widget_preview_budget_amount">139,86</string>
+    <string name="widget_preview_budget_left">rămas din 500</string>
+    <string name="widget_preview_budget_spent_amount">360,14</string>
+    <string name="widget_preview_budget_spent">cheltuit din 500</string>
+    <string name="widget_preview_budget_start">1 dec.</string>
+    <string name="widget_preview_budget_end">31 dec.</string>
+    <string name="widget_preview_budget_per_day">Poți cheltui 11,66 pe zi încă 12 zile</string>
+    <string name="widget_preview_account_1">Bancă</string>
+    <string name="widget_preview_account_2">Numerar</string>
+    <string name="widget_preview_account_3">Economii</string>
+    <string name="widget_preview_account_amount_1">682,45</string>
+    <string name="widget_preview_account_amount_2">103,00</string>
+    <string name="widget_preview_account_amount_3">2.500,00</string>
+</resources>

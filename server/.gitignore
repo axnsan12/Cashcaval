@@ -1,0 +1,3 @@
+# The deploy workflow adds the web build and the release APK to the image's content.
+cashcaval-site/content/app/
+cashcaval-site/content/download/

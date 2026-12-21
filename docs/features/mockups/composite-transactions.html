@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cashcaval mockups: composite transactions</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  /* Additions for this page only; everything else comes from kit.css. */
+  .dot { width: 8px; height: 8px; border-radius: 4px; display: inline-block; flex: none; }
+  /* Category line of a composite row: one dot per item category, largest first, then the names. */
+  .cats { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 11px; color: var(--text-2); white-space: nowrap; }
+  .cats .dot { width: 7px; height: 7px; }
+  .cats .dot:last-of-type { margin-right: 3px; }
+  /* Expand chevron drawn with borders, so it sits centered in its 16px box. */
+  .chev { width: 16px; height: 16px; flex: none; display: flex; align-items: center; justify-content: center; }
+  .chev.down::before, .chev.up::before { content: ""; width: 6px; height: 6px; border-right: 2px solid var(--text-3); border-bottom: 2px solid var(--text-3); }
+  .chev.down::before { transform: translateY(-2px) rotate(45deg); }
+  .chev.up::before { transform: translateY(2px) rotate(-135deg); }
+  /* Item amounts line up with the parent's amount, which leaves room for the chevron. */
+  .tx.child { padding-right: 28px; }
+  .tx.slim { padding: 4px 2px; }
+  .tx.slim .cat { width: 30px; height: 30px; font-size: 14px; }
+  .tx.slim .name { font-size: 14px; }
+  .tx.slim .amount { font-size: 14px; }
+  .tx.selected { background: #2f3650; border-radius: 10px; }
+  .field { border: 1.5px solid var(--outline); border-radius: 12px; padding: 7px 12px; font-size: 15px; }
+  .field .label { font-size: 11px; color: var(--text-2); }
+  .total { text-align: center; font-size: 34px; font-weight: 700; padding-top: 4px; }
+  /* The Not itemized line: a dashed box with 8px or more inside and 6px or more outside. */
+  .tx.rest-line { border: 1.5px dashed var(--outline); border-radius: 12px; padding: 8px 10px; margin: 6px 0 2px; }
+  /* Rows that share a container with a Not itemized box take the box's inset (border plus padding),
+     so icons and amounts stay in one column. */
+  .inset .tx.slim:not(.rest-line), .inset .items-head, .inset .items-actions { padding-left: 11.5px; padding-right: 11.5px; }
+  /* Quantity and unit price in a row's meta line. */
+  .qty { font-size: 11px; color: var(--text-2); }
+  .flag { width: 7px; height: 7px; border-radius: 4px; background: var(--warning); display: inline-block; flex: none; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .tile { border: 1.5px solid var(--outline); border-radius: 12px; height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; }
+  .tile .ic { font-size: 17px; height: 22px; line-height: 22px; }
+  .bottom-btn { flex: none; padding: 10px 12px 12px; margin-top: -10px; background: linear-gradient(to bottom, transparent, var(--bg) 40%); position: relative; }
+  /* Items card header: title and counts on the left, the Keep Total switch on the right. */
+  .items-head { display: flex; align-items: center; gap: 8px; padding: 0 2px 4px; }
+  .items-head .counts { font-size: 11px; color: var(--text-2); margin-top: 1px; }
+  .items-head .keep { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+  .items-actions { display: flex; gap: 8px; margin-top: 8px; }
+  /* Summary rows: a fixed amount column so every bar ends at the same x. */
+  .breakdown .amount { min-width: 86px; }
+  .breakdown .bar { margin-top: 5px; }
+  /* Ask Gemini sheet and Prompt Preview (shared look with external accounts). */
+  .send-list { display: flex; flex-direction: column; gap: 2px; background: var(--surface-2); border-radius: 12px; padding: 4px 12px; }
+  .send-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+  .send-row + .send-row { border-top: 1px solid #383d4c; }
+  .send-row .ic { width: 22px; text-align: center; font-size: 16px; flex: none; }
+  .send-row .t { font-size: 14px; }
+  .send-row .d { font-size: 11px; color: var(--text-2); margin-top: 2px; }
+  .privacy { font-size: 12px; line-height: 1.45; color: var(--text-2); padding: 0 2px; }
+  .check { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-2); }
+  .check .box { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--outline); flex: none; }
+  .pv-section { font-size: 12px; font-weight: 600; color: var(--accent); padding: 4px 2px 0; display: flex; align-items: center; }
+  .pv-section .muted { font-weight: 400; margin-left: auto; font-size: 11px; }
+  .code { font-family: "Cascadia Mono", Consolas, "Roboto Mono", monospace; font-size: 10.5px; line-height: 1.5; background: #0c0d11; border: 1px solid #2c2f3a; border-radius: 10px; padding: 10px 12px; color: #cfd3df; white-space: pre-wrap; }
+  .code .faint { color: var(--text-3); }
+  .att { display: flex; align-items: center; gap: 10px; background: var(--surface); border-radius: 10px; padding: 8px 10px; }
+  .att .thumb { width: 34px; height: 44px; border-radius: 4px; background: repeating-linear-gradient(#e9e6dc 0 3px, #d6d2c6 3px 5px); flex: none; }
+  .att .t { font-size: 13px; }
+  .att .d { font-size: 11px; color: var(--text-2); margin-top: 2px; }
+  /* Item sheet: a full-height sheet, the Quantity × Unit price = Amount row and compact rows. */
+  .sheet.tall { top: 44px; }
+  .qty-row { display: flex; align-items: center; gap: 6px; }
+  .qty-row .field { flex: 1; min-width: 0; padding: 6px 10px; }
+  .qty-row .field .v { font-size: 15px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .qty-row .unit { font-size: 12px; color: var(--text-2); }
+  .qty-row .op { flex: none; width: 12px; text-align: center; color: var(--text-2); font-size: 15px; }
+  .srows { display: flex; flex-direction: column; }
+  .srow { display: flex; align-items: center; gap: 12px; padding: 8px 4px; font-size: 14px; }
+  .srow + .srow { border-top: 1px solid #383d4c; }
+  .srow .ic { width: 22px; text-align: center; font-size: 16px; flex: none; }
+  .srow .t { flex: 1; font-weight: 600; }
+  .srow .v { color: var(--text-2); font-size: 13px; white-space: nowrap; }
+  .srow .chev-r { color: var(--text-3); width: 10px; text-align: center; flex: none; }
+  .other-side { display: flex; align-items: center; gap: 10px; background: var(--surface); border-radius: 12px; padding: 10px 12px; font-size: 13px; }
+  .other-side .ic { width: 22px; text-align: center; font-size: 16px; flex: none; }
+  .segmented.small > div { padding: 7px 14px; flex: none; }
+  /* Swipe action: the row slides towards its start and uncovers Split at its end. */
+  .swipe-wrap { position: relative; overflow: hidden; border-radius: 12px; }
+  .swipe-action { position: absolute; top: 0; bottom: 0; right: 0; width: 84px; background: var(--container); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; font-weight: 600; border-radius: 12px; }
+  .swipe-action .ic { font-size: 18px; line-height: 20px; }
+  .swipe-wrap > .tx { position: relative; background: var(--bg); transform: translateX(-96px); padding-left: 10px; padding-right: 10px; }
+  /* Selection bar menu. */
+  .menu { position: absolute; right: 10px; top: 74px; width: 210px; background: #2c303c; border-radius: 12px; padding: 6px 0; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); }
+  .menu .mi { display: flex; align-items: center; gap: 14px; padding: 11px 16px; font-size: 14px; }
+  .menu .mi .ic { width: 20px; text-align: center; font-size: 16px; flex: none; }
+  .menu .mi.new { background: var(--container); }
+</style>
+</head>
+<body>
+<h1 class="gallery">Composite transactions</h1>
+<p class="gallery-note">Mockups for <a href="../composite-transactions.md" style="color: var(--link)">composite-transactions.md</a>.
+One payment split into items, each an expense or income in its own category or a transfer to another account. Screens are numbered as the plan refers to them. The built screens follow the plan's UI quality bar; these frames show layout and behaviour.
+All names, amounts and categories are invented.</p>
+
+<div class="row-of-phones">
+
+  <!-- 1. List, collapsed -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">⌕</div><div class="title"></div><div class="icon">⋮</div></div>
+      <div class="big-title">Transactions</div>
+      <div class="content">
+        <div class="chips"><span class="chip on">✓ All</span><span class="chip">Current</span><span class="chip">Card</span></div>
+        <div class="day-banner"><span>Today, March 3</span><span>−106.00</span></div>
+        <div class="tx">
+          <div class="cat">🧾</div>
+          <div class="body">
+            <div class="name">Supermarket</div>
+            <div class="meta"><span class="chip tag">Card</span><span class="chip tag blue">7 items</span></div>
+            <div class="cats"><span class="dot" style="background:#7fc98f"></span><span class="dot" style="background:#8fb4ff"></span><span class="dot" style="background:#e3a2d4"></span>Groceries, Household, +1</div>
+          </div>
+          <div><div class="time">18:12</div><div class="amount expense">−84.20</div></div>
+          <div class="chev down"></div>
+        </div>
+        <div class="tx">
+          <div class="cat">☕</div>
+          <div class="body"><div class="name">Coffee</div><div class="meta"><span class="chip tag">Card</span></div></div>
+          <div><div class="time">08:30</div><div class="amount expense">−21.80</div></div>
+          <div class="chev"></div>
+        </div>
+        <div class="day-banner"><span>March 2</span><span>−63.40</span></div>
+        <div class="tx">
+          <div class="cat">💊</div>
+          <div class="body">
+            <div class="name">Pharmacy</div>
+            <div class="meta"><span class="chip tag">Cash</span><span class="chip tag blue">2 items</span></div>
+            <div class="cats"><span class="dot" style="background:#f0a5a5"></span><span class="dot" style="background:#e3a2d4"></span>Health, Personal care</div>
+          </div>
+          <div><div class="time">17:05</div><div class="amount expense">−48.40</div></div>
+          <div class="chev down"></div>
+        </div>
+        <div class="tx">
+          <div class="cat">🚌</div>
+          <div class="body"><div class="name">Bus pass</div><div class="meta"><span class="chip tag">Card</span></div></div>
+          <div><div class="time">07:50</div><div class="amount expense">−15.00</div></div>
+          <div class="chev"></div>
+        </div>
+      </div>
+      <div class="fab">+</div>
+      <div class="navbar">
+        <div class="tab"><div class="ic">⌂</div>Home</div>
+        <div class="tab on"><div class="ic">▤</div>Transactions</div>
+        <div class="tab"><div class="ic">▦</div>Summary</div>
+        <div class="tab"><div class="ic">⋯</div>More</div>
+      </div>
+    </div>
+    <div class="caption"><b>1. List, collapsed.</b> A composite is one row: receipt icon, name, item count, the item
+      categories largest first, and the total. The day total is unchanged. A tap on the row opens the editor (3); the
+      chevron expands the items (2).</div>
+  </div>
+
+  <!-- 2. List, expanded -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">⌕</div><div class="title"></div><div class="icon">⋮</div></div>
+      <div class="big-title">Transactions</div>
+      <div class="content">
+        <div class="day-banner"><span>Today, March 3</span><span>−106.00</span></div>
+        <div class="tx">
+          <div class="cat">🧾</div>
+          <div class="body">
+            <div class="name">Supermarket</div>
+            <div class="meta"><span class="chip tag">Card</span><span class="chip tag blue">7 items</span></div>
+            <div class="cats"><span class="dot" style="background:#7fc98f"></span><span class="dot" style="background:#8fb4ff"></span><span class="dot" style="background:#e3a2d4"></span>Groceries, Household, +1</div>
+          </div>
+          <div><div class="time">18:12</div><div class="amount expense">−84.20</div></div>
+          <div class="chev up"></div>
+        </div>
+        <div class="tx child"><div class="cat">🥛</div><div class="body"><div class="name">Milk</div></div><div class="amount expense">−6.40</div></div>
+        <div class="tx child"><div class="cat">🥖</div><div class="body"><div class="name">Bread</div></div><div class="amount expense">−4.20</div></div>
+        <div class="tx child"><div class="cat">🧀</div><div class="body"><div class="name">Cheese</div></div><div class="amount expense">−12.90</div></div>
+        <div class="tx child"><div class="cat">🧽</div><div class="body"><div class="name">Dish soap</div><div class="meta"><span class="chip tag blue">Household</span></div></div><div class="amount expense">−6.90</div></div>
+        <div class="tx child"><div class="cat">🧻</div><div class="body"><div class="name">Paper towels</div><div class="meta"><span class="chip tag blue">Household</span></div></div><div class="amount expense">−11.40</div></div>
+        <div class="tx child"><div class="cat">🧴</div><div class="body"><div class="name">Shampoo</div><div class="meta"><span class="chip tag blue">Personal care</span></div></div><div class="amount expense">−13.80</div></div>
+        <div class="tx child"><div class="cat">🛒</div><div class="body"><div class="name muted">Groceries</div></div><div class="amount expense">−28.60</div></div>
+        <div class="tx">
+          <div class="cat">☕</div>
+          <div class="body"><div class="name">Coffee</div><div class="meta"><span class="chip tag">Card</span></div></div>
+          <div><div class="time">08:30</div><div class="amount expense">−21.80</div></div>
+          <div class="chev"></div>
+        </div>
+      </div>
+      <div class="note" style="left: 150px; top: 565px; max-width: 92px;">Unnamed item shows its category</div>
+      <div class="navbar">
+        <div class="tab"><div class="ic">⌂</div>Home</div>
+        <div class="tab on"><div class="ic">▤</div>Transactions</div>
+        <div class="tab"><div class="ic">▦</div>Summary</div>
+        <div class="tab"><div class="ic">⋯</div>More</div>
+      </div>
+    </div>
+    <div class="caption"><b>2. List, expanded.</b> Item rows nest under the header in receipt order. Items in another
+      category than the header's main one show it as a tag. A tap on an item opens the editor with that item's sheet (4);
+      a long-press selects the item. List Layout → "Receipt items: Expanded" makes this the default.</div>
+  </div>
+
+  <!-- 3. Composite editor -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Edit Transaction</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="total expense">−84.20</div>
+        <div class="field"><div class="label">Title</div>Supermarket</div>
+        <div class="chips"><span class="chip">📅 Today</span><span class="chip">18:12</span><span class="chip on">Card</span><span class="chip">Cash</span></div>
+        <div class="card inset" style="padding: 10px 10px 12px;">
+          <div class="items-head"><div><div class="bold">Items</div><div class="counts">7 items · 3 categories</div></div><div class="keep">Keep Total<div class="switch on"></div></div></div>
+          <div class="tx slim"><div class="faint">⋮⋮</div><div class="cat">🥛</div><div class="body"><div class="name">Milk</div><div class="meta"><span class="qty">2 × 3.20</span></div></div><div class="amount expense">−6.40</div></div>
+          <div class="tx slim"><div class="faint">⋮⋮</div><div class="cat">🥖</div><div class="body"><div class="name">Bread</div></div><div class="amount expense">−4.20</div></div>
+          <div class="tx slim"><div class="faint">⋮⋮</div><div class="cat">🧀</div><div class="body"><div class="name">Cheese</div></div><div class="amount expense">−12.90</div></div>
+          <div class="tx slim"><div class="faint">⋮⋮</div><div class="cat">🧽</div><div class="body"><div class="name">Dish soap</div><div class="meta"><span class="chip tag blue">Household</span></div></div><div class="amount expense">−6.90</div></div>
+          <div class="tx slim"><div class="faint">⋮⋮</div><div class="cat">🧻</div><div class="body"><div class="name">Paper towels</div><div class="meta"><span class="chip tag blue">Household</span><span class="qty">2 × 5.70</span></div></div><div class="amount expense">−11.40</div></div>
+          <div class="tx slim"><div class="faint">⋮⋮</div><div class="cat">🧴</div><div class="body"><div class="name">Shampoo</div><div class="meta"><span class="chip tag blue">Personal care</span></div></div><div class="amount expense">−13.80</div></div>
+          <div class="tx slim"><div class="faint">⋮⋮</div><div class="cat">🛒</div><div class="body"><div class="name muted">Groceries</div><div class="meta"><span class="chip tag green">rest</span></div></div><div class="amount expense">−28.60</div></div>
+          <div class="items-actions"><span class="chip">＋ Add Item</span><span class="chip">📷 Scan Receipt</span></div>
+        </div>
+        <div class="hstack small"><span class="muted">Tags</span><span class="chip tag">weekly shop</span></div>
+      </div>
+      <div class="bottom-btn"><div class="btn block">Save Changes</div></div>
+    </div>
+    <div class="caption"><b>3. Composite editor.</b> Total, title, date, account and tags are shared by all items. With Keep
+      Total on, editing an item changes the rest item (the unnamed Groceries line), so the total stays at the card charge.
+      Quantities show in the meta line. Drag handles reorder. ⋮ holds Merge Items, Duplicate, Exclude All Items from
+      Budget and Delete.</div>
+  </div>
+
+  <!-- 4. Item sheet -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Edit Transaction</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="total expense">−84.20</div>
+        <div class="card" style="height: 400px;"></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet tall">
+        <div class="sheet-title">Edit Item</div>
+        <div class="field"><div class="label">Name</div>Paper towels</div>
+        <div class="segmented"><div class="on">Expense</div><div>Income</div><div>Transfer</div></div>
+        <div class="qty-row">
+          <div class="field"><div class="label">Quantity</div><div class="v">2<span class="unit">pcs ▾</span></div></div>
+          <div class="op">×</div>
+          <div class="field"><div class="label">Unit price</div><div class="v">5.70</div></div>
+          <div class="op">=</div>
+          <div class="field"><div class="label">Amount</div><div class="v bold expense">−11.40</div></div>
+        </div>
+        <div class="section-header">Category</div>
+        <div class="chips" style="flex-wrap: wrap;">
+          <span class="chip">🛒 Groceries</span><span class="chip on">🧽 Household</span><span class="chip">🧴 Personal care</span>
+          <span class="chip">💊 Health</span><span class="chip">♻ Deposits</span><span class="chip">All ›</span>
+        </div>
+        <div class="section-header">Subcategory</div>
+        <div class="chips"><span class="chip">Cleaning</span><span class="chip on">Paper goods</span><span class="chip">Tools</span></div>
+        <div class="srows">
+          <div class="srow"><div class="ic">✎</div><div class="t">Note</div><div class="v">None</div><div class="chev-r">›</div></div>
+          <div class="srow"><div class="ic">#</div><div class="t">Tags</div><div class="v">weekly shop</div><div class="chev-r">›</div></div>
+          <div class="srow"><div class="ic">⊘</div><div class="t">Exclude from Budgets</div><div class="v">None</div><div class="chev-r">›</div></div>
+          <div class="srow"><div class="ic">↩</div><div class="t">Linked To</div><div class="v">None</div><div class="chev-r">›</div></div>
+        </div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Delete Item</div><div class="btn" style="flex:1">Done</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>4. Item sheet.</b> Name with title suggestions, the kind (Expense, Income, Transfer), then
+      Quantity × Unit price = Amount: editing quantity or unit price sets the amount, editing the amount sets the unit
+      price. Category and subcategory, then the per-item note, tags, budget exclusions and link (linked transactions).
+      Done with Keep Total on shows the rest's new amount in a snackbar. Transfer: screen 15.</div>
+  </div>
+
+  <!-- 5. Split entry point -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Edit Transaction</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="segmented"><div class="on">Expense</div><div>Income</div><div>Transfer</div></div>
+        <div class="total expense">−84.20</div>
+        <div class="field"><div class="label">Title</div>Supermarket</div>
+        <div class="card hstack"><div class="tx" style="padding:0"><div class="cat">🛒</div></div><div><div class="bold">Groceries</div><div class="tiny muted">Category</div></div></div>
+        <div class="chips"><span class="chip">📅 Today</span><span class="chip">18:12</span><span class="chip on">Card</span><span class="chip">Cash</span></div>
+        <div class="chips"><span class="chip">Budget: none</span><span class="chip">Goal: none</span></div>
+        <div class="field small faint">Note</div>
+        <div class="hstack small muted" style="margin-top: 6px;"><div class="divider" style="flex:1"></div>More Options<div class="divider" style="flex:1"></div></div>
+        <div class="hstack"><span class="chip">📎 Attach</span><span class="chip on">✂ Split into Items</span><span class="chip">📷 Scan</span></div>
+        <div class="setting"><div class="ic">◐</div><div class="text"><div class="t">Include Amount</div></div><div class="switch on"></div></div>
+      </div>
+      <div class="note" style="left: 24px; top: 600px; max-width: 220px;">"Split into Items" is new. Hidden for transfers, loans and repeating types.</div>
+      <div class="bottom-btn"><div class="btn block">Save Changes</div></div>
+    </div>
+    <div class="caption"><b>5. Splitting an existing transaction.</b> The plain edit page gains "Split into Items" in More
+      Options; the row's swipe action (16) and the selection menu (17) offer the same. A tap saves nothing yet; it opens the
+      composite editor (6) with this transaction's total, title, date, account, tags and note.</div>
+  </div>
+
+  <!-- 6. Split editor, Not itemized line -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Split into Items</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="total expense">−84.20</div>
+        <div class="field"><div class="label">Title</div>Supermarket</div>
+        <div class="chips"><span class="chip">📅 Today</span><span class="chip">18:12</span><span class="chip on">Card</span></div>
+        <div class="card inset" style="padding: 10px 10px 12px;">
+          <div class="items-head"><div><div class="bold">Items</div><div class="counts">1 item</div></div><div class="keep">Keep Total<div class="switch on"></div></div></div>
+          <div class="tx slim"><div class="cat">🧽</div><div class="body"><div class="name">Dish soap</div><div class="meta"><span class="chip tag blue">Household</span></div></div><div class="amount expense">−6.90</div></div>
+          <div class="tx slim rest-line"><div class="cat">🛒</div><div class="body"><div class="name">Not itemized</div><div class="meta"><span class="tiny muted">Groceries · tap to change</span></div></div><div class="amount expense">−77.30</div></div>
+          <div class="items-actions"><span class="chip">＋ Add Item</span><span class="chip">📷 Scan Receipt</span></div>
+        </div>
+        <div class="card outline small muted">On save, the original transaction becomes the rest item: it keeps its key, so its tags,
+          pins, links and bank mapping stay attached. "Dish soap" is a new row.</div>
+      </div>
+      <div class="bottom-btn"><div class="btn block">Save Changes</div></div>
+    </div>
+    <div class="caption"><b>6. Split, first item added.</b> The editor starts with no items and a "Not itemized" line for the
+      full amount in the transaction's category. Each new item takes its amount from that line. If items exceed the
+      total, the line turns amber and saving is blocked with the reason.</div>
+  </div>
+
+  <!-- 7. Receipt review -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Review Receipt</div><div class="icon">⋮</div></div>
+      <div class="content inset">
+        <div class="card">
+          <div class="hstack"><div class="bold">Supermarket</div><div class="right small muted">Mar 3 · 18:12</div></div>
+          <div class="hstack small"><span class="muted">Card</span><span class="right income">Items 84.20 = receipt total 84.20 ✓</span></div>
+        </div>
+        <div class="segmented"><div class="on">Every line</div><div>By category</div></div>
+        <div class="tx slim"><div class="cat">🥛</div><div class="body"><div class="name">MILK 1.5% 1L</div><div class="meta"><span class="chip tag blue">Groceries</span><span class="qty">2 × 3.20</span></div></div><div class="amount expense">−6.40</div></div>
+        <div class="tx slim"><div class="cat">🧀</div><div class="body"><div class="name">CHEESE 250G</div><div class="meta"><span class="chip tag blue">Groceries</span><span class="qty">14.90, discount −2.00</span></div></div><div class="amount expense">−12.90</div></div>
+        <div class="tx slim"><div class="cat">🧽</div><div class="body"><div class="name">DISH SOAP LEMON</div><div class="meta"><span class="chip tag blue">Household</span></div></div><div class="amount expense">−6.90</div></div>
+        <div class="tx slim"><div class="cat">🧻</div><div class="body"><div class="name">PAPER TWL 2R</div><div class="meta"><span class="flag"></span><span class="chip tag">Household?</span><span class="qty">2 × 5.70</span></div></div><div class="amount expense">−11.40</div></div>
+        <div class="tx slim"><div class="cat">🧴</div><div class="body"><div class="name">SHAMPOO 400ML</div><div class="meta"><span class="chip tag blue">Personal care</span></div></div><div class="amount expense">−13.80</div></div>
+        <div class="tx slim"><div class="cat">♻</div><div class="body"><div class="name">BOTTLE DEPOSIT</div><div class="meta"><span class="chip tag blue">Deposits · Bottles</span><span class="qty">6 × 0.50</span></div></div><div class="amount expense">−3.00</div></div>
+        <div class="tx slim"><div class="cat">🛒</div><div class="body"><div class="name faint">+ 9 more lines</div></div><div class="amount expense">−29.80</div></div>
+        <div class="setting" style="padding: 2px 4px;"><div class="text"><div class="t small">Attach the photo</div><div class="d">Uploads it to your Drive, link in the note</div></div><div class="switch on"></div></div>
+      </div>
+      <div class="bottom-btn hstack"><div class="btn secondary" style="flex:1">Rescan</div><div class="btn" style="flex:1">Use Items</div></div>
+    </div>
+    <div class="caption"><b>7. Receipt scan, review step.</b> Gemini reads the photo with Cashcaval's prompt; each line comes with
+      a suggested category and, when printed, its quantity and unit price, so names keep only the text. An amber dot marks a
+      weak guess. The discount is merged into the line above; ⋮ keeps discounts as separate lines and shows the prompt.
+      The bottle deposit is an ordinary item in Deposits. "Attach the photo" starts on and keeps the last choice. Nothing
+      is saved until the editor (3) is saved; correcting a category teaches an associated title.</div>
+  </div>
+
+  <!-- 8. Review states -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Review Receipt</div><div class="icon">⋮</div></div>
+      <div class="content inset">
+        <div class="card">
+          <div class="hstack"><div class="bold">Supermarket</div><div class="right small muted">Mar 3 · 18:12</div></div>
+          <div class="hstack small"><span class="muted">Card charge −84.20 (kept)</span></div>
+        </div>
+        <div class="card outline" style="border-color: var(--warning);">
+          <div class="hstack small"><span class="flag"></span><span class="warning bold">0.50 not itemized</span></div>
+          <div class="small muted">Lines add up to 83.70; the receipt says 84.20. The difference goes to the rest item.</div>
+          <div class="chips" style="margin-top:6px"><span class="chip">Rest category: Groceries ▾</span></div>
+        </div>
+        <div class="segmented"><div>Every line</div><div class="on">By category</div></div>
+        <div class="tx slim"><div class="cat">🛒</div><div class="body"><div class="name">Groceries</div><div class="meta"><span class="tiny muted">11 lines in the note</span></div></div><div class="amount expense">−48.60</div></div>
+        <div class="tx slim"><div class="cat">🧽</div><div class="body"><div class="name">Household</div><div class="meta"><span class="tiny muted">2 lines</span></div></div><div class="amount expense">−18.30</div></div>
+        <div class="tx slim"><div class="cat">🧴</div><div class="body"><div class="name">Personal care</div><div class="meta"><span class="tiny muted">1 line</span></div></div><div class="amount expense">−13.80</div></div>
+        <div class="tx slim"><div class="cat">♻</div><div class="body"><div class="name">Deposits</div><div class="meta"><span class="tiny muted">Bottles · 1 line</span></div></div><div class="amount expense">−3.00</div></div>
+        <div class="tx slim rest-line"><div class="cat">🛒</div><div class="body"><div class="name">Not itemized</div><div class="meta"><span class="tiny muted">Groceries</span></div></div><div class="amount expense">−0.50</div></div>
+      </div>
+      <div class="bottom-btn hstack"><div class="btn secondary" style="flex:1">Rescan</div><div class="btn" style="flex:1">Use Items</div></div>
+    </div>
+    <div class="caption"><b>8. Review states.</b> Scanning into an existing transaction keeps its charge as the total. A
+      mismatch shows in amber and becomes a "Not itemized" line. "By category" folds the lines into one item per
+      category and keeps the line texts in each item's note; deposits fold into their Deposits subcategory. Another state,
+      not drawn: a receipt in EUR on a RON account offers "Scale items to the charged total", which multiplies every line
+      by charged ÷ receipt total.</div>
+  </div>
+
+  <!-- 9. Summary breakdown -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">⌕</div><div class="title"></div><div class="icon">⋮</div></div>
+      <div class="big-title">Summary</div>
+      <div class="content">
+        <div class="chips"><span class="chip">February</span><span class="chip on">March</span><span class="chip">April</span></div>
+        <div class="card">
+          <div class="small muted">Spent in March</div>
+          <div class="bold expense" style="font-size: 26px;">−1,240.50</div>
+        </div>
+        <div class="vstack breakdown">
+          <div class="tx"><div class="cat">🏠</div><div class="body"><div class="name">Rent</div><div class="bar"><span style="width: 100%"></span></div></div><div class="amount expense">−450.00</div></div>
+          <div class="tx"><div class="cat">🛒</div><div class="body"><div class="name">Groceries</div><div class="bar"><span style="width: 92%"></span></div><div class="tiny faint" style="margin-top:3px">18 transactions · items of 5 receipts</div></div><div class="amount expense">−412.30</div></div>
+          <div class="tx"><div class="cat">🍽</div><div class="body"><div class="name">Restaurants</div><div class="bar"><span style="width: 47%"></span></div></div><div class="amount expense">−210.00</div></div>
+          <div class="tx"><div class="cat">🧽</div><div class="body"><div class="name">Household</div><div class="bar"><span style="width: 21%"></span></div><div class="tiny faint" style="margin-top:3px">items of 3 receipts</div></div><div class="amount expense">−96.10</div></div>
+          <div class="tx"><div class="cat">🧴</div><div class="body"><div class="name">Personal care</div><div class="bar"><span style="width: 9%"></span></div></div><div class="amount expense">−41.80</div></div>
+          <div class="tx"><div class="cat">🚌</div><div class="body"><div class="name">Transport</div><div class="bar"><span style="width: 7%"></span></div></div><div class="amount expense">−30.30</div></div>
+        </div>
+      </div>
+      <div class="navbar">
+        <div class="tab"><div class="ic">⌂</div>Home</div>
+        <div class="tab"><div class="ic">▤</div>Transactions</div>
+        <div class="tab on"><div class="ic">▦</div>Summary</div>
+        <div class="tab"><div class="ic">⋯</div>More</div>
+      </div>
+    </div>
+    <div class="caption"><b>9. Summary breakdown.</b> Each item counts in its own category; the category query is unchanged.
+      A faint line says when a category holds receipt items. Counts count items, as now. Transfer items (14) count in no
+      category. A tap on Groceries opens screen 10.</div>
+  </div>
+
+  <!-- 10. Category transactions with a partial composite -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Groceries</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="card hstack"><div><div class="small muted">March</div><div class="bold expense" style="font-size:22px">−412.30</div></div><div class="right tiny muted">Food budget<br>412.30 of 600.00</div></div>
+        <div class="day-banner"><span>March 3</span><span>−52.10</span></div>
+        <div class="tx">
+          <div class="cat">🧾</div>
+          <div class="body"><div class="name">Supermarket</div><div class="meta"><span class="chip tag blue">4 of 7 items</span><span class="tiny muted">receipt −84.20</span></div></div>
+          <div><div class="time">18:12</div><div class="amount expense">−52.10</div></div>
+          <div class="chev up"></div>
+        </div>
+        <div class="tx child"><div class="cat">🥛</div><div class="body"><div class="name">Milk</div></div><div class="amount expense">−6.40</div></div>
+        <div class="tx child"><div class="cat">🥖</div><div class="body"><div class="name">Bread</div></div><div class="amount expense">−4.20</div></div>
+        <div class="tx child"><div class="cat">🧀</div><div class="body"><div class="name">Cheese</div></div><div class="amount expense">−12.90</div></div>
+        <div class="tx child"><div class="cat">🛒</div><div class="body"><div class="name muted">Groceries</div></div><div class="amount expense">−28.60</div></div>
+        <div class="day-banner"><span>March 1</span><span>−27.40</span></div>
+        <div class="tx">
+          <div class="cat">🥐</div>
+          <div class="body"><div class="name">Corner bakery</div><div class="meta"><span class="chip tag">Cash</span></div></div>
+          <div><div class="time">09:10</div><div class="amount expense">−8.50</div></div>
+          <div class="chev"></div>
+        </div>
+        <div class="tx">
+          <div class="cat">☕</div>
+          <div class="body"><div class="name">Coffee beans</div><div class="meta"><span class="chip tag">🧾 Deli · receipt −42.00</span></div></div>
+          <div><div class="time">12:40</div><div class="amount expense">−18.90</div></div>
+          <div class="chev"></div>
+        </div>
+      </div>
+    </div>
+    <div class="caption"><b>10. A category's transactions.</b> Items of one receipt group under its header when two or more
+      are listed: "4 of 7 items", their subtotal, and the receipt total in the meta line. A lone item ("Coffee beans")
+      shows as a plain row with a receipt chip.</div>
+  </div>
+
+  <!-- 11. Selection and bulk edit -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">✕</div><div class="title left">2 selected · −18.30</div><div class="icon">🗑</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="day-banner"><span>Today, March 3</span><span>−106.00</span></div>
+        <div class="tx">
+          <div class="cat">🧾</div>
+          <div class="body"><div class="name">Supermarket</div><div class="meta"><span class="chip tag blue">7 items</span></div></div>
+          <div class="amount expense">−84.20</div>
+          <div class="chev up"></div>
+        </div>
+        <div class="tx child"><div class="cat">🥛</div><div class="body"><div class="name">Milk</div></div><div class="amount expense">−6.40</div></div>
+        <div class="tx child selected"><div class="cat">🧽</div><div class="body"><div class="name">Dish soap</div></div><div class="amount expense">−6.90</div></div>
+        <div class="tx child selected"><div class="cat">🧻</div><div class="body"><div class="name">Paper towels</div></div><div class="amount expense">−11.40</div></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Edit Transactions</div>
+        <div class="sheet-sub">2 transactions selected</div>
+        <div class="tiles">
+          <div class="tile"><div class="ic">📅</div>Date</div>
+          <div class="tile"><div class="ic">T</div>Title</div>
+          <div class="tile"><div class="ic">✎</div>Note</div>
+          <div class="tile"><div class="ic">▦</div>Category</div>
+          <div class="tile"><div class="ic">±</div>Amount</div>
+          <div class="tile"><div class="ic">💳</div>Account</div>
+          <div class="tile"><div class="ic">◔</div>Budget</div>
+          <div class="tile"><div class="ic">⚑</div>Goal</div>
+        </div>
+        <div class="card tint small">Date, Account and Include apply to whole receipts: 1 receipt, 7 items. Title, Note,
+          Category, Budget and Goal change only the 2 selected items. Amount changes are taken from the rest item.</div>
+      </div>
+    </div>
+    <div class="caption"><b>11. Selection and bulk edit.</b> Items are selected one by one, or all at once by a long-press
+      on the header. Shared fields widen to whole composites, and the sheet says so before anything changes.</div>
+  </div>
+
+  <!-- 12. Ask Gemini -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Edit Transaction</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="total expense">−84.20</div>
+        <div class="card" style="height: 420px;"></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Ask Gemini</div>
+        <div class="sheet-sub">Read the receipt with your Gemini key</div>
+        <div class="send-list">
+          <div class="send-row"><div class="ic">📷</div><div class="text"><div class="t">2 photos</div><div class="d">Resized to 1600 px, no location data</div></div></div>
+          <div class="send-row"><div class="ic">📄</div><div class="text"><div class="t">Cashcaval's instructions</div><div class="d">How to read lines, discounts and deposits</div></div></div>
+          <div class="send-row"><div class="ic">▦</div><div class="text" style="flex:1"><div class="t">Category names</div><div class="d">12 names, to suggest a category per line</div></div><div class="switch on"></div></div>
+          <div class="send-row"><div class="ic">✦</div><div class="text"><div class="t">Model</div><div class="d">As set in Intelligence settings</div></div></div>
+        </div>
+        <div class="privacy">With a free-tier key, Google may use what you send to improve its products, and Google's
+          human reviewers may read it. <span style="color: var(--link)">See prompt</span></div>
+        <div class="check"><div class="box"></div>Don't ask again for receipts</div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Cancel</div><div class="btn" style="flex:1">Send</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>12. Ask Gemini.</b> Gemini runs only on request: after a scan button is tapped and the photos
+      are picked, this sheet shows before anything leaves the device.
+      It lists every part of the request; category names can be left out here. "Don't ask again" skips the sheet
+      for later scans; Intelligence settings bring it back.</div>
+  </div>
+
+  <!-- 13. Prompt Preview -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Prompt Preview</div><div class="icon">⧉</div></div>
+      <div class="content">
+        <div class="pv-section">Instructions<span class="muted">1,240 characters</span></div>
+        <div class="code">You read shop receipts. Return one entry per printed line that has an amount.
+For each line give: kind (item, discount, deposit, deposit_refund, fee, rounding), the text as printed without the quantity, the quantity, unit and unit price when printed, the amount as printed (discounts and deposit refunds negative), and the best matching category from the list in the data part, or none.
+Leave out VAT summaries, payment lines and change.
+Also return the merchant, date, time, currency and the printed total.
+<span class="faint">… 6 more lines</span></div>
+        <div class="pv-section">Data<span class="muted">sent as text</span></div>
+        <div class="code">Categories: Groceries, Household, Personal care, Restaurants, Health, Transport, Clothing, Gifts, Pets, Kids, Hobbies, Other</div>
+        <div class="pv-section">Attachments<span class="muted">2 images</span></div>
+        <div class="att"><div class="thumb"></div><div class="text"><div class="t">receipt-1.jpg</div><div class="d">1600 × 2900 px · 412 KB as sent</div></div></div>
+        <div class="att"><div class="thumb"></div><div class="text"><div class="t">receipt-2.jpg</div><div class="d">1600 × 1100 px · 198 KB as sent</div></div></div>
+        <div class="pv-section">Response format<span class="muted">JSON schema ›</span></div>
+      </div>
+      <div class="bottom-btn hstack"><div class="btn secondary" style="flex:1">Copy Text</div><div class="btn" style="flex:1">Send</div></div>
+    </div>
+    <div class="caption"><b>13. Prompt Preview.</b> The exact request, built by the same code that sends it:
+      instructions, data, attachments as sent, and the response schema behind the last row. Copy Text copies the
+      text parts. The same page opens from the review page's ⋮ → "Show Prompt" after a scan.</div>
+  </div>
+
+  <!-- 14. Transfer item in the list -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">⌕</div><div class="title"></div><div class="icon">⋮</div></div>
+      <div class="big-title">Transactions</div>
+      <div class="content">
+        <div class="chips"><span class="chip on">✓ All</span><span class="chip">Current</span><span class="chip">Card</span></div>
+        <div class="day-banner"><span>March 7</span><span>0.00</span></div>
+        <div class="tx">
+          <div class="cat">⇄</div>
+          <div class="body"><div class="name">Ana paid back</div><div class="meta"><span class="chip tag">Transfer</span></div></div>
+          <div class="time">20:05</div>
+          <div class="chev"></div>
+        </div>
+        <div class="tx child"><div class="cat">👥</div><div class="body"><div class="name">Pending reimbursements</div></div><div class="amount expense">−45.00</div></div>
+        <div class="tx child"><div class="cat">🏦</div><div class="body"><div class="name">Current</div></div><div class="amount income">+45.00</div></div>
+        <div class="day-banner"><span>March 5</span><span>−45.00</span></div>
+        <div class="tx">
+          <div class="cat">🧾</div>
+          <div class="body">
+            <div class="name">Bistro</div>
+            <div class="meta"><span class="chip tag">Card</span><span class="chip tag blue">2 items</span></div>
+            <div class="cats"><span class="dot" style="background:#f2b36b"></span><span class="dot" style="background:#90a4ae"></span>Restaurants, 1 transfer</div>
+          </div>
+          <div><div class="time">21:40</div><div class="amount expense">−180.00</div></div>
+          <div class="chev up"></div>
+        </div>
+        <div class="tx child"><div class="cat">🍽</div><div class="body"><div class="name">My share</div></div><div class="amount expense">−45.00</div></div>
+        <div class="tx child"><div class="cat">⇄</div><div class="body"><div class="name">Friends' share</div><div class="meta"><span class="chip tag blue">→ Pending reimbursements</span></div></div><div class="amount expense">−135.00</div></div>
+        <div class="tx">
+          <div class="cat">⇄</div>
+          <div class="body"><div class="name">Friends' share</div><div class="meta"><span class="chip tag">Pending reimbursements</span><span class="chip tag blue">🧾 Bistro · Card</span></div></div>
+          <div><div class="time">21:40</div><div class="amount income">+135.00</div></div>
+          <div class="chev"></div>
+        </div>
+      </div>
+      <div class="navbar">
+        <div class="tab"><div class="ic">⌂</div>Home</div>
+        <div class="tab on"><div class="ic">▤</div>Transactions</div>
+        <div class="tab"><div class="ic">▦</div>Summary</div>
+        <div class="tab"><div class="ic">⋯</div>More</div>
+      </div>
+    </div>
+    <div class="caption"><b>14. A transfer item.</b> The dinner charge of 180.00 holds My share (Restaurants) and Friends'
+      share, a transfer item to the Pending reimbursements account. The paired leg, +135.00, is a plain row of that account
+      right under the group, with a chip naming the receipt; a tap on it opens the editor with the item's sheet (15). Only
+      45.00 counts in Restaurants. When a friend pays back, that is an ordinary transfer from Pending reimbursements into
+      Current (March 7).</div>
+  </div>
+
+  <!-- 15. Transfer item sheet -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Edit Transaction</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="total expense">−180.00</div>
+        <div class="card" style="height: 420px;"></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Edit Item</div>
+        <div class="field"><div class="label">Name</div>Friends' share</div>
+        <div class="segmented"><div>Expense</div><div>Income</div><div class="on">Transfer</div></div>
+        <div class="hstack">
+          <div class="segmented small"><div class="on">To</div><div>From</div></div>
+          <div class="right bold expense" style="font-size: 24px;">−135.00</div>
+        </div>
+        <div class="section-header">Account</div>
+        <div class="chips" style="flex-wrap: wrap;">
+          <span class="chip">🏦 Current</span><span class="chip">💵 Cash</span><span class="chip">🐷 Savings</span>
+          <span class="chip on">👥 Pending reimbursements</span>
+        </div>
+        <div class="other-side"><div class="ic">⇄</div><div>Pending reimbursements receives <span class="income bold">+135.00</span></div></div>
+        <div class="srows">
+          <div class="srow"><div class="ic">✎</div><div class="t">Note</div><div class="v">None</div><div class="chev-r">›</div></div>
+          <div class="srow"><div class="ic">#</div><div class="t">Tags</div><div class="v">None</div><div class="chev-r">›</div></div>
+        </div>
+        <div class="small muted" style="padding: 0 4px;">A transfer has no category. Summary and budgets leave it out; both
+          account balances move.</div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Delete Item</div><div class="btn" style="flex:1">Done</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>15. Transfer item sheet.</b> Kind Transfer replaces the category with an account picker; the
+      receipt's own account (Card) is not offered. To or From sets the direction. The line under the chips shows the paired
+      leg; for an account in another currency it shows the converted amount and rate, ending in a blue "Edit" link that
+      sets the leg's amount. Delete Item deletes the leg too.</div>
+  </div>
+
+  <!-- 16. Swipe to split -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">⌕</div><div class="title"></div><div class="icon">⋮</div></div>
+      <div class="big-title">Transactions</div>
+      <div class="content">
+        <div class="chips"><span class="chip on">✓ All</span><span class="chip">Current</span><span class="chip">Card</span></div>
+        <div class="day-banner"><span>Today, March 3</span><span>−86.70</span></div>
+        <div class="swipe-wrap">
+          <div class="swipe-action"><div class="ic">✂</div>Split</div>
+          <div class="tx">
+            <div class="cat">🔨</div>
+            <div class="body"><div class="name">Hardware store</div><div class="meta"><span class="chip tag">Card</span><span class="chip tag blue">Household</span></div></div>
+            <div><div class="time">17:20</div><div class="amount expense">−64.90</div></div>
+          </div>
+        </div>
+        <div class="tx">
+          <div class="cat">☕</div>
+          <div class="body"><div class="name">Coffee</div><div class="meta"><span class="chip tag">Card</span></div></div>
+          <div><div class="time">08:30</div><div class="amount expense">−21.80</div></div>
+          <div class="chev"></div>
+        </div>
+        <div class="day-banner"><span>March 2</span><span>−48.40</span></div>
+        <div class="tx">
+          <div class="cat">💊</div>
+          <div class="body">
+            <div class="name">Pharmacy</div>
+            <div class="meta"><span class="chip tag">Cash</span><span class="chip tag blue">2 items</span></div>
+            <div class="cats"><span class="dot" style="background:#f0a5a5"></span><span class="dot" style="background:#e3a2d4"></span>Health, Personal care</div>
+          </div>
+          <div><div class="time">17:05</div><div class="amount expense">−48.40</div></div>
+          <div class="chev down"></div>
+        </div>
+        <div class="tx">
+          <div class="cat">⇄</div>
+          <div class="body"><div class="name">To Savings</div><div class="meta"><span class="chip tag">Current</span></div></div>
+          <div><div class="time">09:00</div><div class="amount expense">−200.00</div></div>
+          <div class="chev"></div>
+        </div>
+      </div>
+      <div class="fab">+</div>
+      <div class="navbar">
+        <div class="tab"><div class="ic">⌂</div>Home</div>
+        <div class="tab on"><div class="ic">▤</div>Transactions</div>
+        <div class="tab"><div class="ic">▦</div>Summary</div>
+        <div class="tab"><div class="ic">⋯</div>More</div>
+      </div>
+    </div>
+    <div class="caption"><b>16. Swipe to split.</b> Swiping a plain row towards its start uncovers Split at its end; a tap
+      on it, or a swipe past half the row, opens the split editor (6). Composites ("Pharmacy"), items, transfers ("To
+      Savings"), loans and repeating rows do not move. Vertical scrolling and the back gesture are unaffected.</div>
+  </div>
+
+  <!-- 17. Long-press, selection menu -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">✕</div><div class="title left">1 selected · −64.90</div><div class="icon">🗑</div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="day-banner"><span>Today, March 3</span><span>−86.70</span></div>
+        <div class="tx selected">
+          <div class="cat">🔨</div>
+          <div class="body"><div class="name">Hardware store</div><div class="meta"><span class="chip tag">Card</span><span class="chip tag blue">Household</span></div></div>
+          <div><div class="time">17:20</div><div class="amount expense">−64.90</div></div>
+          <div class="chev"></div>
+        </div>
+        <div class="tx">
+          <div class="cat">☕</div>
+          <div class="body"><div class="name">Coffee</div><div class="meta"><span class="chip tag">Card</span></div></div>
+          <div><div class="time">08:30</div><div class="amount expense">−21.80</div></div>
+          <div class="chev"></div>
+        </div>
+        <div class="day-banner"><span>March 2</span><span>−48.40</span></div>
+        <div class="tx">
+          <div class="cat">💊</div>
+          <div class="body"><div class="name">Pharmacy</div><div class="meta"><span class="chip tag">Cash</span><span class="chip tag blue">2 items</span></div></div>
+          <div><div class="time">17:05</div><div class="amount expense">−48.40</div></div>
+          <div class="chev down"></div>
+        </div>
+      </div>
+      <div class="menu">
+        <div class="mi"><div class="ic">✎</div>Edit</div>
+        <div class="mi"><div class="ic">☑</div>Select All</div>
+        <div class="mi"><div class="ic">⧉</div>Duplicate</div>
+        <div class="mi new"><div class="ic">✂</div>Split into Items</div>
+      </div>
+      <div class="note" style="left: 24px; top: 520px; max-width: 220px;">"Split into Items" shows when exactly one
+        transaction that can be split is selected.</div>
+      <div class="navbar">
+        <div class="tab"><div class="ic">⌂</div>Home</div>
+        <div class="tab on"><div class="ic">▤</div>Transactions</div>
+        <div class="tab"><div class="ic">▦</div>Summary</div>
+        <div class="tab"><div class="ic">⋯</div>More</div>
+      </div>
+    </div>
+    <div class="caption"><b>17. Long-press, selection menu.</b> A long-press selects the row, as today. The selection bar's ⋮
+      menu gains "Split into Items", which opens the split editor (6) for the selected transaction. With more than one row,
+      or a row that cannot be split, the entry is hidden.</div>
+  </div>
+
+</div>
+</body>
+</html>

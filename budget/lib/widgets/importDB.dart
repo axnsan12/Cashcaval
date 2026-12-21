@@ -10,12 +10,11 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
-import 'dart:io';
 
 Future<String?> importDBFileFromDevice(BuildContext context) async {
   // Avoid using a file filter: PlatformException(FilePicker, Unsupported filter....
-  FilePickerResult? result = await FilePicker.platform.pickFiles();
-  if (result == null) {
+  PlatformFile? pickedFile = await FilePicker.pickFile();
+  if (pickedFile == null) {
     openSnackbar(SnackbarMessage(
       title: "error-importing".tr(),
       description: "no-file-selected".tr(),
@@ -26,7 +25,7 @@ Future<String?> importDBFileFromDevice(BuildContext context) async {
     return null;
   }
 
-  String fileName = result.files.single.name;
+  String fileName = pickedFile.name;
   if (fileName.endsWith('.sql') == false &&
       fileName.endsWith('.sqlite') == false) {
     openSnackbar(SnackbarMessage(
@@ -38,20 +37,16 @@ Future<String?> importDBFileFromDevice(BuildContext context) async {
     ));
   }
 
-  await cancelAndPreventSyncOperation();
+  Uint8List fileBytes = await pickedFile.readAsBytes();
+  String? problem = databaseFileProblem(fileBytes);
+  if (problem != null) throw (problem);
 
-  if (kIsWeb) {
-    Uint8List fileBytes = result.files.single.bytes!;
-    await overwriteDefaultDB(fileBytes);
-  } else {
-    File file = File(result.files.single.path ?? "");
-    Uint8List fileBytes = await file.readAsBytes();
-    await overwriteDefaultDB(fileBytes);
-  }
+  await cancelAndPreventSyncOperation();
+  await overwriteDefaultDB(fileBytes);
   await resetLanguageToSystem(context);
   await updateSettings("databaseJustImported", true,
       pagesNeedingRefresh: [], updateGlobalState: false);
-  return result.files.single.name;
+  return pickedFile.name;
 }
 
 Future importDB(BuildContext context, {ignoreOverwriteWarning = false}) async {

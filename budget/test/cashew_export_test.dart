@@ -1,0 +1,207 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/cashewExport.dart';
+import 'package:budget/struct/external/externalExport.dart';
+import 'package:budget/widgets/exportToCashew.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import 'helpers/schema_helpers.dart';
+
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  late Directory folder;
+  setUp(
+    () => folder = Directory.systemTemp.createTempSync('cashcaval-cashew-export'),
+  );
+  tearDown(() => folder.deleteSync(recursive: true));
+
+  // A Cashcaval database with a Cashcaval-only table, a Cashcaval-only column on transactions and a delete log of a
+  // Cashcaval-only type, as later features add them.
+  Future<File> cashcavalDatabase() async {
+    File file = File('${folder.path}/cashcaval.sqlite');
+    FinanceDatabase db = FinanceDatabase(NativeDatabase(file));
+    DateTime time = DateTime(2026, 3, 4, 5, 6, 7);
+    await db
+        .into(db.transactions)
+        .insert(
+          TransactionsCompanion.insert(
+            transactionPk: Value("t1"),
+            name: "Lunch",
+            amount: -23.45,
+            note: "a note",
+            categoryFk: "0",
+            dateCreated: Value(time),
+            dateTimeModified: Value(time),
+          ),
+        );
+    await db
+        .into(db.appSettings)
+        .insert(
+          AppSettingsCompanion.insert(
+            settingsPk: Value(0),
+            settingsJSON: jsonEncode({"theme": "dark"}),
+          ),
+        );
+    await db.customStatement(
+      'CREATE TABLE cashcaval_items (item_pk TEXT PRIMARY KEY, name TEXT NOT NULL)',
+    );
+    await db.customStatement("INSERT INTO cashcaval_items VALUES ('i1', 'Milk')");
+    await db.customStatement(
+      'ALTER TABLE transactions ADD COLUMN cashcaval_quantity REAL NULL',
+    );
+    await db.customStatement("UPDATE transactions SET cashcaval_quantity = 2");
+    await db.customStatement(
+      "INSERT INTO delete_logs (delete_log_pk, entry_pk, type, date_time_modified) "
+      "VALUES ('l1', 'x', ${newestCashewDeleteLogType + 1}, 0), "
+      "('l2', 'y', ${DeleteLogType.Tag.index}, 0)",
+    );
+    await db.customStatement('PRAGMA application_id = $cashcavalApplicationId');
+    File snapshot = File('${folder.path}/snapshot.sqlite');
+    await db.customStatement('VACUUM INTO ?', [snapshot.path]);
+    await db.close();
+    return snapshot;
+  }
+
+  test('the export has exactly Cashew\'s v49 schema and keeps the rows Cashew can hold', () async {
+    File snapshot = await cashcavalDatabase();
+    prepareExportSnapshot(
+      sqlite3.open(snapshot.path),
+      [],
+      transform: (db) => prepareCashewExport(db, steps: []),
+    );
+
+    Database exported = sqlite3.open(snapshot.path);
+    Database cashew = cashewSchema(
+      'cashew_schema_v49.sql',
+      49,
+      frozenTimestamp: '1767225600',
+    );
+    expect(
+      await describeSchema(rawQuery(exported)),
+      await describeSchema(rawQuery(cashew)),
+    );
+    expect(exported.select('PRAGMA user_version').first.values.first, 49);
+    expect(exported.select('PRAGMA application_id').first.values.first, 0);
+    Row transaction = exported.select('SELECT * FROM transactions').single;
+    expect(transaction['name'], "Lunch");
+    expect(transaction['amount'], -23.45);
+    expect(transaction['note'], "a note");
+    expect(
+      exported.select('SELECT type FROM delete_logs').map((row) => row['type']),
+      [DeleteLogType.Tag.index],
+    );
+    expect(databaseFileProblem(snapshot.readAsBytesSync()), isNull);
+    exported.dispose();
+    cashew.dispose();
+  });
+
+  test('feature steps run before Cashcaval\'s tables and columns go', () async {
+    File snapshot = await cashcavalDatabase();
+    List<String> seen = [];
+    CashewExportStep step = CashewExportStep(
+      apply: (db) {
+        seen.addAll(
+          db
+              .select('SELECT name FROM cashcaval_items')
+              .map((row) => row['name'] as String),
+        );
+        db.execute(
+          "UPDATE transactions SET note = note || ' ×' || cashcaval_quantity",
+        );
+      },
+    );
+    prepareExportSnapshot(
+      sqlite3.open(snapshot.path),
+      [],
+      transform: (db) => prepareCashewExport(db, steps: [step]),
+    );
+
+    Database exported = sqlite3.open(snapshot.path);
+    expect(seen, ["Milk"]);
+    expect(
+      exported.select('SELECT note FROM transactions').single['note'],
+      "a note ×2.0",
+    );
+    exported.dispose();
+  });
+
+  test('external accounts and rename rules stay out, and scanner templates go back as imported',
+      () async {
+    File file = File('${folder.path}/external.sqlite');
+    FinanceDatabase db = FinanceDatabase(NativeDatabase(file));
+    String scannerInsert =
+        "INSERT INTO scanner_templates (scanner_template_pk, date_created, date_time_modified, "
+        "template_name, contains, title_transaction_before, title_transaction_after, "
+        "amount_transaction_before, amount_transaction_after, default_category_fk, wallet_fk, "
+        "\"ignore\") VALUES ('s1', 0, 0, 'Northbank card', 'Northbank', 'at ', '.', "
+        "'paid ', ' RON', '0', '0', 0)";
+    await db.customStatement(scannerInsert);
+    List<Map<String, Object?>> imported = [
+      for (QueryRow row in await db.customSelect('SELECT * FROM scanner_templates').get())
+        row.data,
+    ];
+    await db.externalAccountsDao.convertCashewScannerTemplates();
+    // The user edits the converted template; Cashew's row stays as imported.
+    await db.customStatement(
+        "UPDATE external_parse_templates SET name = 'Edited', definition = '{}'");
+    ExternalAccount account = await db.externalAccountsDao.createAccount(
+      walletPk: "0",
+      currency: "ron",
+      name: "Northbank card",
+      kind: ExternalAccountKind.card,
+      matchFrom: DateTime(2026, 10, 1),
+    );
+    ExternalSource source = await db.externalAccountsDao.sourceOfKind(
+        account.externalAccountPk, ExternalSourceKind.statement,
+        label: "Statements");
+    await db.into(db.externalSourceRows).insert(ExternalSourceRowsCompanion.insert(
+          externalSourceFk: source.externalSourcePk,
+          externalAccountFk: account.externalAccountPk,
+          sourceRef: "s:1",
+          status: ExternalRowStatus.booked,
+          eventDate: DateTime(2026, 11, 3),
+          amount: Value(-23.4),
+        ));
+    await db.externalAccountsDao.saveRule(MerchantRenameRulesCompanion.insert(
+      pattern: "ZIPRIDE*",
+      displayName: "ZipRide",
+      origin: RenameRuleOrigin.manual,
+    ));
+    File snapshot = File('${folder.path}/external-snapshot.sqlite');
+    await db.customStatement('VACUUM INTO ?', [snapshot.path]);
+    await db.close();
+
+    prepareExportSnapshot(
+      sqlite3.open(snapshot.path),
+      [],
+      transform: (db) => prepareCashewExport(db, steps: [externalAccountsExportStep]),
+    );
+    Database exported = sqlite3.open(snapshot.path);
+    List<String> tables = [
+      for (Row row in exported.select("SELECT name FROM sqlite_master WHERE type = 'table'"))
+        row['name'] as String,
+    ];
+    expect(tables.where((t) => t.startsWith("external_") || t == "merchant_rename_rules"),
+        isEmpty);
+    expect(
+      [for (Row row in exported.select('SELECT * FROM scanner_templates')) Map.of(row)],
+      imported,
+    );
+    exported.dispose();
+  });
+
+  test('the popup lists what each step leaves out', () {
+    String plain = exportToCashewDescription([CashewExportStep(apply: (_) {})]);
+    expect(plain, "export-to-cashew-description");
+    String withLosses = exportToCashewDescription([
+      CashewExportStep(apply: (_) {}, lostKey: "a-lost-thing"),
+    ]);
+    expect(withLosses, contains("export-to-cashew-lost"));
+    expect(withLosses, contains("• a-lost-thing"));
+  });
+}

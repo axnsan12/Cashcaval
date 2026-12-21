@@ -1,0 +1,486 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:budget/colors.dart';
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart' show pushRoute;
+import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/receiptReviewPage.dart';
+import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/gemini/geminiClient.dart';
+import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/receiptPhotos.dart';
+import 'package:budget/struct/receiptScan.dart';
+import 'package:budget/struct/secureSecrets.dart';
+import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/categoryIcon.dart';
+import 'package:budget/widgets/compositeItemSheet.dart';
+import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/navigationFramework.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers/widget_harness.dart';
+
+class FakeSecretStore implements SecretStore {
+  final Map<String, String> values = {};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String? value) async {
+    if (value == null || value.isEmpty) {
+      values.remove(key);
+    } else {
+      values[key] = value;
+    }
+  }
+}
+
+TransactionWallet wallet(String pk, String name, String currency) =>
+    TransactionWallet(
+      walletPk: pk,
+      name: name,
+      colour: "#ff0000",
+      dateCreated: DateTime(2026),
+      order: 0,
+      currency: currency,
+      decimals: 2,
+      archived: false,
+    );
+
+Map<String, Object?> line(String text, double amount,
+        {String kind = "item",
+        double? quantity,
+        double? unitPrice,
+        String? category,
+        String confidence = "high"}) =>
+    {
+      "text": text,
+      "kind": kind,
+      "quantity": quantity,
+      "unit": null,
+      "unit_price": unitPrice,
+      "amount": amount,
+      "category": category,
+      "confidence": confidence,
+    };
+
+// An invented receipt. Its lines add up to the total.
+Map<String, Object?> receiptAnswer({String currency = "USD", double total = 84.20}) => {
+      "is_receipt": true,
+      "merchant": "Supermarket",
+      "date": "2026-03-03",
+      "time": "18:12",
+      "currency": currency,
+      "total": total,
+      "lines": [
+        line("MILK 1.5% 1L", 6.40, quantity: 2, unitPrice: 3.20, category: "c1"),
+        line("CHEESE 250G", 14.90, category: "c1"),
+        line("DISCOUNT CHEESE", -2.00, kind: "discount"),
+        line("DISH SOAP LEMON", 6.90, category: "c2"),
+        line("PAPER TWL 2R", 11.40, category: "c1", confidence: "low"),
+        line("BREAD AND BUTTER", 46.60, category: "c1"),
+      ],
+    };
+
+String geminiBody(Object answer) => jsonEncode({
+      "candidates": [
+        {
+          "content": {
+            "parts": [
+              {"text": jsonEncode(answer)}
+            ]
+          },
+          "finishReason": "STOP",
+        }
+      ]
+    });
+
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  late FinanceDatabase db;
+  late FakeSecretStore store;
+  late List<http.Request> sent;
+  final DateTime when = DateTime(2026, 3, 4, 9, 30);
+  final AllWallets wallets = AllWallets(
+    list: [wallet("card", "Card", "usd"), wallet("euro", "Euro card", "eur")],
+    indexedByPk: {
+      "card": wallet("card", "Card", "usd"),
+      "euro": wallet("euro", "Euro card", "eur"),
+    },
+  );
+  final Uint8List pdf = Uint8List.fromList("%PDF-1.7 invented receipt".codeUnits);
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    global.sharedPreferences = await SharedPreferences.getInstance();
+    await EasyLocalization.ensureInitialized();
+    await initializeDateFormatting("en");
+  });
+
+  setUp(() {
+    store = FakeSecretStore()..values[geminiApiKeySecret] = "fake-gemini-key-1234";
+    secretStore = store;
+    sent = [];
+    geminiClient = GeminiClient(
+        httpClient: () => MockClient((request) async {
+              sent.add(request);
+              return http.Response(geminiBody(receiptAnswer()), 200);
+            }));
+    receiptFilesPicker =
+        (_) async => [PickedReceiptFile(name: "e-receipt.pdf", bytes: pdf)];
+  });
+
+  Future<void> seed(WidgetTester tester, {double charge = -84.20}) async {
+    db = FinanceDatabase(NativeDatabase.memory());
+    global.database = db;
+    await tester.runAsync(() async {
+      for ((String, String, String) w in [
+        ("card", "Card", "usd"),
+        ("euro", "Euro card", "eur"),
+      ]) {
+        await db.into(db.wallets).insert(WalletsCompanion.insert(
+            walletPk: Value(w.$1), name: w.$2, order: 0, currency: Value(w.$3)));
+      }
+      int order = 0;
+      for ((String, String) c in [
+        ("0", "Balance Correction"),
+        ("food", "Groceries"),
+        ("home", "Household"),
+      ]) {
+        await db.into(db.categories).insert(CategoriesCompanion.insert(
+            categoryPk: Value(c.$1), name: c.$2, order: order++));
+      }
+      await db.into(db.transactions).insert(TransactionsCompanion.insert(
+            transactionPk: Value("shop"),
+            name: "Supermarket",
+            amount: charge,
+            note: "",
+            categoryFk: "food",
+            walletFk: Value("card"),
+            paid: Value(true),
+            dateCreated: Value(when),
+          ));
+    });
+  }
+
+  // Pumps a page with a button that runs `open`, and taps it.
+  Future<void> pumpAndOpen(WidgetTester tester,
+      Future<void> Function(BuildContext context) open,
+      {Map<String, dynamic> settings = const {}}) async {
+    await loadTestSettings({"selectedWalletPk": "card", ...settings});
+    tester.view.physicalSize = const Size(500, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(EasyLocalization(
+      supportedLocales: const [Locale("en")],
+      path: "unused",
+      assetLoader: const EnglishTranslations(),
+      fallbackLocale: const Locale("en"),
+      child: Builder(
+        builder: (context) => MultiProvider(
+          providers: [
+            Provider<AllWallets>.value(value: wallets),
+            Provider<AllTags>.value(value: AllTags(list: [], byTransactionPk: {})),
+          ],
+          child: MaterialApp(
+            navigatorKey: navigatorKey,
+            theme: getLightTheme(),
+            localizationsDelegates: context.localizationDelegates,
+            supportedLocales: context.supportedLocales,
+            locale: context.locale,
+            builder: (context, child) => Stack(
+                children: [child!, GlobalSnackbar(key: snackbarKey)]),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => open(context),
+                  child: const Text("open"),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await settle(tester);
+    await tester.tap(find.text("open"));
+    await settle(tester);
+    addTearDown(() async {
+      await tester.pumpWidget(Container());
+      await tester.pump(const Duration(seconds: 1));
+      await db.close();
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
+
+  Future<Transaction?> row(String pk) async =>
+      (await db.select(db.transactions)..where((t) => t.transactionPk.equals(pk)))
+          .getSingleOrNull();
+
+  testWidgets('a scan sends nothing before Send, then fills the split from the review',
+      (tester) async {
+    await seed(tester);
+    Transaction shop = (await tester.runAsync<Transaction?>(() => row("shop")))!;
+    await pumpAndOpen(
+        tester, (context) => openSplitEditor(context, shop, scan: true),
+        settings: {"receiptScanAttachPhoto": false});
+
+    // The editor opens with the source sheet over it.
+    expect(find.text("Split into Items"), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("receipt-source-file")));
+    await settle(tester);
+
+    // The Ask Gemini sheet lists the file and the category names; nothing has gone out yet.
+    expect(find.text("Ask Gemini"), findsOneWidget);
+    expect(find.text("Share Category Names"), findsOneWidget);
+    expect(find.text("Category names"), findsOneWidget);
+    expect(sent, isEmpty);
+    await tester.tap(find.text("Agree and Send"));
+    await settle(tester);
+
+    expect(sent, hasLength(1));
+    Map body = jsonDecode(sent.single.body);
+    List parts = body["contents"][0]["parts"];
+    expect(parts.first["text"], contains("c1: Groceries"));
+    expect(parts.first["text"], contains("c2: Household"));
+    expect(parts.last["inlineData"]["mimeType"], "application/pdf");
+    expect(base64Decode(parts.last["inlineData"]["data"]), pdf);
+    expect(sent.single.headers["x-goog-api-key"], "fake-gemini-key-1234");
+    expect(appStateSettings["receiptScanShareCategories"], isTrue);
+
+    // The review: the charge is kept, the lines add up to it, the discount merged into the cheese.
+    expect(find.text("Review Receipt"), findsOneWidget);
+    expect(find.text("Supermarket"), findsWidgets);
+    expect(find.byKey(const ValueKey("receipt-mismatch")), findsNothing);
+    expect(find.textContaining("✓"), findsOneWidget);
+    expect(find.text("CHEESE 250G"), findsOneWidget);
+    expect(find.text("DISCOUNT CHEESE"), findsNothing);
+    await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+    await settle(tester);
+
+    // Back in the editor, nothing is saved yet.
+    expect(find.text("Review Receipt"), findsNothing);
+    expect(find.text("MILK 1.5% 1L"), findsOneWidget);
+    expect(find.text("5 items · 2 categories"), findsOneWidget);
+    expect(find.byKey(const ValueKey("not-itemized")), findsNothing);
+    expect((await tester.runAsync<Transaction?>(() => row("shop")))!.compositeFk,
+        isNull);
+
+    await tester.tap(find.byKey(const ValueKey("composite-save")));
+    await settle(tester);
+    expect(find.byType(CompositeTransactionPage), findsNothing);
+    Transaction adopted = (await tester.runAsync<Transaction?>(() => row("shop")))!;
+    expect(adopted.compositeFk, isNotNull);
+    List<Transaction> items =
+        (await tester.runAsync(() => itemsOf(db, adopted.compositeFk!)))!;
+    expect(items.map((t) => t.name), [
+      "MILK 1.5% 1L",
+      "CHEESE 250G",
+      "DISH SOAP LEMON",
+      "PAPER TWL 2R",
+      "BREAD AND BUTTER",
+    ]);
+    expect(items.map((t) => t.amount), [-6.40, -12.90, -6.90, -11.40, -46.60]);
+    expect(items.first.quantity, 2);
+    expect(items.first.unitPrice, closeTo(3.20, 1e-9));
+    expect(items[2].categoryFk, "home");
+    expect(items.every((t) => t.dateCreated == when), isTrue,
+        reason: "a split keeps the charge's date");
+  });
+
+  testWidgets('a photo without a receipt offers a rescan, and Cancel stops the scan',
+      (tester) async {
+    await seed(tester);
+    geminiClient = GeminiClient(
+        httpClient: () => MockClient((request) async {
+              sent.add(request);
+              return http.Response(
+                  geminiBody({"is_receipt": false, "lines": []}), 200);
+            }));
+    await pumpAndOpen(
+      tester,
+      (context) => pushRoute(
+        context,
+        CompositeTransactionPage(
+          draft: CompositeDraft(walletPk: "card", date: when),
+          startWithScan: true,
+        ),
+      ),
+      settings: {"geminiConsent": {"receipt": "2026-01-01T00:00:00.000"}},
+    );
+    await tester.tap(find.byKey(const ValueKey("receipt-source-file")));
+    await settle(tester);
+    await tester.tap(find.text("Send"));
+    await settle(tester);
+    expect(find.text("Couldn't read a receipt in this photo"), findsOneWidget);
+    await tester.tap(find.text("Rescan"));
+    await settle(tester);
+    expect(find.byKey(const ValueKey("receipt-source-file")), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("receipt-source-file")));
+    await settle(tester);
+    await tester.tap(find.text("Cancel").last);
+    await settle(tester);
+    expect(sent, hasLength(1), reason: "Cancel on the sheet sends nothing");
+    expect(find.text("Add Transaction"), findsOneWidget);
+    expect(find.text("0 items"), findsOneWidget);
+  });
+
+  group('review page', () {
+    // Opens the review for `answer` on `draft` and returns what it popped.
+    Future<ReceiptReviewResult?> review(
+      WidgetTester tester,
+      CompositeDraft draft,
+      Map<String, Object?> answer, {
+      required Future<void> Function() act,
+      Map<String, dynamic> settings = const {},
+    }) async {
+      ReceiptReviewResult? popped;
+      List<TransactionCategory> categories =
+          (await tester.runAsync(() => db.getAllCategories(includeSubCategories: true)))!;
+      ReceiptCategoryKeys keys = ReceiptCategoryKeys.of(categories);
+      await pumpAndOpen(
+        tester,
+        (context) async {
+          dynamic result = await pushRoute(
+            context,
+            ReceiptReviewPage(
+              result: parseReceipt(answer),
+              request: buildReceiptRequest([], categories: keys, model: "m"),
+              draft: draft,
+              keys: keys,
+              fallback: const ReceiptCategoryChoice("food"),
+            ),
+          );
+          popped = result is ReceiptReviewResult ? result : null;
+        },
+        settings: settings,
+      );
+      await act();
+      return popped;
+    }
+
+    testWidgets('shows a gap as Not itemized, folds by category and remembers the choices',
+        (tester) async {
+      await seed(tester);
+      Map<String, Object?> answer = receiptAnswer(total: 84.70);
+      ReceiptReviewResult? result = await review(
+        tester,
+        CompositeDraft(walletPk: "card", date: when),
+        answer,
+        act: () async {
+          expect(find.byKey(const ValueKey("receipt-mismatch")), findsOneWidget);
+          expect(find.text("0.50 USD not itemized"), findsOneWidget);
+          expect(find.textContaining("The difference goes to the rest item."),
+              findsOneWidget);
+
+          await tester.tap(find.text("By Category"));
+          await settle(tester);
+          expect(appStateSettings["receiptScanDetail"], "categories");
+          expect(find.text("Groceries"), findsOneWidget);
+          expect(find.text("4 lines"), findsOneWidget);
+          expect(find.text("Household"), findsOneWidget);
+
+          // The switch changes this scan only; Gemini settings hold the default.
+          await tester.tap(find.byKey(const ValueKey("receipt-attach-photo")));
+          await settle(tester);
+          expect(appStateSettings["receiptScanAttachPhoto"], isTrue);
+
+          await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+          await settle(tester);
+        },
+      );
+      expect(result!.rescan, isFalse);
+      expect(result.attachPhotos, isFalse);
+      expect(result.date, DateTime(2026, 3, 3, 18, 12));
+      expect(result.items!.map((i) => i.name), ["Groceries", "Household"]);
+      expect(result.items!.map((i) => i.amount), [-77.30, -6.90]);
+      expect(result.items!.first.note,
+          "MILK 1.5% 1L\nCHEESE 250G (14.90 USD, discount −2.00 USD)\nPAPER TWL 2R\nBREAD AND BUTTER");
+      expect(result.restCategory, const ReceiptCategoryChoice("food"));
+    });
+
+    testWidgets('a corrected category is learned and survives keeping discounts apart',
+        (tester) async {
+      await seed(tester);
+      ReceiptReviewResult? result = await review(
+        tester,
+        CompositeDraft(walletPk: "card", date: when),
+        receiptAnswer(),
+        settings: {"receiptScanDetail": "lines"},
+        act: () async {
+          await tester.tap(find.text("PAPER TWL 2R"));
+          await settle(tester);
+          await tester.tap(find.byWidgetPredicate((w) =>
+              w is CategoryIcon && w.categoryPk == "home" && w.size == 42));
+          await settle(tester);
+          await tester.tap(find.descendant(
+              of: find.byType(CompositeItemSheet), matching: find.text("Done")));
+          await settle(tester);
+
+          await tester.tap(find.byIcon(Icons.more_vert_rounded));
+          await settle(tester);
+          await tester.tap(find.text("Separate Discounts"));
+          await settle(tester);
+          expect(appStateSettings["receiptScanMergeDiscounts"], isFalse);
+          expect(find.text("DISCOUNT CHEESE"), findsOneWidget);
+
+          await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+          await settle(tester);
+        },
+      );
+      expect(result!.learned, {"PAPER TWL 2R": const ReceiptCategoryChoice("home")});
+      List<CompositeItemDraft> items = result.items!;
+      expect(items, hasLength(6));
+      expect(items.firstWhere((i) => i.name == "PAPER TWL 2R").categoryPk, "home");
+      CompositeItemDraft discount = items.firstWhere((i) => i.name == "DISCOUNT CHEESE");
+      expect(discount.kind, CompositeItemKind.income);
+      expect(discount.categoryPk, "food");
+    });
+
+    testWidgets('a receipt in euros on a dollar charge can scale to the charge',
+        (tester) async {
+      await seed(tester, charge: -96.00);
+      Transaction shop = (await tester.runAsync<Transaction?>(() => row("shop")))!;
+      ReceiptReviewResult? result = await review(
+        tester,
+        draftFromTransaction(shop),
+        receiptAnswer(currency: "EUR", total: 84.20),
+        act: () async {
+          expect(find.byKey(const ValueKey("receipt-currency")), findsOneWidget);
+          expect(find.text("Receipt in EUR, account in USD"), findsOneWidget);
+          expect(find.byKey(const ValueKey("receipt-mismatch")), findsNothing);
+          await tester.tap(find.byKey(const ValueKey("receipt-scale")));
+          await settle(tester);
+          await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+          await settle(tester);
+        },
+      );
+      List<CompositeItemDraft> items = result!.items!;
+      expect(sumOf(items.map((i) => i.amount)), closeTo(-96.00, 0.03));
+      expect(items.first.unitPrice, isNull);
+      expect(items.first.note, "2 × 3.20 EUR");
+      expect(result.date, when, reason: "the charge's own date stays");
+    });
+  });
+}
+
+// Pumps frames until the page settles, also letting database work finish.
+Future<void> settle(WidgetTester tester) async {
+  for (int i = 0; i < 6; i++) {
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
+    await tester.pump(const Duration(milliseconds: 200));
+  }
+}

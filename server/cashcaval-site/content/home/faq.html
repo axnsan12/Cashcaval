@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cashcaval: FAQ</title>
+<meta name="description" content="Questions about installing Cashcaval, moving from Cashew, importing CSV files and automation links.">
+<meta name="theme-color" content="#1b1f3b">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/icon.png" alt="">Cashcaval</a>
+    <nav>
+      <a href="/faq.html">FAQ</a>
+      <a href="/privacy.html">Privacy</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+<article>
+  <h1>Frequently asked questions</h1>
+  <p class="updated">Installing, moving from Cashew, importing and automating.</p>
+
+  <h2 id="install">How do I install Cashcaval on Android?</h2>
+  <p>Download the APK from the <a href="/">home page</a> on your phone and open it. Android asks
+    you to allow your browser to install apps the first time. Updates install the same way, over
+    the existing app, and keep your data. The APK is built for 64-bit phones (arm64), which covers
+    phones made in the last several years.</p>
+  <p>The home page lists the APK's SHA-256. To check a download on a computer, compare it with the
+    output of <code>sha256sum cashcaval.apk</code>, or <code>Get-FileHash cashcaval.apk</code> in
+    PowerShell.</p>
+
+  <h2 id="web-app">Is there a web version?</h2>
+  <p>Yes, at <a href="/app/">cashcaval.cvjd.me/app</a>. It keeps its data in your browser's storage for
+    this site. Sign in with Google to back up to your Drive and sync with your phone.</p>
+
+  <h2 id="from-cashew">How do I move my data from Cashew?</h2>
+  <p>In Cashew, save a backup file from its backup settings. In Cashcaval, open Settings, then Backups,
+    and import that file. Categories, accounts, budgets, goals, transactions and settings come along.
+    To go back, Cashcaval's Export to Cashew saves a file that Cashew can import.</p>
+
+  <h2 id="import-csv-data">How do I import a CSV file?</h2>
+  <p>Open Settings, then Import CSV File, and pick the file. Cashcaval shows the file's columns and
+    asks which one holds each field:</p>
+  <table>
+    <tr><th>Field</th><th>Needed</th><th>Column names Cashcaval recognises</th></tr>
+    <tr><td>Date</td><td>Yes</td><td><code>date</code></td></tr>
+    <tr><td>Amount</td><td>Yes</td><td><code>amount</code>: negative for an expense, positive for income</td></tr>
+    <tr><td>Category</td><td>Yes</td><td><code>category</code>, <code>category name</code></td></tr>
+    <tr><td>Title</td><td>No</td><td><code>title</code>, <code>name</code></td></tr>
+    <tr><td>Note</td><td>No</td><td><code>note</code></td></tr>
+    <tr><td>Account</td><td>Yes</td><td><code>account</code>, <code>wallet</code>; or pick one account for every row</td></tr>
+  </table>
+  <ul>
+    <li>Categories and accounts that don't exist yet are created.</li>
+    <li>Dates: Cashcaval works out the format from the file. When it can't, or when the day and month
+      could be swapped, enter the pattern, such as <code>dd/MM/yyyy</code>.</li>
+    <li>Amounts use a dot for decimals: <code>-12.50</code>.</li>
+    <li>When an import fails, the error offers a template file with the expected columns.</li>
+  </ul>
+  <p>Bank statements are imported differently, through an account's external account page, which
+    matches the statement against the transactions you already have.</p>
+
+  <h2 id="app-links">What are Cashcaval's links?</h2>
+  <p>Links on <code>cashcaval.cvjd.me</code> open a page in Cashcaval, add a transaction or correct an
+    account's balance. They follow Cashew's links, so a link written for Cashew works once
+    <code>cashewapp.web.app</code> becomes <code>cashcaval.cvjd.me</code>. On Android they open the app;
+    elsewhere they open the web app.</p>
+  <pre><code>https://cashcaval.cvjd.me/addTransaction?amount=-4.50&amp;title=Coffee&amp;category=Dining</code></pre>
+  <table>
+    <tr><th>Route</th><th>What it does</th></tr>
+    <tr><td><code>/addTransaction</code></td><td>Adds a transaction at once. Parameters:
+      <code>amount</code>, <code>title</code>, <code>note</code>, <code>date</code>,
+      <code>category</code>, <code>subcategory</code>, <code>FallbackCategory</code>,
+      <code>account</code>, <code>budget</code>, <code>goal</code>, or <code>JSON</code> with
+      several transactions</td></tr>
+    <tr><td><code>/addTransactionPage</code></td><td>Opens the add page, filled in with the same
+      parameters</td></tr>
+    <tr><td><code>/addTransferPage</code></td><td>Opens a transfer between accounts</td></tr>
+    <tr><td><code>/correctTotalBalance</code></td><td>Sets an account's total to
+      <code>amount</code></td></tr>
+    <tr><td><code>/budgetPage</code>, <code>/walletPage</code>, <code>/transactionPage</code>,
+      <code>/searchTransactionsPage</code>, <code>/allSpendingPage</code></td><td>Open that
+      page</td></tr>
+  </table>
+  <ul>
+    <li>Encode values for a URL: a space is <code>%20</code>, <code>&amp;</code> is
+      <code>%26</code>.</li>
+    <li>A negative amount is an expense, a positive one income.</li>
+    <li>Without a date, the current time is used.</li>
+  </ul>
+  <p><strong>Automation apps on Android.</strong> Apps such as Tasker or MacroDroid can send
+    <code>addTransaction</code> and <code>correctTotalBalance</code> links in the background. Turn on
+    Settings, then Transactions, then Automation Apps, and send a broadcast to package
+    <code>me.cvjd.cashcaval</code>, class <code>me.cvjd.cashcaval.UriReceiver</code>, with the link in the
+    <code>uri</code> extra. While the setting is on, any app on the phone can add transactions this
+    way, so keep it off unless you use an automation app.</p>
+
+  <h2 id="backups">Where are my backups?</h2>
+  <p>In your own Google Drive, under My Drive, Cashcaval, Backups, once you sign in with Google. You can
+    download them there like any other file. In the app, Settings, then Backups lists, restores and
+    deletes them. Cashcaval keeps older backups at longer intervals, so a mistake noticed weeks later can
+    still be undone.</p>
+</article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Cashcaval is based on <a href="https://github.com/jameskokoska/Cashew">Cashew</a> by James
+      Kokoska and, like Cashew, is licensed under the GNU General Public License version 3. Its
+      source code is on <a href="https://github.com/axnsan12/Cashcaval">GitHub</a>. Cashcaval is an
+      independent project, not affiliated with or endorsed by Cashew or its author.</p>
+    <p><a href="/">Home</a> · <a href="/privacy.html">Privacy policy</a></p>
+  </div>
+</footer>
+</body>
+</html>

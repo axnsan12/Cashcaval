@@ -180,6 +180,7 @@ class _AddCategoryPageState extends State<AddCategoryPage>
           await database.getCategoryInstance(widget.category!.categoryPk);
     }
     return TransactionCategory(
+      archived: widget.category?.archived ?? false,
       categoryPk: widget.category != null ? widget.category!.categoryPk : "-1",
       name: (selectedTitle ?? "").trim(),
       dateCreated: widget.category != null
@@ -310,6 +311,20 @@ class _AddCategoryPageState extends State<AddCategoryPage>
             ),
             child: Column(
               children: [
+                SettingsContainerSwitch(
+                  icon: appStateSettings["outlinedIcons"]
+                      ? Icons.repeat_on_outlined
+                      : Icons.repeat_on_rounded,
+                  enableBorderRadius: true,
+                  title: "group-transfer-pairs".tr(),
+                  description: "group-transfer-pairs-description".tr(),
+                  initialValue:
+                      appStateSettings["balanceTransferGroupTransfers"] != false,
+                  onSwitched: (value) {
+                    updateSettings("balanceTransferGroupTransfers", value,
+                        updateGlobalState: true);
+                  },
+                ),
                 SettingsContainerDropdown(
                   icon: appStateSettings["outlinedIcons"]
                       ? Icons.swap_vert_outlined
@@ -1012,6 +1027,7 @@ class _AddCategoryPageState extends State<AddCategoryPage>
                                         await database
                                             .createOrUpdateAssociatedTitle(
                                           TransactionAssociatedTitle(
+                                            archived: associatedTitle.archived,
                                             associatedTitlePk: associatedTitle
                                                 .associatedTitlePk,
                                             categoryFk: widget.category == null
@@ -1072,6 +1088,7 @@ class _AddTitleState extends State<AddTitle> {
           await database.createOrUpdateAssociatedTitle(
             insert: true,
             TransactionAssociatedTitle(
+              archived: false,
               associatedTitlePk: "-1",
               categoryFk:
                   widget.category == null ? "-1" : widget.category!.categoryPk,
@@ -1495,6 +1512,7 @@ class FakeCategoryEntryPlaceholder extends StatelessWidget {
       categoryPk: "-1",
       noBackground: true,
       category: TransactionCategory(
+        archived: false,
         categoryPk: "-1",
         name: "",
         dateCreated: DateTime.now(),
@@ -1581,6 +1599,7 @@ class IconPreview extends StatelessWidget {
                   selectedColor.toString()),
               categoryPk: "-1",
               category: TransactionCategory(
+                archived: false,
                 categoryPk: "-1",
                 name: "",
                 dateCreated: DateTime.now(),

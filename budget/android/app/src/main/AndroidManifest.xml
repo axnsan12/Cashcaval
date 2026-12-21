@@ -1,11 +1,9 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.budget.tracker_app">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-  <uses-permission android:name="com.android.vending.BILLING" />
-  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
-  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
   <queries>
     <!-- If your app opens https URLs -->
     <intent>
@@ -30,7 +28,7 @@
   </queries>
     <application
         android:requestLegacyExternalStorage="true"
-        android:label="Cashew"
+        android:label="Cashcaval"
         android:icon="@mipmap/ic_launcher">
         <!-- Use the new rendering engine Impeller (experimental) -->
         <!-- <meta-data
@@ -45,12 +43,32 @@
             android:hardwareAccelerated="true"
             android:windowSoftInputMode="adjustResize">
 
+            <!-- App links: the routes of Cashew's links on Cashcaval's host (docs/automation-links.md), and
+                 /eb/callback, where a bank returns the user after an Enable Banking login
+                 (docs/features/external-accounts.md §5.4). The host is verified through
+                 https://cashcaval.cvjd.me/.well-known/assetlinks.json (docs/google-cloud-setup.md §5).
+                 Only these paths are listed, so the rest of the site still opens in the browser. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="cashewapp.web.app" android:pathPrefix="/addTransaction"/>
-                <data android:scheme="https" android:host="cashewapp.web.app" android:pathPrefix="/addTransactionRoute"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/addTransaction"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/addTransactionRoute"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/addTransactionPage"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/addTransferRoute"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/addTransferPage"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/correctTotalBalance"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/correctTotalBalanceRoute"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/addBudgetPage"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/searchTransactionsPage"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/notificationSettingsPage"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/allSpendingPage"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/allSpendingPageNetWorthFiltered"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/budgetPage"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/transactionPage"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/upcomingOverdueTransactionsPage"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/walletPage"/>
+                <data android:scheme="https" android:host="cashcaval.cvjd.me" android:pathPrefix="/eb/callback"/>
             </intent-filter>
 
             <!-- Specifies an Android theme to apply to this Activity as soon as
@@ -75,6 +93,10 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Takes addTransaction and correctTotalBalance links from automation apps without opening
+             Cashcaval. Exported with no intent filter: callers name me.cvjd.cashcaval/.UriReceiver. It
+             refuses every link while the Automation Apps setting is off (the default). -->
+        <receiver android:name=".UriReceiver" android:exported="true" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
             <intent-filter>
@@ -84,14 +106,17 @@
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
             </intent-filter>
         </receiver>
-        <service android:label="notifications" android:name="notification.listener.service.NotificationListener"
-          android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true">
+        <!-- Keeps the notifications of the bank apps the user picked (docs/features/external-accounts.md
+             §8.3). Android binds it while the user grants Cashcaval notification access. -->
+        <service android:name=".CashcavalNotificationListener"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
         <receiver android:name="PlusWidgetProvider"
-            android:exported="true" android:label="Transaction Shortcut">
+            android:exported="true" android:label="@string/widget_name_add_transaction">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -99,7 +124,7 @@
                 android:resource="@xml/plus_widget" />
         </receiver>
         <receiver android:name="TransferWidgetProvider"
-            android:exported="true" android:label="Transfer Shortcut">
+            android:exported="true" android:label="@string/widget_name_transfer">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -107,7 +132,7 @@
                 android:resource="@xml/transfer_widget" />
         </receiver>
         <receiver android:name="NetWorthPlusWidgetProvider"
-            android:exported="true" android:label="Net Total Wide">
+            android:exported="true" android:label="@string/widget_name_net_total_plus">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -115,13 +140,72 @@
                 android:resource="@xml/net_worth_plus_widget" />
         </receiver>
         <receiver android:name="NetWorthWidgetProvider"
-            android:exported="true" android:label="Net Total">
+            android:exported="true" android:label="@string/widget_name_net_total">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider"
                 android:resource="@xml/net_worth_widget" />
         </receiver>
+        <receiver android:name="NetWorthWideWidgetProvider"
+            android:exported="true" android:label="@string/widget_name_net_total_wide">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/net_worth_wide_widget" />
+        </receiver>
+        <receiver android:name="ShortcutsWidgetProvider"
+            android:exported="true" android:label="@string/widget_name_shortcuts">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/shortcuts_widget" />
+        </receiver>
+        <receiver android:name="AccountsListWidgetProvider"
+            android:exported="true" android:label="@string/widget_name_accounts_overview">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/accounts_list_widget" />
+        </receiver>
+        <receiver android:name="IncomeExpenseWidgetProvider"
+            android:exported="true" android:label="@string/widget_name_income_expense">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/income_expense_widget" />
+        </receiver>
+        <receiver android:name="BudgetWidgetProvider"
+            android:exported="true" android:label="@string/widget_name_budget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/budget_widget" />
+        </receiver>
+        <receiver android:name="BudgetSquareCompactWidgetProvider"
+            android:exported="true" android:label="@string/widget_name_budget_compact">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/budget_square_compact_widget" />
+        </receiver>
+        <!-- Asks which budget a budget widget shows; the launcher starts it, so it is exported. -->
+        <activity android:name=".BudgetWidgetConfigureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:label="@string/budget_widget_select_title"
+            android:theme="@style/WidgetConfigureTheme">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         <!-- <service android:name="im.zoe.labs.flutter_notification_listener.NotificationsHandlerService"
             android:label="Flutter Notifications Handler"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">

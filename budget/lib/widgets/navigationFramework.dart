@@ -1,4 +1,5 @@
-import 'package:animations/animations.dart';
+import 'package:budget/pages/correctBalancePage.dart';
+import 'package:budget/pages/transferBalancePage.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/initializeDefaultDatabase.dart';
 import 'package:budget/database/tables.dart';
@@ -10,8 +11,8 @@ import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/addCategoryPage.dart';
 import 'package:budget/pages/addObjectivePage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/widgets/receiptScanFlow.dart' show openReceiptScanEditor;
 import 'package:budget/pages/addWalletPage.dart';
-import 'package:budget/pages/autoTransactionsPageEmail.dart';
 import 'package:budget/pages/budgetsListPage.dart';
 import 'package:budget/pages/editAssociatedTitlesPage.dart';
 import 'package:budget/pages/editBudgetPage.dart';
@@ -21,50 +22,44 @@ import 'package:budget/pages/homePage/homePage.dart';
 import 'package:budget/pages/notificationsPage.dart';
 import 'package:budget/pages/objectivesListPage.dart';
 import 'package:budget/pages/onBoardingPage.dart';
-import 'package:budget/pages/premiumPage.dart';
+import 'package:budget/pages/pinnedTransactionsPage.dart';
 import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/pages/subscriptionsPage.dart';
 import 'package:budget/pages/transactionsListPage.dart';
+import 'package:budget/pages/transactionsSearchPage.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
 import 'package:budget/pages/walletDetailsPage.dart';
 import 'package:budget/pages/creditDebtTransactionsPage.dart';
 import 'package:budget/struct/currencyFunctions.dart';
+import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/navBarIconsData.dart';
+import 'package:budget/struct/pinnedTransactions.dart';
 import 'package:budget/struct/quickActions.dart';
+import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/struct/shareBudget.dart';
+import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/bottomNavBar.dart';
-import 'package:budget/widgets/button.dart';
-import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/fab.dart';
-import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/iconButtonScaled.dart';
-import 'package:budget/widgets/importDB.dart';
-import 'package:budget/widgets/moreIcons.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:budget/widgets/notificationsSettings.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
-import 'package:budget/widgets/openContainerNavigation.dart';
 import 'package:budget/widgets/openPopup.dart';
-import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
+import 'package:budget/widgets/pinnedTransactionsList.dart';
 import 'package:budget/widgets/ratingPopup.dart';
-import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/selectChips.dart';
-import 'package:budget/widgets/selectedTransactionsAppBar.dart';
 import 'package:budget/widgets/showChangelog.dart';
 import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/widgets/globalLoadingProgress.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/pages/editCategoriesPage.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
-import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
-import 'package:budget/widgets/transactionEntry/transactionLabel.dart';
 import 'package:budget/widgets/util/checkWidgetLaunch.dart';
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:flutter/foundation.dart';
@@ -76,6 +71,22 @@ import 'package:provider/provider.dart';
 // import 'package:feature_discovery/feature_discovery.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
+// Returns the navigator's context once the app has built it, or null after 10 seconds. Popups that
+// start before the first frame wait for it.
+Future<BuildContext?> waitForNavigatorContext() async {
+  for (int attempt = 0; attempt < 40; attempt++) {
+    BuildContext? context = navigatorKey.currentContext;
+    if (context != null) return context;
+    await Future.delayed(Duration(milliseconds: 250));
+  }
+  return null;
+}
+
+// Returns context while it is mounted, otherwise the navigator's context. Sync and backups can outlive
+// the page that started them.
+BuildContext liveContext(BuildContext context) =>
+    context.mounted ? context : navigatorKey.currentContext ?? context;
 
 // Handles onboarding too!
 class InitialPageRouteNavigator extends StatelessWidget {
@@ -288,7 +299,6 @@ GlobalKey<ObjectivesListPageState> objectivesListPageStateKey = GlobalKey();
 GlobalKey<UpcomingOverdueTransactionsState>
     upcomingOverdueTransactionsStateKey = GlobalKey();
 GlobalKey<CreditDebtTransactionsState> creditDebtTransactionsKey = GlobalKey();
-GlobalKey<ProductsState> purchasesStateKey = GlobalKey();
 GlobalKey<AccountsPageState> accountsPageStateKey = GlobalKey();
 GlobalKey<GoogleAccountLoginButtonState> settingsGoogleAccountLoginButtonKey =
     GlobalKey();
@@ -309,23 +319,18 @@ Future<bool> runAllCloudFunctions(BuildContext context,
   errorSigningInDuringCloud = false;
   try {
     loadingIndeterminateKey.currentState?.setVisibility(true);
-    await runForceSignIn(context);
-    await syncData(context);
-    if (appStateSettings["emailScanningPullToRefresh"] ||
-        entireAppLoaded == false) {
-      loadingIndeterminateKey.currentState?.setVisibility(true);
-      await parseEmailsInBackground(context, forceParse: true);
+    await runForceSignIn(liveContext(context));
+    if (await confirmSyncAfterRestore(liveContext(context))) {
+      await syncData(liveContext(context));
     }
     loadingIndeterminateKey.currentState?.setVisibility(true);
-    await syncPendingQueueOnServer(); //sync before download
-    loadingIndeterminateKey.currentState?.setVisibility(true);
-    await getCloudBudgets();
-    loadingIndeterminateKey.currentState?.setVisibility(true);
-    await createBackupInBackground(context);
+    await createBackupInBackground(liveContext(context));
     loadingIndeterminateKey.currentState?.setVisibility(true);
     await getExchangeRates();
-  } catch (e) {
+    backfillExchangeRatesOnStart();
+  } catch (e, stackTrace) {
     print("Error running sync functions on load: " + e.toString());
+    print(stackTrace);
     loadingIndeterminateKey.currentState?.setVisibility(false);
     runningCloudFunctions = false;
     canSyncData = true;
@@ -336,7 +341,7 @@ Future<bool> runAllCloudFunctions(BuildContext context,
       // Request had invalid authentication credentials. Try logging out and back in.
       // This stems from silent sign-in not providing the credentials for GDrive API for e.g.
       await refreshGoogleSignIn();
-      runAllCloudFunctions(context);
+      runAllCloudFunctions(liveContext(context));
     } else {
       if (kIsWeb && appStateSettings["webForceLoginPopupOnLaunch"] == true) {
         signOutGoogle();
@@ -352,7 +357,8 @@ Future<bool> runAllCloudFunctions(BuildContext context,
   return true;
 }
 
-class PageNavigationFrameworkState extends State<PageNavigationFramework> {
+class PageNavigationFrameworkState extends State<PageNavigationFramework>
+    with WidgetsBindingObserver {
   final List<Widget> pages = [
     HomePage(key: homePageStateKey), // 0
     TransactionsListPage(key: transactionsListPageStateKey), //1
@@ -401,9 +407,28 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework> {
     }
   }
 
+  // Backs up when the app comes back after a day without a cloud backup.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        entireAppLoaded &&
+        runningCloudFunctions == false) {
+      createBackupInBackground(context).catchError((Object error) {
+        print("Error backing up on resume: " + error.toString());
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
     // Functions to run after entire UI loaded
     Future.delayed(Duration.zero, () async {
@@ -429,10 +454,9 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework> {
       runNotificationPayLoads(context);
       runQuickActionsPayLoads(context);
       initializeLocalizedMonthNames();
-      initializeStoreAndPurchases(
-          context: context, popRouteWithPurchase: false);
 
       if (entireAppLoaded == false) {
+        createLocalBackupIfDue();
         await runAllCloudFunctions(context);
       }
 
@@ -464,7 +488,7 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework> {
         // Users can visually see the last time of sync, especially on web where sign-in is not automatic,
         // so it shouldn't be an issue
         if (runningCloudFunctions == false && googleUser != null) {
-          createSyncBackup(changeMadeSync: true);
+          syncAfterChange();
         }
       });
 
@@ -489,8 +513,7 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework> {
   @override
   Widget build(BuildContext context) {
     return Stack(children: [
-      Scaffold(
-        resizeToAvoidBottomInset: false,
+      NavigationBarScaffold(
         body: FadeIndexedStack(
           children: [...pages, ...pagesExtended],
           index: currentPage,
@@ -500,7 +523,6 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework> {
                   ? Duration.zero
                   : Duration(milliseconds: 300),
         ),
-        extendBody: false,
         bottomNavigationBar: BottomNavBar(
           currentNavigationStackedIndex: currentPage,
           onChanged: (index) {
@@ -509,11 +531,14 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework> {
         ),
       ),
       Align(
-        alignment: AlignmentDirectional.bottomEnd,
+        alignment: leftHandedActionButton(appStateSettings)
+            ? AlignmentDirectional.bottomStart
+            : AlignmentDirectional.bottomEnd,
         child: Padding(
           padding: EdgeInsetsDirectional.only(
             bottom: getHeightNavigationSidebar(context) + 15,
             end: 15,
+            start: 15,
           ),
           child: AnimateFAB(
             key: ValueKey(1),
@@ -534,32 +559,6 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework> {
 class AddMoreThingsPopup extends StatelessWidget {
   const AddMoreThingsPopup({super.key});
 
-  createTransactionFromCommon({
-    required BuildContext context,
-    required TransactionWithCount transactionWithCount,
-    required Map<String, TransactionCategory> categoriesIndexed,
-    double? customAmount,
-  }) async {
-    popRoute(context);
-    await duplicateTransaction(
-      context,
-      transactionWithCount.transaction.transactionPk,
-      showDuplicatedMessage: false,
-      useCurrentDate: true,
-      customAmount: customAmount,
-    );
-    openSnackbar(
-      SnackbarMessage(
-        icon: navBarIconsData["transactions"]!.iconData,
-        title: "created-transaction".tr(),
-        description: getTransactionLabelSync(
-          transactionWithCount.transaction,
-          categoriesIndexed[transactionWithCount.transaction.categoryFk],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -571,6 +570,7 @@ class AddMoreThingsPopup extends StatelessWidget {
           openPage: AddWalletPage(
             routesToPopAfterDelete: RoutesToPopAfterDelete.None,
           ),
+          editPage: EditWalletsPage(),
           widgetAfter: SelectChips(
             padding: EdgeInsetsDirectional.symmetric(horizontal: 13),
             items: [
@@ -584,15 +584,7 @@ class AddMoreThingsPopup extends StatelessWidget {
             onSelected: (String selection) async {
               if (selection == "transfer-balance") {
                 popRoute(context);
-                openBottomSheet(
-                  context,
-                  fullSnap: true,
-                  TransferBalancePopup(
-                    allowEditWallet: true,
-                    wallet: Provider.of<AllWallets>(context, listen: false)
-                        .indexedByPk[appStateSettings["selectedWalletPk"]]!,
-                  ),
-                );
+                openTransferBalancePage(context);
               } else if (selection == "correct-total-balance") {
                 TransactionWallet? wallet =
                     Provider.of<AllWallets>(context, listen: false)
@@ -608,11 +600,7 @@ class AddMoreThingsPopup extends StatelessWidget {
                 }
                 if (wallet != null) {
                   popRoute(context);
-                  openBottomSheet(
-                    context,
-                    fullSnap: true,
-                    CorrectBalancePopup(wallet: wallet),
-                  );
+                  openCorrectBalancePage(context, wallet);
                 }
               }
             },
@@ -636,159 +624,59 @@ class AddMoreThingsPopup extends StatelessWidget {
             },
           ),
         ),
-        StreamBuilder<Map<String, TransactionCategory>>(
-          stream: database.watchAllCategoriesIndexed(),
-          builder: (context, snapshotCategories) {
-            Map<String, TransactionCategory> categoriesIndexed =
-                snapshotCategories.data ?? {};
-            return StreamBuilder<List<TransactionWithCount>>(
-              stream: database.getCommonTransactions(),
-              builder: (context, snapshot) {
-                List<TransactionWithCount> commonTransactions =
-                    snapshot.data ?? [];
-                if (commonTransactions.length <= 0) {
-                  return AddThing(
-                    iconData: navBarIconsData["transactions"]!.iconData,
-                    title: "transaction".tr(),
-                    openPage: AddTransactionPage(
-                        routesToPopAfterDelete: RoutesToPopAfterDelete.None),
-                  );
-                }
-                return AddThing(
-                  infoButton: IconButtonScaled(
+        PinnedAndFrequentBuilder(
+          builder: (context, entries, categoriesIndexed, loaded) {
+            return AddThing(
+              iconData: navBarIconsData["transactions"]!.iconData,
+              title: "transaction".tr(),
+              openPage: AddTransactionPage(
+                  routesToPopAfterDelete: RoutesToPopAfterDelete.None),
+              editPage: TransactionsSearchPage(),
+              extraButton: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AddThingHeaderButton(
+                    key: const ValueKey("add-sheet-scan-receipt"),
                     iconData: appStateSettings["outlinedIcons"]
-                        ? Icons.info_outlined
-                        : Icons.info_outline_rounded,
-                    iconSize: 14,
-                    scale: 1.8,
-                    padding: EdgeInsetsDirectional.all(5),
+                        ? Icons.document_scanner_outlined
+                        : Icons.document_scanner_rounded,
+                    tooltip: "scan-receipt".tr(),
                     onTap: () {
-                      openPopup(
-                        context,
-                        icon: appStateSettings["outlinedIcons"]
-                            ? Icons.dynamic_feed_outlined
-                            : Icons.dynamic_feed_rounded,
-                        title: "most-common-transactions".tr(),
-                        description:
-                            "most-common-transactions-description".tr(),
-                        onSubmit: () {
-                          popRoute(context);
-                        },
-                        onSubmitLabel: "ok".tr(),
-                      );
+                      popRoute(context);
+                      openReceiptScanEditor();
                     },
                   ),
-                  iconData: navBarIconsData["transactions"]!.iconData,
-                  title: "transaction".tr(),
-                  openPage: AddTransactionPage(
-                      routesToPopAfterDelete: RoutesToPopAfterDelete.None),
-                  widgetAfter: SelectChips(
-                    padding: EdgeInsetsDirectional.symmetric(horizontal: 13),
-                    items: commonTransactions,
-                    getSelected: (_) {
-                      return false;
+                  AddThingHeaderButton(
+                    iconData: pinIcon(),
+                    tooltip: "pinned-transactions".tr(),
+                    onTap: () {
+                      popRoute(context);
+                      pushRoute(context, PinnedTransactionsPage());
                     },
-                    onLongPress:
-                        (TransactionWithCount transactionWithCount) async {
-                      double amount = await openBottomSheet(
-                        context,
-                        fullSnap: true,
-                        PopupFramework(
-                          title: "enter-amount".tr(),
-                          underTitleSpace: false,
-                          child: SelectAmount(
-                            setSelectedAmount: (_, __) {},
-                            nextLabel: "set-amount".tr(),
-                            popWithAmount: true,
-                          ),
-                        ),
-                      );
-                      amount = amount.abs() *
-                          (transactionWithCount.transaction.income ? 1 : -1);
-                      createTransactionFromCommon(
-                        context: context,
-                        transactionWithCount: transactionWithCount,
-                        categoriesIndexed: categoriesIndexed,
-                        customAmount: amount,
-                      );
-                    },
-                    onSelected:
-                        (TransactionWithCount transactionWithCount) async {
-                      createTransactionFromCommon(
-                        context: context,
-                        transactionWithCount: transactionWithCount,
-                        categoriesIndexed: categoriesIndexed,
-                      );
-                    },
-                    getLabel: (TransactionWithCount transactionWithCount) {
-                      // Keep the currency displayed in the primary currency
-                      // Therefore no need to convert using the code below...
-                      //
-                      // double amountInPrimary =
-                      //     transactionWithCount.transaction.amount *
-                      //         (amountRatioToPrimaryCurrencyGivenPk(
-                      //             Provider.of<AllWallets>(context),
-                      //             transactionWithCount.transaction.walletFk));
-                      // convertToMoney(
-                      //       Provider.of<AllWallets>(context),
-                      //       amountInPrimary,
-                      //       currencyKey: Provider.of<AllWallets>(context)
-                      //           .indexedByPk[
-                      //               transactionWithCount.transaction.walletFk]
-                      //           ?.currency,
-                      //     )
-                      return getTransactionLabelSync(
-                            transactionWithCount.transaction,
-                            categoriesIndexed[
-                                transactionWithCount.transaction.categoryFk],
-                          ) +
-                          " " +
-                          "(" +
-                          convertToMoney(
-                            Provider.of<AllWallets>(context),
-                            transactionWithCount.transaction.amount,
-                            currencyKey: Provider.of<AllWallets>(context)
-                                .indexedByPk[
-                                    transactionWithCount.transaction.walletFk]
-                                ?.currency,
-                          ) +
-                          ")";
-                    },
-                    getCustomBorderColor:
-                        (TransactionWithCount transactionWithCount) {
-                      return dynamicPastel(
-                        context,
-                        lightenPastel(
-                          HexColor(
-                            categoriesIndexed[
-                                    transactionWithCount.transaction.categoryFk]
-                                ?.colour,
-                            defaultColor: Theme.of(context).colorScheme.primary,
-                          ),
-                          amount: 0.3,
-                        ),
-                        amount: 0.4,
-                      );
-                    },
-                    getAvatar: (TransactionWithCount transactionWithCount) {
-                      return LayoutBuilder(builder: (context, constraints) {
-                        return CategoryIcon(
-                          categoryPk: "-1",
-                          category: categoriesIndexed[
-                              transactionWithCount.transaction.categoryFk],
-                          emojiSize: constraints.maxWidth * 0.73,
-                          emojiScale: 1.2,
-                          size: constraints.maxWidth,
-                          sizePadding: 0,
-                          noBackground: true,
-                          canEditByLongPress: false,
-                          margin: EdgeInsetsDirectional.zero,
+                  ),
+                ],
+              ),
+              widgetAfter: entries.isEmpty
+                  ? null
+                  : PinnedTransactionsList(
+                      entries: entries,
+                      categoriesIndexed: categoriesIndexed,
+                      display: pinnedTransactionsDisplay(),
+                      onTap: (Transaction transaction) {
+                        popRoute(context);
+                        addFromPin(
+                          null,
+                          transaction,
+                          editFirst: appStateSettings[
+                                  "pinnedTransactionsEditBeforeAdding"] !=
+                              false,
                         );
-                      });
-                    },
-                  ),
-                );
-              },
+                      },
+                      onLongPress: (Transaction transaction) {
+                        popRoute(context);
+                        addFromPin(null, transaction, editFirst: false);
+                      },
+                    ),
             );
           },
         ),
@@ -799,6 +687,7 @@ class AddMoreThingsPopup extends StatelessWidget {
             routesToPopAfterDelete: RoutesToPopAfterDelete.None,
             objectiveType: ObjectiveType.loan,
           ),
+          editPage: EditObjectivesPage(objectiveType: ObjectiveType.loan),
           widgetAfter: SelectChips(
             padding: EdgeInsetsDirectional.symmetric(horizontal: 13),
             items: ["long-term", "one-time"],
@@ -859,6 +748,7 @@ class AddMoreThingsPopup extends StatelessWidget {
           openPage: AddObjectivePage(
             routesToPopAfterDelete: RoutesToPopAfterDelete.None,
           ),
+          editPage: EditObjectivesPage(objectiveType: ObjectiveType.goal),
           widgetAfter: SelectChips(
             padding: EdgeInsetsDirectional.symmetric(horizontal: 13),
             items: ["installment"],
@@ -903,6 +793,7 @@ class AddMoreThingsPopup extends StatelessWidget {
           openPage: AddBudgetPage(
             routesToPopAfterDelete: RoutesToPopAfterDelete.None,
           ),
+          editPage: EditBudgetPage(),
           iconScale: navBarIconsData["budgets"]!.iconScale,
         ),
         AddThing(
@@ -911,6 +802,7 @@ class AddMoreThingsPopup extends StatelessWidget {
           openPage: AddCategoryPage(
             routesToPopAfterDelete: RoutesToPopAfterDelete.None,
           ),
+          editPage: EditCategoriesPage(),
         ),
       ],
     );
@@ -924,7 +816,8 @@ class AddThing extends StatelessWidget {
     required this.openPage,
     this.onTap,
     this.widgetAfter,
-    this.infoButton,
+    this.editPage,
+    this.extraButton,
     this.iconScale = 1,
     super.key,
   });
@@ -934,8 +827,22 @@ class AddThing extends StatelessWidget {
   final Widget openPage;
   final VoidCallback? onTap;
   final Widget? widgetAfter;
-  final Widget? infoButton;
+  // The list page behind the header's pencil. The pencil and the + show only
+  // when it is set.
+  final Widget? editPage;
+  // A header button drawn before the pencil.
+  final Widget? extraButton;
   final double iconScale;
+
+  // Opens the add page, from a header tap or from the +.
+  void openAddPage(BuildContext context) {
+    if (onTap != null) {
+      onTap!();
+    } else {
+      popRoute(context);
+      pushRoute(context, openPage);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -953,29 +860,73 @@ class AddThing extends StatelessWidget {
               alignBeside: true,
               padding: widgetAfter != null
                   ? EdgeInsetsDirectional.only(
-                      start: 20, end: 20, top: 20, bottom: 5)
-                  : EdgeInsetsDirectional.symmetric(
-                      horizontal: 20, vertical: 20),
+                      start: 20, end: 12, top: 14, bottom: 5)
+                  : EdgeInsetsDirectional.only(
+                      start: 20, end: 12, top: 14, bottom: 14),
               text: title.capitalizeFirst,
               iconData: iconData,
               iconScale: iconScale,
-              onTap: () {
-                if (onTap != null) {
-                  onTap!();
-                } else {
-                  popRoute(context);
-                  pushRoute(context, openPage);
-                }
-              },
+              onTap: () => openAddPage(context),
               afterWidget: widgetAfter,
               afterWidgetPadding: widgetAfter != null
                   ? EdgeInsetsDirectional.only(bottom: 8)
                   : EdgeInsetsDirectional.zero,
-              infoButton: infoButton,
+              infoButton: editPage == null && extraButton == null
+                  ? null
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (extraButton != null) extraButton!,
+                        if (editPage != null)
+                          AddThingHeaderButton(
+                            iconData: appStateSettings["outlinedIcons"]
+                                ? Icons.edit_outlined
+                                : Icons.edit_rounded,
+                            tooltip: "edit".tr(),
+                            onTap: () {
+                              popRoute(context);
+                              pushRoute(context, editPage!);
+                            },
+                          ),
+                        if (editPage != null)
+                          AddThingHeaderButton(
+                            iconData: appStateSettings["outlinedIcons"]
+                                ? Icons.add_outlined
+                                : Icons.add_rounded,
+                            tooltip: "add".tr(),
+                            onTap: () => openAddPage(context),
+                          ),
+                      ],
+                    ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class AddThingHeaderButton extends StatelessWidget {
+  const AddThingHeaderButton({
+    required this.iconData,
+    required this.tooltip,
+    required this.onTap,
+    super.key,
+  });
+
+  final IconData iconData;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButtonScaled(
+      tooltip: tooltip,
+      iconData: iconData,
+      iconSize: 22,
+      scale: 1,
+      padding: EdgeInsetsDirectional.all(8),
+      onTap: onTap,
     );
   }
 }

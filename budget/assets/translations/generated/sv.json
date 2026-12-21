@@ -891,9 +891,7 @@
   "formatting": "Formatering",
   "number-format": "Nummerformat",
   "remove-tip": "Ta bort insikt",
-  "why-is-auto-login-disabled-on-web": "Automatisk inloggning är inte möjlig på webbappen. Detta är en begränsning som Google åläggs.",
   "read-more-here": "Läs mer här",
-  "auto-login-disabled-on-web": "Auto -inloggning inaktiverad på webben",
   "decimal-precision-edit-account-info": "Du kan ändra mängden decimaler genom att redigera specifika konton/plånböcker",
   "sync-fail-reason": "En enhet kör en gammal version av appen. Uppdatera enhetens applikation och synkronisera igen eller ta bort enhetens synkronisering.",
   "spending-totals": "Utgifter",
@@ -1178,7 +1176,7 @@
   "loans-details": "Lånedetaljer",
   "set-details": "Ställ in detaljer",
   "import-warning": "Importvarning",
-  "import-warning-description": "Importen kan misslyckas! Se till att du har valt en giltig backupfil för Cashew [.sqlite] eller [.sql]",
+  "import-warning-description": "Importen kan misslyckas! Se till att du har valt en giltig backupfil för Cashcaval [.sqlite] eller [.sql]",
   "duplicate-budget-question": "Duplicera budget?",
   "duplicate-budget": "Duplicera budget"
 }

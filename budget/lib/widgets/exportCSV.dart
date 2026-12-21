@@ -1,7 +1,9 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
+import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -18,6 +20,8 @@ import 'package:flutter/material.dart';
 import 'package:csv/csv.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:provider/provider.dart';
+import 'package:budget/struct/compositeExport.dart';
+import 'package:budget/struct/compositeTransactions.dart' show AllComposites, loadAllComposites;
 
 Future saveCSV(
     {required BuildContext boxContext,
@@ -102,6 +106,7 @@ class ExportCSV extends StatelessWidget {
         ));
         return;
       }
+      AllComposites composites = await loadAllComposites(database);
       for (TransactionWithCategory transactionWithCategory in transactions) {
         Map<
             String,
@@ -137,6 +142,20 @@ class ExportCSV extends StatelessWidget {
               transactionWithCategory.budget?.name ?? "",
           "objective": (transactionWithCategory) =>
               transactionWithCategory.objective?.name ?? "",
+          // Cashcaval's fixed rate, filled only where set.
+          for (MapEntry<String, String> rateColumn in fixedRateCsvValues(
+                  transactionWithCategory.transaction)
+              .entries)
+            rateColumn.key: (_) => rateColumn.value,
+          // Cashcaval's composite columns, filled for items and legs.
+          for (MapEntry<String, String> compositeColumn in compositeCsvValues(
+                  transactionWithCategory.transaction, composites)
+              .entries)
+            compositeColumn.key: (_) => compositeColumn.value,
+          // Cashcaval's link columns: the row's id, and the id of the row it gives money back for.
+          for (MapEntry<String, String> linkColumn
+              in linkCsvValues(transactionWithCategory.transaction).entries)
+            linkColumn.key: (_) => linkColumn.value,
         };
         Map<String, String> outMap =
             createRowOutput(transactionWithCategory, lookups);
@@ -148,11 +167,11 @@ class ExportCSV extends StatelessWidget {
       csvData.add(output.first.keys.toList()); // Add first row headers
       csvData.addAll(output.map((map) => map.values.toList()));
       // print(csvData);
-      String csv = ListToCsvConverter().convert(csvData);
+      String csv = Csv().encode(csvData);
 
       String fileName;
       if (dateTimeRange != null) {
-        fileName = "cashew-" +
+        fileName = "cashcaval-" +
             (DateTime.now().millisecondsSinceEpoch).toString() +
             "-" +
             dateTimeRange.start.year.toString() +
@@ -169,7 +188,7 @@ class ExportCSV extends StatelessWidget {
             ".csv";
       } else {
         fileName =
-            "cashew-" + cleanFileNameString(DateTime.now().toString()) + ".csv";
+            "cashcaval-" + cleanFileNameString(DateTime.now().toString()) + ".csv";
       }
 
       await saveCSV(boxContext: boxContext, csv: csv, fileName: fileName);

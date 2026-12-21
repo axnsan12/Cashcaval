@@ -1,0 +1,187 @@
+# Architecture overview
+
+Cashcaval is built from Cashew's last public source (**5.4.3+416**, the `upstream` remote's `main` at
+`9cfbe50c`) plus its own changes. This document describes how the app is put together and, where
+Cashcaval changed it, how it differs from the 5.4.3 source. Storage, sync and backups are in
+[storage-format.md](storage-format.md). Cashcaval's own features have their plans in
+[features/README.md](features/README.md).
+
+Paths are relative to `budget/`.
+
+---
+
+## 1. Stack
+
+| | 5.4.3 (source) | Cashcaval |
+|---|---|---|
+| Language / UI | Dart + Flutter, Material, single codebase for Android, iOS and web | Same, on Flutter 3.50 |
+| Persistence | drift 2.14 on SQLite; SharedPreferences | drift 2.36 on SQLite, schema 1004 ([storage-format.md §2.5](storage-format.md#25-cashcavals-schema-versions)); sqlite3 WASM in the browser; SharedPreferences; `flutter_secure_storage` for secrets |
+| State | Global `appStateSettings` map, global `database`, GlobalKeys, two `StreamProvider`s, drift streams in `StreamBuilder`s | Same, with more app-wide watchers (tags, dated exchange rates, composites, links) |
+| Cloud | google_sign_in + googleapis (Drive, Gmail); Firebase core/auth/firestore | google_sign_in 7 + googleapis with Drive scopes only (`drive.appdata`, `drive.file`), the Google Picker, and Cashcaval's own server for the web app's sign-in ([google-cloud-setup.md §6](google-cloud-setup.md#cashcavals-server)). No Firebase |
+| Native Android | Empty `MainActivity` (Kotlin); 4 home_widget providers; `notification_listener_service` plugin | Kotlin in `me.cvjd.cashcaval`: its own notification listener service, an exported broadcast receiver for automation apps (`UriReceiver`), a background worker, **10 home-screen widget providers** with a configure screen for the budget widget, the Google Picker, and a Keystore signer for Enable Banking |
+| Platforms in repo | `android/`, `ios/`, `web/` (no desktop folders) | Android and web are built and released. `ios/` is kept but not set up ([google-cloud-setup.md §9](google-cloud-setup.md#9-later-ios)) |
+
+---
+
+## 2. Startup
+
+`lib/main.dart`. Everything runs inside `captureLogs()` (`lib/struct/logging.dart`), a
+`runZonedGuarded` that sends `print` to an in-memory log. The log only records when the `logging`
+setting is on.
+
+In 5.4.3:
+
+1. `WidgetsFlutterBinding.ensureInitialized()`, then `Firebase.initializeApp`, then `EasyLocalization.ensureInitialized`
+2. `sharedPreferences = await SharedPreferences.getInstance()`
+3. `database = await constructDb('db')`. A conditional import picks `platform/native.dart` or `platform/web.dart`.
+4. `initializeNotifications()` (reads the launch payload), `loadCurrencyJSON()`, `loadLanguageNamesJSON()`
+5. `initializeSettings()`: loads the settings JSON, restores it from the DB after an import, creates `clientID`
+6. Timezone setup (`flutter_timezone`, falling back to America/New_York), icon sorting, high refresh rate
+7. `runApp(DevicePreview → EasyLocalization → RestartApp → InitializeApp(appStateKey) → MaterialApp)`
+
+Cashcaval keeps this order without Firebase and DevicePreview. On the web it loads Google's sign-in
+script early, so the sign-in popup can open right from a tap, and restores the web sign-in. After the
+settings it starts three services that run for the app's lifetime: external-account matching, the
+notification source (Android) and the bank connections, which fetch on start and resume when due.
+Android also starts a separate entry point, `cashcavalBackgroundMain`, in an engine without a UI for
+background jobs while Cashcaval is closed: reading queued notifications and fetching banks.
+
+`MaterialApp.builder` wraps the app in: `OnAppResume → InitializeBiometrics → InitializeAppLinks →
+WatchForDayChange → WatchSelectedWalletPk → WatchAllWallets`. 5.4.3 also has
+`InitializeNotificationService`. Cashcaval adds `WatchAllTags → WatchDatedRates → WatchAllComposites →
+WatchAllLinks`.
+
+Work after the first frame happens in `PageNavigationFrameworkState.initState`
+(`lib/widgets/navigationFramework.dart`):
+
+- database-corrupted popup, notification permission, changelog or rating popup
+- daily notifications, default categories and wallet
+- notification and quick-action payloads
+- a local backup when one is due (Cashcaval)
+- **`runAllCloudFunctions`**: Google sign-in, Drive sync, auto backup, exchange rates. 5.4.3 also runs
+  Gmail parsing, the shared-budget queue, and store and purchase restore. Cashcaval asks before the first
+  sync after a restore, and backfills historical exchange rates
+- backup reminder
+- auto-pay subscriptions and upcoming transactions, upcoming-transaction notifications
+- DB cleanup
+- `entireAppLoaded = true`, then `database.watchAllForAutoSync()`
+
+---
+
+## 3. State and settings
+
+- `Map<String,dynamic> appStateSettings` (`lib/struct/settings.dart`) is the single settings store. It is
+  persisted as one JSON string in SharedPreferences (`userSettings`) and merged with `getDefaultPreferences()`
+  (`lib/struct/defaultPreferences.dart`) on load.
+- `updateSettings(key, value, {updateGlobalState, pagesNeedingRefresh, setStateAllPageFrameworks})` writes the
+  map and prefs. It then either rebuilds the whole `MaterialApp` (`appStateKey.currentState.refreshAppState()`),
+  refreshes particular pages through their GlobalKeys, or toggles the `callRefreshToPages` ValueNotifier.
+- Globals: `lib/struct/databaseGlobal.dart` holds `database`, `sharedPreferences`, `clientID` and `uuid`.
+  `navigatorKey`, `appStateKey`, `pageNavigationFrameworkKey`, snackbar and loading keys are top-level.
+- Provider is used minimally: `AllWallets` and `SelectedWalletPk` stream providers
+  (`lib/widgets/watchAllWallets.dart`). Most screens subscribe to drift `watch…()` streams directly.
+- Cashcaval keeps secrets (the Gemini API key) out of `appStateSettings`, in secure storage
+  (`lib/struct/secureSecrets.dart`). Custom currencies, custom rates and pinned transactions live in
+  synced tables, with a copy in the settings map for code that reads them synchronously
+  (`lib/struct/settingsTables.dart`).
+
+---
+
+## 4. Navigation
+
+- `InitialPageRouteNavigator` is a nested `Navigator(key: navigatorKey)`. It shows `OnBoardingPage` until
+  `hasOnboarded` is set, then `PageNavigationFramework`.
+- `PageNavigationFramework` is a `FadeIndexedStack` of about 18 page slots:
+  - 0 Home, 1 Transactions, 2 Budgets, 3 More
+  - Subscriptions, Notifications, All Spending, Accounts, the edit lists, About
+  - Goals, Upcoming/Overdue, Loans
+- Users can reassign three of the bottom-bar tabs (`customNavBarShortcut0..2`). A sidebar replaces the bottom
+  bar when the window is at least 700 px wide.
+- `pushRoute` / `popRoute` (`lib/functions.dart`) wrap a custom `PageRouteBuilder`.
+  `pageFramework.dart` and `popupFramework.dart` are the base page scaffold and bottom-sheet scaffold.
+- In Cashcaval the More page can be reordered and its entries hidden (`morePageOrder`,
+  `lib/struct/morePageEntries.dart`), a left-handed mode moves the add button and the bars
+  (`leftHandedFAB`, `leftHandedNavbar`, `leftHandedTabBar`), and Android can show a floating tab bar.
+
+### App links and automation entry points
+
+| Entry | 5.4.3 | Cashcaval |
+|---|---|---|
+| Domain | `https://cashewapp.web.app/…` | `https://cashcaval.cvjd.me/…`, verified as Android App Links with Cashcaval's own `assetlinks.json` ([google-cloud-setup.md §5](google-cloud-setup.md#5-app-links-assetlinksjson)) |
+| `/addTransaction?…` | Creates the transaction immediately (`methodAdded = appLink`) | Same |
+| `/addTransactionRoute?…` | Opens the add page pre-filled | Same, also as `/addTransactionPage` |
+| Query params | `amount` (positive means income), `title`/`name`, `note(s)`, `date`/`dateCreated`, `category(Pk)`, `subcategory(Pk)`, `account`/`wallet(Pk)`, `JSON={"transactions":[…]}` | Adds `FallbackCategory`, `budget`, `goal`, `prompt=false`, `categoryPolarity`, `subcategory=none\|-` |
+| More routes | — | `/addTransferRoute`, `/correctTotalBalance(Route)`, `/budgetPage`, `/searchTransactionsPage`, `/upcomingOverdueTransactionsPage`, `/allSpendingPage`, `/addBudgetPage`, `/notificationSettingsPage`, `/transactionPage`, `/walletPage` (`lib/struct/appLinkRoutes.dart`) |
+| Broadcast intent | — | `me.cvjd.cashcaval.UriReceiver` (**exported**): an intent with extra `uri`, or data, is queued and handled in the background. Only `addTransaction` and `correctTotalBalance`, and only while the Automation Apps setting is on |
+| Quick actions | `addTransaction`, `transferTransaction`, `openBudget-<pk>` | Same |
+| Home widgets | Plus, Transfer, Net Worth, Net Worth Plus | Adds Shortcuts, Net Worth Wide, Accounts List, Income/Expense, Budget, Budget Square Compact (with a configure activity) |
+
+The routes and parameters are listed in [automation-links.md](automation-links.md). The web app
+serves the same links under `/app/`.
+
+---
+
+## 5. Source layout
+
+| Folder / file | Role |
+|---|---|
+| `lib/main.dart` | Entry point, including the background entry point |
+| `lib/colors.dart` | Themes, `AppColors` extension, `HexColor` |
+| `lib/functions.dart` | Money/date formatting, routing helpers, `getPlatform()`, `openUrl`, clipboard |
+| `lib/database/` | drift `tables.dart` (+ `.g.dart`), `externalTables.dart` and its DAO, `schema_versions.dart`, `cashewSchemaV49.dart` (Cashew's v49 tables for Export to Cashew), `platform/{native,web,shared}.dart`, default data, demo data |
+| `lib/struct/` | Non-UI logic: settings, defaults, currency/exchange rates (with dated rates), languages, notifications, biometrics, quick actions, Drive sync and backups, attachment upload, recurrence, icons, logging, app links and the automation receiver, composites, links, rename rules, secrets |
+| `lib/struct/external/` | External accounts: statement import (CSV, XLSX, PDF), notification sources and templates, Enable Banking (`enableBanking/`), per-bank statement parsers (`issuers/`), the merge and matching engine, the review queue |
+| `lib/struct/gemini/` | The Gemini client, requests and settings, used only on request with the user's own key |
+| `lib/widgets/` | Reusable UI: page/popup frameworks, transaction rows, CSV and DB import/export, Export to Cashew, account and backup UI, app links, widget launch, notification settings, rating popup |
+| `lib/pages/` | Screens (below); `pages/external/` and `pages/renameRules/` hold the external-account and rename-rule screens |
+| `lib/modified/` | Forked Flutter widgets |
+| `packages/` | Vendored and modified `sliding_sheet-0.5.2`, `implicitly_animated_reorderable_list-0.4.2` |
+| `assets/` | Category icons, fonts, translations (`translations.csv` plus generated JSON), static currency/language JSON |
+| `drift_schemas/` | drift schema dumps v33–v49 and v1000 onwards, for migration tests |
+| `test/` | Unit and widget tests, with Cashew schema fixtures in `test/fixtures/` |
+
+Main pages: Home (with about 15 optional sections), Transactions list and search, Add/Edit Transaction
+(the largest file), Budgets list, detail, history, add and limits; Goals and Loans; Accounts and the
+All-Spending summary; Categories and Associated Titles; Subscriptions; Upcoming/Overdue; Settings (More);
+Notifications; Edit Home; Accounts & Backup; Exchange Rates; About; Debug; Activity log; Onboarding;
+Bill Splitter. 5.4.3 also has Premium, Auto-transactions (e-mail and notification, debug-only) and the
+scanner-template editor; Cashcaval edits notification templates in its external-account screens.
+
+Cashcaval adds, among others: Tags, Calendar, Pinned Transactions, Transfer Balance and Correct Balance
+pages, Add Transaction Steps (input prompts), composite transactions with receipt review, external
+accounts with their review queue, merchant rename rules, Gemini settings and Prompt Preview. The
+plans for Cashcaval's own features are in [features/README.md](features/README.md).
+
+---
+
+## 6. Platform integrations
+
+| Area | 5.4.3 | Cashcaval |
+|---|---|---|
+| Local notifications | `flutter_local_notifications`. Daily reminder (14 days pre-scheduled, three reminder modes) and upcoming-transaction reminders; payloads `addTransaction`, `upcomingTransaction` | Same plugin. A native check tells Dart which scheduled alarms still exist, so Cashcaval skips scheduling them again |
+| Biometric lock | `local_auth`, whole-app gate, `requireAuth` | `requireAuth` turns the lock on and `authType` picks when it asks: on launch, or also after one or five minutes away |
+| Purchases | `in_app_purchase`. Pro = `purchaseID != null`. Unlocks multiple budgets, multiple goals/loans, past budget periods | None. Cashcaval has no Pro tier |
+| Notification listener | Plugin `notification_listener_service`, debug-only | Cashcaval's own `NotificationListenerService`. It keeps the notifications of the apps the user allows, which feed external accounts through notification templates. Cashew's scanner templates are converted to them |
+| E-mail parsing | Gmail API, debug-only | Removed. Cashcaval requests no Gmail scope |
+| Shared budgets | Firestore, debug-only | Removed with Firebase (the columns remain in the schema) |
+| Background work | — | A worker runs queued notifications and bank fetches while Cashcaval is closed |
+| Widgets | `home_widget`, 4 providers | 10 providers, a budget picker activity, configurable widgets |
+| CSV | Import with header detection, Mint-style debit/credit, Google Sheet URL; export of paid transactions (15 columns) | Adds date-format detection and checking, and composite columns in Cashcaval's own export. Statement upload reads CSV, XLSX and PDF |
+| Translations | `translations.csv` → `generate-translations.py` (pulls the upstream Google Sheet) → `generated/<lang>.json`; easy_localization | 49 locales. `assets/translations/translations.csv` in the repository is the source; `generate-translations.py` writes the JSON from it and pulls nothing |
+
+---
+
+## 7. Building from the 5.4.3 source
+
+Building the 5.4.3 source today runs into these problems. Cashcaval's changes for each:
+
+| Problem in 5.4.3 | Cashcaval |
+|---|---|
+| Old Android toolchain: AGP 7.3.1, Gradle 7.5, Kotlin 1.9.0, `jcenter()`, imperative `apply from: flutter.gradle`, `compileSdk`/`targetSdk` 34 | AGP 9.3.1, Gradle 9.5.0, Kotlin 2.4.20, declarative plugins, target API 37 (minimum 24). See the repository README for the toolchain |
+| `intl: ^0.18.1` conflicts with current `flutter_localizations` | `intl: ^0.20` |
+| Firebase and Google OAuth are bound to the upstream project `budget-app-flutter` and its signing SHA-1s | No Firebase. Google sign-in uses Cashcaval's own Cloud project ([google-cloud-setup.md](google-cloud-setup.md)) |
+| No `key.properties` / keystore, so only debug builds work | Release builds read `android/key.properties` (git-ignored); the deploy workflow writes it from repository secrets |
+| Git dependencies (`file_picker` fork, `reorderable_grid_view`) resolve against third-party repos | Both come from pub.dev |
+| The App Links domain and iOS associated domains point at `cashewapp.web.app` | `cashcaval.cvjd.me` |
+| No tests to speak of: `test/widget_test.dart` is the stock template with its body commented out | Unit and widget tests in `test/`, run by CI on pushes to `main` and on pull requests |
+| The only CI workflow is Firebase Hosting boilerplate and would fail | `.github/workflows/ci.yml` (analyze and test) and `deploy-site.yml` (site, server, web build and APK; [google-cloud-setup.md §6](google-cloud-setup.md#deployment-from-github)) |

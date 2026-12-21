@@ -9,6 +9,9 @@ class RadioItems<T> extends StatefulWidget {
   final List<T> items;
   final String Function(T item)? getDescription;
   final String Function(T item)? getEndInfo;
+  // Builds a widget at the end of a row, after any end info; null leaves the
+  // row without one.
+  final Widget? Function(T item)? getEndWidget;
   final Function(T item) onChanged;
   final String Function(T item)? displayFilter;
   final Color? Function(T item)? colorFilter;
@@ -23,6 +26,7 @@ class RadioItems<T> extends StatefulWidget {
     required this.items,
     this.getDescription,
     this.getEndInfo,
+    this.getEndWidget,
     required this.onChanged,
     this.onLongPress,
     this.displayFilter,
@@ -48,9 +52,7 @@ class _RadioItemsState<T> extends State<RadioItems<T>> {
   @override
   Widget build(BuildContext context) {
     List<Widget> children = [];
-    int index = -1;
     for (T item in widget.items) {
-      index += 1;
       bool selected = false;
       if (currentValue == item ||
           (widget.getSelected != null && widget.getSelected!(item)))
@@ -58,6 +60,8 @@ class _RadioItemsState<T> extends State<RadioItems<T>> {
       if (item == null && widget.ifNullSelectNone == true) selected = false;
       bool noDescription =
           widget.getDescription == null || widget.getDescription!(item) == "";
+      Widget? endWidget =
+          widget.getEndWidget == null ? null : widget.getEndWidget!(item);
       children.add(
         AnimatedSwitcher(
           duration: Duration(milliseconds: 150),
@@ -76,84 +80,96 @@ class _RadioItemsState<T> extends State<RadioItems<T>> {
               });
               widget.onChanged(item);
             },
-            child: ListTile(
-              contentPadding: EdgeInsetsDirectional.only(
-                  start: 16, end: widget.getEndInfo == null ? 16 : 7),
-              title: Transform.translate(
-                offset: Offset(-12, 0).withDirectionality(context),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (widget.itemsAreFonts == true &&
-                              (item != "Avenir" ||
-                                  appStateSettings["font"] != "Avenir"))
-                            Text(
-                              widget.displayFilter == null
-                                  ? item.toString()
-                                  : widget.displayFilter!(item),
-                              style: TextStyle(
-                                fontSize: noDescription ? 18 : 16,
-                                fontFamily: item.toString(),
-                              ),
-                            ),
-                          if (widget.itemsAreFonts == false ||
-                              (item == "Avenir" &&
-                                  appStateSettings["font"] == "Avenir"))
-                            TextFont(
-                              fontSize: noDescription ? 18 : 16,
-                              text: widget.displayFilter == null
-                                  ? item.toString()
-                                  : widget.displayFilter!(item),
-                              maxLines: 3,
-                            ),
-                          noDescription
-                              ? SizedBox.shrink()
-                              : TextFont(
-                                  fontSize: 14,
-                                  text: widget.getDescription == null
-                                      ? ""
-                                      : widget.getDescription!(item),
-                                  maxLines: 3,
-                                ),
-                        ],
-                      ),
-                    ),
-                    if (widget.getEndInfo != null)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(start: 3),
-                        child: TextFont(
-                          fontSize: noDescription ? 18 : 16,
-                          text: widget.getEndInfo == null
-                              ? ""
-                              : widget.getEndInfo!(item),
-                          maxLines: 3,
-                          textAlign: TextAlign.end,
+            // The row is the tap target, so the radio needs none of its own. It sits 12 from the
+            // row's edge, and it's level with the capitals of a one-line name.
+            child: Semantics(
+              inMutuallyExclusiveGroup: true,
+              checked: selected,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: EdgeInsetsDirectional.only(
+                    start: 12,
+                    end: widget.getEndInfo == null && widget.getEndWidget == null
+                        ? 16
+                        : 7,
+                    top: 4,
+                    bottom: 4,
+                  ),
+                  child: Row(
+                    children: [
+                      Transform.translate(
+                        offset: Offset(
+                            0,
+                            noDescription
+                                ? textFontCapOffset(context, 18)
+                                : 0),
+                        child: _RadioMark(
+                          selected: selected,
+                          color: widget.colorFilter == null
+                              ? null
+                              : widget.colorFilter!(item),
                         ),
                       ),
-                  ],
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (widget.itemsAreFonts == true &&
+                                (item != "Avenir" ||
+                                    appStateSettings["font"] != "Avenir"))
+                              Text(
+                                widget.displayFilter == null
+                                    ? item.toString()
+                                    : widget.displayFilter!(item),
+                                style: TextStyle(
+                                  fontSize: noDescription ? 18 : 16,
+                                  fontFamily: item.toString(),
+                                ),
+                              ),
+                            if (widget.itemsAreFonts == false ||
+                                (item == "Avenir" &&
+                                    appStateSettings["font"] == "Avenir"))
+                              TextFont(
+                                fontSize: noDescription ? 18 : 16,
+                                text: widget.displayFilter == null
+                                    ? item.toString()
+                                    : widget.displayFilter!(item),
+                                maxLines: 3,
+                              ),
+                            noDescription
+                                ? SizedBox.shrink()
+                                : TextFont(
+                                    fontSize: 14,
+                                    text: widget.getDescription == null
+                                        ? ""
+                                        : widget.getDescription!(item),
+                                    maxLines: 3,
+                                  ),
+                          ],
+                        ),
+                      ),
+                      if (widget.getEndInfo != null)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 3),
+                          child: TextFont(
+                            fontSize: noDescription ? 18 : 16,
+                            text: widget.getEndInfo == null
+                                ? ""
+                                : widget.getEndInfo!(item),
+                            maxLines: 3,
+                            textAlign: TextAlign.end,
+                          ),
+                        ),
+                      if (endWidget != null)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 3),
+                          child: endWidget,
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              dense: true,
-              leading: Radio<String>(
-                visualDensity: VisualDensity.compact,
-                value: selected ? "true" : "false",
-                groupValue: "true",
-                onChanged: (_) {
-                  setState(() {
-                    currentValue = item;
-                  });
-                  widget.onChanged(item);
-                },
-                fillColor: widget.colorFilter != null &&
-                        widget.colorFilter!(item) != null
-                    ? MaterialStateColor.resolveWith(
-                        (states) => widget.colorFilter!(item)!)
-                    : null,
-                activeColor: Theme.of(context).colorScheme.primary,
               ),
             ),
           ),
@@ -219,7 +235,9 @@ class _CheckItemsState<T> extends State<CheckItems<T>> {
     });
   }
 
-  void didUpdateWidget(oldWidget) {
+  @override
+  void didUpdateWidget(covariant CheckItems<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
     if (oldWidget != widget && widget.syncWithInitial) {
       setState(() {
         currentValues = widget.initial ?? [];
@@ -336,6 +354,37 @@ class _CheckItemsState<T> extends State<CheckItems<T>> {
     }
     return Column(
       children: children,
+    );
+  }
+}
+
+// Draws a radio button the size Material draws one, without the tap target around it. `color`
+// draws both states; without it, the radio is the primary color when selected and the
+// secondary text color when not.
+class _RadioMark extends StatelessWidget {
+  const _RadioMark({required this.selected, this.color});
+
+  final bool selected;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    ColorScheme scheme = Theme.of(context).colorScheme;
+    Color ring = color ?? (selected ? scheme.primary : scheme.onSurfaceVariant);
+    return Container(
+      width: 18,
+      height: 18,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: ring, width: 2),
+      ),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: selected ? 9 : 0,
+        height: selected ? 9 : 0,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: ring),
+      ),
     );
   }
 }
