@@ -3110,5 +3110,6 @@
   "diagnostics-file-reconcile-answer": "Gemini's answer, as it arrived.",
   "diagnostics-file-reconcile-report": "The app version and platform, which steps ran and where each stopped, how many of Gemini's suggestions passed the checks, and timings. No password and no key.",
   "gemini-suggestions-summary": "Gemini's explanation",
-  "gemini-suggestions-summary-unchecked": "Gemini's own words. Cashcaval checks only the suggestions below."
+  "gemini-suggestions-summary-unchecked": "Gemini's own words. Cashcaval checks only the suggestions below.",
+  "google-sign-in-needed": "Cashcaval needs you to sign in to Google again to sync and back up. Tap to sign in."
 }

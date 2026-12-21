@@ -3110,5 +3110,6 @@
   "diagnostics-file-reconcile-answer": "Răspunsul lui Gemini, așa cum a sosit.",
   "diagnostics-file-reconcile-report": "Versiunea aplicației și platforma, ce pași au rulat și unde s-a oprit fiecare, câte dintre sugestiile lui Gemini au trecut de verificări și duratele. Fără parolă și fără cheie.",
   "gemini-suggestions-summary": "Explicația lui Gemini",
-  "gemini-suggestions-summary-unchecked": "Cuvintele lui Gemini. Cashcaval verifică doar sugestiile de mai jos."
+  "gemini-suggestions-summary-unchecked": "Cuvintele lui Gemini. Cashcaval verifică doar sugestiile de mai jos.",
+  "google-sign-in-needed": "Cashcaval are nevoie să te conectezi din nou la Google pentru sincronizare și copii de rezervă. Atinge pentru a te conecta."
 }

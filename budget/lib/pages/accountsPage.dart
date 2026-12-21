@@ -47,7 +47,10 @@ class AccountsPageState extends State<AccountsPage> {
       ),
       child: Center(
         child: TextFont(
-            text: googleUser?.displayName![0] ?? "",
+            text: (googleUser?.displayName ?? googleUser?.email ?? "")
+                .characters
+                .take(1)
+                .toString(),
             fontSize: 60,
             textAlign: TextAlign.center,
             fontWeight: FontWeight.bold,

@@ -42,6 +42,7 @@ dependencies:
   math_expressions: ^3.2.1
   share_plus: ^13.3.1
   google_sign_in: ^7.2.0
+  google_sign_in_platform_interface: ^3.1.0
   # Google Identity Services on web: Cashcaval requests and stores the Drive token itself (webGoogleToken.dart).
   google_identity_services_web: ^0.3.3
   googleapis: ^19.0.0
@@ -138,7 +139,6 @@ dev_dependencies:
   drift_dev: ^2.36.0
   build_runner: ^2.4.7
   flutter_launcher_icons: ^0.14.4
-  google_sign_in_platform_interface: ^3.1.0
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

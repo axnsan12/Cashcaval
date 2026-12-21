@@ -36,6 +36,8 @@ import 'package:flutter/services.dart';
 import 'package:googleapis/abusiveexperiencereport/v1.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:google_sign_in/google_sign_in.dart' as signIn;
+import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart'
+    as signInPlatform;
 import 'package:http/http.dart' as http;
 import 'package:shimmer/shimmer.dart';
 import 'dart:io';
@@ -60,6 +62,15 @@ Future<bool> checkConnection() async {
   }
   return isConnected;
 }
+
+// Tells whether the device is online. Tests replace it.
+Future<bool> Function() googleConnectionCheck = () async {
+  try {
+    return await checkConnection();
+  } catch (e) {
+    return false;
+  }
+};
 
 class GoogleAuthClient extends http.BaseClient {
   final Map<String, String> _headers;
@@ -109,9 +120,84 @@ class GoogleUser {
   // signs in through authorization alone.
   final signIn.GoogleSignInAccount? account;
 
-  signIn.GoogleSignInAuthorizationClient get authorizationClient =>
-      account?.authorizationClient ??
-      signIn.GoogleSignIn.instance.authorizationClient;
+  // Restores the account that the last sign-in stored, without asking Google about it. The account
+  // stays null: authorization then asks Google for the stored email directly.
+  static GoogleUser? fromStoredAccount() {
+    String email = (appStateSettings["currentUserEmail"] ?? "").toString();
+    if (email == "") return null;
+    String name = (appStateSettings["googleDisplayName"] ?? "").toString();
+    String photo = (appStateSettings["googlePhotoUrl"] ?? "").toString();
+    return GoogleUser(
+      email: email,
+      displayName: name == "" ? null : name,
+      photoUrl: photo == "" ? null : photo,
+    );
+  }
+
+  // Returns an access token that covers the scopes. Without a grant, it returns null when `prompt` is
+  // false and opens Google's consent screen when it is true.
+  Future<String?> accessTokenFor(List<String> scopes,
+      {bool prompt = false}) async {
+    signIn.GoogleSignInAccount? signedIn = account;
+    if (signedIn != null) {
+      signIn.GoogleSignInAuthorizationClient client =
+          signedIn.authorizationClient;
+      signIn.GoogleSignInClientAuthorization? authorization =
+          await client.authorizationForScopes(scopes) ??
+              (prompt ? await client.authorizeScopes(scopes) : null);
+      return authorization?.accessToken;
+    }
+    signInPlatform.ClientAuthorizationTokenData? tokens =
+        await signInPlatform.GoogleSignInPlatform.instance
+            .clientAuthorizationTokensForScopes(
+      signInPlatform.ClientAuthorizationTokensForScopesParameters(
+        request: signInPlatform.AuthorizationRequestDetails(
+          scopes: scopes,
+          userId: null,
+          email: email,
+          promptIfUnauthorized: prompt,
+        ),
+      ),
+    );
+    return tokens?.accessToken;
+  }
+}
+
+// A sign-in that may not show Google's UI found no account or no grant for the scopes. Only a sign-in
+// that the user starts can fix it, so the app records it and asks.
+class GoogleGrantMissing implements Exception {
+  @override
+  String toString() => "Google sign-in needs the user";
+}
+
+// How many launches in a row may get an error from Google before the app asks the user to sign in.
+const int failedLaunchesBeforeSignIn = 3;
+
+// Whether the stored count of failed launches already includes this launch. Tests reset it to start
+// a new launch.
+bool countedFailedGoogleLaunch = false;
+
+// Counts this launch as one where Google answered a silent sign-in with an error, once however many
+// attempts fail. Returns whether enough launches in a row failed that the user has to sign in.
+Future<bool> _countFailedGoogleLaunch() async {
+  int failed = appStateSettings["googleSignInFailedLaunches"] ?? 0;
+  if (!countedFailedGoogleLaunch) {
+    countedFailedGoogleLaunch = true;
+    failed++;
+    await updateSettings("googleSignInFailedLaunches", failed,
+        updateGlobalState: false);
+  }
+  return failed >= failedLaunchesBeforeSignIn;
+}
+
+// Starts the count of failed launches again and stops asking the user to sign in.
+Future<void> _clearFailedGoogleLaunches() async {
+  countedFailedGoogleLaunch = false;
+  if ((appStateSettings["googleSignInFailedLaunches"] ?? 0) != 0) {
+    await updateSettings("googleSignInFailedLaunches", 0,
+        updateGlobalState: false);
+  }
+  await recordGoogleSignInNeeded(false);
 }
 
 GoogleUser? googleUser;
@@ -147,10 +233,10 @@ Future<Map<String, String>> googleAuthHeaders(
     if (token == null) throw ("Google Drive access was not granted");
     return {"Authorization": "Bearer " + token.accessToken};
   }
-  Map<String, String>? headers = await googleUser!.authorizationClient
-      .authorizationHeaders(googleScopes, promptIfNecessary: promptIfNecessary);
-  if (headers == null) throw ("Google Drive access was not granted");
-  return headers;
+  String? token = await googleUser!
+      .accessTokenFor(googleScopes, prompt: promptIfNecessary);
+  if (token == null) throw ("Google Drive access was not granted");
+  return {"Authorization": "Bearer " + token, "X-Goog-AuthUser": "0"};
 }
 
 // Makes sure this session may use the drive.file scope, which cloud backups and attachments need.
@@ -170,9 +256,7 @@ Future<bool> ensureDriveFileAccess({bool interactive = false}) async {
     if (await _webGoogleTokenFor(scopes, interactive: false) == null) {
       return false;
     }
-  } else if (await googleUser!.authorizationClient
-          .authorizationForScopes(scopes) ==
-      null) {
+  } else if (await googleUser!.accessTokenFor(scopes) == null) {
     return false;
   }
   googleScopes = scopes;
@@ -353,6 +437,12 @@ Future<bool> signInGoogle(
     }
 
     if (waitForCompletion == true && context != null) openLoadingPopup(context);
+    // While the Home banner asks the user to sign in, no silent attempt runs.
+    if (silentSignIn == true &&
+        !kIsWeb &&
+        appStateSettings["googleSignInNeeded"] == true) {
+      throw GoogleGrantMissing();
+    }
     await initializeGoogleSignIn();
 
     List<String> scopes = [
@@ -366,17 +456,23 @@ Future<bool> signInGoogle(
       if (kIsWeb) {
         googleUser =
             await _signInGoogleWeb(scopes, interactive: silentSignIn != true);
+      } else if (silentSignIn == true && getPlatform() != PlatformOS.isIOS) {
+        // Android's lightweight sign-in shows Google's account sheet whenever it cannot select the
+        // account itself, so a silent attempt restores the stored account and only checks its grant.
+        googleUser = GoogleUser.fromStoredAccount();
+        if (googleUser == null) throw GoogleGrantMissing();
       } else {
         signIn.GoogleSignIn instance = signIn.GoogleSignIn.instance;
         signIn.GoogleSignInAccount? account =
             silentSignIn != true && instance.supportsAuthenticate()
                 ? await instance.authenticate(scopeHint: scopes)
                 : await instance.attemptLightweightAuthentication();
-        if (account == null) throw ("Login failed");
+        if (account == null) {
+          if (silentSignIn == true) throw GoogleGrantMissing();
+          throw ("Login failed");
+        }
         googleUser = GoogleUser.fromAccount(account);
       }
-      await updateSettings("currentUserEmail", googleUser?.email ?? "",
-          updateGlobalState: false);
     }
 
     // Authorization is separate from authentication: request the Drive scopes, and only show a
@@ -385,22 +481,31 @@ Future<bool> signInGoogle(
       if (await _webGoogleTokenFor(scopes, interactive: silentSignIn != true) ==
           null) throw ("Google Drive access needs consent");
     } else {
-      signIn.GoogleSignInClientAuthorization? authorization =
-          await googleUser!.authorizationClient.authorizationForScopes(scopes);
-      if (authorization == null) {
-        if (silentSignIn == true) throw ("Google Drive access needs consent");
-        await googleUser!.authorizationClient.authorizeScopes(scopes);
-        // authorizeScopes() succeeds when the user unticks a scope on Google's consent screen, and
+      if (await googleUser!.accessTokenFor(scopes) == null) {
+        if (silentSignIn == true) throw GoogleGrantMissing();
+        await googleUser!.accessTokenFor(scopes, prompt: true);
+        // The consent screen succeeds when the user unticks a scope on Google's consent screen, and
         // it doesn't report which scopes were granted. Asking again without a prompt returns null
         // unless every scope was granted.
-        if (await googleUser!.authorizationClient
-                .authorizationForScopes(scopes) ==
-            null) {
+        if (await googleUser!.accessTokenFor(scopes) == null) {
           throw GoogleDriveAccessRefused();
         }
       }
     }
     googleScopes = scopes;
+
+    // Replaces the stored account only now that it has the scopes, so a refused scope keeps the
+    // account that was stored before.
+    if (!wasSignedIn) {
+      await updateSettings("currentUserEmail", googleUser?.email ?? "",
+          updateGlobalState: false);
+      if (!kIsWeb && googleUser?.account != null) {
+        await updateSettings("googleDisplayName", googleUser?.displayName ?? "",
+            updateGlobalState: false);
+        await updateSettings("googlePhotoUrl", googleUser?.photoUrl ?? "",
+            updateGlobalState: false);
+      }
+    }
 
     if (waitForCompletion == true && context != null) popRoute(context);
     if (next != null) next();
@@ -409,45 +514,87 @@ Future<bool> signInGoogle(
       await updateSettings("hasSignedIn", true, updateGlobalState: false);
       await updateSettings("shouldSyncSettings", true, updateGlobalState: false);
     }
+    if (silentSignIn != true) errorSigningInDuringCloud = false;
+    await _clearFailedGoogleLaunches();
 
     refreshUIAfterLoginChange();
     return true;
   } catch (e) {
     print(e);
     if (waitForCompletion == true && context != null) popRoute(context);
+    bool silent = silentSignIn == true && !kIsWeb;
+    bool needsUser = e is GoogleGrantMissing;
+    // Google reports a passing failure, such as Play services updating, with the same error as an
+    // account that it does not know. Only an error that repeats over several launches means that the
+    // user has to sign in, and without a connection it says nothing about the account.
+    if (silent &&
+        e is signIn.GoogleSignInException &&
+        await googleConnectionCheck()) {
+      needsUser = await _countFailedGoogleLaunch();
+    }
+    if (needsUser) {
+      // The Home banner asks the user to sign in, so a missing grant shows no snackbar. The stored
+      // account and the sign-in state stay, for that sign-in to start from.
+      googleUser = null;
+      await recordGoogleSignInNeeded(true);
+      errorSigningInDuringCloud = true;
+      refreshUIAfterLoginChange();
+      throw ("Error signing in");
+    }
     bool refused = e is GoogleDriveAccessRefused;
-    openSnackbar(
-      SnackbarMessage(
-        title: refused ? "google-drive-access-refused".tr() : "sign-in-error".tr(),
-        description: refused
-            ? "google-drive-access-refused-description".tr()
-            : "sign-in-error-description".tr(),
-        icon: appStateSettings["outlinedIcons"]
-            ? Icons.error_outlined
-            : Icons.error_rounded,
-        timeout: Duration(milliseconds: refused ? 6000 : 3400),
-        onTap: () => signInGoogle(
-          context: context,
-          drivePermissionsAttachments: drivePermissionsAttachments,
-          next: next,
-          silentSignIn: false,
-          waitForCompletion: waitForCompletion,
+    // A launch says nothing about a silent attempt that failed, because the next one tries again.
+    // After the launch, the user started the sync or the backup that failed.
+    if (!silent || entireAppLoaded) {
+      openSnackbar(
+        SnackbarMessage(
+          title: refused
+              ? "google-drive-access-refused".tr()
+              : "sign-in-error".tr(),
+          description: refused
+              ? "google-drive-access-refused-description".tr()
+              : "sign-in-error-description".tr(),
+          icon: appStateSettings["outlinedIcons"]
+              ? Icons.error_outlined
+              : Icons.error_rounded,
+          timeout: Duration(milliseconds: refused ? 6000 : 3400),
+          onTap: () => signInGoogle(
+            context: context,
+            drivePermissionsAttachments: drivePermissionsAttachments,
+            next: next,
+            silentSignIn: false,
+            waitForCompletion: waitForCompletion,
+          ),
         ),
-      ),
-    );
+      );
+    }
     // A refused scope on top of an existing sign-in, such as the one for attachments, leaves the
     // account signed in with the scopes it had.
     if (refused && wasSignedIn) throw ("Error signing in");
     googleUser = null;
-    await updateSettings("currentUserEmail", "", updateGlobalState: false);
+    // Off web, a silent attempt that fails, such as one without a connection, keeps the account and the
+    // sign-in state for the next. So does a sign-in that fails, or that the user cancels, when the app
+    // was signed in already: the next launch tries again, or the Home banner stays.
+    bool keepAccount =
+        silent || (!kIsWeb && appStateSettings["hasSignedIn"] == true);
+    if (silentSignIn != true && !keepAccount) {
+      await updateSettings("currentUserEmail", "", updateGlobalState: false);
+    }
     if (runningCloudFunctions) {
       errorSigningInDuringCloud = true;
-    } else {
+    } else if (!keepAccount) {
       await updateSettings("hasSignedIn", false, updateGlobalState: false);
     }
     refreshUIAfterLoginChange();
     throw ("Error signing in");
   }
+}
+
+// Records whether the Google account or its Drive grant is missing and only the user can fix it. The
+// Home banner shows while it is true. Writes only when the value changes.
+Future<void> recordGoogleSignInNeeded(bool needed) async {
+  if ((appStateSettings["googleSignInNeeded"] == true) == needed) return;
+  await updateSettings("googleSignInNeeded", needed,
+      pagesNeedingRefresh: [0], updateGlobalState: false);
 }
 
 void refreshUIAfterLoginChange() {
@@ -468,18 +615,43 @@ Future<bool> signOutGoogle({bool forgetAccount = true}) async {
   googleScopes = [...googleBaseScopes];
   if (forgetAccount) {
     await updateSettings("currentUserEmail", "", updateGlobalState: false);
+    await updateSettings("googleDisplayName", "", updateGlobalState: false);
+    await updateSettings("googlePhotoUrl", "", updateGlobalState: false);
     await updateSettings("hasSignedIn", false, updateGlobalState: false);
+    await _clearFailedGoogleLaunches();
   }
   refreshUIAfterLoginChange();
   print("Signedout");
   return true;
 }
 
-// Signs in again after Google refused the current credentials.
+// Signs in again after Google refused the current credentials. Off web, this drops the access token
+// that Google refused and asks Google for a new one for the same account without any UI. Returns
+// whether that worked. A missing grant makes the Home banner ask the user to sign in.
 Future<bool> refreshGoogleSignIn() async {
-  await signOutGoogle(forgetAccount: false);
-  await signInGoogle(silentSignIn: kIsWeb ? false : true);
-  return true;
+  if (kIsWeb) {
+    await signOutGoogle(forgetAccount: false);
+    await signInGoogle(silentSignIn: false);
+    return true;
+  }
+  try {
+    String? refused = await googleUser?.accessTokenFor(googleScopes);
+    if (refused != null) {
+      await signIn.GoogleSignIn.instance.authorizationClient
+          .clearAuthorizationToken(accessToken: refused);
+    }
+  } catch (e) {
+    print("Dropping the refused Google token failed: " + e.toString());
+  }
+  googleUser = null;
+  googleScopes = [...googleBaseScopes];
+  try {
+    await signInGoogle(silentSignIn: true);
+    return true;
+  } catch (e) {
+    print("Silent Google sign-in failed: " + e.toString());
+    return false;
+  }
 }
 
 Future<bool> signInAndSync(BuildContext context,

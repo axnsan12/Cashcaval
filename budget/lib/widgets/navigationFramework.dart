@@ -316,6 +316,17 @@ GlobalKey<RenderHomePageWidgetsState> renderHomePageWidgetsKey = GlobalKey();
 late bool entireAppLoaded;
 bool runningCloudFunctions = false;
 bool errorSigningInDuringCloud = false;
+// Whether this launch already renewed Google's credentials after they were refused.
+bool _renewedGoogleCredentials = false;
+
+// Asks Google for new credentials after it refused the current ones, the first time in a launch only,
+// so refused credentials cannot make the cloud functions run in a loop. Returns whether the new
+// credentials are ready.
+Future<bool> renewGoogleCredentialsOncePerLaunch() async {
+  if (_renewedGoogleCredentials) return false;
+  _renewedGoogleCredentials = true;
+  return await refreshGoogleSignIn();
+}
 Future<bool> runAllCloudFunctions(BuildContext context,
     {bool forceSignIn = false}) async {
   print("Running All Cloud Functions");
@@ -342,10 +353,11 @@ Future<bool> runAllCloudFunctions(BuildContext context,
             e.status == 401 &&
             forceSignIn == true ||
         e is PlatformException) {
-      // Request had invalid authentication credentials. Try logging out and back in.
-      // This stems from silent sign-in not providing the credentials for GDrive API for e.g.
-      await refreshGoogleSignIn();
-      runAllCloudFunctions(liveContext(context));
+      // Request had invalid authentication credentials. Ask Google for new ones once per launch,
+      // without any UI. When the grant is missing, the Home banner asks the user to sign in.
+      if (await renewGoogleCredentialsOncePerLaunch()) {
+        runAllCloudFunctions(liveContext(context));
+      }
     } else {
       if (kIsWeb && appStateSettings["webForceLoginPopupOnLaunch"] == true) {
         signOutGoogle();

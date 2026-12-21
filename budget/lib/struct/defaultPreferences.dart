@@ -221,6 +221,13 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     // How the last cloud backup went: its error, and whether signing in again would fix it.
     "lastCloudBackupError": "",
     "cloudBackupNeedsSignIn": false,
+    // Whether a launch found no Google account or no Drive grant. It stops the silent attempts until
+    // the user signs in again. A launch where Google answers with an error only adds to the count,
+    // and several of them in a row set it too. The profile is what the account page shows meanwhile.
+    "googleSignInNeeded": false,
+    "googleSignInFailedLaunches": 0,
+    "googleDisplayName": "",
+    "googlePhotoUrl": "",
     // Local "Data Recovery" backups, with Cashew 6.x's key names
     "autoBackupsLocalBackup": true,
     "autoBackupsFrequencyLocalBackup": 1, //in days

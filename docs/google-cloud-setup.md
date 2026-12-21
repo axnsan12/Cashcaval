@@ -60,6 +60,25 @@ Cashcaval requests no other scopes. Cashew's Gmail scopes (5.x, debug-only) are 
   scopes Google requires no scope verification, shows no "unverified app" screen and applies no
   100-user cap. Until **brand verification** passes, the consent screen shows the domain instead of
   the name "Cashcaval".
+- **After publishing,** a grant that a user gave in Testing may have expired, because Google ends those
+  after seven days, and publishing does not renew it. The first launch that finds the grant missing
+  asks for **one** fresh consent through the Home banner, and later launches are silent. Nothing in the
+  app or the Google Cloud project has to change for that.
+- **Launches never show Google's UI.** On Android, Google's own lightweight sign-in opens an account
+  sheet whenever it cannot select the account by itself, which is the prompt a user saw on every
+  launch. Cashcaval's silent sign-in therefore does not call it: it restores the account stored by the
+  last sign-in (`currentUserEmail`) and asks Google's authorization service for the scopes without a
+  prompt. When the account or the grant is missing, the app records `googleSignInNeeded`, makes no
+  further silent attempt and shows a banner on Home. One tap on the banner opens the account chooser
+  and the consent screen, then syncs and backs up, and clears the state. When the user cancels that
+  sign-in or refuses Drive access, the stored account and the banner stay. Only signing out forgets
+  an account that was signed in.
+- **An error from Google is not a missing grant.** Google answers a request without a grant with no
+  token, but reports an error both for an account that it does not know and for a passing failure,
+  such as Play services updating. The app then skips the sync and the backup of that launch and tries
+  again on the next one. After three such launches in a row, counted in `googleSignInFailedLaunches`,
+  it shows the same banner. A launch without a connection does not count, and a successful sign-in
+  starts the count again.
 - **Brand verification** (Branding → Verify branding) is automatic and usually takes minutes. A
   compliant result is valid for seven days. It requires:
   - `cvjd.me` verified in Google Search Console by this Google account (a DNS TXT record).

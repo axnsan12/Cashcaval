@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:budget/colors.dart';
+import 'package:budget/pages/homePage/homePageBackupBanner.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
@@ -15,16 +18,38 @@ import 'helpers/widget_harness.dart';
 
 // Google sign-in as Android's plugin reports it. The consent screen grants only the scopes in
 // `ticked` and still answers with a token. A request without a prompt gets a token only when every
-// scope it names was granted.
+// scope it names was granted. `authentications` counts the calls that can show an account sheet, and
+// `tokenRequests` every authorization request.
 class FakeGoogleSignIn extends GoogleSignInPlatform {
   Set<String> ticked = {};
   Set<String> granted = {};
   int prompts = 0;
+  int authentications = 0;
+  int tokenRequests = 0;
+  int clearedTokens = 0;
+  String? lastEmail;
+  // Makes a request fail with an error, as Google does for an account that it does not know and for a
+  // passing failure alike.
+  bool failWithError = false;
+  // The account the user picks in the account chooser, or null when the user cancels it.
+  String? picked = "tester@example.com";
 
   void reset({required Set<String> ticked}) {
     this.ticked = ticked;
     granted = {};
     prompts = 0;
+    authentications = 0;
+    tokenRequests = 0;
+    clearedTokens = 0;
+    lastEmail = null;
+    failWithError = false;
+    picked = "tester@example.com";
+  }
+
+  @override
+  Future<void> clearAuthorizationToken(
+      ClearAuthorizationTokenParams params) async {
+    clearedTokens++;
   }
 
   @override
@@ -32,20 +57,31 @@ class FakeGoogleSignIn extends GoogleSignInPlatform {
 
   @override
   Future<AuthenticationResults?>? attemptLightweightAuthentication(
-          AttemptLightweightAuthenticationParameters params) async =>
-      null;
+      AttemptLightweightAuthenticationParameters params) async {
+    authentications++;
+    return null;
+  }
 
   @override
   bool supportsAuthenticate() => true;
 
   @override
   Future<AuthenticationResults> authenticate(
-          AuthenticateParameters params) async =>
-      const AuthenticationResults(
-        user: GoogleSignInUserData(
-            email: "tester@example.com", id: "1", displayName: "Tester"),
-        authenticationTokens: AuthenticationTokenData(idToken: null),
-      );
+      AuthenticateParameters params) async {
+    authentications++;
+    String? email = picked;
+    if (email == null) {
+      throw const GoogleSignInException(
+          code: GoogleSignInExceptionCode.canceled);
+    }
+    return AuthenticationResults(
+      user: GoogleSignInUserData(
+          email: email,
+          id: email,
+          displayName: email == "tester@example.com" ? "Tester" : "Other"),
+      authenticationTokens: const AuthenticationTokenData(idToken: null),
+    );
+  }
 
   @override
   bool authorizationRequiresUserInteraction() => false;
@@ -54,6 +90,13 @@ class FakeGoogleSignIn extends GoogleSignInPlatform {
   Future<ClientAuthorizationTokenData?> clientAuthorizationTokensForScopes(
       ClientAuthorizationTokensForScopesParameters params) async {
     List<String> scopes = params.request.scopes;
+    tokenRequests++;
+    lastEmail = params.request.email;
+    if (failWithError) {
+      throw const GoogleSignInException(
+          code: GoogleSignInExceptionCode.unknownError,
+          description: "Cannot find a matching credential.");
+    }
     if (!granted.containsAll(scopes)) {
       if (!params.request.promptIfUnauthorized) return null;
       prompts++;
@@ -74,7 +117,7 @@ class FakeGoogleSignIn extends GoogleSignInPlatform {
   Future<void> disconnect(DisconnectParams params) async {}
 }
 
-// Shows an empty page with Cashcaval's English strings and the snackbar host.
+// Shows a page with the Home banner, Cashcaval's English strings and the snackbar host.
 Future<void> pumpSnackbarHost(WidgetTester tester) async {
   await tester.pumpWidget(EasyLocalization(
     supportedLocales: [Locale("en")],
@@ -92,19 +135,47 @@ Future<void> pumpSnackbarHost(WidgetTester tester) async {
         locale: context.locale,
         builder: (context, child) =>
             Stack(children: [child!, GlobalSnackbar(key: snackbarKey)]),
-        home: Scaffold(),
+        home: Scaffold(body: HomePageBackupBanner()),
       ),
     ),
   ));
   await tester.pumpAndSettle();
 }
 
-// Runs a sign-in call outside the test's fake clock, where its settings writes complete. Returns its
-// error, or null when it succeeds.
+// Runs a call outside the test's fake clock, where a sign-in's settings writes complete. A snackbar
+// that the call shows stays on the screen: its timer runs on the real clock, so it would otherwise
+// hide the snackbar at a moment that depends on how fast the test runs.
+Future<T?> runReal<T>(WidgetTester tester, Future<T> Function() call) async {
+  T? result = await tester.runAsync(call);
+  GlobalSnackbarState? snackbar = snackbarKey.currentState;
+  snackbar?.currentTimeout?.cancel();
+  snackbar?.currentQueue.clear();
+  return result;
+}
+
+// Taps a widget that starts a sign-in which nothing awaits, and waits until that sign-in failed.
+// Returns the errors that nothing caught; the app's guarded zone takes them.
+Future<List<Object>> tapFailingSignIn(WidgetTester tester, Finder finder) async {
+  List<Object> uncaught = [];
+  await runReal(tester, () async {
+    runZonedGuarded(() => tester.tap(finder),
+        (error, stackTrace) => uncaught.add(error));
+    Stopwatch waited = Stopwatch()..start();
+    while (snackbarKey.currentState!.currentQueue.isEmpty) {
+      if (waited.elapsed > const Duration(seconds: 20)) fail("No snackbar");
+      await Future.delayed(const Duration(milliseconds: 10));
+    }
+    // The sign-in shows its snackbar first and then writes the settings.
+    await Future.delayed(const Duration(milliseconds: 50));
+  });
+  return uncaught;
+}
+
+// Runs a sign-in call as runReal does. Returns its error, or null when it succeeds.
 Future<Object?> errorOf(
     WidgetTester tester, Future<Object?> Function() call) async {
   Object? error;
-  await tester.runAsync(() async {
+  await runReal(tester, () async {
     try {
       await call();
     } catch (e) {
@@ -128,6 +199,8 @@ void main() {
   });
 
   setUp(() async {
+    entireAppLoaded = false;
+    googleConnectionCheck = () async => true;
     await loadTestSettings({"hasSignedIn": false});
     await signOutGoogle();
   });
@@ -162,14 +235,29 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
+  testWidgets("a cancelled first sign-in stays signed out", (tester) async {
+    await pumpSnackbarHost(tester);
+    google.reset(ticked: {...baseScopes});
+    google.picked = null;
+
+    expect(await errorOf(tester, () => signInGoogle()), isNotNull);
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(googleUser, isNull);
+    expect(appStateSettings["hasSignedIn"], isFalse);
+    expect(appStateSettings["currentUserEmail"], "");
+    expect(appStateSettings["googleSignInNeeded"], isFalse);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   testWidgets("keeps the sign-in when the user refuses access to their files",
       (tester) async {
     await pumpSnackbarHost(tester);
     google.reset(ticked: {...baseScopes});
     expect(await errorOf(tester, () => signInGoogle()), isNull);
 
-    bool? granted = await tester
-        .runAsync(() => ensureDriveFileAccess(interactive: true));
+    bool? granted = await runReal(
+        tester, () => ensureDriveFileAccess(interactive: true));
     expect(granted, isFalse);
     await tester.pump(const Duration(milliseconds: 500));
 
@@ -188,12 +276,414 @@ void main() {
     google.reset(ticked: {...baseScopes, driveFile});
     expect(await errorOf(tester, () => signInGoogle()), isNull);
 
-    bool? granted = await tester
-        .runAsync(() => ensureDriveFileAccess(interactive: true));
+    bool? granted = await runReal(
+        tester, () => ensureDriveFileAccess(interactive: true));
     expect(granted, isTrue);
 
     expect(googleScopes, [...baseScopes, driveFile]);
     expect(appStateSettings["hasSignedIn"], isTrue);
     await tester.pump(const Duration(seconds: 10));
+  });
+
+  group("launch after the first sign-in", () {
+    // A launch that follows a sign-in: the settings hold the account, and the process has none.
+    Future<void> storedAccountWithoutGrant(WidgetTester tester) async {
+      await loadTestSettings({
+        "hasSignedIn": true,
+        "currentUserEmail": "tester@example.com",
+        "googleDisplayName": "Tester",
+      });
+      google.reset(ticked: {...baseScopes});
+      googleUser = null;
+    }
+
+    testWidgets("a silent launch without a grant shows no Google UI and asks once",
+        (tester) async {
+      await pumpSnackbarHost(tester);
+      await storedAccountWithoutGrant(tester);
+
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNotNull);
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(google.prompts, 0);
+      expect(google.authentications, 0);
+      expect(google.lastEmail, "tester@example.com");
+      expect(googleUser, isNull);
+      expect(appStateSettings["googleSignInNeeded"], isTrue);
+      expect(appStateSettings["googleSignInFailedLaunches"], 0);
+      expect(appStateSettings["hasSignedIn"], isTrue);
+      expect(appStateSettings["currentUserEmail"], "tester@example.com");
+      expect(find.text("Sign-in Error"), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets("the next launch makes no request until the user signs in",
+        (tester) async {
+      await pumpSnackbarHost(tester);
+      await storedAccountWithoutGrant(tester);
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNotNull);
+      int requests = google.tokenRequests;
+
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNotNull);
+
+      expect(google.tokenRequests, requests);
+      expect(google.authentications, 0);
+      expect(google.prompts, 0);
+      expect(appStateSettings["googleSignInNeeded"], isTrue);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets("one interactive sign-in clears the state and later launches are silent",
+        (tester) async {
+      await pumpSnackbarHost(tester);
+      await storedAccountWithoutGrant(tester);
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNotNull);
+
+      expect(await errorOf(tester, () => signInGoogle()), isNull);
+
+      expect(appStateSettings["googleSignInNeeded"], isFalse);
+      expect(google.prompts, 1);
+      int authentications = google.authentications;
+
+      googleUser = null;
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNull);
+
+      expect(googleUser?.email, "tester@example.com");
+      expect(googleUser?.displayName, "Tester");
+      expect(google.prompts, 1);
+      expect(google.authentications, authentications);
+      expect(appStateSettings["googleSignInNeeded"], isFalse);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    // Starts the next launch: the settings stay, and the process forgets the account.
+    void newLaunch() {
+      googleUser = null;
+      countedFailedGoogleLaunch = false;
+    }
+
+    // Draws Home again with the current settings and returns its banner that asks for a sign-in.
+    Future<Finder> signInBanner(WidgetTester tester) async {
+      await tester.pumpWidget(SizedBox());
+      await pumpSnackbarHost(tester);
+      return find.textContaining("needs you to sign in to Google again");
+    }
+
+    testWidgets("one error from Google keeps sync on, and the next launch signs in",
+        (tester) async {
+      await pumpSnackbarHost(tester);
+      await storedAccountWithoutGrant(tester);
+      google.granted = {...baseScopes};
+      google.failWithError = true;
+      newLaunch();
+
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNotNull);
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.text("Sign-in Error"), findsNothing);
+      expect(appStateSettings["googleSignInNeeded"], isFalse);
+      expect(appStateSettings["googleSignInFailedLaunches"], 1);
+      expect(appStateSettings["hasSignedIn"], isTrue);
+      expect(appStateSettings["currentUserEmail"], "tester@example.com");
+      expect(await signInBanner(tester), findsNothing);
+
+      google.failWithError = false;
+      newLaunch();
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNull);
+
+      expect(googleUser?.email, "tester@example.com");
+      expect(appStateSettings["googleSignInFailedLaunches"], 0);
+      expect(await signInBanner(tester), findsNothing);
+      expect(google.prompts, 0);
+      expect(google.authentications, 0);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets("an error on three launches in a row, as for an unknown account, asks for a sign-in",
+        (tester) async {
+      await pumpSnackbarHost(tester);
+      await storedAccountWithoutGrant(tester);
+      google.failWithError = true;
+
+      for (int launch = 1; launch <= failedLaunchesBeforeSignIn; launch++) {
+        newLaunch();
+        // The sync and the backup of one launch both try, and the launch counts once.
+        for (int attempt = 0; attempt < 2; attempt++) {
+          expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+              isNotNull);
+        }
+        expect(appStateSettings["googleSignInFailedLaunches"], launch);
+        bool asks = launch == failedLaunchesBeforeSignIn;
+        expect(appStateSettings["googleSignInNeeded"], asks);
+        expect(await signInBanner(tester), asks ? findsOneWidget : findsNothing);
+      }
+
+      expect(find.text("Sign-in Error"), findsNothing);
+      expect(appStateSettings["hasSignedIn"], isTrue);
+      expect(appStateSettings["currentUserEmail"], "tester@example.com");
+      expect(google.prompts, 0);
+      expect(google.authentications, 0);
+
+      google.failWithError = false;
+      expect(await errorOf(tester, () => signInGoogle()), isNull);
+      expect(appStateSettings["googleSignInNeeded"], isFalse);
+      expect(appStateSettings["googleSignInFailedLaunches"], 0);
+      expect(await signInBanner(tester), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets("a launch that signs in starts the count of failed launches again",
+        (tester) async {
+      await pumpSnackbarHost(tester);
+      await storedAccountWithoutGrant(tester);
+      google.granted = {...baseScopes};
+
+      for (bool fails in [true, true, false, true, true]) {
+        google.failWithError = fails;
+        newLaunch();
+        expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+            fails ? isNotNull : isNull);
+        expect(appStateSettings["googleSignInNeeded"], isFalse);
+      }
+
+      expect(appStateSettings["googleSignInFailedLaunches"], 2);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets("errors without a connection never count", (tester) async {
+      await pumpSnackbarHost(tester);
+      await storedAccountWithoutGrant(tester);
+      google.failWithError = true;
+      googleConnectionCheck = () async => false;
+
+      for (int launch = 0; launch <= failedLaunchesBeforeSignIn; launch++) {
+        newLaunch();
+        expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+            isNotNull);
+      }
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.text("Sign-in Error"), findsNothing);
+      expect(appStateSettings["googleSignInFailedLaunches"], 0);
+      expect(appStateSettings["googleSignInNeeded"], isFalse);
+      expect(appStateSettings["hasSignedIn"], isTrue);
+      expect(appStateSettings["currentUserEmail"], "tester@example.com");
+      expect(google.authentications, 0);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets("an error while renewing after the launch keeps the account and tells the user",
+        (tester) async {
+      await pumpSnackbarHost(tester);
+      await storedAccountWithoutGrant(tester);
+      google.granted = {...baseScopes};
+      newLaunch();
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNull);
+      entireAppLoaded = true;
+      google.failWithError = true;
+
+      bool? renewed = await runReal(tester, refreshGoogleSignIn);
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(renewed, isFalse);
+      expect(find.text("Sign-in Error"), findsOneWidget);
+      expect(appStateSettings["googleSignInNeeded"], isFalse);
+      expect(appStateSettings["hasSignedIn"], isTrue);
+      expect(appStateSettings["currentUserEmail"], "tester@example.com");
+      expect(google.prompts, 0);
+      expect(google.authentications, 0);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    // Expects that the app still knows the account of storedAccountWithoutGrant and asks for a sign-in,
+    // once the snackbar of the failed sign-in stops moving.
+    Future<void> expectStillAsking(WidgetTester tester) async {
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+      expect(googleUser, isNull);
+      expect(appStateSettings["googleSignInNeeded"], isTrue);
+      expect(appStateSettings["hasSignedIn"], isTrue);
+      expect(appStateSettings["currentUserEmail"], "tester@example.com");
+      expect(appStateSettings["googleDisplayName"], "Tester");
+      expect(await signInBanner(tester), findsOneWidget);
+    }
+
+    testWidgets("cancelling the sign-in from the banner keeps the account and the banner",
+        (tester) async {
+      await storedAccountWithoutGrant(tester);
+      await pumpSnackbarHost(tester);
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNotNull);
+      google.picked = null;
+
+      await tapFailingSignIn(tester, await signInBanner(tester));
+
+      expect(google.authentications, 1);
+      await expectStillAsking(tester);
+
+      google.picked = "tester@example.com";
+      expect(await errorOf(tester, () => signInGoogle()), isNull);
+      expect(await signInBanner(tester), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets("cancelling the sign-in from the error snackbar keeps the account and sync on",
+        (tester) async {
+      await pumpSnackbarHost(tester);
+      await storedAccountWithoutGrant(tester);
+      google.granted = {...baseScopes};
+      google.failWithError = true;
+      newLaunch();
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNotNull);
+
+      // The user starts a sync after the launch, and it fails in the same way.
+      entireAppLoaded = true;
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNotNull);
+      // The snackbar slides in from above the screen.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      google.picked = null;
+      List<Object> uncaught =
+          await tapFailingSignIn(tester, find.text("Sign-in Error"));
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+
+      expect(uncaught, ["Error signing in"]);
+      expect(google.authentications, 1);
+      expect(googleUser, isNull);
+      expect(appStateSettings["hasSignedIn"], isTrue);
+      expect(appStateSettings["currentUserEmail"], "tester@example.com");
+      expect(appStateSettings["googleSignInNeeded"], isFalse);
+      expect(await signInBanner(tester), findsNothing);
+
+      google.failWithError = false;
+      entireAppLoaded = false;
+      newLaunch();
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNull);
+      expect(googleUser?.email, "tester@example.com");
+      expect(google.authentications, 1);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets("picking another account and refusing Drive keeps the stored account",
+        (tester) async {
+      await pumpSnackbarHost(tester);
+      await storedAccountWithoutGrant(tester);
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNotNull);
+      google.picked = "other@example.com";
+      google.ticked = {...baseScopes}..remove(drive.DriveApi.driveAppdataScope);
+
+      expect(await errorOf(tester, () => signInGoogle()), isNotNull);
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(google.prompts, 1);
+      expect(find.text("Google Drive Access Needed"), findsOneWidget);
+      await expectStillAsking(tester);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets("picking another account and granting Drive replaces the stored account",
+        (tester) async {
+      await pumpSnackbarHost(tester);
+      await storedAccountWithoutGrant(tester);
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNotNull);
+      google.picked = "other@example.com";
+
+      expect(await errorOf(tester, () => signInGoogle()), isNull);
+
+      expect(googleUser?.email, "other@example.com");
+      expect(appStateSettings["currentUserEmail"], "other@example.com");
+      expect(appStateSettings["googleDisplayName"], "Other");
+      expect(appStateSettings["googleSignInNeeded"], isFalse);
+      expect(await signInBanner(tester), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets("signing out while the banner asks forgets the account", (tester) async {
+      await pumpSnackbarHost(tester);
+      await storedAccountWithoutGrant(tester);
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNotNull);
+
+      expect(await errorOf(tester, () => signOutGoogle()), isNull);
+
+      expect(appStateSettings["googleSignInNeeded"], isFalse);
+      expect(appStateSettings["googleSignInFailedLaunches"], 0);
+      expect(appStateSettings["hasSignedIn"], isFalse);
+      expect(appStateSettings["currentUserEmail"], "");
+      expect(appStateSettings["googleDisplayName"], "");
+      expect(await signInBanner(tester), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    test("the sign-in state belongs to the device", () {
+      for (String key in ["googleSignInNeeded", "googleSignInFailedLaunches"]) {
+        expect(deviceSettingsKeys, contains(key));
+        expect(restoreKeepsDeviceKeys, contains(key));
+      }
+    });
+
+    testWidgets("a launch without a stored account shows no Google UI", (tester) async {
+      await pumpSnackbarHost(tester);
+      await loadTestSettings({"hasSignedIn": true});
+      google.reset(ticked: {...baseScopes});
+      googleUser = null;
+
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNotNull);
+
+      expect(google.tokenRequests, 0);
+      expect(google.authentications, 0);
+      expect(appStateSettings["googleSignInNeeded"], isTrue);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets("renewing refused credentials shows no Google UI", (tester) async {
+      await pumpSnackbarHost(tester);
+      await storedAccountWithoutGrant(tester);
+      google.granted = {...baseScopes};
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNull);
+
+      bool? renewed = await runReal(tester, refreshGoogleSignIn);
+
+      expect(renewed, isTrue);
+      expect(googleUser?.email, "tester@example.com");
+      expect(google.clearedTokens, 1);
+      expect(google.prompts, 0);
+      expect(google.authentications, 0);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets("renewing without a grant asks the user and does not loop",
+        (tester) async {
+      await pumpSnackbarHost(tester);
+      await storedAccountWithoutGrant(tester);
+
+      bool? renewed = await runReal(tester, refreshGoogleSignIn);
+
+      expect(renewed, isFalse);
+      expect(google.prompts, 0);
+      expect(google.authentications, 0);
+      expect(appStateSettings["googleSignInNeeded"], isTrue);
+
+      bool? first = await runReal(tester, renewGoogleCredentialsOncePerLaunch);
+      bool? second = await runReal(tester, renewGoogleCredentialsOncePerLaunch);
+      expect(first, isFalse);
+      expect(second, isFalse);
+      expect(google.tokenRequests, lessThanOrEqualTo(2));
+      await tester.pump(const Duration(seconds: 10));
+    });
   });
 }

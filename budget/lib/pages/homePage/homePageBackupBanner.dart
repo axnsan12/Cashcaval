@@ -16,18 +16,30 @@ BackupWarning currentBackupWarning({DateTime? now}) {
   );
 }
 
+// Whether launches cannot reach the Google account or its Drive grant, and wait for the user to sign
+// in.
+bool googleSignInNeeded() =>
+    appStateSettings["hasSignedIn"] == true &&
+    appStateSettings["googleSignInNeeded"] == true;
+
 String backupBannerText(BackupWarning warning, int days) =>
     warning == BackupWarning.signIn
     ? "cloud-backups-stopped-sign-in".tr(args: [days.toString()])
     : "cloud-backups-stopped-back-up".tr(args: [days.toString()]);
 
-// A bar at the top of Home when automatic cloud backups have not succeeded for more than three days.
-// Tapping it signs in again when the Drive grant expired, then backs up.
+// A bar at the top of Home when Google needs the user to sign in again, or when automatic cloud backups
+// have not succeeded for more than three days. Tapping it signs in again, syncs and backs up.
 class HomePageBackupBanner extends StatelessWidget {
   const HomePageBackupBanner({super.key});
 
   @override
   Widget build(BuildContext context) {
+    if (googleSignInNeeded()) {
+      return HomePageBannerBar(
+        text: "google-sign-in-needed".tr(),
+        onTap: () => signInAndSync(context, next: () {}),
+      );
+    }
     BackupWarning warning = currentBackupWarning();
     if (warning == BackupWarning.none) return SizedBox.shrink();
     DateTime last = DateTime.parse(appStateSettings["lastBackup"]);
