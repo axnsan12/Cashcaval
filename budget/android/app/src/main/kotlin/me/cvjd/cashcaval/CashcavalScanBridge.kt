@@ -1,0 +1,183 @@
+package me.cvjd.cashcaval
+
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+
+/**
+ * Holds the snapshots of a running scan between the service and Dart. While Dart's side is
+ * attached, a snapshot goes straight to it. While it is not, as when Android has destroyed the
+ * activity, the hub keeps the latest snapshots, up to a cap, for Dart to take when it returns.
+ */
+object CashcavalScanHub {
+    private const val CHANNEL = "me.cvjd.cashcaval/scan"
+    private const val MAX_BUFFERED = 120
+    private const val MAX_BUFFERED_CHARS = 6_000_000
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var channel: MethodChannel? = null
+    private val buffer = ArrayDeque<String>()
+    private var bufferedChars = 0
+    private var doneWhileDetached = false
+
+    fun attach(messenger: BinaryMessenger, bridge: CashcavalScanBridge) {
+        val c = MethodChannel(messenger, CHANNEL)
+        c.setMethodCallHandler(bridge)
+        channel = c
+    }
+
+    fun detach(messenger: BinaryMessenger) {
+        channel?.setMethodCallHandler(null)
+        channel = null
+    }
+
+    fun deliver(json: String) {
+        val c = channel
+        if (c != null) {
+            c.invokeMethod("snapshot", json)
+            return
+        }
+        buffer.addLast(json)
+        bufferedChars += json.length
+        while (buffer.size > MAX_BUFFERED || bufferedChars > MAX_BUFFERED_CHARS) {
+            bufferedChars -= buffer.removeFirst().length
+        }
+    }
+
+    fun done() {
+        val c = channel
+        if (c != null) {
+            handler.post { c.invokeMethod("done", null) }
+        } else {
+            doneWhileDetached = true
+        }
+    }
+
+    /** Returns what arrived while Dart was away, and whether "Done" was tapped meanwhile. */
+    fun drain(): Map<String, Any> {
+        val snapshots = buffer.toList()
+        buffer.clear()
+        bufferedChars = 0
+        val done = doneWhileDetached
+        doneWhileDetached = false
+        return mapOf("snapshots" to snapshots, "done" to done)
+    }
+}
+
+/** Cashcaval's side of the scan: Android's settings, the list of apps, and the service. */
+class CashcavalScanBridge(
+    private val activity: Activity,
+    private val messenger: BinaryMessenger,
+) : MethodChannel.MethodCallHandler {
+    init {
+        CashcavalScanHub.attach(messenger, this)
+    }
+
+    fun detach() {
+        CashcavalScanHub.detach(messenger)
+    }
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "status" -> result.success(
+                mapOf(
+                    "enabled" to CashcavalScanService.isEnabled(activity),
+                    "connected" to (CashcavalScanService.instance != null),
+                    "scanning" to (CashcavalScanService.instance?.scanning ?: false),
+                    "sdk" to Build.VERSION.SDK_INT,
+                    "installer" to installer(),
+                ),
+            )
+            "openAccessibilitySettings" -> {
+                activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                result.success(true)
+            }
+            "openAppDetails" -> {
+                activity.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                        .setData(Uri.parse("package:${activity.packageName}")),
+                )
+                result.success(true)
+            }
+            "launchableApps" -> result.success(launchableApps())
+            "start" -> start(call, result)
+            "setRows" -> {
+                CashcavalScanService.instance?.setRows((call.argument<Number>("count") ?: 0).toInt())
+                result.success(null)
+            }
+            "stop" -> {
+                CashcavalScanService.instance?.stopScan()
+                result.success(null)
+            }
+            "drain" -> result.success(CashcavalScanHub.drain())
+            else -> result.notImplemented()
+        }
+    }
+
+    /** The store that installed Cashcaval, or null for an install from a file. */
+    private fun installer(): String? = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            activity.packageManager.getInstallSourceInfo(activity.packageName).installingPackageName
+        } else {
+            @Suppress("DEPRECATION")
+            activity.packageManager.getInstallerPackageName(activity.packageName)
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun launchableApps(): List<Map<String, Any?>> {
+        val pm = activity.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return pm.queryIntentActivities(intent, 0)
+            .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+            .distinctBy { it.first }
+            .filter { it.first != activity.packageName }
+            .sortedBy { it.second.lowercase() }
+            .map { (pkg, label) ->
+                mapOf(
+                    "package" to pkg,
+                    "label" to label,
+                    "version" to versionOf(pkg),
+                )
+            }
+    }
+
+    private fun versionOf(pkg: String): String? = try {
+        activity.packageManager.getPackageInfo(pkg, 0).versionName
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    }
+
+    private fun start(call: MethodCall, result: MethodChannel.Result) {
+        val service = CashcavalScanService.instance
+        if (service == null) {
+            result.error("not_enabled", "The scan service is not turned on.", null)
+            return
+        }
+        val pkg = call.argument<String>("package")
+        val launch = pkg?.let { activity.packageManager.getLaunchIntentForPackage(it) }
+        if (pkg == null || launch == null) {
+            result.error("no_app", "The app can't be opened.", null)
+            return
+        }
+        service.startScan(
+            pkg,
+            CashcavalScanService.OverlayLabels(
+                call.argument<String>("reading") ?: "reading",
+                call.argument<String>("rows") ?: "rows",
+                call.argument<String>("done") ?: "Done",
+            ),
+        )
+        activity.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        result.success(mapOf("version" to versionOf(pkg)))
+    }
+}

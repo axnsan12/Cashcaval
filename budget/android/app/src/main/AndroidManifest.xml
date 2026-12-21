@@ -30,6 +30,11 @@
       <action android:name="android.intent.action.SENDTO" />
       <data android:scheme="mailto" />
     </intent>
+    <!-- The scan of a bank's app lists the apps that can be opened from the launcher. -->
+    <intent>
+      <action android:name="android.intent.action.MAIN" />
+      <category android:name="android.intent.category.LAUNCHER" />
+    </intent>
     <!-- Cashew: on the first start, Cashcaval offers to move the data of an installed Cashew -->
     <package android:name="com.budget.tracker_app" />
   </queries>
@@ -135,6 +140,19 @@
             </intent-filter>
             <meta-data android:name="android.service.notification.disabled_filter_types"
                 android:value="conversations|ongoing" />
+        </service>
+        <!-- The scan of a bank's app (docs/features/external-accounts.md §5.4, §11.5). The user turns it
+             on in Android's accessibility settings. It reads one app's window only while a scan runs:
+             the package filter is set at run time (res/xml/cashcaval_scan_service.xml). -->
+        <service android:name=".CashcavalScanService"
+            android:label="@string/scan_service_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice"
+                android:resource="@xml/cashcaval_scan_service" />
         </service>
         <receiver android:name="PlusWidgetProvider"
             android:exported="true" android:label="@string/widget_name_add_transaction">

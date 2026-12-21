@@ -17,6 +17,7 @@ class MainActivity: FlutterFragmentActivity() {
     private var cashewApp: CashewApp? = null
     private var diagnosticsMail: DiagnosticsMail? = null
     private var scrollCapture: ScrollCapture? = null
+    private var scanBridge: CashcavalScanBridge? = null
     private var messenger: BinaryMessenger? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -29,6 +30,7 @@ class MainActivity: FlutterFragmentActivity() {
         notifications = CashcavalNotifications(this, flutterEngine.dartExecutor.binaryMessenger, withEvents = true)
         keystore = KeystoreSigner(this, flutterEngine.dartExecutor.binaryMessenger)
         backgroundSchedule = CashcavalBackgroundSchedule(this, flutterEngine.dartExecutor.binaryMessenger)
+        scanBridge = CashcavalScanBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         messenger = flutterEngine.dartExecutor.binaryMessenger
         // The UI's Dart isolate lives as long as this engine, also while the activity is stopped, and
         // it drains the queue itself. Background jobs leave the database alone meanwhile.
@@ -51,6 +53,8 @@ class MainActivity: FlutterFragmentActivity() {
         keystore = null
         backgroundSchedule?.detach()
         backgroundSchedule = null
+        scanBridge?.detach()
+        scanBridge = null
         detachScrollCapture()
         messenger = null
         CashcavalBackground.uiActive = false

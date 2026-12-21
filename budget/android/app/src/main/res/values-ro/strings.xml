@@ -47,4 +47,8 @@
     <string name="widget_preview_account_amount_1">682,45</string>
     <string name="widget_preview_account_amount_2">103,00</string>
     <string name="widget_preview_account_amount_3">2.500,00</string>
+
+    <!-- The scan of a bank's app: its name and description in Android's accessibility settings. -->
+    <string name="scan_service_name">Scanare Cashcaval</string>
+    <string name="scan_service_description">Citește lista de tranzacții a unei singure aplicații alese de tine, doar cât rulezi o scanare din Cashcaval. Nu citește alte aplicații și nimic în afara unei scanări.</string>
 </resources>

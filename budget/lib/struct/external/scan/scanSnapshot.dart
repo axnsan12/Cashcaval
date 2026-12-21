@@ -15,6 +15,7 @@ class ScanNode {
     this.visible = true,
     this.scrollX,
     this.scrollY,
+    this.collectionRows,
     this.children = const [],
   });
 
@@ -32,6 +33,8 @@ class ScanNode {
   // The scroll position of a scrollable node, when the view reports one.
   final int? scrollX;
   final int? scrollY;
+  // The number of rows a list reports in its collection info, which can exceed the rows on screen.
+  final int? collectionRows;
   final List<ScanNode> children;
 
   int get top => bounds[1];
@@ -61,6 +64,7 @@ class ScanNode {
         if (!visible) "visible": false,
         if (scrollX != null) "scrollX": scrollX,
         if (scrollY != null) "scrollY": scrollY,
+        if (collectionRows != null) "collectionRows": collectionRows,
         if (children.isNotEmpty) "children": [for (ScanNode c in children) c.toJson()],
       };
 
@@ -79,6 +83,7 @@ class ScanNode {
       visible: json["visible"] != false,
       scrollX: (json["scrollX"] as num?)?.toInt(),
       scrollY: (json["scrollY"] as num?)?.toInt(),
+      collectionRows: (json["collectionRows"] as num?)?.toInt(),
       children: [
         for (Object? c in (json["children"] as List?) ?? const [])
           if (c is Map) ScanNode.fromJson(c),
@@ -102,6 +107,8 @@ class ScanSnapshot {
     required this.timeMs,
     required this.package,
     this.activity,
+    this.scroll,
+    this.truncated = false,
     required this.root,
   });
 
@@ -112,6 +119,10 @@ class ScanSnapshot {
   final String package;
   // The window's activity class, when the service knows it.
   final String? activity;
+  // The last scroll event before the snapshot: scroll offsets, item indexes and the item count.
+  final Map<String, Object?>? scroll;
+  // True when the tree was cut at the node limit.
+  final bool truncated;
   final ScanNode root;
 
   Map<String, Object?> toJson() => {
@@ -119,6 +130,8 @@ class ScanSnapshot {
         "timeMs": timeMs,
         "package": package,
         if (activity != null) "activity": activity,
+        if (scroll != null) "scroll": scroll,
+        if (truncated) "truncated": true,
         "root": root.toJson(),
       };
 
@@ -127,6 +140,8 @@ class ScanSnapshot {
         timeMs: (json["timeMs"] as num?)?.toInt() ?? 0,
         package: json["package"] as String? ?? "",
         activity: json["activity"] as String?,
+        scroll: (json["scroll"] as Map?)?.cast<String, Object?>(),
+        truncated: json["truncated"] == true,
         root: ScanNode.fromJson((json["root"] as Map?) ?? const {}),
       );
 }
