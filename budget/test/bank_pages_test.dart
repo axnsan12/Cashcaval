@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/external/bankAccountsMappingPage.dart';
+import 'package:budget/pages/external/bankConsentPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/enableBanking/client.dart';
 import 'package:budget/struct/external/enableBanking/ebConsent.dart';
@@ -29,6 +30,41 @@ void main() {
 
   setUp(() async {
     await loadTestSettings({"selectedWalletPk": "card"});
+  });
+
+  test('a country code gives its flag', () {
+    expect(countryFlag("RO"), "\u{1F1F7}\u{1F1F4}");
+    expect(countryFlag("fi"), "\u{1F1EB}\u{1F1EE}");
+    expect(countryFlag("XYZ"), "");
+    expect(countryLabel("RO"), "\u{1F1F7}\u{1F1F4} RO");
+    expect(countryLabel("1"), "1");
+  });
+
+  test('a search lists the selected country first, then the other countries', () {
+    List<EbAspsp> banks = const [
+      EbAspsp(name: "Northbank", country: "RO"),
+      EbAspsp(name: "Société Bancaire", country: "RO"),
+      EbAspsp(name: "Northbank", country: "FI"),
+      EbAspsp(name: "Fjord Bank", country: "FI"),
+      EbAspsp(name: "Alpine Bank", country: "AT"),
+    ];
+    var all = bankListSections(banks, country: "RO", query: "");
+    expect([for (EbAspsp b in all.local) b.name], ["Northbank", "Société Bancaire"]);
+    expect(all.elsewhere, isEmpty);
+
+    var north = bankListSections(banks, country: "RO", query: "north");
+    expect([for (EbAspsp b in north.local) "${b.country} ${b.name}"], ["RO Northbank"]);
+    expect([for (EbAspsp b in north.elsewhere) "${b.country} ${b.name}"], ["FI Northbank"]);
+
+    var bank = bankListSections(banks, country: "FI", query: "BANK");
+    expect([for (EbAspsp b in bank.local) b.name], ["Fjord Bank", "Northbank"]);
+    expect([for (EbAspsp b in bank.elsewhere) "${b.country} ${b.name}"],
+        ["AT Alpine Bank", "RO Northbank"]);
+
+    // Diacritics don't count.
+    var societe = bankListSections(banks, country: "FI", query: "societe");
+    expect(societe.local, isEmpty);
+    expect([for (EbAspsp b in societe.elsewhere) b.name], ["Société Bancaire"]);
   });
 
   testWidgets('a known account is preselected, and the picker lists Cashcaval accounts', (tester) async {

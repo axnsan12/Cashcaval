@@ -17,15 +17,52 @@ import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textInput.dart';
+import 'package:budget/struct/merchantNames.dart' show foldDiacritics;
+import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 // Connecting a bank (EA-13, docs/features/external-accounts.md §5.4): a searchable list of the banks
-// Enable Banking reaches, by country; then the login at the chosen bank in a browser tab. The bank
-// sends the user back through the App Link `https://cashcaval.cvjd.me/eb/callback`, which
-// `openBankCallback` handles.
+// Enable Banking reaches, by country, with their logos; then the login at the chosen bank in a
+// browser tab. The bank sends the user back through the App Link
+// `https://cashcaval.cvjd.me/eb/callback`, which `openBankCallback` handles. The callback closes the
+// bank list, so the accounts page returns to the page that opened the list.
+
+// The route of the bank list while it is open.
+Route<dynamic>? _openBankList;
+
+// Returns the flag emoji of an ISO 3166 two-letter code, or an empty string for any other text.
+String countryFlag(String code) {
+  String upper = code.toUpperCase();
+  if (upper.length != 2 || !RegExp(r"^[A-Z]{2}$").hasMatch(upper)) return "";
+  return String.fromCharCodes([for (int c in upper.codeUnits) 0x1F1E6 + c - 0x41]);
+}
+
+// Returns "🇷🇴 RO": a country's flag and code.
+String countryLabel(String code) {
+  String flag = countryFlag(code);
+  return flag.isEmpty ? code : "$flag $code";
+}
+
+// Splits the banks for the list: the selected country's banks that match `query`, by name, and when
+// a query is typed, the other countries' matches, by name. Case and diacritics don't count.
+({List<EbAspsp> local, List<EbAspsp> elsewhere}) bankListSections(
+  List<EbAspsp> banks, {
+  required String? country,
+  required String query,
+}) {
+  String q = foldDiacritics(query.trim().toLowerCase());
+  bool matches(EbAspsp b) => q.isEmpty || foldDiacritics(b.name.toLowerCase()).contains(q);
+  int byName(EbAspsp a, EbAspsp b) => a.name.toLowerCase().compareTo(b.name.toLowerCase());
+  return (
+    local: [for (EbAspsp b in banks) if (b.country == country && matches(b)) b]..sort(byName),
+    elsewhere: q.isEmpty
+        ? <EbAspsp>[]
+        : ([for (EbAspsp b in banks) if (b.country != country && matches(b)) b]..sort(byName)),
+  );
+}
 
 // Opens the bank connection for an account: the setup first when this phone has no application,
 // then the bank list.
@@ -60,6 +97,7 @@ class _BankListPageState extends State<BankListPage> {
   String? problem;
   String? country;
   final TextEditingController search = TextEditingController();
+  Route<dynamic>? route;
 
   @override
   void initState() {
@@ -68,7 +106,15 @@ class _BankListPageState extends State<BankListPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    route = ModalRoute.of(context);
+    _openBankList = route;
+  }
+
+  @override
   void dispose() {
+    if (_openBankList == route) _openBankList = null;
     search.dispose();
     super.dispose();
   }
@@ -106,13 +152,12 @@ class _BankListPageState extends State<BankListPage> {
     List<String> countries = [
       ...{for (EbAspsp b in banks ?? const []) b.country},
     ]..sort();
-    String query = search.text.trim().toLowerCase();
-    List<EbAspsp> shown = [
-      for (EbAspsp b in banks ?? const [])
-        if ((query.isNotEmpty || b.country == country) &&
-            (query.isEmpty || b.name.toLowerCase().contains(query)))
-          b,
-    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    String query = search.text.trim();
+    ({List<EbAspsp> local, List<EbAspsp> elsewhere}) sections = bankListSections(
+      banks ?? const [],
+      country: country,
+      query: query,
+    );
     return PageFramework(
       title: "eb-banks-title".tr(),
       dragDownToDismiss: true,
@@ -139,27 +184,22 @@ class _BankListPageState extends State<BankListPage> {
               onChanged: (_) => setState(() {}),
             ),
           ),
-          if (query.isEmpty && countries.length > 1)
+          if (countries.length > 1)
             SelectChips<String>(
               items: countries,
               allowMultipleSelected: false,
               extraHorizontalPadding: 13,
               getSelected: (c) => c == country,
               onSelected: (c) => setState(() => country = c),
-              getLabel: (c) => c,
+              getLabel: countryLabel,
             ),
-          for (EbAspsp b in shown)
-            SettingsContainer(
-              key: ValueKey("eb-bank-${b.country}-${b.name}"),
-              title: b.name,
-              description: [
-                if (query.isNotEmpty) b.country,
-                if (b.beta) "eb-banks-beta".tr(),
-              ].join(" · ").nullIfEmpty,
-              icon: Icons.account_balance_outlined,
+          for (EbAspsp b in sections.local)
+            _BankTile(
+              bank: b,
+              showCountry: false,
               onTap: () => _confirmAndOpenLogin(context, widget.account, b),
             ),
-          if (shown.isEmpty)
+          if (sections.local.isEmpty)
             Padding(
               padding: const EdgeInsetsDirectional.all(18),
               child: TextFont(
@@ -168,9 +208,110 @@ class _BankListPageState extends State<BankListPage> {
                 textColor: externalSecondaryText(context),
               ),
             ),
+          if (sections.elsewhere.isNotEmpty) ...[
+            SettingsHeader(title: "eb-banks-other-countries".tr()),
+            for (EbAspsp b in sections.elsewhere)
+              _BankTile(
+                bank: b,
+                showCountry: true,
+                onTap: () => _confirmAndOpenLogin(context, widget.account, b),
+              ),
+          ],
         ],
         SizedBox(height: 30),
       ],
+    );
+  }
+}
+
+// A bank of the list: its logo, name, and the country and beta marks.
+class _BankTile extends StatelessWidget {
+  const _BankTile({required this.bank, required this.showCountry, required this.onTap});
+
+  final EbAspsp bank;
+  final bool showCountry;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    String? description = [
+      if (showCountry) countryLabel(bank.country),
+      if (bank.beta) "eb-banks-beta".tr(),
+    ].join(" · ").nullIfEmpty;
+    return Tappable(
+      key: ValueKey("eb-bank-${bank.country}-${bank.name}"),
+      color: Colors.transparent,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 9),
+        child: Row(
+          children: [
+            BankLogo(url: bank.logo),
+            SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextFont(
+                    text: bank.name,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    maxLines: 3,
+                  ),
+                  if (description != null)
+                    TextFont(
+                      text: description,
+                      fontSize: 14,
+                      maxLines: 2,
+                      textColor: externalSecondaryText(context),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// A bank's logo from Enable Banking, on a white tile so dark logos show in the dark theme. Shows the
+// bank icon while the logo loads and when it can't load.
+class BankLogo extends StatelessWidget {
+  const BankLogo({required this.url, this.size = 40, super.key});
+
+  final String? url;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget fallback = Icon(
+      Icons.account_balance_outlined,
+      size: size * 0.7,
+      color: Theme.of(context).colorScheme.secondary,
+    );
+    if (url == null || url!.isEmpty) {
+      return SizedBox(width: size, height: size, child: Center(child: fallback));
+    }
+    int pixels = (size * MediaQuery.devicePixelRatioOf(context)).round();
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Image.network(
+        url!,
+        cacheWidth: pixels,
+        fit: BoxFit.contain,
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) => frame == null
+            ? Center(child: fallback)
+            : ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: ColoredBox(
+                  color: Colors.white,
+                  child: Padding(padding: const EdgeInsetsDirectional.all(3), child: child),
+                ),
+              ),
+        errorBuilder: (context, error, stackTrace) => Center(child: fallback),
+      ),
     );
   }
 }
@@ -279,5 +420,15 @@ Future<void> openBankCallback(BuildContext context, Map<String, String> query) a
     client.close();
   }
   if (!context.mounted) return;
+  _closeBankList();
   await pushRoute(context, BankAccountsMappingPage(result: result));
+}
+
+// Closes the bank list that waits for the login, with any page above it.
+void _closeBankList() {
+  Route<dynamic>? list = _openBankList;
+  NavigatorState? navigator = list?.navigator;
+  if (list == null || navigator == null || !list.isActive) return;
+  navigator.popUntil((r) => r == list);
+  navigator.pop();
 }

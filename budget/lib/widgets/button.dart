@@ -32,6 +32,7 @@ class Button extends StatefulWidget {
     this.flexibleLayout = false,
     this.disabled = false,
     this.onDisabled,
+    this.loading = false,
   }) : super(key: key);
   final String label;
   final double? width;
@@ -54,6 +55,8 @@ class Button extends StatefulWidget {
   final bool flexibleLayout;
   final bool disabled;
   final VoidCallback? onDisabled;
+  // Shows a spinner before the label, in place of the icon, while the work the button started runs.
+  final bool loading;
 
   @override
   _ButtonState createState() => _ButtonState();
@@ -81,14 +84,15 @@ class _ButtonState extends State<Button> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    Color textColor = widget.textColor ??
+        (appStateSettings["materialYou"]
+            ? dynamicPastel(context, Theme.of(context).colorScheme.onPrimary,
+                amount: 0.2)
+            : Theme.of(context).colorScheme.onSecondaryContainer);
     Widget text = TextFont(
       text: widget.label,
       fontSize: widget.fontSize,
-      textColor: widget.textColor ??
-          (appStateSettings["materialYou"]
-              ? dynamicPastel(context, Theme.of(context).colorScheme.onPrimary,
-                  amount: 0.2)
-              : Theme.of(context).colorScheme.onSecondaryContainer),
+      textColor: textColor,
       maxLines: 5,
       textAlign: widget.icon != null ? TextAlign.start : TextAlign.center,
     );
@@ -151,7 +155,19 @@ class _ButtonState extends State<Button> with TickerProviderStateMixin {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    if (widget.icon != null)
+                    if (widget.loading)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 10),
+                        child: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: textColor,
+                          ),
+                        ),
+                      )
+                    else if (widget.icon != null)
                       Padding(
                         padding: const EdgeInsetsDirectional.only(end: 8),
                         child: Icon(

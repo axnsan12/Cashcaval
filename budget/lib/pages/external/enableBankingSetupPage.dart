@@ -6,6 +6,7 @@ import 'package:budget/pages/external/externalAccountCards.dart' show externalSe
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/struct/external/enableBanking/client.dart';
 import 'package:budget/struct/external/enableBanking/ebApp.dart';
+import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/selectChips.dart';
@@ -18,10 +19,10 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 // The setup of the bank connection (EA-12, docs/features/external-accounts.md §5.4): the user's own
-// Enable Banking application on this phone. A new application gets a key that Cashcaval makes in the
-// Android Keystore; the user uploads its certificate in Enable Banking's Control Panel, links their
-// accounts there, and pastes the application ID. An existing application brings its own key file.
-// Either way, a test call checks the pair before the page reports success.
+// Enable Banking application on this phone. A new application gets a 4096-bit key that Cashcaval
+// makes in the Android Keystore; the user pastes or uploads its certificate in Enable Banking's
+// Control Panel, links their accounts there, and pastes the application ID. An existing application
+// brings its own key file. Either way, a test call checks the pair before the page reports success.
 
 const String ebSignUpUrl = "https://enablebanking.com/sign-in/";
 const String ebControlPanelUrl = "https://enablebanking.com/cp/applications";
@@ -56,6 +57,7 @@ class _EnableBankingSetupPageState extends State<EnableBankingSetupPage> {
   int? pemBits;
   String? pemProblem;
   bool working = false;
+  bool makingKey = false;
   String? testMessage;
   bool? testPassed;
 
@@ -92,10 +94,15 @@ class _EnableBankingSetupPageState extends State<EnableBankingSetupPage> {
     });
   }
 
-  Future<void> makeKey({int bits = 2048}) async {
-    setState(() => working = true);
+  // Makes the application's key. Enable Banking accepts 4096-bit keys, which StrongBox can't hold,
+  // so the key goes into the TEE.
+  Future<void> makeKey() async {
+    setState(() {
+      working = true;
+      makingKey = true;
+    });
     try {
-      EbGeneratedKey key = await ebKeys.generateKey(ebKeyAlias, bits: bits);
+      EbGeneratedKey key = await ebKeys.generateKey(ebKeyAlias, bits: 4096);
       setState(() {
         certificate = key.certificatePem;
         keyBits = key.bits;
@@ -106,8 +113,18 @@ class _EnableBankingSetupPageState extends State<EnableBankingSetupPage> {
     } on EbKeyException catch (e) {
       setState(() => testMessage = "eb-setup-key-failed".tr(args: [e.message ?? e.code]));
     } finally {
-      if (mounted) setState(() => working = false);
+      if (mounted) {
+        setState(() {
+          working = false;
+          makingKey = false;
+        });
+      }
     }
+  }
+
+  void copyCertificate() {
+    if (certificate == null) return;
+    copyToClipboard(certificate!, customSnackbarDescription: "eb-setup-certificate-copied".tr());
   }
 
   Future<void> shareCertificate(BuildContext boxContext) async {
@@ -259,8 +276,9 @@ class _EnableBankingSetupPageState extends State<EnableBankingSetupPage> {
           padding: const EdgeInsetsDirectional.fromSTEB(18, 4, 18, 4),
           child: Button(
             key: const ValueKey("eb-setup-test"),
-            label: working ? "eb-setup-testing".tr() : "eb-setup-test-button".tr(),
+            label: working && !makingKey ? "eb-setup-testing".tr() : "eb-setup-test-button".tr(),
             expandedLayout: true,
+            loading: working && !makingKey,
             disabled: !canTest,
             onTap: test,
           ),
@@ -296,59 +314,83 @@ class _EnableBankingSetupPageState extends State<EnableBankingSetupPage> {
     );
   }
 
-  List<Widget> _newApplication(BuildContext context) => [
-        _Step(number: 1, title: "eb-setup-step-account".tr()),
-        _Text("eb-setup-step-account-description".tr()),
-        _LinkButton(label: "eb-setup-open-enable-banking".tr(), url: ebSignUpUrl),
-        _Step(number: 2, title: "eb-setup-step-register".tr()),
-        _Text("eb-setup-step-register-description".tr()),
-        _CopyRow(label: "eb-setup-value-name".tr(), value: "Cashcaval"),
-        _CopyRow(label: "eb-setup-value-redirect".tr(), value: ebRedirectUrl),
-        _CopyRow(label: "eb-setup-value-description".tr(), value: "eb-setup-value-description-text".tr()),
-        _CopyRow(label: "eb-setup-value-privacy".tr(), value: cashcavalPrivacyUrl),
-        _CopyRow(label: "eb-setup-value-terms".tr(), value: cashcavalTermsUrl),
-        _Text("eb-setup-value-email".tr()),
-        _LinkButton(label: "eb-setup-open-control-panel".tr(), url: ebControlPanelUrl),
-        _Step(number: 3, title: "eb-setup-step-key".tr()),
-        _Text(certificate == null
-            ? "eb-setup-step-key-description".tr()
-            : keyBits == null
-            ? "eb-setup-key-ready".tr()
-            : strongBox == true
-            ? "eb-setup-key-made-strongbox".tr(args: [keyBits.toString()])
-            : "eb-setup-key-made".tr(args: [keyBits.toString()])),
-        Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(18, 4, 18, 4),
-          child: certificate == null
-              ? Button(
-                  key: const ValueKey("eb-setup-make-key"),
-                  label: "eb-setup-make-key".tr(),
-                  expandedLayout: true,
-                  disabled: working,
-                  onTap: makeKey,
-                )
-              : Builder(
-                  builder: (boxContext) => Button(
-                    key: const ValueKey("eb-setup-share-certificate"),
-                    label: "eb-setup-share-certificate".tr(),
-                    expandedLayout: true,
-                    onTap: () => shareCertificate(boxContext),
-                  ),
-                ),
+  List<Widget> _newApplication(BuildContext context) {
+    String email = (appStateSettings["currentUserEmail"] ?? "").toString().trim();
+    return [
+      _Step(number: 1, title: "eb-setup-step-account".tr()),
+      _Text("eb-setup-step-account-description".tr()),
+      _LinkButton(label: "eb-setup-open-enable-banking".tr(), url: ebSignUpUrl),
+      _Step(number: 2, title: "eb-setup-step-register".tr()),
+      _Text("eb-setup-step-register-description".tr()),
+      _LinkButton(label: "eb-setup-open-control-panel".tr(), url: ebControlPanelUrl),
+      _CopyRow(label: "eb-setup-value-name".tr(), value: "Cashcaval"),
+      _CopyRow(label: "eb-setup-value-redirect".tr(), value: ebRedirectUrl),
+      _CopyRow(
+        label: "eb-setup-value-description".tr(),
+        value: "eb-setup-value-description-text".tr(),
+      ),
+      if (email.isNotEmpty)
+        _CopyRow(
+          key: const ValueKey("eb-setup-value-email"),
+          label: "eb-setup-value-email-label".tr(),
+          value: email,
         ),
-        if (certificate != null)
-          SettingsContainer(
-            key: const ValueKey("eb-setup-larger-key"),
-            title: "eb-setup-larger-key".tr(),
-            description: "eb-setup-larger-key-description".tr(),
-            icon: Icons.key_outlined,
-            onTap: working ? null : () => makeKey(bits: 4096),
-          ),
-        _Step(number: 4, title: "eb-setup-step-link".tr()),
-        _Text("eb-setup-step-link-description".tr()),
-        _Step(number: 5, title: "eb-setup-step-id".tr()),
-        _AppIdField(controller: appId, onChanged: () => setState(() {})),
-      ];
+      _CopyRow(label: "eb-setup-value-privacy".tr(), value: cashcavalPrivacyUrl),
+      _CopyRow(label: "eb-setup-value-terms".tr(), value: cashcavalTermsUrl),
+      if (email.isEmpty) _Text("eb-setup-value-email".tr()),
+      _Step(number: 3, title: "eb-setup-step-key".tr()),
+      _Text(makingKey
+          ? "eb-setup-making-key-description".tr()
+          : certificate == null
+          ? "eb-setup-step-key-description".tr()
+          : keyBits == null
+          ? "eb-setup-key-ready".tr()
+          : strongBox == true
+          ? "eb-setup-key-made-strongbox".tr(args: [keyBits.toString()])
+          : "eb-setup-key-made".tr(args: [keyBits.toString()])),
+      Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(18, 4, 18, 4),
+        child: certificate == null
+            ? Button(
+                key: const ValueKey("eb-setup-make-key"),
+                label: makingKey ? "eb-setup-making-key".tr() : "eb-setup-make-key".tr(),
+                expandedLayout: true,
+                loading: makingKey,
+                disabled: working,
+                onTap: makeKey,
+              )
+            : Row(
+                children: [
+                  Expanded(
+                    child: Button(
+                      key: const ValueKey("eb-setup-copy-certificate"),
+                      label: "eb-setup-copy-certificate".tr(),
+                      expandedLayout: true,
+                      onTap: copyCertificate,
+                    ),
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Builder(
+                      builder: (boxContext) => Button(
+                        key: const ValueKey("eb-setup-share-certificate"),
+                        label: "eb-setup-share-certificate".tr(),
+                        expandedLayout: true,
+                        color: Theme.of(context).colorScheme.secondaryContainer,
+                        textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+                        onTap: () => shareCertificate(boxContext),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+      ),
+      _Step(number: 4, title: "eb-setup-step-link".tr()),
+      _Text("eb-setup-step-link-description".tr()),
+      _Step(number: 5, title: "eb-setup-step-id".tr()),
+      _AppIdField(controller: appId, onChanged: () => setState(() {})),
+    ];
+  }
 
   List<Widget> _existingApplication(BuildContext context) => [
         _Step(number: 1, title: "eb-setup-step-id".tr()),
@@ -418,7 +460,7 @@ class _LinkButton extends StatelessWidget {
 
 // A value to paste into the Control Panel, with a copy button.
 class _CopyRow extends StatelessWidget {
-  const _CopyRow({required this.label, required this.value});
+  const _CopyRow({required this.label, required this.value, super.key});
   final String label;
   final String value;
 

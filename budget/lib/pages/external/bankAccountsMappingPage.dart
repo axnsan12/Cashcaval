@@ -37,8 +37,10 @@ class _BankAccountsMappingPageState extends State<BankAccountsMappingPage> {
   List<ExternalAccount> externals = [];
   bool linking = false;
   bool done = false;
-  // Each linked account's fetch, by the account's uid: null while it runs.
+  // Each linked account's fetch, by the account's uid: null until it ends. The fetches run one at a
+  // time, and `fetchingUid` names the one that runs.
   Map<String, EbFetchOutcome?> fetches = {};
+  String? fetchingUid;
 
   EbSession get session => widget.result.session;
 
@@ -78,22 +80,41 @@ class _BankAccountsMappingPageState extends State<BankAccountsMappingPage> {
       }
     });
     for (ExternalSource s in sources) {
+      String? uid = uidOf[s.externalSourcePk];
+      setState(() => fetchingUid = uid);
       List<EbFetchOutcome> outcomes = await fetchBanksNow(sourcePk: s.externalSourcePk);
       if (!mounted) return;
       setState(() {
-        String? uid = uidOf[s.externalSourcePk];
         if (uid != null) {
           fetches[uid] = outcomes.firstOrNull ?? EbFetchOutcome(sourcePk: s.externalSourcePk);
         }
       });
     }
-    if (mounted) setState(() => done = true);
+    if (mounted) {
+      setState(() {
+        fetchingUid = null;
+        done = true;
+      });
+    }
+  }
+
+  // The button's label while linking: "Linking…", then "Fetching History (2 of 3)…".
+  String get linkingLabel {
+    if (fetches.isEmpty) return "eb-accounts-linking".tr();
+    int finished = fetches.values.where((o) => o != null).length;
+    int current = finished < fetches.length ? finished + 1 : fetches.length;
+    return "eb-accounts-fetching-progress".tr(args: [
+      current.toString(),
+      fetches.length.toString(),
+    ]);
   }
 
   String? _fetchLine(EbAccount a) {
     if (!fetches.containsKey(a.uid)) return null;
     EbFetchOutcome? outcome = fetches[a.uid];
-    if (outcome == null) return "eb-accounts-fetching".tr();
+    if (outcome == null) {
+      return a.uid == fetchingUid ? "eb-accounts-fetching".tr() : "eb-accounts-waiting".tr();
+    }
     if (outcome.errorCode != null) return "eb-accounts-fetch-failed".tr(args: [outcome.errorCode!]);
     if (outcome.skipped) return "eb-accounts-fetch-later".tr();
     if (outcome.newRows == 0) return "eb-accounts-fetched-none".tr();
@@ -136,8 +157,9 @@ class _BankAccountsMappingPageState extends State<BankAccountsMappingPage> {
                 )
               : Button(
                   key: const ValueKey("eb-accounts-link"),
-                  label: "eb-accounts-link".tr(),
+                  label: linking ? linkingLabel : "eb-accounts-link".tr(),
                   expandedLayout: true,
+                  loading: linking,
                   disabled: linking || choices.values.every((c) => c.skips),
                   onTap: link,
                 ),
@@ -189,15 +211,43 @@ class _BankAccountsMappingPageState extends State<BankAccountsMappingPage> {
                   },
           ),
           if (fetchLine != null) ...[
-            SizedBox(height: 4),
-            TextFont(
-              text: fetchLine,
-              fontSize: 14,
-              maxLines: 3,
-              textColor: fetches[a.uid]?.errorCode != null
-                  ? Theme.of(context).colorScheme.error
-                  : getColor(context, "textLight"),
+            SizedBox(height: 6),
+            Row(
+              children: [
+                if (a.uid == fetchingUid) ...[
+                  SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      key: ValueKey("eb-account-fetching-${a.uid}"),
+                      strokeWidth: 2,
+                      color: getColor(context, "textLight"),
+                    ),
+                  ),
+                  SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: TextFont(
+                    text: fetchLine,
+                    fontSize: 14,
+                    maxLines: 3,
+                    textColor: fetches[a.uid]?.errorCode != null
+                        ? Theme.of(context).colorScheme.error
+                        : getColor(context, "textLight"),
+                  ),
+                ),
+              ],
             ),
+            if (a.uid == fetchingUid)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: 6),
+                child: LinearProgressIndicator(
+                  minHeight: 3,
+                  borderRadius: BorderRadius.circular(2),
+                  color: Theme.of(context).colorScheme.primary,
+                  backgroundColor: getColor(context, "lightDarkAccentHeavy"),
+                ),
+              ),
           ],
         ],
       ),

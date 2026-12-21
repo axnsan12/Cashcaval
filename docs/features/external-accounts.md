@@ -338,14 +338,15 @@ user registered before with a key they hold: paste its ID, choose its private ke
 store and signs in software; a key that Cashcaval made stays in the Keystore.
 
 1. Create an Enable Banking account (opens the browser).
-2. Register a production application. Cashcaval lists the values to paste, each with a copy button:
-   application name, redirect URL `https://cashcaval.cvjd.me/eb/callback`, description, and the
-   privacy and terms URLs, `https://cashcaval.cvjd.me/policy.html` and its `#terms` part.
-3. Cashcaval generates a 2048-bit RSA key in the Android Keystore, in StrongBox when the phone has it
-   and in the TEE otherwise, and offers its certificate through the share sheet or "Save file", to
-   upload as an externally generated key. If Enable Banking rejects the 2048-bit certificate, at
-   upload or at the test in step 6, Cashcaval replaces the key with a 4096-bit one in the TEE
-   (StrongBox holds RSA keys of 2048 bits only) and the user uploads the new certificate.
+2. Register a production application. Open the Control Panel comes first, then the values to paste,
+   each with a copy button: application name, redirect URL `https://cashcaval.cvjd.me/eb/callback`,
+   description, the data protection email (the Google account's address when the user is signed
+   in, else a line asking for their own), and the privacy and terms URLs,
+   `https://cashcaval.cvjd.me/policy.html` and its `#terms` part.
+3. Cashcaval generates a 4096-bit RSA key in the Android Keystore, in the TEE (StrongBox holds RSA
+   keys of 2048 bits only), with a spinner while it runs. Copy Certificate puts the PEM text on the
+   clipboard for the Control Panel, and Share as File offers it through the share sheet. There is no
+   second key: Forget the Application starts over.
 4. Link your accounts in the Control Panel. Each bank asks for a login.
 5. Paste the application ID.
 6. Test: `GET /aspsps`. "Application is not active" (HTTP 403) sends the user back to step 4; a
@@ -791,7 +792,7 @@ the source; the rows below them go with the parent (§6.5).
 | `WRONG_TRANSACTIONS_PERIOD` | Source detail | "Northbank keeps 120 days of history. Upload statements for older rows." | Cashcaval narrows `date_from` and retries |
 | `ASPSP_ERROR` | Source detail | "Northbank didn't answer. Cashcaval will try again later." | Retry once without `date_to`, then back off |
 | HTTP 403 "Application is not active" | Setup test | "Link your accounts in the Enable Banking Control Panel first." | Back to setup step 4 |
-| Certificate rejected for its key size | Setup step 3 or the test | "Enable Banking didn't accept this key. Cashcaval made a larger one: upload the new certificate." | Share certificate (4096-bit key in the TEE) |
+| Certificate rejected | The test | "Enable Banking didn't accept the key. Add the certificate to the application again, or forget the application below and start over." | Copy Certificate, Forget the Application |
 | Login returned `server_error` or `access_denied` | Consent flow | "The bank login didn't finish." | Try again (new link) |
 | IP echo unreachable | Silent; source detail | "Couldn't read this phone's address. The update counted as automatic." | None (§8.2) |
 | No network | Silent | — | Retry with backoff |
@@ -1387,7 +1388,7 @@ fromPreviousTo100N: (m, schema) async {
 
 | Data | Where | Why it stays on the device |
 |---|---|---|
-| Enable Banking private key | Android Keystore, non-exportable, alias `cashcaval.enablebanking`: RSA 2048 in StrongBox where the phone has it, else in the TEE; RSA 4096 in the TEE if Enable Banking rejects 2048 bits | Secrets stay on the device. Made on the user's phone for the user's own application; Cashcaval ships no key |
+| Enable Banking private key | Android Keystore, non-exportable, alias `cashcaval.enablebanking`: RSA 4096 in the TEE | Secrets stay on the device. Made on the user's phone for the user's own application; Cashcaval ships no key |
 | Enable Banking application ID, and whether its key is in the Keystore or imported | `flutter_secure_storage`, key `eb.app` | Tied to the key |
 | An imported Enable Banking private key (PEM) | `flutter_secure_storage`, key `eb.key.pem` | Secret; the user brought it from an application registered before |
 | A bank login in progress: its state, bank and requested end of access | SharedPreferences key `ebPendingConsent` | Matches the bank's return to the login that started it |
@@ -2434,8 +2435,8 @@ reconciliation follows. API sources come last, each after its service's terms ar
   `.github/workflows/deploy-site.yml` (docs/google-cloud-setup.md §6). Nothing waits on Enable
   Banking: each user registers their own application, and Cashcaval ships no key.
 - Android: `KeystoreSigner.kt` on channel `me.cvjd.cashcaval/keystore`: RSA keys with a self-signed
-  certificate (`CN=Cashcaval`), 2048 bits in StrongBox where the phone has it, else in the TEE, and
-  4096 bits in the TEE; SHA256withRSA with a Keystore key or with an imported PEM. The
+  certificate (`CN=Cashcaval`): the setup asks for 4096 bits, which go into the TEE, and the channel
+  puts a 2048-bit key into StrongBox where the phone has it; SHA256withRSA with a Keystore key or with an imported PEM. The
   `me.cvjd.cashcaval/backgroundSchedule` channel runs a background task as unique periodic WorkManager
   work. The `/eb/callback` App Link in the manifest.
 - Dart, under `lib/struct/external/enableBanking/`: `jwt.dart` (RS256 JWTs valid for one hour,
@@ -2607,7 +2608,7 @@ sync like other Cashcaval data. The user grants notification access in Android's
 
 | Risk | Effect | Mitigation |
 |---|---|---|
-| Enable Banking rejects 2048-bit keys | StrongBox can't hold the key | EA8 makes a 4096-bit key in the TEE and asks for the new certificate (§5.4) |
+| StrongBox holds RSA keys of 2048 bits only | The 4096-bit key can't use StrongBox | EA8 keeps it in the TEE, still non-exportable (§5.4) |
 | Bank formats change | Remittance parsers, notification templates and scan rows stop parsing | "Couldn't read" states, failure counts per source, `parserVersion` for re-parsing old rows |
 | Thresholds are tuned on little data | Wrong automatic links | The conservative rule of §7.4.3, "Link automatically" per account, the Matched segment with Undo |
 | Sync size | The whole database uploads on every sync; external data, raw payloads included, adds about 3 MB a year and is kept for good | Parent tombstones for unlinking; writes only on change |
@@ -2654,8 +2655,7 @@ sync like other Cashcaval data. The user grants notification access in Android's
    later use. Never in the background (§7.8, §11.2).
 10. **Enable Banking key [EA8].** **Decided:** each user registers their own Enable Banking
     application, and Cashcaval never ships a private key, so nothing needs to be asked of Enable
-    Banking. The key is 2048-bit RSA in StrongBox where available, otherwise in the TEE; if Enable
-    Banking rejects 2048-bit keys, 4096-bit in the TEE (§5.4, §6.6).
+    Banking. The key is 4096-bit RSA in the TEE (§5.4, §6.6).
 11. **One external account per Cashcaval account [EA1].** **Decided:** agreed. One bank account that
     feeds two Cashcaval accounts (pockets, for example) is out of scope.
 12. **Excel statements [EA3].** **Decided:** XLSX is supported from the start, in the same milestone
