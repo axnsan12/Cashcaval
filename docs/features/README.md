@@ -15,6 +15,7 @@ milestones with their tests, risks and open questions. Each has a mockup gallery
 | Backup and sync (data settings in synced tables, visible cloud backups, tiered retention, safety snapshots) | [backup-and-sync.md](backup-and-sync.md) | — | 1 |
 | Attachment compression (a Compress box on each upload; AVIF or JPEG at 1080p) | [attachment-compression.md](attachment-compression.md) | — | outside the build order |
 | Gemini prompts (one page to edit the system prompt of each kind of Gemini request) | [gemini-prompts.md](gemini-prompts.md) | — | 5 |
+| Tags and people (tag picker for hundreds of tags, `#` and `@` read from the notes, People, searchable lists behind long chip rows) | [tags-and-people.md](tags-and-people.md) | 39 screens | outside the build order |
 
 ## UI quality bar
 
