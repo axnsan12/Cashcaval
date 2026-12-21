@@ -293,7 +293,7 @@ details open (§12, question 15).
 
 **The offer** appears in two places and runs the same code:
 
-1. **A popup on the first start after the migration that introduces People and dismissals** (§5.4), once
+1. **A popup on the first start after the migration that adds the People and dismissed-hashtag tables** (§5.4), once
    per device (TP-27): "Add tags and people from your notes?" It runs only when the scan finds at least one
    candidate, and says how many. Buttons: *Review*, *Not now*. *Not now* does not ask again;
    the action stays in the menu.
@@ -518,8 +518,8 @@ class TransactionDismissedHashtags extends Table {
 The next Cashcaval schema version (here 10xx) creates `people`, `transaction_to_person_links` and
 `transaction_dismissed_hashtags`, creates the local indexes, and writes a device-local flag
 `tagsFromNotesOfferPending` (SharedPreferences, outside `userSettings`). It reads no notes: the scan
-runs when the user chooses to (§4.7). Tags already exist from Cashew's v47–48, so this is the version
-that introduces People and dismissals, and so the version after which the offer shows. It runs on:
+runs when the user chooses to (§4.7). The offer belongs to this migration, the one that adds the People and
+dismissed-hashtag tables, and not to Cashew's v47–48 migration that added tags. It runs on:
 
 - an upgrade of a Cashcaval database from a lower version;
 - a Cashew file imported or restored (Cashew files migrate through v47–v49 first);
