@@ -1672,7 +1672,7 @@
   "ask-gemini": "Ask Gemini",
   "prompt-preview": "Prompt Preview",
   "gemini": "Gemini",
-  "gemini-settings-description": "Your API key, the model and consent",
+  "gemini-settings-description": "Your API key, the model, the prompts and consent",
   "gemini-settings-intro": "Cashcaval sends requests to Gemini only when you ask, with your own API key.",
   "gemini-get-key-link": "Get a key in Google AI Studio",
   "gemini-api-key": "API Key",

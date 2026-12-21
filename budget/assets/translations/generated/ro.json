@@ -1672,7 +1672,7 @@
   "ask-gemini": "Întreabă Gemini",
   "prompt-preview": "Previzualizare prompt",
   "gemini": "Gemini",
-  "gemini-settings-description": "Cheia API, modelul și acordul",
+  "gemini-settings-description": "Cheia API, modelul, prompturile și acordul",
   "gemini-settings-intro": "Cashcaval trimite cereri la Gemini doar când îi ceri, cu propria ta cheie API.",
   "gemini-get-key-link": "Obține o cheie în Google AI Studio",
   "gemini-api-key": "Cheie API",
