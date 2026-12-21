@@ -40,6 +40,7 @@ import 'dart:ui' show DartPluginRegistrant;
 import 'package:budget/struct/backgroundJobs.dart';
 import 'package:budget/struct/external/enableBanking/ebRuntime.dart';
 import 'package:budget/struct/external/notificationRuntime.dart';
+import 'package:budget/struct/scrollCapture.dart';
 
 // Requires hot restart when changed
 bool allowDebugFlags = true || kIsWeb;
@@ -83,6 +84,8 @@ void main() async {
     startNotificationSource(database);
     // Cashcaval: fetches the bank connections of this phone on start and resume, when due.
     startBankSources(database);
+    // Cashcaval: lets Android's scrolling screenshot scroll the frontmost list.
+    startScrollCapture();
     restoreWebGoogleSignIn();
     tz.initializeTimeZones();
     String locationName = "America/New_York";

@@ -1,7 +1,12 @@
 package me.cvjd.cashcaval
 
+import android.os.Build
+import android.view.View
+import android.view.ViewGroup
 import io.flutter.embedding.android.FlutterFragmentActivity
+import io.flutter.embedding.android.FlutterView
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.BinaryMessenger
 
 class MainActivity: FlutterFragmentActivity() {
     private var drivePicker: DrivePicker? = null
@@ -10,6 +15,8 @@ class MainActivity: FlutterFragmentActivity() {
     private var keystore: KeystoreSigner? = null
     private var backgroundSchedule: CashcavalBackgroundSchedule? = null
     private var cashewApp: CashewApp? = null
+    private var scrollCapture: ScrollCapture? = null
+    private var messenger: BinaryMessenger? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -20,6 +27,7 @@ class MainActivity: FlutterFragmentActivity() {
         notifications = CashcavalNotifications(this, flutterEngine.dartExecutor.binaryMessenger, withEvents = true)
         keystore = KeystoreSigner(this, flutterEngine.dartExecutor.binaryMessenger)
         backgroundSchedule = CashcavalBackgroundSchedule(this, flutterEngine.dartExecutor.binaryMessenger)
+        messenger = flutterEngine.dartExecutor.binaryMessenger
         // The UI's Dart isolate lives as long as this engine, also while the activity is stopped, and
         // it drains the queue itself. Background jobs leave the database alone meanwhile.
         CashcavalBackground.uiActive = true
@@ -39,7 +47,40 @@ class MainActivity: FlutterFragmentActivity() {
         keystore = null
         backgroundSchedule?.detach()
         backgroundSchedule = null
+        detachScrollCapture()
+        messenger = null
         CashcavalBackground.uiActive = false
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    // The FlutterFragment creates the FlutterView after the engine is configured, so the scroll
+    // capture callback attaches once the activity resumes.
+    override fun onResume() {
+        super.onResume()
+        attachScrollCapture()
+    }
+
+    private fun attachScrollCapture() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || scrollCapture != null) return
+        val messenger = messenger ?: return
+        val view = findFlutterView(window.decorView) ?: return
+        scrollCapture = ScrollCapture(this, view, messenger)
+    }
+
+    private fun detachScrollCapture() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            scrollCapture?.detach()
+        }
+        scrollCapture = null
+    }
+
+    private fun findFlutterView(view: View): FlutterView? {
+        if (view is FlutterView) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findFlutterView(view.getChildAt(index))?.let { return it }
+            }
+        }
+        return null
     }
 }

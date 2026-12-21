@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:ui';
 import 'package:budget/functions.dart';
+import 'package:budget/struct/scrollCapture.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
@@ -743,11 +744,13 @@ class PageFrameworkState extends State<PageFramework>
             child: Padding(
               padding: EdgeInsetsDirectional.only(
                   bottom: getBottomInsetOfFAB(context), end: 15, start: 15),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: leftHanded ? buttons.reversed.toList() : buttons,
+              child: HiddenDuringScrollCapture(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: leftHanded ? buttons.reversed.toList() : buttons,
+                ),
               ),
             ),
           ),

@@ -1,4 +1,5 @@
 import 'package:budget/colors.dart';
+import 'package:budget/struct/scrollCapture.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -23,15 +24,24 @@ class ScrollbarWrap extends StatelessWidget {
       context: context,
       removeLeft: true,
       removeRight: true,
-      child: RawScrollbar(
-        controller: scrollController,
-        thumbColor: dynamicPastel(
-          context,
-          Theme.of(context).colorScheme.onSecondaryContainer.withOpacity(0.3),
-          amountDark: 0.3,
+      // The thumb turns clear during a scrolling screenshot, which would
+      // otherwise show it once per captured screen.
+      child: ValueListenableBuilder<bool>(
+        valueListenable: scrollCaptureActive,
+        builder: (context, capturing, child) => RawScrollbar(
+          controller: scrollController,
+          thumbColor: capturing
+              ? Colors.transparent
+              : dynamicPastel(
+                  context,
+                  Theme.of(context).colorScheme.onSecondaryContainer
+                      .withOpacity(0.3),
+                  amountDark: 0.3,
+                ),
+          radius: Radius.circular(20),
+          thickness: 3,
+          child: child!,
         ),
-        radius: Radius.circular(20),
-        thickness: 3,
         child: child,
       ),
     );

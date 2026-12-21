@@ -70,6 +70,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_lazy_indexed_stack/flutter_lazy_indexed_stack.dart';
 import 'package:googleapis/drive/v3.dart';
 import 'package:provider/provider.dart';
+import 'package:budget/struct/scrollCapture.dart';
 // import 'package:feature_discovery/feature_discovery.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -560,15 +561,17 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
             end: 15,
             start: 15,
           ),
-          child: AnimateFAB(
-            key: ValueKey(1),
-            fab: AddFAB(
-              tooltip: "add-transaction".tr(),
-              openPage: AddTransactionPage(
-                routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+          child: HiddenDuringScrollCapture(
+            child: AnimateFAB(
+              key: ValueKey(1),
+              fab: AddFAB(
+                tooltip: "add-transaction".tr(),
+                openPage: AddTransactionPage(
+                  routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+                ),
               ),
+              condition: [0, 1, 2, 14].contains(currentPage),
             ),
-            condition: [0, 1, 2, 14].contains(currentPage),
           ),
         ),
       ),

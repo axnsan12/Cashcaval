@@ -2796,6 +2796,8 @@
   "changelog-account-taps-description": "Tap an account on the home page to open it, and double-tap it to make it the primary one",
   "changelog-photo-compression": "Smaller Photo Attachments",
   "changelog-photo-compression-description": "Attached photos can be scaled down and saved without their location, with a Compress box on each upload",
+  "changelog-scrolling-screenshots": "Scrolling Screenshots",
+  "changelog-scrolling-screenshots-description": "Capture more in Android's screenshot takes a whole list as one long image",
   "changelog-left-out": "Not in Cashcaval",
   "changelog-left-out-description": "Adding a transaction from a sentence, the extra icon packs and the Mailbox",
   "compress-photos": "Compress photos",

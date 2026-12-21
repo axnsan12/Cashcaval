@@ -172,6 +172,52 @@ plans for Cashcaval's own features are in [features/README.md](features/README.m
 | Widgets | `home_widget`, 4 providers | 10 providers, a budget picker activity, configurable widgets |
 | CSV | Import with header detection, Mint-style debit/credit, Google Sheet URL; export of paid transactions (15 columns) | Adds date-format detection and checking, and composite columns in Cashcaval's own export. Statement upload reads CSV, XLSX and PDF |
 | Translations | `translations.csv` → `generate-translations.py` (pulls the upstream Google Sheet) → `generated/<lang>.json`; easy_localization | 49 locales. `assets/translations/translations.csv` in the repository is the source; `generate-translations.py` writes the JSON from it and pulls nothing |
+| Scrolling screenshots | None. Android 12+ offers no "Capture more" | The frontmost list answers Android's scroll capture (see below) |
+
+### Scrolling screenshots
+
+Android's scrolling screenshot ("Capture more", Android 12 and later) looks for a scrolling view in the
+window. Flutter draws the whole UI into one surface and its embedding has no scroll capture support,
+so the system finds none. Cashcaval sets a `ScrollCaptureCallback` on the FlutterView
+(`ScrollCapture.kt`, attached in `MainActivity.onResume`), which asks Dart over the
+`me.cvjd.cashcaval/scrollCapture` channel (`lib/struct/scrollCapture.dart`):
+
+- **search**: Dart hit-tests the middle of the screen and takes the innermost tall vertical
+  `Scrollable` there that can scroll. For a `NestedScrollView`, such as Transactions or an account's
+  page, that is the inner list, and the outer and inner positions are driven as one offset. The
+  scroll bounds leave out the status bar and the bottom padding, which covers the navigation bar
+  and the gesture bar. With no such list, Dart returns null, and the system offers no "Capture more".
+- **start**: Dart remembers the offset. `scrollCaptureActive` turns true, which hides the floating
+  buttons (`HiddenDuringScrollCapture` in `PageFramework` and the navigation framework) and makes the
+  scrollbar thumb clear, so they don't repeat down the long image.
+- **image request**: the system asks for a band of content, relative to the bounds at the start
+  offset. Content scrolls by exactly the change of the offset, so each row keeps one coordinate.
+  Pinned app bars, the month selector and sticky date headers stay in place instead. Dart measures
+  where they end from the first visible sliver that scrolls freely: its `constraints.overlap` says
+  how far pinned slivers and its sticky header paint over it. Dart scrolls the band's top just below
+  that, measures again, and returns the part of the band that shows, with the view row it starts
+  at. At offset 0 every header is where it was laid out, so the top of the page comes out whole.
+  Kotlin copies those rows with `PixelCopy` from the `FlutterSurfaceView` (a copy of the window
+  leaves the SurfaceView out) and draws them into the session's surface with a `HardwareRenderer`.
+- **end**: Dart scrolls back and shows the buttons again. A capture that Android stops calling ends
+  by itself after ten seconds.
+
+Rows above can change height in the middle of a capture. On Home, a banner that scrolled away is
+built again on the way back up and reloads its data. Dart notes where the list rows on screen fall
+after each band. Before the next band, it checks the row nearest to it and moves the band coordinates
+by however far that row moved, so the new band lines up with the last one. It uses only rows on
+screen, because a sticky header lays out the rows below the viewport one header too high.
+
+After a scroll, Dart answers only after two more frames, since the engine starts a frame only while
+fewer than two earlier frames wait for the raster thread. By then the requested scroll position is
+on the surface that `PixelCopy` reads. A band that needs no scroll, such as one Android asks for a
+second time, is answered at once, and Kotlin draws its last copy again. On the API 37 emulator, the screenshot UI dismissed itself about
+six seconds after "Capture more" was tapped, which cancels a capture still running. A debug build there
+captures Transactions from the middle of its list in about four seconds.
+
+The copy relies on Flutter drawing into the `FlutterSurfaceView`'s own surface. Flutter's
+SurfaceControl swapchain (`enable-hcpp-and-surface-control`) draws into a layer of its own instead,
+which `PixelCopy` doesn't see. It is off by default, and Cashcaval leaves it off.
 
 ---
 

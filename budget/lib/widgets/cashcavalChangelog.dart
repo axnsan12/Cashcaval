@@ -90,6 +90,11 @@ const List<CashcavalChange> cashcavalChanges = [
     Icons.photo_size_select_large_rounded,
   ),
   CashcavalChange(
+    "changelog-scrolling-screenshots",
+    "changelog-scrolling-screenshots-description",
+    Icons.screenshot_rounded,
+  ),
+  CashcavalChange(
     "changelog-left-out",
     "changelog-left-out-description",
     Icons.remove_circle_outline_rounded,
