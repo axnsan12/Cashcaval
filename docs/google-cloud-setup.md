@@ -43,8 +43,8 @@ Console: <https://console.cloud.google.com/auth/overview>, with the project sele
 | Branding | User support e-mail | The owner's Gmail address |
 | Branding | App logo | None. A logo on an External app in production triggers verification |
 | Branding | Application home page | `https://cashcaval.cvjd.me/` |
-| Branding | Privacy policy | `https://cashcaval.cvjd.me/privacy.html` |
-| Branding | Terms of service | None |
+| Branding | Privacy policy | `https://cashcaval.cvjd.me/policy.html` |
+| Branding | Terms of service | `https://cashcaval.cvjd.me/policy.html#terms`. The privacy policy and the terms of use share one page |
 | Branding | Authorized domains | `cvjd.me` |
 | Branding | Developer contact | The owner's Gmail address |
 | Data Access | Scopes | `openid`, `userinfo.email`, `userinfo.profile`, `drive.appdata`, `drive.file`. The console lists all five as non-sensitive |
@@ -176,13 +176,17 @@ Served at `https://cashcaval.cvjd.me/.well-known/assetlinks.json` from
 
 | Record | Type | Value |
 |---|---|---|
-| `cashcaval.cvjd.me` | CNAME | The host |
+| `cashcaval.cvjd.me` | CNAME | The host, proxied by Cloudflare |
 | `cvjd.me` | TXT | `google-site-verification=…` (Search Console, §8) |
 
-**Hosting.** The deploy workflow publishes two images to GitHub's container registry (GHCR): the
-site and Cashcaval's server (below). A host runs both containers behind a reverse proxy that terminates
-TLS with a Let's Encrypt certificate, redirects HTTP to HTTPS and passes the client's address to the
-site in `X-Real-IP`. The host pulls new images when the workflow publishes them.
+**Hosting.** Cloudflare's proxy stands in front of the site. It terminates the visitor's TLS, filters
+attacks and forwards each request to the host over TLS, checking the host's certificate ("Full
+(strict)"). The deploy workflow publishes two images to GitHub's container registry (GHCR): the site
+and Cashcaval's server (below). The host runs both containers behind a reverse proxy that terminates
+TLS with a Let's Encrypt certificate and redirects HTTP to HTTPS. The proxy takes the client's address
+from Cloudflare's `CF-Connecting-IP` header, but only for requests from Cloudflare's address ranges,
+and passes it to the site in `X-Real-IP`. The host pulls new images when the workflow publishes them.
+The APK never reaches the host: the workflow publishes it as a GitHub release (below).
 
 ### The site image
 
@@ -192,19 +196,19 @@ which runs nginx as an unprivileged user on port 8080, and adds `conf.d/default.
 `content/`:
 
 ```
-content/home/        the home page, privacy.html, faq.html, style.css, home.js and the icons
+content/home/        the home page, policy.html, faq.html, style.css, home.js and the icons
 content/eb/          the Enable Banking callback page
 content/well-known/  assetlinks.json (§5)
 content/app/         the Flutter web build, which the deploy workflow adds
-content/download/    cashcaval.apk and latest.json, which the deploy workflow adds
+content/download/    latest.json, which the deploy workflow adds
 ```
 
 | Path | Answer |
 |---|---|
-| `/`, `/privacy.html`, `/faq.html` | The pages in `home/`, with a Content-Security-Policy that allows requests to the site only. The OAuth consent screen links the home page and the privacy policy (§2), and the app links the FAQ |
-| `/policy.html` | `301` to `/privacy.html`. The app's About page links Cashew's name for the policy |
+| `/`, `/policy.html`, `/faq.html` | The pages in `home/`, with a Content-Security-Policy that allows requests to the site only. `policy.html` holds the privacy policy and the terms of use, under Cashew's name for that page. The OAuth consent screen links the home page and both parts of the policy (§2), and the app links the policy and the FAQ |
+| `/privacy.html` | `301` to `/policy.html` |
 | `/app/` | The web build, built with `--base-href /app/`, with `try_files` falling back to `/app/index.html` and `Cache-Control: no-cache`. `/app` redirects to `/app/` |
-| `/download/cashcaval.apk` | The release APK as `application/vnd.android.package-archive`. `latest.json` beside it holds its version, size, SHA-256 and commit, and the home page shows them under the download button |
+| `/download/latest.json` | The release of the last deploy (below): its version, tag, size, SHA-256 and commit, and the URLs of its APK and its page on GitHub, with `Cache-Control: no-cache`. The home page shows them under its download button and points the button at that APK. Without the file the button leads to the latest release |
 | `/<route>` of an automation link | `302` to `/app/<route>` with the query, so a link opens the web app where Cashcaval isn't installed ([automation-links.md](automation-links.md)). The list matches `AppLinkRoute`, which `test/app_links_test.dart` checks |
 | `/.well-known/assetlinks.json` | `well-known/assetlinks.json` as `application/json` (§5) |
 | `/eb/callback` | `eb/callback/index.html` with `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and a Content-Security-Policy that allows the page no requests |
@@ -226,9 +230,12 @@ content/download/    cashcaval.apk and latest.json, which the deploy workflow ad
 - **IP echo.** Cashcaval reads `/eb/ip` for the `Psu-Ip-Address` header of fetches the user starts.
   Fetches without the PSU headers count as background fetches, which many banks limit to a few a
   day, and some banks require `Psu-Ip-Address` among them. A phone does not know its public address.
+  Behind Cloudflare the address comes from `CF-Connecting-IP`, as above, so the echo shows the
+  phone's address and not Cloudflare's.
 - **Access logs.** The site's container logs no requests to `/eb/callback`, `/eb/ip` and `/api/`. The
   privacy policy states that the site keeps no log of the `/eb/` requests, so the reverse proxy in
-  front of it must not log them either.
+  front of it must not log them either. Cloudflare handles them like every other request, as the
+  privacy policy also says.
 - **Web build.** Its output names (`main.dart.js`, `flutter_bootstrap.js`) carry no content hash, so
   it is served with `no-cache`: browsers revalidate each file and get `304 Not Modified` when it is
   unchanged. nginx sends `sqlite3.wasm` as `application/wasm`. The site sends no cross-origin
@@ -237,7 +244,7 @@ content/download/    cashcaval.apk and latest.json, which the deploy workflow ad
   so the path needs no change in Google Cloud.
 - `server/cashcaval-site/test-image.sh IMAGE [--full] [--api API_IMAGE]` runs an image the way the
   host does (read-only, no capabilities) and checks every row of the table; `--full` also checks
-  the web app and the APK, and `--api` runs Cashcaval's server beside it and checks `/api/` through
+  the web app and `latest.json`, and `--api` runs Cashcaval's server beside it and checks `/api/` through
   nginx.
 
 ### Cashcaval's server
@@ -303,47 +310,61 @@ server under `/api/`.
 
 ### Deployment from GitHub
 
-`.github/workflows/deploy-site.yml` builds and pushes the image:
+`.github/workflows/deploy-site.yml` publishes a version: the APK as a GitHub release, and the images.
 
 - **Checks.** Every push to `main` and every pull request that touches `server/` or the workflow
-  runs the server's tests, builds both images (the site without the web app and the APK), and runs
+  runs the server's tests, builds both images (the site without the web app), and runs
   `test-image.sh --api` on them.
-- **Deploys** start only by hand: Actions → Deploy site → Run workflow on `main`, or
-  `gh workflow run deploy-site.yml --ref main`. Then:
-  1. `authorize` fails the run unless it is on `main` and the repository owner started it, as
-     `github.actor`, and started this attempt, as `github.triggering_actor` (a re-run). The other
-     jobs run only after it succeeds.
+- **Deploys** start from a tag. The owner sets `version` in `budget/pubspec.yaml`, merges it to
+  `main`, and pushes the tag `v<version>` on that commit, with the version's name before the `+`:
+
+  ```sh
+  git tag v1.2.3 && git push origin v1.2.3
+  ```
+
+  Actions → Deploy site → Run workflow on that tag, or `gh workflow run deploy-site.yml --ref v1.2.3`,
+  deploys it again. Then:
+  1. `authorize` fails the run unless the repository owner started it, as `github.actor`, and started
+     this attempt, as `github.triggering_actor` (a re-run). The ref must be a tag `v<version>` that
+     names the version in `budget/pubspec.yaml`, on a commit of `main`. The other jobs run only after
+     it succeeds.
   2. `web` builds the web app with `--base-href /app/`.
-  3. `apk` runs `.github/actions/release-key`, which decodes the keystore secret, checks with
-     `keytool` that its key `upload` has the release certificate (§4) and that the password opens
-     the keystore and the key, and writes `android/key.properties`. Then `apk` builds the release
-     APK for 64-bit ARM only (`--target-platform android-arm64`, about 48 MB instead of 125 MB with
-     32-bit ARM and x86_64), deletes the keystore and the file, and refuses the APK unless
-     `apksigner` reports the release certificate's SHA-256 for every signer. It writes `latest.json`
-     next to the APK.
-  4. `publish` builds the site image with both and the server image, runs
-     `test-image.sh --full --api` on them, and pushes both as `latest` and `sha-<commit>` with the
-     workflow's own token (`packages: write`, in this job only). The first push creates each
-     package, private and linked to the repository.
-  5. `live` waits up to 18 minutes for `https://cashcaval.cvjd.me/download/latest.json` to name the
+  3. `apk` takes the APK of the tag's GitHub release when it exists. Otherwise it runs
+     `.github/actions/release-key`, which decodes the keystore secret, checks with `keytool` that its
+     key `upload` has the release certificate (§4) and that the password opens the keystore and the
+     key, and writes `android/key.properties`. Then `apk` builds the release APK for 64-bit ARM only
+     (`--target-platform android-arm64`, about 48 MB instead of 125 MB with 32-bit ARM and x86_64)
+     and deletes the keystore and the file. Either way it refuses the APK unless `apksigner` reports
+     the release certificate's SHA-256 for every signer, and writes `latest.json`.
+  4. `release` publishes the APK as `cashcaval.apk` in the GitHub release of the tag, titled
+     "Cashcaval <version>", with its SHA-256 and notes that GitHub generates from the changes since
+     the previous release, and marks it as the latest release. It creates the release as a draft,
+     attaches the APK and then publishes it, as a repository with immutable releases requires. A
+     release that exists already must hold the same APK. This job alone has `contents: write`.
+  5. `publish` builds the site image with the web app and `latest.json`, and the server image, runs
+     `test-image.sh --full --api` on them, and pushes both as `latest`, `v<version>` and
+     `sha-<commit>` with the workflow's own token (`packages: write`, in this job only). The first
+     push creates each package, private and linked to the repository.
+  6. `live` waits up to 18 minutes for `https://cashcaval.cvjd.me/download/latest.json` to name the
      commit, which shows that the host pulled the images, then checks `/api/health`.
 - **Reused builds.** `web` and `apk` keep their output in the Actions cache under the git tree of
   `budget/` and the hash of the job's own section of the workflow and of the local actions. A deploy
-  that changes neither, such as one for `server/` or another job alone, reuses them and skips the
-  Flutter build; `apk` still checks the reused APK's signature. When `apk` builds, Gradle's
-  downloads and task outputs come from the Actions cache too.
+  that changes neither reuses them and skips the Flutter build; `apk` still checks the reused APK's
+  signature. A tag whose release exists deploys that release's APK again, so each tag stands for one
+  APK. When `apk` builds, Gradle's downloads and task outputs come from the Actions cache too.
 - **Runner memory.** `apk` caps Gradle at 3 GB and has it compile Kotlin in its own process, because
   the project's `gradle.properties` allows 8 GB, which the Kotlin daemon would also take, and the
   Dart compiler needs its share. With the cap the build fits a runner with 8 GB of memory, the
   smallest standard GitHub runner. A runner short of memory can stop mid-build with "The runner has
   received a shutdown signal".
-- **Checking the signing key.** Run the workflow with "Only check the signing key secrets" ticked,
-  or `gh workflow run deploy-site.yml --ref main -f signing_key_only=true`. After `authorize`, the
-  `signing-key` job runs the same key check as `apk` and nothing else, in under a minute.
+- **Checking the signing key.** Run the workflow on `main` or a tag with "Only check the signing key
+  secrets" ticked, or `gh workflow run deploy-site.yml --ref main -f signing_key_only=true`. After
+  `authorize`, the `signing-key` job runs the same key check as `apk` and nothing else, in under a
+  minute.
 - Every action is pinned to a full commit SHA, and all come from GitHub or the repository.
   `.github/actions/setup-flutter` installs Flutter from Google's release archive after checking the
-  SHA-256 in Google's release index, and caches it. Docker login, build and push are plain
-  commands.
+  SHA-256 in Google's release index, and caches it. Docker login, build and push, and the release,
+  are plain commands (`docker`, `gh`).
 
 Repository secrets (Settings → Secrets and variables → Actions → Repository secrets):
 
@@ -353,17 +374,20 @@ Repository secrets (Settings → Secrets and variables → Actions → Repositor
 | `CASHCAVAL_UPLOAD_KEYSTORE_PASSWORD` | Its password, which the store and the key share (PKCS12) |
 
 The workflow holds no credentials for the host. Its token can push this repository's packages and
-nothing else.
+create its releases, each in a job of its own, and nothing else.
 
 ### Who can deploy
 
-The repository is public. Only its owner has write access, so only the owner pushes to `main`, edits
-workflows on the repository's branches and starts runs. Others contribute through pull requests from
-forks. The workflow holds its own gates: the `authorize` job above, no deploy on a push or a pull
-request, and pinned actions.
+The repository is public. Only its owner has write access, so only the owner pushes to `main`,
+pushes tags, edits workflows on the repository's branches and starts runs. Others contribute through
+pull requests from forks. The workflow holds its own gates: the `authorize` job above, no deploy on a
+branch push or a pull request, and pinned actions.
 
-- **Deploys** run only on `main`, started by the owner. `authorize` refuses a run that anyone else
-  started or re-ran.
+- **Deploys** run only for a tag `v<version>` on `main`, pushed or started by the owner. `authorize`
+  refuses a run that anyone else started or re-ran.
+- **Releases** keep their tag and APK once published: a tag ruleset for `v*` blocks updates and
+  deletions, and immutable releases block changes to a published release (§6, "Setting up the
+  deployment").
 - **Pull requests from forks** run the CI checks (`ci.yml`), and the image checks of
   `deploy-site.yml` when they touch `server/` or the workflow, with a read-only token and no
   repository secrets: GitHub passes no secrets to workflows triggered from a fork. A run for an
@@ -382,9 +406,9 @@ The host runs the published images read-only, with no host mounts, no capabiliti
 escalation.
 
 Public repositories can use environments on any GitHub plan. A `production` environment whose
-deployment branches are limited to `main`, holding the keystore secrets, makes GitHub enforce the
-branch, so a workflow edited on another branch can't read them. The `apk` and `signing-key` jobs then
-name the environment (`environment: production`).
+deployment branches and tags are limited to `main` and the tags `v*`, holding the keystore secrets,
+makes GitHub enforce the ref, so a workflow edited on another branch can't read them. The `apk` and
+`signing-key` jobs then name the environment (`environment: production`).
 
 ### Setting up the deployment
 
@@ -410,9 +434,14 @@ name the environment (`environment: production`).
      contributors".
    - Workflow permissions: "Read repository contents and packages permissions", and "Allow GitHub
      Actions to create and approve pull requests" off.
-3. Run the workflow once. The first push creates the packages `cashcaval-site` and `cashcaval-server`,
-   linked to the repository. Check them under the owner's profile → Packages.
-4. Give the host the server's settings (above) and have it run the two images behind its reverse
+3. Protect the releases:
+   - Settings → Rules → Rulesets → New tag ruleset: target the tags `v*`, and tick "Restrict
+     updates" and "Restrict deletions".
+   - Settings → General → Releases: tick "Enable release immutability".
+4. Push the first tag (above). Its run publishes the first release, and its push creates the packages
+   `cashcaval-site` and `cashcaval-server`, linked to the repository. Check them under the owner's
+   profile → Packages.
+5. Give the host the server's settings (above) and have it run the two images behind its reverse
    proxy. The web client's secret comes from Cloud Console → Clients → Cashcaval Web → Add secret, which
    shows it once.
 
@@ -436,7 +465,8 @@ answers `200` with `Content-Type: text/html; charset=utf-8` and `Cache-Control: 
 - `https://cashcaval.cvjd.me/eb/callback?error=access_denied&error_description=Cancelled&state=test`
   says that the bank login didn't finish.
 - `https://cashcaval.cvjd.me/` shows the home page, `/app/` opens the web app, and
-  `https://cashcaval.cvjd.me/download/latest.json` names the commit of the last deploy.
+  `https://cashcaval.cvjd.me/download/latest.json` names the tag and commit of the last deploy. The
+  home page's download button leads to that release's APK on GitHub.
 - `https://cashcaval.cvjd.me/addTransaction?amount=-1&title=Test` in a desktop browser opens the web app
   with that link.
 - The `assetlinks.json` checks of §5 still apply.
@@ -475,7 +505,7 @@ google_sign_in 7.x (7.2.0 on 2026-12-13) notes that affect these values:
    that owns the project. A `google-site-verification` TXT record already exists on the apex. If it
    belongs to another account, add this account as an owner of the property in Search Console.
 2. Deploy the site (§6), which serves the home page at `https://cashcaval.cvjd.me/` and the privacy
-   policy at `https://cashcaval.cvjd.me/privacy.html`.
+   policy and terms at `https://cashcaval.cvjd.me/policy.html`.
 3. Branding → **Verify branding**, then Audience → **Publish app**. Only non-sensitive scopes are
    used, so no scope verification, demo video or security assessment is needed.
 4. Add the owner's second Google account as Owner of the project (IAM).

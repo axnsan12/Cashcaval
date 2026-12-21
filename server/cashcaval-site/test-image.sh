@@ -5,7 +5,7 @@
 #   test-image.sh IMAGE [--full] [--api API_IMAGE]
 #
 # Without options it checks the pages, the callback, the IP echo, assetlinks.json and the redirects.
-# --full also checks the web app and the APK, which a deploy adds. --api also runs Cashcaval's server
+# --full also checks the web app and latest.json, which a deploy adds. --api also runs Cashcaval's server
 # image as cashcaval-api on a network the two share, as the server does, and checks /api/ through
 # nginx.
 set -euo pipefail
@@ -95,15 +95,16 @@ body_has() {
 }
 
 expect / '200|text/html*|no-cache|'
-body_has / 'href="/privacy.html"'
-expect /privacy.html '200|text/html*|no-cache|'
-body_has /privacy.html 'drive.appdata'
+body_has / 'href="/policy.html"'
+expect /policy.html '200|text/html*|no-cache|'
+body_has /policy.html 'drive.appdata'
+body_has /policy.html 'id="terms"'
 expect /faq.html '200|text/html*|no-cache|'
 body_has /faq.html 'id="app-links"'
 body_has /faq.html 'id="import-csv-data"'
 expect /style.css '200|text/css*|no-cache|'
 expect /home.js '200|*javascript*|no-cache|'
-expect /policy.html '301|*|*|*/privacy.html'
+expect /privacy.html '301|*|*|*/policy.html'
 expect /missing.html '404|*'
 
 expect '/eb/callback?code=check&state=check' '200|text/html*|no-store|'
@@ -123,7 +124,7 @@ if [ "$full" = --full ]; then
   # A route inside the web app falls back to its index.html.
   body_has '/app/budgetPage?budgetPk=1' '<base href="/app/">'
   expect /download/latest.json '200|application/json*|no-cache|'
-  expect /download/cashcaval.apk '200|application/vnd.android.package-archive|no-cache|'
+  body_has /download/latest.json '"sha256"'
 fi
 
 if [ -n "$api_image" ]; then

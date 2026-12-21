@@ -1,12 +1,21 @@
-// Shows the version, size and SHA-256 of the APK under the download button. The deploy writes
-// /download/latest.json next to the APK. Without it the line stays hidden.
+// Shows the version, size and SHA-256 of the release under the download button, and points the
+// button at that release's APK on GitHub. The deploy writes /download/latest.json. Without it the
+// line stays hidden and the button keeps its link to the latest release.
 fetch("/download/latest.json", { cache: "no-cache" })
   .then((response) => (response.ok ? response.json() : null))
   .then((release) => {
     if (!release || !release.version || !release.sha256) return;
+    if (release.url) document.getElementById("download").href = release.url;
     const line = document.getElementById("release");
     const megabytes = Math.round(release.size / 1048576);
-    line.append(`Version ${release.version} · ${megabytes} MB`, document.createElement("br"), "SHA-256 ");
+    line.append(`Version ${release.version} · ${megabytes} MB`);
+    if (release.page) {
+      const notes = document.createElement("a");
+      notes.href = release.page;
+      notes.textContent = "release notes";
+      line.append(" · ", notes);
+    }
+    line.append(document.createElement("br"), "SHA-256 ");
     const hash = document.createElement("code");
     hash.textContent = release.sha256;
     line.append(hash);
