@@ -1,0 +1,58 @@
+import 'dart:async';
+
+import 'package:budget/struct/external/scan/scanBridge.dart';
+import 'package:budget/struct/external/scan/scanSnapshot.dart';
+import 'package:flutter/services.dart';
+
+// The accessibility service's bridge, faked: the test sets the status and the apps, pushes
+// snapshots as the service would and reads what the page asked for.
+class FakeScanBridge implements ScanBridge {
+  ScanServiceStatus serviceStatus = const ScanServiceStatus(supported: true, sdk: 34, installer: "store");
+  List<ScanApp> apps = const [ScanApp(package: "ro.example.meridian", label: "Meridian Pay", version: "5.2.0")];
+  List<ScanSnapshot> buffered = [];
+  bool doneWhileAway = false;
+  String? startedPackage;
+  ScanOverlayLabels? startedLabels;
+  int stops = 0;
+  int openedSettings = 0;
+  int openedDetails = 0;
+  List<int> rowCounts = [];
+
+  final StreamController<ScanSnapshot> _snapshots = StreamController.broadcast();
+  final StreamController<void> _done = StreamController.broadcast();
+
+  void push(ScanSnapshot snapshot) => _snapshots.add(snapshot);
+  void tapDone() => _done.add(null);
+
+  @override
+  Future<ScanServiceStatus> status() async => serviceStatus;
+  @override
+  Future<void> openAccessibilitySettings() async => openedSettings++;
+  @override
+  Future<void> openAppDetails() async => openedDetails++;
+  @override
+  Future<List<ScanApp>> launchableApps() async => apps;
+  @override
+  Future<String?> start(String package, ScanOverlayLabels labels) async {
+    if (!serviceStatus.enabled) throw PlatformException(code: "not_enabled");
+    startedPackage = package;
+    startedLabels = labels;
+    return apps.where((a) => a.package == package).firstOrNull?.version;
+  }
+
+  @override
+  Future<void> setRows(int count) async => rowCounts.add(count);
+  @override
+  Future<void> stop() async => stops++;
+  @override
+  Future<ScanDrain> drain() async {
+    ScanDrain drain = ScanDrain(snapshots: List.of(buffered), done: doneWhileAway);
+    buffered = [];
+    return drain;
+  }
+
+  @override
+  Stream<ScanSnapshot> get snapshots => _snapshots.stream;
+  @override
+  Stream<void> get done => _done.stream;
+}
