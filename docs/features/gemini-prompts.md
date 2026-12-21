@@ -104,7 +104,8 @@ Lookup, in `struct/gemini/geminiPrompts.dart`:
 - New: `struct/gemini/geminiPrompts.dart` (the built-in prompts, with the receipt prompt moved there
   from `struct/receiptScan.dart`, and the lookup), `pages/geminiPromptsPage.dart` (GP-2, GP-3, GP-4).
 - Changed: the Gemini settings row (GP-1), the Ask Gemini sheet's instructions row,
-  `buildReceiptRequest`, the default settings and the translations (English and Romanian).
+  `buildReceiptRequest`, the default settings, a Gemini Prompts card in the About page's changelog,
+  and the translations (English and Romanian).
 - Tests (`test/gemini_prompts_test.dart`): the lookup returns the built-in prompt, then the user's
   own once saved, and reads a given settings map; a blank value counts as none; reset, an empty
   prompt and the built-in text all remove the user's prompt; the receipt request's body carries the

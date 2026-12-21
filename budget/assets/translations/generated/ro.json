@@ -2793,6 +2793,8 @@
   "changelog-free-description": "Toate funcțiile sunt gratuite, fără abonament",
   "changelog-fonts": "Fonturi noi",
   "changelog-fonts-description": "Nunito Sans e noul font implicit, iar Figtree și Mulish pot fi alese",
+  "changelog-gemini-prompts": "Prompturi Gemini",
+  "changelog-gemini-prompts-description": "Editează instrucțiunile pe care Cashcaval le trimite lui Gemini pentru fiecare fel de cerere, cum ar fi scanarea bonurilor, sau revino la cele implicite",
   "changelog-left-out": "Ce nu există în Cashcaval",
   "changelog-left-out-description": "Adăugarea unei tranzacții dintr-o propoziție, pachetele suplimentare de pictograme și Mailbox"
 }
