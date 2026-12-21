@@ -199,6 +199,7 @@ class _TransactionEntriesState extends State<TransactionEntries> {
               start: 13 + compositeLeadingWidth, end: 13)
           : null,
       transferLegRow: transferLeg,
+      transferPairEnd: grouped?.role == ListEntryRole.transferSecond,
       transferPartner: transferLeg ? grouped?.partner?.transaction : null,
       aboveWidget: grouped?.role == ListEntryRole.transferFirst
           ? TransferPairHeader(

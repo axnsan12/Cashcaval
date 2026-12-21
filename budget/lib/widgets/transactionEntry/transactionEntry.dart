@@ -19,7 +19,10 @@ import 'package:budget/widgets/transactionEntry/transactionLabel.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:budget/widgets/transactionEntry/transferPairHeader.dart'
-    show transferPairIconWidth;
+    show
+        transferLegCircleInset,
+        transferLegContentHeight,
+        transferPairIconWidth;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -150,6 +153,7 @@ class TransactionEntry extends StatelessWidget {
     this.aboveWidget,
     this.aboveLeading,
     this.transferLegRow = false,
+    this.transferPairEnd = false,
     this.layoutTypeOverride,
     this.actionTypeOverride,
     this.expandedOverride,
@@ -192,6 +196,9 @@ class TransactionEntry extends StatelessWidget {
   // Draws the row as one leg of a grouped transfer: no category icon and no
   // title, which the pair's header shows instead.
   final bool transferLegRow;
+
+  // Marks the last leg of a grouped transfer, which leaves more room below it.
+  final bool transferPairEnd;
   // Draws the row in this layout instead of transactionEntryLayoutType, for
   // previews of each layout.
   final int? layoutTypeOverride;
@@ -574,10 +581,6 @@ class TransactionEntry extends StatelessWidget {
             amount,
           ],
         );
-      // Rows that expand on tap show the type action in the expanded row only.
-      Widget transactionActionLabelButton = expandOnTap
-          ? SizedBox.shrink()
-          : TransactionEntryTypeButton(transaction: transaction);
       Widget finalTransactionContainer = (layoutTypeOverride ??
                   appStateSettings["transactionEntryLayoutType"]) ==
               1
@@ -634,8 +637,6 @@ class TransactionEntry extends StatelessWidget {
                                 SizedBox(
                                   width: 7,
                                 ),
-                                if (getIsFullScreen(context))
-                                  transactionActionLabelButton,
                                 amount,
                               ],
                             ),
@@ -673,7 +674,13 @@ class TransactionEntry extends StatelessWidget {
               padding: enableSelectionCheckmark
                   ? const EdgeInsetsDirectional.only(end: 7)
                   : EdgeInsetsDirectional.zero,
-              child: Row(
+              // A transfer leg is as tall with its action circle as without it.
+              child: ConstrainedBox(
+                constraints:
+                    BoxConstraints(
+                        minHeight:
+                            transferLegRow ? transferLegContentHeight : 0),
+                child: Row(
                 children: [
                   transactionSelectionCheck,
                   categoryIcon,
@@ -681,8 +688,8 @@ class TransactionEntry extends StatelessWidget {
                   actionButton(
                     EdgeInsetsDirectional.only(
                       start: 3,
-                      top: transferLegRow ? 0 : 5.5,
-                      bottom: transferLegRow ? 0 : 5.5,
+                      top: transferLegRow ? 1 : 5.5,
+                      bottom: transferLegRow ? 1 : 5.5,
                       end: 0,
                     ),
                   ),
@@ -735,9 +742,8 @@ class TransactionEntry extends StatelessWidget {
                           ),
                   ),
                   SizedBox(
-                    width: 7,
+                    width: transferLegRow ? 10 : 7,
                   ),
-                  if (getIsFullScreen(context)) transactionActionLabelButton,
                   transferLegRow
                       ? TransactionEntryNote(
                           transaction: transaction,
@@ -748,6 +754,7 @@ class TransactionEntry extends StatelessWidget {
                       : noteIcon,
                   amount,
                 ],
+              ),
               ),
             );
 
@@ -806,10 +813,12 @@ class TransactionEntry extends StatelessWidget {
           clipBehavior: Clip.none,
           children: [
             block,
+            // The icon's bottom edge lines up with the bottom edge of the first
+            // leg's action circle, which sits above the block's bottom by this inset.
             PositionedDirectional(
               start: 0,
               top: 0,
-              bottom: 0,
+              bottom: transferLegCircleInset,
               child: IgnorePointer(
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -819,6 +828,7 @@ class TransactionEntry extends StatelessWidget {
                       width: transferPairIconWidth,
                       child: OverflowBox(
                         maxHeight: double.infinity,
+                        alignment: AlignmentDirectional.bottomCenter,
                         child: aboveLeading!,
                       ),
                     ),
@@ -979,12 +989,14 @@ class TransactionEntry extends StatelessWidget {
                                         selected &&
                                         isTransactionBeforeSelected == false
                                     ? 6
-                                    : transferLegRow ? 0 : 4,
+                                    : transferLegRow ? 2 : 4,
                                 bottom: !enableSelectionCheckmark &&
                                         selected &&
                                         isTransactionAfterSelected == false
                                     ? 6
-                                    : transferLegRow ? 0 : 4,
+                                    : transferLegRow
+                                        ? (transferPairEnd ? 6 : 2)
+                                        : 4,
                               ),
                               decoration: BoxDecoration(
                                 // An expanded row takes half the selection

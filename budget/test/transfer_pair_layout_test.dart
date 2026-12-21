@@ -4,7 +4,10 @@ import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/navigationFramework.dart';
+import 'package:budget/widgets/tappable.dart';
+import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTypeButton.dart';
 import 'package:budget/widgets/transactionEntry/transferPairHeader.dart';
@@ -63,6 +66,7 @@ Transaction transaction(
   String walletFk = "0",
   bool income = false,
   String? pairedTransactionFk,
+  TransactionSpecialType? type = TransactionSpecialType.upcoming,
 }) {
   return Transaction(
     transactionPk: pk,
@@ -75,7 +79,7 @@ Transaction transaction(
     income: income,
     paid: false,
     skipPaid: false,
-    type: TransactionSpecialType.upcoming,
+    type: type,
     pairedTransactionFk: pairedTransactionFk,
   );
 }
@@ -89,6 +93,14 @@ final Transaction incoming = transaction(
   income: true,
   pairedTransactionFk: "out",
 );
+// A transfer without a type has no action circle.
+final Transaction plainOutgoing =
+    transaction("nout", pairedTransactionFk: "nin", type: null);
+final Transaction plainIncoming = transaction("nin",
+    walletFk: "1", income: true, pairedTransactionFk: "nout", type: null);
+// A leg that is not the last of its pair.
+final Transaction middleLeg = transaction("mid",
+    walletFk: "1", income: false, pairedTransactionFk: "out");
 final Transaction foreignOutgoing = transaction(
   "fout",
   walletFk: "2",
@@ -100,7 +112,8 @@ final Transaction foreignIncoming = transaction(
   pairedTransactionFk: "fout",
 );
 
-Widget entry(Transaction t, {Transaction? partner, Widget? aboveWidget}) {
+Widget entry(Transaction t,
+    {Transaction? partner, Widget? aboveWidget, Widget? aboveLeading}) {
   return TransactionEntry(
     key: ValueKey(t.transactionPk),
     listID: listID,
@@ -110,12 +123,14 @@ Widget entry(Transaction t, {Transaction? partner, Widget? aboveWidget}) {
     transferPartner: partner,
     transferLegRow: partner != null,
     aboveWidget: aboveWidget,
+    aboveLeading: aboveLeading,
+    transferPairEnd: partner != null && t.income,
   );
 }
 
 // A regular row followed by a transfer pair: the header rides above the
 // outgoing leg, as the transaction lists draw it.
-Widget app(double textScale) {
+Widget app(double textScale, {List<Widget>? children}) {
   return MultiProvider(
     providers: [
       Provider<AllWallets>.value(
@@ -139,7 +154,7 @@ Widget app(double textScale) {
       home: Scaffold(
         body: SingleChildScrollView(
           child: Column(
-            children: [
+            children: children ?? [
               entry(regular),
               entry(
                 outgoing,
@@ -151,6 +166,17 @@ Widget app(double textScale) {
                 ),
               ),
               entry(incoming, partner: outgoing),
+              entry(
+                plainOutgoing,
+                partner: plainIncoming,
+                aboveWidget: TransferPairHeader(
+                  outgoing: plainOutgoing,
+                  incoming: plainIncoming,
+                  category: category,
+                ),
+              ),
+              entry(plainIncoming, partner: plainOutgoing),
+              entry(middleLeg, partner: incoming),
               entry(foreign),
               entry(
                 foreignOutgoing,
@@ -170,16 +196,25 @@ Widget app(double textScale) {
   );
 }
 
+// A pair whose icon is drawn beside the header and the first leg, as the
+// transaction lists draw it.
+List<Widget> pairWithLeadingIcon() => [
+      entry(
+        outgoing,
+        partner: incoming,
+        aboveWidget: TransferPairHeader(
+          outgoing: outgoing,
+          incoming: incoming,
+          category: category,
+          showIcon: false,
+        ),
+        aboveLeading: transferPairIcon(outgoing, category),
+      ),
+      entry(incoming, partner: outgoing),
+    ];
+
 Finder inRow(String pk, Finder finder) =>
     find.descendant(of: find.byKey(ValueKey(pk)), matching: finder);
-
-// The pill of a row's type button ("Pay?", "Deposit?").
-Finder typeButtonPill(String pk) => find.descendant(
-  of: inRow(pk, find.byType(TransactionEntryTypeButton)),
-  matching: find.byWidgetPredicate(
-    (widget) => widget is Container && widget.decoration != null,
-  ),
-);
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -225,6 +260,38 @@ void main() {
   }
 
   for (double textScale in [1.0, 1.5]) {
+    testWidgets(
+        "the pair icon's bottom lines up with the first leg's action circle "
+        "(text scale $textScale)", (tester) async {
+      await loadTestSettings({
+        "showAccountLabelTagInTransactionEntry": true,
+        "iOSEmulate": false,
+        "transactionEntryShowTime": false,
+        "selectedWalletPk": "0",
+      });
+      tester.view.physicalSize = const Size(360, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(app(textScale, children: pairWithLeadingIcon()));
+      await tester.pump(const Duration(seconds: 2));
+      Rect icon = tester.getRect(find.byType(CategoryIcon).first);
+      Rect circle = tester.getRect(find.descendant(
+          of: inRow("out", find.byType(ActionButton)),
+          matching: find.byType(Tappable)));
+      expect(icon.bottom, moreOrLessEquals(circle.bottom, epsilon: 0.5));
+      // The icon's top sits on the top of the title's capital letters.
+      Rect title = tester.getRect(find
+          .descendant(
+              of: find.byType(TransferPairHeader),
+              matching: find.byType(TextFont))
+          .first);
+      double capTop = textFontCapTop(
+          tester.element(find.byType(TransferPairHeader)), 15.5);
+      expect(icon.top, moreOrLessEquals(title.top + capTop, epsilon: 1));
+      expect(tester.takeException(), isNull);
+      await finish(tester);
+    });
+
     testWidgets("a transfer leg is a compact row with a small action circle "
         "(text scale $textScale)", (tester) async {
       await pumpLayout(
@@ -236,13 +303,17 @@ void main() {
           .getSize(find.byKey(ValueKey("regular")))
           .height;
       // The second leg has no header above it, so its row is the leg alone.
-      for (String pk in ["in", "fin"]) {
+      for (String pk in ["in", "fin", "nin"]) {
         expect(
           tester.getSize(find.byKey(ValueKey(pk))).height,
-          lessThan(regularHeight * 0.6),
+          lessThan(regularHeight * 0.75),
           reason: pk,
         );
       }
+      // A leg without an action circle is as tall as one with it.
+      expect(tester.getSize(find.byKey(ValueKey("nin"))).height,
+          moreOrLessEquals(tester.getSize(find.byKey(ValueKey("in"))).height,
+              epsilon: 0.5));
       Size regularCircle = tester.getSize(
         find.descendant(
           of: find.byKey(ValueKey("regular")),
@@ -328,24 +399,34 @@ void main() {
       await finish(tester);
     });
 
-    testWidgets("on a wide screen each leg's line ends 10 pixels before its "
-        "type button (text scale $textScale)", (tester) async {
-      await pumpLayout(
-        tester,
-        size: const Size(1400, 900),
-        textScale: textScale,
-      );
+    testWidgets(
+        "on a wide screen each leg's line ends 10 pixels before its amount, "
+        "and no leg has a type label (text scale $textScale)", (tester) async {
+      await pumpLayout(tester,
+          size: const Size(1400, 900), textScale: textScale);
       for (String pk in ["out", "in"]) {
-        Rect chip = tester.getRect(
-          inRow(pk, find.byType(TransactionTag)).first,
-        );
-        Rect line = tester.getRect(
-          inRow(pk, find.byKey(ValueKey("transfer-leg-line"))),
-        );
-        Rect pill = tester.getRect(typeButtonPill(pk).first);
+        Rect chip =
+            tester.getRect(inRow(pk, find.byType(TransactionTag)).first);
+        Rect line = tester
+            .getRect(inRow(pk, find.byKey(ValueKey("transfer-leg-line"))));
+        Rect amount =
+            tester.getRect(inRow(pk, find.byType(TransactionEntryAmount)));
         expect(line.left - chip.right, moreOrLessEquals(10, epsilon: 0.5));
-        expect(pill.left - line.right, moreOrLessEquals(10, epsilon: 0.5));
+        expect(amount.left - line.right, moreOrLessEquals(10, epsilon: 0.5));
       }
+      expect(find.text("Pay?"), findsNothing);
+      expect(find.text("Deposit?"), findsNothing);
+      expect(tester.takeException(), isNull);
+      await finish(tester);
+    });
+
+    testWidgets(
+        "the last leg of a pair has 4 more pixels below it "
+        "(text scale $textScale)", (tester) async {
+      await pumpLayout(tester, size: const Size(360, 900), textScale: textScale);
+      double middle = tester.getSize(find.byKey(ValueKey("mid"))).height;
+      double last = tester.getSize(find.byKey(ValueKey("in"))).height;
+      expect(last - middle, moreOrLessEquals(4, epsilon: 0.5));
       expect(tester.takeException(), isNull);
       await finish(tester);
     });

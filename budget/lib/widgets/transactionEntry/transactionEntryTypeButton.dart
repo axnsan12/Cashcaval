@@ -1,4 +1,3 @@
-import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
@@ -11,7 +10,6 @@ import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/tappable.dart';
-import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/transactionLabel.dart';
 import 'package:easy_localization/src/public_ext.dart';
 import 'package:flutter/material.dart';
@@ -189,7 +187,7 @@ class ActionButton extends StatelessWidget {
                           ? Theme.of(context).colorScheme.background
                           : containerColor)
                       : iconColor.withOpacity(0.8),
-                  size: compact ? 20 : 23,
+                  size: compact ? 19 : 23,
                 ),
               ),
             ),
@@ -197,52 +195,6 @@ class ActionButton extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-class TransactionEntryTypeButton extends StatelessWidget {
-  const TransactionEntryTypeButton({required this.transaction, super.key});
-  final Transaction transaction;
-  @override
-  Widget build(BuildContext context) {
-    return transaction.type != null
-        ? Row(
-            children: [
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 3.0),
-                child: Tappable(
-                  color: Colors.transparent,
-                  borderRadius: 10,
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                        vertical: 8, horizontal: 3),
-                    child: Container(
-                      padding: const EdgeInsetsDirectional.symmetric(
-                          vertical: 6, horizontal: 7),
-                      decoration: BoxDecoration(
-                          color: appStateSettings["materialYou"]
-                              ? Theme.of(context)
-                                  .colorScheme
-                                  .primary
-                                  .withOpacity(0.1)
-                              : getColor(context, "lightDarkAccent"),
-                          borderRadius:
-                              BorderRadiusDirectional.all(Radius.circular(10))),
-                      child: TextFont(
-                        text: getTransactionActionNameFromType(transaction),
-                        fontSize: 14,
-                        textColor: getColor(context, "textLight"),
-                      ),
-                    ),
-                  ),
-                  onTap: () {
-                    openTransactionActionFromType(context, transaction);
-                  },
-                ),
-              ),
-            ],
-          )
-        : SizedBox();
   }
 }
 

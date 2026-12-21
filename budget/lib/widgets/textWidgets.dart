@@ -85,6 +85,34 @@ double textFontCapOffset(BuildContext context, double fontSize,
   return offset;
 }
 
+// Returns how far below the top of its line TextFont draws the top of its capital letters, for text
+// drawn at [fontSize] before the text scale. It builds on textFontCapOffset, so it carries the same
+// error of up to a logical pixel.
+double textFontCapTop(BuildContext context, double fontSize,
+    {FontWeight fontWeight = FontWeight.normal}) {
+  TextScaler scaler = MediaQuery.textScalerOf(context);
+  String? family = textFontFamily();
+  TextPainter painter = TextPainter(
+    text: TextSpan(
+      text: "H",
+      style: TextStyle(
+        fontSize: fontSize,
+        fontWeight: fontWeight,
+        fontFamily: family,
+        fontFamilyFallback: const ['Inter'],
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+  )..layout();
+  double lineHeight = painter.height;
+  painter.dispose();
+  double capHeight = (_capHeights[family] ?? 0.71) * scaler.scale(fontSize);
+  return lineHeight / 2 +
+      textFontCapOffset(context, fontSize, fontWeight: fontWeight) -
+      capHeight / 2;
+}
+
 class TextFont extends StatelessWidget {
   final String text;
   final double fontSize;

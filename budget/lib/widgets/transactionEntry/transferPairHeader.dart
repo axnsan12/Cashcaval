@@ -10,6 +10,15 @@ import 'package:flutter/material.dart';
 /// The width of a transfer's icon: a category icon's 27 plus 20 of padding.
 const double transferPairIconWidth = 47;
 
+/// The height of a transfer's icon.
+const double transferPairIconHeight = 47;
+
+/// The height of a transfer leg's row without the row's own padding.
+const double transferLegContentHeight = 30;
+
+/// The space between a leg row's bottom and the bottom of its action circle.
+const double transferLegCircleInset = 1;
+
 /// Returns the title a grouped transfer shows: the shared title of both legs,
 /// or both titles joined by an arrow when they differ.
 List<String> transferPairTitles(Transaction outgoing, Transaction incoming,
@@ -55,55 +64,75 @@ class TransferPairHeader extends StatelessWidget {
     List<String> titles = transferPairTitles(outgoing, incoming,
         fallback: category?.name ?? "");
     double fontSize = getIsFullScreen(context) == false ? 15.5 : 16.5;
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(top: 2),
-      child: Row(
-        children: [
-          showIcon
-              ? transferPairIcon(outgoing, category)
-              : SizedBox(width: transferPairIconWidth),
-          SizedBox(width: 10),
-          Expanded(
-            child: Row(
-              children: [
+    Widget row = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        showIcon
+            ? transferPairIcon(outgoing, category)
+            : SizedBox(width: transferPairIconWidth),
+        SizedBox(width: 10),
+        Expanded(
+          child: Row(
+            children: [
+              Flexible(
+                child: TextFont(
+                  text: titles[0],
+                  fontSize: fontSize,
+                  maxLines: 1,
+                ),
+              ),
+              if (titles.length > 1) ...[
+                Padding(
+                  padding:
+                      const EdgeInsetsDirectional.symmetric(horizontal: 4),
+                  child: Icon(
+                    Icons.arrow_forward_rounded,
+                    size: fontSize,
+                    color: getColor(context, "textLight"),
+                  ),
+                ),
                 Flexible(
                   child: TextFont(
-                    text: titles[0],
+                    text: titles[1],
                     fontSize: fontSize,
                     maxLines: 1,
                   ),
                 ),
-                if (titles.length > 1) ...[
-                  Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 4),
-                    child: Icon(
-                      Icons.arrow_forward_rounded,
-                      size: fontSize,
-                      color: getColor(context, "textLight"),
-                    ),
-                  ),
-                  Flexible(
-                    child: TextFont(
-                      text: titles[1],
-                      fontSize: fontSize,
-                      maxLines: 1,
-                    ),
-                  ),
-                ],
               ],
+            ],
+          ),
+        ),
+        if (appStateSettings["transactionEntryShowTime"] != false)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 8, end: 2),
+            child: TextFont(
+              text: getWordedTime(null, outgoing.dateCreated),
+              fontSize: 10.5,
+              textColor: getColor(context, "textLight"),
             ),
           ),
-          if (appStateSettings["transactionEntryShowTime"] != false)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: 8, end: 2),
-              child: TextFont(
-                text: getWordedTime(null, outgoing.dateCreated),
-                fontSize: 10.5,
-                textColor: getColor(context, "textLight"),
-              ),
-            ),
-        ],
+      ],
+    );
+    if (showIcon) {
+      return Padding(
+          padding: const EdgeInsetsDirectional.only(top: 5), child: row);
+    }
+    // The list draws the transfer's icon beside the header and the first leg,
+    // with its bottom edge on the bottom of the leg's action circle. The
+    // header takes the height that puts the top of the icon on the top of the
+    // title's capital letters.
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(top: 5),
+      child: SizedBox(
+        height: transferPairIconHeight -
+            transferLegContentHeight +
+            transferLegCircleInset +
+            textFontCapTop(context, fontSize),
+        child: OverflowBox(
+          alignment: AlignmentDirectional.topStart,
+          maxHeight: double.infinity,
+          child: row,
+        ),
       ),
     );
   }
