@@ -13,6 +13,7 @@ milestones with their tests, risks and open questions. Each has a mockup gallery
 | External accounts (statements, balance readings, notifications, Enable Banking, app scan, other APIs) | [external-accounts.md](external-accounts.md) | 46 screens | 7, 9–12 |
 | Merchant rename rules | [merchant-rename-rules.md](merchant-rename-rules.md) | 12 screens | 7–9 |
 | Backup and sync (data settings in synced tables, visible cloud backups, tiered retention, safety snapshots) | [backup-and-sync.md](backup-and-sync.md) | — | 1 |
+| Attachment compression (a Compress box on each upload; AVIF or JPEG at 1080p) | [attachment-compression.md](attachment-compression.md) | — | outside the build order |
 
 ## UI quality bar
 
