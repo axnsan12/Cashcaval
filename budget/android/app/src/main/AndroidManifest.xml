@@ -109,13 +109,17 @@
             </intent-filter>
         </receiver>
         <!-- Keeps the notifications of the bank apps the user picked (docs/features/external-accounts.md
-             §8.3). Android binds it while the user grants Cashcaval notification access. -->
+             §8.3). Android binds it while the user grants Cashcaval notification access. From Android
+             12, conversations (chat messages) and ongoing notifications never reach it, and the user
+             can't turn them on in the app's notification access settings. -->
         <service android:name=".CashcavalNotificationListener"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
+            <meta-data android:name="android.service.notification.disabled_filter_types"
+                android:value="conversations|ongoing" />
         </service>
         <receiver android:name="PlusWidgetProvider"
             android:exported="true" android:label="@string/widget_name_add_transaction">

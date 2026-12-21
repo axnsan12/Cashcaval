@@ -2069,6 +2069,10 @@ x-ranges and the labels of the totals). The statement's own totals validate the 
 - Cashcaval's own `CashcavalNotificationListener` (Kotlin) takes the place of the
   `notification_listener_service` plugin. Android binds the service while notification access is
   granted, whether or not Cashcaval's process runs, and binds it again after a reboot.
+- The service declares the `conversations` and `ongoing` filter types as unsupported, so from
+  Android 12 chat messages and ongoing notifications never reach it. Notification access itself is
+  all or nothing: the system's grant dialog always says that the app can read every notification
+  and act on them, and no read-only form of the permission exists.
 - Every notification (except ongoing ones, group summaries and Cashcaval's own) joins the recent list:
   the last 100 of all apps together, with each app's label. Its package is then checked against the
   allow-list, which Dart writes into native SharedPreferences. During a notification setup (§5.4)
