@@ -261,7 +261,7 @@ void main() {
 
   for (double textScale in [1.0, 1.5]) {
     testWidgets(
-        "the pair icon's bottom lines up with the first leg's action circle "
+        "the pair icon is centred on the header and the first leg "
         "(text scale $textScale)", (tester) async {
       await loadTestSettings({
         "showAccountLabelTagInTransactionEntry": true,
@@ -275,19 +275,13 @@ void main() {
       await tester.pumpWidget(app(textScale, children: pairWithLeadingIcon()));
       await tester.pump(const Duration(seconds: 2));
       Rect icon = tester.getRect(find.byType(CategoryIcon).first);
-      Rect circle = tester.getRect(find.descendant(
-          of: inRow("out", find.byType(ActionButton)),
-          matching: find.byType(Tappable)));
-      expect(icon.bottom, moreOrLessEquals(circle.bottom, epsilon: 0.5));
-      // The icon's top sits on the top of the title's capital letters.
-      Rect title = tester.getRect(find
+      Rect header = tester.getRect(find.byType(TransferPairHeader));
+      Rect block = tester.getRect(find
           .descendant(
-              of: find.byType(TransferPairHeader),
-              matching: find.byType(TextFont))
+              of: find.byKey(ValueKey("out")), matching: find.byType(Stack))
           .first);
-      double capTop = textFontCapTop(
-          tester.element(find.byType(TransferPairHeader)), 15.5);
-      expect(icon.top, moreOrLessEquals(title.top + capTop, epsilon: 1));
+      expect(block.top, moreOrLessEquals(header.top, epsilon: 0.5));
+      expect(icon.center.dy, moreOrLessEquals(block.center.dy, epsilon: 0.5));
       expect(tester.takeException(), isNull);
       await finish(tester);
     });

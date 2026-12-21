@@ -16,8 +16,9 @@ const double transferPairIconHeight = 47;
 /// The height of a transfer leg's row without the row's own padding.
 const double transferLegContentHeight = 30;
 
-/// The space between a leg row's bottom and the bottom of its action circle.
-const double transferLegCircleInset = 1;
+/// The height a list header reserves below the top of its title's capital
+/// letters, which holds the title's line and the gap above the first leg.
+const double transferPairHeaderDrop = 18;
 
 /// Returns the title a grouped transfer shows: the shared title of both legs,
 /// or both titles joined by an arrow when they differ.
@@ -118,16 +119,13 @@ class TransferPairHeader extends StatelessWidget {
           padding: const EdgeInsetsDirectional.only(top: 5), child: row);
     }
     // The list draws the transfer's icon beside the header and the first leg,
-    // with its bottom edge on the bottom of the leg's action circle. The
-    // header takes the height that puts the top of the icon on the top of the
-    // title's capital letters.
+    // centred on the two of them. The header's height is measured from the top
+    // of the title's capital letters, so the title sits a fixed distance above
+    // the first leg whatever the font size.
     return Padding(
       padding: const EdgeInsetsDirectional.only(top: 5),
       child: SizedBox(
-        height: transferPairIconHeight -
-            transferLegContentHeight +
-            transferLegCircleInset +
-            textFontCapTop(context, fontSize),
+        height: transferPairHeaderDrop + textFontCapTop(context, fontSize),
         child: OverflowBox(
           alignment: AlignmentDirectional.topStart,
           maxHeight: double.infinity,

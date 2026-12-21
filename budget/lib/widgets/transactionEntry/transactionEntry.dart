@@ -19,10 +19,7 @@ import 'package:budget/widgets/transactionEntry/transactionLabel.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:budget/widgets/transactionEntry/transferPairHeader.dart'
-    show
-        transferLegCircleInset,
-        transferLegContentHeight,
-        transferPairIconWidth;
+    show transferLegContentHeight, transferPairIconWidth;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -813,12 +810,11 @@ class TransactionEntry extends StatelessWidget {
           clipBehavior: Clip.none,
           children: [
             block,
-            // The icon's bottom edge lines up with the bottom edge of the first
-            // leg's action circle, which sits above the block's bottom by this inset.
+            // The icon is centred vertically on the header and the first leg.
             PositionedDirectional(
               start: 0,
               top: 0,
-              bottom: transferLegCircleInset,
+              bottom: 0,
               child: IgnorePointer(
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -828,7 +824,7 @@ class TransactionEntry extends StatelessWidget {
                       width: transferPairIconWidth,
                       child: OverflowBox(
                         maxHeight: double.infinity,
-                        alignment: AlignmentDirectional.bottomCenter,
+                        alignment: AlignmentDirectional.center,
                         child: aboveLeading!,
                       ),
                     ),
