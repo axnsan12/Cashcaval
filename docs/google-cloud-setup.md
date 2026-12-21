@@ -49,8 +49,7 @@ Console: <https://console.cloud.google.com/auth/overview>, with the project sele
 | Branding | Developer contact | The owner's Gmail address |
 | Data Access | Scopes | `openid`, `userinfo.email`, `userinfo.profile`, `drive.appdata`, `drive.file`. The console lists all five as non-sensitive |
 
-Cashcaval requests no other scopes. Cashew's Gmail scopes (5.x, debug-only) are not carried over, and
-the Mailbox reads a public CSV export URL without the Sheets API.
+Cashcaval requests no other scopes. Cashew's Gmail scopes (5.x, debug-only) are not carried over.
 
 ### Testing and production
 
@@ -316,13 +315,15 @@ server under `/api/`.
   runs the server's tests, builds both images (the site without the web app), and runs
   `test-image.sh --api` on them.
 - **Deploys** start from a tag. The owner sets `version` in `budget/pubspec.yaml`, merges it to
-  `main`, and pushes the tag `v<version>` on that commit, with the version's name before the `+`:
+  `main`, and pushes the tag `v<version>` on that commit, with the version's name before the `+`.
+  Cashcaval's versions start at 7.0.0, above every Cashew version, and the build number after the
+  `+` is major × 10000 + minor × 100 + patch (`7.0.1+70001`):
 
   ```sh
-  git tag v1.2.3 && git push origin v1.2.3
+  git tag v7.0.1 && git push origin v7.0.1
   ```
 
-  Actions → Deploy site → Run workflow on that tag, or `gh workflow run deploy-site.yml --ref v1.2.3`,
+  Actions → Deploy site → Run workflow on that tag, or `gh workflow run deploy-site.yml --ref v7.0.1`,
   deploys it again. Then:
   1. `authorize` fails the run unless the repository owner started it, as `github.actor`, and started
      this attempt, as `github.triggering_actor` (a re-run). The ref must be a tag `v<version>` that
