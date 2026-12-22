@@ -2972,7 +2972,7 @@
   "scan-template-failed-title": "Gemini's template didn't work",
   "scan-template-failed-description": "It still read some sample rows differently from Gemini's own reading, so Cashcaval didn't use it. Nothing was imported.",
   "scan-diagnostics": "Scan diagnostics",
-  "scan-diagnostics-description": "The last scan recorded on this phone, why rows were left out, and how to send it to the developers.",
+  "scan-diagnostics-description": "The latest scans recorded on this phone, why rows were left out, and how to send one to the developers.",
   "scan-diagnostics-intro": "Cashcaval records a scan only while it runs. It keeps the latest three on this phone, for {} days at most. A recording holds what the app showed, including names and amounts. Nothing is sent unless you send it.",
   "scan-diagnostics-empty": "No scan recorded.",
   "scan-diagnostics-session": "Scan recording",
