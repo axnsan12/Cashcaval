@@ -164,13 +164,13 @@ void main() {
       expect((await st.list()).map((m) => m.id).toSet(), {"s2", "s3", "s4"});
     });
 
-    test("keeps only the latest session by default", () async {
+    test("keeps the latest three sessions by default", () async {
       ScanDiagnosticsStore st = store();
       DateTime now = DateTime.now();
-      await save(st, "old", now.subtract(const Duration(minutes: 5)));
-      await st.flag("old", true);
-      await save(st, "new", now);
-      expect((await st.list()).map((m) => m.id), ["new"]);
+      for (int i = 0; i < 5; i++) {
+        await save(st, "s$i", now.subtract(Duration(minutes: 50 - i)));
+      }
+      expect((await st.list()).map((m) => m.id), ["s4", "s3", "s2"]);
     });
 
     test("keeps the total size under its cap", () async {

@@ -15,9 +15,9 @@ import 'package:path_provider/path_provider.dart';
 // explained: the raw accessibility trees of the screens it looked at, what the classifier decided
 // for each screen and row, what the aligner did, how a template fared and how long it took.
 //
-// Recording starts with the scan and ends with it: nothing is recorded outside a scan session. Only
-// the latest session is kept, on the device, capped by size and by age. Starting a new scan deletes
-// the previous one. Nothing leaves the device unless the user sends or saves a bundle.
+// Recording starts with the scan and ends with it: nothing is recorded outside a scan session. The
+// latest three sessions are kept, on the device, capped by size and by age. Nothing leaves the
+// device unless the user sends or saves a bundle.
 
 const int scanDiagnosticsFormat = 1;
 
@@ -42,7 +42,7 @@ class ScanDiagnosticsLimits {
   const ScanDiagnosticsLimits({
     this.maxSnapshotsPerSession = 80,
     this.maxBytesPerSession = 3 << 20,
-    this.maxSessions = 1,
+    this.maxSessions = 3,
     this.maxTotalBytes = 20 << 20,
     this.maxAge = const Duration(days: 5),
   });

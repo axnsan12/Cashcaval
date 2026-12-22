@@ -416,7 +416,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('starting a scan deletes the recording of the scan before', (tester) async {
+  testWidgets('starting a scan keeps the recordings of the scans before', (tester) async {
     phoneScreen(tester, width: 360, height: 2800);
     await accept();
     FinanceDatabase db = await openTestDatabase(tester);
@@ -440,6 +440,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey("scan-start")));
     await settleIo(tester);
     expect(bridge.startedPackage, "ro.example.meridian");
-    expect(await dbRun(tester, store.list), isEmpty);
+    expect(await dbRun(tester, store.list), hasLength(1));
   });
 }

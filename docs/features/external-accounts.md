@@ -568,17 +568,15 @@ user's data, only to describe the app's row format:
    leaves out with their reasons. When no screen reads as a transaction list, it says what the
    closest screen reads as, for example that rows lack a date. Nothing leaves the phone. Saving
    stores the template with origin `user`; the editor can also remove the stored template. The
-   latest scan is the recording of the scan diagnostics, so after a new scan starts, the editor tests
-   on that one.
+   latest scan is the newest recording of the scan diagnostics.
 
 **Scan diagnostics.** A scan is recorded only while it runs, on the phone only, and never sent
 automatically. A recording holds the raw accessibility snapshots (class, text, content description,
 bounds, view id, flags, scroll state), the classifier's decision for each screen and row, the
 aligner's decisions, the template results, the Gemini attempts, timings, the app's package and
 version and Cashcaval's version. It lives in `scan_diagnostics/` in the app's support directory as
-one JSON file, capped at 80 snapshots and 3 MB and deleted after 5 days. Only the latest session is
-kept: starting a new scan deletes the recording of the one before, and the user can still send or save
-that one at the end of its scan. "Scan diagnostics" (from the scan source page and from the preview)
+one JSON file each, capped at 80 snapshots and 3 MB and deleted after 5 days. The latest three
+sessions are kept; a fourth scan deletes the oldest. "Scan diagnostics" (from the scan source page and from the preview)
 shows the session with a one-line verdict, shows why rows were left out,
 flags a session as "didn't parse properly", and offers "Send to the developers" (the shared
 encrypted-bundle sheet, `cashcaval@cvjd.me`, with a plain-words warning that real names, amounts and

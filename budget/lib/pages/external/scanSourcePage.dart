@@ -184,8 +184,6 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
   Future<void> startScan() async {
     ExternalSource? current = source;
     if (current == null || !config.hasApp || run != null) return;
-    // Only the latest scan is kept: starting one deletes the recording of the one before.
-    await (store ?? await openScanDiagnosticsStore()).clear();
     ScanRun started = ScanRun(
       package: config.package!,
       appLabel: config.appLabel,

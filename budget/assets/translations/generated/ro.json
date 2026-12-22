@@ -2973,7 +2973,7 @@
   "scan-template-failed-description": "A citit în continuare unele rânduri-exemplu altfel decât propria citire a lui Gemini, deci Cashcaval nu l-a folosit. Nu s-a importat nimic.",
   "scan-diagnostics": "Diagnostic scanări",
   "scan-diagnostics-description": "Ultima scanare înregistrată pe acest telefon, de ce au fost lăsate deoparte rânduri și cum o trimiți dezvoltatorilor.",
-  "scan-diagnostics-intro": "Cashcaval înregistrează o scanare doar cât timp rulează. Păstrează pe acest telefon doar ultima scanare, cel mult {} zile, iar o scanare nouă o șterge. O înregistrare conține ce a afișat aplicația, inclusiv nume și sume. Nimic nu este trimis decât dacă îl trimiți tu.",
+  "scan-diagnostics-intro": "Cashcaval înregistrează o scanare doar cât timp rulează. Păstrează pe acest telefon ultimele trei scanări, cel mult {} zile. O înregistrare conține ce a afișat aplicația, inclusiv nume și sume. Nimic nu este trimis decât dacă îl trimiți tu.",
   "scan-diagnostics-empty": "Nicio scanare înregistrată.",
   "scan-diagnostics-session": "Înregistrarea scanării",
   "scan-diagnostics-delete": "Șterge această înregistrare",
