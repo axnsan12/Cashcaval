@@ -386,8 +386,9 @@ server under `/api/`.
   minute.
 - Every action is pinned to a full commit SHA, and all come from GitHub or the repository.
   `.github/actions/setup-flutter` installs Flutter from Google's release archive after checking the
-  SHA-256 in Google's release index, and caches it. Docker login, build and push, and the release,
-  are plain commands (`docker`, `gh`).
+  SHA-256 in Google's release index. It restores the SDK and the pub cache from the Actions cache,
+  and only CI's `test` job on `main` saves them, where every pull request and tag can read them.
+  Docker login, build and push, and the release, are plain commands (`docker`, `gh`).
 
 Repository secrets (Settings → Secrets and variables → Actions → Repository secrets):
 
