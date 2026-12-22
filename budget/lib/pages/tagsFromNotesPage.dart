@@ -28,6 +28,33 @@ ScanRun? lastTagRun;
 Future<void> openTagsFromNotes(BuildContext context) =>
     pushRoute(context, const TagsFromNotesPage());
 
+// Returns "1 transaction" or "12 transactions".
+String _transactionsText(int count) => count == 1
+    ? "notes-group-count-one".tr()
+    : "notes-group-count".tr(args: [count.toString()]);
+
+// Returns "1 tag" or "12 tags".
+String _tagsText(int count) => count == 1
+    ? "notes-count-tags-one".tr()
+    : "notes-count-tags".tr(args: [count.toString()]);
+
+// Returns the count of marks that the scan leaves out, in its singular when it is 1.
+String _leftOutText(int count) => count == 1
+    ? "notes-left-out-one".tr()
+    : "notes-left-out".tr(args: [count.toString()]);
+
+// Returns "Added 4 links to 3 transactions", or its forms for one link and for one transaction.
+String _linksAddedText(int links, int transactions) {
+  if (transactions == 1) {
+    return links == 1
+        ? "notes-links-added-one".tr()
+        : "notes-links-added-one-transaction".tr(args: [links.toString()]);
+  }
+  return "notes-links-added".tr(
+    args: [links.toString(), transactions.toString()],
+  );
+}
+
 // The preview (TP-28): what the notes hold, what would be linked and created, and the buttons that apply
 // it or open the list. Nothing is written until Apply.
 class TagsFromNotesPage extends StatefulWidget {
@@ -73,7 +100,7 @@ class _TagsFromNotesPageState extends State<TagsFromNotesPage> {
     NoteScan current = scan!;
     await openPopup(
       context,
-      title: "notes-left-out".tr(args: [current.leftOutCount.toString()]),
+      title: _leftOutText(current.leftOutCount),
       descriptionWidget: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -119,7 +146,9 @@ class _TagsFromNotesPageState extends State<TagsFromNotesPage> {
                   children: [
                     SaveBottomButton(
                       key: const ValueKey("tags-from-notes-apply"),
-                      label: "notes-apply".tr(args: [changed.toString()]),
+                      label: changed == 1
+                          ? "notes-apply-one".tr()
+                          : "notes-apply".tr(args: [changed.toString()]),
                       disabled: changed == 0,
                       onTap: apply,
                     ),
@@ -147,15 +176,21 @@ class _TagsFromNotesPageState extends State<TagsFromNotesPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _Card(
-                    title: "notes-found-in".tr(
-                      args: [
-                        current.rowsWithSigil.toString(),
-                        current.transactionCount.toString(),
-                      ],
-                    ),
-                    subtitle: "notes-found-subtitle".tr(
-                      args: [current.leftOutCount.toString()],
-                    ),
+                    title: current.transactionCount == 1
+                        ? "notes-found-in-one".tr(
+                            args: [current.rowsWithSigil.toString()],
+                          )
+                        : "notes-found-in".tr(
+                            args: [
+                              current.rowsWithSigil.toString(),
+                              current.transactionCount.toString(),
+                            ],
+                          ),
+                    subtitle: current.leftOutCount == 1
+                        ? "notes-found-subtitle-one".tr()
+                        : "notes-found-subtitle".tr(
+                            args: [current.leftOutCount.toString()],
+                          ),
                   ),
                   if (current.existing.isNotEmpty) ...[
                     _Header("notes-link-to-existing".tr()),
@@ -174,12 +209,8 @@ class _TagsFromNotesPageState extends State<TagsFromNotesPage> {
                               child: TextFont(text: "tags".tr(), fontSize: 16),
                             ),
                             TextFont(
-                              text: "notes-existing-summary".tr(
-                                args: [
-                                  current.existingTransactionCount.toString(),
-                                  current.existing.length.toString(),
-                                ],
-                              ),
+                              text:
+                                  "${_transactionsText(current.existingTransactionCount)} · ${_tagsText(current.existing.length)}",
                               fontSize: 14,
                               textColor: getColor(context, "textLight"),
                             ),
@@ -218,9 +249,7 @@ class _TagsFromNotesPageState extends State<TagsFromNotesPage> {
                         children: [
                           Flexible(
                             child: TextFont(
-                              text: "notes-left-out".tr(
-                                args: [current.leftOutCount.toString()],
-                              ),
+                              text: _leftOutText(current.leftOutCount),
                               fontSize: 13,
                               maxLines: 3,
                               textColor: getColor(context, "textLight"),
@@ -569,9 +598,7 @@ class _TagsFromNotesReviewPageState extends State<TagsFromNotesReviewPage> {
                                   ? "notes-label-new"
                                   : "notes-label-existing")
                               .tr(),
-                          count: "notes-group-count".tr(
-                            args: [group.hits.length.toString()],
-                          ),
+                          count: _transactionsText(group.hits.length),
                           ticked: groupState(group),
                           onChanged: (value) => setGroup(group, value),
                         ),
@@ -729,9 +756,7 @@ Future<bool> applyTagsFromNotes(
   lastTagRun = run;
   openSnackbar(
     SnackbarMessage(
-      title: "notes-links-added".tr(
-        args: [run.links.length.toString(), run.transactionCount.toString()],
-      ),
+      title: _linksAddedText(run.links.length, run.transactionCount),
       description: "notes-tap-to-undo".tr(),
       icon: Icons.label_rounded,
       timeout: const Duration(seconds: 8),
@@ -749,7 +774,9 @@ Future<void> undoLastTagRun() async {
   int removed = await undoScanRun(database, run);
   openSnackbar(
     SnackbarMessage(
-      title: "notes-links-removed".tr(args: [removed.toString()]),
+      title: removed == 1
+          ? "notes-links-removed-one".tr()
+          : "notes-links-removed".tr(args: [removed.toString()]),
       icon: Icons.undo_rounded,
     ),
   );

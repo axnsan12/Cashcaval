@@ -96,6 +96,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('one transaction and one tag read in the singular', (tester) async {
+    FinanceDatabase db = await openTestDatabase(tester);
+    await dbRun(tester, () async {
+      await db.into(db.tags).insert(
+            TagsCompanion.insert(tagPk: Value("coffee"), name: "coffee", order: 0),
+          );
+      await db.into(db.transactions).insert(
+            TransactionsCompanion.insert(
+              transactionPk: Value("only"),
+              name: "Row only",
+              amount: -10,
+              note: "Lunch #coffee",
+              categoryFk: "food",
+              walletFk: Value("card"),
+              dateCreated: Value(DateTime(2026, 3, 1)),
+              dateTimeModified: Value(DateTime(2025, 1, 1)),
+            ),
+          );
+    });
+    await openPreview(tester);
+    expect(find.text("Found in 1 of 1 transaction"), findsOneWidget);
+    expect(find.text("1 transaction · 1 tag"), findsOneWidget);
+    expect(find.text("Apply to 1 transaction"), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("tags-from-notes-apply")));
+    await settle(tester);
+    await settle(tester);
+    await settle(tester);
+    expect(find.text("Added 1 link to 1 transaction"), findsOneWidget);
+    await tester.tap(find.text("Tap to undo"));
+    await settle(tester);
+    expect(find.text("Removed 1 link"), findsOneWidget);
+    await drainSnackbars(tester);
+  });
+
   testWidgets('unticking a new tag lowers the effect', (tester) async {
     FinanceDatabase db = await openTestDatabase(tester);
     await seed(db, tester);
