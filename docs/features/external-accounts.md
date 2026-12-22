@@ -2029,6 +2029,9 @@ appears only on the next statement.
 
 D is computed on read from synced rows, so every device gets the same value.
 
+A complete import comes from a complete source (§4). Imports of notifications and scans never count as
+one, however many days they show, neither here nor in the balance check (§7.5).
+
 **States**, computed on read like conflicts (§7.4.6), for an external transaction `x` with no
 statement row and no booked PSD2 row, with event day `e`:
 

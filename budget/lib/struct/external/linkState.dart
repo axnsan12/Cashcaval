@@ -64,7 +64,12 @@ Future<int> postingDelayOf(FinanceDatabase db, ExternalAccount account) async =>
     userDays: account.postingDelayDays,
     pairs: await postingDelayPairs(db, account.externalAccountPk));
 
-// Returns the periods of the account's applied, complete imports with their source kinds.
+// The kinds of source that never hold every transaction of a period, whatever their imports say: a
+// payment that they lack, or that only they have, says nothing about the bank's own list.
+const Set<ExternalSourceKind> _neverComplete = {ExternalSourceKind.notification, ExternalSourceKind.scan};
+
+// Returns the periods of the account's applied, complete imports with their source kinds. Leaves out
+// notifications and scans.
 Future<List<CompletePeriod>> completePeriodsOf(FinanceDatabase db, String accountPk) async {
   Map<String, ExternalSourceKind> kinds = {
     for (ExternalSource s in await db.externalAccountsDao.getSources(accountPk))
@@ -77,7 +82,7 @@ Future<List<CompletePeriod>> completePeriodsOf(FinanceDatabase db, String accoun
               i.complete.equals(true) &
               i.status.equalsValue(ExternalImportStatus.applied)))
         .get())
-      if (kinds[i.externalSourceFk] != null)
+      if (kinds[i.externalSourceFk] != null && !_neverComplete.contains(kinds[i.externalSourceFk]))
         CompletePeriod(i.periodStart, i.periodEnd, kinds[i.externalSourceFk]!),
   ];
 }

@@ -1,5 +1,9 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/external/externalImporter.dart';
+import 'package:budget/struct/external/linkState.dart';
+import 'package:budget/struct/external/postingDelay.dart';
+import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/external/scan/scanSession.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
@@ -147,6 +151,99 @@ void main() {
     ]);
     expect(again.outcome.readDays, isEmpty);
     expect((await import(again)).deleted, 0);
+  });
+
+  group("a scan of two weeks is not a complete source", () {
+    // The 14th down to the 1st, one payment a day.
+    ScanSession twoWeeks() => scan([
+          [
+            for (int day = 14; day >= 1; day--) ...[
+              ["$day decembrie"],
+              ["Shop $day", "-$day,50 RON"],
+            ],
+          ],
+        ]);
+
+    Future<Map<String, PostingState>> states() async {
+      AccountLinkState state =
+          await loadLinkState(f.db, (await f.db.externalAccountsDao.getAccount(f.accountPk))!);
+      return {
+        for (MapEntry<String, PostingStatus> e in state.posting.entries)
+          state.transactions[e.key]!.counterparty!: e.value.state,
+      };
+    }
+
+    Future<void> completeStatement() => f.statement(
+          [MatchingFixture.row(DateTime(2026, 12, 8, 12), -950, "GROCER")],
+          DateTime(2026, 12, 1),
+          DateTime(2026, 12, 14),
+        );
+
+    setUp(() => f.notify([
+          MatchingFixture.row(DateTime(2026, 12, 2, 12), -200, "BOOKNOOK"),
+          MatchingFixture.row(DateTime(2026, 12, 13, 12), -300, "ZIPRIDE"),
+        ]));
+
+    test("so its payments and those of the notifications have no posting state", () async {
+      ScanSession s = twoWeeks();
+      expect(s.outcome.gaps, 0);
+      expect((await import(s)).inserted, 14);
+      List<ExternalImport> imports = await (f.db.select(f.db.externalImports)
+            ..where((i) => i.externalSourceFk.equals(source.externalSourcePk)))
+          .get();
+      expect(imports.single.complete, false);
+      expect(await completePeriodsOf(f.db, f.accountPk), isEmpty);
+      expect(await states(), isEmpty);
+      ReviewQueue queue = await loadReviewQueue(f.db, (await f.db.externalAccountsDao.getAccount(f.accountPk))!);
+      expect(queue.conflicts, isEmpty);
+    });
+
+    test("and a complete statement over the same days sets the states by itself", () async {
+      await import(twoWeeks());
+      await completeStatement();
+      Map<String, PostingState> found = await states();
+      expect(found["BOOKNOOK"], PostingState.notConfirmed);
+      expect(found["Shop 1"], PostingState.notConfirmed);
+      expect(found["ZIPRIDE"], PostingState.awaiting);
+      expect(found["Shop 14"], PostingState.awaiting);
+      expect(found, hasLength(16));
+    });
+
+    test("even when a stored import says that it is complete", () async {
+      for (ExternalSource s in [source, f.notifications]) {
+        await ExternalImporter(f.db).apply(ExternalImportRequest(
+          accountPk: f.accountPk,
+          sourcePk: s.externalSourcePk,
+          rows: [MatchingFixture.row(DateTime(2026, 12, 3, 12), -7, "CAFE ${s.label}")],
+          periodStart: DateTime(2026, 12, 1),
+          periodEnd: DateTime(2026, 12, 14),
+          complete: true,
+        ));
+      }
+      expect(await completePeriodsOf(f.db, f.accountPk), isEmpty);
+      expect(await states(), isEmpty);
+    });
+
+    test("so the balance check does not carry a balance over the scanned days", () async {
+      await import(twoWeeks());
+      await f.db.externalAccountsDao.saveSourceBalance(
+        accountPk: f.accountPk,
+        sourcePk: source.externalSourcePk,
+        type: ExternalBalanceType.appScreen,
+        amount: -500,
+        referenceDate: DateTime(2026, 12, 5, 10),
+      );
+      Future<BalanceCheckData> check() async => loadBalanceCheck(
+            f.db,
+            (await f.db.externalAccountsDao.getAccount(f.accountPk))!,
+            now: DateTime(2026, 12, 14, 12),
+          );
+      BalanceCheckData scanned = await check();
+      expect(scanned.input.periods, isEmpty);
+      expect(scanned.check.kind, BalanceCheckKind.cantCheck);
+      await completeStatement();
+      expect((await check()).check.carried, true);
+    });
   });
 
   group("the days a list was read in full", () {

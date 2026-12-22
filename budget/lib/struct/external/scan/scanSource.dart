@@ -172,7 +172,6 @@ Future<ExternalImportResult> importScan(
       rows: preview.rows,
       periodStart: outcome.firstDay,
       periodEnd: outcome.lastDay,
-      complete: outcome.gaps == 0,
       readDays: outcome.readDays,
       parserId: preview.template?.pk ?? scanClassifierVersion,
     ),
