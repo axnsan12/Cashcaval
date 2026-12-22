@@ -62,6 +62,8 @@ import 'package:budget/widgets/selectCategory.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/itemPickerSheet.dart';
+import 'package:budget/widgets/browsableChips.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/saveBottomButton.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
@@ -2081,12 +2083,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                           onSelected: (TransactionWallet wallet) {
                             setSelectedWalletPk(wallet.walletPk);
                           },
-                          extraWidgetBefore: Provider.of<AllWallets>(context,
-                                              listen: false)
-                                          .indexedByPk
-                                          .length >
-                                      3 &&
-                                  enableDoubleColumn(context) == false
+                          extraWidgetBefore: showsBrowseBox(
+                                  Provider.of<AllWallets>(context)
+                                      .activeWith(selectedWalletPk)
+                                      .length)
                               ? SelectChipsAddButtonExtraWidget(
                                   openPage: null,
                                   onTap: () async {
@@ -3887,7 +3887,8 @@ class _SelectAddedBudgetState extends State<SelectAddedBudget> {
                 enableDoubleColumn(context) && widget.horizontalBreak == true,
             child: Padding(
                 padding: const EdgeInsetsDirectional.only(top: 5),
-                child: SelectChips(
+                child: BrowsableChips(
+                         title: "budgets".tr(),
                   allowMultipleSelected: false,
                   wrapped: widget.wrapped ?? enableDoubleColumn(context),
                   extraHorizontalPadding: widget.extraHorizontalPadding,
@@ -3999,7 +4000,8 @@ class _SelectObjectiveState extends State<SelectObjective> {
                 enableDoubleColumn(context) && widget.horizontalBreak == true,
             child: Padding(
                 padding: const EdgeInsetsDirectional.only(top: 5),
-                child: SelectChips(
+                child: BrowsableChips(
+                  title: (widget.objectiveType == ObjectiveType.loan ? "loans" : "goals").tr(),
                   allowMultipleSelected: false,
                   wrapped: widget.wrapped ?? enableDoubleColumn(context),
                   extraHorizontalPadding: widget.extraHorizontalPadding,
@@ -4118,7 +4120,8 @@ class _SelectExcludeBudgetState extends State<SelectExcludeBudget> {
             ),
             Padding(
               padding: const EdgeInsetsDirectional.only(top: 5),
-              child: SelectChips(
+              child: BrowsableChips(
+                title: "budgets".tr(),
                 wrapped: widget.wrapped ?? enableDoubleColumn(context),
                 extraHorizontalPadding: widget.extraHorizontalPadding,
                 onLongPress: (Budget item) {

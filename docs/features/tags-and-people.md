@@ -410,7 +410,7 @@ checkbox mode: nothing, it stays a single-select list.
 unselected ones, as `SelectChips` does. "All" and "None"-type first chips (the budget row has a null item)
 stay in the list as the first row.
 
-**Categories** (TP-36): the category strip gets the box from 8 categories. The sheet lists categories with
+**Categories** (TP-36): the category strip gets the box from 8 categories. In the build, the sheet lists the strip's categories flat, with the strip's selection (the nesting of subcategories is not built). The sheet lists categories with
 their subcategories nested and ticks both levels with the semantics the strip has today (`selectedCategories`,
 `subcategoryPks`, "no subcategory").
 

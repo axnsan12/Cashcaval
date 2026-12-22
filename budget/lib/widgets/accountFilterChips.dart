@@ -2,7 +2,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/selectChips.dart';
+import 'package:budget/widgets/browsableChips.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -56,7 +56,10 @@ class AccountFilterChips extends StatelessWidget {
     if (showAccountFilterChips(appStateSettings, wallets.length) == false) {
       return SizedBox.shrink();
     }
-    return SelectChips<TransactionWallet?>(
+    return BrowsableChips<TransactionWallet?>(
+      title: "select-account".tr(),
+      // The first item is "All".
+      browseFrom: browseChipsFrom + 1,
       items: [null, ...wallets],
       getLabel: (TransactionWallet? wallet) {
         if (wallet == null) return "all".tr();

@@ -3139,5 +3139,14 @@
   "labels-sort-name": "Sort: name A–Z",
   "labels-sort-used": "Sort: most used",
   "changelog-people": "People",
-  "changelog-people-description": "A People page next to Tags. Each transaction can name the people it involves, shown as @names after its tags."
+  "changelog-people-description": "A People page next to Tags. Each transaction can name the people it involves, shown as @names after its tags.",
+  "select-all-shown": "Select all shown",
+  "picker-selected": "Selected ({})",
+  "picker-archived": "Archived ({})",
+  "picker-archived-label": "archived",
+  "picker-suggested": "Recent and frequent",
+  "picker-list-title": "{} ({})",
+  "picker-no-match": "Nothing matches '{}'",
+  "changelog-browse-lists": "Search long lists",
+  "changelog-browse-lists-description": "A box at the left of a long row of chips opens a searchable list. Select account gets a search field."
 }

@@ -11,6 +11,7 @@ import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/browsableChips.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -867,7 +868,8 @@ class _SelectAmountState extends State<SelectAmount> {
                   ? SizedBox.shrink()
                   : Padding(
                       padding: const EdgeInsetsDirectional.only(top: 3),
-                      child: SelectChips(
+                      child: BrowsableChips(
+                        title: "accounts".tr(),
                         allowMultipleSelected: false,
                         items: Provider.of<AllWallets>(context).activeWith(selectedWalletPk),
                         onLongPress: (TransactionWallet? item) {
@@ -906,38 +908,6 @@ class _SelectAmountState extends State<SelectAmount> {
                             amount: 0.4,
                           );
                         },
-                        extraWidgetBefore: Provider.of<AllWallets>(context,
-                                                listen: false)
-                                            .indexedByPk
-                                            .length >
-                                        3 &&
-                                    getIsFullScreen(context) == false ||
-                                Provider.of<AllWallets>(context, listen: false)
-                                            .indexedByPk
-                                            .length >
-                                        5 &&
-                                    getIsFullScreen(context) == true
-                            ? SelectChipsAddButtonExtraWidget(
-                                openPage: null,
-                                onTap: () async {
-                                  dynamic result = await selectWalletPopup(
-                                    context,
-                                    selectedWallet: Provider.of<AllWallets>(
-                                            context,
-                                            listen: false)
-                                        .indexedByPk[selectedWalletPk],
-                                    allowEditWallet: true,
-                                    allowDeleteWallet: false,
-                                  );
-                                  if (result is TransactionWallet) {
-                                    setSelectedWallet(result);
-                                  }
-                                },
-                                iconData: appStateSettings["outlinedIcons"]
-                                    ? Icons.expand_more_outlined
-                                    : Icons.expand_more_rounded,
-                              )
-                            : null,
                         extraWidgetAfter: SelectChipsAddButtonExtraWidget(
                           openPage: AddWalletPage(
                             routesToPopAfterDelete: RoutesToPopAfterDelete.None,

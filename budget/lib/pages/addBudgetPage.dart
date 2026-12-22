@@ -18,6 +18,7 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/openSnackbar.dart';
+import 'package:budget/widgets/browsableChips.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/radioItems.dart';
@@ -1079,7 +1080,8 @@ class _WalletChipSelectorState extends State<WalletChipSelector> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SizedBox(height: 5),
-                SelectChips(
+                BrowsableChips(
+                  title: "accounts".tr(),
                   items: [null, ...snapshot.data!],
                   onLongPress: (TransactionWallet? item) {
                     pushRoute(

@@ -13,6 +13,7 @@ import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/selectCategory.dart';
+import 'package:budget/widgets/browsableChips.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
@@ -628,7 +629,8 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
       ),
       SizedBox(height: 12),
       _SectionHeader("account".tr()),
-      SelectChips(
+      BrowsableChips(
+        title: "accounts".tr(),
         allowMultipleSelected: false,
         items: choices,
         getLabel: (TransactionWallet w) => getWalletStringName(wallets, w),

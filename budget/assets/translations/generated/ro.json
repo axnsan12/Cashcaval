@@ -3139,5 +3139,14 @@
   "labels-sort-name": "Sortare: nume A–Z",
   "labels-sort-used": "Sortare: cele mai folosite",
   "changelog-people": "Persoane",
-  "changelog-people-description": "O pagină Persoane lângă Etichete. Fiecare tranzacție poate numi persoanele implicate, afișate ca @nume după etichete."
+  "changelog-people-description": "O pagină Persoane lângă Etichete. Fiecare tranzacție poate numi persoanele implicate, afișate ca @nume după etichete.",
+  "select-all-shown": "Selectează toate cele afișate",
+  "picker-selected": "Selectate ({})",
+  "picker-archived": "Arhivate ({})",
+  "picker-archived-label": "arhivat",
+  "picker-suggested": "Recente și frecvente",
+  "picker-list-title": "{} ({})",
+  "picker-no-match": "Nimic nu se potrivește cu „{}”",
+  "changelog-browse-lists": "Caută în liste lungi",
+  "changelog-browse-lists-description": "O casetă în stânga unui șir lung de etichete deschide o listă cu căutare. Alegerea contului are un câmp de căutare."
 }

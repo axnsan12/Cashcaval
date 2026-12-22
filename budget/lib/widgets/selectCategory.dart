@@ -1,3 +1,5 @@
+import 'package:budget/widgets/browsableChips.dart';
+import 'package:budget/widgets/itemPickerSheet.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -122,6 +124,64 @@ class _SelectCategoryState extends State<SelectCategory> {
     }
   }
 
+  // Selects a category the way a tap on its icon does, for the icons and for the sheet of all of them.
+  void tapCategory(TransactionCategory category) {
+    if (widget.nextWithCategory != null) {
+      widget.nextWithCategory!(category);
+    }
+    if (widget.setSelectedCategory != null) {
+      widget.setSelectedCategory!(category);
+      setState(() {
+        selectedCategories = [];
+        selectedCategories.add(category.categoryPk);
+      });
+      Future.delayed(Duration(milliseconds: 70), () {
+        if (widget.popRoute) popRoute(context, category);
+        if (widget.next != null) {
+          widget.next!();
+        }
+      });
+    } else if (widget.setSelectedCategories != null) {
+      // print(selectedCategories);
+      if (selectedCategories
+          .contains(category.categoryPk)) {
+        setState(() {
+          selectedCategories.remove(category.categoryPk);
+        });
+        widget.setSelectedCategories!(selectedCategories);
+      } else {
+        setState(() {
+          selectedCategories.add(category.categoryPk);
+        });
+        widget.setSelectedCategories!(selectedCategories);
+      }
+    }
+  }
+
+  // The sheet of all the categories of the strip. It selects the way a tap on an icon does.
+  ItemPickerConfig<TransactionCategory> categorySheetConfig(
+    List<TransactionCategory> categories,
+  ) {
+    return ItemPickerConfig<TransactionCategory>(
+      title: "categories".tr(),
+      items: categories,
+      multiSelect: widget.setSelectedCategory == null,
+      getLabel: (TransactionCategory category) => category.name,
+      getSelected: (TransactionCategory category) =>
+          selectedCategories.contains(category.categoryPk),
+      onSelect: tapCategory,
+      getAvatar: (TransactionCategory category) => CategoryIcon(
+        categoryPk: category.categoryPk,
+        category: category,
+        size: 22,
+        sizePadding: 8,
+        noBackground: true,
+        canEditByLongPress: false,
+        margin: EdgeInsetsDirectional.zero,
+      ),
+    );
+  }
+
   //find the selected category using selectedCategory
   @override
   Widget build(BuildContext context) {
@@ -181,38 +241,7 @@ class _SelectCategoryState extends State<SelectCategory> {
                       sizePadding: 28,
                       correctionEmojiPaddingBottom: 5,
                       label: widget.labelIcon,
-                      onTap: () {
-                        if (widget.nextWithCategory != null) {
-                          widget.nextWithCategory!(category);
-                        }
-                        if (widget.setSelectedCategory != null) {
-                          widget.setSelectedCategory!(category);
-                          setState(() {
-                            selectedCategories = [];
-                            selectedCategories.add(category.categoryPk);
-                          });
-                          Future.delayed(Duration(milliseconds: 70), () {
-                            if (widget.popRoute) popRoute(context, category);
-                            if (widget.next != null) {
-                              widget.next!();
-                            }
-                          });
-                        } else if (widget.setSelectedCategories != null) {
-                          // print(selectedCategories);
-                          if (selectedCategories
-                              .contains(category.categoryPk)) {
-                            setState(() {
-                              selectedCategories.remove(category.categoryPk);
-                            });
-                            widget.setSelectedCategories!(selectedCategories);
-                          } else {
-                            setState(() {
-                              selectedCategories.add(category.categoryPk);
-                            });
-                            widget.setSelectedCategories!(selectedCategories);
-                          }
-                        }
-                      },
+                      onTap: () => tapCategory(category),
                       outline: selectedCategories.contains(category.categoryPk),
                     ),
                   );
@@ -227,7 +256,34 @@ class _SelectCategoryState extends State<SelectCategory> {
                   height: children.length <= 0
                       ? 0
                       : widget.horizontalListViewHeight,
-                  child: ListView(
+                  child: Row(
+                    children: [
+                      if (showsBrowseBox(children.length,
+                          from: browseCategoriesFrom))
+                        BrowseBox(
+                          key: const ValueKey("browse-box"),
+                          expandIcon: appStateSettings["outlinedIcons"]
+                              ? Icons.expand_more_outlined
+                              : Icons.expand_more_rounded,
+                          onTap: () => openItemPickerSheet<TransactionCategory>(
+                            context,
+                            () => categorySheetConfig(
+                              [
+                                for (TransactionCategory category
+                                    in snapshot.data!)
+                                  if ((widget.categoryFks == null ||
+                                          widget.categoryFks!
+                                              .contains(category.categoryPk)) &&
+                                      (widget.hideCategoryFks == null ||
+                                          !widget.hideCategoryFks!
+                                              .contains(category.categoryPk)))
+                                    category,
+                              ],
+                            ),
+                          ),
+                        ),
+                      Expanded(
+                        child: ListView(
                     addAutomaticKeepAlives: true,
                     clipBehavior: Clip.none,
                     scrollDirection: Axis.horizontal,
@@ -277,6 +333,9 @@ class _SelectCategoryState extends State<SelectCategory> {
                             ),
                     ],
                   ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
@@ -321,7 +380,7 @@ class _SelectCategoryState extends State<SelectCategory> {
                     margin: EdgeInsetsDirectional.zero,
                     label: widget.labelIcon,
                     onTap: () {
-                      if (widget.nextWithCategory != null) {
+                if (widget.nextWithCategory != null) {
                         widget.nextWithCategory!(category);
                       }
                       if (widget.setSelectedCategory != null) {

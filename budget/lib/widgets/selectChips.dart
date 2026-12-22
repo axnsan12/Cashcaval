@@ -35,6 +35,7 @@ class SelectChips<T> extends StatefulWidget {
     this.extraWidgetBeforeSticky = false,
     this.backgroundColor,
     this.maxLabelWidth,
+    this.compact = false,
   });
   final List<T> items;
   final bool Function(T) getSelected;
@@ -56,6 +57,8 @@ class SelectChips<T> extends StatefulWidget {
   final Color? backgroundColor;
   // Keeps each label on one line, cut with an ellipsis past this width.
   final double? maxLabelWidth;
+  // Draws smaller chips, 28 dp tall with a 13 pt label instead of 15 pt.
+  final bool compact;
 
   @override
   State<SelectChips<T>> createState() => _SelectChipsState<T>();
@@ -160,16 +163,29 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
                               ],
                             ),
                       labelPadding: avatar == null
-                          ? null
+                          ? (widget.compact
+                              // Sets how far the text sits from the side borders. A selected chip
+                              // has the check mark at its start.
+                              ? EdgeInsetsDirectional.only(
+                                  start: selected ? 4 : 10, end: 10)
+                              : null)
                           : EdgeInsetsDirectional.only(
                               start: 5, end: 10, top: 1, bottom: 1),
                       padding: avatar == null
-                          ? null
+                          ? (widget.compact
+                              ? EdgeInsetsDirectional.only(
+                                  start: selected ? 4 : 0,
+                                  top: 5.5,
+                                  bottom: 5.5)
+                              : null)
                           : EdgeInsetsDirectional.only(
                               start: 10, top: 7, bottom: 7),
                       showCheckmark: widget.allowMultipleSelected == true &&
                           avatar == null,
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: widget.compact
+                          ? const VisualDensity(horizontal: 0, vertical: -3)
+                          : null,
                       backgroundColor: widget.backgroundColor,
                       selectedColor: widget.getCustomSelectedColor != null &&
                               widget.getCustomSelectedColor!(item) != null
@@ -197,14 +213,14 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
                       label: widget.maxLabelWidth == null
                           ? TextFont(
                               text: label,
-                              fontSize: 15,
+                              fontSize: widget.compact ? 13 : 15,
                             )
                           : ConstrainedBox(
                               constraints: BoxConstraints(
                                   maxWidth: widget.maxLabelWidth!),
                               child: TextFont(
                                 text: label,
-                                fontSize: 15,
+                                fontSize: widget.compact ? 13 : 15,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -225,6 +241,12 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
         widget.extraWidgetAfter ?? SizedBox.shrink(),
     ];
 
+    // The chip that sizes the row. A sticky leading widget is outside the list, so the list starts with a chip.
+    int firstChipIndex =
+        widget.extraWidgetBefore != null && widget.extraWidgetBeforeSticky == false
+            ? 1
+            : 0;
+
     EdgeInsetsDirectional scrollPadding = widget.padding ??
         EdgeInsetsDirectional.only(
           start: widget.extraWidgetBeforeSticky == true &&
@@ -238,7 +260,7 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
       padding: const EdgeInsetsDirectional.only(bottom: 8),
       child: Stack(
         children: [
-          children.length > 0
+          children.length > firstChipIndex
               ? IgnorePointer(
                   child: Visibility(
                     maintainSize: true,
@@ -252,10 +274,7 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
                             heightOfScroll = size.height;
                           });
                         },
-                        child: widget.extraWidgetBefore == null &&
-                                widget.extraWidgetBeforeSticky == false
-                            ? children[0]
-                            : children[1],
+                        child: children[firstChipIndex],
                       ),
                     ),
                   ),

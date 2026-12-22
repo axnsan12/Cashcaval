@@ -20,6 +20,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/colors.dart';
 import 'package:provider/provider.dart';
+import 'package:budget/widgets/browsableChips.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/amountRangeSlider.dart';
 
@@ -828,7 +829,8 @@ class _TransactionFiltersSelectionState
             },
           ),
 
-        SelectChips(
+        BrowsableChips(
+          title: "accounts".tr(),
           items: Provider.of<AllWallets>(context).list,
           onLongPress: (TransactionWallet? item) {
             pushRoute(
@@ -869,7 +871,8 @@ class _TransactionFiltersSelectionState
         ),
 
         if (Provider.of<AllTags>(context).list.isNotEmpty)
-          SelectChips(
+          BrowsableChips(
+            title: "tags".tr(),
             items: Provider.of<AllTags>(context).list,
             getLabel: (Tag item) => item.name,
             onSelected: (Tag item) {
@@ -921,7 +924,8 @@ class _TransactionFiltersSelectionState
                   //         .contains(item);
                   //   },
                   // ),
-                  SelectChips(
+                  BrowsableChips(
+                    title: "budgets".tr(),
                     items: [null, ...snapshot.data!],
                     onLongPress: (Budget? item) {
                       pushRoute(
@@ -978,7 +982,8 @@ class _TransactionFiltersSelectionState
             if (snapshot.hasData) {
               return Column(
                 children: [
-                  SelectChips(
+                  BrowsableChips(
+                    title: "budgets".tr(),
                     items: snapshot.data!,
                     onLongPress: (Budget? item) {
                       pushRoute(
@@ -1036,7 +1041,8 @@ class _TransactionFiltersSelectionState
             if (snapshot.data != null && snapshot.data!.length <= 0)
               return SizedBox.shrink();
             if (snapshot.hasData) {
-              return SelectChips(
+              return BrowsableChips(
+                title: "goals".tr(),
                 items: [null, ...snapshot.data!],
                 onLongPress: (Objective? item) {
                   pushRoute(
@@ -1093,7 +1099,8 @@ class _TransactionFiltersSelectionState
             if (snapshot.data != null && snapshot.data!.length <= 0)
               return SizedBox.shrink();
             if (snapshot.hasData) {
-              return SelectChips(
+              return BrowsableChips(
+                title: "loans".tr(),
                 items: [null, ...snapshot.data!],
                 onLongPress: (Objective? item) {
                   pushRoute(

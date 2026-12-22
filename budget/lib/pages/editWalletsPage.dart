@@ -12,6 +12,7 @@ import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/noResults.dart';
+import 'package:budget/widgets/itemPickerSheet.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
@@ -549,76 +550,55 @@ Future<TransactionWallet?> selectWalletPopup(
                 child: NoResults(message: "no-accounts-found".tr()),
               );
             }
-            return RadioItems(
-              getSelected: (Object? object) {
-                TransactionWallet? wallet;
-                if (object is WalletWithDetails) wallet = object.wallet;
-                if (wallet?.walletPk == selectedWallet?.walletPk) return true;
-                return false;
-              },
-              items: walletsWithoutOneDeleted,
-              colorFilter: (Object? object) {
-                TransactionWallet? wallet;
-                if (object is WalletWithDetails) wallet = object.wallet;
-                if (wallet == null) return null;
-                return dynamicPastel(
-                  context,
-                  lightenPastel(
-                    HexColor(
-                      wallet.colour,
+            // The list of accounts, with a search field from accountSearchFrom accounts on.
+            return ItemPickerSheet<WalletWithDetails>(
+              embedded: true,
+              config: () => ItemPickerConfig<WalletWithDetails>(
+                title: title ?? "select-account".tr(),
+                items: walletsWithoutOneDeleted,
+                multiSelect: false,
+                searchFrom: accountSearchFrom,
+                getSelected: (WalletWithDetails item) =>
+                    item.wallet.walletPk == selectedWallet?.walletPk,
+                getLabel: (WalletWithDetails item) => currencyOnly
+                    ? item.wallet.currency?.allCaps ?? ""
+                    : item.wallet.name,
+                getSearchText: (WalletWithDetails item) =>
+                    item.wallet.name + " " + (item.wallet.currency ?? ""),
+                getAvatar: (WalletWithDetails item) => Container(
+                  width: 14,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: HexColor(
+                      item.wallet.colour,
                       defaultColor: Theme.of(context).colorScheme.primary,
                     ),
-                    amount: 0.2,
                   ),
-                  amount: 0.1,
-                );
-              },
-              displayFilter: (Object? object) {
-                TransactionWallet? wallet;
-                if (object is WalletWithDetails) wallet = object.wallet;
-                if (currencyOnly) {
-                  return (wallet?.currency ?? "").allCaps;
-                }
-                return wallet?.name ?? "";
-              },
-              getEndInfo: currencyOnly
-                  ? null
-                  : (Object? object) {
-                      TransactionWallet? wallet;
-                      double totalSpent = 0;
-                      if (object is WalletWithDetails) {
-                        wallet = object.wallet;
-                        totalSpent = object.totalSpent ?? 0;
-                      }
-                      return convertToMoney(
-                        Provider.of<AllWallets>(context),
-                        totalSpent,
-                        finalNumber: totalSpent,
-                        currencyKey: wallet?.currency,
-                        decimals: wallet?.decimals,
-                        addCurrencyName: true,
-                      );
-                    },
-              initial: selectedWallet,
-              onChanged: (Object? object) {
-                TransactionWallet? wallet;
-                if (object is WalletWithDetails) wallet = object.wallet;
-                popRoute(context, wallet);
-              },
-              onLongPress: (Object? object) {
-                TransactionWallet? wallet;
-                if (object is WalletWithDetails) wallet = object.wallet;
-                if (allowEditWallet)
-                  pushRoute(
-                    context,
-                    AddWalletPage(
-                      routesToPopAfterDelete: allowDeleteWallet == false
-                          ? RoutesToPopAfterDelete.PreventDelete
-                          : RoutesToPopAfterDelete.One,
-                      wallet: wallet,
-                    ),
-                  );
-              },
+                ),
+                getEndInfo: currencyOnly
+                    ? null
+                    : (WalletWithDetails item) => convertToMoney(
+                          Provider.of<AllWallets>(context),
+                          item.totalSpent ?? 0,
+                          finalNumber: item.totalSpent ?? 0,
+                          currencyKey: item.wallet.currency,
+                          decimals: item.wallet.decimals,
+                          addCurrencyName: true,
+                        ),
+                onSelect: (WalletWithDetails item) {},
+                onLongPress: !allowEditWallet
+                    ? null
+                    : (WalletWithDetails item) => pushRoute(
+                          context,
+                          AddWalletPage(
+                            routesToPopAfterDelete: allowDeleteWallet == false
+                                ? RoutesToPopAfterDelete.PreventDelete
+                                : RoutesToPopAfterDelete.One,
+                            wallet: item.wallet,
+                          ),
+                        ),
+              ),
             );
           } else {
             return SizedBox.shrink();
@@ -628,6 +608,7 @@ Future<TransactionWallet?> selectWalletPopup(
     ),
   );
 
+  if (wallet is WalletWithDetails) return wallet.wallet;
   if (wallet is TransactionWallet) return wallet;
   return null;
 }
