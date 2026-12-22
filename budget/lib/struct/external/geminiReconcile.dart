@@ -106,7 +106,9 @@ class ReconcileInput {
     this.cashcaval = const [],
     this.others = const [],
     this.knownNames = const [],
-  }) : byToken = {
+    int? maskSeed,
+  }) : maskSeed = maskSeed ?? Random.secure().nextInt(0x7fffffff),
+       byToken = {
           for (ReconcileRow row in [...banks, ...cashcaval, ...others]) row.token: row,
         };
 
@@ -125,6 +127,9 @@ class ReconcileInput {
   final List<ReconcileRow> others;
   // The names of the people in the account's bank rows, as the bank printed them.
   final List<String> knownNames;
+  // Seeds the replacements of the long numbers. It is random and stays on the device, so the
+  // replacements can't be undone, and every request built from this input shows the same ones.
+  final int maskSeed;
   final Map<String, ReconcileRow> byToken;
 
   // Half a minor unit of the account's currency.
@@ -170,24 +175,33 @@ RegExp _wordPattern(String word) => RegExp(
       unicode: true,
     );
 
-// Replaces the people's names in texts with placeholders, "Person 1", "Person 2", …. A name's parts
-// each get the name's placeholder, so a first name alone is hidden too.
+final RegExp _word = RegExp(r"[\p{L}\p{N}]+", unicode: true);
+
+// How many people a placeholder names at most. A word that more people share becomes "a person".
+const int _maxPeopleInPlaceholder = 3;
+
+// Replaces the people's names in texts with placeholders, "Person 1", "Person 2", …. A person has the
+// same placeholder in every text, for the whole name in any word order and for a part of it alone. A
+// part that several people share becomes "Person 1 or Person 2".
 class NamePseudonymiser {
   NamePseudonymiser(Iterable<String> names) {
-    int number = 0;
     Set<String> seen = {};
     for (String name in names) {
-      List<String> words = _nameWords(name);
-      if (words.isEmpty || !seen.add(words.join(" "))) continue;
-      number++;
-      _placeholders.add(("Person $number", words));
-      _originals["Person $number"] = name.trim();
+      Set<String> words = _nameWords(name).toSet();
+      if (words.isEmpty || !seen.add((words.toList()..sort()).join(" "))) continue;
+      _people.add(words);
+      int person = _people.length;
+      _originals["Person $person"] = name.trim();
+      for (String word in words) {
+        _owners.putIfAbsent(word, () => {}).add(person);
+      }
     }
-    // Longer names first, so a full name is replaced before a part of it.
-    _placeholders.sort((a, b) => b.$2.join(" ").length.compareTo(a.$2.join(" ").length));
   }
 
-  final List<(String, List<String>)> _placeholders = [];
+  // The words of each person's name. Person 1 comes first.
+  final List<Set<String>> _people = [];
+  // The people whose name holds a word.
+  final Map<String, Set<int>> _owners = {};
   final Map<String, String> _originals = {};
 
   // Puts the names back in place of the placeholders in `text`, for what the user reads on this
@@ -197,41 +211,45 @@ class NamePseudonymiser {
         (m) => _originals[m[0]!] ?? m[0]!,
       );
 
+  // Reads each run of name words that can belong to one person together, so a first name that two
+  // people share still names the right one when the surname follows it.
   String apply(String text) {
-    String result = text;
-    for ((String, List<String>) entry in _placeholders) {
-      List<String> words = entry.$2;
-      // The whole name first, so "Tudor Sava" becomes one placeholder and not two.
-      if (words.length > 1) {
-        result = _replace(
-          result,
-          RegExp(
-            r"(?<![\p{L}\p{N}])" +
-                words.map(RegExp.escape).join(r"[^\p{L}\p{N}]+") +
-                r"(?![\p{L}\p{N}])",
-            unicode: true,
-          ),
-          entry.$1,
-        );
-      }
-      for (String word in words) {
-        result = _replace(result, _wordPattern(word), entry.$1);
-      }
-    }
-    return result;
-  }
-
-  // Replaces the matches of `pattern`, which is written for folded text, in `text`.
-  static String _replace(String text, RegExp pattern, String placeholder) {
+    // The folded text has the length of `text`, so a position in one is the position in the other.
+    String folded = _fold(text);
+    List<Match> words = _word.allMatches(folded).toList();
     StringBuffer out = StringBuffer();
     int from = 0;
-    for (Match m in pattern.allMatches(_fold(text))) {
-      out.write(text.substring(from, m.start));
-      out.write(placeholder);
-      from = m.end;
+    int i = 0;
+    while (i < words.length) {
+      Set<int>? people = _owners[words[i][0]!];
+      if (people == null) {
+        i++;
+        continue;
+      }
+      Set<String> used = {words[i][0]!};
+      int next = i + 1;
+      while (next < words.length) {
+        Set<int> both = people!.intersection(_owners[words[next][0]!] ?? const {});
+        if (both.isEmpty) break;
+        people = both;
+        used.add(words[next][0]!);
+        next++;
+      }
+      out.write(text.substring(from, words[i].start));
+      out.write(_placeholderOf(people!, used));
+      from = words[next - 1].end;
+      i = next;
     }
     out.write(text.substring(from));
     return out.toString();
+  }
+
+  String _placeholderOf(Set<int> people, Set<String> used) {
+    // "Ana Pop" is Ana Pop, also when an Ana Maria Pop is known.
+    List<int> exact = [for (int p in people) if (_people[p - 1].length == used.length) p];
+    List<int> named = exact.length == 1 ? exact : (people.toList()..sort());
+    if (named.length > _maxPeopleInPlaceholder) return "a person";
+    return [for (int p in named) "Person $p"].join(" or ");
   }
 }
 
@@ -247,9 +265,16 @@ List<String> findNameLeaks(Iterable<String> texts, Iterable<String> names) {
   return leaks;
 }
 
-// Returns the names that a request still holds in its data parts.
-List<String> reconcileRequestLeaks(GeminiRequest request, Iterable<String> names) =>
-    findNameLeaks(request.data, names);
+// A row of a data part, with its text in group 1.
+final RegExp _rowOfRequest = RegExp(r"^[xco]\d+ \| -?\d+ \| -?[\d.]+ \| (.*)$");
+
+// Returns the names that the row texts of a request still hold. The other lines and the placeholders
+// are Cashcaval's own words, so a person called Ron is no leak in "Currency: RON".
+List<String> reconcileRequestLeaks(GeminiRequest request, Iterable<String> names) => findNameLeaks([
+      for (String part in request.data)
+        for (String line in part.split("\n"))
+          if (_rowOfRequest.firstMatch(line) case Match row) row[1]!.replaceAll(_placeholder, ""),
+    ], names);
 
 // The request.
 
@@ -268,25 +293,41 @@ class ReconcileLabels {
   final String other;
 }
 
+// The line that tells Gemini how to read the texts.
+const String _hiddenLine = "Hidden in the texts: names of people and long numbers";
+
 String _amountText(double amount, int decimals) => amount.toStringAsFixed(decimals);
 
 // A name's placeholder in a text that NamePseudonymiser.apply returned.
 final RegExp _placeholder = RegExp(r"Person \d{1,4}(?!\d)");
 
-// Hides the people's names in `text`, masks its long numbers and shortens it to one line. The mask
-// skips the placeholders, so "Person 1" followed by a phone number stays "Person 1".
-String hideReconcileText(String text, NamePseudonymiser names) {
+// Hides the people's names and the long numbers in the texts of one request.
+class ReconcileHiding {
+  ReconcileHiding(Iterable<String> names, {required int seed})
+      : _names = NamePseudonymiser(names),
+        _numbers = NumberMask(
+          seed: seed,
+          minRun: reconcileMaskedRun,
+          minGrouped: reconcileMaskedGrouped,
+        );
+
+  final NamePseudonymiser _names;
+  final NumberMask _numbers;
+
+  // The number mask skips the placeholders, so "Person 1" followed by a phone number stays "Person 1".
+  String apply(String text) =>
+      _names.apply(text).splitMapJoin(_placeholder, onNonMatch: _numbers.apply);
+}
+
+// Returns `text` as a row sends it: on one line, with `hiding` applied, and shortened.
+String reconcileText(String text, ReconcileHiding hiding) {
   String line = text.replaceAll(RegExp(r"[\r\n|]+"), " ").replaceAll(RegExp(r"\s+"), " ").trim();
-  line = names.apply(line).splitMapJoin(
-        _placeholder,
-        onNonMatch: (part) => maskDigits(part,
-            seed: 7, minRun: reconcileMaskedRun, minGrouped: reconcileMaskedGrouped),
-      );
+  line = hiding.apply(line);
   if (line.length > reconcileTextLimit) line = line.substring(0, reconcileTextLimit).trimRight();
   return line;
 }
 
-String _rowLine(ReconcileRow row, ReconcileInput input, NamePseudonymiser names) {
+String _rowLine(ReconcileRow row, ReconcileInput input, ReconcileHiding hiding) {
   // Calendar days between two dates, counted in UTC so a clock change doesn't shorten a day.
   DateTime a = DateTime.utc(row.date.year, row.date.month, row.date.day);
   DateTime b = DateTime.utc(input.anchorDay.year, input.anchorDay.month, input.anchorDay.day);
@@ -295,12 +336,12 @@ String _rowLine(ReconcileRow row, ReconcileInput input, NamePseudonymiser names)
     row.token,
     day.toString(),
     _amountText(row.amount, input.decimals),
-    hideReconcileText(row.text, names),
+    reconcileText(row.text, hiding),
   ].join(" | ");
 }
 
-String _table(String title, List<ReconcileRow> rows, ReconcileInput input, NamePseudonymiser names) =>
-    ["$title (${rows.length})", for (ReconcileRow row in rows) _rowLine(row, input, names)]
+String _table(String title, List<ReconcileRow> rows, ReconcileInput input, ReconcileHiding hiding) =>
+    ["$title (${rows.length})", for (ReconcileRow row in rows) _rowLine(row, input, hiding)]
         .join("\n");
 
 // Returns the request that asks Gemini to pair `input`'s rows. Both the Ask Gemini sheet, the Prompt
@@ -310,7 +351,7 @@ GeminiRequest buildReconcileRequest(
   required String model,
   ReconcileLabels labels = const ReconcileLabels(),
 }) {
-  NamePseudonymiser names = NamePseudonymiser(input.knownNames);
+  ReconcileHiding hiding = ReconcileHiding(input.knownNames, seed: input.maskSeed);
   List<(String, String)> parts = [
     (
       labels.context,
@@ -319,19 +360,20 @@ GeminiRequest buildReconcileRequest(
             ? "Difference to explain: none given"
             : "Difference to explain: ${_amountText(input.difference!, input.decimals)}",
         "Currency: ${input.currency.toUpperCase()}",
+        _hiddenLine,
       ].join("\n"),
     ),
     if (input.banks.isNotEmpty)
-      (labels.bank, _table("Bank rows not in Cashcaval", input.banks, input, names)),
+      (labels.bank, _table("Bank rows not in Cashcaval", input.banks, input, hiding)),
     if (input.cashcaval.isNotEmpty)
       (
         labels.cashcaval,
-        _table("Cashcaval transactions not linked to a bank row", input.cashcaval, input, names),
+        _table("Cashcaval transactions not linked to a bank row", input.cashcaval, input, hiding),
       ),
     if (input.others.isNotEmpty)
       (
         labels.other,
-        _table("Transactions of other accounts with the same amount", input.others, input, names),
+        _table("Transactions of other accounts with the same amount", input.others, input, hiding),
       ),
   ];
   return GeminiRequest(

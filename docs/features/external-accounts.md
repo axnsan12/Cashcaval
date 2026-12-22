@@ -2274,15 +2274,22 @@ confirms the preview of parsed rows before anything is stored.
   unlinked Cashcaval entries after the anchor (at most 100 each, nearest first), each as one line
   `token | day | amount | text`. The token is `x1…` for a bank row, `c1…` for an entry of the account and
   `o1…` for a transaction of another account, instead of the key. The day counts from the anchor day
-  instead of the date. The text is at most 80 characters. Names of people are replaced by placeholders
-  ("Person 1"), long numbers are masked with the digit mask, and a leak check refuses
-  to send while a known person's name remains. A long number has 5 digits or more in a row, or 9 or
-  more in groups with a single space or dash between them ("1234 5678 9012 3456", "0722-123-456"), so
-  a date stays readable. Digit groups that the bank prints after a person's name are not part of the
-  name: the mask covers them, and the leak check ignores them. The people are the counterparties of the account's bank
-  rows that look like a person (§5.6, rows from people); merchants and titles go as they are, because
-  the pairing needs them. The leak check runs when the request is built and again in the send path, and
-  a request that fails it is not sent.
+  instead of the date. The text is at most 80 characters.
+- Hidden: names of people become placeholders ("Person 1"), and long numbers become other numbers. A
+  person or a number has the same replacement in every row, so Gemini still sees which rows share one,
+  and the request says that they are hidden.
+  - The people are the counterparties of the account's bank rows that look like a person (§5.6, rows
+    from people). Merchants and titles go as they are, because the pairing needs them. The words of a
+    name are read together: two people who share a name keep their own placeholders, and the shared part
+    alone becomes "Person 1 or Person 2" ("a person" when more than three share it). A nickname that is
+    no part of the bank's name stays as it is, and Gemini can't tell whose it is.
+  - A long number has 5 digits or more in a row, or 9 or more in groups with a single space or dash
+    between them ("1234 5678 9012 3456", "0722-123-456"), so a date stays readable. `NumberMask`
+    (`digitMask.dart`) draws the replacements from a random seed of the request that stays on the
+    device, so nobody can undo them from the source code. Digit groups that the bank prints after a
+    person's name are not part of the name: the mask covers them.
+  - A leak check refuses to send while the text of a row holds a known person's name. It runs when the
+    request is built and again in the send path.
 - The answer: a list of suggestions, each a kind (`link`, `group`, `duplicate`, `missing`,
   `wrong_account`), the tokens it uses, a reason, and optionally the amount it explains, and after
   them a `summary`: two to four plain sentences for the user about why the balances differ, naming

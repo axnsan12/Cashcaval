@@ -135,9 +135,12 @@ void main() {
   setUpAll(setUpStatementTests);
 
   group('long numbers', () {
+    NumberMask mask({int seed = 3}) =>
+        NumberMask(seed: seed, minRun: reconcileMaskedRun, minGrouped: reconcileMaskedGrouped);
+
     test('changes every digit of a long run and keeps the rest', () {
       String text = "RO49AAAA1B31007593840000";
-      String masked = maskDigits(text, seed: 3, minRun: reconcileMaskedRun);
+      String masked = mask().apply(text);
       expect(masked.length, text.length);
       // The short digit runs stay; the long run of 14 digits changes digit by digit.
       expect(masked.substring(0, 10), text.substring(0, 10));
@@ -149,17 +152,58 @@ void main() {
 
     test('keeps short numbers, separators and signs, and is repeatable', () {
       String text = "pos 4821 -1,284.60 ref 123456789";
-      String masked = maskDigits(text, seed: 1, minRun: reconcileMaskedRun);
+      String masked = mask().apply(text);
       expect(masked.substring(0, text.length - 9), text.substring(0, text.length - 9));
       expect(masked.length, text.length);
       expect(masked.substring(text.length - 9), isNot(text.substring(text.length - 9)));
-      expect(maskDigits(text, seed: 1, minRun: reconcileMaskedRun), masked);
+      expect(mask().apply(text), masked);
+      expect(mask(seed: 4).apply(text), isNot(masked));
+    });
+
+    test('a number has one replacement in every text, whatever stands around it', () {
+      NumberMask one = mask();
+      String number = one.apply("invoice 90314477").split(" ").last;
+      expect(number, isNot("90314477"));
+      for (String text in [
+        "PlumbFix auth 55182201 invoice 90314477",
+        "90314477 paid",
+        "invoice 90314477 12",
+        "invoice 2026 90314477",
+        "INV90314477",
+      ]) {
+        expect(one.apply(text), contains(number), reason: text);
+      }
+      expect(one.apply("invoice 90314478"), isNot(contains(number)));
+    });
+
+    test('the grouping of a number does not matter', () {
+      NumberMask one = mask();
+      String digits(String text) => text.replaceAll(RegExp(r"\D"), "");
+      String plain = one.apply("RO 1234567890123456");
+      expect(digits(one.apply("1234 5678 9012 3456")), digits(plain));
+      expect(digits(one.apply("1234-5678-9012-3456")), digits(plain));
+    });
+
+    test('different numbers have different replacements', () {
+      NumberMask one = mask();
+      Set<String> replaced = {for (int i = 10000; i < 11000; i++) one.apply("$i")};
+      expect(replaced, hasLength(1000));
+    });
+
+    test('each request draws its own replacements', () {
+      ReconcileInput input() => ReconcileInput(
+            accountPk: "acc", currency: "ron", decimals: 2, anchorDay: anchor, difference: null,
+            banks: [bank("x1", 3, -5.00, "invoice 90314477 ref 7712345678901234")]);
+      ReconcileInput first = input();
+      List<String> sent(ReconcileInput input) => buildReconcileRequest(input, model: "m").data;
+      expect(sent(first), sent(first), reason: "the sheet and the send path show the same text");
+      expect(sent(first), isNot(sent(input())));
     });
   });
 
   group('numbers printed in groups', () {
     String hidden(String text, [List<String> names = const []]) =>
-        hideReconcileText(text, NamePseudonymiser(names));
+        reconcileText(text, ReconcileHiding(names, seed: 7));
     String digits(String text) => text.replaceAll(RegExp(r"\D"), "");
 
     for (String number in [
@@ -203,11 +247,6 @@ void main() {
       }
     });
 
-    test('without minGrouped, groups are masked by their own length only', () {
-      expect(maskDigits("0722 123 456", seed: 1, minRun: reconcileMaskedRun), "0722 123 456");
-      expect(maskDigits("0722 123 456", seed: 1), isNot(contains("123")));
-    });
-
     test('a number after a name leaves the name\'s placeholder alone', () {
       String masked = hidden("Tudor Sava 0722 123 456", ["Ana Pop", "Tudor Sava"]);
       expect(masked, startsWith("Person 2 "));
@@ -243,6 +282,44 @@ void main() {
       expect(names.apply("from sava, thanks"), "from Person 1, thanks");
       expect(names.apply("stefan turcanu"), "Person 2");
       expect(names.apply("GadgetHub"), "GadgetHub");
+      expect(names.apply("Sava Tudor"), "Person 1", reason: "the order of the words does not matter");
+      expect(names.apply("Tudor, Stefan"), "Person 1, Person 2");
+    });
+
+    test('people who share a name keep their own placeholders', () {
+      List<String> family = ["Vasile Munteanu", "Ioana Munteanu", "Andrei Popa", "Andrei Stancu"];
+      NamePseudonymiser names = NamePseudonymiser(family);
+      for (int i = 0; i < family.length; i++) {
+        String person = "Person ${i + 1}";
+        expect(names.apply("${family[i]} · transfer"), "$person · transfer");
+        expect(names.apply("${family[i].split(" ").reversed.join(" ")} pizza"), "$person pizza");
+        expect(names.restore("$person paid."), "${family[i]} paid.");
+      }
+      // The shared part alone can be either of them.
+      expect(names.apply("Munteanu rent"), "Person 1 or Person 2 rent");
+      expect(names.apply("andrei"), "Person 3 or Person 4");
+      expect(names.apply("Ioana"), "Person 2");
+    });
+
+    test('a name inside a longer name is its own person', () {
+      NamePseudonymiser names = NamePseudonymiser(["Ana Maria Pop", "Ana Pop"]);
+      expect(names.apply("Ana Pop"), "Person 2");
+      expect(names.apply("Ana Maria Pop"), "Person 1");
+      expect(names.apply("Pop Maria"), "Person 1");
+      expect(names.apply("Ana"), "Person 1 or Person 2");
+    });
+
+    test('one person printed in two word orders is one person', () {
+      NamePseudonymiser names = NamePseudonymiser(["TUDOR SAVA", "Sava Tudor", "Ana Pop"]);
+      expect(names.apply("Tudor"), "Person 1");
+      expect(names.apply("Ana"), "Person 2");
+    });
+
+    test('a name that many people share becomes "a person"', () {
+      NamePseudonymiser names =
+          NamePseudonymiser(["Maria Pop", "Maria Dinu", "Maria Lazar", "Maria Toma"]);
+      expect(names.apply("Maria gift"), "a person gift");
+      expect(names.apply("Maria Toma gift"), "Person 4 gift");
     });
 
     test('placeholders in a text are replaced by the names again', () {
@@ -265,6 +342,22 @@ void main() {
       expect(findNameLeaks(["Tudorache"], ["Tudor Sava"]), isEmpty);
       expect(findNameLeaks(["Person 1 paid"], ["Tudor Sava"]), isEmpty);
     });
+
+    test('Cashcaval\'s own words in a request are no leak', () {
+      List<String> people = ["Ron Long", "Bank Rows", "Ana Person"];
+      ReconcileInput input = ReconcileInput(
+        accountPk: "acc", currency: "ron", decimals: 2, anchorDay: anchor, difference: null,
+        banks: [bank("x1", 3, -5.00, "Ron Long · transfer"), bank("x2", 3, -6.00, "Ana Person")],
+        cashcaval: [own("c1", 3, -5.00, "Ron lunch")],
+        knownNames: people,
+      );
+      GeminiRequest request = buildReconcileRequest(input, model: "m");
+      expect(request.data.first, contains("Currency: RON"));
+      expect(request.data.join("\n"), contains("Person 1 · transfer"));
+      expect(reconcileRequestLeaks(request, people), isEmpty);
+      GeminiRequest leaking = request.copyWith(data: [...request.data, "c2 | 9 | -5.00 | for ron"]);
+      expect(reconcileRequestLeaks(leaking, people), ["Ron Long"]);
+    });
   });
 
   group('request', () {
@@ -274,6 +367,7 @@ void main() {
       expect(request.instructions, geminiPrompt(GeminiPurpose.reconcile));
       String all = request.data.join("\n");
       expect(request.data.first, startsWith("Difference to explain: -31.80"));
+      expect(request.data.first, contains("Hidden in the texts: names of people and long numbers"));
       expect(all, contains("x1 | 3 | -49.90 | GadgetHub"));
       expect(all, contains("c4 | 9 | -11.50 | Interest"));
       expect(all, contains("o1 | 7 | -84.00 | FreshMart"));

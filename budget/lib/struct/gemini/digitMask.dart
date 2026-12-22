@@ -5,6 +5,19 @@ import 'dart:math' as math;
 // separators, signs, spaces, letters, the length of every number and the shape of every date, so a
 // template drafted on the masked text still fits the real text.
 
+// Returns `text` with every digit changed to another digit. The same `seed` gives the same result, so
+// the text the sheet shows is the text the request sends.
+String maskDigits(String text, {int seed = 0}) {
+  math.Random random = math.Random(seed);
+  return text.replaceAllMapped(_digit, (m) => _otherDigit(m[0]!, random));
+}
+
+final RegExp _digit = RegExp(r"\d");
+
+// Adds 1 to 9, so the digit always changes.
+String _otherDigit(String digit, math.Random random) =>
+    ((int.parse(digit) + 1 + random.nextInt(9)) % 10).toString();
+
 // Digit groups with a single space or dash between them, as card numbers, phone numbers and IBANs are
 // printed. A group that starts a time such as "14:30" is not part of the number, so a date before a
 // time does not join it.
@@ -12,45 +25,57 @@ final RegExp _groupedDigits = RegExp(r"\d+(?:[ \-\u2010-\u2015](?!\d{1,2}:\d{2})
 
 final RegExp _nonDigits = RegExp(r"\D");
 
-// Returns `text` with every digit changed to another digit. Only digits in a run of at least `minRun`
-// consecutive digits change, so `minRun: 3` leaves a day or a month and masks a year or an
-// account number. With `minGrouped`, digit groups with a single space or dash between them also
-// change when they have at least that many digits together. The same `seed` gives the same result,
-// so the text the sheet shows is the text the request sends.
-String maskDigits(String text, {int seed = 0, int minRun = 1, int? minGrouped}) {
-  math.Random random = math.Random(seed);
-  List<Match> grouped = [
-    if (minGrouped != null)
-      for (Match m in _groupedDigits.allMatches(text))
-        if (m[0]!.replaceAll(_nonDigits, "").length >= minGrouped) m,
-  ];
-  StringBuffer masked = StringBuffer();
-  int i = 0;
-  while (i < text.length) {
-    if (!_isDigit(text.codeUnitAt(i))) {
-      masked.writeCharCode(text.codeUnitAt(i));
-      i++;
-      continue;
-    }
-    int end = i;
-    while (end < text.length && _isDigit(text.codeUnitAt(end))) {
-      end++;
-    }
-    bool mask = end - i >= minRun || grouped.any((m) => m.start <= i && i < m.end);
-    for (; i < end; i++) {
-      int code = text.codeUnitAt(i);
-      if (mask) {
-        // Adds 1 to 9, so the digit always changes.
-        masked.writeCharCode(0x30 + ((code - 0x30) + 1 + random.nextInt(9)) % 10);
-      } else {
-        masked.writeCharCode(code);
-      }
-    }
+// Replaces the long numbers in the texts of one request, such as card, phone and invoice numbers, and
+// keeps the shorter ones. A number is long with `minRun` digits in a row, or with `minGrouped` digits
+// in groups that a single space or dash separates.
+//
+// A number gets the same replacement in every text, however its digits are grouped, and another number
+// gets another one. A reader can then still see which texts share a number. The replacements follow
+// from `seed` and the order of the texts. A caller that must keep them secret passes a random seed.
+class NumberMask {
+  NumberMask({required int seed, required this.minRun, required this.minGrouped})
+      : _random = math.Random(seed),
+        _longRun = RegExp("\\d{$minRun,}");
+
+  final int minRun;
+  final int minGrouped;
+  final math.Random _random;
+  final RegExp _longRun;
+  // The replacement of each number, both as digits alone.
+  final Map<String, String> _replacements = {};
+  final Set<String> _used = {};
+
+  String apply(String text) => text.replaceAllMapped(_groupedDigits, (m) {
+        String group = m[0]!;
+        bool long = group.replaceAll(_nonDigits, "").length >= minGrouped;
+        // A long run is a number of its own, so "invoice 48210077 12" and "invoice 48210077" agree.
+        // The shorter runs between long ones form one number.
+        return group.splitMapJoin(
+          _longRun,
+          onMatch: (run) => _replace(run[0]!),
+          onNonMatch: (part) => long ? _replace(part) : part,
+        );
+      });
+
+  // Returns `printed` with the digits of its number's replacement, and its separators.
+  String _replace(String printed) {
+    String number = printed.replaceAll(_nonDigits, "");
+    if (number.isEmpty) return printed;
+    String replacement = _replacements.putIfAbsent(number, () => _draw(number));
+    int i = 0;
+    return printed.replaceAllMapped(_digit, (_) => replacement[i++]);
   }
-  return masked.toString();
+
+  String _draw(String number) {
+    String drawn = "";
+    // A short number has few replacements, so the search for an unused one ends.
+    for (int attempt = 0; attempt < 20; attempt++) {
+      drawn = number.replaceAllMapped(_digit, (m) => _otherDigit(m[0]!, _random));
+      if (_used.add(drawn)) break;
+    }
+    return drawn;
+  }
 }
 
-bool _isDigit(int code) => code >= 0x30 && code <= 0x39;
-
 // Returns whether `text` holds a digit.
-bool hasDigits(String text) => RegExp(r'\d').hasMatch(text);
+bool hasDigits(String text) => _digit.hasMatch(text);
