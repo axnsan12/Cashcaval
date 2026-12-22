@@ -195,6 +195,14 @@ class _TransactionsListLayoutSheetState
               : Icons.image_rounded,
         ),
         settingSwitch(
+          "transactionEntryShowPeople",
+          "show-people",
+          "show-people-description",
+          appStateSettings["outlinedIcons"]
+              ? Icons.people_outlined
+              : Icons.people_rounded,
+        ),
+        settingSwitch(
           "transactionEntryShowObjectivePercentage",
           "goal-progress",
           "goal-progress-description",

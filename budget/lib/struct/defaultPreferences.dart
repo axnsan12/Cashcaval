@@ -66,6 +66,8 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "androidFloatingTabBar": false,
     "transactionEntryShowTime": true,
     "transactionEntryShowTagIcon": true,
+    // Shows the @people chips of a transaction in lists.
+    "transactionEntryShowPeople": true,
     "transactionEntryShowObjectivePercentage": true,
     "useSubcategoryIcon": false,
     "fadeTransactionNameOverflows":

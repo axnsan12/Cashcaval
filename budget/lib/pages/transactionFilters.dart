@@ -20,7 +20,9 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/colors.dart';
 import 'package:provider/provider.dart';
+import 'package:budget/struct/labels.dart';
 import 'package:budget/widgets/browsableChips.dart';
+import 'package:budget/widgets/noteLabelWidgets.dart' show LabelFilterRow;
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/amountRangeSlider.dart';
 
@@ -41,6 +43,7 @@ class SearchFilters {
     // this.reoccurence,
     this.methodAdded = const [],
     this.tagPks = const [],
+    this.personPks = const [],
     this.amountRange,
     this.dateTimeRange,
     this.searchQuery,
@@ -68,6 +71,7 @@ class SearchFilters {
     // reoccurence = [];
     methodAdded = this.methodAdded.isEmpty ? [] : this.methodAdded;
     tagPks = this.tagPks.isEmpty ? [] : this.tagPks;
+    personPks = this.personPks.isEmpty ? [] : this.personPks;
   }
   //if the value is empty, it means all/ignore
   // think of it, if the tag is added it will be considered in the search
@@ -88,6 +92,8 @@ class SearchFilters {
   List<MethodAdded?> methodAdded;
   // Transactions with any of these tags.
   List<String> tagPks;
+  // Transactions with any of these people. A transaction must match the tags and the people both.
+  List<String> personPks;
   RangeValues? amountRange;
   DateTimeRange? dateTimeRange;
   String? searchQuery;
@@ -109,6 +115,7 @@ class SearchFilters {
     List<BudgetTransactionFilters>? budgetTransactionFilters,
     List<MethodAdded>? methodAdded,
     List<String>? tagPks,
+    List<String>? personPks,
     RangeValues? amountRange,
     DateTimeRange? dateTimeRange,
     bool forceSetDateTimeRange = false,
@@ -132,6 +139,7 @@ class SearchFilters {
           budgetTransactionFilters ?? this.budgetTransactionFilters,
       methodAdded: methodAdded ?? this.methodAdded,
       tagPks: tagPks ?? this.tagPks,
+      personPks: personPks ?? this.personPks,
       amountRange: amountRange ?? this.amountRange,
       dateTimeRange: forceSetDateTimeRange == true
           ? dateTimeRange
@@ -158,6 +166,7 @@ class SearchFilters {
     // reoccurence = [];
     methodAdded = [];
     tagPks = [];
+    personPks = [];
     amountRange = null;
     dateTimeRange = null;
     searchQuery = null;
@@ -181,6 +190,7 @@ class SearchFilters {
         // reoccurence == [] &&
         methodAdded.isEmpty &&
         tagPks.isEmpty &&
+        personPks.isEmpty &&
         amountRange == null &&
         (ignoreDateTimeRange == true || dateTimeRange == null) &&
         (ignoreSearchQuery == true || searchQuery == null) &&
@@ -271,6 +281,9 @@ class SearchFilters {
             break;
           case 'tagPks':
             tagPks.add(value);
+            break;
+          case 'personPks':
+            personPks.add(value);
             break;
           case 'amountRange':
             if (value == "null") {
@@ -379,6 +392,9 @@ class SearchFilters {
     }
     for (String element in tagPks) {
       outString += "tagPks:-:" + element + ":-:";
+    }
+    for (String element in personPks) {
+      outString += "personPks:-:" + element + ":-:";
     }
     outString += "amountRange:-:" + amountRange.toString() + ":-:";
     outString += "dateTimeRange:-:" + dateTimeRange.toString() + ":-:";
@@ -870,24 +886,6 @@ class _TransactionFiltersSelectionState
           },
         ),
 
-        if (Provider.of<AllTags>(context).list.isNotEmpty)
-          BrowsableChips(
-            title: "tags".tr(),
-            items: Provider.of<AllTags>(context).list,
-            getLabel: (Tag item) => item.name,
-            onSelected: (Tag item) {
-              if (selectedFilters.tagPks.contains(item.tagPk)) {
-                selectedFilters.tagPks.remove(item.tagPk);
-              } else {
-                selectedFilters.tagPks.add(item.tagPk);
-              }
-              setSearchFilters();
-            },
-            getSelected: (Tag item) {
-              return selectedFilters.tagPks.contains(item.tagPk);
-            },
-          ),
-
         StreamBuilder<List<Budget>>(
           stream: database.watchAllAddableBudgets(),
           builder: (context, snapshot) {
@@ -1173,6 +1171,41 @@ class _TransactionFiltersSelectionState
         //     return selectedFilters.methodAdded.contains(item);
         //   },
         // ),
+
+        // The tags and the people come last, directly above the text fields.
+        if (Provider.of<AllTags>(context).list.isNotEmpty)
+          LabelFilterRow(
+            kind: LabelKind.tag,
+            labels: [
+              for (Tag tag in Provider.of<AllTags>(context).list) TagLabel(tag),
+            ],
+            selectedPks: selectedFilters.tagPks,
+            onToggle: (String pk) {
+              if (selectedFilters.tagPks.contains(pk)) {
+                selectedFilters.tagPks.remove(pk);
+              } else {
+                selectedFilters.tagPks.add(pk);
+              }
+              setSearchFilters();
+            },
+          ),
+        if (Provider.of<AllPeople>(context).list.isNotEmpty)
+          LabelFilterRow(
+            kind: LabelKind.person,
+            labels: [
+              for (Person person in Provider.of<AllPeople>(context).list)
+                PersonLabel(person),
+            ],
+            selectedPks: selectedFilters.personPks,
+            onToggle: (String pk) {
+              if (selectedFilters.personPks.contains(pk)) {
+                selectedFilters.personPks.remove(pk);
+              } else {
+                selectedFilters.personPks.add(pk);
+              }
+              setSearchFilters();
+            },
+          ),
 
         SizedBox(height: 5),
         Padding(
@@ -1590,6 +1623,16 @@ class AppliedFilterChips extends StatelessWidget {
       if (searchFilters.tagPks.contains(tag.tagPk))
         out.add(AppliedFilterChip(
           label: "#" + tag.name,
+          openFiltersSelection: openFiltersSelection,
+        ));
+    }
+
+    // People
+    AllPeople allPeople = Provider.of<AllPeople>(context, listen: false);
+    for (Person person in allPeople.list) {
+      if (searchFilters.personPks.contains(person.personPk))
+        out.add(AppliedFilterChip(
+          label: "@" + person.name,
           openFiltersSelection: openFiltersSelection,
         ));
     }

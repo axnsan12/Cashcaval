@@ -3139,7 +3139,7 @@
   "labels-sort-name": "Sortare: nume A–Z",
   "labels-sort-used": "Sortare: cele mai folosite",
   "changelog-people": "Persoane",
-  "changelog-people-description": "O pagină Persoane lângă Etichete. Fiecare tranzacție poate numi persoanele implicate, afișate ca @nume după etichete. Scrie #etichetă sau @nume într-o notă ca să le alegi, cu sugestii pe măsură ce scrii.",
+  "changelog-people-description": "O pagină Persoane lângă Etichete. Fiecare tranzacție poate numi persoanele implicate, afișate ca @nume după etichete. Scrie #etichetă sau @nume într-o notă ca să le alegi, cu sugestii pe măsură ce scrii. Filtrele pot alege persoane, nu doar etichete. Atingerea unei etichete sau a unei persoane scrie numele în notă, iar o a doua atingere îl scoate.",
   "select-all-shown": "Selectează toate cele afișate",
   "picker-selected": "Selectate ({})",
   "picker-archived": "Arhivate ({})",
@@ -3196,5 +3196,7 @@
   "csv-notes-matches-one": "1 rând se potrivește cu o etichetă sau o persoană pe care o ai deja",
   "csv-notes-never-creates": "Nu se creează nimic nou, iar notițele rămân neschimbate.",
   "changelog-tags-from-notes": "Etichete din notițe",
-  "changelog-tags-from-notes-description": "#Etichetele vechi din notițe pot fi legate de etichetele tale sau transformate în etichete noi, după o previzualizare pe care o poți revizui. @Numele devin persoane la actualizare, iar importul CSV leagă etichetele și persoanele pe care le cunoaște deja."
+  "changelog-tags-from-notes-description": "#Etichetele vechi din notițe pot fi legate de etichetele tale sau transformate în etichete noi, după o previzualizare pe care o poți revizui. @Numele devin persoane la actualizare, iar importul CSV leagă etichetele și persoanele pe care le cunoaște deja.",
+  "show-people": "Arată persoanele",
+  "show-people-description": "Arată @persoanele unei tranzacții după etichetele ei"
 }

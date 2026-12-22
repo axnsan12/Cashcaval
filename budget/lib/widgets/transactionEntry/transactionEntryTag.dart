@@ -68,8 +68,11 @@ class TransactionEntryTag extends StatelessWidget {
           double maxWidth = constraints.maxWidth;
           List<Tag> transactionTags = Provider.of<AllTags>(context)
               .forTransaction(transaction.transactionPk);
-          List<Person> transactionPeople = Provider.of<AllPeople>(context)
-              .forTransaction(transaction.transactionPk);
+          List<Person> transactionPeople =
+              appStateSettings["transactionEntryShowPeople"] == false
+                  ? const []
+                  : Provider.of<AllPeople>(context)
+                      .forTransaction(transaction.transactionPk);
           AllLinks links = allLinksOf(context);
           Transaction? linkTarget =
               transaction.linkedTransactionFk == null || nestedUnderTarget

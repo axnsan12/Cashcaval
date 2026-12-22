@@ -3139,7 +3139,7 @@
   "labels-sort-name": "Sort: name A–Z",
   "labels-sort-used": "Sort: most used",
   "changelog-people": "People",
-  "changelog-people-description": "A People page next to Tags. Each transaction can name the people it involves, shown as @names after its tags. Typing #tag or @name in a note picks them, with suggestions as you type.",
+  "changelog-people-description": "A People page next to Tags. Each transaction can name the people it involves, shown as @names after its tags. Typing #tag or @name in a note picks them, with suggestions as you type. The filters can pick people as well as tags. Tapping a tag or a person writes its name in the note, and tapping it again takes it out.",
   "select-all-shown": "Select all shown",
   "picker-selected": "Selected ({})",
   "picker-archived": "Archived ({})",
@@ -3196,5 +3196,7 @@
   "csv-notes-matches-one": "1 row matches a tag or person you already have",
   "csv-notes-never-creates": "Nothing new is created, and the notes stay as they are.",
   "changelog-tags-from-notes": "Tags from your notes",
-  "changelog-tags-from-notes-description": "Old #tags in your notes can be linked to your tags and turned into new ones, after a preview you can review. @names become people when you update, and a CSV import links the tags and people it already knows."
+  "changelog-tags-from-notes-description": "Old #tags in your notes can be linked to your tags and turned into new ones, after a preview you can review. @names become people when you update, and a CSV import links the tags and people it already knows.",
+  "show-people": "Show people",
+  "show-people-description": "Shows the @people of a transaction after its tags"
 }

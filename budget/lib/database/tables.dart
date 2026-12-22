@@ -6867,6 +6867,12 @@ class FinanceDatabase extends _$FinanceDatabase {
           ..addColumns([transactionToTagLinks.transactionPk])
           ..where(transactionToTagLinks.tagPk.isIn(searchFilters.tagPks)));
 
+    Expression<bool> hasPerson = searchFilters.personPks.isEmpty
+        ? Constant(true)
+        : tbl.transactionPk.isInQuery(selectOnly(transactionToPersonLinks)
+          ..addColumns([transactionToPersonLinks.transactionPk])
+          ..where(transactionToPersonLinks.personPk.isIn(searchFilters.personPks)));
+
     Expression<bool> isInAmountRange = searchFilters.amountRange != null
         ? tbl.amount
                 .isBiggerOrEqualValue(searchFilters.amountRange?.start ?? 0) &
@@ -6930,6 +6936,7 @@ class FinanceDatabase extends _$FinanceDatabase {
         isInAmountRange &
         isMethodAdded &
         hasTag &
+        hasPerson &
         isInTitleContains &
         isInNoteContains;
   }

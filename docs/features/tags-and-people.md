@@ -319,7 +319,7 @@ People behave as tags do, with `@`:
 | Filter sheet and Transactions search | row (TP-32) | row (TP-32) |
 | Transactions list header | none | none |
 | Summary and totals | the filter sheet's tags (`searchFilters.tagPks`) | `personPks` the same way |
-| Settings › Transactions list layout | "show tag icons", "show tags" | "show people" |
+| Settings › Transactions list layout | "show tag icons" (today's switch) | "show people" (`transactionEntryShowPeople`, on by default) |
 
 "Summary" means the filter sheet that Transactions search, Calendar, account details and the all-transactions
 summary page open (§12, question 15).
@@ -964,8 +964,10 @@ list pages), so each milestone merges small and rebases on whatever has landed.
 
 ### TP7 Filters and the rest
 
-- `personPks` in `TransactionSearchFilters` (the filter string, `clearSearchFilters`, the query at
-  `database/tables.dart` that selects by tag links), the People row, list layout settings.
+- `personPks` in `SearchFilters` (the filter string, `clearSearchFilters`, the query at
+  `database/tables.dart` that selects by tag links), the Tags and People rows (`LabelFilterRow`: the
+  compact chips of the transaction page, the last rows above the text fields), the applied chips
+  (`@name`), the "Show people" switch of the list layout sheet.
 - Tests: the filter by person, by tag and by both; the filter's string round trip; the chip rows at text
   scale 1.3.
 
