@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanRows.dart';
+import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:budget/struct/gemini/digitMask.dart';
 import 'package:budget/struct/gemini/geminiPrompts.dart';
@@ -26,6 +27,18 @@ const int scanSampleLimit = 10;
 // rows that hold a digit, and from it up to `limit` rows around the first of them, headings and noise
 // rows included. Returns an empty list when no screen had a rejected row.
 List<List<String>> pickScanSamples(Iterable<ScreenReading> readings, {int limit = scanSampleLimit}) {
+  ScreenReading? worst = pickWorstScanScreen(readings);
+  if (worst == null) return [];
+  List<ScanRow> rows = worst.rows;
+  int first = rows.indexWhere((r) => r.kind == ScanRowKind.rejected);
+  int start = (first - 3).clamp(0, rows.length);
+  int end = (start + limit).clamp(0, rows.length);
+  if (end - start < limit) start = (end - limit).clamp(0, rows.length);
+  return [for (ScanRow row in rows.sublist(start, end)) row.texts];
+}
+
+// Returns the screen with the most rejected rows that hold a digit, or null when no screen had one.
+ScreenReading? pickWorstScanScreen(Iterable<ScreenReading> readings) {
   ScreenReading? worst;
   int worstScore = 0;
   for (ScreenReading reading in readings) {
@@ -35,13 +48,44 @@ List<List<String>> pickScanSamples(Iterable<ScreenReading> readings, {int limit 
       worstScore = score;
     }
   }
-  if (worst == null) return [];
-  List<ScanRow> rows = worst.rows;
-  int first = rows.indexWhere((r) => r.kind == ScanRowKind.rejected);
-  int start = (first - 3).clamp(0, rows.length);
-  int end = (start + limit).clamp(0, rows.length);
-  if (end - start < limit) start = (end - limit).clamp(0, rows.length);
-  return [for (ScanRow row in rows.sublist(start, end)) row.texts];
+  return worst;
+}
+
+// How many lines of a screen's structure a request carries at most.
+const int scanStructureLineLimit = 150;
+
+// Returns the tree of one screen as indented lines for the request: each visible node with its short
+// class name, view id, whether it scrolls or is tapped, and its text with the digits masked when
+// `mask` is true. Nodes without text or id still appear, so the nesting stays readable, up to
+// `scanStructureLineLimit` lines. Bounds are left out.
+String scanStructureOutline(ScanSnapshot snapshot, {required bool mask, required int seed, int limit = scanStructureLineLimit}) {
+  List<String> lines = [];
+  int total = 0;
+  void visit(ScanNode node, int depth) {
+    if (!node.visible) return;
+    total++;
+    if (lines.length < limit) {
+      String cls = (node.cls ?? "View").split(".").last;
+      StringBuffer line = StringBuffer("  " * depth)..write(cls);
+      if (node.viewId != null) line.write(" #${node.viewId!.split("/").last}");
+      if (node.scrollable) line.write(" [scrollable]");
+      if (node.clickable) line.write(" [clickable]");
+      String? label = node.label;
+      if (label != null) {
+        String shown = label.length > 80 ? label.substring(0, 80) + "…" : label;
+        if (mask) shown = maskDigits(shown, seed: seed * 104729 + total);
+        line.write(' "${shown.replaceAll("\n", " ")}"');
+      }
+      lines.add(line.toString());
+    }
+    for (ScanNode child in node.children) {
+      visit(child, depth + 1);
+    }
+  }
+
+  visit(snapshot.root, 0);
+  if (total > lines.length) lines.add("... ${total - lines.length} more nodes");
+  return lines.join("\n");
 }
 
 // Returns the samples with every digit of every text changed, the same way every time for one
@@ -87,6 +131,8 @@ Map<String, Object?> scanTemplateResponseSchema() => {
             "mcc_pattern": {"type": "STRING", "nullable": true},
             "balance_after_pattern": {"type": "STRING", "nullable": true},
             "heading_pattern": {"type": "STRING", "nullable": true},
+            "list_view_id": {"type": "STRING", "nullable": true},
+            "list_class": {"type": "STRING", "nullable": true},
             "ignore_patterns": {
               "type": "ARRAY",
               "items": {"type": "STRING"},
@@ -180,6 +226,8 @@ ScanTemplate scanTemplateFromAnswer(Map<String, Object?> answer) {
     pendingWords: strings("pending_words"),
     voidWords: strings("void_words"),
     unsignedIsCredit: template["unsigned_is_credit"] == true,
+    listViewId: pattern("list_view_id"),
+    listClass: pattern("list_class"),
   );
 }
 
@@ -249,6 +297,7 @@ class ScanTemplateSession {
     required this.accountCurrency,
     required this.maskSeed,
     this.mask = true,
+    this.structure,
   }) : _samples = samples;
 
   final List<List<String>> _samples;
@@ -260,7 +309,14 @@ class ScanTemplateSession {
   final int maskSeed;
   // Whether the digits of the samples are masked. The user can turn masking off in the sheet.
   final bool mask;
+  // The screen the samples came from, sent as an indented outline when the user allows it. Null
+  // sends the rows alone.
+  final ScanSnapshot? structure;
   final List<ScanTemplateAttempt> attempts = [];
+
+  // The outline of the screen as the request sends it, or null without a screen.
+  String? get structureOutline =>
+      structure == null ? null : scanStructureOutline(structure!, mask: mask, seed: maskSeed);
 
   // The sample rows as the request sends them.
   List<List<String>> get samples => mask ? maskScanSamples(_samples, seed: maskSeed) : _samples;
@@ -286,19 +342,30 @@ class ScanTemplateSession {
   GeminiRequest buildRequest({
     required String model,
     String? instructions,
-    List<String> labels = const ["Sample rows", "Previous template", "What was wrong"],
+    List<String> labels = const ["Sample rows", "Screen structure", "Previous template", "What was wrong"],
   }) {
     List<List<String>> shown = samples;
     List<String> data = [scanSamplesData(shown, accountCurrency: accountCurrency, masked: mask)];
+    List<String> names = [labels[0]];
+    String? outline = structureOutline;
+    if (outline != null) {
+      data.add(
+        "The screen the sample rows come from, as the tree of its views, one per line, indented by "
+        "depth${mask ? ", digits masked on their own (do not compare numbers with the sample rows)" : ""}:\n"
+        "$outline",
+      );
+      names.add(labels[1]);
+    }
     if (repairing) {
       data.add("Previous template\n${const JsonEncoder.withIndent("  ").convert(attempts.last.answer)}");
       data.add("What was wrong with it\n${_repairReport(attempts.last)}");
+      names.addAll([labels[2], labels[3]]);
     }
     return GeminiRequest(
       purpose: GeminiPurpose.scanTemplate,
       instructions: instructions ?? geminiPrompt(GeminiPurpose.scanTemplate),
       data: data,
-      dataLabels: labels.take(data.length).toList(),
+      dataLabels: names,
       responseSchema: scanTemplateResponseSchema(),
       model: model,
     );
@@ -345,6 +412,17 @@ class ScanTemplateSession {
         template: template,
       );
     }
+    ScanListHint? hint = template.listHint;
+    ScanSnapshot? screen = structure;
+    if (hint != null && screen != null && !screen.root.walk().any((n) => hint.matches(n) && n.children.isNotEmpty)) {
+      return reject(
+        ScanTemplateRejection(
+          ScanTemplateRejectionKind.format,
+          detail: "The list_view_id and list_class match no list on the screen structure.",
+        ),
+        template: template,
+      );
+    }
     List<ScanDisagreement> disagreements =
         checkScanTemplate(template, samples, expectedScanRows(map), _checkContext);
     if (disagreements.isNotEmpty) {
@@ -374,12 +452,15 @@ Part 1, the template. All patterns are regular expressions in Dart (ECMAScript) 
 - heading_pattern: matches a whole heading row, such as "Today" or "12 December", with the date in (?<date>...). Null when the list has no headings.
 - merchant_pattern: named group (?<merchant>...) holds the merchant or description.
 - note_pattern, status_pattern, mcc_pattern, balance_after_pattern: optional, with the groups (?<note>...), (?<status>...), (?<mcc>...) and (?<amount>...). Null when absent.
+- list_view_id, list_class: only when a "Screen structure" is given and its list is not the node with the most rows: the view id (the part after "#") and the class of the scrollable node whose children are the rows. Null otherwise.
 - ignore_patterns: patterns of rows that are labels and not payments, such as a section title.
 - decimal_separator: "," when amounts print as 1.234,56, "." when they print as 1,234.56, "auto" when the samples don't show.
 - debit_words, credit_words: words in a row that mean money out and money in, such as "Plata" or "Refund". A sign group of "-" or "+" needs no word.
 - pending_words, void_words: words in the status text that mean a payment is not final and a payment that did not happen.
 - unsigned_is_credit: true when an amount that has no sign and no word is money coming in.
 Month names, currency codes and number formats are read by Cashcaval; do not describe them.
+
+When a "Screen structure" is given, it is the tree of the screen the sample rows come from, one view per line, indented by depth. Each row of the list is one child of the list node. Use it to see which texts belong to one row and where the list is. Its digits are masked separately from the sample rows.
 
 Part 2, rows: your own parse of every sample row, by its number in brackets.
 - kind: "heading" for a row that only gives a date, "noise" for a label or any row that is not a payment, "transaction" for a payment.

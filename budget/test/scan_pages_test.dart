@@ -306,6 +306,39 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the Template row opens the editor on the latest recording', (tester) async {
+    phoneScreen(tester, width: 360, height: 2600);
+    await accept();
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    await dbRun(
+      tester,
+      () => db.externalAccountsDao.sourceOfKind(
+        account.externalAccountPk,
+        ExternalSourceKind.scan,
+        label: "Scan",
+        config: {"package": "ro.example.meridian", "appLabel": "Meridian Pay"},
+      ),
+    );
+    await finishedScan(tester, db, account, [
+      [
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON"],
+        ["Sushi Bar", "-61,00 RON"],
+      ],
+    ]);
+    await pumpExternalApp(tester, page(account));
+    await settleIo(tester);
+    expect(find.textContaining("Tap to write one"), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-template")));
+    await tester.tap(find.byKey(const ValueKey("scan-template")));
+    await settleIo(tester);
+    expect(find.byKey(const ValueKey("scan-editor-save")), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-editor-no-scan")), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('rows that did not parse are listed with their reasons and Gemini is offered', (tester) async {
     phoneScreen(tester, width: 360, height: 2800);
     FinanceDatabase db = await openTestDatabase(tester);
@@ -333,6 +366,7 @@ void main() {
       ),
     );
     expect(find.byKey(const ValueKey("scan-preview-ask-gemini")), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-preview-edit-template")), findsOneWidget);
     expect(find.textContaining("did not parse"), findsOneWidget);
     expect(find.byKey(const ValueKey("scan-preview-unparsed-noAmount")), findsOneWidget);
     expect(tester.takeException(), isNull);

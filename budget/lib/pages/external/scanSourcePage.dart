@@ -6,6 +6,7 @@ import 'package:budget/pages/external/externalAccountCards.dart' show externalSe
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/restrictedSettingsHint.dart';
 import 'package:budget/pages/external/scanAppIcon.dart';
+import 'package:budget/pages/external/scanTemplateEditorPage.dart';
 import 'package:budget/pages/external/scanDiagnosticsPage.dart';
 import 'package:budget/pages/external/scanPreviewPage.dart';
 import 'package:budget/pages/external/unlinkSheets.dart';
@@ -14,7 +15,9 @@ import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanBridge.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/external/scan/scanRun.dart';
+import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
+import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -252,6 +255,37 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
     await dao.updateSource(current.copyWith(paused: paused));
   }
 
+  // Opens the template editor on the latest recorded scan. A saved template becomes the one this
+  // source reads with.
+  Future<void> editTemplate() async {
+    ExternalSource? current = source;
+    if (current == null) return;
+    ScanDiagnosticsStore diagnostics = store ?? await openScanDiagnosticsStore();
+    ScanSessionMeta? latest = (await diagnostics.list()).firstOrNull;
+    Map<String, Object?>? recorded = latest == null ? null : await diagnostics.read(latest.id);
+    List<ScanSnapshot> snapshots = recorded == null ? const [] : scanSnapshotsOfSession(recorded);
+    if (!mounted) return;
+    StoredScanTemplate? stored = template;
+    ScanTemplate? edited = await openScanTemplateEditor(
+      context,
+      scanContext: scanContext(),
+      snapshots: snapshots,
+      template: stored?.template,
+      onRemove: stored == null ? null : forgetTemplate,
+    );
+    if (edited != null) {
+      await useScanTemplate(
+        database,
+        current,
+        template: edited,
+        appVersion: latest?.appVersion,
+        samples: const [],
+        origin: ExternalTemplateOrigin.user,
+      );
+    }
+    await load();
+  }
+
   Future<void> forgetTemplate() async {
     StoredScanTemplate? stored = template;
     ExternalSource? current = source;
@@ -428,10 +462,11 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
             title: "scan-template".tr(),
             description: template == null
                 ? "scan-template-none".tr()
-                : "scan-template-gemini".tr(args: [template!.appVersion ?? "?"]),
+                : (template!.origin == ExternalTemplateOrigin.gemini ? "scan-template-gemini" : "scan-template-user")
+                    .tr(args: [template!.appVersion ?? "?"]),
             icon: Icons.rule_outlined,
-            onTap: template == null ? null : forgetTemplate,
-            afterWidget: template == null ? null : Icon(Icons.close, size: 20, color: externalSecondaryText(context)),
+            onTap: editTemplate,
+            afterWidget: Icon(Icons.edit_outlined, size: 20, color: externalSecondaryText(context)),
           ),
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(18, 14, 18, 6),

@@ -237,6 +237,22 @@ void main() {
     expect(find.byKey(const ValueKey("scan-preview-candidate")), findsNothing);
   });
 
+  testWidgets('turning the screen structure off sends the rows alone', (tester) async {
+    await openPreview(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-ask-gemini")));
+    await tester.tap(find.byKey(const ValueKey("scan-preview-ask-gemini")));
+    await settleIo(tester);
+    expect(find.text("Include the screen's structure"), findsOneWidget);
+    await tester.tap(find.text("Include the screen's structure"));
+    await settleIo(tester);
+    await tester.tap(find.text("Agree and Send"));
+    await settleIo(tester);
+
+    expect(sent, hasLength(1));
+    expect(sent.single.body, contains("Plata Alfa"));
+    expect(sent.single.body, isNot(contains("RecyclerView")));
+  });
+
   testWidgets('a template that passes the check is offered, and Use this template stores it', (tester) async {
     await openPreview(tester);
     await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-ask-gemini")));
@@ -249,6 +265,9 @@ void main() {
     String body = sent.single.body;
     expect(body, isNot(contains("numai text 12")));
     expect(body, contains("Plata Alfa"));
+    // The tree of the screen goes along by default, with its own digits masked.
+    expect(body, contains("RecyclerView #list [scrollable]"));
+    expect(body, isNot(contains("-140,00")));
     expect(find.byKey(const ValueKey("scan-preview-candidate")), findsOneWidget);
 
     await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-use-template")));

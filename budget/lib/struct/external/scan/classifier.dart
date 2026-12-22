@@ -31,7 +31,37 @@ class ScanContext {
 // Turns the texts of one row into a ScanRow. The generic reader works by shape; a template reader
 // works from the patterns of one app.
 abstract class ScanRowReader {
+  // Names the list of the app's screen for the cases where the generic search picks another node.
+  // Null leaves the search to the generic rules.
+  ScanListHint? get listHint;
+
   ScanRow readRow(List<String> texts, ScanContext context, {int? top});
+}
+
+// Where the transaction list of an app is: the view id and the class of the scrollable node that
+// holds the rows. Either part can be missing. A view id matches a node whose id equals it or ends
+// with it, so "list" matches "ro.example:id/list". A class matches by its last part.
+class ScanListHint {
+  const ScanListHint({this.viewId, this.cls});
+
+  final String? viewId;
+  final String? cls;
+
+  bool get isEmpty => (viewId ?? "").isEmpty && (cls ?? "").isEmpty;
+
+  bool matches(ScanNode node) {
+    String? id = viewId;
+    if (id != null && id.isNotEmpty) {
+      String? nodeId = node.viewId;
+      if (nodeId == null || !(nodeId == id || nodeId.endsWith("/$id") || nodeId.endsWith(id))) return false;
+    }
+    String? name = cls;
+    if (name != null && name.isNotEmpty) {
+      String? nodeClass = node.cls;
+      if (nodeClass == null || !(nodeClass == name || nodeClass.endsWith(".$name"))) return false;
+    }
+    return !isEmpty;
+  }
 }
 
 // What a scan has learned about the app's screens, which lets the classifier accept a list whose
@@ -51,11 +81,25 @@ String scanScreenSignature(ScanSnapshot snapshot, ScanNode? list) =>
 // Returns the scrollable node that most likely holds the transaction rows: the one with the most
 // labelled children. When no node reports itself scrollable, the container with at least four
 // labelled children and the most of them.
-ScanNode? findScanList(ScanNode root) {
+//
+// A `hint` from the app's template narrows the search to the nodes it matches, the one with the most
+// labelled children first. The generic search runs when the hint matches nothing on the screen.
+ScanNode? findScanList(ScanNode root, {ScanListHint? hint}) {
   ScanNode? best;
   int bestScore = -1;
   int labelled(ScanNode node) =>
       node.children.where((c) => c.visible && c.walk().any((n) => n.label != null)).length;
+  if (hint != null && !hint.isEmpty) {
+    for (ScanNode node in root.walk()) {
+      if (!hint.matches(node) || node.children.isEmpty) continue;
+      int score = labelled(node) * 1000 + node.children.length;
+      if (score > bestScore) {
+        best = node;
+        bestScore = score;
+      }
+    }
+    if (best != null) return best;
+  }
   for (ScanNode node in root.walk()) {
     if (!node.scrollable || node.children.length < 2) continue;
     // A list whose rows all came back empty still counts, so the scan can tell it is hidden.
@@ -113,6 +157,9 @@ List<String> scanRowTexts(ScanNode row) {
 // The rules by shape, the same for every app.
 class GenericScanRowReader implements ScanRowReader {
   const GenericScanRowReader();
+
+  @override
+  ScanListHint? get listHint => null;
 
   @override
   ScanRow readRow(List<String> texts, ScanContext context, {int? top}) {
@@ -366,7 +413,7 @@ class ScanClassifier {
 
   ScreenReading classify(ScanSnapshot snapshot) {
     Stopwatch clock = Stopwatch()..start();
-    ScanNode? list = findScanList(snapshot.root);
+    ScanNode? list = findScanList(snapshot.root, hint: reader.listHint);
     Set<ScanNode> inList = list == null ? {} : list.walk().toSet();
     List<String> outside = [
       for (ScanNode node in snapshot.root.walk())

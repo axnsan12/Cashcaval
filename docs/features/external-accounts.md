@@ -533,6 +533,11 @@ user's data, only to describe the app's row format:
    another digit, keeping the shape, so amounts and dates keep their format (−49,90 can become
    −73,40). Merchant names and status words are sent as they are, because the template needs them;
    the sheet says so. It also states the Gemini terms (§11.2) and has a "See prompt" link (EA-45).
+   A second option, "Include the screen's structure", is on by default and adds the tree of the
+   screen the rows came from: one view per line, indented by depth, with class, view id, whether it
+   scrolls or is tapped, and its text with the digits masked on their own (up to 150 lines). It
+   shows Gemini which texts form one row and which view is the list. It is a data part of its own in
+   the sheet and in the Prompt Preview, and turning it off sends the rows alone.
 2. Gemini returns a template (a regex per field with named groups, number separators, sign words,
    void statuses, the heading shape) and its own expected parse of every sample row. Month names,
    currency codes and number formats stay in Cashcaval's code; the template holds only what belongs to
@@ -552,6 +557,19 @@ user's data, only to describe the app's row format:
    a parsed date, because masked digits make impossible dates. The repair round is a second request
    and goes through the Ask Gemini sheet like the first, so every call to Gemini starts with the
    user's tap on Send.
+8. A template can also say where the list is: `list_view_id` and `list_class` name the scrollable
+   node whose children are the rows, for an app whose list is not the node with the most rows. The
+   classifier looks for a node that matches the hint first and falls back to its own search when none
+   does. An answer whose hint matches no node of the screen structure is rejected as unusable.
+9. The user can write or edit a template by hand (EA-19 and the source page's Template row). The
+   editor lists the fields as text (the eight patterns, the heading and ignore patterns, the list
+   hint, the decimal separator, the words and the unsigned rule) and reads the latest scan again
+   with the template as it stands, a moment after each change: the rows it reads, and the rows it
+   leaves out with their reasons. When no screen reads as a transaction list, it says what the
+   closest screen reads as, for example that rows lack a date. Nothing leaves the phone. Saving
+   stores the template with origin `user`; the editor can also remove the stored template. The
+   latest scan is the recording of the scan diagnostics, so after a new scan starts, the editor tests
+   on that one.
 
 **Scan diagnostics.** A scan is recorded only while it runs, on the phone only, and never sent
 automatically. A recording holds the raw accessibility snapshots (class, text, content description,
@@ -1552,7 +1570,8 @@ around them as anchors. `"type": "delimiters"` keeps Cashew's fields (§6.7). Am
 exactly two digits.
 
 Scan templates hold a regex per field with named groups, number separators,
-sign rules, void statuses, month names. Statement table templates (CSV and XLSX) hold the sheet name
+sign rules, void statuses, month names, and the view id and class of the list when the generic search
+does not find it. Statement table templates (CSV and XLSX) hold the sheet name
 for XLSX, the header row, the column mapping, the sign convention and the date format for text
 cells. Statement text templates (PDF) hold a regex for a row's text (the cells of one text row joined by
 two spaces), with named groups for the date, the amount or the debit and credit columns, and the

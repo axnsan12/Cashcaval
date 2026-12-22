@@ -4,6 +4,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/scanDiagnosticsPage.dart';
+import 'package:budget/pages/external/scanTemplateEditorPage.dart';
 import 'package:budget/pages/external/scanTemplateFlow.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/externalImporter.dart';
@@ -13,7 +14,7 @@ import 'package:budget/struct/external/scan/scanRows.dart';
 import 'package:budget/struct/external/scan/scanRun.dart';
 import 'package:budget/struct/external/scan/scanSession.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
-import 'package:budget/struct/external/scan/scanTemplateSession.dart' show pickScanSamples;
+import 'package:budget/struct/external/scan/scanTemplateSession.dart' show pickScanSamples, pickWorstScanScreen;
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -101,8 +102,10 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
       return;
     }
     setState(() => busy = true);
+    int? screen = pickWorstScanScreen(widget.result.readings)?.sequence;
     ScanTemplateResult? asked = await askGeminiForScanTemplate(
       context,
+      structure: widget.result.snapshots.where((s) => s.sequence == screen).firstOrNull,
       samples: samples,
       scanContext: widget.scanContext,
       accountCurrency: widget.account.currency,
@@ -153,6 +156,41 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     setState(() {
       template = stored;
       candidate = null;
+      busy = false;
+    });
+    await loadPreview();
+  }
+
+  // Opens the template editor on this scan's screens. The saved template is stored for the app at
+  // once and the scan is read with it.
+  Future<void> editTemplate() async {
+    if (busy) return;
+    ScanTemplate? edited = await openScanTemplateEditor(
+      context,
+      scanContext: widget.scanContext,
+      snapshots: widget.result.snapshots,
+      template: template?.template,
+      saveLabel: "scan-preview-use-template".tr(),
+    );
+    if (edited == null || !mounted) return;
+    setState(() => busy = true);
+    String pk = await useScanTemplate(
+      database,
+      widget.source,
+      template: edited,
+      appVersion: widget.appVersion,
+      samples: const [],
+      origin: ExternalTemplateOrigin.user,
+    );
+    ExternalParseTemplate? row = await database.externalAccountsDao.getTemplate(pk);
+    StoredScanTemplate? stored = row == null ? null : storedScanTemplate(row);
+    await widget.store.appendEvent(sessionId, "template-written", {"template": pk});
+    if (!mounted) return;
+    setState(() {
+      template = stored;
+      candidate = null;
+      askFailed = false;
+      outcome = readScanAgain(widget.result, widget.scanContext, edited);
       busy = false;
     });
     await loadPreview();
@@ -407,6 +445,19 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
               expandedLayout: true,
               disabled: busy,
               onTap: askGemini,
+            ),
+          ),
+        if (candidate == null && (offerAsk || template != null || noRows || outcome.rejected.isNotEmpty))
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
+            child: Button(
+              key: const ValueKey("scan-preview-edit-template"),
+              label: template == null ? "scan-preview-write-template".tr() : "scan-preview-edit-template".tr(),
+              expandedLayout: true,
+              color: Theme.of(context).colorScheme.secondaryContainer,
+              textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+              disabled: busy,
+              onTap: editTemplate,
             ),
           ),
         if (noRows || askFailed)

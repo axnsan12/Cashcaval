@@ -51,6 +51,8 @@ class ScanTemplate implements ScanRowReader {
     this.pendingWords = const [],
     this.voidWords = const [],
     this.unsignedIsCredit = false,
+    this.listViewId,
+    this.listClass,
   });
 
   // Field name to its pattern.
@@ -67,6 +69,16 @@ class ScanTemplate implements ScanRowReader {
   final List<String> voidWords;
   // Whether an amount with no sign and no sign word is money coming in.
   final bool unsignedIsCredit;
+  // Where the transaction list is, for an app whose list the generic search does not find: the view
+  // id and the class of the scrollable node that holds the rows.
+  final String? listViewId;
+  final String? listClass;
+
+  @override
+  ScanListHint? get listHint {
+    ScanListHint hint = ScanListHint(viewId: listViewId, cls: listClass);
+    return hint.isEmpty ? null : hint;
+  }
 
   late final Map<String, RegExp?> _fields = {
     for (MapEntry<String, String> e in fields.entries) e.key: _compile(e.value),
@@ -124,6 +136,8 @@ class ScanTemplate implements ScanRowReader {
         "pendingWords": pendingWords,
         "voidWords": voidWords,
         "unsignedIsCredit": unsignedIsCredit,
+        if (listViewId != null) "listViewId": listViewId,
+        if (listClass != null) "listClass": listClass,
       };
 
   static List<String> _strings(Object? value) =>
@@ -149,8 +163,12 @@ class ScanTemplate implements ScanRowReader {
       pendingWords: _strings(json["pendingWords"]),
       voidWords: _strings(json["voidWords"]),
       unsignedIsCredit: json["unsignedIsCredit"] == true,
+      listViewId: _nonEmpty(json["listViewId"]),
+      listClass: _nonEmpty(json["listClass"]),
     );
   }
+
+  static String? _nonEmpty(Object? value) => value is String && value.trim().isNotEmpty ? value.trim() : null;
 
   bool _hasWord(String text, List<String> words) {
     String t = text.toLowerCase();

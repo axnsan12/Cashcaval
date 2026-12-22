@@ -184,10 +184,26 @@ class ScanRun {
 }
 
 // Reads a finished scan again with `template`, from the snapshots it took. Nothing is recorded.
-ScanOutcome readScanAgain(ScanRunResult result, ScanContext context, ScanTemplate template) {
-  ScanSession session = ScanSession(context: context, reader: template);
-  for (ScanSnapshot snapshot in result.snapshots) {
-    session.add(snapshot);
-  }
-  return session.outcome;
+ScanOutcome readScanAgain(ScanRunResult result, ScanContext context, ScanTemplate template) =>
+    readScanSnapshots(result.snapshots, context, template);
+
+// Reads `snapshots` in their order with `reader`, the generic rules when it is null. Nothing is
+// recorded.
+ScanOutcome readScanSnapshots(List<ScanSnapshot> snapshots, ScanContext context, [ScanRowReader? reader]) =>
+    readScanDetailed(snapshots, context, reader).outcome;
+
+// What reading snapshots gave: the scan's outcome and what the classifier made of each snapshot.
+class ScanReadback {
+  const ScanReadback({required this.outcome, required this.readings});
+
+  final ScanOutcome outcome;
+  final List<ScreenReading> readings;
+}
+
+// Like readScanSnapshots, and also returns the reading of every snapshot. The readings show why a
+// screen that no template row fits is not taken for a transaction list.
+ScanReadback readScanDetailed(List<ScanSnapshot> snapshots, ScanContext context, [ScanRowReader? reader]) {
+  ScanSession session = ScanSession(context: context, reader: reader ?? const GenericScanRowReader());
+  List<ScreenReading> readings = [for (ScanSnapshot snapshot in snapshots) session.add(snapshot)];
+  return ScanReadback(outcome: session.outcome, readings: readings);
 }

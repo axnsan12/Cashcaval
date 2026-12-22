@@ -1,6 +1,7 @@
 import 'package:budget/pages/geminiSettingsPage.dart';
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
+import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/scanTemplateSession.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:budget/struct/gemini/geminiClient.dart';
@@ -18,6 +19,7 @@ import 'package:flutter/material.dart';
 // Gemini, the repair round included, starts with the user's tap on Send.
 
 const String _maskOption = "mask-digits";
+const String _structureOption = "include-structure";
 
 // What came of asking.
 class ScanTemplateResult {
@@ -43,14 +45,16 @@ Future<ScanTemplateResult?> askGeminiForScanTemplate(
   required ScanContext scanContext,
   required String accountCurrency,
   required int seed,
+  ScanSnapshot? structure,
   ScanDiagnosticsStore? store,
   String? sessionId,
 }) async {
   ScanTemplateSession? session;
   bool mask = true;
+  bool withStructure = structure != null;
   while (context.mounted) {
     bool repairing = session?.canRepair == true;
-    ScanTemplateSession build(bool masked) => repairing
+    ScanTemplateSession build(bool masked, bool structured) => repairing
         ? session!
         : ScanTemplateSession(
             samples: samples,
@@ -58,8 +62,10 @@ Future<ScanTemplateResult?> askGeminiForScanTemplate(
             accountCurrency: accountCurrency,
             maskSeed: seed,
             mask: masked,
+            structure: structured ? structure : null,
           );
     bool chosenMask = mask;
+    bool chosenStructure = withStructure;
     GeminiRequest? request = await confirmGeminiRequest(
       context,
       subtitle: repairing ? "scan-template-repair".tr() : "scan-template-ask".tr(),
@@ -72,14 +78,22 @@ Future<ScanTemplateResult?> askGeminiForScanTemplate(
                 title: "scan-template-mask".tr(),
                 description: "scan-template-mask-description".tr(),
               ),
+              if (structure != null)
+                GeminiSendOption(
+                  key: _structureOption,
+                  title: "scan-template-structure".tr(),
+                  description: "scan-template-structure-description".tr(),
+                ),
             ],
       detailsBuilder: (context, request) => _SampleRows(request: request),
       buildRequest: (options) {
         chosenMask = options[_maskOption] ?? mask;
-        return build(chosenMask).buildRequest(
+        chosenStructure = options[_structureOption] ?? withStructure;
+        return build(chosenMask, chosenStructure).buildRequest(
           model: currentGeminiModel(),
           labels: [
             "scan-template-sample-label".tr(),
+            "scan-template-structure-label".tr(),
             "scan-template-previous-label".tr(),
             "scan-template-wrong-label".tr(),
           ],
@@ -92,7 +106,8 @@ Future<ScanTemplateResult?> askGeminiForScanTemplate(
           : ScanTemplateResult(session: session, cancelled: true);
     }
     mask = chosenMask;
-    session = build(mask);
+    withStructure = chosenStructure;
+    session = build(mask, withStructure);
     if (!context.mounted) return ScanTemplateResult(session: session, cancelled: true);
 
     Object? failure;

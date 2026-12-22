@@ -484,6 +484,19 @@ class ScanDiagnosticsStore {
   }
 }
 
+// Returns the raw snapshots a stored session holds, in the order the service took them. The ring
+// buffer may have dropped the oldest.
+List<ScanSnapshot> scanSnapshotsOfSession(Map<String, Object?> session) {
+  List<ScanSnapshot> out = [];
+  for (Object? event in (session["events"] as List?) ?? const []) {
+    if (event is! Map || event["type"] != "snapshot") continue;
+    Object? data = event["data"];
+    if (data is Map) out.add(ScanSnapshot.fromJson(data));
+  }
+  out.sort((a, b) => a.sequence.compareTo(b.sequence));
+  return out;
+}
+
 // A group of rejected rows that share a reason, for the page that explains why rows were left out.
 class ScanRejectionGroup {
   const ScanRejectionGroup({required this.reason, required this.count, required this.examples});
