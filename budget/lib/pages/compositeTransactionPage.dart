@@ -60,12 +60,15 @@ Future<void> openSplitEditor(BuildContext? context, Transaction transaction,
   if (!canSplit(transaction)) return;
   Map<String, List<String>> tags =
       await database.getTagPksOfTransactions([transaction.transactionPk]);
+  Map<String, List<String>> people =
+      await database.getPersonPksOfTransactions([transaction.transactionPk]);
   if (context != null && !context.mounted) return;
   await pushRoute(
     context,
     CompositeTransactionPage(
       draft: draftFromTransaction(transaction,
-          tagPks: tags[transaction.transactionPk]),
+          tagPks: tags[transaction.transactionPk],
+          personPks: people[transaction.transactionPk]),
       splitting: true,
       startWithScan: scan,
     ),

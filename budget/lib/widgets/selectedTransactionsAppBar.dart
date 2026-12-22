@@ -1299,7 +1299,7 @@ Future<void> duplicateTransactionsWithSnackbar(
   );
 }
 
-// Inserts a copy of the transaction with its tags, one second after the original, and returns the
+// Inserts a copy of the transaction with its tags and people, one second after the original, and returns the
 // copy. The copy is not paired with the original's transfer partner, and not linked.
 Future<Transaction?> duplicateTransaction(
   BuildContext? context,
@@ -1331,11 +1331,8 @@ Future<Transaction?> duplicateTransaction(
   Transaction? transactionJustAdded = null;
   if (rowId != null) {
     transactionJustAdded = await database.getTransactionFromRowId(rowId);
-    List<String> tagPks = await database.getTagPksOfTransaction(transactionPk);
-    if (tagPks.isNotEmpty) {
-      await database.setTransactionTags(
-          transactionJustAdded.transactionPk, tagPks);
-    }
+    await database.copyTransactionLabels(
+        {transactionPk: transactionJustAdded.transactionPk});
     flashTransaction(transactionJustAdded.transactionPk);
   }
   String transactionName = transaction.name;
@@ -1389,7 +1386,7 @@ Future<Transaction?> duplicateTransaction(
   return transactionJustAdded;
 }
 
-// Inserts copies of the transactions with their tags, one second after the originals, and returns
+// Inserts copies of the transactions with their tags and people, one second after the originals, and returns
 // the keys of the copies. Copied transfer legs are paired again when both legs are copied.
 Future<List<String>> duplicateMultipleTransactions(
   BuildContext? context,
@@ -1422,7 +1419,7 @@ Future<List<String>> duplicateMultipleTransactions(
       .toList();
 
   // Gives each copy its key up front, so copied transfer legs can name each other and the copies
-  // can get the tags of their originals.
+  // can get the tags and the people of their originals.
   Map<String, String> copyPks = {
     for (Transaction transaction in transactions)
       transaction.transactionPk: uuid.v4()
@@ -1446,11 +1443,7 @@ Future<List<String>> duplicateMultipleTransactions(
 
   await database.createBatchTransactionsOnly(transactionsCompanion);
 
-  Map<String, List<String>> tagPksByTransaction =
-      await database.getTagPksOfTransactions(copyPks.keys);
-  for (MapEntry<String, List<String>> entry in tagPksByTransaction.entries) {
-    await database.setTransactionTags(copyPks[entry.key]!, entry.value);
-  }
+  await database.copyTransactionLabels(copyPks);
   return copyPks.values.toList();
 }
 

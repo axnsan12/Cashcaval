@@ -85,11 +85,9 @@ Future createNewSubscriptionTransaction(
             : Value(null),
       );
       await database.createOrUpdateTransaction(insert: false, newTransaction);
-      // The next instance keeps the tags of the instance it copies.
-      List<String> tagPks =
-          await database.getTagPksOfTransaction(transaction.transactionPk);
-      if (tagPks.isNotEmpty)
-        await database.setTransactionTags(newTransaction.transactionPk, tagPks);
+      // The next instance keeps the tags and the people of the instance it copies.
+      await database.copyTransactionLabels(
+          {transaction.transactionPk: newTransaction.transactionPk});
       String transactionName = await getTransactionLabel(transaction);
       openSnackbar(
         SnackbarMessage(

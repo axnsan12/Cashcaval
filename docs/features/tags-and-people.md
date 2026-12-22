@@ -553,6 +553,9 @@ class TransactionDismissedHashtags extends Table {
 - DAO methods per kind through the interface of §8: `watchAll`, `createOrUpdate`, `delete`,
   `getPksOfTransactions`, `setTransactionLinks`, and for both kinds `getDismissed(transactionPks)`,
   `setDismissed(transactionPk, kind, tokens)`.
+- `copyTransactionLabels` gives a copy the tags, people and dismissals of its original. Duplicating one or
+  several transactions uses it, and so does the next instance of a repeating transaction. A split keeps the
+  tags and people on the transaction it splits.
 - `setTransactionTags` and its person twin run in the same database transaction as the transaction's
   save, together with `setDismissed`.
 

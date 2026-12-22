@@ -1860,6 +1860,35 @@ class FinanceDatabase extends _$FinanceDatabase {
     });
   }
 
+  // Gives each copy the tags, the people and the dismissed hashtags of its original. `copyPks` holds the
+  // key of each copy by the key of its original. A copy has the note of its original, so it keeps the
+  // words that the user declined there.
+  Future copyTransactionLabels(Map<String, String> copyPks) async {
+    Map<String, List<String>> tagPks =
+        await getTagPksOfTransactions(copyPks.keys);
+    Map<String, List<String>> personPks =
+        await getPersonPksOfTransactions(copyPks.keys);
+    Map<String, List<DismissedHashtag>> dismissed =
+        await getDismissedHashtagsOfTransactions(copyPks.keys);
+    await transaction(() async {
+      for (MapEntry<String, List<String>> entry in tagPks.entries) {
+        await setTransactionTags(copyPks[entry.key]!, entry.value);
+      }
+      for (MapEntry<String, List<String>> entry in personPks.entries) {
+        await setTransactionPeople(copyPks[entry.key]!, entry.value);
+      }
+      for (MapEntry<String, List<DismissedHashtag>> entry
+          in dismissed.entries) {
+        for (HashtagKind kind in HashtagKind.values) {
+          await setDismissedHashtags(copyPks[entry.key]!, kind, [
+            for (DismissedHashtag row in entry.value)
+              if (row.kind == kind) row.token,
+          ]);
+        }
+      }
+    });
+  }
+
   // Removes links whose transaction or tag no longer exists, the people links and dismissed hashtags
   // of transactions that no longer exist.
   Future deleteOrphanTagLinks() async {
