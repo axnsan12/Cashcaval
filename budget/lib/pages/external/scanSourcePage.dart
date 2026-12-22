@@ -137,11 +137,6 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
     await bridge.openAccessibilitySettings();
   }
 
-  Future<void> acceptOnly() async {
-    await sharedPreferences.setBool(scanConsentSetting, true);
-    setState(() => consent = true);
-  }
-
   Future<ExternalSource> ensureSource() async {
     ExternalSource? current = source;
     if (current != null) return current;
@@ -216,9 +211,23 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
     ScanRun? current = run;
     if (current == null || finishing || current.finished) return;
     setState(() => finishing = true);
-    ScanRunResult result = await current.finish();
-    ScanDiagnosticsStore diagnostics = store ?? await openScanDiagnosticsStore();
-    await diagnostics.save(result.recorder, result.outcome);
+    ScanRunResult result;
+    ScanDiagnosticsStore diagnostics;
+    try {
+      result = await current.finish();
+      diagnostics = store ?? await openScanDiagnosticsStore();
+      await diagnostics.save(result.recorder, result.outcome);
+    } catch (_) {
+      // A run that has not finished stays, so Finish can be tapped again.
+      if (mounted) {
+        setState(() {
+          if (current.finished) run = null;
+          finishing = false;
+        });
+        openSnackbar(SnackbarMessage(title: "an-error-occured".tr(), icon: Icons.warning_outlined));
+      }
+      return;
+    }
     if (!mounted) return;
     ExternalSource? scanSource = source;
     setState(() {
@@ -250,16 +259,18 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
   Future<void> setPaused(bool paused) async {
     ExternalSource? current = source;
     if (current == null) return;
-    await dao.updateSource(current.copyWith(paused: paused));
+    ExternalSource updated = current.copyWith(paused: paused);
+    await dao.updateSource(updated);
+    if (mounted) setState(() => source = updated);
   }
 
-  // Opens the template editor on the latest recorded scan. A saved template becomes the one this
+  // Opens the template editor on the latest recorded scan of this source's app. A saved template becomes the one this
   // source reads with.
   Future<void> editTemplate() async {
     ExternalSource? current = source;
     if (current == null) return;
     ScanDiagnosticsStore diagnostics = store ?? await openScanDiagnosticsStore();
-    ScanSessionMeta? latest = (await diagnostics.list()).firstOrNull;
+    ScanSessionMeta? latest = (await diagnostics.list()).where((s) => s.package == config.package).firstOrNull;
     Map<String, Object?>? recorded = latest == null ? null : await diagnostics.read(latest.id);
     List<ScanSnapshot> snapshots = recorded == null ? const [] : scanSnapshotsOfSession(recorded);
     if (!mounted) return;
@@ -276,7 +287,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
         database,
         current,
         template: edited,
-        appVersion: latest?.appVersion,
+        appVersion: latest?.appVersion ?? stored?.appVersion,
         samples: const [],
         origin: ExternalTemplateOrigin.user,
       );

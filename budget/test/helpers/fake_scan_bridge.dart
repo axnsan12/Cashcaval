@@ -11,6 +11,8 @@ class FakeScanBridge implements ScanBridge {
   List<ScanApp> apps = const [ScanApp(package: "ro.example.meridian", label: "Meridian Pay", version: "5.2.0")];
   List<ScanSnapshot> buffered = [];
   bool doneWhileAway = false;
+  // Thrown once by the next drain.
+  Object? drainError;
   String? startedPackage;
   ScanOverlayLabels? startedLabels;
   int stops = 0;
@@ -57,6 +59,9 @@ class FakeScanBridge implements ScanBridge {
   Future<void> stop() async => stops++;
   @override
   Future<ScanDrain> drain() async {
+    Object? error = drainError;
+    drainError = null;
+    if (error != null) throw error;
     ScanDrain drain = ScanDrain(snapshots: List.of(buffered), done: doneWhileAway);
     buffered = [];
     return drain;

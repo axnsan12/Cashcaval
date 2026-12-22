@@ -11,10 +11,12 @@ import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanBridge.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/external/scan/scanRun.dart';
+import 'package:budget/struct/external/scan/scanSource.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -246,8 +248,10 @@ void main() {
     WidgetTester tester,
     FinanceDatabase db,
     ExternalAccount account,
-    List<List<List<String>>> screens,
-  ) async {
+    List<List<List<String>>> screens, {
+    String package = "ro.example.meridian",
+    String id = "s1",
+  }) async {
     ExternalSource source = await dbRun(
       tester,
       () => db.externalAccountsDao.sourceOfKind(account.externalAccountPk, ExternalSourceKind.scan, label: "Scan"),
@@ -255,17 +259,17 @@ void main() {
     ScanContext context = ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron");
     bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
     ScanRun run = ScanRun(
-      package: "ro.example.meridian",
+      package: package,
       appLabel: "Meridian Pay",
       context: context,
       labels: const ScanOverlayLabels(reading: "reading", rows: "rows", done: "Done"),
       bridge: bridge,
-      newId: () => "s1",
+      newId: () => id,
     );
     ScanRunResult result = (await tester.runAsync(() async {
       await run.start();
       for (int i = 0; i < screens.length; i++) {
-        bridge.push(listScreen(i + 1, screens[i]));
+        bridge.push(listScreen(i + 1, screens[i], package: package));
       }
       await Future<void>.delayed(const Duration(milliseconds: 10));
       return run.finish();
@@ -303,6 +307,45 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the preview says which days an import replaces, and only when it replaces rows', (tester) async {
+    phoneScreen(tester, width: 360, height: 2600);
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    var (ScanRunResult result, ExternalSource source) = await finishedScan(tester, db, account, [
+      [
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON"],
+        ["Ieri"],
+        ["Kaufland", "-140,00 RON"],
+        ["Bolt", "-18,00 RON"],
+        ["12 decembrie"],
+        ["Pharmacy", "-20,00 RON"],
+      ],
+    ]);
+    Widget preview() => ScanPreviewPage(
+          key: UniqueKey(),
+          account: account,
+          source: source,
+          result: result,
+          scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+          store: store,
+        );
+    await pumpExternalApp(tester, preview(), textScale: 1.5);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-summary"))));
+    expect(find.byKey(const ValueKey("scan-preview-replaces")), findsNothing);
+
+    await dbRun(tester, () async {
+      ScanPreview ready = await previewScan(db, account: account, source: source, outcome: result.outcome);
+      await importScan(db, account: account, source: source, preview: ready);
+    });
+    await pumpExternalApp(tester, preview(), textScale: 1.5);
+    Finder line = find.byKey(const ValueKey("scan-preview-replaces"));
+    await settleIo(tester, until: appears(line));
+    expect(find.descendant(of: line, matching: find.textContaining("Replaces 2 scan rows")), findsOneWidget);
+    expect(find.descendant(of: line, matching: find.textContaining("13")), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the Template row opens the editor on the latest recording', (tester) async {
     phoneScreen(tester, width: 360, height: 2600);
     await accept();
@@ -333,6 +376,121 @@ void main() {
     await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-editor-save"))));
     expect(find.byKey(const ValueKey("scan-editor-save")), findsOneWidget);
     expect(find.byKey(const ValueKey("scan-editor-no-scan")), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the editor reads the latest recording of the source\'s own app', (tester) async {
+    phoneScreen(tester, width: 360, height: 2600);
+    await accept();
+    bridge.apps = const [
+      ScanApp(package: "ro.example.meridian", label: "Meridian Pay", version: "5.2.0"),
+      ScanApp(package: "ro.example.zenit", label: "Zenit", version: "9.9.0"),
+    ];
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    var (_, source) = await finishedScan(tester, db, account, [
+      [
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON"],
+        ["Sushi Bar", "-61,00 RON"],
+      ],
+    ]);
+    await finishedScan(tester, db, account, [
+      [
+        ["Azi"],
+        ["Zenit Shop", "-1,00 RON"],
+        ["Zenit Cafe", "-2,00 RON"],
+        ["Zenit Market", "-3,00 RON"],
+      ],
+    ], package: "ro.example.zenit", id: "s2");
+    expect((await dbRun(tester, store.list)).first.package, "ro.example.zenit");
+    await dbRun(tester, () async {
+      await db.externalAccountsDao.setSourceConfig(source.externalSourcePk, "package", "ro.example.meridian");
+      await db.externalAccountsDao.setSourceConfig(source.externalSourcePk, "appLabel", "Meridian Pay");
+    });
+
+    await pumpExternalApp(tester, page(account));
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-template"))));
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-template")));
+    await tester.tap(find.byKey(const ValueKey("scan-template")));
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-editor-save"))));
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey("scan-editor-scan-editor-amount")),
+        matching: find.byType(EditableText),
+      ),
+      r"(?<sign>-)?(?<amount>[\d,]+) (?<currency>RON)",
+    );
+    await settleIo(tester, until: appears(find.textContaining("Cafe Luna")));
+    expect(find.textContaining("Cafe Luna"), findsWidgets);
+    expect(find.textContaining("Zenit"), findsNothing);
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-editor-save")));
+    await tester.tap(find.byKey(const ValueKey("scan-editor-save")));
+    await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-editor-save"))));
+    await settleIo(tester, rounds: 5);
+    List<ExternalParseTemplate> stored =
+        await dbRun(tester, () => db.externalAccountsDao.scanTemplatesOf("ro.example.meridian"));
+    expect(storedScanTemplate(stored.single)!.appVersion, "5.2.0");
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the pause switch keeps its value when the page rebuilds', (tester) async {
+    phoneScreen(tester, width: 360, height: 2600);
+    await accept();
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    ExternalSource source = await dbRun(
+      tester,
+      () => db.externalAccountsDao.sourceOfKind(account.externalAccountPk, ExternalSourceKind.scan, label: "Scan"),
+    );
+    await pumpExternalApp(tester, page(account));
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-pause"))));
+    Finder pause = find.descendant(of: find.byKey(const ValueKey("scan-pause")), matching: find.byType(Switch));
+    await tester.ensureVisible(pause);
+    await tester.tap(pause);
+    await settleIo(tester, until: () async => tester.widget<Switch>(pause).value);
+    // Returning to the app reads the service's status again and rebuilds the page.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settleIo(tester, rounds: 10);
+    expect(tester.widget<Switch>(pause).value, true);
+    expect((await dbRun(tester, () => db.externalAccountsDao.getSource(source.externalSourcePk)))!.paused, true);
+  });
+
+  testWidgets('a finish that fails leaves the scan running, and Finish works again', (tester) async {
+    phoneScreen(tester, width: 360, height: 2600);
+    await accept();
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    await dbRun(
+      tester,
+      () => db.externalAccountsDao.sourceOfKind(
+        account.externalAccountPk,
+        ExternalSourceKind.scan,
+        label: "Scan",
+        config: {"package": "ro.example.meridian", "appLabel": "Meridian Pay"},
+      ),
+    );
+    await pumpExternalApp(tester, page(account));
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-start"))));
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-start")));
+    await tester.tap(find.byKey(const ValueKey("scan-start")));
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-running"))));
+
+    bridge.drainError = PlatformException(code: "gone");
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-finish")));
+    await tester.tap(find.byKey(const ValueKey("scan-finish")));
+    await settleIo(tester);
+    expect(tester.widget<Button>(find.byKey(const ValueKey("scan-finish"))).disabled, false);
+
+    await tester.tap(find.byKey(const ValueKey("scan-finish")));
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-summary"))));
+    expect(find.byKey(const ValueKey("scan-preview-summary")), findsOneWidget);
+    // Lets the error's snackbar show for its time and animate out.
+    await settleIo(tester);
+    await tester.pump(const Duration(seconds: 8));
     expect(tester.takeException(), isNull);
   });
 
