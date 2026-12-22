@@ -10,7 +10,23 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# The analyzer and the tests run as separate jobs, so the tests don't wait for the analyzer.
 jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: budget
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-flutter
+        with:
+          version: 3.50.3
+      - run: flutter pub get
+      # Fails on errors only. The inherited code still carries infos and warnings.
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -23,6 +39,5 @@ jobs:
         with:
           version: 3.50.3
       - run: flutter pub get
-      # Fails on errors only. The inherited code still carries infos and warnings.
-      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
-      - run: flutter test
+      # Runs one test file per CPU. Without -j, flutter test runs one per two CPUs.
+      - run: flutter test -j "$(nproc)"
