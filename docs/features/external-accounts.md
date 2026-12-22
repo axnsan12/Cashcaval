@@ -518,7 +518,9 @@ down and back up. Then:
    `appScreen` balance, shown in the balance history with the user's readings (EA-40): "Available
    credit 1,481.10" with the account's 3,000.00 limit is −1,518.90 (§5.7).
 5. **Merge.** Snapshots are placed where all their overlapping rows agree, so identical rows (two
-   coffees of the same price on one day) keep their count (§7.3).
+   coffees of the same price on one day) keep their count (§7.3). Two rows with the same texts do not
+   agree when both have a known date and the dates differ, so the same bus ticket on four days in a
+   row counts four times. A row whose heading has scrolled out has no date yet and agrees with either.
 
 Done returns to Cashcaval with a preview like the statement's: the days covered, the rows, "Replaces scan
 rows for Nov 29 – Dec 12", and the rows that did not parse.
@@ -1672,7 +1674,7 @@ The external transaction row is written only when one of these values changes.
 | Statement | An import covers [period start, period end] by posting date. A row with the same `sourceRef` is updated in place. The source's other rows inside the period are deleted; rows outside it stay. Rows of other sources are never deleted by a statement, inside its period or not; one that the statement lacks may be waiting for a later statement (§7.7). External transactions that lose their statement row keep their other rows. Those left empty wait: the import's new rows try them first, then the other candidates. Empty ones that nothing joined are deleted |
 | PSD2, booked | Upsert by `sourceRef`. A fetch never deletes a booked row. When a later fetch over its date no longer returns it and a new booked row with the same amount and day appears, the queue shows "Possible duplicate from the bank" (some banks change a row's ID when they book it) |
 | PSD2, pending | The source's pending rows that a fetch no longer returns are deleted. Their external transaction keeps its other rows, usually the notification, which the booked row then joins |
-| Scan | Rows with the same `sourceRef` are updated and new ones are inserted. The source's other rows are deleted only on the days the scan read in full: strictly between its oldest and its newest day, without the days that a row which did not parse may belong to, and none when the scan skipped rows or the list is not in date order (§5.4). The snapshot merge places each snapshot where all overlapping rows agree, so identical rows keep their count |
+| Scan | Rows with the same `sourceRef` are updated and new ones are inserted. The source's other rows are deleted only on the days the scan read in full: strictly between its oldest and its newest day, without the days that a row which did not parse may belong to, and none when the scan skipped rows or the list is not in date order (§5.4). The snapshot merge places each snapshot where all overlapping rows agree, in their texts and in their dates where both are known, so identical rows keep their count, on one day or across days |
 | Notification | Append only. The same `sourceRef` updates the row |
 | API | Upsert by the service's ID. A row the service reports deleted (a Splitwise expense with `deleted_at`) deletes its row. A service whose history covers only a window is complete only for that window |
 

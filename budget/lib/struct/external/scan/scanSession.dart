@@ -119,6 +119,14 @@ Set<DateTime> scanReadDays(List<DateTime?> rowDays) {
 
 DateTime _nextDay(DateTime d) => DateTime(d.year, d.month, d.day + 1);
 
+// Returns whether two rows with the same texts are different payments: the days of both are known and
+// differ. A row whose heading has scrolled out has no day yet and fits either.
+bool _onDifferentDays(ScanRow known, ScanRow later) {
+  DateTime? a = known.date;
+  DateTime? b = later.date;
+  return a != null && b != null && (a.year != b.year || a.month != b.month || a.day != b.day);
+}
+
 // Merges a known row with the same row from a later snapshot: the heading that only one of them
 // saw stays.
 ScanRow _mergeRows(ScanRow known, ScanRow later) {
@@ -135,7 +143,7 @@ class ScanSession {
     ScanRowReader reader = const GenericScanRowReader(),
     this.trace = const _NoTrace(),
   })  : classifier = ScanClassifier(context: context, reader: reader),
-        _aligner = SnapshotAligner<ScanRow>(key: (r) => r.key, merge: _mergeRows);
+        _aligner = SnapshotAligner<ScanRow>(key: (r) => r.key, conflicts: _onDifferentDays, merge: _mergeRows);
 
   final ScanContext context;
   final ScanClassifier classifier;

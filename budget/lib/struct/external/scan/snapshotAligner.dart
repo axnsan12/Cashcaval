@@ -1,7 +1,8 @@
 // Merges the rows of successive snapshots into one sequence (docs/features/external-accounts.md
 // §5.4 step 5 and §7.3). A snapshot is placed where all of its rows that overlap the sequence
 // agree, so two identical rows (two coffees of one price on one day) keep their count, and a list
-// scrolled down and back up adds nothing twice. A snapshot that overlaps nothing, as after a fast
+// scrolled down and back up adds nothing twice. Rows with equal keys can still be told apart by
+// `conflicts`, as the same payment on two days is. A snapshot that overlaps nothing, as after a fast
 // fling, starts a new segment, and a later snapshot that bridges two segments joins them.
 
 // How a snapshot was placed.
@@ -64,9 +65,12 @@ class _Placement {
 
 // Aligns lists of rows of type T by a key that is equal for the same row.
 class SnapshotAligner<T> {
-  SnapshotAligner({required this.key, this.merge});
+  SnapshotAligner({required this.key, this.conflicts, this.merge});
 
   final String Function(T) key;
+  // Returns whether two rows with the same key are known to be different rows. Without it, rows with
+  // the same key always agree.
+  final bool Function(T known, T later)? conflicts;
   // Combines a known row with the same row from a later snapshot, for the data that only one of
   // them has. Without it the known row stays.
   final T Function(T known, T later)? merge;
@@ -92,31 +96,34 @@ class SnapshotAligner<T> {
     _lastOffset = 0;
   }
 
-  // Returns the best placement of `keys` on `segment`, or null when none agrees well enough. Every
+  bool _agree(T known, T later) => key(known) == key(later) && !(conflicts?.call(known, later) ?? false);
+
+  // Returns the best placement of `items` on `segment`, or null when none agrees well enough. Every
   // overlapping row has to agree. A placement that adds rows needs two overlapping rows, or one
-  // that no other row of the snapshot or the segment repeats. A snapshot that lies wholly inside
+  // that agrees with no other row of the snapshot or the segment. A snapshot that lies wholly inside
   // the segment adds nothing, so any agreeing placement will do.
-  _Placement? _place(List<String> keys, List<String> segment, int preferredOffset) {
+  _Placement? _place(List<T> items, List<T> segment, int preferredOffset) {
     _Placement? best;
     int ties = 0;
-    for (int p = -(keys.length - 1); p < segment.length; p++) {
+    for (int p = -(items.length - 1); p < segment.length; p++) {
       int from = p < 0 ? -p : 0;
-      int to = (p + keys.length > segment.length ? segment.length - p : keys.length);
+      int to = (p + items.length > segment.length ? segment.length - p : items.length);
       int overlap = to - from;
       if (overlap <= 0) continue;
       bool agrees = true;
       for (int i = from; i < to; i++) {
-        if (keys[i] != segment[p + i]) {
+        if (!_agree(segment[p + i], items[i])) {
           agrees = false;
           break;
         }
       }
       if (!agrees) continue;
-      bool inside = p >= 0 && p + keys.length <= segment.length;
+      bool inside = p >= 0 && p + items.length <= segment.length;
       if (!inside && overlap < 2) {
-        String only = keys[from];
-        int inSnapshot = keys.where((k) => k == only).length;
-        int inSegment = segment.where((k) => k == only).length;
+        T later = items[from];
+        T known = segment[p + from];
+        int inSnapshot = items.where((r) => _agree(known, r)).length;
+        int inSegment = segment.where((r) => _agree(r, later)).length;
         if (inSnapshot > 1 || inSegment > 1) continue;
       }
       bool better = best == null ||
@@ -160,7 +167,6 @@ class SnapshotAligner<T> {
   // Places a snapshot's rows and returns what happened.
   AlignDecision add(List<T> items) {
     if (items.isEmpty) return const AlignDecision(kind: AlignKind.empty);
-    List<String> keys = [for (T item in items) key(item)];
     if (_segments.isEmpty) {
       _segments.add(List.of(items));
       _lastSegment = 0;
@@ -171,8 +177,8 @@ class SnapshotAligner<T> {
     _Placement? best;
     for (int s = 0; s < _segments.length; s++) {
       _Placement? placement = _place(
-        keys,
-        [for (T item in _segments[s]) key(item)],
+        items,
+        _segments[s],
         s == _lastSegment ? _lastOffset : 0,
       );
       if (placement != null && (best == null || placement.overlap > best.overlap)) {
@@ -215,9 +221,7 @@ class SnapshotAligner<T> {
       for (int a = 0; a < _segments.length && !changed; a++) {
         for (int b = 0; b < _segments.length && !changed; b++) {
           if (a == b) continue;
-          List<String> target = [for (T item in _segments[a]) key(item)];
-          List<String> other = [for (T item in _segments[b]) key(item)];
-          _Placement? placement = _place(other, target, 0);
+          _Placement? placement = _place(_segments[b], _segments[a], 0);
           if (placement == null) continue;
           _apply(a, _segments[b], placement);
           _segments.removeAt(b);

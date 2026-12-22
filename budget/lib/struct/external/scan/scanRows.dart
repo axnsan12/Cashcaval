@@ -105,8 +105,8 @@ class ScanRow {
   // The date the row takes effect on: its own, else the heading's.
   DateTime? get date => fields?.date ?? headingDate;
 
-  // Identifies the row across snapshots: its texts, folded. Two snapshots show the same row when
-  // these agree; a heading above it can come and go, so it is not part of the key.
+  // Identifies the row across snapshots: its texts, folded. A heading above it can come and go, so it
+  // is not part of the key. The session compares the days of two rows with the same key itself.
   late final String key = foldMerchantText(texts.join(" | ")).replaceAll(RegExp(r' +'), " ").trim() +
       "|" +
       texts.length.toString();

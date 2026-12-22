@@ -321,6 +321,80 @@ void main() {
       expect(s.outcome.transactions.where((r) => r.fields!.merchant == "Cafe Luna").length, 2);
     });
 
+    group("the same payment on several days", () {
+      const List<String> bus = ["Bus", "-5,00 RON"];
+      List<List<String>> day(String heading, [int tickets = 1]) => [
+            [heading],
+            for (int i = 0; i < tickets; i++) bus,
+          ];
+      ScanOutcome read(List<List<List<String>>> screens) {
+        ScanSession s = ScanSession(context: testScanContext());
+        for (int i = 0; i < screens.length; i++) {
+          s.add(listScreen(i + 1, screens[i]));
+        }
+        return s.outcome;
+      }
+
+      List<int> days(ScanOutcome o) => [for (ScanRow r in o.transactions) r.fields!.date!.day];
+
+      test("counts once per day when the overlapping screens hold equal rows", () {
+        ScanOutcome o = read([
+          [...day("10 decembrie"), ...day("9 decembrie"), ...day("8 decembrie")],
+          [...day("9 decembrie"), ...day("8 decembrie"), ...day("7 decembrie"), ["Lidl", "-70,00 RON"]],
+        ]);
+        expect(days(o), [10, 9, 8, 7, 7]);
+        expect(o.transactions.last.fields!.merchant, "Lidl");
+        expect(o.gaps, 0);
+      });
+
+      test("keeps its count in a list of nothing else, down and back up", () {
+        List<String> headings = ["Azi", "Ieri", for (int d = 12; d >= 5; d--) "$d decembrie"];
+        List<List<List<String>>> down = [
+          for (int first = 0; first + 3 <= headings.length; first++)
+            [for (String h in headings.sublist(first, first + 3)) ...day(h)],
+        ];
+        ScanOutcome o = read([...down, ...down.reversed]);
+        expect(days(o), [for (int d = 14; d >= 5; d--) d]);
+        expect(o.gaps, 0);
+      });
+
+      test("one shared ticket with a known day joins two screens", () {
+        ScanOutcome o = read([
+          [...day("Azi"), ...day("Ieri"), ...day("12 decembrie")],
+          [...day("12 decembrie"), ...day("11 decembrie"), ...day("10 decembrie")],
+        ]);
+        expect(days(o), [14, 13, 12, 11, 10]);
+        expect(o.gaps, 0);
+      });
+
+      test("two on one day keep their count", () {
+        ScanOutcome o = read([
+          [...day("Azi", 2), ...day("Ieri")],
+          [...day("Azi", 2), ...day("Ieri"), ...day("12 decembrie", 2)],
+        ]);
+        expect(days(o), [14, 14, 13, 12, 12]);
+      });
+
+      test("a row above the first heading merges with its known copy", () {
+        ScanOutcome o = read([
+          [...day("Azi"), ...day("Ieri"), ...day("12 decembrie")],
+          // Yesterday's heading has scrolled out above its ticket.
+          [bus, ...day("12 decembrie"), ...day("11 decembrie")],
+        ]);
+        expect(days(o), [14, 13, 12, 11]);
+        expect(o.gaps, 0);
+      });
+
+      test("screens that share no day leave a gap", () {
+        ScanOutcome o = read([
+          [...day("Azi"), ...day("Ieri")],
+          [...day("11 decembrie"), ...day("10 decembrie")],
+        ]);
+        expect(days(o), [14, 13, 11, 10]);
+        expect(o.gaps, 1);
+      });
+    });
+
     test("ignores other screens and counts them", () {
       ScanSession s = ScanSession(context: testScanContext());
       s.add(listScreen(1, [["Notificări"], ["Securitate"], ["Limbă", "Română"]]));
