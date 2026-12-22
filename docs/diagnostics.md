@@ -43,7 +43,8 @@ classifier and the aligner decided, the template results and the Gemini attempts
 what the bank's app showed. `struct/external/scan/scanDiagnosticsBundle.dart` builds it.
 
 The `reconcile` kind (EA10) adds `request.txt`, the reconciliation request exactly as it was sent to
-Gemini (names replaced, long numbers masked), and `answer.json`, Gemini's answer as it came. Its
+Gemini (names replaced and long numbers masked, unless the user turned that off for the request; the
+sheet's warning says which), and `answer.json`, Gemini's answer as it came. Its
 report holds the row counts and the outcome of each check. It is offered when the checks dropped
 suggestions or the answer was not readable, and the sheet says that a person reads the file.
 `struct/external/geminiReconcileDiagnostics.dart` builds it.

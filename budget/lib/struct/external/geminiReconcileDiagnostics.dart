@@ -12,7 +12,8 @@ import 'package:budget/struct/gemini/geminiRequest.dart';
 // confirmation sheet and sent only when the user confirms.
 //
 // An attempt lives in memory, for the latest request of each account. It is never written to disk,
-// and it holds no key: the request is the pseudonymised text that the Ask Gemini sheet showed.
+// and it holds no key: the request is the text that the Ask Gemini sheet showed, with people's names and
+// long numbers hidden unless the user turned that off.
 
 // One request to Gemini, with its answer or its failure.
 class ReconcileAttempt {
@@ -22,6 +23,7 @@ class ReconcileAttempt {
     required this.cashcavalRows,
     required this.otherRows,
     required this.hadDifference,
+    this.hidden = true,
     required this.at,
     this.answerText,
     this.outcome,
@@ -34,6 +36,8 @@ class ReconcileAttempt {
   final int otherRows;
   // Whether the request carried a balance difference to explain. The amount is in the request text.
   final bool hadDifference;
+  // Whether the request hid people's names and long numbers. The user can turn that off.
+  final bool hidden;
   final DateTime at;
   // The answer as Gemini returned it. Null when no answer came.
   final String? answerText;
@@ -81,6 +85,7 @@ DiagnosticsBundle buildReconcileDiagnostics(ReconcileAttempt attempt, {Diagnosti
   report.facts["cashcavalRows"] = attempt.cashcavalRows;
   report.facts["otherRows"] = attempt.otherRows;
   report.facts["hadDifference"] = attempt.hadDifference;
+  report.facts["hidden"] = attempt.hidden;
   report.add(DiagnosticsStage("request", ok: true, data: {"characters": reconcileRequestText(attempt.request).length}));
   Object? error = attempt.error;
   if (error != null) {
@@ -117,7 +122,9 @@ DiagnosticsBundle buildReconcileDiagnostics(ReconcileAttempt attempt, {Diagnosti
       DiagnosticsFile.text(
         name: "request.txt",
         text: reconcileRequestText(attempt.request),
-        description: "diagnostics-file-reconcile-request",
+        description: attempt.hidden
+            ? "diagnostics-file-reconcile-request"
+            : "diagnostics-file-reconcile-request-shown",
       ),
       if (answer != null)
         DiagnosticsFile.text(

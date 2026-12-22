@@ -33,7 +33,8 @@ class ReconcileLeakException implements Exception {
 }
 
 // Sends `request`, checks the answer against `input` and stores what passes on the device. The leak
-// check runs here again, so no path sends a request that holds a person's name. Throws a
+// check runs here again, so no path sends a request that holds a person's name, unless the user turned
+// hiding off for this request (`hidden` false). Throws a
 // ReconcileLeakException for a leak and a GeminiException for a failed call or an unreadable answer.
 // Once `cancellation` is cancelled, nothing of the answer is kept, so the suggestions and the attempt of
 // an earlier request stay.
@@ -44,10 +45,13 @@ Future<ReconcileOutcome> sendReconcileRequest(
   GeminiSuggestionStore? store,
   DateTime? now,
   GeminiCancellation? cancellation,
+  bool hidden = true,
 }) async {
   bool cancelled() => cancellation?.isCancelled ?? false;
-  List<String> leaks = reconcileRequestLeaks(request, input.knownNames);
-  if (leaks.isNotEmpty) throw ReconcileLeakException(leaks);
+  if (hidden) {
+    List<String> leaks = reconcileRequestLeaks(request, input.knownNames);
+    if (leaks.isNotEmpty) throw ReconcileLeakException(leaks);
+  }
   store ??= geminiSuggestionStore;
   DateTime at = now ?? DateTime.now();
   GeminiResponse? response;
@@ -60,13 +64,14 @@ Future<ReconcileOutcome> sendReconcileRequest(
       input,
       rejected: await store.rejected(),
       now: now,
+      hidden: hidden,
     );
   } catch (error) {
-    if (!cancelled()) _recordAttempt(request, input, at, response, null, error);
+    if (!cancelled()) _recordAttempt(request, input, at, response, null, error, hidden);
     rethrow;
   }
   if (cancelled()) return outcome;
-  _recordAttempt(request, input, at, response, outcome, null);
+  _recordAttempt(request, input, at, response, outcome, null, hidden);
   await store.replacePending(
     input.accountPk,
     outcome.suggestions,
@@ -85,7 +90,7 @@ Future<ReconcileOutcome> sendReconcileRequest(
 // Keeps the request and its answer in memory, so that a problem with the answer can be sent to the
 // developers.
 void _recordAttempt(GeminiRequest request, ReconcileInput input, DateTime at, GeminiResponse? response,
-    ReconcileOutcome? outcome, Object? error) {
+    ReconcileOutcome? outcome, Object? error, bool hidden) {
   reconcileAttempts.record(
     input.accountPk,
     ReconcileAttempt(
@@ -94,6 +99,7 @@ void _recordAttempt(GeminiRequest request, ReconcileInput input, DateTime at, Ge
       cashcavalRows: input.cashcaval.length,
       otherRows: input.others.length,
       hadDifference: input.difference != null,
+      hidden: hidden,
       at: at,
       answerText: response?.text,
       outcome: outcome,
@@ -127,7 +133,9 @@ Future<void> sendReconcileToDevelopers(BuildContext context, String accountPk) a
   await openSendToDevelopers(
     context,
     bundle: bundle,
-    warning: "diagnostics-warning-reconcile".tr(),
+    warning: attempt.hidden
+        ? "diagnostics-warning-reconcile".tr()
+        : "diagnostics-warning-reconcile-shown".tr(),
     acknowledgement: "diagnostics-understood-reconcile".tr(),
   );
 }
@@ -169,6 +177,8 @@ Future<bool?> _savedOrAsk(BuildContext context, int saved) async {
   return picked is bool ? picked : null;
 }
 
+const String _hideOption = "hide-names-and-numbers";
+
 // Asks Gemini about the unmatched rows of `account` and opens its suggestions. `focusPk` puts one
 // bank row first. With `showSuggestions` false, the flow returns after storing the answer, for a
 // page that already shows them. Returns whether a request went out and was answered.
@@ -203,6 +213,9 @@ Future<bool> askGeminiToReconcile(
     await _showLeak(context);
     return false;
   }
+  // The sheet builds the request again on every change of the switch, so this is the choice that the
+  // request it sends was built with.
+  bool hidden = true;
   GeminiAnswer<ReconcileOutcome>? answer = await askGemini(
     context,
     subtitle: account.name,
@@ -210,9 +223,19 @@ Future<bool> askGeminiToReconcile(
     askingDescription: "gemini-reconcile-asking-description".tr(),
     failedTitle: "gemini-reconcile-failed".tr(),
     instructionsSummary: "gemini-reconcile-instructions-summary".tr(),
-    buildRequest: (_, model) => buildReconcileRequest(input, model: model, labels: _labels()),
+    options: [
+      GeminiSendOption(
+        key: _hideOption,
+        title: "gemini-reconcile-hide".tr(),
+        description: "gemini-reconcile-hide-description".tr(),
+      ),
+    ],
+    buildRequest: (options, model) {
+      hidden = options[_hideOption] ?? true;
+      return buildReconcileRequest(input, model: model, labels: _labels(), hidden: hidden);
+    },
     send: (request, cancellation) =>
-        sendReconcileRequest(request, input, cancellation: cancellation),
+        sendReconcileRequest(request, input, cancellation: cancellation, hidden: hidden),
     describeError: (error, request) => _describeFailure(error, request, input.accountPk),
   );
   if (answer == null || !context.mounted) return false;

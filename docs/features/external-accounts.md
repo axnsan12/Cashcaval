@@ -886,7 +886,8 @@ small set explains (EA-32), the user can ask Gemini to pair what the engine coul
   both sides. For "transactions in the wrong account", the request adds the unlinked transactions of
   other accounts in the same currency whose amount equals an unmatched bank row's, and nothing else of
   those accounts. An equal number in another currency is another amount, and Move keeps the number. The
-  dialog shows the terms and a "See prompt" link (EA-45).
+  dialog shows the terms, the switch "Hide Names and Numbers" (on for every request) and a "See prompt"
+  link (EA-45). With the switch off, the texts go out as they are, because hidden data can make the answer worse, above all for nicknames.
 - When suggestions from an earlier request are still on the device, "Ask Gemini" first offers to open
   them or to ask again. The page has an "Ask Gemini again" button as well.
 - Cashcaval validates the answer (§7.8): every ID exists, each row is used once, amounts add up. It
@@ -2290,6 +2291,9 @@ confirms the preview of parsed rows before anything is stored.
     person's name are not part of the name: the mask covers them.
   - A leak check refuses to send while the text of a row holds a known person's name. It runs when the
     request is built and again in the send path.
+  - The user can turn hiding off for a request with "Hide Names and Numbers". The texts then go out as
+    they are, the request says that nothing is hidden, and the leak check doesn't run. The tokens, the
+    day numbers and the choice of rows stay the same.
 - The answer: a list of suggestions, each a kind (`link`, `group`, `duplicate`, `missing`,
   `wrong_account`), the tokens it uses, a reason, and optionally the amount it explains, and after
   them a `summary`: two to four plain sentences for the user about why the balances differ, naming
@@ -2549,7 +2553,8 @@ Nothing goes to a Cashcaval server, because there is none.
 - Send the least: a statement's transaction table without its header block; up to 10 scan rows as
   text, never an image, with digits masked by default (merchant names and status words go as they
   are, because the template needs them); unmatched rows with pseudonymised names, day offsets
-  instead of dates, masked numbers, and a leak check that refuses to send while a real name remains;
+  instead of dates, masked numbers, and a leak check that refuses to send while a real name remains,
+  unless the user turns the hiding off for that request;
   from other accounts only the transactions whose amount equals an unmatched bank row's.
 - Deterministic parsers and templates come first. Gemini drafts a template once; later imports parse
   on the device.

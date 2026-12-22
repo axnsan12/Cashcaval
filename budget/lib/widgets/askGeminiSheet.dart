@@ -919,7 +919,7 @@ class _OptionRow extends StatelessWidget {
                     TextFont(
                       text: option.description!,
                       fontSize: 13,
-                      maxLines: 3,
+                      maxLines: 8,
                       textColor: geminiSecondaryText(context),
                     ),
                 ],

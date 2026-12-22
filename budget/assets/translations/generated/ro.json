@@ -3339,5 +3339,11 @@
   "external-home-no-balance": "Niciun sold încă",
   "external-home-balance-from": "Sold din {}",
   "changelog-home-external": "Conturile externe pe pagina principală",
-  "changelog-home-external-description": "O secțiune sub Conturi, cu câte un card pentru fiecare cont extern: soldul de la bancă și dacă se potrivește sau are rânduri de revizuit. O poți muta sau ascunde din Editați acasă."
+  "changelog-home-external-description": "O secțiune sub Conturi, cu câte un card pentru fiecare cont extern: soldul de la bancă și dacă se potrivește sau are rânduri de revizuit. O poți muta sau ascunde din Editați acasă.",
+  "gemini-reconcile-hide": "Ascunde numele și numerele",
+  "gemini-reconcile-hide-description": "Persoanele devin „Person 1”, iar numerele lungi sunt înlocuite. Dezactivează ca să trimiți textele așa cum sunt. Datele ascunse pot duce la rezultate mai slabe.",
+  "diagnostics-warning-reconcile-shown": "Aceasta trimite cererea trimisă către Gemini și răspunsul lui Gemini, ca text simplu. Ai dezactivat ascunderea, așa că numele persoanelor și numerele lungi, cum sunt numerele de cont, apar așa cum sunt. La fel și sumele, numerele zilelor și textele rândurilor din bancă. O persoană le va citi.",
+  "diagnostics-file-reconcile-request-shown": "Cererea trimisă către Gemini, așa cum a arătat-o previzualizarea: instrucțiunile și rândurile, cu numele și numerele lungi așa cum sunt.",
+  "changelog-gemini-hide": "Ascunde numele și numerele",
+  "changelog-gemini-hide-description": "Alegi la fiecare cerere de reconciliere dacă Gemini primește numele și numerele lungi așa cum sunt. Cele ascunse rămân acum la fel în fiecare rând, așa că Gemini le poate potrivi în continuare"
 }

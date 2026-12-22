@@ -294,7 +294,8 @@ class ReconcileLabels {
 }
 
 // The line that tells Gemini how to read the texts.
-const String _hiddenLine = "Hidden in the texts: names of people and long numbers";
+String _hiddenLine(bool hidden) =>
+    "Hidden in the texts: ${hidden ? "names of people and long numbers" : "nothing"}";
 
 String _amountText(double amount, int decimals) => amount.toStringAsFixed(decimals);
 
@@ -319,15 +320,16 @@ class ReconcileHiding {
       _names.apply(text).splitMapJoin(_placeholder, onNonMatch: _numbers.apply);
 }
 
-// Returns `text` as a row sends it: on one line, with `hiding` applied, and shortened.
-String reconcileText(String text, ReconcileHiding hiding) {
+// Returns `text` as a row sends it: on one line, with `hiding` applied, and shortened. A null `hiding`
+// keeps the names and the numbers.
+String reconcileText(String text, ReconcileHiding? hiding) {
   String line = text.replaceAll(RegExp(r"[\r\n|]+"), " ").replaceAll(RegExp(r"\s+"), " ").trim();
-  line = hiding.apply(line);
+  if (hiding != null) line = hiding.apply(line);
   if (line.length > reconcileTextLimit) line = line.substring(0, reconcileTextLimit).trimRight();
   return line;
 }
 
-String _rowLine(ReconcileRow row, ReconcileInput input, ReconcileHiding hiding) {
+String _rowLine(ReconcileRow row, ReconcileInput input, ReconcileHiding? hiding) {
   // Calendar days between two dates, counted in UTC so a clock change doesn't shorten a day.
   DateTime a = DateTime.utc(row.date.year, row.date.month, row.date.day);
   DateTime b = DateTime.utc(input.anchorDay.year, input.anchorDay.month, input.anchorDay.day);
@@ -340,18 +342,21 @@ String _rowLine(ReconcileRow row, ReconcileInput input, ReconcileHiding hiding) 
   ].join(" | ");
 }
 
-String _table(String title, List<ReconcileRow> rows, ReconcileInput input, ReconcileHiding hiding) =>
+String _table(String title, List<ReconcileRow> rows, ReconcileInput input, ReconcileHiding? hiding) =>
     ["$title (${rows.length})", for (ReconcileRow row in rows) _rowLine(row, input, hiding)]
         .join("\n");
 
 // Returns the request that asks Gemini to pair `input`'s rows. Both the Ask Gemini sheet, the Prompt
-// Preview and the send path take this object.
+// Preview and the send path take this object. The names of people and the long numbers are hidden
+// unless the user turned that off (`hidden` false).
 GeminiRequest buildReconcileRequest(
   ReconcileInput input, {
   required String model,
   ReconcileLabels labels = const ReconcileLabels(),
+  bool hidden = true,
 }) {
-  ReconcileHiding hiding = ReconcileHiding(input.knownNames, seed: input.maskSeed);
+  ReconcileHiding? hiding =
+      hidden ? ReconcileHiding(input.knownNames, seed: input.maskSeed) : null;
   List<(String, String)> parts = [
     (
       labels.context,
@@ -360,7 +365,7 @@ GeminiRequest buildReconcileRequest(
             ? "Difference to explain: none given"
             : "Difference to explain: ${_amountText(input.difference!, input.decimals)}",
         "Currency: ${input.currency.toUpperCase()}",
-        _hiddenLine,
+        _hiddenLine(hidden),
       ].join("\n"),
     ),
     if (input.banks.isNotEmpty)
@@ -516,12 +521,15 @@ const int reconcileSummaryLimit = 700;
 // own effect on the balance. A suggestion that fails is dropped and counted. A suggestion that the
 // user rejected before, by fingerprint in `rejected`, is left out and counted separately.
 //
+// With `hidden`, the request held placeholders for people, and the kept texts get the names back.
+//
 // Throws a GeminiException when the answer is not a list of suggestions.
 ReconcileOutcome validateReconcileAnswer(
   Object? json,
   ReconcileInput input, {
   Set<String> rejected = const {},
   DateTime? now,
+  bool hidden = true,
 }) {
   Object? list = json is Map ? json["suggestions"] : null;
   if (list is! List) {
@@ -529,6 +537,7 @@ ReconcileOutcome validateReconcileAnswer(
   }
   now ??= DateTime.now();
   NamePseudonymiser names = NamePseudonymiser(input.knownNames);
+  String shown(String text) => hidden ? names.restore(text.trim()) : text.trim();
   double unit = input.unit;
   bool same(double a, double b) => (a - b).abs() < unit;
   Set<String> used = {};
@@ -586,7 +595,7 @@ ReconcileOutcome validateReconcileAnswer(
       return null;
     }
     used.addAll(tokens);
-    String text = names.restore(reason.trim());
+    String text = shown(reason);
     if (text.length > reconcileReasonLimit) text = text.substring(0, reconcileReasonLimit).trimRight();
     return GeminiSuggestion(
       kind: kind,
@@ -612,7 +621,7 @@ ReconcileOutcome validateReconcileAnswer(
     }
   }
   Object? rawSummary = json is Map ? json["summary"] : null;
-  String summary = rawSummary is String ? names.restore(rawSummary.trim()) : "";
+  String summary = rawSummary is String ? shown(rawSummary) : "";
   if (summary.length > reconcileSummaryLimit) {
     summary = summary.substring(0, reconcileSummaryLimit).trimRight();
   }

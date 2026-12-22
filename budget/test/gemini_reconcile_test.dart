@@ -383,6 +383,25 @@ void main() {
       expect(reconcileRequestLeaks(request, sampleInput().knownNames), isEmpty);
     });
 
+    test('with hiding off, the texts go out as they are and the request says so', () {
+      ReconcileInput input = sampleInput();
+      GeminiRequest request = buildReconcileRequest(input, model: "m", hidden: false);
+      String all = request.data.join("\n");
+      expect(request.data.first, contains("Hidden in the texts: nothing"));
+      expect(all, contains("x3 | 6 | 60.00 | Tudor Sava · pizza friday"));
+      expect(all, contains("Card fee IBAN RO49AAAA1B31007593840000"));
+      expect(all, isNot(contains("Person ")));
+      // The tokens and the day numbers do not depend on the switch.
+      GeminiRequest hidden = buildReconcileRequest(input, model: "m");
+      List<String> starts(GeminiRequest r) => [
+            for (String line in r.data.skip(1).join("\n").split("\n"))
+              line.split(" | ").take(3).join(" | "),
+          ];
+      expect(starts(request), starts(hidden));
+      expect(all, isNot(contains("2026")));
+      expect(request.instructions, hidden.instructions);
+    });
+
     test('without a difference, the request says so', () {
       GeminiRequest request = buildReconcileRequest(sampleInput(difference: null), model: "m");
       expect(request.data.first, startsWith("Difference to explain: none given"));
@@ -679,6 +698,26 @@ void main() {
       expect(sent, isEmpty);
     });
 
+    test('with hiding off, a request with a name is sent and the reason stays as it is', () async {
+      ReconcileInput input = sampleInput();
+      GeminiRequest request = buildReconcileRequest(input, model: "m", hidden: false);
+      await expectLater(
+        sendReconcileRequest(request, input, client: client(), store: store),
+        throwsA(isA<ReconcileLeakException>()),
+        reason: "hiding is on unless the caller turns it off",
+      );
+      expect(sent, isEmpty);
+      reply = geminiBody({
+        ...answer([suggestion("link", ["x3", "c5"], reason: "Tudor Sava sent it. Person 1 stays.")]),
+        "summary": "Tudor Sava paid.",
+      });
+      ReconcileOutcome outcome =
+          await sendReconcileRequest(request, input, client: client(), store: store, hidden: false);
+      expect(sent, hasLength(1));
+      expect(outcome.suggestions.single.reason, "Tudor Sava sent it. Person 1 stays.");
+      expect(outcome.summary, "Tudor Sava paid.");
+    });
+
     test('the answer is validated and stored; a rejected suggestion does not return', () async {
       ReconcileInput input = sampleInput();
       GeminiRequest request = buildReconcileRequest(input, model: "m");
@@ -798,6 +837,25 @@ void main() {
       expect(checks["data"], {"kept": 1, "dropped": 1, "repeated": 0, "summary": false});
       expect(bundle.reportHasSecret(["fake-key"]), isFalse);
       expect(bundle.encryptedFileName, startsWith("cashcaval-reconcile-"));
+    });
+
+    test('the bundle says whether names and numbers were hidden', () async {
+      ReconcileInput input = sampleInput();
+      for (bool hidden in [true, false]) {
+        await sendReconcileRequest(
+            buildReconcileRequest(input, model: "m", hidden: hidden), input,
+            client: client(), store: store, hidden: hidden);
+        ReconcileAttempt attempt = reconcileAttempts.of("acc")!;
+        expect(attempt.hidden, hidden);
+        DiagnosticsBundle bundle = buildReconcileDiagnostics(attempt);
+        Map<String, String> files = unzip(bundle);
+        expect(files["request.txt"]!.contains("Tudor Sava"), !hidden);
+        expect(jsonDecode(files["report.json"]!)["facts"]["hidden"], hidden);
+        expect(
+          bundle.files.firstWhere((f) => f.name == "request.txt").description,
+          "diagnostics-file-reconcile-request${hidden ? "" : "-shown"}",
+        );
+      }
     });
 
     test('an answer without a suggestions list is a problem that can be sent', () async {

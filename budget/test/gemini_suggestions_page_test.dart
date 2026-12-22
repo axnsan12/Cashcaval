@@ -13,6 +13,7 @@ import 'package:budget/struct/gemini/geminiClient.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/struct/secureSecrets.dart';
+import 'package:budget/widgets/askGeminiSheet.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -392,6 +393,55 @@ void main() {
     expect(sent, isEmpty);
     await dismissSnackbars(tester);
   });
+
+  for (double scale in [1.0, 1.5]) {
+    testWidgets('the switch sends names and numbers as they are, at text scale $scale', (tester) async {
+      MatchingFixture f = await openReviewFixture(tester);
+      await dbWork(tester, () => f.notify([
+            MatchingFixture.row(daysAgo(4), -60.00, "Tudor Sava",
+                kindHint: "transfer", note: "invoice 90314477"),
+          ]));
+      // The dropped suggestion makes the page offer "Send to the Developers".
+      reply = _geminiBody({
+        "suggestions": [
+          {"kind": "link", "rows": ["x1", "c9"], "reason": "Invented row."},
+        ],
+      });
+      await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+          textScale: scale, size: const Size(360, 2400));
+      await tapKey(tester, "gemini-ask-again");
+      expect(find.text("Hide Names and Numbers"), findsOneWidget);
+      GeminiRequest shown() => tester.widget<GeminiSendList>(find.byType(GeminiSendList)).request;
+      expect(shown().data.join("\n"), contains("Person 1 · invoice "));
+      expect(shown().data.join("\n"), isNot(contains("90314477")));
+
+      // Off and on again: the request follows the switch, and shows the same replacements.
+      String hidden = shown().data.join("\n");
+      await tester.tap(find.text("Hide Names and Numbers"));
+      await settleLong(tester, rounds: 3);
+      expect(shown().data.join("\n"), contains("Tudor Sava · invoice 90314477"));
+      await tester.tap(find.text("Hide Names and Numbers"));
+      await settleLong(tester, rounds: 3);
+      expect(shown().data.join("\n"), hidden);
+      await tester.tap(find.text("Hide Names and Numbers"));
+      await settleLong(tester, rounds: 3);
+      expect(sent, isEmpty);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text("Agree and Send"));
+      await settleLong(tester, rounds: 30);
+      expect(sent.single.body, contains("Tudor Sava · invoice 90314477"));
+      expect(sent.single.body, contains("Hidden in the texts: nothing"));
+
+      // What would go to the developers holds the names too, and the sheet says so.
+      await tester.tap(find.byKey(const ValueKey("gemini-send-diagnostics")));
+      await settleLong(tester);
+      expect(find.textContaining("You turned off hiding"), findsOneWidget);
+      expect(find.textContaining("People's names are replaced"), findsNothing);
+      expect(tester.takeException(), isNull);
+      await dismissSnackbars(tester);
+    });
+  }
 
   testWidgets(
       'Ask Gemini from a row: the sheet shows what is sent, nothing goes out before Send, '
