@@ -330,9 +330,10 @@ server under `/api/`.
 
 `.github/workflows/deploy-site.yml` publishes a version: the APK as a GitHub release, and the images.
 
-- **Checks.** Every push to `main` and every pull request that touches `server/` or the workflow
-  runs the server's tests, builds both images (the site without the web app), and runs
-  `test-image.sh --api` on them.
+- **Checks.** `.github/workflows/server.yml` runs the server's tests, builds both images (the site
+  without the web app), and runs `test-image.sh --api` on them. Every push to `main` and every pull
+  request that touches `server/` runs it, and every deploy runs it as its `check` job before
+  `release` and `publish`. `deploy-site.yml` itself runs only for a tag or a manual run.
 - **Deploys** start from a tag. The owner sets `version` in `budget/pubspec.yaml`, merges it to
   `main`, and pushes the tag `v<version>` on that commit, with the version's name before the `+`.
   Cashcaval's versions start at 7.0.0, above every Cashew version, and the build number after the
@@ -418,9 +419,9 @@ branch push or a pull request, and pinned actions.
 - **Releases** keep their tag and APK once published: a tag ruleset for `v*` blocks updates and
   deletions, and immutable releases block changes to a published release (§6, "Setting up the
   deployment").
-- **Pull requests from forks** run the CI checks (`ci.yml`), and the image checks of
-  `deploy-site.yml` when they touch `server/` or the workflow, with a read-only token and no
-  repository secrets: GitHub passes no secrets to workflows triggered from a fork. A run for an
+- **Pull requests from forks** run the CI checks (`ci.yml`), and the image checks of `server.yml`
+  when they touch `server/`, with a read-only token and no repository secrets: GitHub passes no
+  secrets to workflows triggered from a fork. A run for an
   outside contributor waits until the owner approves it (Settings → Actions → General → "Require
   approval for all external contributors"). Read a fork's changes to workflows, local actions and
   scripts before approving its run.

@@ -7,12 +7,12 @@ name: Deploy site
 # The server pulls new images itself, so this workflow holds no credentials for the server
 # (docs/google-cloud-setup.md §6).
 #
-# Pushes and pull requests that touch the site or the server run the server's tests, build both
-# images without the web app, and check what they serve together. A deploy starts when the repository
-# owner pushes a tag v<version>, for the version in budget/pubspec.yaml, on a commit of main. A manual
-# run on such a tag deploys it again. Every run that deploys builds the web app and the APK, publishes
-# the release, checks the full images and pushes them. A manual run on main or on a tag can also only
-# check the signing key secrets. Actions are pinned to commits.
+# A deploy starts when the repository owner pushes a tag v<version>, for the version in
+# budget/pubspec.yaml, on a commit of main. A manual run on such a tag deploys it again. Every run that
+# deploys builds the web app and the APK, runs the server checks of server.yml, publishes the release,
+# checks the full images and pushes them. A manual run on main or on a tag can also only check the
+# signing key secrets. Branch pushes and pull requests don't start this workflow; server.yml checks
+# the server for them. Actions are pinned to commits.
 #
 # The web app and the APK are kept in the Actions cache under the git tree of budget/ and the hash
 # of the job that builds them and of the local actions, so a deploy that changes neither reuses them
@@ -23,18 +23,7 @@ name: Deploy site
 
 on:
   push:
-    branches: [main]
-    # GitHub applies the path filter below to branches only, so every v* tag starts a deploy.
     tags: ["v*"]
-    paths:
-      - server/**
-      - .github/workflows/deploy-site.yml
-      - .github/actions/release-key/**
-  pull_request:
-    paths:
-      - server/**
-      - .github/workflows/deploy-site.yml
-      - .github/actions/release-key/**
   workflow_dispatch:
     inputs:
       signing_key_only:
@@ -53,21 +42,10 @@ env:
   RELEASE_CERT_SHA256: 0e7f72d2e1f2596881645abf571a9ef121cba3d9f10718ef2f61603090326341
 
 jobs:
+  # Runs the server checks of server.yml. The release and the images wait for them.
   check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Test the server
-        run: docker build --target test server/cashcaval-server
-      - name: Build the images
-        run: |
-          docker build --tag cashcaval-server:check server/cashcaval-server
-          docker build --tag cashcaval-site:check server/cashcaval-site
-      - name: Check what they serve
-        run: bash server/cashcaval-site/test-image.sh cashcaval-site:check --api cashcaval-server:check
+    if: ${{ !inputs.signing_key_only }}
+    uses: ./.github/workflows/server.yml
 
   # Ends a run before any job reads a secret, unless the repository owner started it and this
   # attempt, and it either deploys a tag v<version> that names the version in budget/pubspec.yaml and
