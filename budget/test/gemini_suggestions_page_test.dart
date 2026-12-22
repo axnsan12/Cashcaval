@@ -212,7 +212,7 @@ void main() {
     expect(find.textContaining("Cashcaval checked the answer"), findsOneWidget);
     expect(await decisions(tester, f), isEmpty);
     expect(tester.takeException(), isNull);
-    await letSnackbarsRunOut(tester);
+    await dismissSnackbars(tester);
   });
 
   testWidgets('Link writes the queue\'s decision with the note, and the card shows it', (tester) async {
@@ -232,7 +232,7 @@ void main() {
     expect(await store.pending(f.accountPk), hasLength(4));
     expect(await store.rejected(), isEmpty);
     expect(tester.takeException(), isNull);
-    await letSnackbarsRunOut(tester);
+    await dismissSnackbars(tester);
   });
 
   testWidgets('Reject hides the suggestion for good and writes nothing', (tester) async {
@@ -257,7 +257,7 @@ void main() {
     expect(again.repeated, 1);
     expect(again.suggestions.map((s) => s.kind), isNot(contains(ReconcileKind.group)));
     expect(tester.takeException(), isNull);
-    await letSnackbarsRunOut(tester);
+    await dismissSnackbars(tester);
   });
 
   testWidgets('a suggestion whose row was linked meanwhile is not shown', (tester) async {
@@ -278,7 +278,7 @@ void main() {
         size: const Size(400, 3200));
     expect(find.byKey(ValueKey("gemini-card-" + link.fingerprint)), findsNothing);
     expect(await store.pending(f.accountPk), hasLength(4));
-    await letSnackbarsRunOut(tester);
+    await dismissSnackbars(tester);
   });
 
   testWidgets('Move drops a suggestion whose entry is in another currency, and moves nothing',
@@ -301,7 +301,7 @@ void main() {
     expect([entry.walletFk, entry.amount], ["cash", -84.00]);
     expect(await decisions(tester, f), isEmpty);
     expect(tester.takeException(), isNull);
-    await letSnackbarsRunOut(tester);
+    await dismissSnackbars(tester);
   });
 
   for (double scale in [1.0, 1.5]) {
@@ -317,7 +317,7 @@ void main() {
         expect(card.right, lessThanOrEqualTo(360));
       }
       expect(tester.takeException(), isNull);
-      await letSnackbarsRunOut(tester);
+      await dismissSnackbars(tester);
     });
   }
 
@@ -349,7 +349,7 @@ void main() {
     expect(find.byType(GeminiSuggestionsPage), findsOneWidget);
     expect(await store.pending(f.accountPk), hasLength(5));
     expect(tester.takeException(), isNull);
-    await letSnackbarsRunOut(tester);
+    await dismissSnackbars(tester);
   });
 
   testWidgets('with nothing stored, the page says so and offers to ask again', (tester) async {
@@ -358,7 +358,7 @@ void main() {
     expect(find.textContaining("Gemini found nothing it could pair"), findsOneWidget);
     expect(find.byKey(const ValueKey("gemini-ask-again")), findsOneWidget);
     expect(sent, isEmpty);
-    await letSnackbarsRunOut(tester);
+    await dismissSnackbars(tester);
   });
 
   testWidgets(
@@ -439,7 +439,7 @@ void main() {
     expect(delivery.calls, isEmpty);
     expect(await decisions(tester, f), isEmpty);
     expect(tester.takeException(), isNull);
-    await letSnackbarsRunOut(tester);
+    await dismissSnackbars(tester);
   });
 }
 

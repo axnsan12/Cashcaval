@@ -5,9 +5,12 @@ import 'package:budget/struct/databaseGlobal.dart' show clientID;
 import 'package:budget/colors.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/navigationFramework.dart' show snackbarKey;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 /// Loads Cashcaval's default settings into [appStateSettings], then applies
 /// [overrides] on top.
@@ -26,6 +29,21 @@ Widget cashcavalTestApp(Widget child) {
     theme: getLightTheme(),
     home: Scaffold(body: SingleChildScrollView(child: child)),
   );
+}
+
+/// Takes the app's snackbars off the screen at the end of a test: drops the
+/// queued ones, stops the timeout of the one on screen, and pumps until it has
+/// animated away. A snackbar opened inside `tester.runAsync` times out on a real
+/// timer, so the test stops that timer instead of waiting for it.
+Future<void> dismissSnackbars(WidgetTester tester) async {
+  GlobalSnackbarState? snackbar = snackbarKey.currentState;
+  if (snackbar != null) {
+    snackbar.currentQueue.clear();
+    snackbar.animateOut();
+  }
+  for (int i = 0; i < 10; i++) {
+    await tester.pump(const Duration(seconds: 2));
+  }
 }
 
 /// Registers Nunito Sans, the default app font, Figtree and Mulish, the other
