@@ -4,6 +4,8 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/restrictedSettingsHint.dart';
+import 'package:budget/pages/external/scanAppIcon.dart';
 import 'package:budget/pages/external/scanDiagnosticsPage.dart';
 import 'package:budget/pages/external/scanPreviewPage.dart';
 import 'package:budget/pages/external/unlinkSheets.dart';
@@ -331,31 +333,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
             ),
           ),
           if (current.mayNeedRestrictedSettings) ...[
-            TextFont(
-              key: const ValueKey("scan-restricted-title"),
-              text: "scan-restricted-title".tr(),
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              maxLines: 3,
-            ),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(top: 2, bottom: 8),
-              child: TextFont(
-                key: const ValueKey("scan-restricted-description"),
-                text: "scan-restricted-description".tr(),
-                fontSize: 13,
-                maxLines: 10,
-                textColor: externalSecondaryText(context),
-              ),
-            ),
-            Button(
-              key: const ValueKey("scan-open-app-info"),
-              label: "scan-open-app-info".tr(),
-              expandedLayout: true,
-              color: Theme.of(context).colorScheme.secondaryContainer,
-              textColor: Theme.of(context).colorScheme.onSecondaryContainer,
-              onTap: bridge.openAppDetails,
-            ),
+            const RestrictedSettingsHint(),
             SizedBox(height: 8),
           ],
           Button(
@@ -598,32 +576,14 @@ class _ScanAppPickerSheetState extends State<ScanAppPickerSheet> {
           SizedBox(height: 8),
           ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.45),
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (ScanApp app in shown)
-                  Tappable(
-                    key: ValueKey("scan-app-" + app.package),
-                    color: Colors.transparent,
-                    onTap: () => popRoute(context, app),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.symmetric(horizontal: 6, vertical: 9),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          TextFont(text: app.label, fontSize: 16, fontWeight: FontWeight.bold, maxLines: 2),
-                          TextFont(
-                            text: app.package + (app.version == null ? "" : " · " + app.version!),
-                            fontSize: 12.5,
-                            maxLines: 2,
-                            textColor: externalSecondaryText(context),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                if (shown.isEmpty)
-                  Padding(
+            child: ListView.builder(
+              // A short list sizes itself. A long one fills the box and builds only the rows in
+              // view, so the icons of the other apps are not loaded.
+              shrinkWrap: shown.length <= 8,
+              itemCount: shown.isEmpty ? 1 : shown.length,
+              itemBuilder: (context, index) {
+                if (shown.isEmpty) {
+                  return Padding(
                     padding: const EdgeInsetsDirectional.all(18),
                     child: TextFont(
                       text: "scan-no-apps".tr(),
@@ -632,8 +592,38 @@ class _ScanAppPickerSheetState extends State<ScanAppPickerSheet> {
                       textAlign: TextAlign.center,
                       textColor: externalSecondaryText(context),
                     ),
+                  );
+                }
+                ScanApp app = shown[index];
+                return Tappable(
+                  key: ValueKey("scan-app-" + app.package),
+                  color: Colors.transparent,
+                  onTap: () => popRoute(context, app),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(horizontal: 6, vertical: 9),
+                    child: Row(
+                      children: [
+                        ScanAppIcon(package: app.package),
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              TextFont(text: app.label, fontSize: 16, fontWeight: FontWeight.bold, maxLines: 2),
+                              TextFont(
+                                text: app.package + (app.version == null ? "" : " · " + app.version!),
+                                fontSize: 12.5,
+                                maxLines: 2,
+                                textColor: externalSecondaryText(context),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-              ],
+                );
+              },
             ),
           ),
         ],

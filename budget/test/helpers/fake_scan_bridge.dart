@@ -34,6 +34,15 @@ class FakeScanBridge implements ScanBridge {
   Future<void> openAppDetails() async => openedDetails++;
   @override
   Future<List<ScanApp>> launchableApps() async => apps;
+  // The icons asked for, in order; the test fills `icons` to give some a picture.
+  List<String> iconRequests = [];
+  Map<String, Uint8List> icons = {};
+  @override
+  Future<Uint8List?> appIcon(String package) async {
+    iconRequests.add(package);
+    return icons[package];
+  }
+
   @override
   Future<String?> start(String package, ScanOverlayLabels labels) async {
     if (!serviceStatus.enabled) throw PlatformException(code: "not_enabled");

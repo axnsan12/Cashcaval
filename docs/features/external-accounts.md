@@ -488,8 +488,15 @@ out of the accessibility tree gives the scan nothing to read (see Blockers below
 
 Buttons: "Turn on in Settings" (Android's accessibility settings) and "Not now". On Android 13 and
 later, an app installed from outside an app store, as every beta install is, also needs "Allow
-restricted settings" before the switch works; the screen explains where it is. Then the user picks
-the app.
+restricted settings" before the switch works; the screen explains where it is. The notification
+setup shows the same hint, because the same Android rule applies to notification access. Then the
+user picks the app. The app list shows each app's icon. Android draws the icons off the main thread
+and the list asks only for the rows in view, with a placeholder until a picture arrives.
+
+In Android 14's sources the consent dialog of an accessibility service is a fixed layout ("View and perform
+actions"), so no declaration in the service's configuration changes it. The service declares only
+`canRetrieveWindowContent`. It asks for no gestures, touch exploration or key events, and it never
+performs an action; the disclosure above says so in the app's own words and explains the standard wording.
 
 **Scan** (EA-19): "Start scan" opens the chosen app. An overlay (`TYPE_ACCESSIBILITY_OVERLAY`, no
 overlay permission needed) shows "Cashcaval · reading · 27 rows" and "Done". The user scrolls the list

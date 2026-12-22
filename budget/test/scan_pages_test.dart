@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/external/scanAppIcon.dart';
 import 'package:budget/pages/external/scanDiagnosticsPage.dart';
 import 'package:budget/pages/external/scanPreviewPage.dart';
 import 'package:budget/pages/external/scanSourcePage.dart';
@@ -53,6 +55,7 @@ void main() {
     await loadTestSettings({"selectedWalletPk": "card"});
     bridge = FakeScanBridge();
     scanBridge = bridge;
+    resetScanAppIcons();
     dir = Directory.systemTemp.createTempSync("scan_pages");
     store = ScanDiagnosticsStore(Directory("${dir.path}/d"));
     openScanDiagnosticsStore = () async => store;
@@ -124,14 +127,43 @@ void main() {
     ExternalAccount account = await seed(tester, db);
     await pumpExternalApp(tester, page(account), textScale: 1.5);
 
-    expect(find.byKey(const ValueKey("scan-restricted-title")), findsOneWidget);
+    expect(find.byKey(const ValueKey("restricted-settings-title")), findsOneWidget);
     expect(find.textContaining("Allow restricted settings"), findsOneWidget);
-    await tester.ensureVisible(find.byKey(const ValueKey("scan-open-app-info")));
-    await tester.tap(find.byKey(const ValueKey("scan-open-app-info")));
+    await tester.ensureVisible(find.byKey(const ValueKey("restricted-settings-open-app-info")));
+    await tester.tap(find.byKey(const ValueKey("restricted-settings-open-app-info")));
     await tester.pump();
     expect(bridge.openedDetails, 1);
     expect(find.byKey(const ValueKey("scan-start")), findsOneWidget);
     expect(tester.widget<Button>(find.byKey(const ValueKey("scan-start"))).disabled, true);
+  });
+
+  testWidgets('the app list loads icons only for the rows in view, with a placeholder until each arrives',
+      (tester) async {
+    phoneScreen(tester, width: 360, height: 2400);
+    await accept();
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
+    bridge.apps = [
+      for (int i = 0; i < 60; i++) ScanApp(package: "ro.example.app$i", label: "App ${i.toString().padLeft(2, "0")}"),
+    ];
+    bridge.icons["ro.example.app0"] = base64Decode(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    );
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    await pumpExternalApp(tester, page(account));
+
+    await tester.tap(find.byKey(const ValueKey("scan-choose-app")));
+    await settleIo(tester);
+    expect(find.byKey(const ValueKey("scan-app-ro.example.app0")), findsOneWidget);
+    expect(find.byType(ScanAppIcon), findsWidgets);
+    expect(bridge.iconRequests, contains("ro.example.app0"));
+    expect(bridge.iconRequests.length, lessThan(30));
+    expect(find.byIcon(Icons.apps_rounded), findsWidgets);
+    expect(
+      find.descendant(of: find.byKey(const ValueKey("scan-app-ro.example.app0")), matching: find.byType(Image)),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a store install has no restricted-settings help', (tester) async {
@@ -141,7 +173,7 @@ void main() {
     FinanceDatabase db = await openTestDatabase(tester);
     ExternalAccount account = await seed(tester, db);
     await pumpExternalApp(tester, page(account));
-    expect(find.byKey(const ValueKey("scan-restricted-title")), findsNothing);
+    expect(find.byKey(const ValueKey("restricted-settings-title")), findsNothing);
     expect(find.byKey(const ValueKey("scan-service-off")), findsOneWidget);
   });
 

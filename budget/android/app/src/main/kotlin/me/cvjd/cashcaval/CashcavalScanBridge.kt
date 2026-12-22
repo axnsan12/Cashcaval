@@ -3,6 +3,8 @@ package me.cvjd.cashcaval
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -11,6 +13,8 @@ import android.provider.Settings
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 
 /**
  * Holds the snapshots of a running scan between the service and Dart. While Dart's side is
@@ -108,6 +112,7 @@ class CashcavalScanBridge(
                 result.success(true)
             }
             "launchableApps" -> result.success(launchableApps())
+            "appIcon" -> appIcon(call, result)
             "start" -> start(call, result)
             "setRows" -> {
                 CashcavalScanService.instance?.setRows((call.argument<Number>("count") ?: 0).toInt())
@@ -150,6 +155,36 @@ class CashcavalScanBridge(
                 )
             }
     }
+
+    /**
+     * Draws an app's icon to a PNG on a background thread, so a long list of apps never blocks the
+     * main thread. Replies with null when the app has no icon or is gone.
+     */
+    private fun appIcon(call: MethodCall, result: MethodChannel.Result) {
+        val pkg = call.argument<String>("package")
+        val px = (call.argument<Number>("size") ?: 96).toInt().coerceIn(16, 256)
+        if (pkg == null) {
+            result.success(null)
+            return
+        }
+        iconExecutor.execute {
+            val bytes = try {
+                val drawable = activity.packageManager.getApplicationIcon(pkg)
+                val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+                drawable.setBounds(0, 0, px, px)
+                drawable.draw(Canvas(bitmap))
+                val out = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                bitmap.recycle()
+                out.toByteArray()
+            } catch (_: Exception) {
+                null
+            }
+            activity.runOnUiThread { result.success(bytes) }
+        }
+    }
+
+    private val iconExecutor = Executors.newFixedThreadPool(2)
 
     private fun versionOf(pkg: String): String? = try {
         activity.packageManager.getPackageInfo(pkg, 0).versionName

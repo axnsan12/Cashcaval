@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/external/notificationSetupPage.dart';
+import 'package:budget/struct/external/scan/scanBridge.dart';
 import 'package:budget/pages/external/notificationSourcePage.dart';
 import 'package:budget/pages/external/notificationTemplatePage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
@@ -16,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/external_pages_harness.dart';
 import 'helpers/fake_notification_bridge.dart';
+import 'helpers/fake_scan_bridge.dart';
 import 'helpers/widget_harness.dart';
 
 // The notification screens of EA7: the setup (EA-15) lists the apps seen since it started, the
@@ -154,6 +156,40 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
     await settle(tester);
     expect(find.text("✓ Notification access is on"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the setup explains Allow restricted settings for a file install', (tester) async {
+    phoneScreen(tester, width: 360, height: 2600);
+    ScanBridge previous = scanBridge;
+    addTearDown(() => scanBridge = previous);
+    FakeScanBridge scan = FakeScanBridge()..serviceStatus = const ScanServiceStatus(supported: true, sdk: 34);
+    scanBridge = scan;
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await dbRun(
+      tester,
+      () => db.externalAccountsDao.createAccount(
+        walletPk: "card",
+        currency: "ron",
+        name: "Northbank card",
+        kind: ExternalAccountKind.card,
+        matchFrom: DateTime(2026, 10, 1),
+      ),
+    );
+    bridge.access = false;
+    await pumpExternalApp(tester, NotificationSetupPage(account: account));
+    await settle(tester);
+    expect(find.byKey(const ValueKey("restricted-settings-title")), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey("restricted-settings-open-app-info")));
+    await tester.tap(find.byKey(const ValueKey("restricted-settings-open-app-info")));
+    await tester.pump();
+    expect(scan.openedDetails, 1);
+
+    scan.serviceStatus = const ScanServiceStatus(supported: true, sdk: 34, installer: "store");
+    await pumpExternalApp(tester, const SizedBox());
+    await pumpExternalApp(tester, NotificationSetupPage(account: account));
+    await settle(tester);
+    expect(find.byKey(const ValueKey("restricted-settings-title")), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

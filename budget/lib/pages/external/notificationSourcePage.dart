@@ -8,6 +8,7 @@ import 'package:budget/pages/external/addFromExternal.dart' show openAddFromExte
 import 'package:budget/pages/external/externalAccountPage.dart' show openTextSettingSheet;
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/restrictedSettingsHint.dart';
 import 'package:budget/pages/external/notificationTemplatePage.dart';
 import 'package:budget/pages/external/unlinkSheets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -337,6 +338,7 @@ class _NotificationSourceDetails extends StatelessWidget {
                       expandedLayout: true,
                       onTap: notificationBridge.openAccessSettings,
                     ),
+                    const RestrictedSettingsHint(),
                   ],
                 ),
               ),

@@ -31,9 +31,12 @@ class ScanServiceStatus {
   // later needs "Allow restricted settings" before the service can be switched on.
   final String? installer;
 
-  // Whether Android asks for "Allow restricted settings" first: an app installed from a file, on
-  // Android 13 or later, that has not been given the setting yet.
-  bool get mayNeedRestrictedSettings => sdk >= 33 && installer == null && !enabled;
+  // Whether Android may ask for "Allow restricted settings" before it lets the app have accessibility
+  // or notification access: an app installed from a file, on Android 13 or later.
+  bool get installedFromFile => sdk >= 33 && installer == null;
+
+  // The same, for the accessibility service while it is still off.
+  bool get mayNeedRestrictedSettings => installedFromFile && !enabled;
 }
 
 // An app the user can pick for a scan.
@@ -70,6 +73,9 @@ abstract class ScanBridge {
   Future<void> openAccessibilitySettings();
   Future<void> openAppDetails();
   Future<List<ScanApp>> launchableApps();
+
+  // The app's icon as PNG bytes, or null when it has none. Android draws it off the main thread.
+  Future<Uint8List?> appIcon(String package);
 
   // Starts reading `package` and opens it. Returns the app's version. Throws a PlatformException
   // with code `not_enabled` when the service is off.
@@ -155,6 +161,12 @@ class MethodChannelScanBridge implements ScanBridge {
             version: item["version"] as String?,
           ),
     ];
+  }
+
+  @override
+  Future<Uint8List?> appIcon(String package) async {
+    if (!_android) return null;
+    return _channel.invokeMethod<Uint8List>("appIcon", {"package": package, "size": 96});
   }
 
   @override

@@ -6,6 +6,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/restrictedSettingsHint.dart';
 import 'package:budget/pages/external/notificationSourcePage.dart' show NotificationSourcePage;
 import 'package:budget/pages/external/notificationTemplatePage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -191,6 +192,7 @@ class _NotificationSetupPageState extends State<NotificationSetupPage> with Widg
                   expandedLayout: true,
                   onTap: askAccess,
                 ),
+                const RestrictedSettingsHint(),
               ],
             ],
           ),
