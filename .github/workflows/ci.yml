@@ -38,6 +38,8 @@ jobs:
       - uses: ./.github/actions/setup-flutter
         with:
           version: 3.50.3
+          # Pull requests and tags read the caches of main, so only main saves them.
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
       - run: flutter pub get
       # Runs one test file per CPU. Without -j, flutter test runs one per two CPUs.
       - run: flutter test -j "$(nproc)"

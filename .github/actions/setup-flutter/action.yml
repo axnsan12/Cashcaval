@@ -8,19 +8,35 @@ inputs:
   version:
     description: The stable Flutter release, such as 3.50.3
     required: true
+  save-cache:
+    description: >-
+      "true" saves the SDK and the pub cache at the end of the job when the restore missed them.
+      Only one job on main passes it. A run of a pull request or a tag can read the caches of main
+      but not those of another pull request or tag, so a cache saved there would serve that ref alone.
+    default: "false"
 
 runs:
   using: composite
   steps:
+    # Each cache has two restore steps, and only one of them runs. actions/cache saves at the end of
+    # the job what its restore missed. actions/cache/restore never saves.
+    - name: Restore the Flutter SDK, and save it at the end
+      id: sdk-saved
+      if: inputs.save-cache == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/flutter
+        key: flutter-sdk-${{ runner.os }}-${{ inputs.version }}
     - name: Restore the Flutter SDK
       id: sdk
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: inputs.save-cache != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/flutter
         key: flutter-sdk-${{ runner.os }}-${{ inputs.version }}
 
     - name: Download the Flutter SDK
-      if: steps.sdk.outputs.cache-hit != 'true'
+      if: steps.sdk.outputs.cache-hit != 'true' && steps.sdk-saved.outputs.cache-hit != 'true'
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
@@ -48,8 +64,18 @@ runs:
         # The SDK is a git checkout that another user unpacked.
         git config --global --add safe.directory "$RUNNER_TEMP/flutter"
 
-    - name: Restore the pub cache
+    # A pubspec.lock that main hasn't cached yet gets main's latest pub cache, and pub get then
+    # downloads only the packages that changed.
+    - name: Restore the pub cache, and save it at the end
+      if: inputs.save-cache == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.pub-cache
+        key: pub-cache-${{ runner.os }}-${{ hashFiles('budget/pubspec.lock') }}
+        restore-keys: pub-cache-${{ runner.os }}-
+    - name: Restore the pub cache
+      if: inputs.save-cache != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.pub-cache
         key: pub-cache-${{ runner.os }}-${{ hashFiles('budget/pubspec.lock') }}
