@@ -21,7 +21,10 @@ an untracked local file. This file holds only what applies to everyone.
    milestones (such as EA8) and mockup screens (such as EA-12). Name the milestones and screen IDs in
    commits, the pull request and screenshot captions. When the code has to differ from the plan,
    update the plan in the same pull request.
-2. **Branch from `main`.** One build step, or one coherent part of one, per pull request.
+2. **Branch from `main`.** One build step, or one coherent part of one, per pull request. When several
+   steps wait for the same release, stack them: each one branches from the one before it. Read
+   [docs/agents/stacked-prs.md](docs/agents/stacked-prs.md) before adding to a stack, changing a pull
+   request in one, or merging one.
 3. **Write the code** (§2), with tests (§3).
 4. **Run it** on the web build first and on the Android emulator last (§5), and check the screens
    against the UI quality bar in `docs/features/README.md`.
