@@ -80,6 +80,12 @@ class SelectCategory extends StatefulWidget {
 }
 
 class _SelectCategoryState extends State<SelectCategory> {
+  // Returns the height that the labels under the icons gain at a larger text size, so that the
+  // strip keeps room for them. It is 0 at the default text size and without labels.
+  double _labelGrowth(BuildContext context) => widget.labelIcon
+      ? (MediaQuery.textScalerOf(context).scale(10) - 10) * 2
+      : 0;
+
   List<String> selectedCategories = [];
   bool updatedInitial = false;
   late ScrollController _scrollController;
@@ -255,7 +261,8 @@ class _SelectCategoryState extends State<SelectCategory> {
                   key: ValueKey(children.length <= 0),
                   height: children.length <= 0
                       ? 0
-                      : widget.horizontalListViewHeight,
+                      : widget.horizontalListViewHeight +
+                          _labelGrowth(context),
                   child: Row(
                     children: [
                       if (showsBrowseBox(children.length,

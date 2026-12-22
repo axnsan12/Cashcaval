@@ -248,9 +248,7 @@ void main() {
       );
       Finder row = find.byWidgetPredicate((w) => w is BrowsableChips<Label>);
       expect(row, findsOneWidget);
-      // Another row of the sheet overflows by 1 px at this size whether or not people exist, so the
-      // test checks the People row itself.
-      tester.takeException();
+      expect(tester.takeException(), isNull);
       Rect box = tester.getRect(row);
       expect(box.left, greaterThanOrEqualTo(0));
       expect(box.right, lessThanOrEqualTo(360));
