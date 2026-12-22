@@ -257,7 +257,10 @@ repository.
 - Leave screenshots and screenshot sets out of the description: no images, links or mentions.
 - Never post a claude.ai link to GitHub: not in a pull request, a comment, an issue, a commit message
   or a file.
-- Keep CI green. Fix failures, and answer review comments with changes or a reason.
+- Keep CI green. After each push, watch the checks with `gh pr checks <number> --watch` and fix what
+  fails. Once every check has passed, the agent's work on the pull request is done. Don't turn on an
+  app's automatic CI fixing or monitoring, such as Claude's Auto-fix, and don't offer it.
+- Answer review comments with changes or a reason.
 - Agents don't merge, don't push to `main` and don't push tags unless the maintainer asks.
 
 ## 8. Releases
