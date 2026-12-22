@@ -1,7 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
-import 'package:budget/struct/hashtags.dart';
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/noteLabels.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
