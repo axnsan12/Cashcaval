@@ -385,16 +385,21 @@ class _GroupTickRow extends StatelessWidget {
               value: ticked,
               onChanged: (value) => onChanged(value == true),
             ),
-            Flexible(
-              child: TextFont(text: name, fontSize: 16, maxLines: 1),
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: TextFont(text: name, fontSize: 16, maxLines: 1),
+                  ),
+                  const SizedBox(width: 8),
+                  TextFont(
+                    text: tag,
+                    fontSize: 12,
+                    textColor: getColor(context, "textLight"),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(width: 8),
-            TextFont(
-              text: tag,
-              fontSize: 12,
-              textColor: getColor(context, "textLight"),
-            ),
-            const Spacer(),
             TextFont(
               text: count,
               fontSize: 14,

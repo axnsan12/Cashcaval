@@ -106,6 +106,16 @@ void main() {
     expect(find.textContaining("Transactions changed: 2"), findsOneWidget);
   });
 
+  testWidgets('the count of a new tag sits at the right end of its row, next to a short name', (tester) async {
+    FinanceDatabase db = await openTestDatabase(tester);
+    await seed(db, tester);
+    await openPreview(tester);
+    Finder row = find.byKey(const ValueKey("create-row-kfc"));
+    Finder count = find.descendant(of: row, matching: find.text("2"));
+    expect(count, findsOneWidget);
+    expect(tester.getTopRight(row).dx - tester.getTopRight(count).dx, lessThan(24));
+  });
+
   testWidgets('the preview fits 360 dp at a larger text size', (tester) async {
     FinanceDatabase db = await openTestDatabase(tester);
     await seed(db, tester);
