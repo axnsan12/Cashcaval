@@ -1,0 +1,58 @@
+name: Gradle cache
+
+# Fills the Gradle cache that the APK job of deploy-site.yml restores. A deploy runs on a tag, and a
+# run on a tag can read the caches of main but not those of another tag. So this workflow builds the
+# release APK on main and saves Gradle's downloads and task outputs, once for each version of the
+# Android build files and of pubspec.lock. Without android/key.properties the release build signs
+# with the debug key, so the cache holds nothing of the release key. The APK itself is discarded.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - budget/android/**
+      - budget/pubspec.lock
+      - .github/actions/setup-gradle/**
+      - .github/workflows/gradle-cache.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gradle-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gradle-cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: budget
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Builds from empty caches, so the saved cache holds only what this version of the build uses.
+      - name: Look up the Gradle cache
+        id: gradle
+        uses: ./.github/actions/setup-gradle
+        with:
+          lookup-only: "true"
+      - if: steps.gradle.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-flutter
+        with:
+          version: 3.50.3
+      - if: steps.gradle.outputs.cache-hit != 'true'
+        run: flutter pub get
+      # The same build as the APK job of deploy-site.yml.
+      - if: steps.gradle.outputs.cache-hit != 'true'
+        run: flutter build apk --release --target-platform android-arm64
+      - if: steps.gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle.outputs.key }}
