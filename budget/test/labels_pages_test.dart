@@ -94,6 +94,9 @@ void main() {
     expect(find.text("People"), findsWidgets);
     expect(rowText("@Ana"), findsOneWidget);
     expect(rowText("@Bob"), findsOneWidget);
+    // Each row has room above and below its name.
+    double pitch = tester.getTopLeft(rowText("@Bob")).dy - tester.getTopLeft(rowText("@Ana")).dy;
+    expect(pitch, greaterThanOrEqualTo(56));
     // The sigil keeps clear of the rounded edge of its row.
     expect(tester.getTopLeft(rowText("@Ana")).dx, greaterThanOrEqualTo(33));
     expect(find.byKey(const ValueKey("labels-count")), findsOneWidget);

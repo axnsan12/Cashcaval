@@ -212,26 +212,30 @@ class _EditLabelsPageState extends State<EditLabelsPage> {
                   openPage: const SizedBox.shrink(),
                   padding: const EdgeInsetsDirectional.symmetric(
                       vertical: 7, horizontal: 15),
-                  content: Row(
-                    children: [
-                      // Keeps the sigil off the rounded edge of the row.
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextFont(
-                          text: spec.sigil + label.name,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                  content: Padding(
+                    // Gives the row room above and below the name.
+                    padding: const EdgeInsetsDirectional.symmetric(vertical: 9),
+                    child: Row(
+                      children: [
+                        // Keeps the sigil off the rounded edge of the row.
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextFont(
+                            text: spec.sigil + label.name,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      TextFont(
-                        text: (usage[label.pk] ?? 0).toString(),
-                        fontSize: 14,
-                        textColor: getColor(context, "textLight"),
-                      ),
-                    ],
+                        const SizedBox(width: 8),
+                        TextFont(
+                          text: (usage[label.pk] ?? 0).toString(),
+                          fontSize: 14,
+                          textColor: getColor(context, "textLight"),
+                        ),
+                      ],
+                    ),
                   ),
                   onDelete: () async {
                     return (await deleteLabelPopup(context, widget.kind, label,
