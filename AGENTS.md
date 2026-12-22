@@ -90,12 +90,18 @@ flutter test
 - Pump layout tests at text scale 1.0 and at a larger one, such as 1.3 or 1.5, on a 360 dp wide
   screen.
 - Shared helpers are in `test/helpers/`. `widget_harness.dart` has `loadTestSettings`,
-  `EnglishTranslations` and `loadAppFonts`. The page harnesses (`external_pages_harness.dart`,
-  `review_harness.dart`, `statement_harness.dart`) open whole screens on a test database, and
-  `sync_harness.dart` simulates several devices syncing through one remote. Fakes for Drive, PDF
-  reading and secure storage are in `test/fakes/`.
+  `EnglishTranslations`, `loadAppFonts` and `dismissSnackbars`. The page harnesses
+  (`external_pages_harness.dart`, `review_harness.dart`, `statement_harness.dart`) open whole screens
+  on a test database, and `sync_harness.dart` simulates several devices syncing through one remote.
+  Fakes for Drive, PDF reading and secure storage are in `test/fakes/`.
 - Run calls that write settings or do real I/O, such as sign-in, inside `tester.runAsync`. Under fake
   async they hang.
+- Never sleep in wall time to let a timer run out, such as a snackbar's timeout or a debounce. Cancel
+  the timer, or advance fake time with `tester.pump(duration)`. A snackbar opened inside `runAsync`
+  times out on a real timer, so end such a test with `dismissSnackbars` from `widget_harness.dart`.
+  To wait for real I/O, poll for its result with `settleIo(tester, until: ...)` from
+  `settle_io.dart`, which stops as soon as the condition holds. A fixed real-time wait is for a test
+  that needs the clock itself to move, such as across a timestamp with one-second resolution.
 - Build fixtures from invented data. Never base a test on a real statement, receipt, backup or bank
   response.
 
