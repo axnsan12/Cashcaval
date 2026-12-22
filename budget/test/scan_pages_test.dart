@@ -22,18 +22,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/fake_scan_bridge.dart';
 import 'helpers/scan_fixtures.dart';
+import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
 // The scan screens of EA9b: the disclosure and setup (EA-18), the scan and its preview (EA-19), the
 // template offer and the diagnostics. Every screen is invented.
-// Like settle, with more rounds: the store reads and writes files, and each awaited file call needs
-// the real event loop and then a frame.
-Future<void> settleIo(WidgetTester tester) async {
-  for (int i = 0; i < 40; i++) {
-    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 10)));
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-}
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -99,7 +92,7 @@ void main() {
 
     await tester.ensureVisible(find.byKey(const ValueKey("scan-disclosure-turn-on")));
     await tester.tap(find.byKey(const ValueKey("scan-disclosure-turn-on")));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-service-off"))));
     expect(bridge.openedSettings, 1);
     expect(hasScanConsent(), true);
     expect(find.byKey(const ValueKey("scan-service-off")), findsOneWidget);
@@ -113,7 +106,7 @@ void main() {
     await pumpAndOpen(tester, (context) => openScanSetup(context, account));
     await tester.ensureVisible(find.byKey(const ValueKey("scan-disclosure-not-now")));
     await tester.tap(find.byKey(const ValueKey("scan-disclosure-not-now")));
-    await settleIo(tester);
+    await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-disclosure"))));
     expect(find.byKey(const ValueKey("scan-disclosure")), findsNothing);
     expect(hasScanConsent(), false);
     expect(bridge.openedSettings, 0);
@@ -153,7 +146,8 @@ void main() {
     await pumpExternalApp(tester, page(account));
 
     await tester.tap(find.byKey(const ValueKey("scan-choose-app")));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-app-ro.example.app0"))));
+    await settleIo(tester, until: () async => bridge.iconRequests.contains("ro.example.app0"));
     expect(find.byKey(const ValueKey("scan-app-ro.example.app0")), findsOneWidget);
     expect(find.byType(ScanAppIcon), findsWidgets);
     expect(bridge.iconRequests, contains("ro.example.app0"));
@@ -177,7 +171,7 @@ void main() {
       () => db.externalAccountsDao.sourceOfKind(account.externalAccountPk, ExternalSourceKind.scan, label: "Scan"),
     );
     await pumpExternalApp(tester, page(account), textScale: 1.5);
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-remove"))));
     await tester.ensureVisible(find.byKey(const ValueKey("scan-remove")));
     await tester.pump();
     Rect box = tester.getRect(find.byKey(const ValueKey("scan-remove")));
@@ -205,14 +199,14 @@ void main() {
     await pumpExternalApp(tester, page(account), textScale: 1.5);
 
     await tester.tap(find.byKey(const ValueKey("scan-choose-app")));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-app-ro.example.meridian"))));
     await tester.tap(find.byKey(const ValueKey("scan-app-ro.example.meridian")));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-start"))));
     expect(find.text("Meridian Pay"), findsWidgets);
 
     await tester.ensureVisible(find.byKey(const ValueKey("scan-start")));
     await tester.tap(find.byKey(const ValueKey("scan-start")));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-running"))));
     expect(bridge.startedPackage, "ro.example.meridian");
     expect(find.byKey(const ValueKey("scan-running")), findsOneWidget);
 
@@ -223,11 +217,11 @@ void main() {
       ["Ieri"],
       ["Kaufland", "-140,00 RON"],
     ]));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.text("Scanning Meridian Pay · 3 rows")));
     expect(find.text("Scanning Meridian Pay · 3 rows"), findsOneWidget);
 
     bridge.tapDone();
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-summary"))));
     expect(find.byKey(const ValueKey("scan-preview-summary")), findsOneWidget);
     expect(find.textContaining("3 rows"), findsWidgets);
     expect(find.text("Cafe Luna"), findsOneWidget);
@@ -237,8 +231,11 @@ void main() {
 
     await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-import")));
     await tester.tap(find.byKey(const ValueKey("scan-preview-import")));
-    await settleIo(tester);
+    // The preview closes once the rows are stored.
+    await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-preview-summary"))));
     List<ExternalSource> sources = await dbRun(tester, () => db.externalAccountsDao.getSources(account.externalAccountPk));
+    // Lets the confirmation snackbar show for its time and animate out.
+    await settleIo(tester);
     await tester.pump(const Duration(seconds: 8));
     expect(sources.single.kind, ExternalSourceKind.scan);
     expect(await dbRun(tester, () => db.externalAccountsDao.rowsOfSource(sources.single.externalSourcePk)), hasLength(3));
@@ -329,11 +326,11 @@ void main() {
       ],
     ]);
     await pumpExternalApp(tester, page(account));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.textContaining("Tap to write one")));
     expect(find.textContaining("Tap to write one"), findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey("scan-template")));
     await tester.tap(find.byKey(const ValueKey("scan-template")));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-editor-save"))));
     expect(find.byKey(const ValueKey("scan-editor-save")), findsOneWidget);
     expect(find.byKey(const ValueKey("scan-editor-no-scan")), findsNothing);
     expect(tester.takeException(), isNull);
@@ -389,13 +386,13 @@ void main() {
       ],
     ]);
     await pumpExternalApp(tester, ScanDiagnosticsPage(store: store), textScale: 1.5);
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-session-s1"))));
     expect(find.byKey(const ValueKey("scan-session-s1")), findsOneWidget);
     expect(find.textContaining("did not parse"), findsOneWidget);
     expect(find.textContaining("Meridian Pay"), findsWidgets);
 
     await tester.tap(find.byKey(const ValueKey("scan-session-s1")));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-reason-noAmount"))));
     expect(find.byKey(const ValueKey("scan-reason-noAmount")), findsOneWidget);
     expect(find.text("2 × No amount in the row"), findsOneWidget);
     expect(find.textContaining("a transaction list"), findsOneWidget);
@@ -404,13 +401,14 @@ void main() {
     Finder flagSwitch = find.descendant(of: find.byKey(const ValueKey("scan-session-flag")), matching: find.byType(Switch));
     expect(tester.widget<Switch>(flagSwitch).value, false);
     await tester.tap(flagSwitch);
-    await settleIo(tester);
+    await settleIo(tester, until: () async => tester.widget<Switch>(flagSwitch).value);
+    await settleIo(tester, until: () async => (await dbRun(tester, store.list)).single.flagged);
     expect(tester.widget<Switch>(flagSwitch).value, true);
     expect((await dbRun(tester, store.list)).single.flagged, true);
 
     await tester.ensureVisible(find.byKey(const ValueKey("scan-session-delete")));
     await tester.tap(find.byKey(const ValueKey("scan-session-delete")));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-diagnostics-empty"))));
     expect(await dbRun(tester, store.list), isEmpty);
     expect(find.byKey(const ValueKey("scan-diagnostics-empty")), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -435,10 +433,10 @@ void main() {
     expect(await dbRun(tester, store.list), hasLength(1));
 
     await pumpExternalApp(tester, page(account));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-start"))));
     await tester.ensureVisible(find.byKey(const ValueKey("scan-start")));
     await tester.tap(find.byKey(const ValueKey("scan-start")));
-    await settleIo(tester);
+    await settleIo(tester, until: () async => bridge.startedPackage != null);
     expect(bridge.startedPackage, "ro.example.meridian");
     expect(await dbRun(tester, store.list), hasLength(1));
   });

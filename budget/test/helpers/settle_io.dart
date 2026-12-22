@@ -1,0 +1,41 @@
+import 'package:flutter_test/flutter_test.dart';
+
+// Lets real async work (files, the database, mocked HTTP) finish, pumping a frame after each real-time
+// slice. Real async runs outside the fake clock, so how many slices it needs depends on the machine.
+//
+// With [until], the loop ends as soon as the condition holds, after a few more frames to let the UI
+// follow, and gives up after [timeout] of real time; the expectation that follows reports what is
+// missing. Without it, the loop runs a fixed number of slices, which suits waiting for nothing to happen.
+Future<void> settleIo(
+  WidgetTester tester, {
+  Future<bool> Function()? until,
+  Duration timeout = const Duration(seconds: 30),
+  int rounds = 40,
+}) async {
+  Future<void> slice() async {
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 10)));
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+
+  if (until == null) {
+    for (int i = 0; i < rounds; i++) {
+      await slice();
+    }
+    return;
+  }
+  Stopwatch clock = Stopwatch()..start();
+  while (!await until() && clock.elapsed < timeout) {
+    await slice();
+  }
+  for (int i = 0; i < 3; i++) {
+    await slice();
+  }
+}
+
+// A condition for [settleIo]: the widget is on screen.
+Future<bool> Function() appears(Finder finder) =>
+    () async => finder.evaluate().isNotEmpty;
+
+// A condition for [settleIo]: the widget is gone.
+Future<bool> Function() disappears(Finder finder) =>
+    () async => finder.evaluate().isEmpty;

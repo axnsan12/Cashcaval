@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/fake_scan_bridge.dart';
 import 'helpers/scan_fixtures.dart';
+import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
 // Asking Gemini for a scan template from the preview (EA-44, EA-45): nothing is sent before the user
@@ -39,13 +40,6 @@ class _Secrets implements SecretStore {
     } else {
       values[key] = value;
     }
-  }
-}
-
-Future<void> settleIo(WidgetTester tester) async {
-  for (int i = 0; i < 40; i++) {
-    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 10)));
-    await tester.pump(const Duration(milliseconds: 100));
   }
 }
 
@@ -212,8 +206,10 @@ void main() {
         appVersion: "5.2.0",
       ),
     );
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-ask-gemini"))));
   }
+
+  Finder sheetShown() => find.text("Agree and Send");
 
   testWidgets('nothing is sent until Send is pressed on the sheet, which shows the masked rows', (tester) async {
     await openPreview(tester);
@@ -221,7 +217,7 @@ void main() {
 
     await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-ask-gemini")));
     await tester.tap(find.byKey(const ValueKey("scan-preview-ask-gemini")));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.text("Mask digits")));
     expect(find.text("Mask digits"), findsOneWidget);
     Finder rows = find.descendant(of: find.byKey(const ValueKey("scan-template-sample-rows")), matching: find.byType(Text));
     expect(rows, findsWidgets);
@@ -232,7 +228,7 @@ void main() {
     expect(sent, isEmpty);
 
     await tester.tap(find.text("Cancel"));
-    await settleIo(tester);
+    await settleIo(tester, until: disappears(find.text("Mask digits")));
     expect(sent, isEmpty);
     expect(find.byKey(const ValueKey("scan-preview-candidate")), findsNothing);
   });
@@ -241,12 +237,12 @@ void main() {
     await openPreview(tester);
     await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-ask-gemini")));
     await tester.tap(find.byKey(const ValueKey("scan-preview-ask-gemini")));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.text("Include the screen's structure")));
     expect(find.text("Include the screen's structure"), findsOneWidget);
     await tester.tap(find.text("Include the screen's structure"));
-    await settleIo(tester);
+    await settleIo(tester, rounds: 5);
     await tester.tap(find.text("Agree and Send"));
-    await settleIo(tester);
+    await settleIo(tester, until: () async => sent.isNotEmpty);
 
     expect(sent, hasLength(1));
     expect(sent.single.body, contains("Plata Alfa"));
@@ -257,9 +253,9 @@ void main() {
     await openPreview(tester);
     await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-ask-gemini")));
     await tester.tap(find.byKey(const ValueKey("scan-preview-ask-gemini")));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(sheetShown()));
     await tester.tap(find.text("Agree and Send"));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-candidate"))));
 
     expect(sent, hasLength(1));
     String body = sent.single.body;
@@ -272,8 +268,9 @@ void main() {
 
     await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-use-template")));
     await tester.tap(find.byKey(const ValueKey("scan-preview-use-template")));
-    await settleIo(tester);
     FinanceDatabase db = global.database;
+    // The candidate card closes once the template is stored.
+    await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-preview-candidate"))));
     List<ExternalParseTemplate> stored = await dbRun(tester, () => db.externalAccountsDao.scanTemplatesOf("ro.example.meridian"));
     expect(stored, hasLength(1));
     expect(find.byKey(const ValueKey("scan-preview-candidate")), findsNothing);
@@ -296,19 +293,19 @@ void main() {
     await openPreview(tester);
     await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-ask-gemini")));
     await tester.tap(find.byKey(const ValueKey("scan-preview-ask-gemini")));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(sheetShown()));
     await tester.tap(find.text("Agree and Send"));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.text("The template didn't match")));
     expect(sent, hasLength(1));
     expect(find.text("The template didn't match"), findsOneWidget);
 
     // The repair goes through the sheet again: nothing is sent until Send.
     await tester.tap(find.text("Try again"));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.textContaining("Previous template")));
     expect(sent, hasLength(1));
     expect(find.textContaining("Previous template"), findsWidgets);
     await tester.tap(find.text("Send"));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-template-failed"))));
     expect(sent, hasLength(2));
     expect(find.byKey(const ValueKey("scan-preview-template-failed")), findsOneWidget);
     expect(find.byKey(const ValueKey("scan-preview-send-diagnostics")), findsOneWidget);
