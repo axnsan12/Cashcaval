@@ -40,6 +40,8 @@
   </queries>
     <application
         android:requestLegacyExternalStorage="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:label="Cashcaval"
         android:icon="@mipmap/ic_launcher">
         <!-- Hands the encrypted diagnostics file to the user's mail app (DiagnosticsMail). -->

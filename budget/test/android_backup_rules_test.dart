@@ -1,0 +1,41 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+// The recordings of bank screens and notifications stay on the phone, so Android's own backup and its
+// phone-to-phone transfer leave them out (docs/features/external-accounts.md §5.4).
+
+const String _main = "android/app/src/main";
+const List<String> _private = ["scan_diagnostics/", "diagnostics/"];
+
+String _section(String xml, String tag) => RegExp("<$tag>(.*?)</$tag>", dotAll: true).firstMatch(xml)![1]!;
+
+void main() {
+  test("the manifest names both sets of backup rules", () {
+    String manifest = File("$_main/AndroidManifest.xml").readAsStringSync();
+    expect(manifest, contains('android:dataExtractionRules="@xml/data_extraction_rules"'));
+    expect(manifest, contains('android:fullBackupContent="@xml/backup_rules"'));
+  });
+
+  test("the diagnostics folders are excluded everywhere, and nothing is limited to a list", () {
+    String rules = File("$_main/res/xml/data_extraction_rules.xml").readAsStringSync();
+    String older = File("$_main/res/xml/backup_rules.xml").readAsStringSync();
+    for (String section in [
+      _section(rules, "cloud-backup"),
+      _section(rules, "device-transfer"),
+      _section(older, "full-backup-content"),
+    ]) {
+      for (String path in _private) {
+        expect(section, contains('<exclude domain="file" path="$path" />'));
+      }
+      expect(section, isNot(contains("<include")));
+    }
+  });
+
+  test("the rules name the folders that the code writes to", () {
+    expect(File("lib/struct/external/scan/scanDiagnostics.dart").readAsStringSync(),
+        contains(r'"${support.path}/scan_diagnostics"'));
+    expect(File("lib/struct/external/notificationDiagnostics.dart").readAsStringSync(),
+        contains(r'getApplicationSupportDirectory()).path}/diagnostics"'));
+  });
+}
