@@ -29,7 +29,7 @@ const Map<String, List<String>> scanTemplateFields = {
 
 // Returns the pattern with Python and PCRE group syntax turned into Dart's.
 String _dartPattern(String pattern) =>
-    pattern.replaceAll("(?P<", "(?<").replaceAll(RegExp(r'\(\?P=(\w+)\)'), r'\\k<$1>');
+    pattern.replaceAll("(?P<", "(?<").replaceAllMapped(RegExp(r'\(\?P=(\w+)\)'), (m) => "\\k<${m[1]}>");
 
 RegExp? _compile(String pattern) {
   try {

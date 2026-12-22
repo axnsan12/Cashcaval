@@ -46,6 +46,16 @@ void main() {
     expect(bad.reason, ScanRejectReason.templateMismatch);
   });
 
+  test("reads Python's named groups and references to them", () {
+    ScanTemplate t = ScanTemplate(fields: {
+      "amount": r"(?P<amount>[\d.]+) (?P<currency>[A-Z]{3})",
+      "merchant": r"^(?P<merchant>\w+) \| (?P=merchant) ",
+    }, decimalSeparator: ".");
+    expect(t.problems(), isEmpty);
+    expect(t.readRow(["Lidl", "Lidl 22", "9.50 RON"], context).fields!.merchant, "Lidl");
+    expect(t.readRow(["Lidl", "Kaufland 22", "9.50 RON"], context).fields!.merchant, isNull);
+  });
+
   test("reads signs, sign words, void statuses and the decimal separator", () {
     ScanTemplate t = meridianTemplate();
     expect(t.readRow(["Shop", "12 dec", "+1,234.50 RON"], context).fields!.amount, 1234.5);
