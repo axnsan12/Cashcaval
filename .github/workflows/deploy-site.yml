@@ -267,41 +267,14 @@ jobs:
           keystore: ${{ secrets.CASHCAVAL_UPLOAD_KEYSTORE }}
           password: ${{ secrets.CASHCAVAL_UPLOAD_KEYSTORE_PASSWORD }}
           certificate-sha256: ${{ env.RELEASE_CERT_SHA256 }}
-      - name: Use JDK 17
-        if: env.BUILD == 'true'
-        run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
       - if: env.BUILD == 'true'
         uses: ./.github/actions/setup-flutter
         with:
           version: 3.50.3
-      # Gradle keeps its downloads and the outputs of its tasks, such as the plugins' compiled
-      # Kotlin and Java, in the Actions cache between builds. The build stores only the signature
-      # schemes of its signing config, never the keystore or its password.
-      - name: Restore the Gradle caches
-        id: gradle
-        if: env.BUILD == 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('budget/android/**/*.gradle.kts', 'budget/android/gradle.properties', 'budget/android/gradle/wrapper/gradle-wrapper.properties', 'budget/pubspec.lock') }}
-          restore-keys: gradle-${{ runner.os }}-
-      # Settings in ~/.gradle/gradle.properties override the project's. The project lets Gradle grow
-      # to 8 GB, and the Kotlin daemon inherits that, but the runner of a private repository has
-      # about 8 GB in all, which the Dart compiler shares. So Gradle gets 3 GB here, and Kotlin
-      # compiles inside it instead of in a daemon of its own.
-      - name: Configure Gradle for the runner
-        if: env.BUILD == 'true'
-        run: |
-          mkdir -p ~/.gradle
-          {
-            echo "org.gradle.caching=true"
-            echo "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError"
-            echo "kotlin.compiler.execution.strategy=in-process"
-          } >> ~/.gradle/gradle.properties
-          free --mega
-          df --human-readable / "$RUNNER_TEMP"
+      # Restores the Gradle cache that gradle-cache.yml saves on main. This job saves no cache, so
+      # nothing of the release key reaches one.
+      - if: env.BUILD == 'true'
+        uses: ./.github/actions/setup-gradle
       - if: env.BUILD == 'true'
         run: flutter pub get
       # The published APK carries 64-bit ARM code only, which every current phone runs. With the
@@ -311,16 +284,6 @@ jobs:
           flutter build apk --release --target-platform android-arm64
           mkdir -p "$RUNNER_TEMP/download"
           cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/download/$APK_FILE"
-      # Saves the Gradle caches as soon as the build succeeds, so a later failing step doesn't
-      # cost them.
-      - name: Keep the Gradle caches
-        if: env.BUILD == 'true' && steps.gradle.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ steps.gradle.outputs.cache-primary-key }}
       - name: Remove the signing config
         if: always()
         run: rm -f android/key.properties "$RUNNER_TEMP/cashcaval-upload.jks"

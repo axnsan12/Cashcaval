@@ -1,0 +1,55 @@
+name: Set up Gradle
+description: >-
+  Uses JDK 17, restores Gradle's downloads and the outputs of its tasks from the Actions cache, and
+  sizes Gradle for the runner. Only the Gradle cache workflow saves that cache, on main, where the
+  deploys on tags can read it.
+
+inputs:
+  lookup-only:
+    description: >-
+      "true" only checks whether the cache of these Android build files exists, and restores nothing.
+    default: "false"
+
+outputs:
+  cache-hit:
+    description: '"true" when the cache of these Android build files exists.'
+    value: ${{ steps.restore.outputs.cache-hit }}
+  key:
+    description: The cache key of these Android build files.
+    value: ${{ steps.restore.outputs.cache-primary-key }}
+
+runs:
+  using: composite
+  steps:
+    - name: Use JDK 17
+      shell: bash
+      run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+
+    # A key that main hasn't cached yet gets main's latest Gradle cache.
+    - name: Restore the Gradle caches
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: gradle-${{ runner.os }}-${{ hashFiles('budget/android/**/*.gradle.kts', 'budget/android/gradle.properties', 'budget/android/gradle/wrapper/gradle-wrapper.properties', 'budget/pubspec.lock') }}
+        restore-keys: gradle-${{ runner.os }}-
+        lookup-only: ${{ inputs.lookup-only }}
+
+    # Settings in ~/.gradle/gradle.properties override the project's. The project lets Gradle grow
+    # to 8 GB, and the Kotlin daemon inherits that. The runner of a private repository has about
+    # 8 GB in all, which the Dart compiler shares. So Gradle gets 3 GB here, and Kotlin compiles
+    # inside it instead of in a daemon of its own. The build then fits that runner as well as the
+    # larger runner of a public repository.
+    - name: Configure Gradle for the runner
+      shell: bash
+      run: |
+        mkdir -p ~/.gradle
+        {
+          echo "org.gradle.caching=true"
+          echo "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError"
+          echo "kotlin.compiler.execution.strategy=in-process"
+        } >> ~/.gradle/gradle.properties
+        free --mega
+        df --human-readable / "$RUNNER_TEMP"

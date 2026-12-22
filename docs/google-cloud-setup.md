@@ -374,7 +374,13 @@ server under `/api/`.
   `budget/` and the hash of the job's own section of the workflow and of the local actions. A deploy
   that changes neither reuses them and skips the Flutter build; `apk` still checks the reused APK's
   signature. A tag whose release exists deploys that release's APK again, so each tag stands for one
-  APK. When `apk` builds, Gradle's downloads and task outputs come from the Actions cache too.
+  APK.
+- **Gradle cache.** When `apk` builds, `.github/actions/setup-gradle` restores Gradle's downloads and
+  task outputs from the Actions cache. A run on a tag can read the caches of `main` but not those of
+  another tag, so `.github/workflows/gradle-cache.yml` fills the cache on `main`. It runs when a push
+  changes the Android build files or `pubspec.lock`, builds the release APK without
+  `android/key.properties`, which signs it with the debug key, and saves the cache under a key of
+  those files. `apk` saves no cache, so no cache holds anything of the release key.
 - **Runner memory.** `apk` caps Gradle at 3 GB and has it compile Kotlin in its own process, because
   the project's `gradle.properties` allows 8 GB, which the Kotlin daemon would also take, and the
   Dart compiler needs its share. With the cap the build fits a runner with 8 GB of memory, the
