@@ -28,6 +28,7 @@ object CashcavalScanHub {
 
     private val handler = Handler(Looper.getMainLooper())
     private var channel: MethodChannel? = null
+    private var attached: BinaryMessenger? = null
     private val buffer = ArrayDeque<String>()
     private var bufferedChars = 0
     private var doneWhileDetached = false
@@ -36,11 +37,22 @@ object CashcavalScanHub {
         val c = MethodChannel(messenger, CHANNEL)
         c.setMethodCallHandler(bridge)
         channel = c
+        attached = messenger
     }
 
+    /** Detaches [messenger]. A newer activity's messenger stays when an older one detaches late. */
     fun detach(messenger: BinaryMessenger) {
+        if (attached !== messenger) return
         channel?.setMethodCallHandler(null)
         channel = null
+        attached = null
+    }
+
+    /** Drops what an earlier scan left, so that it can't end up in the next one. */
+    fun clear() {
+        buffer.clear()
+        bufferedChars = 0
+        doneWhileDetached = false
     }
 
     fun deliver(json: String) {
@@ -68,10 +80,8 @@ object CashcavalScanHub {
     /** Returns what arrived while Dart was away, and whether "Done" was tapped meanwhile. */
     fun drain(): Map<String, Any> {
         val snapshots = buffer.toList()
-        buffer.clear()
-        bufferedChars = 0
         val done = doneWhileDetached
-        doneWhileDetached = false
+        clear()
         return mapOf("snapshots" to snapshots, "done" to done)
     }
 }
@@ -204,6 +214,7 @@ class CashcavalScanBridge(
             result.error("no_app", "The app can't be opened.", null)
             return
         }
+        CashcavalScanHub.clear()
         service.startScan(
             pkg,
             CashcavalScanService.OverlayLabels(
