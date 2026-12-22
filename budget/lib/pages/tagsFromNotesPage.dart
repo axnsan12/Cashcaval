@@ -323,7 +323,8 @@ class _Card extends StatelessWidget {
     return Container(
       width: double.infinity,
       margin: const EdgeInsetsDirectional.only(top: 4),
-      padding: const EdgeInsetsDirectional.all(14),
+      // The sides get 20% more than the top and the bottom.
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 16.8, vertical: 14),
       decoration: BoxDecoration(
         color: appStateSettings["materialYou"]
             ? Theme.of(context).colorScheme.secondaryContainer

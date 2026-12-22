@@ -96,6 +96,20 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the effect card has 20% more padding at the sides than above and below', (tester) async {
+    FinanceDatabase db = await openTestDatabase(tester);
+    await seed(db, tester);
+    await openPreview(tester);
+    Finder card = find.ancestor(
+      of: find.textContaining("Links added: 4"),
+      matching: find.byType(Container),
+    ).first;
+    EdgeInsetsDirectional inner =
+        tester.widget<Container>(card).padding! as EdgeInsetsDirectional;
+    expect(inner.start, inner.end);
+    expect(inner.start / inner.top, closeTo(1.2, 0.001));
+  });
+
   testWidgets('one transaction and one tag read in the singular', (tester) async {
     FinanceDatabase db = await openTestDatabase(tester);
     await dbRun(tester, () async {
