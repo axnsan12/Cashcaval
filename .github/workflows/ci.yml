@@ -27,9 +27,17 @@ jobs:
       # Fails on errors only. The inherited code still carries infos and warnings.
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
+  # Splits the test files into three jobs of similar length, by what they exercise. Logic tests use
+  # no widgets. Page tests open whole screens through a page harness. Widget tests are the rest. Each
+  # job gets whole files, because the sharding of flutter test splits the tests inside each file, so
+  # every shard would compile and load every file.
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [logic, widgets, pages]
     defaults:
       run:
         working-directory: budget
@@ -38,8 +46,31 @@ jobs:
       - uses: ./.github/actions/setup-flutter
         with:
           version: 3.50.3
-          # Pull requests and tags read the caches of main, so only main saves them.
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          # Pull requests and tags read the caches of main, so only one job on main saves them.
+          save-cache: ${{ github.ref == 'refs/heads/main' && matrix.group == 'logic' }}
       - run: flutter pub get
       # Runs one test file per CPU. Without -j, flutter test runs one per two CPUs.
-      - run: flutter test -j "$(nproc)"
+      - name: Run the ${{ matrix.group }} tests
+        env:
+          GROUP: ${{ matrix.group }}
+        run: |
+          pages='helpers/(external_pages|review|statement)_harness\.dart'
+          files=()
+          for file in $(find test -name '*_test.dart' | sort); do
+            if ! grep -q testWidgets "$file"; then
+              group=logic
+            elif grep -qE "$pages" "$file"; then
+              group=pages
+            else
+              group=widgets
+            fi
+            if [ "$group" = "$GROUP" ]; then
+              files+=("$file")
+            fi
+          done
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::The $GROUP group has no test files."
+            exit 1
+          fi
+          echo "The $GROUP group has ${#files[@]} test files."
+          flutter test -j "$(nproc)" "${files[@]}"
