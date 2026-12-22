@@ -824,8 +824,8 @@ export does not try to carry people over:
    the log types above 8. Tags and tag links export as they are, as before.
 2. The notes are exported unchanged, so the `#` and `@` words stay in the text, which is where Cashew's
    users can read them.
-3. The export popup lists the loss (`lostKey`): "People are not exported; the notes keep their @names. Hidden
-   hashtags are not exported."
+3. The export popup lists the loss (`lostKey`): "People and dismissed # suggestions are not exported. Tags are
+   exported, and the notes keep their #names and @names."
 
 A person written as a tag would put `@` names into a tag list that Cashew never shows. Cashcaval's own data
 file keeps people and dismissals ([backup-and-sync.md](backup-and-sync.md)).

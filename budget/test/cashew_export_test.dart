@@ -253,6 +253,16 @@ void main() {
         contains("export-to-cashew-lost-people"));
   });
 
+  test('the popup says that tags are exported and what stays out', () {
+    Map<String, dynamic> english = json.decode(
+      File('assets/translations/generated/en.json').readAsStringSync(),
+    );
+    String text = english["export-to-cashew-lost-people"] as String;
+    expect(text, contains("Tags are exported"));
+    expect(text, contains("People"));
+    expect(text, contains("dismissed"));
+  });
+
   test('the popup lists what each step leaves out', () {
     String plain = exportToCashewDescription([CashewExportStep(apply: (_) {})]);
     expect(plain, "export-to-cashew-description");
