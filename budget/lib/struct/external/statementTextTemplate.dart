@@ -1,5 +1,6 @@
 import 'package:budget/struct/external/issuers/issuerParser.dart';
 import 'package:budget/struct/external/parsedRow.dart';
+import 'package:budget/struct/external/patternSafety.dart';
 import 'package:budget/struct/external/pdfText.dart';
 import 'package:budget/struct/external/statementTableParser.dart'
     show parseStatementAmount;
@@ -142,6 +143,12 @@ class StatementTextTemplate {
         throw StatementTemplateFormatException(
           StatementTemplateProblem.badPattern,
           "$e",
+        );
+      }
+      if (hasNestedUnboundedRepeat(pattern)) {
+        throw StatementTemplateFormatException(
+          StatementTemplateProblem.badPattern,
+          "a repeated group contains another unbounded repeat: $pattern",
         );
       }
     }

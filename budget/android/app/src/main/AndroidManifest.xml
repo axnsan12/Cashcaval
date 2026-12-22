@@ -25,6 +25,11 @@
       <action android:name="android.intent.action.SEND" />
       <data android:mimeType="*/*" />
     </intent>
+    <!-- Lets DiagnosticsMail see whether a mail app is installed -->
+    <intent>
+      <action android:name="android.intent.action.SENDTO" />
+      <data android:scheme="mailto" />
+    </intent>
     <!-- Cashew: on the first start, Cashcaval offers to move the data of an installed Cashew -->
     <package android:name="com.budget.tracker_app" />
   </queries>

@@ -2040,14 +2040,15 @@ digits masked as for scan templates (`digitMask.dart`); the answer is a text tem
 regex with named groups, the formats and the patterns of the totals), validated against a JSON
 schema before it is used. The request carries up to 260 text rows, with the digits masked unless the user
 turns "Mask Digits" off. Cashcaval runs the template on the real statement. A template is rejected when its
-answer breaks the schema, when its regexes or formats do not compile, when the statement is not
-recognised by it, when it reads no rows, and when the totals it reads disagree with the rows it
-parsed. A statement that prints no totals leaves the check at "not applicable": the template is
-accepted and shown as unchecked. A rejected template gets one repair round: a second request, behind
-its own Ask Gemini confirmation, that carries the previous template and a report of what was wrong
-(no figures from the statement) and the rows that no pattern read, masked the same way. A template
-that is still rejected ends in "Send to the Developers". The user confirms the preview of parsed
-rows before anything is stored.
+answer breaks the schema, when its regexes or formats do not compile, when a regex repeats a group
+that contains another unbounded repeat (`patternSafety.dart`; such a regex can take exponential
+time), when the statement is not recognised by it, when it reads no rows, and when the totals it
+reads disagree with the rows it parsed. A statement that prints no totals leaves the check at "not
+applicable": the template is accepted and shown as unchecked. A rejected template gets one repair
+round: a second request, behind its own Ask Gemini confirmation, that carries the previous template
+and a report of what was wrong (no figures from the statement) and the rows that no pattern read,
+masked the same way. A template that is still rejected ends in "Send to the Developers". The user
+confirms the preview of parsed rows before anything is stored.
 
 **Suggestions for unmatched rows** (EA-46):
 
@@ -2537,6 +2538,7 @@ preview.
 - Android: `CashcavalScanService.kt` (accessibility service with a package filter set at runtime, the
   overlay pill), `res/xml/cashcaval_scan_service.xml`. In every build.
 - Dart: `lib/struct/external/scan/classifier.dart` (the generic rules of §5.4: rows by
+  `pattern_safety_test.dart`,
   structure, fields by shape, sticky headings carried across snapshots, the per-screen
   transaction-list test, the account header as an `appScreen` balance), `snapshotAligner.dart`,
   `templateInterpreter.dart` (runs a stored scan template), `pages/external/scanSourcePage.dart`

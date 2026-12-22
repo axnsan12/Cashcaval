@@ -352,6 +352,24 @@ void main() {
     test('rejects a template whose words are not in the statement, or that reads no line', () {
       StatementTemplateRejectionKind? kindOf(Map<String, Object?> answer) =>
           StatementTemplateSession(
+    test('rejects a pattern with a repeat inside a repeated group before running it', () {
+      const String nested = r"(\w+\s*)+$";
+      for (Map<String, Object?> answer in [
+        auroraAnswer(
+          rowPattern: r"^(?<date>\S+)\s+(?<amount>[\d.,]+)\s+" + nested,
+        ),
+        auroraAnswer(debitsPattern: r"(?<value>[\d.,]+)\s+" + nested),
+        auroraAnswer()..["period_pattern"] = nested,
+      ]) {
+        StatementTemplateRejection? rejection = StatementTemplateSession(
+          auroraStatement(),
+          maskSeed: 1,
+        ).evaluate(answer).rejection;
+        expect(rejection?.kind, StatementTemplateRejectionKind.format);
+        expect(rejection?.detail, contains("another unbounded repeat"));
+      }
+    });
+
             auroraStatement(),
             maskSeed: 1,
           ).evaluate(answer).rejection?.kind;

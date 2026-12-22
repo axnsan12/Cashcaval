@@ -118,13 +118,11 @@ class DiagnosticsReport {
   void add(DiagnosticsStage stage) => stages.add(stage);
 
   // Runs `body` as the stage `name`, times it and records the outcome. `body` returns the stage's
-  // data, or throws: the stage then fails with the exception's text and the exception is rethrown
-  // when `rethrowErrors` is true.
+  // data, or throws: the stage then fails with the exception's text and the exception is rethrown.
   Future<T> run<T>(
     String name,
     Future<T> Function() body, {
     Map<String, Object?>? Function(T value)? describe,
-    bool rethrowErrors = true,
   }) async {
     Stopwatch watch = Stopwatch()..start();
     try {
