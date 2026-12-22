@@ -420,6 +420,28 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the tags sheet lists the tags A to Z and starts right under its count', (tester) async {
+    FinanceDatabase db = await openTestDatabase(tester);
+    await seedLabels(db, tester);
+    await openLunch(tester, db);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey("labels-row-tag")),
+        matching: find.byKey(const ValueKey("browse-box")),
+      ),
+    );
+    await settle(tester);
+    Finder inList(String text) => find.descendant(
+          of: find.byKey(const ValueKey("picker-list")),
+          matching: find.textContaining(text),
+        );
+    double top(String text) => tester.getTopLeft(inList(text).first).dy;
+    expect(top("fuel"), lessThan(top("pebble")));
+    expect(top("pebble"), lessThan(top("road")));
+    expect(tester.widget<ListView>(find.byKey(const ValueKey("picker-list"))).padding, EdgeInsets.zero);
+    expect(tester.takeException(), isNull);
+  });
+
   for (double scale in [1.0, 1.3, 1.5]) {
     testWidgets('the rows fit 360 dp at text scale $scale, also with a long name', (tester) async {
       FinanceDatabase db = await openTestDatabase(tester);

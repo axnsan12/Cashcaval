@@ -394,6 +394,7 @@ class _ItemPickerSheetState<T> extends State<ItemPickerSheet<T>> {
               child: ListView.builder(
                 key: const ValueKey("picker-list"),
                 shrinkWrap: true,
+                padding: EdgeInsets.zero,
                 itemCount: rows.length,
                 itemBuilder: (context, index) => rows[index],
               ),

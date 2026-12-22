@@ -10,6 +10,11 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
+// Returns the labels A–Z by name, ignoring case, the order the sheet lists them in under its letter
+// headers.
+List<Label> alphabetical(Iterable<Label> labels) => [...labels]
+  ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
 // The header a label is listed under in the sheet: its first letter, "0–9" for numbers, and "#" for
 // an old name that starts with a symbol.
 String labelGroupOf(Label label) {
@@ -69,10 +74,11 @@ class NoteLabelRow extends StatelessWidget {
             if (!label.archived || selected.contains(label.pk)) label,
         ];
         List<Label> sheet = [
-          for (Label label in all)
-            if (!label.archived || selected.contains(label.pk)) label,
-          for (Label label in all)
-            if (label.archived && !selected.contains(label.pk)) label,
+          ...alphabetical(active),
+          ...alphabetical([
+            for (Label label in all)
+              if (label.archived && !selected.contains(label.pk)) label,
+          ]),
         ];
         List<Label> suggested = [
           for (String pk in labels.suggestedOf(kind))
@@ -176,9 +182,11 @@ class LabelFilterRow extends StatelessWidget {
         title: spec.titleKey.tr(),
         items: shown,
         sheetItems: [
-          ...shown,
-          for (Label label in labels)
-            if (!shown.contains(label)) label,
+          ...alphabetical(shown),
+          ...alphabetical([
+            for (Label label in labels)
+              if (!shown.contains(label)) label,
+          ]),
         ],
         alwaysBrowse: true,
         compact: true,
