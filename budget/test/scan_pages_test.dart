@@ -166,6 +166,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the outlined Remove Source button keeps a margin at the screen edges', (tester) async {
+    phoneScreen(tester, width: 360, height: 2400);
+    await accept();
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    await dbRun(
+      tester,
+      () => db.externalAccountsDao.sourceOfKind(account.externalAccountPk, ExternalSourceKind.scan, label: "Scan"),
+    );
+    await pumpExternalApp(tester, page(account), textScale: 1.5);
+    await settleIo(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-remove")));
+    await tester.pump();
+    Rect box = tester.getRect(find.byKey(const ValueKey("scan-remove")));
+    expect(box.left, greaterThanOrEqualTo(16));
+    expect(box.right, lessThanOrEqualTo(344));
+  });
+
   testWidgets('a store install has no restricted-settings help', (tester) async {
     phoneScreen(tester, width: 360, height: 2400);
     await accept();

@@ -407,12 +407,15 @@ class _NotificationSourceDetails extends StatelessWidget {
                   onTap: () => shareDiagnostics(boxContext),
                 ),
               ),
-            SettingsContainer(
-              key: const ValueKey("notification-source-remove"),
-              title: "statement-source-remove".tr(),
-              icon: Icons.delete_outline,
-              isOutlined: true,
-              onTap: () => remove(context),
+            Padding(
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 20, vertical: 6),
+              child: SettingsContainer(
+                key: const ValueKey("notification-source-remove"),
+                title: "statement-source-remove".tr(),
+                icon: Icons.delete_outline,
+                isOutlined: true,
+                onTap: () => remove(context),
+              ),
             ),
             SizedBox(height: 30),
           ],

@@ -476,12 +476,15 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
             initialValue: source!.paused,
             onSwitched: setPaused,
           ),
-          SettingsContainer(
-            key: const ValueKey("scan-remove"),
-            title: "statement-source-remove".tr(),
-            icon: Icons.delete_outline,
-            isOutlined: true,
-            onTap: remove,
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 20, vertical: 6),
+            child: SettingsContainer(
+              key: const ValueKey("scan-remove"),
+              title: "statement-source-remove".tr(),
+              icon: Icons.delete_outline,
+              isOutlined: true,
+              onTap: remove,
+            ),
           ),
         ],
         SizedBox(height: 30),

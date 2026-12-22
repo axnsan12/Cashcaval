@@ -331,12 +331,15 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
             onTap: data == null ? null : () => exportPlain(boxContext),
           ),
         ),
-        SettingsContainer(
-          key: const ValueKey("scan-session-delete"),
-          title: "scan-diagnostics-delete".tr(),
-          icon: Icons.delete_outline,
-          isOutlined: true,
-          onTap: delete,
+        Padding(
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 20, vertical: 6),
+          child: SettingsContainer(
+            key: const ValueKey("scan-session-delete"),
+            title: "scan-diagnostics-delete".tr(),
+            icon: Icons.delete_outline,
+            isOutlined: true,
+            onTap: delete,
+          ),
         ),
         SizedBox(height: 30),
       ],
