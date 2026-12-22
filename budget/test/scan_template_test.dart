@@ -93,6 +93,21 @@ void main() {
         isNotEmpty);
   });
 
+  test("rejects a repeat inside a repeated group in every kind of pattern", () {
+    const Map<String, String> amount = {"amount": r"(?<amount>[\d.]+)"};
+    List<ScanTemplate> slow = [
+      ScanTemplate(fields: {"amount": r"(?<amount>(\d+\s*)+)$"}),
+      ScanTemplate(fields: {...amount, "merchant": r"^(?P<merchant>(\w+ ?)+) \|"}),
+      ScanTemplate(fields: amount, headingPattern: r"^(?<date>(\w+\s*)+)$"),
+      ScanTemplate(fields: amount, ignorePatterns: [r"^Total", r"^(\w+\s*)*$"]),
+    ];
+    for (ScanTemplate t in slow) {
+      expect(t.problems().single, contains("another unbounded repeat"));
+    }
+    expect(slow.last.problems().single, startsWith("Ignore pattern 2"));
+    expect(ScanTemplate(fields: amount, ignorePatterns: [r"^(?:\w+\s)?Total"]).problems(), isEmpty);
+  });
+
   test("accepts Python-style named groups", () {
     ScanTemplate t = ScanTemplate(fields: {"amount": r"(?P<amount>[\d.]+) (?P<currency>[A-Z]{3})"});
     expect(t.problems(), isEmpty);

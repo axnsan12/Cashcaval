@@ -284,6 +284,17 @@ void main() {
         r"(?<sign>[-+])?(?<amount>[\d.,]+) (?<currency>[A-Z]{3})",
       );
       await tester.pump(const Duration(milliseconds: 500));
+
+      // Save checks what was typed a moment ago: a pattern that could freeze the app stays out.
+      await typeInto(tester, "scan-editor-scan-editor-heading", r"^(?<date>(\w+\s*)+)$");
+      await tester.ensureVisible(find.byKey(const ValueKey("scan-editor-save")));
+      await tester.tap(find.byKey(const ValueKey("scan-editor-save")));
+      await tester.pumpAndSettle();
+      expect(saved, isNull);
+      expect(find.textContaining("another unbounded repeat"), findsOneWidget);
+      await typeInto(tester, "scan-editor-scan-editor-heading", r"^(?<date>Azi)$");
+      await tester.pump(const Duration(milliseconds: 500));
+
       await tester.ensureVisible(find.byKey(const ValueKey("scan-editor-save")));
       await tester.tap(find.byKey(const ValueKey("scan-editor-save")));
       await tester.pumpAndSettle();

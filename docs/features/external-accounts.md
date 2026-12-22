@@ -579,6 +579,8 @@ user's data, only to describe the app's row format:
    closest screen reads as, for example that rows lack a date. Nothing leaves the phone. Saving
    stores the template with origin `user`; the editor can also remove the stored template. The
    latest scan is the newest recording of the source's own app in the scan diagnostics.
+10. A pattern that repeats a group with another unbounded repeat inside makes the template unusable,
+   whether Gemini or the user wrote it (`patternSafety.dart`, §7.8). The prompt says so.
 
 **Scan diagnostics.** A scan is recorded only while it runs, on the phone only, and never sent
 automatically. A recording holds the raw accessibility snapshots (class, text, content description,

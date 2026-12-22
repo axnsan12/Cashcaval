@@ -178,6 +178,13 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
     readings = readback?.readings ?? const [];
   }
 
+  // Checks the template as typed, which the delayed read may not have seen yet, and returns it.
+  void save() {
+    timer?.cancel();
+    setState(read);
+    if (problems.isEmpty) popRoute(context, draft());
+  }
+
   Widget input(TextEditingController controller, String labelKey, {int lines = 1}) => TextInput(
     key: ValueKey("scan-editor-$labelKey"),
     labelText: labelKey.tr(),
@@ -362,7 +369,7 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
             label: widget.saveLabel ?? "scan-editor-save".tr(),
             expandedLayout: true,
             disabled: problems.isNotEmpty,
-            onTap: () => popRoute(context, draft()),
+            onTap: save,
           ),
         ),
         if (widget.onRemove != null)

@@ -445,7 +445,7 @@ You describe how one banking app prints the rows of its transaction list, so tha
 
 Cashcaval runs your template on the sample rows and compares the result with your own parse of every row. Rows where the two disagree are sent back to you once. A template that still disagrees is not used.
 
-Part 1, the template. All patterns are regular expressions in Dart (ECMAScript) syntax, matched anywhere in the row's text joined with " | ", with named groups. Escape backslashes for JSON.
+Part 1, the template. All patterns are regular expressions in Dart (ECMAScript) syntax, matched anywhere in the row's text joined with " | ", with named groups. In every pattern, don't repeat a group that contains +, * or {n,}, as in (\\w+\\s*)+: such a pattern is rejected. Escape backslashes for JSON.
 - amount_pattern: required. Named group (?<amount>...) holds the digits and separators of the transaction's own amount. Add (?<sign>...) for a sign or a word next to it and (?<currency>...) for the currency code or symbol.
 - original_amount_pattern: the amount in a foreign currency, when the row prints one next to the account's amount. Same groups. Null when no sample row has one.
 - date_pattern: named group (?<date>...) holds the date the row prints, as printed. Null when rows print no date and rely on heading rows.

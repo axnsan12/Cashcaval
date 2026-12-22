@@ -1,4 +1,5 @@
 import 'package:budget/database/externalEnums.dart';
+import 'package:budget/struct/external/patternSafety.dart';
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanFields.dart';
 import 'package:budget/struct/external/scan/scanRows.dart';
@@ -86,6 +87,12 @@ class ScanTemplate implements ScanRowReader {
   late final RegExp? _heading = headingPattern == null ? null : _compile(headingPattern!);
   late final List<RegExp?> _ignore = [for (String p in ignorePatterns) _compile(p)];
 
+  // Says that a pattern repeats a group that holds another unbounded repeat, which can take
+  // exponential time on a row that almost matches. Null when `regex` does not.
+  static String? _slow(String name, RegExp regex) => hasNestedUnboundedRepeat(regex.pattern)
+      ? "$name repeats a group that contains another unbounded repeat, which can freeze the app."
+      : null;
+
   // Returns what is wrong with the template, in words. An empty list means it can be used.
   List<String> problems() {
     List<String> out = [];
@@ -101,20 +108,31 @@ class ScanTemplate implements ScanRowReader {
         out.add("The ${e.key} pattern is not a valid regular expression.");
         continue;
       }
+      String? slow = _slow("The ${e.key} pattern", regex);
+      if (slow != null) out.add(slow);
       String main = e.key == "originalAmount" || e.key == "balanceAfter" ? "amount" : e.key;
       if (!e.value.contains("(?<$main>") && !e.value.contains("(?P<$main>")) {
         out.add("The ${e.key} pattern has no group named $main.");
       }
     }
     if (headingPattern != null) {
-      if (_heading == null) {
+      RegExp? regex = _heading;
+      if (regex == null) {
         out.add("The heading pattern is not a valid regular expression.");
-      } else if (!headingPattern!.contains("(?<date>") && !headingPattern!.contains("(?P<date>")) {
-        out.add("The heading pattern has no group named date.");
+      } else {
+        if (!headingPattern!.contains("(?<date>") && !headingPattern!.contains("(?P<date>")) {
+          out.add("The heading pattern has no group named date.");
+        }
+        String? slow = _slow("The heading pattern", regex);
+        if (slow != null) out.add(slow);
       }
     }
     for (int i = 0; i < _ignore.length; i++) {
-      if (_ignore[i] == null) out.add("Ignore pattern ${i + 1} is not a valid regular expression.");
+      RegExp? regex = _ignore[i];
+      String? problem = regex == null
+          ? "Ignore pattern ${i + 1} is not a valid regular expression."
+          : _slow("Ignore pattern ${i + 1}", regex);
+      if (problem != null) out.add(problem);
     }
     if (!["auto", ".", ","].contains(decimalSeparator)) {
       out.add("The decimal separator is not '.', ',' or 'auto'.");
