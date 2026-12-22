@@ -63,29 +63,114 @@ void main() {
     expect(externals.length, 4);
   });
 
-  test("a second scan replaces the source's rows on the days it covered", () async {
-    await import(scan([
+  // Four days, the newest first: the 14th to the 11th.
+  List<List<String>> fourDays({bool sushi = true, bool bolt = true, bool books = true, bool pharmacy = true}) => [
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON"],
+        if (sushi) ["Sushi Bar", "-61,00 RON"],
+        ["Ieri"],
+        ["Kaufland", "-140,00 RON"],
+        if (bolt) ["Bolt", "-20,00 RON"],
+        ["12 decembrie"],
+        ["Mega Image", "-30,00 RON"],
+        if (books) ["Libris", "-45,00 RON"],
+        ["11 decembrie"],
+        ["Lidl", "-70,00 RON"],
+        if (pharmacy) ["Pharmacy", "-15,00 RON"],
+      ];
+
+  Future<Set<String?>> names() async => (await rows()).map((x) => x.counterparty).toSet();
+
+  test("a second scan deletes rows only on the days between its oldest and its newest", () async {
+    await import(scan([fourDays()]));
+    ScanSession again = scan([fourDays(sushi: false, bolt: false, books: false, pharmacy: false)]);
+    expect(again.outcome.readDays, {DateTime(2026, 12, 13), DateTime(2026, 12, 12)});
+    ExternalImportResult r = await import(again);
+    expect(r.deleted, 2);
+    expect(await names(), {"Cafe Luna", "Sushi Bar", "Kaufland", "Mega Image", "Lidl", "Pharmacy"});
+  });
+
+  test("a scan stopped partway into a day keeps the rest of that day with its transactions", () async {
+    await import(scan([fourDays()]));
+    int before = (await (f.db.select(f.db.externalTransactions)).get()).length;
+    ExternalImportResult r = await import(scan([
       [
         ["Azi"],
         ["Cafe Luna", "-9,50 RON"],
         ["Sushi Bar", "-61,00 RON"],
         ["Ieri"],
         ["Kaufland", "-140,00 RON"],
-        ["Bolt", "-20,00 RON"],
       ],
     ]));
-    // The second scan covers only today and no longer shows the sushi bar.
+    expect(r.deleted, 0);
+    expect(await names(), contains("Bolt"));
+    expect((await (f.db.select(f.db.externalTransactions)).get()).length, before);
+  });
+
+  test("a scan of one day adds and updates rows and deletes none", () async {
+    await import(scan([fourDays()]));
     ExternalImportResult r = await import(scan([
       [
-        ["Azi"],
-        ["Cafe Luna", "-9,50 RON"],
-        ["Mega Image", "-30,00 RON"],
+        ["Ieri"],
+        ["Kaufland", "-140,00 RON"],
+        ["Uber", "-18,00 RON"],
       ],
     ]));
-    expect(r.deleted, 1);
+    expect(r.deleted, 0);
     expect(r.inserted, 1);
-    expect((await rows()).map((x) => x.counterparty).toSet(),
-        {"Cafe Luna", "Mega Image", "Kaufland", "Bolt"});
+    expect(await names(), containsAll(["Kaufland", "Uber", "Bolt"]));
+  });
+
+  test("a day with a row that did not parse keeps its stored rows", () async {
+    await import(scan([fourDays()]));
+    List<List<String>> screen = fourDays(bolt: false, books: false);
+    screen.insert(screen.indexWhere((r) => r.first == "Mega Image"), ["Libris", "procesare 7"]);
+    ScanSession again = scan([screen]);
+    expect(again.outcome.rejected, hasLength(1));
+    expect(again.outcome.readDays, isEmpty);
+    expect((await import(again)).deleted, 0);
+    expect(await names(), containsAll(["Bolt", "Libris"]));
+  });
+
+  test("a list out of date order deletes nothing", () async {
+    await import(scan([fourDays()]));
+    // The app prints a pending payment of the 11th above the booked rows.
+    ScanSession again = scan([
+      [
+        ["11 decembrie"],
+        ["Pharmacy", "-15,00 RON"],
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON"],
+        ["Ieri"],
+        ["Kaufland", "-140,00 RON"],
+      ],
+    ]);
+    expect(again.outcome.readDays, isEmpty);
+    expect((await import(again)).deleted, 0);
+  });
+
+  group("the days a list was read in full", () {
+    DateTime d(int day) => DateTime(2026, 12, day);
+
+    test("leave out the oldest and the newest, in either order", () {
+      expect(scanReadDays([]), isEmpty);
+      expect(scanReadDays([d(14)]), isEmpty);
+      expect(scanReadDays([d(14), d(13)]), isEmpty);
+      expect(scanReadDays([d(14), d(13), d(13), d(12)]), {d(13)});
+      expect(scanReadDays([d(12), d(13), d(14)]), {d(13)});
+    });
+
+    test("include days without rows, across the end of a month", () {
+      expect(scanReadDays([DateTime(2026, 12, 2), DateTime(2026, 11, 29)]),
+          {DateTime(2026, 12, 1), DateTime(2026, 11, 30)});
+    });
+
+    test("leave out the days that a row without a day may belong to", () {
+      expect(scanReadDays([d(14), d(13), null, d(13), d(12), d(11), d(10)]), {d(11)});
+      expect(scanReadDays([d(14), null, d(11), d(10), d(9)]), {d(10)});
+      expect(scanReadDays([null, d(14), d(13), d(12), d(11)]), {d(12)});
+      expect(scanReadDays([d(14), d(13), d(12), d(11), null]), {d(13), d(12)});
+    });
   });
 
   test("a scan that skipped rows deletes nothing", () async {
@@ -116,27 +201,13 @@ void main() {
         {"Cafe Luna", "Sushi Bar", "Mega Image", "Kaufland", "Bolt"});
   });
 
-  test("the preview counts the rows that the import replaces", () async {
-    await import(scan([
-      [
-        ["Azi"],
-        ["Cafe Luna", "-9,50 RON"],
-        ["Sushi Bar", "-61,00 RON"],
-        ["Ieri"],
-        ["Kaufland", "-140,00 RON"],
-      ],
-    ]));
-    ScanPreview preview = await previewScan(f.db,
-        account: f.account,
-        source: source,
-        outcome: scan([
-          [
-            ["Azi"],
-            ["Cafe Luna", "-9,50 RON"],
-            ["Mega Image", "-30,00 RON"],
-          ],
-        ]).outcome);
-    expect(preview.replacedRows, 2);
+  test("the preview counts the rows on the days that the import replaces", () async {
+    await import(scan([fourDays()]));
+    Future<int> replaced(List<List<String>> screen) async =>
+        (await previewScan(f.db, account: f.account, source: source, outcome: scan([screen]).outcome)).replacedRows;
+    expect(await replaced(fourDays()), 4);
+    // Two days, both at an end of the scan.
+    expect(await replaced(fourDays().sublist(0, 6)), 0);
   });
 
   test("saves the balance a screen showed as an app-screen balance", () async {

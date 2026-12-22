@@ -46,6 +46,7 @@ class ExternalImportRequest {
     this.periodStart,
     this.periodEnd,
     this.complete = false,
+    this.readDays = const {},
     this.totals = const ImportTotals(),
     this.fileName,
     this.fileSha256,
@@ -59,6 +60,9 @@ class ExternalImportRequest {
   final DateTime? periodStart;
   final DateTime? periodEnd;
   final bool complete;
+  // The days a scan read in full, at midnight. A scan import replaces its source's rows on these days
+  // and only adds and updates rows on its other days.
+  final Set<DateTime> readDays;
   final ImportTotals totals;
   final String? fileName;
   final String? fileSha256;
@@ -205,10 +209,7 @@ class ExternalImporter {
       List<(String, ParsedRow)> incoming = [
         for (int i = 0; i < rows.length; i++) (refs[i], rows[i]),
       ];
-      // A scan covers the days it showed, like a statement its period (§7.3). A scan that skipped rows
-      // asks for no replacement, because it does not know which days it missed.
-      ReplacementPlan plan = (source.kind == ExternalSourceKind.statement ||
-                  (source.kind == ExternalSourceKind.scan && request.complete)) &&
+      ReplacementPlan plan = source.kind == ExternalSourceKind.statement &&
               request.periodStart != null &&
               request.periodEnd != null
           ? planStatementReplacement(
@@ -216,6 +217,12 @@ class ExternalImporter {
               incoming: incoming,
               periodStart: request.periodStart!,
               periodEnd: request.periodEnd!,
+            )
+          : source.kind == ExternalSourceKind.scan
+          ? planScanReplacement(
+              stored: storedRefs,
+              incoming: incoming,
+              readDays: request.readDays,
             )
           : source.kind == ExternalSourceKind.psd2 && request.periodStart != null
           ? planBankReplacement(

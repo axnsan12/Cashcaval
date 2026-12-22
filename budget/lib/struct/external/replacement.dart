@@ -160,6 +160,26 @@ ReplacementPlan planUpsert({
   );
 }
 
+// Plans a scan import (§7.3): a row with the same reference is updated, the others are inserted, and
+// the source's other rows are deleted on the days the scan read in full, `readDays` at midnight. The
+// scan's other days only gain and update rows.
+ReplacementPlan planScanReplacement({
+  required List<StoredSourceRow> stored,
+  required List<(String sourceRef, ParsedRow row)> incoming,
+  required Set<DateTime> readDays,
+}) {
+  ReplacementPlan upsert = planUpsert(stored: stored, incoming: incoming);
+  Set<String> seen = {for ((String, ParsedRow) e in incoming) e.$1};
+  return ReplacementPlan(
+    updates: upsert.updates,
+    inserts: upsert.inserts,
+    deletes: [
+      for (StoredSourceRow s in stored)
+        if (!seen.contains(s.sourceRef) && readDays.contains(_midnight(s.postingDate))) s.pk,
+    ],
+  );
+}
+
 // Plans a bank fetch (§7.3): a row with the same reference is updated and the others are inserted.
 // The source's pending rows dated on or after `periodStart`, the first day the fetch covered, that
 // the fetch no longer returns are deleted. Booked rows are never deleted.

@@ -264,12 +264,15 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
                 textColor: externalSecondaryText(context),
               ),
             ),
-          if (!empty && ready != null && outcome.gaps == 0)
+          if (ready != null && ready.replacedRows > 0)
             Padding(
               padding: const EdgeInsetsDirectional.only(top: 4),
               child: TextFont(
                 key: const ValueKey("scan-preview-replaces"),
-                text: "scan-preview-replaces".tr(args: [ready.replacedRows.toString(), period]),
+                text: "scan-preview-replaces".tr(args: [
+                  ready.replacedRows.toString(),
+                  formatExternalPeriod(ready.outcome.readDays.first, ready.outcome.readDays.last),
+                ]),
                 fontSize: 13,
                 maxLines: 4,
                 textColor: externalSecondaryText(context),

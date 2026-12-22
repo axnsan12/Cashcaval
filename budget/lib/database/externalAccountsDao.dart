@@ -498,6 +498,17 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
     ].length;
   }
 
+  // Counts a source's rows on `days`, given at midnight, by posting date.
+  Future<int> sourceRowsPostedOn(String sourcePk, Set<DateTime> days) async {
+    if (days.isEmpty) return 0;
+    int count = 0;
+    for (ExternalSourceRow r in await rowsOfSource(sourcePk)) {
+      DateTime posted = r.bookingDate ?? r.eventDate;
+      if (days.contains(DateTime(posted.year, posted.month, posted.day))) count++;
+    }
+    return count;
+  }
+
   // External transactions
 
   Stream<List<ExternalTransaction>> watchTransactions(String accountPk) =>

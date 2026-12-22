@@ -521,7 +521,15 @@ down and back up. Then:
    coffees of the same price on one day) keep their count (§7.3).
 
 Done returns to Cashcaval with a preview like the statement's: the days covered, the rows, "Replaces scan
-rows for Nov 28 – Dec 13", and the rows that did not parse.
+rows for Nov 29 – Dec 12", and the rows that did not parse.
+
+A scan replaces stored rows only on the days it read in full: the days strictly between the oldest and
+the newest day it shows. The user may have started or stopped scrolling partway into those two days, so
+on them the import only adds and updates rows. A row that did not parse may belong to the day above it,
+or be a day heading that was not understood, so the days from there to the next different one are not
+replaced either. A list that is not in date order (pending rows printed on top) or a scan that skipped
+rows replaces nothing. The preview's "Replaces" line counts the stored rows of the replaced days, and is
+left out when there are none.
 
 **When the shape rules fail: a template from Gemini (EA-44, EA-45).** When more than 20 % of a
 screen's rows don't parse (no amount, two amounts, an unknown date format, status words that change
@@ -568,7 +576,7 @@ user's data, only to describe the app's row format:
    leaves out with their reasons. When no screen reads as a transaction list, it says what the
    closest screen reads as, for example that rows lack a date. Nothing leaves the phone. Saving
    stores the template with origin `user`; the editor can also remove the stored template. The
-   latest scan is the newest recording of the scan diagnostics.
+   latest scan is the newest recording of the source's own app in the scan diagnostics.
 
 **Scan diagnostics.** A scan is recorded only while it runs, on the phone only, and never sent
 automatically. A recording holds the raw accessibility snapshots (class, text, content description,
@@ -576,7 +584,10 @@ bounds, view id, flags, scroll state), the classifier's decision for each screen
 aligner's decisions, the template results, the Gemini attempts, timings, the app's package and
 version and Cashcaval's version. It lives in `scan_diagnostics/` in the app's support directory as
 one JSON file each, capped at 80 snapshots and 3 MB and deleted after 5 days. The latest three
-sessions are kept; a fourth scan deletes the oldest. "Scan diagnostics" (from the scan source page and from the preview)
+sessions are kept; a fourth scan deletes the oldest. Android's backup rules
+(`data_extraction_rules.xml`, and `backup_rules.xml` up to Android 11) leave out `scan_diagnostics/` and
+the notification diagnostics in `diagnostics/`, both from the cloud backup and from the transfer to a new
+phone. "Scan diagnostics" (from the scan source page and from the preview)
 shows the session with a one-line verdict, shows why rows were left out,
 flags a session as "didn't parse properly", and offers "Send to the developers" (the shared
 encrypted-bundle sheet, `cashcaval@cvjd.me`, with a plain-words warning that real names, amounts and
@@ -1661,7 +1672,7 @@ The external transaction row is written only when one of these values changes.
 | Statement | An import covers [period start, period end] by posting date. A row with the same `sourceRef` is updated in place. The source's other rows inside the period are deleted; rows outside it stay. Rows of other sources are never deleted by a statement, inside its period or not; one that the statement lacks may be waiting for a later statement (§7.7). External transactions that lose their statement row keep their other rows. Those left empty wait: the import's new rows try them first, then the other candidates. Empty ones that nothing joined are deleted |
 | PSD2, booked | Upsert by `sourceRef`. A fetch never deletes a booked row. When a later fetch over its date no longer returns it and a new booked row with the same amount and day appears, the queue shows "Possible duplicate from the bank" (some banks change a row's ID when they book it) |
 | PSD2, pending | The source's pending rows that a fetch no longer returns are deleted. Their external transaction keeps its other rows, usually the notification, which the booked row then joins |
-| Scan | A session covers the days it showed. Rows with the same `sourceRef` are updated; the source's other rows on those days are deleted. The snapshot merge places each snapshot where all overlapping rows agree, so identical rows keep their count |
+| Scan | Rows with the same `sourceRef` are updated and new ones are inserted. The source's other rows are deleted only on the days the scan read in full: strictly between its oldest and its newest day, without the days that a row which did not parse may belong to, and none when the scan skipped rows or the list is not in date order (§5.4). The snapshot merge places each snapshot where all overlapping rows agree, so identical rows keep their count |
 | Notification | Append only. The same `sourceRef` updates the row |
 | API | Upsert by the service's ID. A row the service reports deleted (a Splitwise expense with `deleted_at`) deletes its row. A service whose history covers only a window is complete only for that window |
 

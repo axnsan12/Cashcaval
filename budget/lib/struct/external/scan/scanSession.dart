@@ -35,6 +35,7 @@ class ScanOutcome {
     this.hidden = false,
     this.firstDay,
     this.lastDay,
+    this.readDays = const {},
   });
 
   // The accepted rows, in list order, each with a date.
@@ -53,6 +54,9 @@ class ScanOutcome {
   final bool hidden;
   final DateTime? firstDay;
   final DateTime? lastDay;
+  // The days the scan read from their first row to their last. Only on these days does a stored row
+  // that the scan lacks count as gone.
+  final Set<DateTime> readDays;
 
   int get rowCount => transactions.length;
 
@@ -64,6 +68,56 @@ class ScanOutcome {
 
   bool get isEmpty => transactions.isEmpty;
 }
+
+// Returns the days a list was read in full, given each row's day in list order, null for a row that
+// did not parse. The oldest and the newest day are left out, because the scan may have started or
+// stopped inside them. A row that did not parse may belong to the day above it or be a day heading
+// that was not understood, so it leaves out the days from the last known one to the next different
+// one. A list that is not in date order, such as one with its pending rows on top, gives no days:
+// the rows of one day may then be in a part that the scan did not reach.
+Set<DateTime> scanReadDays(List<DateTime?> rowDays) {
+  List<DateTime> known = [
+    for (DateTime? d in rowDays)
+      if (d != null) d,
+  ];
+  if (known.isEmpty) return {};
+  bool falls = false;
+  bool rises = false;
+  for (int i = 1; i < known.length; i++) {
+    if (known[i].isBefore(known[i - 1])) falls = true;
+    if (known[i].isAfter(known[i - 1])) rises = true;
+  }
+  if (falls && rises) return {};
+  DateTime oldest = known.first.isBefore(known.last) ? known.first : known.last;
+  DateTime newest = known.first.isBefore(known.last) ? known.last : known.first;
+  Set<DateTime> days = {};
+  for (DateTime d = _nextDay(oldest); d.isBefore(newest); d = _nextDay(d)) {
+    days.add(d);
+  }
+  for (int i = 0; i < rowDays.length; i++) {
+    if (rowDays[i] != null) continue;
+    DateTime above = known.first;
+    for (int j = i - 1; j >= 0; j--) {
+      if (rowDays[j] != null) {
+        above = rowDays[j]!;
+        break;
+      }
+    }
+    DateTime below = known.last;
+    for (int j = i + 1; j < rowDays.length; j++) {
+      if (rowDays[j] != null && rowDays[j] != above) {
+        below = rowDays[j]!;
+        break;
+      }
+    }
+    DateTime from = above.isBefore(below) ? above : below;
+    DateTime to = above.isBefore(below) ? below : above;
+    days.removeWhere((d) => !d.isBefore(from) && !d.isAfter(to));
+  }
+  return days;
+}
+
+DateTime _nextDay(DateTime d) => DateTime(d.year, d.month, d.day + 1);
 
 // Merges a known row with the same row from a later snapshot: the heading that only one of them
 // saw stays.
@@ -128,19 +182,23 @@ class ScanSession {
   ScanOutcome get outcome {
     List<ScanRow> accepted = [];
     List<ScanRow> rejected = [];
+    List<DateTime?> rowDays = [];
     for (List<ScanRow> segment in _aligner.segments) {
       DateTime? carried;
       for (ScanRow row in segment) {
         if (row.kind == ScanRowKind.rejected) {
           rejected.add(row);
+          rowDays.add(null);
           continue;
         }
         DateTime? date = row.fields!.date ?? row.headingDate ?? carried;
         if (date == null) {
           rejected.add(row.copyWith(kind: ScanRowKind.rejected, reason: ScanRejectReason.noDate));
+          rowDays.add(null);
           continue;
         }
         carried = date;
+        rowDays.add(DateTime(date.year, date.month, date.day));
         ScanFields resolved = ScanFields(
           date: row.fields!.date ?? date,
           dateText: row.fields!.dateText,
@@ -179,6 +237,7 @@ class ScanSession {
       hidden: _hidden && accepted.isEmpty,
       firstDay: first,
       lastDay: last,
+      readDays: _aligner.gaps > 0 ? const {} : scanReadDays(rowDays),
     );
   }
 }

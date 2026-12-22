@@ -130,7 +130,7 @@ class ScanPreview {
 
   final ScanOutcome outcome;
   final List<ParsedRow> rows;
-  // How many of the source's rows lie in the days the scan covered: the import replaces them.
+  // How many of the source's rows lie on the days the scan read in full: the import replaces them.
   final int replacedRows;
   final StoredScanTemplate? template;
 }
@@ -148,15 +148,13 @@ Future<ScanPreview> previewScan(
     accountCurrency: account.currency,
     parserVersion: template?.pk ?? scanClassifierVersion,
   );
-  int replaced = outcome.firstDay == null || outcome.lastDay == null || outcome.gaps > 0
-      ? 0
-      : await db.externalAccountsDao.sourceRowsPostedIn(
-          source.externalSourcePk, outcome.firstDay!, outcome.lastDay!);
+  int replaced =
+      await db.externalAccountsDao.sourceRowsPostedOn(source.externalSourcePk, outcome.readDays);
   return ScanPreview(outcome: outcome, rows: rows, replacedRows: replaced, template: template);
 }
 
-// Imports a previewed scan: the rows replace the source's rows on the days the scan covered, unless
-// the scan skipped rows. The account's balance that the screens showed is saved as an app-screen
+// Imports a previewed scan: the rows replace the source's rows on the days the scan read in full, and
+// are added to the source's rows on the other days. The account's balance that the screens showed is saved as an app-screen
 // balance. Matching runs afterwards.
 Future<ExternalImportResult> importScan(
   FinanceDatabase db, {
@@ -175,6 +173,7 @@ Future<ExternalImportResult> importScan(
       periodStart: outcome.firstDay,
       periodEnd: outcome.lastDay,
       complete: outcome.gaps == 0,
+      readDays: outcome.readDays,
       parserId: preview.template?.pk ?? scanClassifierVersion,
     ),
   );
