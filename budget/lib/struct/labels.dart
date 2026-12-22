@@ -250,19 +250,17 @@ class TagStore implements LabelStore {
 
   @override
   Future<Label> create(String name) async {
-    int count = (await database.select(database.tags).get()).length;
-    await database.createOrUpdateTag(
-      Tag(
-        tagPk: "-1",
-        name: name,
-        dateCreated: DateTime.now(),
-        order: 0,
-        archived: false,
-      ),
-      insert: true,
+    Tag tag = Tag(
+      tagPk: uuid.v4(),
+      name: name,
+      dateCreated: DateTime.now(),
+      order: 0,
+      archived: false,
     );
+    await database.createOrUpdateTag(tag, insert: true);
     return TagLabel(
-      await (database.select(database.tags)..where((t) => t.order.equals(count)))
+      await (database.select(database.tags)
+            ..where((t) => t.tagPk.equals(tag.tagPk)))
           .getSingle(),
     );
   }

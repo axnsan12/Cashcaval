@@ -1,6 +1,7 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
@@ -86,6 +87,19 @@ void main() {
     AllTags allTags = await db.watchAllTagsIndexed().first;
     expect(allTags.forTransaction("a").map((tag) => tag.name), ["groceries"]);
     expect(allTags.forTransaction("c"), isEmpty);
+  });
+
+  test('a new tag or person comes back as itself after a deletion left a gap in the order', () async {
+    for (LabelStore store in [tagStore, personStore]) {
+      Label a = await store.create("A");
+      await store.create("B");
+      await store.create("C");
+      await store.delete(a.pk);
+      Label d = await store.create("D");
+      expect(d.name, "D");
+      expect((await store.getAll()).map((l) => (l.name, l.order)), [("B", 1), ("C", 2), ("D", 3)]);
+      expect((await store.getAll()).last.pk, d.pk);
+    }
   });
 
   test('deleting a tag or a transaction removes its links', () async {

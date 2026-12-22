@@ -1767,6 +1767,8 @@ class FinanceDatabase extends _$FinanceDatabase {
         .watch();
   }
 
+  // Saves a tag. With `insert` the tag is new: it keeps its key, or gets a fresh one when the key is "-1",
+  // and takes the place after the last tag.
   Future<int> createOrUpdateTag(Tag tag,
       {bool insert = false, DateTime? customDateTimeModified}) async {
     tag = tag.copyWith(
@@ -1775,13 +1777,19 @@ class FinanceDatabase extends _$FinanceDatabase {
     );
     TagsCompanion companionToInsert = tag.toCompanion(true);
     if (insert) {
-      int numberOfTags = (await select(tags).get()).length;
       companionToInsert = companionToInsert.copyWith(
-          tagPk: Value.absent(), order: Value(numberOfTags));
+          tagPk: tag.tagPk == "-1" ? Value.absent() : Value(tag.tagPk),
+          order: Value(_orderAfterLast(
+              (await select(tags).get()).map((other) => other.order))));
     }
     return into(tags)
         .insert(companionToInsert, mode: InsertMode.insertOrReplace);
   }
+
+  // Returns the place after the last one. A deletion leaves a gap, so the number of rows can name a place
+  // that is taken.
+  int _orderAfterLast(Iterable<int> orders) =>
+      orders.fold(-1, (int last, int order) => order > last ? order : last) + 1;
 
   Future deleteTag(String tagPk) async {
     await createDeleteLog(DeleteLogType.Tag, tagPk);
@@ -1928,8 +1936,9 @@ class FinanceDatabase extends _$FinanceDatabase {
     );
     PeopleCompanion companionToInsert = person.toCompanion(true);
     if (insert) {
-      int numberOfPeople = (await select(people).get()).length;
-      companionToInsert = companionToInsert.copyWith(order: Value(numberOfPeople));
+      companionToInsert = companionToInsert.copyWith(
+          order: Value(_orderAfterLast(
+              (await select(people).get()).map((other) => other.order))));
     }
     return into(people)
         .insert(companionToInsert, mode: InsertMode.insertOrReplace);
