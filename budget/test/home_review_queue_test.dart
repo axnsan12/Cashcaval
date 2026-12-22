@@ -17,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart';
 import 'helpers/statement_harness.dart' show setUpStatementTests;
+import 'helpers/widget_harness.dart' show dismissSnackbars;
 
 // The review queue as a home section (docs/features/external-accounts.md §5.1): its defaults, what a
 // stored layout from before the section becomes, and the section on invented rows of "Northbank card".
@@ -321,7 +322,7 @@ void main() {
       await tapKey(tester, "review-card-primary");
       expect(find.byKey(const ValueKey("home-review-queue")), findsNothing);
       expect(find.byKey(const ValueKey("home-review-queue-clear")), findsOneWidget);
-      await letSnackbarsRunOut(tester);
+      await dismissSnackbars(tester);
     });
 
     testWidgets('holds at text scale 1.5 on a 360 dp screen', (tester) async {

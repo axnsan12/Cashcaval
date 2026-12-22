@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart';
 import 'helpers/statement_harness.dart' show setUpStatementTests;
+import 'helpers/widget_harness.dart' show dismissSnackbars;
 
 // The review queue (EA-24 to EA-29) on invented rows of "Northbank card", linked to the Card
 // account: Link, Not This, Add with a category, Ignore before a date, Undo under Matched, and a
@@ -88,7 +89,7 @@ void main() {
     expect(countOf(tester, ReviewSegment.suggested), "0");
     expect(countOf(tester, ReviewSegment.unmatched), "1");
     expect(tester.takeException(), isNull);
-    await letSnackbarsRunOut(tester);
+    await dismissSnackbars(tester);
   });
 
   testWidgets('Add asks for a category when none is known and adds the row', (tester) async {
@@ -132,7 +133,7 @@ void main() {
     expect(added.dateCreated, DateTime(daysAgo(3).year, daysAgo(3).month, daysAgo(3).day, 12));
     expect(countOf(tester, ReviewSegment.unmatched), "0");
     expect(tester.takeException(), isNull);
-    await letSnackbarsRunOut(tester);
+    await dismissSnackbars(tester);
   });
 
   testWidgets('Ignore everything before a date moves Match from and ignores the row',
@@ -177,7 +178,7 @@ void main() {
     ExternalTransaction gas = await dbWork(tester, () => f.external("GAS STATION"));
     expect(find.byKey(ValueKey("review-unmatched-" + gas.externalTransactionPk)), findsOneWidget);
     expect(tester.takeException(), isNull);
-    await letSnackbarsRunOut(tester);
+    await dismissSnackbars(tester);
   });
 
   testWidgets('Undo under Matched turns an automatic link down', (tester) async {
@@ -205,7 +206,7 @@ void main() {
     expect(countOf(tester, ReviewSegment.matched), "0");
     expect(countOf(tester, ReviewSegment.unmatched), "1");
     expect(tester.takeException(), isNull);
-    await letSnackbarsRunOut(tester);
+    await dismissSnackbars(tester);
   });
 
   testWidgets('a friend\'s payment offers Settle-up first and settles with pending reimbursements',
@@ -270,7 +271,7 @@ void main() {
     expect(pendingLegs.single.name, leg.name);
     expect(countOf(tester, ReviewSegment.unmatched), "0");
     expect(tester.takeException(), isNull);
-    await letSnackbarsRunOut(tester);
+    await dismissSnackbars(tester);
     appStateSettings["pendingReimbursementsWalletPk"] = null;
   });
 
@@ -335,7 +336,7 @@ void main() {
     expect(decision?.rejectedEntryRefs, contains("t:zip"));
     expect(find.byKey(const ValueKey("external-in-cashcaval-none")), findsOneWidget);
     expect(tester.takeException(), isNull);
-    await letSnackbarsRunOut(tester);
+    await dismissSnackbars(tester);
   });
 
   testWidgets('the queue holds up at text scale 1.3', (tester) async {

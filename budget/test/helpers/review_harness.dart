@@ -58,14 +58,6 @@ Future<void> settleLong(WidgetTester tester, {int rounds = 14}) async {
   }
 }
 
-// Waits for the snackbars to time out. A snackbar opened after database work runs on a real timer.
-Future<void> letSnackbarsRunOut(WidgetTester tester) async {
-  await tester.runAsync(() => Future.delayed(const Duration(seconds: 7)));
-  for (int i = 0; i < 10; i++) {
-    await tester.pump(const Duration(seconds: 2));
-  }
-}
-
 // Sets up the fixture in the test's database, with Match from 60 days back, and closes it after the
 // test.
 Future<MatchingFixture> openReviewFixture(WidgetTester tester) async {

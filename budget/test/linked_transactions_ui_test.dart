@@ -656,7 +656,7 @@ void main() {
       Transaction back = (await load(tester, "back"))!;
       expect([back.linkedTransactionFk, back.linkType, back.amount], [null, null, 15]);
       expect(tester.takeException(), isNull);
-      await letSnackbarRunOut(tester);
+      await dismissSnackbars(tester);
     });
 
     testWidgets('deleting a purchase with Delete Both deletes the refund too', (tester) async {
@@ -672,7 +672,7 @@ void main() {
       expect(await load(tester, "shoes"), isNull);
       expect(await load(tester, "back"), isNull);
       expect(tester.takeException(), isNull);
-      await letSnackbarRunOut(tester);
+      await dismissSnackbars(tester);
     });
 
     testWidgets('a selection asks only about refunds it leaves out', (tester) async {
@@ -690,7 +690,7 @@ void main() {
         expect(await load(tester, pk), isNull);
       }
       expect(tester.takeException(), isNull);
-      await letSnackbarRunOut(tester);
+      await dismissSnackbars(tester);
     });
 
     testWidgets('a selection with the refund in it deletes without the question',
@@ -748,7 +748,7 @@ void main() {
         expect(find.text(c.$3 ? "Remove the link first" : "Unlink the refunds first"),
             findsOneWidget);
         expect(tester.takeException(), isNull);
-        await letSnackbarRunOut(tester);
+        await dismissSnackbars(tester);
       });
     }
   });
@@ -816,14 +816,5 @@ Future<void> settle(WidgetTester tester) async {
   for (int i = 0; i < 6; i++) {
     await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
     await tester.pump(const Duration(milliseconds: 200));
-  }
-}
-
-// Waits for the app's snackbar to time out. A snackbar opened after database work runs on a real
-// timer, so the wait is real; the pumps then finish its animation.
-Future<void> letSnackbarRunOut(WidgetTester tester) async {
-  await tester.runAsync(() => Future.delayed(const Duration(seconds: 5)));
-  for (int i = 0; i < 10; i++) {
-    await tester.pump(const Duration(seconds: 2));
   }
 }
