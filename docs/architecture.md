@@ -234,4 +234,4 @@ Building the 5.4.3 source today runs into these problems. Cashcaval's changes fo
 | Git dependencies (`file_picker` fork, `reorderable_grid_view`) resolve against third-party repos | Both come from pub.dev |
 | The App Links domain and iOS associated domains point at `cashewapp.web.app` | `cashcaval.cvjd.me` |
 | No tests to speak of: `test/widget_test.dart` is the stock template with its body commented out | Unit and widget tests in `test/`, run by CI on pushes to `main` and on pull requests |
-| The only CI workflow is Firebase Hosting boilerplate and would fail | `.github/workflows/ci.yml` (analyze and test), `deploy-site.yml` (site, server, web build and APK; [google-cloud-setup.md §6](google-cloud-setup.md#deployment-from-github)) and `gradle-cache.yml` (the release build's Gradle cache) |
+| The only CI workflow is Firebase Hosting boilerplate and would fail | `.github/workflows/ci.yml` (analyze and test), `server.yml` (server tests and image checks), `deploy-site.yml` (site, server, web build and APK; [google-cloud-setup.md §6](google-cloud-setup.md#deployment-from-github)) and `gradle-cache.yml` (the release build's Gradle cache) |

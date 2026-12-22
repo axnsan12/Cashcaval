@@ -1,0 +1,38 @@
+name: Server
+
+# Runs the tests of Cashcaval's server, builds the images of the site (server/cashcaval-site) and the
+# server (server/cashcaval-server) without the web app, and checks what they serve together. Pushes
+# to main and pull requests that touch server/ run it. Every deploy runs it too, as the check job of
+# deploy-site.yml, before it publishes anything.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - server/**
+      - .github/workflows/server.yml
+  pull_request:
+    paths:
+      - server/**
+      - .github/workflows/server.yml
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the server
+        run: docker build --target test server/cashcaval-server
+      - name: Build the images
+        run: |
+          docker build --tag cashcaval-server:check server/cashcaval-server
+          docker build --tag cashcaval-site:check server/cashcaval-site
+      - name: Check what they serve
+        run: bash server/cashcaval-site/test-image.sh cashcaval-site:check --api cashcaval-server:check
