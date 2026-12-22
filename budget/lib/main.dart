@@ -190,10 +190,12 @@ class App extends StatelessWidget {
                   child: WatchSelectedWalletPk(
                     child: WatchAllWallets(
                       child: WatchAllTags(
-                        child: WatchDatedRates(
-                          child: WatchAllComposites(
-                            child: WatchAllLinks(
-                              child: child ?? SizedBox.shrink(),
+                        child: WatchAllPeople(
+                          child: WatchDatedRates(
+                            child: WatchAllComposites(
+                              child: WatchAllLinks(
+                                child: child ?? SizedBox.shrink(),
+                              ),
                             ),
                           ),
                         ),

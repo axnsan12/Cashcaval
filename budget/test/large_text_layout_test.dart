@@ -131,6 +131,9 @@ void main() {
         providers: [
           Provider<AllWallets>.value(value: allWallets),
           Provider<AllTags>.value(value: AllTags(list: [], byTransactionPk: {})),
+          Provider<AllPeople>.value(
+            value: AllPeople(list: [], byTransactionPk: {}),
+          ),
           ChangeNotifierProvider<SelectedWalletPk>.value(
               value: SelectedWalletPk(selectedWalletPk: "0")),
         ],

@@ -20,7 +20,9 @@ void main() {
 
   test('a Cashew order gets Cashcaval entries after their predecessors', () {
     List<String> cashew = defaultMorePageOrder
-        .where((k) => k != "morePageNotifications" && k != "morePageTags")
+        .where((k) => k != "morePageNotifications" &&
+            k != "morePageTags" &&
+            k != "morePagePeople")
         .toList();
     List<String> fixed = fixMorePageOrder(cashew, defaultMorePageOrder);
     expect(fixed, defaultMorePageOrder);

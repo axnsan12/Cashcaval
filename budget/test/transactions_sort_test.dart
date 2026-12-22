@@ -428,6 +428,9 @@ void main() {
         Provider<AllWallets>.value(
             value: allWalletsOf([wallet("0"), wallet("w2")])),
         Provider<AllTags>.value(value: AllTags(list: [], byTransactionPk: {})),
+        Provider<AllPeople>.value(
+          value: AllPeople(list: [], byTransactionPk: {}),
+        ),
       ],
       child: MaterialApp(
         theme: getLightTheme(),
@@ -508,6 +511,9 @@ void main() {
               value: allWalletsOf([wallet("0"), wallet("w2")])),
           Provider<AllTags>.value(
               value: AllTags(list: [], byTransactionPk: {})),
+          Provider<AllPeople>.value(
+            value: AllPeople(list: [], byTransactionPk: {}),
+          ),
         ],
         child: cashcavalTestApp(TransactionEntries(
           null,

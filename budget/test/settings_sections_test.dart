@@ -37,6 +37,9 @@ Future<void> pumpSettings(WidgetTester tester, Widget child) async {
         Provider<AllTags>.value(
           value: AllTags(list: [], byTransactionPk: {}),
         ),
+        Provider<AllPeople>.value(
+          value: AllPeople(list: [], byTransactionPk: {}),
+        ),
       ],
       child: cashcavalTestApp(child),
     ),

@@ -70,6 +70,21 @@ class WatchAllTags extends StatelessWidget {
   }
 }
 
+// Provider.of<AllPeople>(context).forTransaction(transactionPk)
+class WatchAllPeople extends StatelessWidget {
+  const WatchAllPeople({required this.child, super.key});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamProvider<AllPeople>.value(
+      initialData: AllPeople(list: [], byTransactionPk: {}),
+      value: database.watchAllPeopleIndexed(),
+      child: child,
+    );
+  }
+}
+
 // Provides AllComposites, what lists need to group the items of composite transactions.
 class WatchAllComposites extends StatelessWidget {
   const WatchAllComposites({required this.child, super.key});

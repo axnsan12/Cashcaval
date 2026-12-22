@@ -23,6 +23,7 @@ const List<String> defaultMorePageOrder = [
   "morePageBillSplitter",
   "morePageEditDeleteAndReorderData",
   "morePageTags",
+  "morePagePeople",
 ];
 
 /// Entries that take a whole row.

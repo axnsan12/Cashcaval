@@ -12,6 +12,7 @@ import 'package:budget/pages/editAssociatedTitlesPage.dart';
 import 'package:budget/pages/editBudgetPage.dart';
 import 'package:budget/pages/editCategoriesPage.dart';
 import 'package:budget/pages/editObjectivesPage.dart';
+import 'package:budget/pages/editPeoplePage.dart';
 import 'package:budget/pages/editTagsPage.dart';
 import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
@@ -105,6 +106,8 @@ String morePageEntryLabel(String key) {
       return "edit-data".tr();
     case "morePageTags":
       return "tags".tr();
+    case "morePagePeople":
+      return "people".tr();
   }
   return key;
 }
@@ -158,6 +161,8 @@ IconData morePageEntryIcon(String key) {
       return outlined ? Icons.edit_note_outlined : Icons.edit_note_rounded;
     case "morePageTags":
       return outlined ? Icons.label_outlined : Icons.label_rounded;
+    case "morePagePeople":
+      return outlined ? Icons.people_outlined : Icons.people_rounded;
   }
   return Icons.circle_outlined;
 }
@@ -201,6 +206,8 @@ Widget? morePageEntryPage(String key) {
       return BillSplitter();
     case "morePageTags":
       return EditTagsPage();
+    case "morePagePeople":
+      return EditPeoplePage();
   }
   return null;
 }

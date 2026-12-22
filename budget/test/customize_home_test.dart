@@ -266,6 +266,9 @@ void main() {
           Provider<AllWallets>.value(value: allWalletsOf([wallet("0")])),
           Provider<AllTags>.value(
               value: AllTags(list: [], byTransactionPk: {})),
+          Provider<AllPeople>.value(
+            value: AllPeople(list: [], byTransactionPk: {}),
+          ),
         ],
         child: MaterialApp(theme: getLightTheme(), home: EditHomePage()),
       ));

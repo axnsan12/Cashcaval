@@ -93,6 +93,9 @@ Widget withProviders(Widget child) {
     providers: [
       Provider<AllWallets>.value(value: testWallets),
       Provider<AllTags>.value(value: AllTags(list: [], byTransactionPk: {})),
+      Provider<AllPeople>.value(
+        value: AllPeople(list: [], byTransactionPk: {}),
+      ),
     ],
     child: child,
   );

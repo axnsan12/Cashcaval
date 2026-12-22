@@ -347,6 +347,9 @@ void main() {
               value: AllWallets(list: [wallet], indexedByPk: {"0": wallet})),
           Provider<AllTags>.value(
               value: AllTags(list: [], byTransactionPk: {})),
+          Provider<AllPeople>.value(
+            value: AllPeople(list: [], byTransactionPk: {}),
+          ),
         ],
         child: cashcavalTestApp(PinnedTransactionsList(
           entries: entries,
@@ -430,6 +433,9 @@ void main() {
         Provider<AllWallets>.value(
             value: AllWallets(list: [], indexedByPk: {})),
         Provider<AllTags>.value(value: AllTags(list: [], byTransactionPk: {})),
+        Provider<AllPeople>.value(
+          value: AllPeople(list: [], byTransactionPk: {}),
+        ),
       ],
       child: cashcavalTestApp(AddMoreThingsPopup()),
     ));
@@ -469,6 +475,9 @@ void main() {
         Provider<AllWallets>.value(
             value: AllWallets(list: [], indexedByPk: {})),
         Provider<AllTags>.value(value: AllTags(list: [], byTransactionPk: {})),
+        Provider<AllPeople>.value(
+          value: AllPeople(list: [], byTransactionPk: {}),
+        ),
       ],
       child: MaterialApp(
         theme: getLightTheme(),

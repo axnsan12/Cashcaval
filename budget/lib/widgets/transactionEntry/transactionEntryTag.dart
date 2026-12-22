@@ -2,6 +2,8 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/objectivesListPage.dart';
+import 'package:budget/struct/hashtags.dart' show tagSigil, personSigil;
+import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
@@ -66,6 +68,8 @@ class TransactionEntryTag extends StatelessWidget {
           double maxWidth = constraints.maxWidth;
           List<Tag> transactionTags = Provider.of<AllTags>(context)
               .forTransaction(transaction.transactionPk);
+          List<Person> transactionPeople = Provider.of<AllPeople>(context)
+              .forTransaction(transaction.transactionPk);
           AllLinks links = allLinksOf(context);
           Transaction? linkTarget =
               transaction.linkedTransactionFk == null || nestedUnderTarget
@@ -84,6 +88,7 @@ class TransactionEntryTag extends StatelessWidget {
             receiptChip != null, //7
             linkTarget != null, //8
             back != null, //9
+            transactionPeople.isNotEmpty, //10
           ];
           int tagCount = tagsToShow.where((element) => element == true).length;
           List<Widget> tags = [
@@ -228,8 +233,16 @@ class TransactionEntryTag extends StatelessWidget {
           } else {
             tags.addAll([SizedBox.shrink(), SizedBox.shrink()]);
           }
-          // The receipt and link chips lead the row.
-          List<int> order = [7, 8, 9, 0, 1, 2, 3, 4, 5, 6];
+          // 10
+          tags.add(Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (Person person in transactionPeople)
+                Flexible(child: UserPersonChip(person: person)),
+            ],
+          ));
+          // The receipt and link chips lead the row, and the people follow the tags.
+          List<int> order = [7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 10];
           // work in preogress...
           // if maxwidth > maxWidth/tagCount, wrap in flexible, otherwise dont
           return Column(
@@ -319,16 +332,38 @@ class UserTagChip extends StatelessWidget {
   final Tag tag;
 
   @override
+  Widget build(BuildContext context) =>
+      LabelChip(label: TagLabel(tag), sigil: tagSigil);
+}
+
+/// Shows one of the user's people the way a tag shows, with `@` where a tag has `#`.
+class UserPersonChip extends StatelessWidget {
+  const UserPersonChip({required this.person, super.key});
+  final Person person;
+
+  @override
+  Widget build(BuildContext context) =>
+      LabelChip(label: PersonLabel(person), sigil: personSigil);
+}
+
+/// The chip of a tag or a person on a transaction entry: the label's colour, led by its icon or emoji when
+/// tag icons are on, and by the sigil when they are off.
+class LabelChip extends StatelessWidget {
+  const LabelChip({required this.label, required this.sigil, super.key});
+  final Label label;
+  final String sigil;
+
+  @override
   Widget build(BuildContext context) {
     bool showIcon = appStateSettings["transactionEntryShowTagIcon"] != false;
-    bool hasEmoji = showIcon && (tag.emojiIconName ?? "") != "";
-    bool hasIcon = showIcon && !hasEmoji && (tag.iconName ?? "") != "";
+    bool hasEmoji = showIcon && (label.emojiIconName ?? "") != "";
+    bool hasIcon = showIcon && !hasEmoji && (label.iconName ?? "") != "";
     return TransactionTag(
-      color: HexColor(tag.colour,
+      color: HexColor(label.colour,
           defaultColor: Theme.of(context).colorScheme.secondary),
-      name: (hasEmoji ? tag.emojiIconName! + " " : "") +
-          (showIcon ? "" : "#") +
-          tag.name,
+      name: (hasEmoji ? label.emojiIconName! + " " : "") +
+          (showIcon ? "" : sigil) +
+          label.name,
       leading: hasIcon
           ? Padding(
               padding: const EdgeInsetsDirectional.only(end: 3),
@@ -336,10 +371,10 @@ class UserTagChip extends StatelessWidget {
                 categoryPk: "-1",
                 category: TransactionCategory(
                   categoryPk: "-1",
-                  name: tag.name,
-                  colour: tag.colour,
-                  iconName: tag.iconName,
-                  dateCreated: tag.dateCreated,
+                  name: label.name,
+                  colour: label.colour,
+                  iconName: label.iconName,
+                  dateCreated: label.dateCreated,
                   dateTimeModified: null,
                   order: 0,
                   income: false,

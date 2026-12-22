@@ -118,6 +118,9 @@ Future<void> pumpExternalApp(
             Provider<AllTags>.value(
               value: AllTags(list: [], byTransactionPk: {}),
             ),
+            Provider<AllPeople>.value(
+              value: AllPeople(list: [], byTransactionPk: {}),
+            ),
           ],
           child: MaterialApp(
             navigatorKey: navigatorKey,

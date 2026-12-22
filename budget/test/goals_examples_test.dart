@@ -92,6 +92,9 @@ void main() {
                   list: [wallet("0")], indexedByPk: {"0": wallet("0")})),
           Provider<AllTags>.value(
               value: AllTags(list: [], byTransactionPk: {})),
+          Provider<AllPeople>.value(
+            value: AllPeople(list: [], byTransactionPk: {}),
+          ),
         ],
         child: MaterialApp(
           theme: getLightTheme(),
