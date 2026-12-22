@@ -200,15 +200,13 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
 
   // Shows the tags and people that the items share, after the items changed.
   void showSharedLabels() {
-    noteLabels.load(
+    noteLabels.showSelection(
       tagPks: draft.items.isEmpty
           ? draft.newItemTagPks
           : sharedTags(draft.items),
       personPks: draft.items.isEmpty
           ? draft.newItemPersonPks
           : sharedPeople(draft.items),
-      dismissedTags: noteLabels.dismissedKeys(LabelKind.tag),
-      dismissedPeople: noteLabels.dismissedKeys(LabelKind.person),
     );
   }
 

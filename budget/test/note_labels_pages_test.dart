@@ -11,6 +11,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/browsableChips.dart';
 import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
+import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/noteLabelWidgets.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
@@ -534,6 +535,48 @@ void main() {
           {row.transactionPk: ["p-dan"]},
         );
       }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a tag removed from one item stays off it while the shared note names the tag', (tester) async {
+      FinanceDatabase db = await openTestDatabase(tester);
+      await seedLabels(db, tester);
+      CompositeDraft draft = await twoItems(db, tester);
+      phoneScreen(tester, height: 2400);
+      await pumpAndOpen(
+        tester,
+        (context) => pushRoute(context, CompositeTransactionPage(draft: draft)),
+      );
+      await settle(tester);
+      Finder note = find.descendant(
+        of: find.byType(TransactionNotesTextInput),
+        matching: find.byType(TextField),
+      );
+      await tester.ensureVisible(note);
+      await tester.enterText(note, "Mall run #road trip ");
+      await settle(tester);
+
+      Finder snack = find.text("Snack");
+      await tester.ensureVisible(snack);
+      await settle(tester);
+      await tester.tap(snack);
+      await settle(tester);
+      Finder sheet = find.byType(CompositeItemSheet);
+      Finder chip = find.descendant(of: sheet, matching: find.text("#road trip"));
+      await tester.ensureVisible(chip.last);
+      await settle(tester);
+      await tester.tap(chip.last);
+      await settle(tester);
+      Finder done = find.descendant(of: sheet, matching: find.text("Done"));
+      await tester.ensureVisible(done);
+      await settle(tester);
+      await tester.tap(done);
+      await settle(tester);
+      expect(sheet, findsNothing);
+      expect(draft.items.map((i) => i.tagPks), [
+        ["t-road"],
+        <String>[],
+      ]);
       expect(tester.takeException(), isNull);
     });
 

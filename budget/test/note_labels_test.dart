@@ -360,6 +360,46 @@ void main() {
       expect(draft.items.map((i) => i.tagPks), [<String>[], ["b"]]);
     });
 
+    test('a tag that one item drops stays off while the note names it, and comes back when shared', () {
+      CompositeDraft draft = CompositeDraft(walletPk: "card", date: DateTime(2026, 3, 1));
+      draft.items = [
+        CompositeItemDraft(amount: -3, kind: CompositeItemKind.expense),
+        CompositeItemDraft(amount: -4, kind: CompositeItemKind.expense),
+      ];
+      TextEditingController controller = TextEditingController();
+      late NoteLabels labels;
+      labels = NoteLabels(
+        noteController: controller,
+        watchLabels: false,
+        onSelectionChanged: () {
+          setSharedTagsOf(draft, labels.selectedPks(LabelKind.tag));
+          setSharedPeopleOf(draft, labels.selectedPks(LabelKind.person));
+        },
+      );
+      labels.setLabels(LabelKind.tag, [tag("t-road", "road trip")]);
+      labels.setLabels(LabelKind.person, [person("p-dan", "dan")]);
+      addTearDown(labels.dispose);
+      void showShared() => labels.showSelection(
+            tagPks: sharedTags(draft.items),
+            personPks: sharedPeople(draft.items),
+          );
+      type(controller, labels, "Mall #road trip with @dan ");
+      expect(draft.items.map((i) => i.tagPks), [["t-road"], ["t-road"]]);
+
+      draft.items.first.tagPks = [];
+      showShared();
+      type(controller, labels, "Mall #road trip with @dan today ");
+      expect(draft.items.map((i) => i.tagPks), [<String>[], ["t-road"]]);
+      expect(draft.items.map((i) => i.personPks), [["p-dan"], ["p-dan"]]);
+      expect(labels.selectedPks(LabelKind.tag), isEmpty);
+      expect(labels.dismissedKeys(LabelKind.tag), {"road trip"});
+
+      draft.items.removeAt(0);
+      showShared();
+      expect(labels.selectedPks(LabelKind.tag), ["t-road"]);
+      expect(labels.dismissedKeys(LabelKind.tag), isEmpty);
+    });
+
     test('the words of an item note select for that item only', () {
       CompositeItemDraft first = CompositeItemDraft(amount: -3, kind: CompositeItemKind.expense);
       CompositeItemDraft second = CompositeItemDraft(amount: -4, kind: CompositeItemKind.expense);

@@ -179,6 +179,28 @@ class NoteLabels extends ChangeNotifier {
     _reconcile();
   }
 
+  // Shows a selection that changed outside the note, such as the labels that every item of a composite
+  // shares after one item changed. The words of the note that name a label which left the selection are
+  // dismissed, so they don't select it again. A label that came in loses its dismissal.
+  void showSelection({
+    required Iterable<String> tagPks,
+    required Iterable<String> personPks,
+  }) {
+    for (MapEntry<LabelKind, Set<String>> entry in {
+      LabelKind.tag: tagPks.toSet(),
+      LabelKind.person: personPks.toSet(),
+    }.entries) {
+      HashtagDraft draft = draftOf(entry.key);
+      for (String pk in draft.selectedIds) {
+        if (!entry.value.contains(pk)) draft.unselect(pk);
+      }
+      for (String pk in entry.value) {
+        if (!draft.isSelected(pk)) draft.select(pk);
+      }
+    }
+    _reconcile();
+  }
+
   // Replaces the labels of a kind without the database, for tests and for pages that hold their
   // own list.
   void setLabels(LabelKind kind, List<Label> labels) {

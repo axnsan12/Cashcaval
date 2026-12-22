@@ -151,7 +151,9 @@ labels the rows: the icon in the box says which is which, and the chips of a per
 In the build, the suggestion bar of §4.3 sits directly under the notes box instead of above the keyboard, and
 the people row has no switch yet (§12, question 8). The composite editor shows the same two rows for the
 tags and people that every item shares, with the composite's note parsed like a transaction's note. The
-item sheet has a note of its own and its own rows: the words select for that item only. The dismissals of
+item sheet has a note of its own and its own rows: the words select for that item only. A tag or person
+that one item drops stops being shared, and the composite's note that names it counts as dismissed, so the
+text does not put it back on every item. The dismissals of
 a composite and of its items last while the editor is open and are not stored.
 
 ### 4.2 The tag and people list (TP-13 … TP-19)
