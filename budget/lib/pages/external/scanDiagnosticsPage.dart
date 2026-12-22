@@ -5,10 +5,8 @@ import 'package:budget/struct/diagnostics/diagnosticsBundle.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/external/scan/scanDiagnosticsBundle.dart';
 import 'package:budget/struct/external/scan/scanRows.dart';
-import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
-import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/saveFile.dart';
@@ -106,26 +104,6 @@ class _ScanDiagnosticsPageState extends State<ScanDiagnosticsPage> {
     await load();
   }
 
-  Future<void> clearAll() async {
-    bool confirmed = false;
-    await openPopup(
-      context,
-      icon: Icons.delete_outline,
-      title: "scan-diagnostics-clear-title".tr(),
-      description: "scan-diagnostics-clear-description".tr(),
-      onSubmitLabel: "delete".tr(),
-      onSubmit: () {
-        confirmed = true;
-        popRoute(context);
-      },
-      onCancelLabel: "cancel".tr(),
-      onCancel: () => popRoute(context),
-    );
-    if (!confirmed) return;
-    await widget.store.clear();
-    await load();
-  }
-
   @override
   Widget build(BuildContext context) {
     List<ScanSessionMeta> list = sessions ?? const [];
@@ -167,18 +145,6 @@ class _ScanDiagnosticsPageState extends State<ScanDiagnosticsPage> {
             descriptionColor: meta.verdict == ScanSessionVerdict.ok ? null : Theme.of(context).colorScheme.error,
             icon: meta.flagged ? Icons.flag : Icons.bug_report_outlined,
             onTap: () => open(meta),
-          ),
-        if (list.isNotEmpty)
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(18, 14, 18, 30),
-            child: Button(
-              key: const ValueKey("scan-diagnostics-clear"),
-              label: "scan-diagnostics-clear".tr(),
-              expandedLayout: true,
-              color: Theme.of(context).colorScheme.tertiaryContainer,
-              textColor: Theme.of(context).colorScheme.onTertiaryContainer,
-              onTap: clearAll,
-            ),
           ),
       ],
     );

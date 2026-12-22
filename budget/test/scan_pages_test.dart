@@ -363,26 +363,30 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Delete all recordings asks first', (tester) async {
+  testWidgets('starting a scan deletes the recording of the scan before', (tester) async {
     phoneScreen(tester, width: 360, height: 2800);
+    await accept();
     FinanceDatabase db = await openTestDatabase(tester);
     ExternalAccount account = await seed(tester, db);
-    await finishedScan(tester, db, account, [
+    var (_, source) = await finishedScan(tester, db, account, [
       [
         ["Azi"],
         ["Cafe Luna", "-9,50 RON"],
         ["Sushi Bar", "-61,00 RON"],
       ],
     ]);
-    await pumpExternalApp(tester, ScanDiagnosticsPage(store: store));
-    await settleIo(tester);
-    await tester.ensureVisible(find.byKey(const ValueKey("scan-diagnostics-clear")));
-    await tester.tap(find.byKey(const ValueKey("scan-diagnostics-clear")));
-    await settleIo(tester);
-    expect(find.text("Delete all scan recordings?"), findsOneWidget);
+    await dbRun(tester, () async {
+      await db.externalAccountsDao.setSourceConfig(source.externalSourcePk, "package", "ro.example.meridian");
+      await db.externalAccountsDao.setSourceConfig(source.externalSourcePk, "appLabel", "Meridian Pay");
+    });
     expect(await dbRun(tester, store.list), hasLength(1));
-    await tester.tap(find.text("Cancel"));
+
+    await pumpExternalApp(tester, page(account));
     await settleIo(tester);
-    expect(await dbRun(tester, store.list), hasLength(1));
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-start")));
+    await tester.tap(find.byKey(const ValueKey("scan-start")));
+    await settleIo(tester);
+    expect(bridge.startedPackage, "ro.example.meridian");
+    expect(await dbRun(tester, store.list), isEmpty);
   });
 }

@@ -32,7 +32,7 @@ class ScanAppIcon extends StatelessWidget {
           if (bytes == null) {
             return DecoratedBox(
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(size * 0.22),
               ),
               child: Icon(Icons.apps_rounded, size: size * 0.55, color: Theme.of(context).colorScheme.onSurfaceVariant),

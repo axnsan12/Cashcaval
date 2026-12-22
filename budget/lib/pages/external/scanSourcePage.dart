@@ -181,6 +181,8 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
   Future<void> startScan() async {
     ExternalSource? current = source;
     if (current == null || !config.hasApp || run != null) return;
+    // Only the latest scan is kept: starting one deletes the recording of the one before.
+    await (store ?? await openScanDiagnosticsStore()).clear();
     ScanRun started = ScanRun(
       package: config.package!,
       appLabel: config.appLabel,
@@ -332,16 +334,13 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
               textColor: externalSecondaryText(context),
             ),
           ),
-          if (current.mayNeedRestrictedSettings) ...[
-            const RestrictedSettingsHint(),
-            SizedBox(height: 8),
-          ],
           Button(
             key: const ValueKey("scan-open-accessibility"),
             label: "scan-open-accessibility".tr(),
             expandedLayout: true,
             onTap: bridge.openAccessibilitySettings,
           ),
+          if (current.mayNeedRestrictedSettings) const RestrictedSettingsHint(),
         ],
       ),
     );
@@ -573,10 +572,12 @@ class _ScanAppPickerSheetState extends State<ScanAppPickerSheet> {
             icon: Icons.search,
             onChanged: (value) => setState(() => query = value),
           ),
-          SizedBox(height: 8),
+          SizedBox(height: 4),
           ConstrainedBox(
             constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.45),
             child: ListView.builder(
+              // A list inside a sheet would otherwise add the status bar's height above its first row.
+              padding: EdgeInsets.zero,
               // A short list sizes itself. A long one fills the box and builds only the rows in
               // view, so the icons of the other apps are not loaded.
               shrinkWrap: shown.length <= 8,

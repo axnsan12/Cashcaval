@@ -15,9 +15,9 @@ import 'package:path_provider/path_provider.dart';
 // explained: the raw accessibility trees of the screens it looked at, what the classifier decided
 // for each screen and row, what the aligner did, how a template fared and how long it took.
 //
-// Recording starts with the scan and ends with it: nothing is recorded outside a scan session. The
-// sessions stay on the device, in a ring buffer that is capped by count, by size and by age, and the
-// user can clear it. Nothing leaves the device unless the user sends or saves a bundle.
+// Recording starts with the scan and ends with it: nothing is recorded outside a scan session. Only
+// the latest session is kept, on the device, capped by size and by age. Starting a new scan deletes
+// the previous one. Nothing leaves the device unless the user sends or saves a bundle.
 
 const int scanDiagnosticsFormat = 1;
 
@@ -42,7 +42,7 @@ class ScanDiagnosticsLimits {
   const ScanDiagnosticsLimits({
     this.maxSnapshotsPerSession = 80,
     this.maxBytesPerSession = 3 << 20,
-    this.maxSessions = 10,
+    this.maxSessions = 1,
     this.maxTotalBytes = 20 << 20,
     this.maxAge = const Duration(days: 5),
   });
@@ -453,7 +453,7 @@ class ScanDiagnosticsStore {
   }
 
   // Applies the limits: sessions past the age cap go, then the oldest until the count and the total
-  // size fit. A flagged session goes after the unflagged ones.
+  // size fit.
   Future<void> prune() async {
     if (!await directory.exists()) return;
     List<ScanSessionMeta> metas = [];
@@ -473,11 +473,8 @@ class ScanDiagnosticsStore {
         metas.remove(m);
       }
     }
-    // Oldest first, unflagged before flagged.
-    metas.sort((a, b) {
-      if (a.flagged != b.flagged) return a.flagged ? 1 : -1;
-      return a.startedAt.compareTo(b.startedAt);
-    });
+    // Oldest first.
+    metas.sort((a, b) => a.startedAt.compareTo(b.startedAt));
     int total = metas.fold(0, (sum, m) => sum + m.sizeBytes);
     while (metas.length > limits.maxSessions || (total > limits.maxTotalBytes && metas.length > 1)) {
       ScanSessionMeta victim = metas.removeAt(0);

@@ -558,9 +558,10 @@ automatically. A recording holds the raw accessibility snapshots (class, text, c
 bounds, view id, flags, scroll state), the classifier's decision for each screen and row, the
 aligner's decisions, the template results, the Gemini attempts, timings, the app's package and
 version and Cashcaval's version. It lives in `scan_diagnostics/` in the app's support directory as
-one JSON file per session, capped at 80 snapshots and 3 MB per session, 10 sessions and 20 MB in
-all, and deleted after 5 days; flagged sessions go last. "Scan diagnostics" (from the scan source
-page and from the preview) lists the sessions with a one-line verdict, shows why rows were left out,
+one JSON file, capped at 80 snapshots and 3 MB and deleted after 5 days. Only the latest session is
+kept: starting a new scan deletes the recording of the one before, and the user can still send or save
+that one at the end of its scan. "Scan diagnostics" (from the scan source page and from the preview)
+shows the session with a one-line verdict, shows why rows were left out,
 flags a session as "didn't parse properly", and offers "Send to the developers" (the shared
 encrypted-bundle sheet, `cashcaval@cvjd.me`, with a plain-words warning that real names, amounts and
 account numbers are in the bundle and that a person reads it), the encrypted file, and an

@@ -134,7 +134,7 @@ void main() {
     }
 
     test("lists sessions newest first and reads one back", () async {
-      ScanDiagnosticsStore st = store();
+      ScanDiagnosticsStore st = store(limits: const ScanDiagnosticsLimits(maxSessions: 10));
       await save(st, "old", DateTime.now().subtract(const Duration(hours: 5)));
       await save(st, "new", DateTime.now());
       List<ScanSessionMeta> list = await st.list();
@@ -155,14 +155,22 @@ void main() {
       expect(File("${dir.path}/stale.json").existsSync(), false);
     });
 
-    test("keeps at most the session count, dropping the oldest and sparing flagged ones", () async {
+    test("keeps at most the session count, dropping the oldest", () async {
       ScanDiagnosticsStore st = store(limits: const ScanDiagnosticsLimits(maxSessions: 3));
       DateTime now = DateTime.now();
       for (int i = 0; i < 5; i++) {
         await save(st, "s$i", now.subtract(Duration(minutes: 50 - i)));
-        if (i == 0) await st.flag("s0", true);
       }
-      expect((await st.list()).map((m) => m.id).toSet(), {"s0", "s3", "s4"});
+      expect((await st.list()).map((m) => m.id).toSet(), {"s2", "s3", "s4"});
+    });
+
+    test("keeps only the latest session by default", () async {
+      ScanDiagnosticsStore st = store();
+      DateTime now = DateTime.now();
+      await save(st, "old", now.subtract(const Duration(minutes: 5)));
+      await st.flag("old", true);
+      await save(st, "new", now);
+      expect((await st.list()).map((m) => m.id), ["new"]);
     });
 
     test("keeps the total size under its cap", () async {
