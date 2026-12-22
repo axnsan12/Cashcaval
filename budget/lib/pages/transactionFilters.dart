@@ -12,6 +12,7 @@ import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/widgets/iconButtonScaled.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/openBottomSheet.dart' show getPopupBackgroundColor;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/selectCategory.dart';
@@ -846,6 +847,7 @@ class _TransactionFiltersSelectionState
           ),
 
         BrowsableChips(
+          fadeColor: getPopupBackgroundColor(context),
           title: "accounts".tr(),
           items: Provider.of<AllWallets>(context).list,
           onLongPress: (TransactionWallet? item) {
@@ -923,6 +925,7 @@ class _TransactionFiltersSelectionState
                   //   },
                   // ),
                   BrowsableChips(
+                    fadeColor: getPopupBackgroundColor(context),
                     title: "budgets".tr(),
                     items: [null, ...snapshot.data!],
                     onLongPress: (Budget? item) {
@@ -981,6 +984,7 @@ class _TransactionFiltersSelectionState
               return Column(
                 children: [
                   BrowsableChips(
+                    fadeColor: getPopupBackgroundColor(context),
                     title: "budgets".tr(),
                     items: snapshot.data!,
                     onLongPress: (Budget? item) {
@@ -1040,6 +1044,7 @@ class _TransactionFiltersSelectionState
               return SizedBox.shrink();
             if (snapshot.hasData) {
               return BrowsableChips(
+                fadeColor: getPopupBackgroundColor(context),
                 title: "goals".tr(),
                 items: [null, ...snapshot.data!],
                 onLongPress: (Objective? item) {
@@ -1098,6 +1103,7 @@ class _TransactionFiltersSelectionState
               return SizedBox.shrink();
             if (snapshot.hasData) {
               return BrowsableChips(
+                fadeColor: getPopupBackgroundColor(context),
                 title: "loans".tr(),
                 items: [null, ...snapshot.data!],
                 onLongPress: (Objective? item) {
@@ -1175,6 +1181,7 @@ class _TransactionFiltersSelectionState
         // The tags and the people come last, directly above the text fields.
         if (Provider.of<AllTags>(context).list.isNotEmpty)
           LabelFilterRow(
+            fadeColor: getPopupBackgroundColor(context),
             kind: LabelKind.tag,
             labels: [
               for (Tag tag in Provider.of<AllTags>(context).list) TagLabel(tag),
@@ -1191,6 +1198,7 @@ class _TransactionFiltersSelectionState
           ),
         if (Provider.of<AllPeople>(context).list.isNotEmpty)
           LabelFilterRow(
+            fadeColor: getPopupBackgroundColor(context),
             kind: LabelKind.person,
             labels: [
               for (Person person in Provider.of<AllPeople>(context).list)

@@ -160,6 +160,7 @@ class LabelFilterRow extends StatelessWidget {
     required this.labels,
     required this.selectedPks,
     required this.onToggle,
+    this.fadeColor,
     super.key,
   });
 
@@ -167,6 +168,8 @@ class LabelFilterRow extends StatelessWidget {
   final List<Label> labels;
   final List<String> selectedPks;
   final void Function(String pk) onToggle;
+  // See `SelectChips.fadeColor`.
+  final Color? fadeColor;
 
   @override
   Widget build(BuildContext context) {
@@ -190,6 +193,7 @@ class LabelFilterRow extends StatelessWidget {
         ],
         alwaysBrowse: true,
         compact: true,
+        fadeColor: fadeColor,
         leadingIcon: outlined ? spec.outlinedIcon : spec.icon,
         getLabel: (label) => spec.sigil + label.name,
         getSearchText: (label) => label.name,

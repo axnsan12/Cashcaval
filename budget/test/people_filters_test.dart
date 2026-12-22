@@ -4,6 +4,8 @@ import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/labels.dart';
 import 'package:budget/widgets/browsableChips.dart';
+import 'package:budget/widgets/linearGradientFadedEdges.dart';
+import 'package:budget/widgets/openBottomSheet.dart' show getPopupBackgroundColor;
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:drift/native.dart';
@@ -252,6 +254,34 @@ void main() {
       Rect box = tester.getRect(row);
       expect(box.left, greaterThanOrEqualTo(0));
       expect(box.right, lessThanOrEqualTo(360));
+    });
+
+    testWidgets('the rows fade into the sheet colour, not the page colour', (tester) async {
+      await openTestDatabase(tester);
+      phoneScreen(tester, width: 360, height: 2400);
+      await pumpExternalApp(
+        tester,
+        Scaffold(
+          body: SingleChildScrollView(
+            child: providers(
+              TransactionFiltersSelection(
+                searchFilters: SearchFilters(),
+                setSearchFilters: (f) {},
+                clearSearchFilters: () {},
+              ),
+              people: [person("dan", "Dan")],
+            ),
+          ),
+        ),
+      );
+      BuildContext context = tester.element(find.byType(TransactionFiltersSelection));
+      Finder fades = find.descendant(
+          of: find.byType(BrowsableChips<Label>),
+          matching: find.byType(LinearGradientFadedEdges));
+      expect(fades, findsOneWidget);
+      LinearGradientFadedEdges fade = tester.widget(fades);
+      expect(fade.enableStart, isTrue);
+      expect(fade.gradientColor, getPopupBackgroundColor(context));
     });
 
     testWidgets('the sheet has no People row without people', (tester) async {

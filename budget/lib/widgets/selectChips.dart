@@ -36,6 +36,7 @@ class SelectChips<T> extends StatefulWidget {
     this.backgroundColor,
     this.maxLabelWidth,
     this.compact = false,
+    this.fadeColor,
   });
   final List<T> items;
   final bool Function(T) getSelected;
@@ -59,6 +60,9 @@ class SelectChips<T> extends StatefulWidget {
   final double? maxLabelWidth;
   // Draws smaller chips, 28 dp tall with a 13 pt label instead of 15 pt.
   final bool compact;
+  // The colour of the fade beside a sticky leading widget. Null takes the page background, so a row on a
+  // sheet passes the sheet's colour.
+  final Color? fadeColor;
 
   @override
   State<SelectChips<T>> createState() => _SelectChipsState<T>();
@@ -317,6 +321,7 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
                             enableBottom: false,
                             enableEnd: false,
                             enableTop: false,
+                            gradientColor: widget.fadeColor,
                             enableStart: widget.extraWidgetBeforeSticky &&
                                 widget.extraWidgetBefore != null,
                             child: SizedBox(

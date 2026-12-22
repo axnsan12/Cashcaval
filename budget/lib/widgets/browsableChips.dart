@@ -47,6 +47,7 @@ class BrowsableChips<T> extends StatefulWidget {
     this.extraHorizontalPadding,
     this.maxLabelWidth,
     this.compact = false,
+    this.fadeColor,
     super.key,
   });
 
@@ -86,6 +87,8 @@ class BrowsableChips<T> extends StatefulWidget {
   final double? maxLabelWidth;
   // Draws the smaller chips of the tags and people rows. See `SelectChips.compact`.
   final bool compact;
+  // See `SelectChips.fadeColor`.
+  final Color? fadeColor;
 
   @override
   State<BrowsableChips<T>> createState() => _BrowsableChipsState<T>();
@@ -140,6 +143,7 @@ class _BrowsableChipsState<T> extends State<BrowsableChips<T>> {
       extraHorizontalPadding: widget.extraHorizontalPadding,
       maxLabelWidth: widget.maxLabelWidth,
       compact: widget.compact,
+      fadeColor: widget.fadeColor,
       extraWidgetAfter: widget.extraWidgetAfter,
       extraWidgetBeforeSticky: browse,
       extraWidgetBefore: browse
