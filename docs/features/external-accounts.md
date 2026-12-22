@@ -271,7 +271,11 @@ Works on every platform and needs no external service. It is the first source to
    from Oct 6 – Nov 5. Rows from other sources stay."
 6. **Totals do not add up** (EA-09): "The rows don't add up to the statement: debits 1,262.30 on the
    statement, 1,240.10 in the rows. 22.20 is missing." Actions: Review rows (edit a row, add a
-   missing one), Import anyway (the import is marked "totals not verified"), Cancel.
+   missing one), Import anyway (the import is marked "totals not verified"), Cancel. When a stored
+   Gemini template read the statement, the bank may have changed its layout, so the preview also
+   offers "Ask Gemini for a New Format" (the Ask Gemini sheet of item 4) and "Send to the
+   Developers". The new template's rows replace the preview, and importing puts the new template in
+   place of the stored one. Until then the stored one stays.
 7. **Same file again** (same SHA-256): "You imported this statement on Nov 8. Importing it again
    changes nothing." Importing again is harmless (§7.3).
 8. **Chained statements**: when the opening balance differs from the previous statement's closing
@@ -820,7 +824,7 @@ the source; the rows below them go with the parent (§6.5).
 | No network | Silent | — | Retry with backoff |
 | Notification template finds no amount | Source (EA-35) | "3 notifications couldn't be read." | Edit template |
 | Notification access revoked | External account page | "Notification access is off." | Open settings, asking first (§5.4) |
-| Statement totals don't add up | Preview (EA-09) | "22.20 is missing." | Review rows, Import anyway, Cancel |
+| Statement totals don't add up | Preview (EA-09) | "22.20 is missing." | Review rows, Import anyway, Cancel; for a stored Gemini template also Ask Gemini for a new format, Send to the developers |
 | Statement format unknown | Upload | "This format isn't supported yet." | Column mapping for CSV and XLSX; Gemini for PDF |
 | Password-protected XLSX | Upload | "Cashcaval can't open password-protected Excel files. Save a copy without the password, or export CSV." | Pick another file |
 | Old binary `.xls` file | Upload | "Cashcaval reads .xlsx files. Save this one as .xlsx or CSV first." | Pick another file |
@@ -1529,7 +1533,9 @@ unsigned amounts read, the patterns that read the printed totals (opening, closi
 and the statement period, and the words that recognise the layout. They hold no column x-ranges:
 the rows' text carries the columns' order, and the regex names them. The template is stored as an
 `ExternalParseTemplate` of kind `statementText`, with the issuer, and applies to any account's PDF
-upload. A statement imported through one has the parser ID `statementText:<template pk>`.
+upload. A statement imported through one has the parser ID `statementText:<template pk>`. A new
+template for a layout whose stored one no longer adds up is saved under the same key, so a layout has
+one template and earlier imports still name it.
 
 ### 7.2 Merging source rows into external transactions
 
@@ -2525,11 +2531,14 @@ preview.
 - `lib/struct/external/statementTextTemplate.dart` (the template and its parser),
   `statementTemplateSession.dart` (the request, the checks and the repair round),
   `statementDiagnostics.dart` (the statement's diagnostics bundle),
-  `lib/pages/external/statementTemplateFlow.dart` (the sheet, the Ask Gemini loop).
+  `patternSafety.dart` (the nested-repeat check, which EA9b's scan templates share),
+  `lib/pages/external/statementTemplateFlow.dart` (the sheet, the Ask Gemini loop, also opened from
+  the preview when a stored template's totals fail).
 - The send-to-the-developers module in `lib/struct/diagnostics/` and
   `lib/widgets/diagnosticsSheet.dart`, which EA9b and EA10 reuse; see
   [../diagnostics.md](../diagnostics.md).
 - Tests: `statement_template_test.dart`, `statement_template_flow_test.dart`,
+  `pattern_safety_test.dart`,
   `diagnostics_envelope_test.dart`, `diagnostics_sheet_test.dart`.
 
 **EA9b and the rest of EA9.**
@@ -2538,7 +2547,6 @@ preview.
 - Android: `CashcavalScanService.kt` (accessibility service with a package filter set at runtime, the
   overlay pill), `res/xml/cashcaval_scan_service.xml`. In every build.
 - Dart: `lib/struct/external/scan/classifier.dart` (the generic rules of §5.4: rows by
-  `pattern_safety_test.dart`,
   structure, fields by shape, sticky headings carried across snapshots, the per-screen
   transaction-list test, the account header as an `appScreen` balance), `snapshotAligner.dart`,
   `templateInterpreter.dart` (runs a stored scan template), `pages/external/scanSourcePage.dart`

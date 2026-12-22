@@ -12,8 +12,9 @@ Code: `budget/lib/struct/diagnostics/` (key, envelope, bundle, delivery),
 
 ## 1. What the user sees
 
-The "Send to the Developers" sheet opens only from the user's tap, where a statement fails to parse
-and after a Gemini template is rejected. It states, before anything else:
+The "Send to the Developers" sheet opens only from the user's tap, where a statement fails to parse,
+after a Gemini template is rejected, and in the preview when a stored template's rows don't add up to
+the statement's totals. It states, before anything else:
 
 - the statement goes **in plain text**, without its password and without any protection of its
   content, so its real names, account numbers and transactions are in the file;

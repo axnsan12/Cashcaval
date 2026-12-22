@@ -139,6 +139,20 @@ class StatementTotalsResult {
   double? get closingBalance => closing?.statement;
   double get totalDebits => debits.statement ?? debits.rows!;
   double get totalCredits => credits.statement ?? credits.rows!;
+
+  // The check and its figures, for a diagnostics report.
+  Map<String, Object?> toJson() => {
+    "check": check.name,
+    "lines": [
+      for (StatementTotalLine line in lines)
+        {
+          "kind": line.kind.name,
+          "statement": line.statement,
+          "rows": line.rows,
+          "passed": line.passed,
+        },
+    ],
+  };
 }
 
 double _round(double value, int decimals) {

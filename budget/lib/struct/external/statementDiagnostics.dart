@@ -1,9 +1,13 @@
 import 'dart:io' show Platform;
 
 import 'package:budget/struct/diagnostics/diagnosticsBundle.dart';
+import 'package:budget/struct/external/issuers/issuerParser.dart'
+    show PdfStatementParse;
 import 'package:budget/struct/external/pdfText.dart';
 import 'package:budget/struct/external/pdfiumText.dart';
 import 'package:budget/struct/external/statementImport.dart' show StatementFile;
+import 'package:budget/struct/external/statementTextTemplate.dart';
+import 'package:budget/struct/external/statementTotals.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:flutter/foundation.dart';
 
@@ -22,7 +26,7 @@ DiagnosticsEnvironment currentDiagnosticsEnvironment() =>
       platform: kIsWeb ? "web" : Platform.operatingSystem,
     );
 
-// One PDF statement that no parser read.
+// One PDF statement that no parser read, or that a saved template misread.
 class StatementReadAttempt {
   StatementReadAttempt({
     required this.file,
@@ -47,6 +51,79 @@ class StatementReadAttempt {
     required List<String> builtInParsers,
     required int savedTemplates,
     int decimals = 2,
+    DiagnosticsEnvironment? environment,
+    Duration openElapsed = Duration.zero,
+  }) {
+    DiagnosticsReport report = _openedReport(
+      file,
+      text,
+      builtInParsers,
+      environment: environment,
+      openElapsed: openElapsed,
+    );
+    report.add(
+      DiagnosticsStage(
+        "saved-templates",
+        ok: false,
+        detail: savedTemplates == 0
+            ? "No saved template."
+            : "No saved template recognised the layout or read a line.",
+        data: {"tried": savedTemplates},
+      ),
+    );
+    return StatementReadAttempt(
+      file: file,
+      report: report,
+      text: text,
+      decimals: decimals,
+    );
+  }
+
+  // Starts an attempt for a statement that a saved template read, but whose rows don't add up to the
+  // totals it prints. `parse` is what the template read, and `totals` is the check that failed.
+  factory StatementReadAttempt.savedLayoutFailed({
+    required StatementFile file,
+    required PdfStatementText text,
+    required List<String> builtInParsers,
+    required StatementTextTemplate template,
+    required PdfStatementParse parse,
+    required StatementTotalsResult totals,
+    int decimals = 2,
+    DiagnosticsEnvironment? environment,
+  }) {
+    DiagnosticsReport report = _openedReport(
+      file,
+      text,
+      builtInParsers,
+      environment: environment,
+    );
+    report.add(
+      DiagnosticsStage(
+        "saved-templates",
+        ok: false,
+        detail:
+            "The rows a saved template read do not add up to the statement's totals.",
+        data: {
+          "template": template.toJson(),
+          "rows": parse.rows.length,
+          "unreadLines": parse.issues.length,
+          "totals": totals.toJson(),
+        },
+      ),
+    );
+    return StatementReadAttempt(
+      file: file,
+      report: report,
+      text: text,
+      decimals: decimals,
+    );
+  }
+
+  // Starts the report of a PDF that opened and that no built-in parser recognised.
+  static DiagnosticsReport _openedReport(
+    StatementFile file,
+    PdfStatementText text,
+    List<String> builtInParsers, {
     DiagnosticsEnvironment? environment,
     Duration openElapsed = Duration.zero,
   }) {
@@ -75,22 +152,7 @@ class StatementReadAttempt {
         data: {"tried": builtInParsers},
       ),
     );
-    report.add(
-      DiagnosticsStage(
-        "saved-templates",
-        ok: false,
-        detail: savedTemplates == 0
-            ? "No saved template."
-            : "No saved template recognised the layout or read a line.",
-        data: {"tried": savedTemplates},
-      ),
-    );
-    return StatementReadAttempt(
-      file: file,
-      report: report,
-      text: text,
-      decimals: decimals,
-    );
+    return report;
   }
 
   // Starts an attempt for a file that did not open as a PDF. `cause` says why.

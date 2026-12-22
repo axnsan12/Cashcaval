@@ -2861,6 +2861,9 @@
   "statement-template-back": "Back",
   "statement-pdf-read-by-gemini": "Format drafted by Gemini for {}. It is stored for this layout when you import.",
   "statement-pdf-read-by-template": "Read with the stored format for {}.",
+  "statement-pdf-read-by-new-gemini": "New format drafted by Gemini for {}. It replaces the stored one when you import.",
+  "statement-preview-new-layout-description": "The stored format for {} may no longer fit this statement. Gemini can draft a new one, which replaces it when you import. Or send the statement to the developers.",
+  "statement-preview-ask-new-format": "Ask Gemini for a New Format",
   "diagnostics-send-to-developers": "Send to the Developers",
   "diagnostics-warning-statement": "This sends your statement as a plain PDF. It is no longer password-protected, and it holds all its real names, account numbers and transactions. A person will read it.",
   "diagnostics-warning-statement-as-is": "This sends the file exactly as you picked it. Cashcaval couldn't open it, so it can't tell what it holds. A person will read it.",
@@ -2887,7 +2890,7 @@
   "diagnostics-file-text": "The text Cashcaval read from the statement, one printed row per line.",
   "diagnostics-file-layout": "Where each piece of that text sits on the page.",
   "changelog-gemini-statements": "Gemini Statement Formats",
-  "changelog-gemini-statements-description": "For a PDF statement in a layout Cashcaval doesn't know, Gemini drafts a format from its text with the digits masked. Cashcaval checks it against the statement's totals before using it.",
+  "changelog-gemini-statements-description": "For a PDF statement in a layout Cashcaval doesn't know, Gemini drafts a format from its text with the digits masked. Cashcaval checks it against the statement's totals before using it. When a stored format stops fitting, ask for a new one.",
   "changelog-send-statement": "Send a Statement to the Developers",
   "changelog-send-statement-description": "When a statement can't be read, send it with diagnostics, encrypted so that only the developers can open it. Nothing is sent without your confirmation."
 }

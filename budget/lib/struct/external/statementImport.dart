@@ -128,13 +128,17 @@ class StatementSetup {
     required this.template,
     this.savedTemplatePk,
   }) : pdf = null,
-       pendingTemplate = null;
+       pendingTemplate = null,
+       replacesTemplatePk = null;
 
-  StatementSetup.pdf(PdfStatementParse this.pdf, {this.pendingTemplate})
-    : tables = const [],
-      tableIndex = 0,
-      template = StatementTableTemplate(headerRow: 0),
-      savedTemplatePk = null;
+  StatementSetup.pdf(
+    PdfStatementParse this.pdf, {
+    this.pendingTemplate,
+    this.replacesTemplatePk,
+  }) : tables = const [],
+       tableIndex = 0,
+       template = StatementTableTemplate(headerRow: 0),
+       savedTemplatePk = null;
 
   final List<StatementTable> tables;
   int tableIndex;
@@ -146,6 +150,8 @@ class StatementSetup {
   // A PDF template that Gemini drafted and that is not stored yet. The import stores it, which is
   // the user's confirmation after the preview.
   final StatementTextTemplate? pendingTemplate;
+  // The stored template that `pendingTemplate` replaces. Null when it is for a new layout.
+  final String? replacesTemplatePk;
 
   StatementTable get table => tables[tableIndex];
   bool get fromSavedTemplate => savedTemplatePk != null;
@@ -406,6 +412,7 @@ Future<ExternalImportResult> importStatement(
   StatementTextTemplate? pending = setup.pendingTemplate;
   if (pending != null) {
     templatePk = await dao.saveStatementTextTemplate(
+      templatePk: setup.replacesTemplatePk,
       name: pending.issuer,
       issuer: pending.issuer,
       definition: pending.toJson(),

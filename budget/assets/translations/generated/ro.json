@@ -2861,6 +2861,9 @@
   "statement-template-back": "Înapoi",
   "statement-pdf-read-by-gemini": "Format schițat de Gemini pentru {}. Se salvează pentru acest aspect când imporți.",
   "statement-pdf-read-by-template": "Citit cu formatul salvat pentru {}.",
+  "statement-pdf-read-by-new-gemini": "Format nou schițat de Gemini pentru {}. Îl înlocuiește pe cel salvat când imporți.",
+  "statement-preview-new-layout-description": "Formatul salvat pentru {} s-ar putea să nu se mai potrivească acestui extras. Gemini poate schița unul nou, care îl înlocuiește când imporți. Sau trimite extrasul dezvoltatorilor.",
+  "statement-preview-ask-new-format": "Cere un format nou de la Gemini",
   "diagnostics-send-to-developers": "Trimite dezvoltatorilor",
   "diagnostics-warning-statement": "Aceasta trimite extrasul ca PDF simplu. Nu mai este protejat cu parolă și conține toate numele, numerele de cont și tranzacțiile reale. Îl va citi o persoană.",
   "diagnostics-warning-statement-as-is": "Aceasta trimite fișierul exact cum l-ai ales. Cashcaval nu a putut să-l deschidă, deci nu știe ce conține. Îl va citi o persoană.",
@@ -2887,7 +2890,7 @@
   "diagnostics-file-text": "Textul pe care Cashcaval l-a citit din extras, câte un rând tipărit pe linie.",
   "diagnostics-file-layout": "Unde se află pe pagină fiecare bucată din acel text.",
   "changelog-gemini-statements": "Formate de extras de la Gemini",
-  "changelog-gemini-statements-description": "Pentru un extras PDF cu un aspect necunoscut, Gemini schițează un format din textul lui, cu cifrele mascate. Cashcaval îl verifică după totalurile extrasului înainte să-l folosească.",
+  "changelog-gemini-statements-description": "Pentru un extras PDF cu un aspect necunoscut, Gemini schițează un format din textul lui, cu cifrele mascate. Cashcaval îl verifică după totalurile extrasului înainte să-l folosească. Când un format salvat nu se mai potrivește, cere unul nou.",
   "changelog-send-statement": "Trimite un extras dezvoltatorilor",
   "changelog-send-statement-description": "Când un extras nu poate fi citit, trimite-l cu diagnostice, criptat astfel încât doar dezvoltatorii să îl poată deschide. Nu se trimite nimic fără confirmarea ta."
 }

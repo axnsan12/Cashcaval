@@ -4,14 +4,17 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/statementPasswordSheet.dart'
     show StatementKeepChoice;
+import 'package:budget/pages/external/statementTemplateFlow.dart';
 import 'package:budget/pages/external/statementUploadPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/driveFolders.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/issuers/issuers.dart'
-    show PdfStatementParse;
+    show PdfStatementParse, StatementIssuerParser, statementIssuerParsers;
 import 'package:budget/struct/external/merge.dart' show merchantKeyOf;
 import 'package:budget/struct/external/parsedRow.dart';
+import 'package:budget/struct/external/pdfText.dart' show PdfStatementText;
+import 'package:budget/struct/external/statementDiagnostics.dart';
 import 'package:budget/struct/external/statementFiles.dart';
 import 'package:budget/struct/external/previewMatches.dart';
 import 'package:budget/struct/external/statementImport.dart';
@@ -215,6 +218,83 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
     }
   }
 
+  // Returns the stored template that read this PDF statement when its rows don't add up to the
+  // totals. Null for a built-in parser, a template that is not stored yet, and totals that pass.
+  TemplateStatementParser? misreadBy(StatementPreview current) {
+    StatementIssuerParser? parser = flow.setup.pdf?.parser;
+    return current.totalsFailed &&
+            flow.pdfText != null &&
+            parser is TemplateStatementParser &&
+            parser.templatePk != null
+        ? parser
+        : null;
+  }
+
+  // Describes the failed read for Gemini's sheets and for the developers. It is kept, so what is
+  // sent to the developers also reports the answers Gemini gave.
+  Future<StatementReadAttempt> misreadAttempt(
+    StatementPreview current,
+    TemplateStatementParser stored,
+    PdfStatementText text,
+  ) async => _misread ??= StatementReadAttempt.savedLayoutFailed(
+    file: flow.file,
+    text: text,
+    builtInParsers: [for (var parser in statementIssuerParsers) parser.id],
+    template: stored.template,
+    parse: flow.setup.pdf!,
+    totals: current.totals,
+    decimals:
+        (await database.getWalletInstanceOrNull(account.walletFk))?.decimals ??
+        2,
+  );
+  StatementReadAttempt? _misread;
+
+  // Asks Gemini for a new layout and previews the statement as it reads it. The import then puts
+  // it in place of the stored template.
+  Future<void> askForNewLayout() async {
+    StatementPreview? current = preview;
+    if (current == null || importing || result != null) return;
+    TemplateStatementParser? stored = misreadBy(current);
+    if (stored == null) return;
+    StatementReadAttempt attempt = await misreadAttempt(
+      current,
+      stored,
+      flow.pdfText!,
+    );
+    if (!mounted) return;
+    StatementLayoutResult? layout = await askGeminiForNewLayout(
+      context,
+      attempt,
+    );
+    if (layout == null || !mounted) return;
+    setState(() {
+      flow.setup = StatementSetup.pdf(
+        layout.parse!,
+        pendingTemplate: layout.template,
+        replacesTemplatePk: stored.templatePk,
+      );
+      // The new layout's totals passed for the period it read, so the preview starts from that.
+      periodStart = null;
+      periodEnd = null;
+      preview = null;
+      matches = null;
+    });
+    await load();
+  }
+
+  Future<void> sendMisreadStatement() async {
+    StatementPreview? current = preview;
+    if (current == null || importing || result != null) return;
+    TemplateStatementParser? stored = misreadBy(current);
+    if (stored == null) return;
+    StatementReadAttempt attempt = await misreadAttempt(
+      current,
+      stored,
+      flow.pdfText!,
+    );
+    if (mounted) await sendStatementToDevelopers(context, attempt);
+  }
+
   void reviewRows() {
     BuildContext? rows = rowsKey.currentContext;
     if (rows == null) return;
@@ -309,7 +389,9 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
       return SettingsContainer(
         key: ValueKey("statement-preview-parser"),
         title: flow.file.name,
-        description: flow.setup.pendingTemplate != null
+        description: flow.setup.replacesTemplatePk != null
+            ? "statement-pdf-read-by-new-gemini".tr(args: [pdf.parser.name])
+            : flow.setup.pendingTemplate != null
             ? "statement-pdf-read-by-gemini".tr(args: [pdf.parser.name])
             : pdf.parser is TemplateStatementParser
             ? "statement-pdf-read-by-template".tr(args: [pdf.parser.name])
@@ -406,7 +488,11 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
             },
           ),
           if (chain != null) chainLine(current, chain),
-          if (current.totalsFailed && result == null) failedActions(),
+          if (current.totalsFailed && result == null) ...[
+            if (misreadBy(current) case TemplateStatementParser stored)
+              newLayoutActions(stored),
+            failedActions(),
+          ],
         ],
       ),
     );
@@ -440,6 +526,44 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
         textColor: chain.chained
             ? getColor(context, "textLight")
             : getColor(context, "warningOrange"),
+      ),
+    );
+  }
+
+  // Asking for a new layout and sending the statement to the developers, for a stored layout whose
+  // rows don't add up.
+  Widget newLayoutActions(TemplateStatementParser stored) {
+    return Padding(
+      key: ValueKey("statement-preview-new-layout"),
+      padding: const EdgeInsetsDirectional.only(top: 8, bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFont(
+            text: "statement-preview-new-layout-description".tr(
+              args: [stored.name],
+            ),
+            fontSize: 13,
+            maxLines: 8,
+            textColor: getColor(context, "textLight"),
+          ),
+          SizedBox(height: 8),
+          Button(
+            key: ValueKey("statement-preview-ask-gemini"),
+            expandedLayout: true,
+            label: "statement-preview-ask-new-format".tr(),
+            onTap: askForNewLayout,
+          ),
+          SizedBox(height: 8),
+          Button(
+            key: ValueKey("statement-preview-send-to-developers"),
+            expandedLayout: true,
+            label: "diagnostics-send-to-developers".tr(),
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+            onTap: sendMisreadStatement,
+          ),
+        ],
       ),
     );
   }

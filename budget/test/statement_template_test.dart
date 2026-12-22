@@ -1,12 +1,15 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:budget/database/externalEnums.dart';
 import 'package:budget/pages/promptPreviewPage.dart';
+import 'package:budget/struct/diagnostics/diagnosticsBundle.dart';
 import 'package:budget/struct/external/issuers/issuers.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/pdfText.dart';
+import 'package:budget/struct/external/statementDiagnostics.dart';
 import 'package:budget/struct/external/statementImport.dart'
-    show readPdfStatement;
+    show StatementFile, readPdfStatement;
 import 'package:budget/struct/external/statementTemplateSession.dart';
 import 'package:budget/struct/external/statementTextTemplate.dart';
 import 'package:budget/struct/gemini/digitMask.dart';
@@ -349,9 +352,6 @@ void main() {
       );
     });
 
-    test('rejects a template whose words are not in the statement, or that reads no line', () {
-      StatementTemplateRejectionKind? kindOf(Map<String, Object?> answer) =>
-          StatementTemplateSession(
     test('rejects a pattern with a repeat inside a repeated group before running it', () {
       const String nested = r"(\w+\s*)+$";
       for (Map<String, Object?> answer in [
@@ -370,6 +370,9 @@ void main() {
       }
     });
 
+    test('rejects a template whose words are not in the statement, or that reads no line', () {
+      StatementTemplateRejectionKind? kindOf(Map<String, Object?> answer) =>
+          StatementTemplateSession(
             auroraStatement(),
             maskSeed: 1,
           ).evaluate(answer).rejection?.kind;
@@ -507,6 +510,37 @@ void main() {
         expect(read.parser, same(parser));
       },
     );
+
+    test('a saved layout that misses the totals reports the template and the figures', () {
+      PdfStatementText text = auroraStatement(debits: "80.00");
+      StatementTemplateAttempt failed = StatementTemplateSession(
+        text,
+        maskSeed: 1,
+      ).evaluate(auroraAnswer());
+      StatementReadAttempt attempt = StatementReadAttempt.savedLayoutFailed(
+        file: StatementFile(
+          name: "aurora-nov.pdf",
+          bytes: Uint8List.fromList(const [1, 2, 3]),
+        ),
+        text: text,
+        builtInParsers: const ["btDirect"],
+        template: failed.template!,
+        parse: failed.parse!,
+        totals: failed.totals!,
+        environment: const DiagnosticsEnvironment(
+          appVersion: "7.0.1",
+          buildNumber: "70001",
+          platform: "test",
+        ),
+      );
+      expect(attempt.text, text);
+      DiagnosticsStage stage = attempt.report.stages.last;
+      expect(stage.name, "saved-templates");
+      expect(stage.ok, isFalse);
+      expect(stage.data!["template"], failed.template!.toJson());
+      expect(stage.data!["rows"], 3);
+      expect(jsonEncode(stage.data!["totals"]), contains('"check":"failed"'));
+    });
 
     test('a template survives its JSON', () {
       StatementTemplateSession session = StatementTemplateSession(

@@ -8,6 +8,8 @@ import 'package:budget/struct/diagnostics/diagnosticsDelivery.dart';
 import 'package:budget/struct/diagnostics/diagnosticsEnvelope.dart';
 import 'package:budget/struct/external/pdfiumText.dart';
 import 'package:budget/struct/external/statementImport.dart';
+import 'package:budget/struct/external/statementTemplateSession.dart'
+    show statementTemplateFromAnswer;
 import 'package:budget/struct/gemini/geminiClient.dart';
 import 'package:budget/widgets/navigationFramework.dart' show navigatorKey;
 import 'package:budget/struct/secureSecrets.dart';
@@ -20,6 +22,7 @@ import 'package:http/testing.dart';
 import 'fakes/fake_drive_files.dart';
 import 'fakes/fake_pdf_reader.dart';
 import 'fakes/memory_secret_store.dart';
+import 'helpers/pdf_statement_fixtures.dart';
 import 'helpers/statement_harness.dart';
 import 'helpers/template_statement_fixtures.dart';
 import 'helpers/widget_harness.dart';
@@ -110,6 +113,10 @@ void main() {
   StatementFile auroraFile() => StatementFile(
     name: "aurora-nov.pdf",
     bytes: Uint8List.fromList(utf8.encode("%PDF-1.7 aurora")),
+  );
+
+  final Finder newLayoutActions = find.byKey(
+    const ValueKey("statement-preview-new-layout"),
   );
 
   Future<void> upload(WidgetTester tester) async {
@@ -232,6 +239,164 @@ void main() {
         findsOneWidget,
       );
       expect(sent, hasLength(1));
+      // Its totals pass, so there is no offer to replace the format.
+      expect(newLayoutActions, findsNothing);
+    },
+  );
+
+  // Stores a layout that reads only money out, so the money in is missing from its rows, and opens
+  // the upload. Returns the stored template's key.
+  Future<String> uploadWithOutdatedLayout(
+    WidgetTester tester, {
+    double width = 400,
+    double textScale = 1,
+  }) async {
+    phoneScreen(tester, width: width, height: 2400);
+    (db, account) = await openStatementDatabase(tester);
+    String pk = await run(
+      tester,
+      () => db.externalAccountsDao.saveStatementTextTemplate(
+        name: "Aurora Bank",
+        issuer: "Aurora Bank",
+        definition: statementTemplateFromAnswer(
+          auroraAnswer(
+            rowPattern:
+                r"^(?<date>\d{2}\.\d{2}\.\d{4})\s{2}(?<description>.+?)\s{2}(?<amount>-[\d.,]+)$",
+          ),
+        ).toJson(),
+      ),
+    );
+    await pumpAndOpen(
+      tester,
+      (context) => openStatementUpload(context, account),
+      textScale: textScale,
+    );
+    return pk;
+  }
+
+  testWidgets(
+    'a stored layout that misses the totals is replaced by the one the user imports with',
+    (tester) async {
+      picks = [auroraFile(), auroraFile()];
+      answers = [auroraAnswer()];
+      String pk = await uploadWithOutdatedLayout(tester);
+
+      // The usual choices stay, next to the two new ones. Nothing goes out by itself.
+      expect(find.text("Statement Preview"), findsOneWidget);
+      expect(find.text("Import Anyway"), findsOneWidget);
+      expect(find.text("Review Rows"), findsOneWidget);
+      expect(newLayoutActions, findsOneWidget);
+      expect(find.text("Send to the Developers"), findsOneWidget);
+      expect(sent, isEmpty);
+
+      // Cancelling the Ask Gemini sheet returns to the same preview.
+      await tester.tap(find.text("Ask Gemini for a New Format"));
+      await settle(tester);
+      expect(find.text("Statement Format"), findsOneWidget);
+      await tester.tap(find.text("Cancel").last);
+      await settle(tester);
+      expect(sent, isEmpty);
+      expect(newLayoutActions, findsOneWidget);
+
+      await tester.tap(find.text("Ask Gemini for a New Format"));
+      await settle(tester);
+      await tester.tap(find.text("Agree and Send"));
+      await settle(tester);
+      expect(sent, hasLength(1));
+      expect(sent.single.body, isNot(contains("45.20")));
+
+      // The preview shows the new layout's rows. The stored one stays until the import.
+      expect(find.text("Import 3 Rows"), findsOneWidget);
+      expect(find.text("Import Anyway"), findsNothing);
+      expect(newLayoutActions, findsNothing);
+      expect(
+        find.textContaining("It replaces the stored one when you import."),
+        findsOneWidget,
+      );
+      Future<ExternalParseTemplate> onlyTemplate() async => (await run(
+        tester,
+        () => db.externalAccountsDao.statementTextTemplates(),
+      )).single;
+      String before = (await onlyTemplate()).definition;
+
+      await scrollAndTap(tester, find.text("Import 3 Rows"));
+      await settle(tester);
+      ExternalParseTemplate after = await onlyTemplate();
+      expect(after.externalParseTemplatePk, pk);
+      expect(after.definition, isNot(before));
+      ExternalImport imported = (await run(
+        tester,
+        () => db.select(db.externalImports).get(),
+      )).single;
+      expect(imported.parserId, "statementText:$pk");
+      expect(imported.totalsCheck, ExternalTotalsCheck.passed);
+
+      // The next statement reads with the new layout, without Gemini.
+      Navigator.of(navigatorKey.currentContext!)
+          .popUntil((route) => route.isFirst);
+      await settle(tester);
+      await tester.tap(find.text("open"));
+      await settle(tester);
+      expect(find.text("Import 3 Rows"), findsOneWidget);
+      expect(newLayoutActions, findsNothing);
+      expect(sent, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'a statement that a stored layout misreads can go to the developers',
+    (tester) async {
+      picks = [auroraFile()];
+      await uploadWithOutdatedLayout(tester);
+      await tester.tap(find.text("Send to the Developers"));
+      await settle(tester);
+      expect(find.byKey(const ValueKey("diagnostics-warning")), findsOneWidget);
+      expect(find.text("statement.pdf"), findsOneWidget);
+      expect(find.text("report.json"), findsOneWidget);
+      expect(delivery.mailed, isEmpty);
+      expect(delivery.saved, isEmpty);
+      expect(sent, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'the new layout choices fit a 360 dp screen at text scale 1.5',
+    (tester) async {
+      picks = [auroraFile()];
+      await uploadWithOutdatedLayout(tester, width: 360, textScale: 1.5);
+      expect(tester.takeException(), isNull);
+      Rect card = tester.getRect(
+        find.byKey(const ValueKey("statement-preview-totals")),
+      );
+      for (String key in [
+        "statement-preview-ask-gemini",
+        "statement-preview-send-to-developers",
+        "statement-preview-review-rows",
+      ]) {
+        Rect button = tester.getRect(find.byKey(ValueKey(key)));
+        expect(button.left, greaterThanOrEqualTo(card.left), reason: key);
+        expect(button.right, lessThanOrEqualTo(card.right), reason: key);
+        expect(button.bottom, lessThanOrEqualTo(card.bottom), reason: key);
+      }
+    },
+  );
+
+  testWidgets(
+    'a built-in parser whose totals fail offers no new layout',
+    (tester) async {
+      // The last November line is left out, so the rows miss it.
+      List<List<BtLine>> lines = [
+        ...btNovemberLines.take(btNovemberLines.length - 1),
+        btNovemberLines.last.sublist(0, btNovemberLines.last.length - 1),
+      ];
+      reader = FakePdfReader(fragmentsOf(btNovember(lines: lines)));
+      statementPdfReader = reader;
+      picks = [auroraFile()];
+      await upload(tester);
+      expect(find.text("Import Anyway"), findsOneWidget);
+      expect(find.text("Review Rows"), findsOneWidget);
+      expect(newLayoutActions, findsNothing);
+      expect(find.text("Send to the Developers"), findsNothing);
     },
   );
 

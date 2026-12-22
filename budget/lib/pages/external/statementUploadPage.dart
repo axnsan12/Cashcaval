@@ -9,7 +9,8 @@ import 'package:budget/pages/external/statementTemplateFlow.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/issuers/issuers.dart'
     show PdfStatementParse, StatementIssuerParser, statementIssuerParsers;
-import 'package:budget/struct/external/pdfText.dart' show PdfOpenException;
+import 'package:budget/struct/external/pdfText.dart'
+    show PdfOpenException, PdfStatementText;
 import 'package:budget/struct/external/pdfiumText.dart';
 import 'package:budget/struct/external/statementImport.dart';
 import 'package:budget/struct/external/statementDiagnostics.dart';
@@ -71,12 +72,16 @@ class StatementUploadFlow {
     this.locale,
     this.saveTemplate = false,
     this.keepChoice,
+    this.pdfText,
   });
 
   final ExternalAccount account;
   final ExternalSource source;
   final StatementFile file;
-  final StatementSetup setup;
+  // The preview replaces it when Gemini drafts a new layout for the statement.
+  StatementSetup setup;
+  // The text of a PDF statement. Null for a table statement.
+  final PdfStatementText? pdfText;
   // How ambiguous text dates read when the mapping has no date format.
   final bool preferDayFirst;
   final String? locale;
@@ -104,11 +109,13 @@ enum StatementPreviewExit {
 class _ReadableFile {
   _ReadableFile.tables(this.file, List<StatementTable> this.tables)
     : pdf = null,
+      text = null,
       keep = null,
       pendingTemplate = null;
   _ReadableFile.pdf(
     this.file,
-    PdfStatementParse this.pdf, {
+    PdfStatementParse this.pdf,
+    PdfStatementText this.text, {
     this.keep,
     this.pendingTemplate,
   }) : tables = null;
@@ -116,6 +123,7 @@ class _ReadableFile {
   final StatementFile file;
   final List<StatementTable>? tables;
   final PdfStatementParse? pdf;
+  final PdfStatementText? text;
   // The copy to keep that the password prompt asked for.
   final ExternalKeptCopy? keep;
   // A template Gemini drafted for this statement, stored when the import is confirmed.
@@ -189,6 +197,7 @@ Future<_ReadableFile?> _pickReadableFile(
           return _ReadableFile.pdf(
             file,
             readPdfStatement(unlocked.text, saved: saved),
+            unlocked.text,
             keep: unlocked.keep,
           );
         } on StatementFileException catch (e) {
@@ -209,6 +218,7 @@ Future<_ReadableFile?> _pickReadableFile(
           return _ReadableFile.pdf(
             file,
             layout.parse!,
+            unlocked.text,
             keep: unlocked.keep,
             pendingTemplate: layout.template,
           );
@@ -279,6 +289,7 @@ Future<void> openStatementUpload(
     preferDayFirst: preferDayFirst,
     locale: locale,
     keepChoice: picked.keep,
+    pdfText: picked.text,
   );
 
   StatementPreviewExit? exit;

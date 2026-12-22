@@ -24,6 +24,8 @@ import 'package:flutter/material.dart';
 // offer to send the statement to the developers. Nothing goes anywhere until the user presses a
 // button: every Gemini request starts from the Ask Gemini sheet, and the statement leaves the app
 // only through the confirmation sheet of diagnosticsSheet.dart.
+//
+// The preview offers the same two for a statement that a stored template misreads.
 
 // What the flow produced for the upload.
 class StatementLayoutResult {
@@ -187,11 +189,7 @@ Future<StatementLayoutResult?> resolveUnknownStatementLayout(
   BuildContext context,
   StatementReadAttempt attempt,
 ) async {
-  StatementTemplateSession session = StatementTemplateSession(
-    attempt.text!,
-    decimals: attempt.decimals,
-    maskSeed: DateTime.now().microsecondsSinceEpoch,
-  );
+  StatementTemplateSession session = _newSession(attempt);
   while (true) {
     dynamic choice = await openBottomSheet(
       context,
@@ -238,11 +236,25 @@ Future<StatementLayoutResult?> resolveUnknownStatementLayout(
   }
 }
 
+StatementTemplateSession _newSession(StatementReadAttempt attempt) =>
+    StatementTemplateSession(
+      attempt.text!,
+      decimals: attempt.decimals,
+      maskSeed: DateTime.now().microsecondsSinceEpoch,
+    );
+
+// Asks Gemini for a template in place of the stored one that misread `attempt`, with the Ask Gemini
+// sheet before each request. Returns null when the user stopped or no template passed.
+Future<StatementLayoutResult?> askGeminiForNewLayout(
+  BuildContext context,
+  StatementReadAttempt attempt,
+) => _askGemini(context, attempt, _newSession(attempt));
+
 const String _maskOption = "mask-digits";
 
 // Asks Gemini for a template, once and then once more after a rejection, with the Ask Gemini sheet
 // before each request. Returns the accepted template, or null when the user stopped or no template
-// passed. The caller shows the unknown layout sheet again after a null.
+// passed.
 Future<StatementLayoutResult?> _askGemini(
   BuildContext context,
   StatementReadAttempt attempt,

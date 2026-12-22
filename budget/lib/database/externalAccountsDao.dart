@@ -315,15 +315,17 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
         ..orderBy([(t) => OrderingTerm.desc(t.dateCreated)]))
       .get();
 
-  // Saves a statement text template for a PDF layout. `issuer` names the layout. Returns its key.
+  // Saves a statement text template for a PDF layout: a new one when `templatePk` is null, else in
+  // place of that one. `issuer` names the layout. Returns its key.
   Future<String> saveStatementTextTemplate({
+    String? templatePk,
     required String name,
     required String issuer,
     required Map<String, Object?> definition,
     ExternalTemplateOrigin origin = ExternalTemplateOrigin.gemini,
   }) async {
-    String pk = uuid.v4();
-    await into(externalParseTemplates).insert(
+    String pk = templatePk ?? uuid.v4();
+    await into(externalParseTemplates).insertOnConflictUpdate(
       ExternalParseTemplatesCompanion.insert(
         externalParseTemplatePk: Value(pk),
         kind: ExternalTemplateKind.statementText,

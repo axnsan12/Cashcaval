@@ -180,20 +180,7 @@ class StatementTemplateAttempt {
     "answer": answer,
     "rows": parse?.rows.length,
     "unreadLines": parse?.issues.length,
-    "totals": totals == null
-        ? null
-        : {
-            "check": totals!.check.name,
-            "lines": [
-              for (StatementTotalLine line in totals!.lines)
-                {
-                  "kind": line.kind.name,
-                  "statement": line.statement,
-                  "rows": line.rows,
-                  "passed": line.passed,
-                },
-            ],
-          },
+    "totals": totals?.toJson(),
   };
 }
 
