@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/hashtags.dart';
@@ -5,8 +7,11 @@ import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/tagsFromNotes.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers/old_database.dart';
 
 // Reading the notes that exist: the offer of tags and the pass that adds people (TP-27 … TP-30, TP-39).
 // Data is invented.
@@ -273,6 +278,19 @@ void main() {
       expect(await db.select(db.transactionToPersonLinks).get(), hasLength(3));
     });
 
+    test('a later run follows a rename and leaves out deleted and archived people', () async {
+      await add(db, "a", "@dan @maria @ion");
+      await runPeopleFromNotes(db);
+      Map<String, Label> byName = {for (Label p in await personStore.getAll()) p.name: p};
+      await personStore.update(byName["dan"]!, const LabelChanges(name: "Daniel"));
+      await personStore.update(byName["ion"]!, const LabelChanges(name: "Ionel", archived: true));
+      await personStore.delete(byName["maria"]!.pk);
+      await add(db, "b", "@dan @maria @ion");
+      expect(await runPeopleFromNotes(db), 0);
+      expect((await personStore.getAll()).map((p) => p.name).toSet(), {"Daniel", "Ionel"});
+      expect(await db.getPersonPksOfTransaction("b"), [byName["dan"]!.pk]);
+    });
+
     test('two databases with the same notes make the same people keys', () async {
       FinanceDatabase other = await openDb();
       addTearDown(other.close);
@@ -305,6 +323,25 @@ void main() {
       expect(peopleFromNotesPending, isFalse);
       expect(peopleAddedFromNotes, 1);
       expect(tagsFromNotesOfferPending, isTrue);
+    });
+
+    test('the upgrade of the app database asks for the pass, and that of a downloaded one does not', () async {
+      Directory folder = Directory.systemTemp.createTempSync('cashcaval-notes-flags');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      const MethodChannel paths = MethodChannel('plugins.flutter.io/path_provider');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(paths, (call) async => folder.path);
+      for (String key in [peopleFromNotesPendingKey, tagsFromNotesOfferPendingKey]) {
+        await global.sharedPreferences.setBool(key, false);
+      }
+      for ((String, bool) file in [("syncdb", false), ("db", true)]) {
+        await databaseBeforePeople('${folder.path}/${file.$1}.sqlite', []);
+        FinanceDatabase opened = await constructDb(file.$1);
+        expect(await opened.select(opened.people).get(), isEmpty);
+        expect(peopleFromNotesPending, file.$2, reason: file.$1);
+        expect(tagsFromNotesOfferPending, file.$2, reason: file.$1);
+        await opened.close();
+      }
     });
   });
 }

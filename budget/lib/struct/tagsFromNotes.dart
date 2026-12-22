@@ -175,11 +175,13 @@ String _chosenSpelling(Map<String, int> counts) {
 }
 
 // Reads the notes that have the sigil of `kind` and returns what they name. Words are matched
-// against the tags or the people as they are now, never against the other kind.
+// against the tags or the people as they are now, never against the other kind. `transactionPks` limits the
+// scan to those transactions.
 Future<NoteScan> scanNotes(
   FinanceDatabase db,
   LabelKind kind, {
   int pageSize = scanPageSize,
+  Set<String>? transactionPks,
 }) async {
   LabelKindSpec spec = labelSpecOf(kind);
   List<Label> labels = await spec.store.getAll();
@@ -227,6 +229,7 @@ Future<NoteScan> scanNotes(
         .getDismissedHashtagsOfTransactions(pks);
     for (QueryRow row in page) {
       String pk = row.read<String>("transaction_pk");
+      if (transactionPks != null && !transactionPks.contains(pk)) continue;
       String note = row.read<String>("note");
       List<HashtagToken> tokens = findHashtags(note, spec.sigil);
       if (tokens.isEmpty) continue;
@@ -446,18 +449,44 @@ const String _personKeyNamespace = "6f0c2d4e-4f7a-5b1e-9c3a-7d2e8a1b5c90";
 String personKeyOfName(String foldedName) =>
     const Uuid().v5(_personKeyNamespace, foldedName);
 
+// The modification date of the people that the pass creates. It is older than any edit or deletion, so
+// a sync keeps what the user did to a person on one device when another device runs its pass later.
+final DateTime personFromNotesModified = DateTime.utc(2000);
+
 // Creates every person that the notes name and links each of their transactions, without a preview
 // (§6.4). It leaves the modification date of the transactions alone: every device reads the same
-// notes, so there is nothing to reconcile. Running it again adds only what is missing. Returns the
+// notes, so there is nothing to reconcile. Running it again adds only what is missing: a person that an
+// earlier run created and the user renamed gets the links under the new name, and one that the user
+// deleted or archived gets none. `transactionPks` limits the pass to those transactions. Returns the
 // number of people created.
-Future<int> runPeopleFromNotes(FinanceDatabase db) async {
-  NoteScan scan = await scanNotes(db, LabelKind.person);
+Future<int> runPeopleFromNotes(
+  FinanceDatabase db, {
+  Set<String>? transactionPks,
+}) async {
+  if (transactionPks != null && transactionPks.isEmpty) return 0;
+  NoteScan scan = await scanNotes(
+    db,
+    LabelKind.person,
+    transactionPks: transactionPks,
+  );
   int created = 0;
   await db.transaction(() async {
+    Map<String, Person> people = {
+      for (Person person in await db.select(db.people).get())
+        person.personPk: person,
+    };
+    Set<String> deletedPks = {
+      for (DeleteLog log in await (db.select(db.deleteLogs)
+            ..where((l) => l.type.equalsValue(DeleteLogType.Person)))
+          .get())
+        log.entryPk,
+    };
     List<(String, String)> links = [];
     for (ScanGroup group in scan.groups) {
       String pk = group.existingPk ?? personKeyOfName(group.key);
-      if (group.isNew) {
+      Person? known = people[pk];
+      if (known == null ? deletedPks.contains(pk) : known.archived) continue;
+      if (known == null) {
         await db.createOrUpdatePerson(
           Person(
             personPk: pk,
@@ -467,6 +496,7 @@ Future<int> runPeopleFromNotes(FinanceDatabase db) async {
             archived: false,
           ),
           insert: true,
+          customDateTimeModified: personFromNotesModified,
         );
         created++;
       }

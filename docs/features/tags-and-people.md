@@ -571,7 +571,9 @@ People and dismissed-hashtag tables, and not to Cashew's v47–48 migration that
 
 - an upgrade of a Cashcaval database from a lower version;
 - a Cashew file imported or restored (Cashew files migrate through v47–v49 first);
-- not on a fresh install (no data), where both flags stay off.
+- not on a fresh install (no data), where both flags stay off;
+- not on the shared file that a sync downloads. It goes through the same schema steps when it is opened, but
+  only the app's own database (`isMainDatabase`) sets the flags.
 
 **The people pass** runs when the flag `peopleFromNotesPending` is set, right after the schema step and
 before the first home screen, behind the loading screen the upgrade already shows. It follows §6.4,
@@ -710,7 +712,10 @@ transaction, without a preview. A name with spaces cannot appear in an old note,
 name a `@word` ends at the first space; `@ana_maria` becomes "ana maria" (§6.1, `_` as a space). A person
 created by the pass takes a key derived from its folded name (a name-based UUID in a fixed namespace) and not
 a random one. Two devices that run the pass on the same notes then create the same rows, and sync merges them
-instead of duplicating them. The pass does not change `date_time_modified` of the transactions: each device
+instead of duplicating them. These rows carry a fixed old `date_time_modified` (2000-01-01 UTC), so when a
+second device upgrades later, a rename or a deletion that the user made on the first one wins over them. A
+later run of the pass links a renamed person under its new name, and leaves out a person that was deleted or
+archived. The pass does not change `date_time_modified` of the transactions: each device
 derives the same links itself, so a sync has nothing to reconcile, and an old device's rows are not
 re-uploaded.
 
@@ -804,7 +809,7 @@ rows, with the same keys.
 | `people` | synced table (generic path), delete log `Person` | in the file; the round-trip test covers the table | not exported | not exported (§7.1) |
 | person links | travel with the transaction row, like tag links | in the file | — | not exported |
 | dismissed hashtags | travel with the transaction row | in the file | — | dropped |
-| the two migration flags | device-local, never synced | not in a backup | — | — |
+| the two migration flags | device-local, never synced, and not set by a downloaded shared file | not in a backup | — | — |
 
 - **Sync.** `SyncLog` gains `personPks` and `dismissed` next to `tagPks`. When a newer remote transaction
   wins, its tag links, person links and dismissals replace the local ones. The merge reads them with
@@ -812,6 +817,11 @@ rows, with the same keys.
   or any edit that changes links must bump the transaction's `date_time_modified`, as saving does today.
   The bulk action touches up to every transaction that has a `#`; the next upload carries those rows, which a
   sync already does for any big edit.
+- **A shared file from before this schema.** Until every device has upgraded, the shared file can come from a
+  device without people. Its schema version (`user_version`, read before the file is opened) tells. It says nothing
+  about people or dismissals, so a transaction that it updates keeps the local ones. After the merge, the
+  people pass of §6.4 reads the notes of the transactions that the file brought, and only those. A person that
+  this creates goes up with the same sync.
 - **Conflicts.** Last write wins per transaction row, with its tags, people and dismissals as one
   unit, so a dismissal never survives a newer remote row that lacks it, and never separates from the note it
   belongs to.

@@ -43,19 +43,27 @@ bool linkedCountsWithOriginal() => appStateSettings["linkedCountWithOriginal"] !
 // Cashew file is never taken for a Cashcaval one.
 const int newestCashewSchemaVersion = 49;
 
+// The first schema version with people, their links and the dismissed hashtags.
+const int peopleSchemaVersion = 1005;
+
 // Marks a database file as Cashcaval's. The value spells "CCVL". Cashew's files carry 0. Every open
 // writes it, so an imported Cashew file carries it from then on.
 const int cashcavalApplicationId = 0x4343564C;
 
+// Returns the schema version of a database file, from user_version in the SQLite header (bytes 60 to 63,
+// big-endian).
+int databaseFileVersion(Uint8List bytes) =>
+    ByteData.sublistView(bytes, 60, 64).getUint32(0);
+
 // Returns why a database file cannot be imported, as a message for the user, or null when it can. It
-// reads the SQLite header: the magic string and user_version (bytes 60 to 63, big-endian).
+// reads the SQLite header: the magic string and the schema version.
 String? databaseFileProblem(Uint8List bytes) {
   const String sqliteMagic = "SQLite format 3\u0000";
   if (bytes.length < 100 ||
       String.fromCharCodes(bytes.sublist(0, 16)) != sqliteMagic) {
     return "import-not-a-database".tr();
   }
-  int version = ByteData.sublistView(bytes, 60, 64).getUint32(0);
+  int version = databaseFileVersion(bytes);
   if (version == 0) return "import-not-a-database".tr();
   bool isCashewFile = version < 1000;
   if (isCashewFile
@@ -72,8 +80,7 @@ String? databaseFileProblem(Uint8List bytes) {
 // Returns whether a database file that databaseFileProblem accepts comes from Cashew. Cashew's schema
 // versions are below 1000.
 bool isCashewDatabaseFile(Uint8List bytes) =>
-    bytes.length >= 100 &&
-    ByteData.sublistView(bytes, 60, 64).getUint32(0) < 1000;
+    bytes.length >= 100 && databaseFileVersion(bytes) < 1000;
 
 
 // To update and migrate the database, check the README
@@ -1094,7 +1101,11 @@ class CategoryWithTotal {
 ])
 class FinanceDatabase extends _$FinanceDatabase {
   // FinanceDatabase() : super(_openConnection());
-  FinanceDatabase(QueryExecutor e) : super(e);
+  FinanceDatabase(QueryExecutor e, {this.isMainDatabase = false}) : super(e);
+
+  // Whether this is the app's own database, and not a shared database that a sync downloaded. Only the
+  // upgrade of the app's own database asks for the pass over its notes.
+  final bool isMainDatabase;
 
   // you should bump this number whenever you change or add a table definition
   @override
@@ -1676,7 +1687,7 @@ class FinanceDatabase extends _$FinanceDatabase {
               "Migration Version Before: " + details.versionBefore.toString());
           print("Migration Version After: " + details.versionNow.toString());
 
-          if (details.versionBefore! < 1005) {
+          if (isMainDatabase && details.versionBefore! < peopleSchemaVersion) {
             // Cashcaval: the upgrade that adds people asks for the pass over the notes.
             await markNotesReadPending();
           }
@@ -1926,8 +1937,7 @@ class FinanceDatabase extends _$FinanceDatabase {
         .watch();
   }
 
-  // Saves a person. With `insert` the person is new: it gets a fresh key unless it carries one, and
-  // takes the place after the last person.
+  // Saves a person. With `insert` the person is new and takes the place after the last person.
   Future<int> createOrUpdatePerson(Person person,
       {bool insert = false, DateTime? customDateTimeModified}) async {
     person = person.copyWith(

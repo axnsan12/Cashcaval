@@ -488,7 +488,8 @@ Cashcaval devices share one database in the `sync` folder of the Drive appDataFo
 - **What syncs.** Cashew's tables, tags and tag links, people and person links, and the dismissed
   hashtags (a transaction's tags, people and dismissed hashtags travel with the transaction row), and every Cashcaval table except the exchange-rate cache: custom currencies, custom
   rates, pinned transactions, scanner templates, composites and the external-account and rename-rule
-  tables.
+  tables. A shared file from before schema 1005 has no people or dismissed hashtags: the merge keeps the local
+  ones, and reads the notes of the transactions it took for people.
 - **Settings.** The upload carries the settings row without secrets (§3). A device restores the
   shared settings on its first sync after signing in (`shouldSyncSettings`), and keeps its own values
   for device settings such as theme, locale, sign-in state and sync switches.

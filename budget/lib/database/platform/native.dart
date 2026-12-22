@@ -36,7 +36,7 @@ Future<FinanceDatabase> constructDb(String dbName,
         NativeDatabase.createInBackground(file, setup: _waitForLocks);
     return MultiExecutor(read: foregroundExecutor, write: backgroundExecutor);
   });
-  return FinanceDatabase(db);
+  return FinanceDatabase(db, isMainDatabase: dbName == 'db');
 }
 
 // Returns a consistent snapshot of the main database for backups, exports and sync uploads. `transform`

@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/struct/syncRegistry.dart';
+import 'package:budget/struct/tagsFromNotes.dart' show runPeopleFromNotes;
 import 'package:drift/drift.dart';
 
 // Cashcaval's sync protocol: one shared database, `syncdb.sqlite`, in the `sync` folder of the Google Drive
@@ -97,12 +98,19 @@ DateTime _timeOf(int seconds) =>
 //
 // `beforeApplying` runs once the merge knows how many local rows the shared database's deletions
 // remove, before anything is written.
+//
+// `remoteVersion` is the schema version of the shared file before it was opened, or null for the current
+// one. A file from before people says nothing about them, so the transactions it updates keep their
+// people and dismissed hashtags, and the merge reads the notes of the transactions it took for people.
 Future<MergeResult> mergeSharedDatabase(
   FinanceDatabase local,
   FinanceDatabase remote, {
   List<SyncedTable>? tables,
   Future<void> Function(int localDeletions)? beforeApplying,
+  int? remoteVersion,
 }) async {
+  bool remoteHasPeople =
+      remoteVersion == null || remoteVersion >= peopleSchemaVersion;
   List<SyncedTable> registry = tables ?? syncedTables;
   Future<List<Map<String, dynamic>>> rows(
     FinanceDatabase db,
@@ -228,9 +236,10 @@ Future<MergeResult> mergeSharedDatabase(
     ];
     Map<String, List<String>> tagPks =
         isTransactions ? await remote.getTagPksOfTransactions(newerPks) : {};
+    bool takesPeople = isTransactions && remoteHasPeople;
     Map<String, List<String>> personPks =
-        isTransactions ? await remote.getPersonPksOfTransactions(newerPks) : {};
-    Map<String, List<DismissedHashtag>> dismissed = isTransactions
+        takesPeople ? await remote.getPersonPksOfTransactions(newerPks) : {};
+    Map<String, List<DismissedHashtag>> dismissed = takesPeople
         ? await remote.getDismissedHashtagsOfTransactions(newerPks)
         : {};
     for (Map<String, dynamic> row in newerRows) {
@@ -242,8 +251,8 @@ Future<MergeResult> mergeSharedDatabase(
           itemToUpdate: await table.map(row),
           transactionDateTime: _timeOf(_secondsOf(row["date_time_modified"])),
           tagPks: isTransactions ? (tagPks[pk] ?? []) : null,
-          personPks: isTransactions ? (personPks[pk] ?? []) : null,
-          dismissedHashtags: isTransactions ? (dismissed[pk] ?? []) : null,
+          personPks: takesPeople ? (personPks[pk] ?? []) : null,
+          dismissedHashtags: takesPeople ? (dismissed[pk] ?? []) : null,
         ),
       );
     }
@@ -306,6 +315,16 @@ Future<MergeResult> mergeSharedDatabase(
   });
   // A person deleted on another device leaves its links on this one's transactions.
   if (genericDeletes.isNotEmpty) await local.deleteOrphanPersonLinks();
+  if (!remoteHasPeople) {
+    int created = await runPeopleFromNotes(
+      local,
+      transactionPks: {
+        for (SyncLog log in syncLogs)
+          if (log.updateLogType == UpdateLogType.Transaction) log.pk,
+      },
+    );
+    if (created > 0) localHasChanges = true;
+  }
   int genericChanges =
       genericDeletes.length +
       genericUpserts.values.fold(0, (sum, rows) => sum + rows.length);
@@ -506,6 +525,7 @@ class SharedSync {
             sharedDatabase,
             tables: tables,
             beforeApplying: beforeApplying,
+            remoteVersion: databaseFileVersion(bytes),
           );
           await copyMissingExchangeRates(local, sharedDatabase);
           List<QueryRow> settings = await sharedDatabase

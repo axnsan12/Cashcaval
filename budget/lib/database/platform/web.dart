@@ -217,11 +217,14 @@ Future<FinanceDatabase> constructDb(String dbName,
   }
 
   // Passing the file system makes drift wait for IndexedDB after each write.
-  return FinanceDatabase(WasmDatabase(
-    sqlite3: webSqlite.sqlite3,
-    path: _filePath(dbName),
-    fileSystem: webSqlite.fileSystem,
-  ));
+  return FinanceDatabase(
+    WasmDatabase(
+      sqlite3: webSqlite.sqlite3,
+      path: _filePath(dbName),
+      fileSystem: webSqlite.fileSystem,
+    ),
+    isMainDatabase: dbName == 'db',
+  );
 }
 
 // Returns a snapshot of the main database for backups, exports and sync uploads. The copy is prepared

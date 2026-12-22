@@ -52,10 +52,14 @@ class FakeRemote implements SyncRemote {
   }
 }
 
-// One device with its own database file.
+// One device with its own database file. A file that is already there is opened, and upgraded, as the
+// device's own database.
 class Device {
   Device(this.name, this.folder)
-    : db = FinanceDatabase(NativeDatabase(File('${folder.path}/$name.sqlite')));
+    : db = FinanceDatabase(
+        NativeDatabase(File('${folder.path}/$name.sqlite')),
+        isMainDatabase: true,
+      );
   final String name;
   final Directory folder;
   final FinanceDatabase db;
@@ -68,6 +72,8 @@ class Device {
     List<SyncedTable>? tables,
   }) {
     _runs++;
+    // The local database of a sync is always the app's database.
+    global.database = db;
     return SharedSync(
       remote,
       sessionId: "$name-$_runs",
