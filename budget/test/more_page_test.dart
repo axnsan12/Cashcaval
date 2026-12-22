@@ -2,6 +2,7 @@ import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/morePageEntries.dart';
 import 'package:budget/struct/navBarIconsData.dart';
+import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/bottomNavBar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -58,18 +59,41 @@ void main() {
   });
 
   group('External accounts takes Bill splitter\'s place', () {
-    // The layout of the version before: the default order without External
-    // accounts, and Bill splitter shown.
+    // The order that version 7.0.1 stored. It is written out, so the entries of later versions stay out of it.
+    const List<String> order701 = [
+      "morePageSettings",
+      "morePageAllSpending",
+      "morePageAboutApp",
+      "morePageFeedback",
+      "morePageFAQ",
+      "morePageGoogleAccountLogin",
+      "morePageNotifications",
+      "morePageCalendar",
+      "morePageActivityLog",
+      "morePageSubscriptions",
+      "morePageScheduledTransactions",
+      "morePageGoals",
+      "morePageLoans",
+      "morePageAccountDetails",
+      "morePageBudgetDetails",
+      "morePageTransactions",
+      "morePageTransactionSearch",
+      "morePageBillSplitter",
+      "morePageEditDeleteAndReorderData",
+      "morePageTags",
+    ];
+
+    // The settings that 7.0.1 stored for an untouched More page: every entry shown except Transactions, and
+    // no key for the entries that came later.
     Future<Map<String, dynamic>> previousLayout() async {
-      Map<String, dynamic> defaults = await getDefaultPreferences();
-      Map<String, dynamic> previous = {...defaults};
-      previous.remove("morePageExternalAccounts");
-      previous["morePageBillSplitter"] = true;
-      previous["morePageOrder"] = [
-        for (String key in defaultMorePageOrder)
-          if (key != "morePageExternalAccounts") key,
-      ];
-      return previous;
+      Map<String, dynamic> previous = {...await getDefaultPreferences()}
+        ..removeWhere((key, _) => key.startsWith("morePage"));
+      return {
+        ...previous,
+        "morePageOrder": [...order701],
+        for (String key in order701)
+          if (key != "morePageSettings") key: key != "morePageTransactions",
+      };
     }
 
     test('the defaults show External accounts and hide Bill splitter', () async {
@@ -104,7 +128,18 @@ void main() {
           if (isMorePageEntryShown(migrated, key)) key,
       ];
       expect(shown, contains("morePageExternalAccounts"));
+      expect(shown, contains("morePagePeople"));
       expect(shown, isNot(contains("morePageBillSplitter")));
+    });
+
+    test('a restored 7.0.1 backup takes the new defaults, whatever the device had', () async {
+      Map<String, dynamic> defaults = await getDefaultPreferences();
+      Map<String, dynamic> device = {...defaults, "morePageBillSplitter": true};
+      Map<String, dynamic> migrated = withNewDefaultLayouts(
+          settingsAfterRestore(device, await previousLayout()), defaults);
+      expect(migrated["morePageExternalAccounts"], isTrue);
+      expect(migrated["morePageBillSplitter"], isFalse);
+      expect(migrated["morePageOrder"], defaultMorePageOrder);
     });
 
     test('settings that never stored an entry count as the old defaults',

@@ -26,6 +26,33 @@ const List<String> defaultMorePageOrder = [
   "morePagePeople",
 ];
 
+/// The default order of version 7.0.1, the last one without the External
+/// accounts entry. It is a list of its own, so an entry added to
+/// [defaultMorePageOrder] doesn't change what counts as a 7.0.1 layout. By
+/// default 7.0.1 shows every entry except Transactions.
+const List<String> _morePageOrder701 = [
+  "morePageSettings",
+  "morePageAllSpending",
+  "morePageAboutApp",
+  "morePageFeedback",
+  "morePageFAQ",
+  "morePageGoogleAccountLogin",
+  "morePageNotifications",
+  "morePageCalendar",
+  "morePageActivityLog",
+  "morePageSubscriptions",
+  "morePageScheduledTransactions",
+  "morePageGoals",
+  "morePageLoans",
+  "morePageAccountDetails",
+  "morePageBudgetDetails",
+  "morePageTransactions",
+  "morePageTransactionSearch",
+  "morePageBillSplitter",
+  "morePageEditDeleteAndReorderData",
+  "morePageTags",
+];
+
 /// Entries that take a whole row.
 const Set<String> wideMorePageEntries = {
   "morePageSettings",
@@ -43,9 +70,9 @@ const Set<String> hiddenByDefaultMorePageEntries = {
 /// the External accounts entry. Settings that already have the entry stay as
 /// they are.
 ///
-/// A layout that still equals the defaults of the version before (every entry
-/// in the default order, shown or hidden as the defaults have it, with Bill
-/// splitter shown) takes the new defaults: External accounts shown in Bill
+/// A layout that still equals the defaults of 7.0.1 (every entry in the default
+/// order, shown or hidden as the defaults have it, with Bill splitter shown)
+/// takes the new defaults: External accounts shown in Bill
 /// splitter's place and Bill splitter hidden. Any other layout is a customized
 /// one. It keeps its order and what it shows, so External accounts starts
 /// hidden in it, next to the entry that preceded it in the defaults.
@@ -67,24 +94,15 @@ Map<String, dynamic> withMorePageExternalAccountsDefault(
 bool _isUntouchedMorePageLayout(Map<String, dynamic> stored) {
   dynamic order = stored["morePageOrder"];
   if (order != null) {
-    List<String> before = [
-      for (String key in defaultMorePageOrder)
-        if (key != "morePageExternalAccounts") key,
-    ];
     List<String> current = [for (dynamic key in order) key.toString()];
-    if (current.length != before.length) return false;
-    for (int i = 0; i < before.length; i++) {
-      if (current[i] != before[i]) return false;
+    if (current.length != _morePageOrder701.length) return false;
+    for (int i = 0; i < current.length; i++) {
+      if (current[i] != _morePageOrder701[i]) return false;
     }
   }
-  for (String key in defaultMorePageOrder) {
-    if (key == "morePageSettings" || key == "morePageExternalAccounts") continue;
-    if (stored[key] == null) continue;
-    // Bill splitter was shown by default.
-    bool before = key == "morePageBillSplitter"
-        ? true
-        : !hiddenByDefaultMorePageEntries.contains(key);
-    if (stored[key] != before) return false;
+  for (String key in _morePageOrder701) {
+    if (key == "morePageSettings" || stored[key] == null) continue;
+    if (stored[key] != (key != "morePageTransactions")) return false;
   }
   return true;
 }
