@@ -27,7 +27,7 @@ Cashew 5.4.3:
 | Main database | App documents dir: `db.sqlite` | SQLite, managed by drift | [src] `database/platform/native.dart` |
 | User settings (live copy) | SharedPreferences key `userSettings` | JSON object as a string | [src] `struct/settings.dart` |
 | User settings (backup copy) | DB table `app_settings`, row `settings_pk = 0` | Same JSON string | Written by `backupSettings()` before each backup [src] |
-| Other app prefs | SharedPreferences: `clientID`, `dateOfLastSyncedWithClient`, `globalCollapsedFutureID`, … | Strings / JSON strings | [src] |
+| Other app prefs | SharedPreferences: `clientID`, `dateOfLastSyncedWithClient`, `globalCollapsedFutureID`, `peopleFromNotesPending` and `tagsFromNotesOfferPending` (device-local flags of the upgrade to schema 1005), … | Strings / JSON strings | [src] |
 | Home-screen widget data | Android SharedPreferences `HomeWidgetPreferences` (the `home_widget` plugin's store) | Strings written from Dart via `home_widget` | [src] `widgets/util/checkWidgetLaunch.dart` |
 | Sync scratch DB | App documents dir: `syncdb.sqlite` | SQLite | Downloaded copy of a remote sync DB [src] |
 | Cloud backups | Google Drive **appDataFolder** (hidden, per-app), root level | `db-v<schema>-<deviceName>.sqlite` | [src] |

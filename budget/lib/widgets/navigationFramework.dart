@@ -33,6 +33,7 @@ import 'package:budget/pages/creditDebtTransactionsPage.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/pages/tagsFromNotesPage.dart' show offerNotesAfterUpgrade;
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/pinnedTransactions.dart';
@@ -497,6 +498,16 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
           isCashewAttachmentsOfferShown == false) {
         openBackupReminderPopupCheck(context);
       }
+
+      // Cashcaval: after the upgrade that adds people, tells the user about the people read from the
+      // notes and offers the tags. The offer waits for a startup that shows no other dialog.
+      offerNotesAfterUpgrade(
+        context,
+        allowDialog: isRatingPopupShown == false &&
+            isChangelogShown == false &&
+            isCashewSupportShown == false &&
+            isCashewAttachmentsOfferShown == false,
+      );
 
       // Mark subscriptions as paid AFTER syncing with cloud
       // Maybe another device already marked them as paid

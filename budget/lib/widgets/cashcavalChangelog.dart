@@ -135,6 +135,11 @@ const List<CashcavalChange> cashcavalChanges = [
     Icons.manage_search_rounded,
   ),
   CashcavalChange(
+    "changelog-tags-from-notes",
+    "changelog-tags-from-notes-description",
+    Icons.label_rounded,
+  ),
+  CashcavalChange(
     "changelog-left-out",
     "changelog-left-out-description",
     Icons.remove_circle_outline_rounded,

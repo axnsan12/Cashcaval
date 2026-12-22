@@ -1,5 +1,8 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/editLabelsPage.dart';
+import 'package:budget/pages/tagsFromNotesPage.dart';
+import 'package:budget/widgets/dropdownSelect.dart' show DropdownItemMenu;
+import 'package:easy_localization/easy_localization.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/settings.dart';
@@ -12,8 +15,28 @@ class EditTagsPage extends StatelessWidget {
   const EditTagsPage({super.key});
 
   @override
-  Widget build(BuildContext context) =>
-      const EditLabelsPage(kind: LabelKind.tag);
+  Widget build(BuildContext context) => EditLabelsPage(
+        kind: LabelKind.tag,
+        extraMenuItems: (context) => [
+          DropdownItemMenu(
+            id: "tags-from-notes",
+            label: "add-tags-from-notes".tr(),
+            icon: appStateSettings["outlinedIcons"]
+                ? Icons.notes_outlined
+                : Icons.notes_rounded,
+            action: () => openTagsFromNotes(context),
+          ),
+          if (lastTagRun != null)
+            DropdownItemMenu(
+              id: "undo-tags-from-notes",
+              label: "undo-last-run".tr(),
+              icon: appStateSettings["outlinedIcons"]
+                  ? Icons.undo_outlined
+                  : Icons.undo_rounded,
+              action: undoLastTagRun,
+            ),
+        ],
+      );
 }
 
 // Opens the tag editor for a new tag, or for the given one. Returns the saved tag's name.

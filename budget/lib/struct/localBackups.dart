@@ -26,7 +26,7 @@ const String _localBackupPrefix = "cashcaval-recovery-";
 
 // Safety snapshots: local copies Cashcaval takes before a risky step. They have their own limit, so they
 // never push out the regular backups.
-enum SafetySnapshotReason { upgrade, restore, delete, sync }
+enum SafetySnapshotReason { upgrade, restore, delete, sync, tags }
 
 const String _safetySnapshotPrefix = "cashcaval-safety-";
 const int safetySnapshotLimit = 5;

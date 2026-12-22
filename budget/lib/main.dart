@@ -16,6 +16,7 @@ import 'package:budget/widgets/util/watchForDayChange.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/tagsFromNotes.dart' show runPeopleFromNotesIfPending;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/struct/notificationsGlobal.dart';
@@ -75,6 +76,8 @@ void main() async {
     await loadCurrencyJSON();
     await loadLanguageNamesJSON();
     await initializeSettings();
+    // Cashcaval: after an upgrade, adds the people that the notes name, before the first screen.
+    await runPeopleFromNotesIfPending(database);
     // Cashcaval: a first start next to an installed Cashew shows the guide for moving its data.
     showMoveFromCashewGuide =
         await shouldShowMoveFromCashewGuide(appStateSettings);

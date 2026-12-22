@@ -39,6 +39,8 @@ import 'package:budget/struct/compositeExport.dart';
 import 'package:budget/struct/csvRenameRules.dart';
 import 'package:budget/struct/renameRules.dart' show RenameRule;
 import 'package:budget/widgets/importCSVRenameRules.dart';
+import 'package:budget/struct/csvNoteLabels.dart';
+import 'package:budget/widgets/importCSVNoteLabels.dart';
 
 /// The answers of the popup shown before a CSV import.
 enum CsvImportBackupChoice { cancel, proceed, backUpFirst }
@@ -246,6 +248,10 @@ class _ImportCSVState extends State<ImportCSV> {
       CsvRenameRulesController renameRules = CsvRenameRulesController(
           titles: dateColumn(assignedColumns["name"]!["setHeaderIndex"]))
         ..load(database);
+      // Cashcaval: the notes switch reads the Notes column (TP-31).
+      CsvNoteLabelsController noteLabels = CsvNoteLabelsController(
+          notes: dateColumn(assignedColumns["note"]!["setHeaderIndex"]))
+        ..load();
 
       // Skip assigning columns, if they used the template this will succeed
       if (importFromSheets) {
@@ -398,6 +404,12 @@ class _ImportCSVState extends State<ImportCSV> {
                                               assignedColumns["name"]![
                                                   "setHeaderIndex"]));
                                         }
+                                        // Cashcaval: the notes switch follows the Notes column.
+                                        if (key == "note") {
+                                          noteLabels.setNotes(dateColumn(
+                                              assignedColumns["note"]![
+                                                  "setHeaderIndex"]));
+                                        }
                                       },
                                       backgroundColor: Theme.of(context)
                                           .colorScheme
@@ -414,6 +426,11 @@ class _ImportCSVState extends State<ImportCSV> {
                     // Cashcaval: the rename rules switch of RR-10.
                     CsvRenameRulesCard(
                       controller: renameRules,
+                      color: containerColor,
+                    ),
+                    // Cashcaval: the notes switch of TP-31.
+                    CsvNoteLabelsCard(
+                      controller: noteLabels,
                       color: containerColor,
                     ),
                   ],
@@ -440,7 +457,8 @@ class _ImportCSVState extends State<ImportCSV> {
                                 dateFormatController.userPattern, fileContents,
                                 dateGuess: dateFormatController.guess,
                                 // Cashcaval: the rules the switch applies.
-                                renameRules: renameRules.rulesForImport);
+                                renameRules: renameRules.rulesForImport,
+                                noteLabels: noteLabels.matcherForImport);
                           } catch (e) {
                             openPopup(
                               context,
@@ -502,7 +520,9 @@ class _ImportCSVState extends State<ImportCSV> {
       {CsvDateFormatGuess? dateGuess,
       bool noPop = false,
       // Cashcaval: the rename rules that name the rows (RR-10).
-      List<RenameRule>? renameRules}) async {
+      List<RenameRule>? renameRules,
+      // Cashcaval: links the tags and people the notes name (TP-31).
+      CsvNoteLabelMatcher? noteLabels}) async {
     try {
       //Check to see if all the required parameters have been set
       for (dynamic key in assignedColumns.keys) {
@@ -531,6 +551,7 @@ class _ImportCSVState extends State<ImportCSV> {
         assignedColumns: assignedColumns,
         fileContents: fileContents,
         renameRules: renameRules,
+        noteLabels: noteLabels,
         next: (numberOfErrors) {
           popRoute(context);
           openPopup(
@@ -793,6 +814,7 @@ class ImportingEntriesPopup extends StatefulWidget {
     this.dateGuess,
     this.dateLocale,
     this.renameRules,
+    this.noteLabels,
     Key? key,
   }) : super(key: key);
 
@@ -807,6 +829,8 @@ class ImportingEntriesPopup extends StatefulWidget {
   final Function(int numberOfErrors) next;
   // Cashcaval: the rename rules that name each row, or null to keep the titles (RR-10).
   final List<RenameRule>? renameRules;
+  // Cashcaval: links each row to the tags and people its note names, or null to link nothing.
+  final CsvNoteLabelMatcher? noteLabels;
 
   @override
   State<ImportingEntriesPopup> createState() => _ImportingEntriesPopupState();
@@ -1059,6 +1083,8 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
       // the insert.
       List<(String, CompositeCsvCells)> compositeRows = [];
       List<(String, LinkCsvCells)> linkRows = [];
+      // Cashcaval: the key and note of each row that names a tag or a person (TP-31).
+      List<(String, String)> noteRows = [];
 
       int headersIndex = csvHeaderRowIndex(fileContents);
       int firstEntryIndex = csvFirstEntryRowIndex(fileContents, headersIndex);
@@ -1106,8 +1132,12 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
         CompositeCsvCells? compositeCells =
             compositeFromCsv(fileContents[headersIndex], row);
         LinkCsvCells? linkCells = linkFromCsv(fileContents[headersIndex], row);
-        if (compositeCells != null || linkCells != null) {
+        String importedNote = transactionAndTitle.transaction.note;
+        bool linksNote = widget.noteLabels != null &&
+            widget.noteLabels!.labelsIn(importedNote).isNotEmpty;
+        if (compositeCells != null || linkCells != null || linksNote) {
           String pk = uuid.v4();
+          if (linksNote) noteRows.add((pk, importedNote));
           if (compositeCells != null) compositeRows.add((pk, compositeCells));
           if (linkCells != null) linkRows.add((pk, linkCells));
           companionTransactionToInsert =
@@ -1142,6 +1172,9 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
       }
       if (linkRows.any((row) => row.$2.linkedToId != null)) {
         await restoreLinksFromCsv(database, linkRows);
+      }
+      if (noteRows.isNotEmpty) {
+        await linkImportedNotes(database, widget.noteLabels!, noteRows);
       }
       await database.createBatchAssociatedTitlesOnly(filteredList);
       await database.fixOrderAssociatedTitles();

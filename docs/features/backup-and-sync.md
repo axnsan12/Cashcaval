@@ -186,10 +186,12 @@ the daily backups. Cashcaval takes one:
   `user_version` is below the app's schema version;
 - before restoring a backup or importing a Cashew file (CSV import already takes one);
 - before deleting 20 or more transactions at once from a selection;
-- before a sync merge that would delete 20 or more local rows.
+- before a sync merge that would delete 20 or more local rows;
+- before adding tags from notes, when the run changes 20 or more transactions
+  ([tags-and-people.md](tags-and-people.md) §4.7).
 
 Their names give the reason and the time (`pre-upgrade-49-1000-…`, `pre-restore-…`, `pre-delete-…`,
-`pre-sync-…`). The local backups popup lists them with their reason. The web build has no local
+`pre-sync-…`, `pre-tags-…`). The local backups popup lists them with their reason. The web build has no local
 backups, so it takes no snapshots.
 
 ### 4.6 Backup status

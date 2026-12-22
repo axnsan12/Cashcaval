@@ -11,6 +11,7 @@ import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef
 import 'package:budget/struct/depositsCategory.dart' show depositsCategoryPk;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/syncClient.dart';
+import 'package:budget/struct/tagsFromNotes.dart' show markNotesReadPending;
 import 'package:budget/struct/transactionSort.dart';
 import 'package:budget/widgets/periodCyclePicker.dart';
 import 'package:budget/widgets/walletEntry.dart';
@@ -1674,6 +1675,11 @@ class FinanceDatabase extends _$FinanceDatabase {
           print(
               "Migration Version Before: " + details.versionBefore.toString());
           print("Migration Version After: " + details.versionNow.toString());
+
+          if (details.versionBefore! < 1005) {
+            // Cashcaval: the upgrade that adds people asks for the pass over the notes.
+            await markNotesReadPending();
+          }
 
           if (details.versionBefore! < 42) {
             // Migration 41to42

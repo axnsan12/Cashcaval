@@ -362,8 +362,8 @@ that one. A search field filters by tag or title.
 **Apply** (TP-30a): runs in chunks with a progress bar and a Cancel (what was done stays, and Undo covers it),
 then (TP-30b) a snackbar: "Added 97 links to 90 transactions. UNDO". Undo removes the links the run added and the tags
 the run created, unless the user has changed those since (a renamed or otherwise used
-created tag stays and is only unlinked). The menu item *Undo last run* does the same for the rest of the
-session.
+created tag stays and is only unlinked). Tapping the snackbar undoes the run, and so does the menu item
+*Undo last run* for the rest of the session.
 
 **What the action never does:**
 
@@ -960,7 +960,7 @@ list pages), so each milestone merges small and rebases on whatever has landed.
   writes the links and bumps `date_time_modified` of only those rows; unticking leaves a transaction alone;
   Cancel keeps the finished chunks; Undo removes the links and the created entities (and keeps a created
   tag the user has edited since); the popup shows once and only with candidates; the CSV switch links only
-  existing tags.
+  existing tags, never creates one and skips archived ones.
 
 ### TP7 Filters and the rest
 
