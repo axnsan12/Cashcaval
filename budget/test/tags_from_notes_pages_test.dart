@@ -231,6 +231,105 @@ void main() {
     await drainSnackbars(tester);
   });
 
+  Future<List<String>> tagNames(FinanceDatabase db, WidgetTester tester) => dbRun(
+        tester,
+        () async => [for (Tag tag in await db.select(db.tags).get()) tag.name]..sort(),
+      );
+
+  Future<void> tapApply(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey("tags-from-notes-apply")));
+    await tester.pump();
+  }
+
+  // Starts a run of two chunks and taps Cancel while the first one is being written.
+  Future<FinanceDatabase> cancelAfterOneChunk(WidgetTester tester) async {
+    FinanceDatabase db = await openTestDatabase(tester);
+    await dbRun(
+      tester,
+      () => db.batch(
+        (batch) => batch.insertAll(db.transactions, [
+          for (int i = 0; i < scanPageSize + 100; i++)
+            TransactionsCompanion.insert(
+              transactionPk: Value("t$i"),
+              name: "Row $i",
+              amount: -10,
+              note: "#kfc",
+              categoryFk: "food",
+              walletFk: Value("card"),
+            ),
+        ]),
+      ),
+    );
+    await openPreview(tester);
+    await tapApply(tester);
+    Finder cancel = find.descendant(
+      of: find.byKey(const ValueKey("tags-from-notes-progress")),
+      matching: find.text("Cancel"),
+    );
+    for (int i = 0; i < 100 && cancel.evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 5)));
+      await tester.pump();
+    }
+    await tester.tap(cancel);
+    await settle(tester);
+    await settle(tester);
+    expect(find.byKey(const ValueKey("tags-from-notes-progress")), findsNothing);
+    expect(find.byKey(const ValueKey("tags-from-notes-page")), findsOneWidget);
+    expect(await tagLinks(db, tester, "kfc"), hasLength(scanPageSize));
+    return db;
+  }
+
+  testWidgets('after Cancel, Apply links the rest to the tag that the run created', (tester) async {
+    FinanceDatabase db = await cancelAfterOneChunk(tester);
+    expect(find.textContaining("Links added: 100"), findsOneWidget);
+    await tapApply(tester);
+    await settle(tester);
+    await settle(tester);
+    expect(find.byKey(const ValueKey("tags-from-notes-page")), findsNothing);
+    expect(await tagNames(db, tester), ["kfc"]);
+    expect(await tagLinks(db, tester, "kfc"), hasLength(scanPageSize + 100));
+    await drainSnackbars(tester);
+  });
+
+  testWidgets('undoing a cancelled run offers its new tag again', (tester) async {
+    FinanceDatabase db = await cancelAfterOneChunk(tester);
+    await tester.tap(find.text("Tap to undo"));
+    await settle(tester);
+    await settle(tester);
+    expect(await tagNames(db, tester), isEmpty);
+    expect(find.byKey(const ValueKey("create-row-kfc")), findsOneWidget);
+    expect(find.textContaining("Links added: ${scanPageSize + 100}"), findsOneWidget);
+    await drainSnackbars(tester);
+  });
+
+  testWidgets('a run that fails closes its dialog, says so, and can be repeated', (tester) async {
+    FinanceDatabase db = await openTestDatabase(tester);
+    await seed(db, tester);
+    await dbRun(
+      tester,
+      () => db.customStatement("CREATE TRIGGER refuse BEFORE INSERT ON transaction_to_tag_links "
+          "BEGIN SELECT RAISE(ABORT, 'refused'); END"),
+    );
+    await openPreview(tester);
+    await tapApply(tester);
+    await settle(tester);
+    await settle(tester);
+    expect(find.byKey(const ValueKey("tags-from-notes-progress")), findsNothing);
+    expect(find.byKey(const ValueKey("tags-from-notes-page")), findsOneWidget);
+    expect(find.textContaining("refused"), findsOneWidget);
+    expect(lastTagRun, isNull);
+
+    await dbRun(tester, () => db.customStatement("DROP TRIGGER refuse"));
+    await drainSnackbars(tester);
+    await tapApply(tester);
+    await settle(tester);
+    await settle(tester);
+    expect(find.byKey(const ValueKey("tags-from-notes-page")), findsNothing);
+    expect(await tagNames(db, tester), ["KFC", "coffee"]);
+    expect(await tagLinks(db, tester, "KFC"), ["t1", "t2"]);
+    await drainSnackbars(tester);
+  });
+
   testWidgets('the upgrade offer shows once, and Not Now clears it', (tester) async {
     FinanceDatabase db = await openTestDatabase(tester);
     await seed(db, tester);

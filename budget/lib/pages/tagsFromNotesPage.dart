@@ -24,6 +24,9 @@ import 'package:provider/provider.dart';
 // The last run of this session, which "Undo last run" removes.
 ScanRun? lastTagRun;
 
+// Counts the runs that were undone, so an open preview scans the notes again.
+final ValueNotifier<int> tagRunsUndone = ValueNotifier(0);
+
 // Opens the preview of the tags that the notes could add.
 Future<void> openTagsFromNotes(BuildContext context) =>
     pushRoute(context, const TagsFromNotesPage());
@@ -71,21 +74,51 @@ class _TagsFromNotesPageState extends State<TagsFromNotesPage> {
   @override
   void initState() {
     super.initState();
-    () async {
-      NoteScan result = await scanNotes(database, LabelKind.tag);
-      if (!mounted) return;
-      setState(() {
-        scan = result;
-        selection = ScanSelection.all(result);
-      });
-    }();
+    tagRunsUndone.addListener(readNotes);
+    readNotes();
+  }
+
+  @override
+  void dispose() {
+    tagRunsUndone.removeListener(readNotes);
+    super.dispose();
+  }
+
+  // Scans the notes, at the start and again after a run changed the tags and links that the last scan saw.
+  // The ticks stay: the selection names the words, not the tags.
+  Future<void> readNotes() async {
+    if (scan != null) setState(() => scan = null);
+    NoteScan result = await scanNotes(database, LabelKind.tag);
+    if (!mounted) return;
+    setState(() {
+      scan = result;
+      selection ??= ScanSelection.all(result);
+    });
   }
 
   Future<void> apply() async {
-    NoteScan current = scan!;
-    ScanSelection chosen = selection!;
-    bool done = await applyTagsFromNotes(context, current, chosen);
-    if (done && mounted) popRoute(context);
+    bool done = false;
+    try {
+      done = await applyTagsFromNotes(context, scan!, selection!);
+    } catch (e) {
+      print("Error adding tags from notes: " + e.toString());
+      openSnackbar(
+        SnackbarMessage(
+          title: "an-error-occured".tr(),
+          description: e.toString(),
+          icon: appStateSettings["outlinedIcons"]
+              ? Icons.warning_outlined
+              : Icons.warning_rounded,
+        ),
+      );
+    }
+    if (!mounted) return;
+    if (done) {
+      popRoute(context);
+    } else {
+      // The run may have stopped after it created tags and wrote some of the links.
+      await readNotes();
+    }
   }
 
   Future<void> review() async {
@@ -692,7 +725,8 @@ class _TagsFromNotesReviewPageState extends State<TagsFromNotesReviewPage> {
 
 // Applies the ticked tags and links with a progress dialog and a Cancel (TP-30a), then tells the
 // user what was added and offers to undo it (TP-30b). A run that changes 20 transactions or more
-// takes a safety snapshot first. Returns whether the run finished without Cancel.
+// takes a safety snapshot first. Returns whether the run finished without Cancel. The dialog closes also
+// when the run fails, and the error goes to the caller.
 Future<bool> applyTagsFromNotes(
   BuildContext context,
   NoteScan scan,
@@ -745,15 +779,19 @@ Future<bool> applyTagsFromNotes(
       );
     },
   );
-  ScanRun run = await applyTagScan(
-    database,
-    scan,
-    selection,
-    onProgress: (done, all, links) => progress.value = (done, all, links),
-    isCancelled: () => cancelled,
-  );
-  if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
-  progress.dispose();
+  ScanRun run;
+  try {
+    run = await applyTagScan(
+      database,
+      scan,
+      selection,
+      onProgress: (done, all, links) => progress.value = (done, all, links),
+      isCancelled: () => cancelled,
+    );
+  } finally {
+    if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+    progress.dispose();
+  }
   lastTagRun = run;
   openSnackbar(
     SnackbarMessage(
@@ -773,6 +811,7 @@ Future<void> undoLastTagRun() async {
   if (run == null) return;
   lastTagRun = null;
   int removed = await undoScanRun(database, run);
+  tagRunsUndone.value++;
   openSnackbar(
     SnackbarMessage(
       title: removed == 1

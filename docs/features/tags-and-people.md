@@ -716,7 +716,9 @@ re-uploaded.
 
 The scans make no write. A scan of 100,000 rows with a sigil in the SQL filter reads only those rows. Without
 an index on the note, the filter is a table scan, so it runs once for the preview, and its result is kept for the apply
-(no second scan) unless the data changed meanwhile.
+(no second scan) unless the data changed meanwhile. The preview scans again, with the user's ticks kept, after a
+cancelled or failed run and after that run is undone, because such a run may have created tags and written some of
+the links.
 
 ### 6.5 Suggested tags: recent
 
