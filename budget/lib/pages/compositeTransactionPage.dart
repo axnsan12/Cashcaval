@@ -5,7 +5,10 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/editTagsPage.dart';
+import 'package:budget/struct/labels.dart';
+import 'package:budget/struct/linkHighlighter.dart';
+import 'package:budget/struct/noteLabels.dart';
+import 'package:budget/widgets/noteLabelWidgets.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
@@ -91,6 +94,7 @@ String draftSignature(CompositeDraft d) => jsonEncode({
             i.subCategoryPk,
             i.note,
             i.tagPks,
+            i.personPks,
             i.objectiveFk,
             i.budgetFksExclude,
             i.quantity,
@@ -133,7 +137,16 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   late TextEditingController titleController =
       TextEditingController(text: draft.name);
   late TextEditingController noteController =
-      TextEditingController(text: draft.note);
+      LinkHighlighter(initialText: draft.note);
+  // The tags and people that every item shares, and the words of the composite's note that name them.
+  late NoteLabels noteLabels = NoteLabels(
+    noteController: noteController,
+    tagPks: draft.items.isEmpty ? draft.newItemTagPks : sharedTags(draft.items),
+    personPks: draft.items.isEmpty
+        ? draft.newItemPersonPks
+        : sharedPeople(draft.items),
+    onSelectionChanged: sharedLabelsChanged,
+  );
   bool saving = false;
   // Receipt photos that upload to Drive when the composite is saved, their links going in the note.
   List<GeminiAttachment> receiptPhotos = [];
@@ -173,9 +186,33 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     }
   }
 
+  // Puts the selection of the note's rows on every item.
+  void sharedLabelsChanged() {
+    if (!mounted) return;
+    setState(() {
+      setSharedTags(noteLabels.selectedPks(LabelKind.tag));
+      setSharedPeople(noteLabels.selectedPks(LabelKind.person));
+    });
+  }
+
+  // Shows the tags and people that the items share, after the items changed.
+  void showSharedLabels() {
+    noteLabels.load(
+      tagPks: draft.items.isEmpty
+          ? draft.newItemTagPks
+          : sharedTags(draft.items),
+      personPks: draft.items.isEmpty
+          ? draft.newItemPersonPks
+          : sharedPeople(draft.items),
+      dismissedTags: noteLabels.dismissedKeys(LabelKind.tag),
+      dismissedPeople: noteLabels.dismissedKeys(LabelKind.person),
+    );
+  }
+
   @override
   void dispose() {
     titleController.dispose();
+    noteLabels.dispose();
     noteController.dispose();
     super.dispose();
   }
@@ -262,6 +299,10 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                 ? CompositeItemKind.income
                 : CompositeItemKind.expense,
             tagPks: [...sharedTags(draft.items), ...draft.newItemTagPks],
+            personPks: [
+              ...sharedPeople(draft.items),
+              ...draft.newItemPersonPks,
+            ],
           )
         : draft.items[index];
     CompositeItemSheetResult? result = await openCompositeItemSheet(
@@ -285,6 +326,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       }
       rest = draft.restIndex;
     });
+    showSharedLabels();
     if (draft.keepTotal && rest != null && !result.deleted) {
       openSnackbar(SnackbarMessage(
         title: "rest-amount".tr(args: [
@@ -299,8 +341,10 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     }
   }
 
-  void setSharedTags(List<String> tagPks) =>
-      setState(() => setSharedTagsOf(draft, tagPks));
+  void setSharedTags(List<String> tagPks) => setSharedTagsOf(draft, tagPks);
+
+  void setSharedPeople(List<String> personPks) =>
+      setSharedPeopleOf(draft, personPks);
 
   Future<void> save() async {
     if (saving) return;
@@ -649,12 +693,9 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                 ),
               itemsCard(wallets, categories, mainCategoryPk),
               SizedBox(height: 12),
-              TagPicker(
-                selectedTagPks: draft.items.isEmpty
-                    ? draft.newItemTagPks
-                    : sharedTags(draft.items),
-                onChanged: setSharedTags,
-              ),
+              NoteLabelRow(labels: noteLabels, kind: LabelKind.tag),
+              SizedBox(height: 4),
+              NoteLabelRow(labels: noteLabels, kind: LabelKind.person),
               SizedBox(height: 12),
               Padding(
                 padding: const EdgeInsetsDirectional.symmetric(horizontal: 22),
@@ -665,6 +706,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                     draft.note = note;
                     if (setInput) noteController.text = note;
                   },
+                  labels: noteLabels,
                 ),
               ),
               SizedBox(height: 120),

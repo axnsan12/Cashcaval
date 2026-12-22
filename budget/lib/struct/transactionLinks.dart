@@ -187,6 +187,7 @@ Future<CompositeDraft> refundItemsDraft(
   String name = "",
   TransactionLinkType type = TransactionLinkType.refund,
   List<String>? tagPks,
+  List<String>? personPks,
 }) async {
   Map<String, double> back =
       await _amountsBack(db, targets.map((t) => t.transactionPk));
@@ -202,12 +203,14 @@ Future<CompositeDraft> refundItemsDraft(
       subCategoryPk: target.subCategoryFk,
       budgetFksExclude: target.budgetFksExclude,
       tagPks: [...?tagPks],
+      personPks: [...?personPks],
       linkedTransactionFk: target.transactionPk,
       linkType: type,
     ));
   }
   if (refund != null) {
-    CompositeDraft draft = draftFromTransaction(refund, tagPks: tagPks)..items = items;
+    CompositeDraft draft = draftFromTransaction(refund, tagPks: tagPks, personPks: personPks)
+      ..items = items;
     // A refund without an amount yet takes the items' total.
     if (refund.amount == 0) draft.total = null;
     return draft;
@@ -218,6 +221,7 @@ Future<CompositeDraft> refundItemsDraft(
     date: DateTime.now(),
     items: items,
     newItemTagPks: [...?tagPks],
+    newItemPersonPks: [...?personPks],
   );
 }
 

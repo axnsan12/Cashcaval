@@ -19,6 +19,22 @@ String addInvisibleSpace(String original, String newString) {
 class LinkHighlighter extends TextEditingController {
   final Pattern pattern;
 
+  // The spans of the text that name a selected tag or person. They show in the accent colour.
+  List<TextRange> _accents = const [];
+
+  // Sets the accent spans, and redraws the text when they changed.
+  void setAccents(List<TextRange> ranges) {
+    if (ranges.length == _accents.length) {
+      bool same = true;
+      for (int i = 0; i < ranges.length; i++) {
+        if (ranges[i] != _accents[i]) same = false;
+      }
+      if (same) return;
+    }
+    _accents = ranges;
+    notifyListeners();
+  }
+
   LinkHighlighter({String? initialText})
       : pattern = RegExp(r'https?:\/\/(?:www\.)?\S+(?=\s)') {
     this.text = initialText ?? '';
@@ -30,6 +46,36 @@ class LinkHighlighter extends TextEditingController {
     required bool withComposing,
   }) {
     List<InlineSpan> children = [];
+    int position = 0;
+    for (TextRange accent in _accents) {
+      if (accent.start < position || accent.end > text.length) continue;
+      _addLinkSpans(
+        context,
+        text.substring(position, accent.start),
+        style,
+        children,
+      );
+      children.add(
+        TextSpan(
+          text: text.substring(accent.start, accent.end),
+          style: (style ?? const TextStyle()).copyWith(
+            color: Theme.of(context).colorScheme.primary,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      );
+      position = accent.end;
+    }
+    _addLinkSpans(context, text.substring(position), style, children);
+    return TextSpan(style: style, children: children);
+  }
+
+  void _addLinkSpans(
+    BuildContext context,
+    String text,
+    TextStyle? style,
+    List<InlineSpan> children,
+  ) {
     text.splitMapJoin(
       pattern,
       onMatch: (Match match) {
@@ -57,6 +103,5 @@ class LinkHighlighter extends TextEditingController {
         return text;
       },
     );
-    return TextSpan(style: style, children: children);
   }
 }

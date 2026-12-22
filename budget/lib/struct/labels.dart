@@ -95,6 +95,37 @@ abstract class LabelStore {
   Future<void> setTransactionLinks(String transactionPk, Iterable<String> pks);
   // The number of transactions that use each label.
   Future<Map<String, int>> usageCounts();
+  // The keys of the labels to suggest on a transaction (§6.5), the most recently used first.
+  Future<List<String>> suggestedPks();
+}
+
+// The most labels the suggestions of a row show.
+const int maxSuggestedLabels = 8;
+
+// How many labels `_suggestedPks` returns. A row skips the labels that are selected, so it needs
+// more than it shows.
+const int _suggestionPool = 100;
+
+// Returns the keys of the labels that transactions use, the one used on the most recently dated
+// transaction first. `linkTable` and `pkColumn` name the links of the kind.
+Future<List<String>> _suggestedPks(
+  String linkTable,
+  String pkColumn,
+  TableInfo linkTableInfo,
+) async {
+  return [
+    for (QueryRow row in await database
+        .customSelect(
+          'SELECT l.$pkColumn AS pk, MAX(t.date_created) AS d FROM $linkTable l '
+          'JOIN transactions t ON t.transaction_pk = l.transaction_pk '
+          'WHERE l.$pkColumn IS NOT NULL GROUP BY l.$pkColumn '
+          'ORDER BY d DESC, l.$pkColumn LIMIT ?',
+          variables: [Variable<int>(_suggestionPool)],
+          readsFrom: {linkTableInfo, database.transactions},
+        )
+        .get())
+      row.read<String>("pk"),
+  ];
 }
 
 class LabelKindSpec {
@@ -274,6 +305,13 @@ class TagStore implements LabelStore {
         .get())
       row.read<String>("pk"): row.read<int>("n"),
   };
+
+  @override
+  Future<List<String>> suggestedPks() => _suggestedPks(
+    'transaction_to_tag_links',
+    'tag_pk',
+    database.transactionToTagLinks,
+  );
 }
 
 class PersonStore implements LabelStore {
@@ -348,6 +386,13 @@ class PersonStore implements LabelStore {
         .get())
       row.read<String>("pk"): row.read<int>("n"),
   };
+
+  @override
+  Future<List<String>> suggestedPks() => _suggestedPks(
+    'transaction_to_person_links',
+    'person_pk',
+    database.transactionToPersonLinks,
+  );
 }
 
 const TagStore tagStore = TagStore();

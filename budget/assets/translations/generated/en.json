@@ -3139,7 +3139,7 @@
   "labels-sort-name": "Sort: name A–Z",
   "labels-sort-used": "Sort: most used",
   "changelog-people": "People",
-  "changelog-people-description": "A People page next to Tags. Each transaction can name the people it involves, shown as @names after its tags.",
+  "changelog-people-description": "A People page next to Tags. Each transaction can name the people it involves, shown as @names after its tags. Typing #tag or @name in a note picks them, with suggestions as you type.",
   "select-all-shown": "Select all shown",
   "picker-selected": "Selected ({})",
   "picker-archived": "Archived ({})",
@@ -3148,5 +3148,15 @@
   "picker-list-title": "{} ({})",
   "picker-no-match": "Nothing matches '{}'",
   "changelog-browse-lists": "Search long lists",
-  "changelog-browse-lists-description": "A box at the left of a long row of chips opens a searchable list. Select account gets a search field."
+  "changelog-browse-lists-description": "A box at the left of a long row of chips opens a searchable list. Select account gets a search field.",
+  "create-label-named": "Create {}",
+  "add-a-tag": "Add a tag",
+  "add-a-person": "Add a person",
+  "new-tag": "New tag",
+  "new-person": "New person",
+  "label-chip-off": "off",
+  "all-tags": "All tags",
+  "all-people": "All people",
+  "label-in-note": "Tags and people in the note",
+  "label-in-note-description": "Tapping a tag or a person writes its name at the end of the note. Tapping it again takes the text out, unless the note was changed since"
 }

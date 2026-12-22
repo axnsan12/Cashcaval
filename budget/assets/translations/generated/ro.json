@@ -3139,7 +3139,7 @@
   "labels-sort-name": "Sortare: nume A–Z",
   "labels-sort-used": "Sortare: cele mai folosite",
   "changelog-people": "Persoane",
-  "changelog-people-description": "O pagină Persoane lângă Etichete. Fiecare tranzacție poate numi persoanele implicate, afișate ca @nume după etichete.",
+  "changelog-people-description": "O pagină Persoane lângă Etichete. Fiecare tranzacție poate numi persoanele implicate, afișate ca @nume după etichete. Scrie #etichetă sau @nume într-o notă ca să le alegi, cu sugestii pe măsură ce scrii.",
   "select-all-shown": "Selectează toate cele afișate",
   "picker-selected": "Selectate ({})",
   "picker-archived": "Arhivate ({})",
@@ -3148,5 +3148,15 @@
   "picker-list-title": "{} ({})",
   "picker-no-match": "Nimic nu se potrivește cu „{}”",
   "changelog-browse-lists": "Caută în liste lungi",
-  "changelog-browse-lists-description": "O casetă în stânga unui șir lung de etichete deschide o listă cu căutare. Alegerea contului are un câmp de căutare."
+  "changelog-browse-lists-description": "O casetă în stânga unui șir lung de etichete deschide o listă cu căutare. Alegerea contului are un câmp de căutare.",
+  "create-label-named": "Creează {}",
+  "add-a-tag": "Adaugă o etichetă",
+  "add-a-person": "Adaugă o persoană",
+  "new-tag": "Etichetă nouă",
+  "new-person": "Persoană nouă",
+  "label-chip-off": "oprit",
+  "all-tags": "Toate etichetele",
+  "all-people": "Toate persoanele",
+  "label-in-note": "Etichetele și persoanele în notiță",
+  "label-in-note-description": "Apăsarea pe o etichetă sau pe o persoană scrie numele ei la sfârșitul notiței. O nouă apăsare scoate textul, dacă notița nu a fost schimbată între timp"
 }

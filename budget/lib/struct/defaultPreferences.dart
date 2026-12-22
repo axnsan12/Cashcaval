@@ -373,6 +373,8 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "showTransactionsMonthlySpendingSummary": true,
     "showTransactionsBalanceTransferTab": true,
     "hideAddAttachmentButton": false,
+    // Whether tapping a tag or a person writes its name at the end of the note.
+    "appendLabelToNote": true,
     // Photo attachments: whether each upload's Compress box starts ticked, the longest the shorter
     // side may be, and "avif" or "jpeg" (struct/attachmentCompression.dart).
     attachmentCompressSetting: true,

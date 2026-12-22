@@ -7,7 +7,9 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/widgets/cashewAttachmentsAccess.dart';
 import 'package:budget/struct/cashewAttachments.dart';
 import 'package:budget/struct/localBackups.dart';
-import 'package:budget/pages/editTagsPage.dart';
+import 'package:budget/struct/labels.dart';
+import 'package:budget/struct/noteLabels.dart';
+import 'package:budget/widgets/noteLabelWidgets.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/addCategoryPage.dart';
@@ -184,8 +186,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   double? selectedAmount;
   String? selectedAmountCalculation;
   String? selectedTitle;
-  // Null until the tags of the edited transaction are loaded, so saving never drops them by mistake.
-  List<String>? selectedTagPks;
+  // The tags and people of the transaction and the words of the note that name them. Saving waits
+  // until the saved ones are loaded, so it never drops them by mistake.
+  late NoteLabels noteLabels;
   TransactionSpecialType? selectedType = null;
   DateTime selectedDate = DateTime.now();
   DateTime? selectedEndDate = null;
@@ -697,10 +700,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             await database.getTransactionFromRowId(rowId);
         print("Transaction just added:");
         print(transactionJustAdded);
-        if (selectedTagPks != null) {
-          await database.setTransactionTags(
-              transactionJustAdded.transactionPk, selectedTagPks!);
-        }
+        await noteLabels.save(transactionJustAdded.transactionPk);
         await afterTargetSaved(transactionJustAdded);
         if (widget.transaction == null) {
           offerLinkSuggestion(transactionJustAdded);
@@ -956,7 +956,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           subCategoryFk: Value(first.subCategoryFk));
     }
     CompositeDraft draft = await refundItemsDraft(database, items,
-        refund: row, type: type, tagPks: selectedTagPks);
+        refund: row,
+        type: type,
+        tagPks: noteLabels.selectedPks(LabelKind.tag),
+        personPks: noteLabels.selectedPks(LabelKind.person));
     if (!mounted) return;
     bool splitting = widget.transaction != null;
     popRoute(context);
@@ -1129,15 +1132,6 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   @override
   void initState() {
     super.initState();
-    String? tagSourcePk = widget.transaction?.transactionPk ??
-        widget.templateTransaction?.transactionPk;
-    if (tagSourcePk != null) {
-      database.getTagPksOfTransaction(tagSourcePk).then((tagPks) {
-        if (mounted) setState(() => selectedTagPks = tagPks);
-      });
-    } else {
-      selectedTagPks = [];
-    }
     if (widget.transaction != null) {
       //We are editing a transaction
       //Fill in the information from the passed in transaction
@@ -1197,6 +1191,15 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             widget.templateTransaction != null) return;
         runInitialPrompts();
       });
+    }
+    String? labelSourcePk = widget.transaction?.transactionPk ??
+        widget.templateTransaction?.transactionPk;
+    noteLabels = NoteLabels(
+      noteController: _noteInputController,
+      loaded: labelSourcePk == null,
+    );
+    if (labelSourcePk != null) {
+      loadNoteLabels(noteLabels, labelSourcePk);
     }
     if (widget.selectedBudget != null) {
       selectedBudget = widget.selectedBudget;
@@ -1276,6 +1279,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   @override
   void dispose() {
     linkedRowsSubscription?.cancel();
+    noteLabels.dispose();
     super.dispose();
   }
 
@@ -1408,6 +1412,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             nextLabel: nextLabel,
             noteInputController: _noteInputController,
             setSelectedNoteController: setSelectedNoteController,
+            noteLabels: noteLabels,
             setSelectedDateTime: (DateTime date) {
               setState(() {
                 selectedDate = date;
@@ -1479,6 +1484,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                   noteInputController: _noteInputController,
                   setNotesInputFocused: (_) {},
                   setSelectedNoteController: setSelectedNoteController,
+                  labels: noteLabels,
                 ),
                 SizedBox(height: 15),
                 Button(
@@ -1728,16 +1734,24 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             },
             setSelectedNoteController: setSelectedNoteController,
             onScanReceipt: canScanReceipt ? scanReceipt : null,
+            labels: noteLabels,
           ),
         ),
-        if (selectedTagPks != null)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(top: 10),
-            child: TagPicker(
-              selectedTagPks: selectedTagPks!,
-              onChanged: (tagPks) => setState(() => selectedTagPks = tagPks),
+        // The row sits closer to the note while chips of the note are between them.
+        ListenableBuilder(
+          listenable: noteLabels,
+          builder: (context, child) => Padding(
+            padding: EdgeInsetsDirectional.only(
+              top: noteLabels.hasHashtagChips ? 10 : 16,
             ),
+            child: child,
           ),
+          child: NoteLabelRow(labels: noteLabels, kind: LabelKind.tag),
+        ),
+        Padding(
+          padding: const EdgeInsetsDirectional.only(top: 4),
+          child: NoteLabelRow(labels: noteLabels, kind: LabelKind.person),
+        ),
       ],
     );
 
@@ -3210,6 +3224,7 @@ class SelectTitle extends StatefulWidget {
     this.selectedDate,
     required this.noteInputController,
     required this.setSelectedNoteController,
+    this.noteLabels,
     this.next,
     this.disableAskForNote = false,
     this.nextLabel,
@@ -3224,6 +3239,8 @@ class SelectTitle extends StatefulWidget {
   final DateTime? selectedDate;
   final TextEditingController noteInputController;
   final dynamic Function(String, {bool setInput}) setSelectedNoteController;
+  // The tags and people the note names, when the page keeps them.
+  final NoteLabels? noteLabels;
   final VoidCallback? next;
   final bool disableAskForNote;
   // The label of the button that leads to the next step.
@@ -3499,6 +3516,7 @@ class _SelectTitleState extends State<SelectTitle> {
                             widget.setSelectedNoteController(note,
                                 setInput: setInput);
                           },
+                          labels: widget.noteLabels,
                         ),
                       ),
                     ),
@@ -5292,9 +5310,13 @@ class TransactionNotesTextInput extends StatefulWidget {
     required this.setNotesInputFocused,
     required this.setSelectedNoteController,
     this.onScanReceipt,
+    this.labels,
     super.key,
   });
   final TextEditingController noteInputController;
+  // The tags and people that the note names. When set, the box shows the bar of suggestions while a
+  // `#` or `@` is typed, and the chips of the words that can be made into tags or people.
+  final NoteLabels? labels;
   final Function(bool) setNotesInputFocused;
   final Function(String note, {bool setInput}) setSelectedNoteController;
   // Cashcaval: starts a receipt scan. The Add attachment row shows a scan button when it is set.
@@ -5359,7 +5381,7 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
+    Widget noteBox = ClipRRect(
       borderRadius: BorderRadiusDirectional.circular(
           getPlatform() == PlatformOS.isIOS ? 8 : 15),
       child: Column(
@@ -5385,6 +5407,7 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
               },
             ),
             onFocusChange: (hasFocus) {
+              widget.labels?.setNoteFocused(hasFocus);
               if (hasFocus == false && notesInputFocused == true) {
                 notesInputFocused = false;
                 widget.setNotesInputFocused(false);
@@ -5394,6 +5417,13 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
               }
             },
           ),
+          if (widget.labels != null)
+            HashtagSuggestionBar(
+              labels: widget.labels!,
+              onReplaced: (text) {
+                widget.setSelectedNoteController(text, setInput: false);
+              },
+            ),
           // The "Add attachment" row is a setting; links already in the note
           // still show below.
           if (appStateSettings["hideAddAttachmentButton"] != true) ...[
@@ -5566,6 +5596,13 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
           ),
         ],
       ),
+    );
+    // The create, archived and unselected chips sit under the rounded box of the note.
+    return Column(
+      children: [
+        noteBox,
+        if (widget.labels != null) NoteHashtagChips(labels: widget.labels!),
+      ],
     );
   }
 }

@@ -36,6 +36,7 @@ class CompositeItemDraft {
     this.subCategoryPk,
     this.note = "",
     List<String>? tagPks,
+    List<String>? personPks,
     this.objectiveFk,
     this.budgetFksExclude,
     this.quantity,
@@ -48,7 +49,8 @@ class CompositeItemDraft {
     this.savedLegAmount,
     this.linkedTransactionFk,
     this.linkType,
-  }) : tagPks = tagPks ?? [];
+  })  : tagPks = tagPks ?? [],
+        personPks = personPks ?? [];
 
   // The row this item is, or null for a new item.
   String? transactionPk;
@@ -61,6 +63,8 @@ class CompositeItemDraft {
   String note;
   // Every tag of the item, the shared ones included.
   List<String> tagPks;
+  // Every person of the item, the shared ones included.
+  List<String> personPks;
   String? objectiveFk;
   List<String>? budgetFksExclude;
   double? quantity;
@@ -98,6 +102,7 @@ class CompositeItemDraft {
         subCategoryPk: subCategoryPk,
         note: note,
         tagPks: [...tagPks],
+        personPks: [...personPks],
         objectiveFk: objectiveFk,
         budgetFksExclude:
             budgetFksExclude == null ? null : [...budgetFksExclude!],
@@ -137,8 +142,10 @@ class CompositeDraft {
     this.exchangeRateCurrency,
     this.exchangeRateOrigin,
     List<String>? newItemTagPks,
+    List<String>? newItemPersonPks,
   })  : items = items ?? [],
-        newItemTagPks = newItemTagPks ?? [];
+        newItemTagPks = newItemTagPks ?? [],
+        newItemPersonPks = newItemPersonPks ?? [];
 
   String? compositePk;
   String name;
@@ -167,6 +174,8 @@ class CompositeDraft {
   FixedRateOrigin? exchangeRateOrigin;
   // Tags that every new item gets, such as the split transaction's tags.
   List<String> newItemTagPks;
+  // People that every new item gets.
+  List<String> newItemPersonPks;
 
   bool get keepTotal => total != null;
 
@@ -280,7 +289,8 @@ bool canSplit(Transaction t) =>
 
 // The draft that "Split into Items" opens: the transaction's total kept, no items, and a Not
 // itemized line in its category. On save the transaction becomes the rest and keeps its key.
-CompositeDraft draftFromTransaction(Transaction t, {List<String>? tagPks}) {
+CompositeDraft draftFromTransaction(Transaction t,
+    {List<String>? tagPks, List<String>? personPks}) {
   return CompositeDraft(
     name: t.name,
     note: t.note,
@@ -301,6 +311,7 @@ CompositeDraft draftFromTransaction(Transaction t, {List<String>? tagPks}) {
     exchangeRateOrigin: t.exchangeRateOrigin,
     items: [],
     newItemTagPks: [...?tagPks],
+    newItemPersonPks: [...?personPks],
   );
 }
 
@@ -332,6 +343,36 @@ void setSharedTagsOf(CompositeDraft draft, List<String> tagPks) {
     draft.newItemTagPks = [...tagPks];
   } else {
     draft.newItemTagPks = draft.newItemTagPks.where(kept).toList();
+  }
+}
+
+// The people every item carries, which the editor shows as the composite's people.
+List<String> sharedPeople(List<CompositeItemDraft> items) {
+  if (items.isEmpty) return [];
+  Set<String> shared = items.first.personPks.toSet();
+  for (CompositeItemDraft item in items.skip(1)) {
+    shared = shared.intersection(item.personPks.toSet());
+  }
+  return [
+    for (String pk in items.first.personPks)
+      if (shared.contains(pk)) pk
+  ];
+}
+
+// Sets the people every item of a draft shares, the way `setSharedTagsOf` sets tags.
+void setSharedPeopleOf(CompositeDraft draft, List<String> personPks) {
+  List<String> before = sharedPeople(draft.items);
+  bool kept(String pk) => !before.contains(pk) || personPks.contains(pk);
+  for (CompositeItemDraft item in draft.items) {
+    item.personPks = [
+      ...item.personPks.where(kept),
+      ...personPks.where((t) => !item.personPks.contains(t)),
+    ];
+  }
+  if (draft.items.isEmpty) {
+    draft.newItemPersonPks = [...personPks];
+  } else {
+    draft.newItemPersonPks = draft.newItemPersonPks.where(kept).toList();
   }
 }
 
@@ -475,6 +516,8 @@ Future<CompositeDraft?> loadCompositeDraft(
   if (header == null || items.isEmpty) return null;
   Map<String, List<String>> tags = await db.getTagPksOfTransactions(
       items.map((t) => t.transactionPk).toList());
+  Map<String, List<String>> people = await db.getPersonPksOfTransactions(
+      items.map((t) => t.transactionPk).toList());
   Transaction first = items.first;
   List<CompositeItemDraft> drafts = [];
   for (Transaction t in items) {
@@ -490,6 +533,7 @@ Future<CompositeDraft?> loadCompositeDraft(
       subCategoryPk: t.subCategoryFk,
       note: t.note,
       tagPks: tags[t.transactionPk] ?? [],
+      personPks: people[t.transactionPk] ?? [],
       objectiveFk: t.objectiveFk,
       budgetFksExclude: t.budgetFksExclude,
       quantity: t.quantity,
@@ -565,6 +609,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
           (items.where((i) => !i.isTransfer).firstOrNull?.categoryPk),
       subCategoryPk: draft.restCategoryPk != null ? draft.restSubCategoryPk : null,
       tagPks: [...draft.newItemTagPks],
+      personPks: [...draft.newItemPersonPks],
       linkedTransactionFk: draft.restLinkedTransactionFk,
       linkType: draft.restLinkType,
     ));
@@ -763,6 +808,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
     }
     for (CompositeItemDraft item in items) {
       await db.setTransactionTags(item.transactionPk!, item.tagPks);
+      await db.setTransactionPeople(item.transactionPk!, item.personPks);
     }
 
     if (dissolve) {
@@ -873,6 +919,11 @@ Future<String?> mergeComposite(
   List<String> allTags = {
     for (Transaction t in flows) ...?tags[t.transactionPk],
   }.toList();
+  Map<String, List<String>> people = await db
+      .getPersonPksOfTransactions(items.map((t) => t.transactionPk).toList());
+  List<String> allPeople = {
+    for (Transaction t in flows) ...?people[t.transactionPk],
+  }.toList();
   double total = sumOf(flows.map((t) => t.amount));
   DateTime now = DateTime.now();
   await db.transaction(() async {
@@ -923,6 +974,7 @@ Future<String?> mergeComposite(
             .toCompanion(true),
         mode: InsertMode.insertOrReplace);
     await db.setTransactionTags(survivor.transactionPk, allTags);
+    await db.setTransactionPeople(survivor.transactionPk, allPeople);
     await _deleteHeader(db, compositePk);
     for (var hook in CompositeHooks.onMerge) {
       await hook(compositePk, survivor.transactionPk);
@@ -1011,6 +1063,8 @@ Future<CashcavalEntryRef> combineIntoComposite(
   }
   Map<String, List<String>> tags =
       await db.getTagPksOfTransactions(transactionPks);
+  Map<String, List<String>> people =
+      await db.getPersonPksOfTransactions(transactionPks);
   List<CompositeItemDraft> items = [];
   List<String> releasedLegs = [];
   for (Transaction t in rows) {
@@ -1029,6 +1083,7 @@ Future<CashcavalEntryRef> combineIntoComposite(
         kind: CompositeItemKind.transfer,
         note: t.note,
         tagPks: tags[t.transactionPk] ?? [],
+        personPks: people[t.transactionPk] ?? [],
         transferWalletPk: other?.walletFk,
         legPk: other?.transactionPk,
         legAmount: other?.amount,
@@ -1045,6 +1100,7 @@ Future<CashcavalEntryRef> combineIntoComposite(
         subCategoryPk: t.subCategoryFk,
         note: t.note,
         tagPks: tags[t.transactionPk] ?? [],
+        personPks: people[t.transactionPk] ?? [],
         objectiveFk: t.objectiveFk,
         budgetFksExclude: t.budgetFksExclude,
         linkedTransactionFk: t.linkedTransactionFk,

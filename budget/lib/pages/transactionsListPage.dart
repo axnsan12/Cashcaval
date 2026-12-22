@@ -6,6 +6,7 @@ import 'package:budget/pages/addTransactionPromptsPage.dart';
 import 'package:budget/widgets/transactionsListLayoutSheet.dart';
 import 'package:budget/pages/pinnedTransactionsPage.dart';
 import 'package:budget/struct/defaultPreferences.dart';
+import 'package:budget/struct/noteLabels.dart' show appendLabelToNoteSetting;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionSort.dart';
 import 'package:budget/widgets/accountFilterChips.dart';
@@ -575,6 +576,7 @@ class AddingTransactionsSettings extends StatelessWidget {
         AddTransactionStepsSetting(),
         ShowTransactionsBalanceTransferTabSettingToggle(),
         AttachmentButtonSetting(),
+        LabelInNoteSetting(),
         PhotoCompressionSetting(),
         AutoTitlesToggle(),
         AutomationAppsSetting(),
@@ -643,6 +645,26 @@ class AttachmentButtonSetting extends StatelessWidget {
       icon: appStateSettings["outlinedIcons"]
           ? Icons.attachment_outlined
           : Icons.attachment_rounded,
+    );
+  }
+}
+
+class LabelInNoteSetting extends StatelessWidget {
+  const LabelInNoteSetting({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsContainerSwitch(
+      title: "label-in-note".tr(),
+      description: "label-in-note-description".tr(),
+      onSwitched: (value) {
+        updateSettings(appendLabelToNoteSetting, value,
+            updateGlobalState: false);
+      },
+      initialValue: appStateSettings[appendLabelToNoteSetting] != false,
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.label_outlined
+          : Icons.label_rounded,
     );
   }
 }

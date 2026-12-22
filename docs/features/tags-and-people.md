@@ -130,7 +130,8 @@ two groups):
 
 Under the notes box, in this order:
 
-1. **Chips under the notes** (§4.3), only when there is something to show.
+1. **Chips under the notes** (§4.3), only when there is something to show. They sit below the
+   attachment row, so the notes box and its attachment row stay one block.
 2. **The tags row.** A box with the label icon and a chevron at its left, then the selected tags
    (selection order), then the suggested tags (§6.5), then a "New tag" chip at the end. The box opens the
    tag list (§4.2). Tapping a chip toggles it. A long press opens the tag editor (as today).
@@ -147,6 +148,12 @@ labels the rows: the icon in the box says which is which, and the chips of a per
 - **Text scale 1.3** (TP-12): chips keep one line with an ellipsis past 60 % of the row's width, so a long
   tag never pushes the box or the add chip out of the row.
 
+In the build, the suggestion bar of §4.3 sits directly under the notes box instead of above the keyboard, and
+the people row has no switch yet (§12, question 8). The composite editor shows the same two rows for the
+tags and people that every item shares, with the composite's note parsed like a transaction's note. The
+item sheet has a note of its own and its own rows: the words select for that item only. The dismissals of
+a composite and of its items last while the editor is open and are not stored.
+
 ### 4.2 The tag and people list (TP-13 … TP-19)
 
 A bottom sheet, `ItemPickerSheet` (§4.8), titled "Tags" or "People". From top to bottom:
@@ -154,7 +161,7 @@ A bottom sheet, `ItemPickerSheet` (§4.8), titled "Tags" or "People". From top t
 - **A search field** and, at its right, **Done**. It takes focus on opening, so a user types at once. A leading
   `#` or `@` in the field is ignored (typing `#road` searches "road").
 - **Selected (3)**: the selected tags as chips with an ×, wrapped. Hidden when none.
-- **Recent and frequent**: up to 8 chips (§6.5). Hidden while searching.
+- **Recent**: up to 8 chips (§6.5). Hidden while searching.
 - **All tags (132)**: one row per tag, A–Z, sticky letter headers (names that start with a digit go under
   "0–9", and an old name that starts with a symbol under "#"). Each row has a checkbox, the tag in its colour
   with its icon or emoji, and on the right the number of transactions that use it. Archived tags are
@@ -218,6 +225,19 @@ or the chip removes the dismissal. §6.3 has the rules for editing the note afte
 | deletes a dismissed token from the note | the dismissal goes; typing it again selects the tag again |
 | edits the case of a dismissed token (`#KFC` for `#kfc`) | still dismissed: the key ignores case |
 | renames the tag so that the token no longer matches | the token stops being a tag; the dismissal stays until the text goes |
+
+**Tapping a chip writes the name** (TP5). A tap on an unselected tag or person, in the row or in the sheet,
+appends its name to the end of the note: `#road trip` or `@dan`, after a space unless the note is empty
+or ends in white space. The next tap on the same chip takes the text out again when no edit of the note
+came between, so a tap that was a slip leaves no trace. Several taps are taken out from the latest one
+back, and a label whose text is not at the end keeps its text. A label that the note names already adds
+nothing. Settings › More › Adding transactions has the switch "Tags and people in the note", on by
+default; off, a tap changes the selection only.
+
+**Chips.** The chips of both rows are compact: 28 dp tall with a 13 pt label, the same size as the dashed
+chips under the notes. The text of an unselected chip sits 10 dp from the left and right border and 5.5 dp from the top
+and bottom border. A selected chip has the same distance to the right, a check mark that starts 10 dp from the
+left border, and 8 dp between the check mark and the text. The dashed, outlined and archived chips align at the left of the notes box.
 
 **Case.** Matching ignores case. The tag editor can change the case of a name, and nothing else in the app
 inserts, rewrites or normalises the case of the text the user typed. The suggestion bar inserts the tag
@@ -430,7 +450,7 @@ class BrowsableChips<T> extends StatelessWidget {
     this.browseFrom = browseChipsFrom,
     this.alwaysBrowse = false,   // tags, people
     this.selectedFirst = false,  // tags, people
-    this.suggested = const [],   // recent and frequent, shown first in the sheet when not searching
+    this.suggested = const [],   // the most recently used, shown first in the sheet when not searching
     this.getAvatar,
     this.getEndInfo,             // right column of a sheet row: total, usage count
     this.getSearchText,          // extra text to match (defaults to the label)
@@ -693,16 +713,17 @@ The scans make no write. A scan of 100,000 rows with a sigil in the SQL filter r
 an index on the note, the filter is a table scan, so it runs once for the preview, and its result is kept for the apply
 (no second scan) unless the data changed meanwhile.
 
-### 6.5 Suggested tags: recent and frequent
+### 6.5 Suggested tags: recent
 
 For the row and the sheet, once when they open:
 
-- **Recent**: the tags of the 30 most recently dated transactions, in order of their latest use, at most 8.
-- **Frequent**: the tags used most in the last 180 days, at most 8 more, not already in Recent.
+- **Recent**: the tags that transactions use, the one on the most recently dated transaction first. The
+  row and the sheet show the first 8 that are not selected.
 - **Usage count** of a row: the number of links of the tag (one `GROUP BY` over the links, using the local
   index).
-- **Row order** for tags and people: selected (selection order), then Recent, then Frequent, then the rest A–Z.
-  The row shows at most 8 suggestions beside the selection; the box opens the rest.
+- **Row order** for tags and people: selected (selection order), then Recent, then the labels that no
+  transaction uses, in their own order. The row shows at most 8 of the unselected ones beside the
+  selection; the box opens the rest.
 
 Related: the current code carries a note to offer tags by the selected category (`addTransactionPage.dart`).
 It is out of scope here; the groups above are where it would plug in.
@@ -924,7 +945,9 @@ list pages), so each milestone merges small and rebases on whatever has landed.
 - Tests: typing `#pebble burger ` selects the tag; unselecting keeps the text and saving stores the
   dismissal; reopening keeps it off; editing the note elsewhere does not re-select it; deleting the text
   drops the dismissal; a create chip creates only on tap; the suggestion bar inserts the name and a space; people
-  work alike; composite shared tags and per-item notes.
+  work alike; composite shared tags and per-item notes; a tap appends the name and the next tap takes it out
+  unless the note was edited, several taps come out from the end, a label the note names adds nothing, and
+  the setting turns it off; the unselected tags come most recently used first; the chips are 28 dp tall.
 
 ### TP6 Old notes
 
@@ -990,7 +1013,7 @@ backups, in the export only as text in the notes, and nowhere else. Nothing here
    the account and filter lists do not, so the keyboard does not hide a short list.
 6. **Dismissals in sync [TP2].** **Decision:** they travel with the transaction row, like tag links, so
    no new log type is needed and a newer remote row replaces them as one unit.
-7. **Tags row order [TP5].** **Decision:** selected first, then recent and frequent, then A–Z; the
+7. **Tags row order [TP5].** **Decision:** selected first, then the most recently used, then the rest; the
    other lists keep their order and scroll to the selection.
 8. **Hiding People [TP3].** **Decision:** a setting, on by default, in More › People. Off hides the row, the
    page's tile and the `@` parsing, and keeps the data.

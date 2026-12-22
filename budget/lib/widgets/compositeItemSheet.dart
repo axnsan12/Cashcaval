@@ -2,7 +2,10 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/editTagsPage.dart';
+import 'package:budget/struct/labels.dart';
+import 'package:budget/struct/linkHighlighter.dart';
+import 'package:budget/struct/noteLabels.dart';
+import 'package:budget/widgets/noteLabelWidgets.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/depositWords.dart';
@@ -73,6 +76,20 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   late TextEditingController nameController = TextEditingController(
     text: item.name,
   );
+  late TextEditingController noteController = LinkHighlighter(
+    initialText: item.note,
+  );
+  // The tags and people of this item and the words of its note that name them. The note belongs to
+  // the item alone, so the words select for the item alone.
+  late NoteLabels noteLabels = NoteLabels(
+    noteController: noteController,
+    tagPks: item.tagPks,
+    personPks: item.personPks,
+    onSelectionChanged: () {
+      item.tagPks = noteLabels.selectedPks(LabelKind.tag);
+      item.personPks = noteLabels.selectedPks(LabelKind.person);
+    },
+  );
   TransactionCategory? category;
   TransactionCategory? subCategory;
   // The transaction the item gives money back for.
@@ -86,6 +103,8 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
 
   @override
   void dispose() {
+    noteLabels.dispose();
+    noteController.dispose();
     nameController.dispose();
     super.dispose();
   }
@@ -342,22 +361,33 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
           if (!item.isTransfer) ...expenseFields(wallets),
           if (item.isTransfer) ...transferFields(wallets),
           SizedBox(height: 8),
-          TextInput(
-            labelText: "notes-placeholder".tr(),
-            initialValue: item.note,
-            icon: appStateSettings["outlinedIcons"]
-                ? Icons.sticky_note_2_outlined
-                : Icons.sticky_note_2_rounded,
-            padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
-            minLines: 1,
-            maxLines: 4,
-            onChanged: (text) => item.note = text,
+          Focus(
+            onFocusChange: noteLabels.setNoteFocused,
+            child: TextInput(
+              labelText: "notes-placeholder".tr(),
+              controller: noteController,
+              icon: appStateSettings["outlinedIcons"]
+                  ? Icons.sticky_note_2_outlined
+                  : Icons.sticky_note_2_rounded,
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
+              minLines: 1,
+              maxLines: 4,
+              onChanged: (text) => item.note = text,
+            ),
           ),
-          SizedBox(height: 10),
-          TagPicker(
-            selectedTagPks: item.tagPks,
-            onChanged: (tagPks) => setState(() => item.tagPks = tagPks),
+          HashtagSuggestionBar(
+            labels: noteLabels,
+            onReplaced: (text) => item.note = text,
           ),
+          NoteHashtagChips(labels: noteLabels),
+          ListenableBuilder(
+            listenable: noteLabels,
+            builder: (context, _) =>
+                SizedBox(height: noteLabels.hasHashtagChips ? 10 : 16),
+          ),
+          NoteLabelRow(labels: noteLabels, kind: LabelKind.tag),
+          SizedBox(height: 4),
+          NoteLabelRow(labels: noteLabels, kind: LabelKind.person),
           if (!item.isTransfer) ...[
             SelectObjective(
               setSelectedObjective: (pk) =>

@@ -35,6 +35,7 @@ class BrowsableChips<T> extends StatefulWidget {
     this.createLabel,
     this.getCreateProblem,
     this.onClear,
+    this.sheetItems,
     this.suggested = const [],
     this.suggestedTitle,
     this.listTitle,
@@ -50,6 +51,8 @@ class BrowsableChips<T> extends StatefulWidget {
   });
 
   final List<T> items;
+  // The items of the sheet when it lists more than the chips do. Null lists `items`.
+  final List<T>? sheetItems;
   final String Function(T item) getLabel;
   final bool Function(T item) getSelected;
   final void Function(T item) onSelected;
@@ -93,7 +96,7 @@ class _BrowsableChipsState<T> extends State<BrowsableChips<T>> {
   ItemPickerConfig<T> config() => ItemPickerConfig<T>(
     title: widget.title ?? "",
     subtitle: widget.subtitle,
-    items: widget.items,
+    items: widget.sheetItems ?? widget.items,
     getLabel: widget.getLabel,
     getSelected: widget.getSelected,
     onSelect: widget.onSelected,
