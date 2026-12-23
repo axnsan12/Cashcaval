@@ -55,6 +55,8 @@ class _KindState {
 
   final LabelKindSpec spec;
   HashtagDraft draft;
+  // The keys that were selected when the selection was last read.
+  Set<String> saved = {};
   List<Label> labels = [];
   Map<String, Label> byPk = {};
   // The keys of the labels to suggest, best first.
@@ -167,6 +169,20 @@ class NoteLabels extends ChangeNotifier {
   }
   bool isSelected(LabelKind kind, String pk) => draftOf(kind).isSelected(pk);
 
+  // Whether taps left another selection than the saved one, in any order. A label that the words of
+  // the note selected does not count: the note changed with it, or a new page opened with that note.
+  bool get selectionChanged {
+    for (_KindState kind in _kinds.values) {
+      List<String> selected = kind.draft.selectedIds;
+      if (!selected.toSet().containsAll(kind.saved)) return true;
+      for (String pk in selected) {
+        if (!kind.saved.contains(pk) &&
+            kind.draft.sourceOf(pk) != HashtagSource.text) return true;
+      }
+    }
+    return false;
+  }
+
   // Replaces the saved selection and dismissals, after they were read from the database.
   void load({
     required Iterable<String> tagPks,
@@ -219,6 +235,7 @@ class NoteLabels extends ChangeNotifier {
       LabelKind.person: (personPks, dismissedPeople),
     }.entries) {
       _KindState kind = _kinds[entry.key]!;
+      kind.saved = entry.value.$1.toSet();
       kind.draft = HashtagDraft(
         sigil: kind.spec.sigil,
         matcher: HashtagMatcher([

@@ -76,9 +76,9 @@ Future<void> openSplitEditor(BuildContext? context, Transaction transaction,
 }
 
 // Describes everything the user can change in a draft, so the editor can tell whether there is
-// anything to discard.
+// anything to discard. The order of tags, people and excluded budgets doesn't count.
 String draftSignature(CompositeDraft d) => jsonEncode({
-      "name": d.name,
+      "name": d.name.trim(),
       "note": d.note,
       "wallet": d.walletPk,
       "date": d.date.toIso8601String(),
@@ -86,6 +86,9 @@ String draftSignature(CompositeDraft d) => jsonEncode({
       "total": d.total,
       "rate": [d.exchangeRate, d.exchangeRateCurrency, d.exchangeRateOrigin?.index],
       "rest": [d.restCategoryPk, d.restSubCategoryPk],
+      // Once there are items, these are the tags and people of the items.
+      if (d.items.isEmpty)
+        "labels": [_sorted(d.newItemTagPks), _sorted(d.newItemPersonPks)],
       "items": [
         for (CompositeItemDraft i in d.items)
           [
@@ -96,10 +99,10 @@ String draftSignature(CompositeDraft d) => jsonEncode({
             i.categoryPk,
             i.subCategoryPk,
             i.note,
-            i.tagPks,
-            i.personPks,
+            _sorted(i.tagPks),
+            _sorted(i.personPks),
             i.objectiveFk,
-            i.budgetFksExclude,
+            _sorted(i.budgetFksExclude ?? []),
             i.quantity,
             i.quantityUnit,
             i.unitPrice,
@@ -110,6 +113,8 @@ String draftSignature(CompositeDraft d) => jsonEncode({
           ]
       ],
     });
+
+List<String> _sorted(List<String> pks) => [...pks]..sort();
 
 // The editor of a composite transaction: its total, title, date, account and shared tags and note,
 // and its items, each edited in a sheet of its own.
@@ -136,7 +141,8 @@ class CompositeTransactionPage extends StatefulWidget {
 
 class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   late CompositeDraft draft = widget.draft;
-  late String savedSignature = draftSignature(draft);
+  // Taken as the page opens, because the page changes the draft itself.
+  late final String savedSignature;
   late TextEditingController titleController =
       TextEditingController(text: draft.name);
   late TextEditingController noteController =
@@ -176,6 +182,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   @override
   void initState() {
     super.initState();
+    savedSignature = draftSignature(draft);
     loadLinkTargets();
     if (widget.openItemPk != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {

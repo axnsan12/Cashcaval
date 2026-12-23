@@ -509,10 +509,11 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   }
 
   Future<Transaction> addDefaultMissingValues(Transaction transaction) async {
-    bool getSelectedPaid = selectedPaid;
+    // A budget that excludes the transaction passes it on as unpaid, so the saved value is read again.
+    bool savedPaid = transaction.paid;
     try {
       if ((widget.transaction?.budgetFksExclude?.length ?? 0) > 0) {
-        getSelectedPaid = (await database
+        savedPaid = (await database
                 .getTransactionFromPk(widget.transaction!.transactionPk))
             .paid;
       }
@@ -522,7 +523,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       reoccurrence:
           Value(transaction.reoccurrence ?? BudgetReoccurence.monthly),
       periodLength: Value(transaction.periodLength ?? 1),
-      paid: getSelectedPaid,
+      paid: savedPaid,
     );
   }
 
@@ -1114,12 +1115,33 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
   Transaction? transactionInitial;
 
-  // If a change was made, show the discard changes popup
-  // When creating a new entry only
-  void showDiscardChangesPopupIfNotEditing() {
-    Transaction transactionCreated = createTransaction();
-    if (transactionCreated != transactionInitial &&
-        widget.transaction == null) {
+  // Whether leaving the page would lose a change. The tags and people are not part of the
+  // transaction, so they are compared on their own.
+  Future<bool> hasUnsavedChanges() async {
+    if (noteLabels.selectionChanged) return true;
+    Transaction? before = widget.transaction == null
+        ? transactionInitial
+        : await addDefaultMissingValues(widget.transaction!);
+    return before == null ||
+        comparedText(before) != comparedText(createTransaction());
+  }
+
+  // The transaction as text, without the time of the last save and the order of the excluded budgets.
+  String comparedText(Transaction transaction) {
+    List<String> excluded = [...?transaction.budgetFksExclude]..sort();
+    return transaction
+        .copyWith(
+          dateTimeModified: Value(null),
+          budgetFksExclude: Value(excluded.isEmpty ? null : excluded),
+        )
+        .toString();
+  }
+
+  // Closes the page, after asking when there are changes to discard.
+  Future<void> leave() async {
+    bool changed = await hasUnsavedChanges();
+    if (!mounted) return;
+    if (changed) {
       discardChangesPopup(context, forceShow: true);
     } else {
       popRoute(context);
@@ -2758,15 +2780,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
     return WillPopScope(
       onWillPop: () async {
-        if (widget.transaction != null) {
-          discardChangesPopup(
-            context,
-            previousObject: await addDefaultMissingValues(widget.transaction!),
-            currentObject: await createTransaction(),
-          );
-        } else {
-          showDiscardChangesPopupIfNotEditing();
-        }
+        leave();
         return false;
       },
       child: PageFramework(
@@ -2780,30 +2794,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                 ? "edit-record".tr()
                 : "edit-transaction".tr(),
         dragDownToDismiss: true,
-        onBackButton: () async {
-          if (widget.transaction != null) {
-            discardChangesPopup(
-              context,
-              previousObject:
-                  await addDefaultMissingValues(widget.transaction!),
-              currentObject: await createTransaction(),
-            );
-          } else {
-            showDiscardChangesPopupIfNotEditing();
-          }
-        },
-        onDragDownToDismiss: () async {
-          if (widget.transaction != null) {
-            discardChangesPopup(
-              context,
-              previousObject:
-                  await addDefaultMissingValues(widget.transaction!),
-              currentObject: await createTransaction(),
-            );
-          } else {
-            showDiscardChangesPopupIfNotEditing();
-          }
-        },
+        onBackButton: leave,
+        onDragDownToDismiss: leave,
         actions: [
           widget.transaction != null
               ? IconButton(
@@ -4173,12 +4165,11 @@ class _SelectExcludeBudgetState extends State<SelectExcludeBudget> {
                   // setState(() {
                   //   selectedBudgetPk = item?.budgetPk;
                   // });
-                  if (selectedExcludedBudgetPks.contains(item.budgetPk)) {
-                    selectedExcludedBudgetPks.remove(item.budgetPk);
-                  } else {
-                    selectedExcludedBudgetPks.add(item.budgetPk);
-                  }
-                  widget.setSelectedExcludedBudgets(selectedExcludedBudgetPks);
+                  // The passed list can belong to the saved transaction, so a tap makes a new one.
+                  List<String> next = [...selectedExcludedBudgetPks];
+                  if (!next.remove(item.budgetPk)) next.add(item.budgetPk);
+                  selectedExcludedBudgetPks = next;
+                  widget.setSelectedExcludedBudgets(next);
                 },
                 getSelected: (Budget item) {
                   return (selectedExcludedBudgetPks).contains(item.budgetPk);
