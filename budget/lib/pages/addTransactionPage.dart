@@ -4307,7 +4307,8 @@ class LabeledHorizontalBreak extends StatelessWidget {
   }
 }
 
-void deleteTransactionPopup(
+// Asks before deleting `transaction`. Completes once it is deleted, or once the user turned that down.
+Future<void> deleteTransactionPopup(
   BuildContext context, {
   required Transaction transaction,
   required TransactionCategory? category,
@@ -4330,7 +4331,7 @@ void deleteTransactionPopup(
     } else if (routesToPopAfterDelete == RoutesToPopAfterDelete.One) {
       popRoute(context);
     }
-    openLoadingPopupTryCatch(() async {
+    await openLoadingPopupTryCatch(() async {
       await deleteSelection(database, selection,
           lowerTotal: action == DeletePopupAction.Extra);
     });
@@ -4368,7 +4369,7 @@ void deleteTransactionPopup(
     } else if (routesToPopAfterDelete == RoutesToPopAfterDelete.One) {
       popRoute(context);
     }
-    openLoadingPopupTryCatch(() async {
+    await openLoadingPopupTryCatch(() async {
       if (deleteLinked) {
         await database.deleteTransactions([
           transaction.transactionPk,

@@ -271,6 +271,24 @@ void main() {
     await dismissSnackbars(tester);
   });
 
+  testWidgets('Delete one deletes the picked entry and links the bank row to the other', (tester) async {
+    MatchingFixture f = await seeded(tester);
+    List<GeminiSuggestion> stored = await storeAnswer(tester, f);
+    GeminiSuggestion twins = stored.firstWhere((s) => s.kind == ReconcileKind.duplicate);
+    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+        size: const Size(400, 3200));
+    await tapKey(tester, "gemini-confirm-" + twins.fingerprint);
+    await tapKey(tester, "gemini-delete-t:parking-a");
+    await tester.tap(find.text("Delete").last);
+    await settleLong(tester, rounds: 20);
+    expect(await dbWork(tester, () => f.db.tryGetTransactionFromPk("parking-a")), isNull);
+    ExternalMatchDecision d = (await decisions(tester, f)).single;
+    expect([d.externalTransactionFk, entryKey(d.entryRef!)], [twins.externalPks.single, "t:parking-b"]);
+    expect(find.byKey(ValueKey("gemini-outcome-" + twins.fingerprint)), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await dismissSnackbars(tester);
+  });
+
   testWidgets('the twin of a linked entry is deleted without asking which one', (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
     GeminiSuggestion s = await dbWork(tester, () async {

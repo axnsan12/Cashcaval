@@ -1151,7 +1151,7 @@ Future<void> reviewDeleteEntry(BuildContext context, ReviewEntry entry) async {
       t.categoryFk,
     );
     if (!context.mounted) return;
-    deleteTransactionPopup(
+    await deleteTransactionPopup(
       context,
       transaction: t,
       category: category,
