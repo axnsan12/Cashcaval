@@ -1,7 +1,11 @@
+import 'dart:convert';
+
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/cashewExport.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 import 'helpers/widget_harness.dart';
 
@@ -37,6 +41,32 @@ void main() {
           migrateTransactionLayout({"nonCompactTransactions": false})[
               "transactionEntryLayoutType"],
           isNull);
+    });
+  });
+
+  group('Export to Cashew', () {
+    Object? exportedLayout(int layout) {
+      Database snapshot = sqlite3.openInMemory();
+      addTearDown(snapshot.close);
+      snapshot.execute('CREATE TABLE app_settings (settings_pk INTEGER PRIMARY KEY, '
+          'settings_j_s_o_n TEXT NOT NULL)');
+      snapshot.execute('INSERT INTO app_settings VALUES (0, ?)',
+          [jsonEncode({"transactionEntryLayoutType": layout, "theme": "dark"})]);
+      listLayoutExportStep.apply(snapshot);
+      Map<String, dynamic> settings = jsonDecode(snapshot
+          .select('SELECT settings_j_s_o_n FROM app_settings')
+          .first['settings_j_s_o_n'] as String);
+      expect(settings["theme"], "dark");
+      return settings["transactionEntryLayoutType"];
+    }
+
+    test('writes the compact layout in place of the one with a label line', () {
+      expect(exportedLayout(labelLineLayoutType), 0);
+      expect(cashewExportSteps, contains(listLayoutExportStep));
+    });
+    test('keeps the layouts Cashew has', () {
+      expect(exportedLayout(0), 0);
+      expect(exportedLayout(1), 1);
     });
   });
 

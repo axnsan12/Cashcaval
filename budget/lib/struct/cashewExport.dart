@@ -4,6 +4,7 @@ import 'package:budget/database/cashewSchemaV49.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show getWordedDateShort;
 import 'package:budget/struct/compositeExport.dart';
+import 'package:budget/struct/defaultPreferences.dart' show labelLineLayoutType;
 import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/external/externalExport.dart';
 import 'package:budget/struct/fonts.dart';
@@ -25,6 +26,7 @@ class CashewExportStep {
 final List<CashewExportStep> cashewExportSteps = [
   tableBackedSettingsExportStep,
   fontSettingExportStep,
+  listLayoutExportStep,
   linksExportStep(
     line: (type, target, date) => "linked-export-note-${type.name}".tr(args: [
       target,
@@ -43,9 +45,12 @@ final List<CashewExportStep> cashewExportSteps = [
   repeatDayExportStep,
 ];
 
-// Writes a font that Cashew has into the settings row of an Export to Cashew snapshot, in place of a
-// font that only Cashcaval bundles.
-void writeFontSettingForCashew(CommonDatabase snapshot) {
+// Changes the settings row of an Export to Cashew snapshot. `change` returns whether it changed the
+// settings.
+void _changeSettings(
+  CommonDatabase snapshot,
+  bool Function(Map<String, dynamic> settings) change,
+) {
   List<Row> settingsRows = snapshot.select(
     'SELECT settings_pk, settings_j_s_o_n FROM app_settings ORDER BY settings_pk LIMIT 1',
   );
@@ -53,17 +58,38 @@ void writeFontSettingForCashew(CommonDatabase snapshot) {
   Map<String, dynamic> settings = Map<String, dynamic>.from(
     json.decode(settingsRows.first['settings_j_s_o_n'] as String) as Map,
   );
-  Object? font = settings["font"];
-  if (font is! String || cashewFontSetting(font) == font) return;
-  settings["font"] = cashewFontSetting(font);
+  if (!change(settings)) return;
   snapshot.execute(
     'UPDATE app_settings SET settings_j_s_o_n = ? WHERE settings_pk = ?',
     [json.encode(settings), settingsRows.first['settings_pk']],
   );
 }
 
+// Writes a font that Cashew has in place of a font that only Cashcaval bundles.
+void writeFontSettingForCashew(CommonDatabase snapshot) =>
+    _changeSettings(snapshot, (settings) {
+      Object? font = settings["font"];
+      if (font is! String || cashewFontSetting(font) == font) return false;
+      settings["font"] = cashewFontSetting(font);
+      return true;
+    });
+
 const CashewExportStep fontSettingExportStep = CashewExportStep(
   apply: writeFontSettingForCashew,
+);
+
+// Writes the compact list layout in place of the one that only Cashcaval has.
+void writeListLayoutForCashew(CommonDatabase snapshot) =>
+    _changeSettings(snapshot, (settings) {
+      if (settings["transactionEntryLayoutType"] != labelLineLayoutType) {
+        return false;
+      }
+      settings["transactionEntryLayoutType"] = 0;
+      return true;
+    });
+
+const CashewExportStep listLayoutExportStep = CashewExportStep(
+  apply: writeListLayoutForCashew,
 );
 
 // People and hidden hashtags have no place in Cashew's format. Their tables go with the other tables Cashew lacks,

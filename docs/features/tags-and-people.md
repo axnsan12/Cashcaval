@@ -361,7 +361,7 @@ they don't fit, and then a grey "+N" chip that counts the others. Chips keep the
 alone on its line, or alone beside "+N", shrinks and ends in an ellipsis.
 
 Layout 2 is Cashcaval's own. Version 7.1.1 and older draw it as layout 0, with tags and people among the
-other chips, and select no card in the List Layout sheet.
+other chips, and select no card in the List Layout sheet. Export to Cashew writes 0 in its place.
 
 ### 4.7 Reading the notes of past transactions (TP-27 … TP-31, TP-39)
 

@@ -399,7 +399,8 @@ the keys of a Cashew file into the tables, and Export to Cashew writes them back
 - **Export to Cashew** turns a snapshot into a file Cashew 6.x can import (`prepareCashewExport` in
   `struct/cashewExport.dart`). Each Cashcaval feature first folds what it can into Cashew's tables
   (linked transactions and fixed rates become note lines, composites become their items, table-backed
-  settings go back into the settings row). People and dismissed hashtags have no place in Cashew's
+  settings go back into the settings row, and `transactionEntryLayoutType` 2, a list layout of
+  Cashcaval's own, becomes 0). People and dismissed hashtags have no place in Cashew's
   format and are left out; the notes keep their `#` and `@` text. A repeat loses its repeat day, so Cashew
   counts on from the day of the next date. Then the export drops the tables Cashew lacks, rebuilds
   the Cashew tables that gained columns from their v49 definitions (`database/cashewSchemaV49.dart`),
