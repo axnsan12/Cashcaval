@@ -120,7 +120,7 @@ adds and changes compared with Cashew 6.8.4, then what it leaves out.
 
 ## 3. Tests
 
-Run both before every push:
+Run both before every push, unless it changes only Markdown files:
 
 ```
 flutter analyze --no-fatal-infos --no-fatal-warnings
