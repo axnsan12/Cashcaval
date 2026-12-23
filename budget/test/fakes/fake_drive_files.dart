@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:budget/struct/driveFolders.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 
@@ -59,6 +61,48 @@ class FakeDriveFiles implements DriveFiles {
     String id = add(file);
     if (media != null) this.media[id] = media;
     return file;
+  }
+
+  // The content of each file that can be downloaded, by file id.
+  final Map<String, Uint8List> contents = {};
+  // Thrown by every details and download while set, as when the network is down.
+  Object? readFailure;
+  int downloads = 0;
+
+  // Adds a file with content and returns its id. The id is long enough for a Drive link.
+  String addContent(String name, Uint8List content, {String? mimeType}) {
+    String id = "drive-file-${_nextId++}";
+    drive.File file = drive.File()
+      ..id = id
+      ..name = name
+      ..mimeType = mimeType
+      ..size = content.length.toString();
+    files[id] = (file, "drive", false);
+    contents[id] = content;
+    return id;
+  }
+
+  // Drive answers 404 for a deleted file and for one outside the drive.file scope alike.
+  drive.File _readable(String fileId) {
+    if (readFailure != null) throw readFailure!;
+    drive.File? file = files[fileId]?.$1;
+    if (file == null) {
+      throw drive.DetailedApiRequestError(404, "File not found: $fileId.");
+    }
+    return file;
+  }
+
+  @override
+  Future<drive.File> details(String fileId) async => _readable(fileId);
+
+  @override
+  Future<Uint8List> download(String fileId,
+      {void Function(int bytes)? onReceived}) async {
+    _readable(fileId);
+    downloads++;
+    Uint8List content = contents[fileId]!;
+    onReceived?.call(content.length);
+    return content;
   }
 
   @override

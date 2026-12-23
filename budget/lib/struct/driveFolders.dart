@@ -1,9 +1,20 @@
+import 'dart:typed_data';
+
 import 'package:googleapis/drive/v3.dart' as drive;
 
-// The Drive calls Cashcaval's folders and cloud backups need. DriveApiFiles talks to Google Drive; tests use
-// a fake.
+// How long Drive may take to send the next part of a file.
+const Duration _downloadTimeout = Duration(seconds: 30);
+
+// The Drive calls that Cashcaval's folders, cloud backups and attachments need. DriveApiFiles talks to
+// Google Drive; tests use a fake.
 abstract class DriveFiles {
   Future<List<drive.File>> list(String query, {String spaces = "drive"});
+  // Returns the file's id, name, mimeType and size. Throws a DetailedApiRequestError with status 404 for a
+  // file that is gone or that Cashcaval may not see.
+  Future<drive.File> details(String fileId);
+  // Returns the file's content. Calls onReceived with the number of bytes that have arrived. Throws a
+  // TimeoutException when Drive stops sending.
+  Future<Uint8List> download(String fileId, {void Function(int bytes)? onReceived});
   Future<drive.File> create(drive.File file, {drive.Media? media});
   Future<void> delete(String fileId);
 }
@@ -27,6 +38,24 @@ class DriveApiFiles implements DriveFiles {
       pageToken = page.nextPageToken;
     } while (pageToken != null);
     return files;
+  }
+
+  @override
+  Future<drive.File> details(String fileId) async =>
+      await api.files.get(fileId, $fields: 'id, name, mimeType, size')
+          as drive.File;
+
+  @override
+  Future<Uint8List> download(String fileId,
+      {void Function(int bytes)? onReceived}) async {
+    drive.Media media = await api.files.get(fileId,
+        downloadOptions: drive.DownloadOptions.fullMedia) as drive.Media;
+    BytesBuilder content = BytesBuilder(copy: false);
+    await for (List<int> chunk in media.stream.timeout(_downloadTimeout)) {
+      content.add(chunk);
+      onReceived?.call(content.length);
+    }
+    return content.takeBytes();
   }
 
   @override

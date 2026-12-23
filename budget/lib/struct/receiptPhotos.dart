@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:budget/struct/attachmentCompression.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/photoPixels.dart';
+import 'package:budget/struct/platformPhotoDecoder.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
@@ -56,10 +58,17 @@ class ReceiptPhotoException implements Exception {
 
 // The photos of one receipt: as the user picked them, and as they are sent, in the same order.
 class ReceiptPhotoSet {
-  const ReceiptPhotoSet({required this.files, required this.photos});
+  const ReceiptPhotoSet({
+    required this.files,
+    required this.photos,
+    this.links = const [],
+  });
 
   final List<PickedReceiptFile> files;
   final List<GeminiAttachment> photos;
+  // The attachment link of each file, in the same order, when the files were read from a transaction's
+  // attachments. Empty for new photos.
+  final List<String> links;
 }
 
 // The photos of the last scan, until a receipt uses them or the transaction that the scan was started
@@ -162,7 +171,11 @@ GeminiAttachment prepareReceiptImage(Uint8List bytes, {required String name}) {
     decoded = null;
   }
   if (decoded == null) throw ReceiptPhotoException(name);
-  img.Image upright = img.bakeOrientation(decoded);
+  return _receiptJpeg(img.bakeOrientation(decoded), name: name);
+}
+
+// Scales an upright photo and encodes it as the JPEG that is sent.
+GeminiAttachment _receiptJpeg(img.Image upright, {required String name}) {
   int longSide = max(upright.width, upright.height);
   if (longSide > receiptPhotoMaxSide) {
     upright = upright.width >= upright.height
@@ -186,8 +199,46 @@ GeminiAttachment prepareReceiptImage(Uint8List bytes, {required String name}) {
 GeminiAttachment _prepareInBackground(Map<String, Object> args) =>
     prepareReceiptImage(args["bytes"] as Uint8List, name: args["name"] as String);
 
+// Whether the bytes are an AVIF or HEIC photo. Both start with an "ftyp" box, and the image package decodes
+// neither.
+bool needsPlatformDecoder(Uint8List bytes) =>
+    bytes.length > 12 &&
+    String.fromCharCodes(bytes, 4, 8) == "ftyp";
+
+// The platform decoder that receipt photos use. Tests replace it.
+Future<PhotoPixels> Function(Uint8List bytes) platformPhotoDecoder =
+    decodePhotoOnPlatform;
+
+GeminiAttachment _preparePixelsInBackground(Map<String, Object> args) {
+  Uint8List rgba = args["rgba"] as Uint8List;
+  return _receiptJpeg(
+    img.Image.fromBytes(
+      width: args["width"] as int,
+      height: args["height"] as int,
+      bytes: rgba.buffer,
+      bytesOffset: rgba.offsetInBytes,
+      numChannels: 4,
+    ),
+    name: args["name"] as String,
+  );
+}
+
+Future<GeminiAttachment> _prepareImage(Uint8List bytes, String name) async {
+  if (!needsPlatformDecoder(bytes)) {
+    return await compute(_prepareInBackground, {"bytes": bytes, "name": name});
+  }
+  PhotoPixels photo = await platformPhotoDecoder(bytes);
+  return await compute(_preparePixelsInBackground, {
+    "rgba": photo.rgba,
+    "width": photo.width,
+    "height": photo.height,
+    "name": name,
+  });
+}
+
 // Prepares the picked files in order, named receipt-1.jpg, receipt-2.jpg… A PDF is sent as it is.
-// Images are decoded off the main isolate where the platform has one.
+// Images are decoded off the main isolate where the platform has one, except AVIF and HEIC photos, which
+// the platform decodes.
 Future<List<GeminiAttachment>> prepareReceiptFiles(
     List<PickedReceiptFile> files) async {
   List<GeminiAttachment> prepared = [];
@@ -200,9 +251,9 @@ Future<List<GeminiAttachment>> prepareReceiptFiles(
       continue;
     }
     try {
-      prepared.add(await compute(
-          _prepareInBackground, {"bytes": file.bytes, "name": base + ".jpg"}));
+      prepared.add(await _prepareImage(file.bytes, base + ".jpg"));
     } catch (e) {
+      print("Error reading a receipt photo: " + e.toString());
       // An error thrown in another isolate can arrive as a RemoteError, so any failure counts.
       throw ReceiptPhotoException(file.name);
     }

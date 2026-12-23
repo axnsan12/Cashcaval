@@ -658,6 +658,37 @@ void main() {
     await settle(tester);
   });
 
+  for (double scale in [1.0, 1.3]) {
+    testWidgets('the source sheet opens with every source on the screen at text scale $scale',
+        (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await loadAppFonts();
+      await seed(tester);
+      keptReceiptPhotos = ReceiptPhotoSet(files: const [], photos: [
+        GeminiAttachment(
+          name: "receipt-1.jpg",
+          mimeType: "image/jpeg",
+          bytes: img.encodeJpg(img.Image(width: 30, height: 60)),
+        ),
+      ]);
+      await pumpAndOpen(tester, (context) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 48);
+        tester.view.padding = const FakeViewPadding(top: 24, bottom: 48);
+        await pickReceiptPhotos(context);
+      });
+      expect(tester.takeException(), isNull);
+      expect(tester.getRect(find.text("Scan Receipt")).top, greaterThan(24));
+      expect(
+        tester.getRect(find.byKey(const ValueKey("receipt-source-file"))).bottom,
+        lessThanOrEqualTo(800 - 48),
+      );
+      await tester.tapAt(const Offset(180, 10));
+      await settle(tester);
+    });
+  }
+
   group('saving a scanned receipt', () {
     const String link = "https://drive.google.com/file/d/invented/view";
 

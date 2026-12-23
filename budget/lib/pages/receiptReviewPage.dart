@@ -91,6 +91,7 @@ class ReceiptReviewPage extends StatefulWidget {
     this.rules = const [],
     this.fallback,
     this.deposits,
+    this.offerToAttach = true,
     super.key,
   });
 
@@ -104,6 +105,9 @@ class ReceiptReviewPage extends StatefulWidget {
   final List<ReceiptTitleRule> rules;
   final ReceiptCategoryChoice? fallback;
   final ReceiptCategoryChoice? deposits;
+  // Whether the page offers to attach the photos. False when the scan read them from the transaction's
+  // attachments.
+  final bool offerToAttach;
 
   @override
   State<ReceiptReviewPage> createState() => _ReceiptReviewPageState();
@@ -114,7 +118,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
       receiptDetailFromSetting(appStateSettings[receiptScanDetailSetting]);
   late bool mergeDiscounts =
       appStateSettings[receiptScanMergeDiscountsSetting] != false;
-  late bool attachPhoto =
+  late bool attachPhoto = widget.offerToAttach &&
       appStateSettings[receiptScanAttachPhotoSetting] != false;
   late bool compressPhoto = compressAttachmentsByDefault();
   late ReceiptDiscountMode receiptDiscounts = receiptDiscountModeFromSetting(
@@ -468,19 +472,20 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
                 onTap: () => editRow(row, wallets),
               ),
             SizedBox(height: 6),
-            Padding(
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
-              child: SettingsContainerSwitch(
-                key: const ValueKey("receipt-attach-photo"),
-                title: "attach-the-photo".tr(),
-                description: "attach-the-photo-description".tr(),
-                initialValue: attachPhoto,
-                icon: outlined
-                    ? Icons.attachment_outlined
-                    : Icons.attachment_rounded,
-                onSwitched: (value) => setState(() => attachPhoto = value),
+            if (widget.offerToAttach)
+              Padding(
+                padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+                child: SettingsContainerSwitch(
+                  key: const ValueKey("receipt-attach-photo"),
+                  title: "attach-the-photo".tr(),
+                  description: "attach-the-photo-description".tr(),
+                  initialValue: attachPhoto,
+                  icon: outlined
+                      ? Icons.attachment_outlined
+                      : Icons.attachment_rounded,
+                  onSwitched: (value) => setState(() => attachPhoto = value),
+                ),
               ),
-            ),
             AnimatedSizeSwitcher(
               child: attachPhoto
                   ? Padding(

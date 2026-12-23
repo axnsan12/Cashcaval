@@ -210,8 +210,9 @@ the Google Picker joins the files `drive.file` covers, so Cashcaval needs no bro
   `google_sign_in` does not pass these parameters. The result lists the files granted.
 - **Web: not built.** It needs the JavaScript Picker, a browser API key and the project number. The web
   build hides the action.
-- **Entry points.** "Cashew attachments" under Import & Export; the photo button of a link that returns
-  404, which opens the picker for that one file; and an offer at the first startup after a Cashew import.
+- **Entry points.** "Cashew attachments" under Import & Export; the photo and scan buttons of a link that
+  returns 404, which open the picker for that one file; and an offer at the first startup after a Cashew
+  import.
 - **The offer.** Importing a data file sets the device setting `cashewAttachmentsOfferPending` to whether
   the file is Cashew's (schema version below 1000). Restores keep the device's value. The first startup
   after the restart clears it, and on Android shows a popup when notes link Drive files. That startup

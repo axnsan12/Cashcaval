@@ -27,6 +27,8 @@ so the user decides per photo; the settings hold its default, the size and the f
    same compression settings as any other attachment.
 5. A user attaches a PDF statement with Compress ticked. The PDF goes up as it is.
 6. A user on an Android 11 phone or in the web app has AVIF selected. Their photos are saved as JPEG.
+7. A user scans a receipt that is attached already. The attachment stays as it is: nothing is compressed or
+   uploaded again.
 
 ### What Cashew does
 
@@ -76,6 +78,10 @@ When the composite is saved:
   it is scaled once. A PDF goes up as it is.
 - Unticked: the Gemini copy goes up, as before (long side 1600 px, JPEG, no EXIF). The receipt scan
   never uploads a photo with its EXIF data.
+
+A photo that the scan read from the transaction's own attachments
+([composite-transactions.md](composite-transactions.md#scanning-an-attachment)) shows neither the switch
+nor the box, because it is in Drive already.
 
 ### AC-3: Settings › Transactions › Adding Transactions › Photo Compression
 

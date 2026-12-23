@@ -439,16 +439,22 @@ not retried on its own. Each user brings their own Gemini key.
 
 Entry points: "Scan Receipt" in the composite editor's Items card, on the add page (a scan icon at the
 end of the "Add attachment" row), and in the (+) sheet (a scan icon in the Transaction row's header,
-next to the pin). From a new add page and the (+) sheet it starts a new composite. From the add page
-of a transaction that can be split, it saves the page and splits the transaction, and the scan fills
-its items. In the editor, a scan replaces the items already there once the user agrees.
+next to the pin). From a new add page and the (+) sheet it starts a new composite, which takes over the
+title, amount, category, note, tags and people entered on the page; leaving it unsaved asks first. From
+the add page of a transaction that can be split, it saves the page and splits the transaction, and the
+scan fills its items. In the editor, a scan replaces the items already there once the user agrees.
+
+A receipt that is attached already can be scanned too. On the same pages, the row of each Drive file under
+the note has a scan icon, "Scan as Receipt", between the ones that view and remove it
+(see [Scanning an attachment](#scanning-an-attachment)).
 
 Flow:
 
 1. Pick one to three photos (camera, gallery or file). Long receipts can be photographed in parts. The
    camera takes one photo per scan; the gallery and the file picker take up to three. A PDF receipt is
-   sent as it is. When an earlier scan left photos that no receipt used, the sheet offers them first,
-   with small pictures of them: "Use the Last Photo".
+   sent as it is. The files attached to the transaction come first in the sheet. When an earlier scan
+   left photos that no receipt used, the sheet offers them next, with small pictures of them: "Use the
+   Last Photo".
 2. **Ask Gemini** sheet (screen 12): what will be sent (the photos, Cashcaval's instructions, and the
    category names when "Share category names" is on, switchable here), the model, which a tap on its row
    changes for this scan ([gemini-prompts.md](gemini-prompts.md) §3.1), and the privacy line "With a
@@ -515,8 +521,10 @@ Flow:
      counted.
    - Switch "Attach the photo": uploads the photos through the existing attachment flow and puts
      their links in the composite's note. Each scan starts from "Attach Receipt Photos" in Gemini
-     settings (`receiptScanAttachPhoto`, default on); the switch changes that scan only.
-   - Buttons: "Rescan" and "Use Items".
+     settings (`receiptScanAttachPhoto`, default on); the switch changes that scan only. It is hidden for
+     a photo that is attached already: its link stays in the note, and nothing is uploaded.
+   - Buttons: "Rescan" and "Use Items". Rescan opens the source sheet again, with the same photos or
+     attachments offered.
 5. "Use Items" returns to the composite editor with the items filled in. Nothing is saved until the
    user saves the editor. Every item gets the tags and people that the transaction has, or that all the
    items it replaces share.
@@ -555,6 +563,38 @@ States (screen 8):
 - **Android ended the app while the camera or the gallery was open:** at the next startup Cashcaval reads
   the photo that came in, says "Your receipt photo is still here", and a tap goes on with the scan in
   a new composite. The unsaved draft that the scan started from is lost.
+
+#### Scanning an attachment
+
+An attachment is a link in the note to a file in the user's Google Drive. The link says nothing about the
+file, so the scan icon shows on every link to a Drive file, and Drive is asked for the name and the type
+when the user starts a scan. Other links, Google Docs among them, get no icon.
+
+- **From the attachment's row**, the file is read first. The add page stays open and unsaved until that
+  worked, then the scan goes on as in step 2: the add page saves and splits an existing transaction, or
+  hands a new one to the composite editor.
+- **From "Scan Receipt"**, the source sheet offers the attachments above the camera, the gallery and the
+  file picker. One attachment is a button, "Use the Attachment". Several are a list with a box each, for a
+  long receipt photographed in parts: up to three can be ticked, they go in the order of the note, and
+  "Use Selected" reads them. The rows show the file names and the days they were attached when Cashcaval
+  is signed in to Drive already, and "Attachment 1", "Attachment 2" otherwise. A file that is neither an
+  image nor a PDF can't be ticked.
+- A file goes through the same steps as a new photo: the same size, JPEG, no EXIF data, a PDF as it is,
+  and nothing is sent to Gemini before Send. AVIF and HEIC photos are decoded by Android or the browser
+  (`struct/platformPhotoDecoder.dart`).
+- The file stays in memory like any photo of a scan. A rescan or a failed request reads it from there, and
+  the sheet shows its picture and starts with it ticked. When the photo is used in another transaction,
+  the review offers to attach it there.
+- **When a file can't be read**, a message says why, and the page stays as it was:
+  - offline: the attachment is in Google Drive, so it needs the internet;
+  - signed out, or Google withdrew the access: "Sign In" signs in and goes on with the scan;
+  - not found: Drive gives the same answer for a deleted file and for one that Cashew attached and
+    Cashcaval has no access to yet, so the message names both. On Android, "Give Access" opens Google's file
+    picker with the file and goes on with the scan. A file in Drive's trash can still be read, so it scans
+    like any other;
+  - neither an image nor a PDF, a photo that can't be decoded, or an error from Drive.
+- Cancelling before "Use Items" leaves a split that is not saved. The edits made on the add page are saved
+  with the transaction, which stays whole when the user leaves the editor.
 
 Categories: with "Share Category Names" on (a switch on the Ask Gemini sheet), the prompt lists the
 user's category names with short keys ("c1: Groceries", "c1.1: Groceries › Fruit"), and the model
@@ -994,6 +1034,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | C7 CSV and Export to Cashew | `struct/compositeExport.dart`, `widgets/exportCSV.dart`, `widgets/importCSV.dart` | `test/composite_export_test.dart` |
 | C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptPhotos.dart`, `widgets/receiptScanFlow.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_scan_flow_test.dart` |
 | C8 Saving a scanned receipt: the photo upload, the date question | `struct/receiptPhotoUpload.dart`, `widgets/receiptUploadPopup.dart`, `struct/unusualDate.dart`, `widgets/unusualDatePopup.dart` | `test/receipt_photo_upload_test.dart`, `test/unusual_date_test.dart`, `test/receipt_scan_flow_test.dart` |
+| C8 Scanning an attachment | `struct/attachedReceipts.dart`, `widgets/attachedReceiptSources.dart` | `test/attached_receipts_test.dart`, `test/attached_receipt_scan_test.dart` |
 | C8 Gemini requests, shared with external accounts | `struct/gemini/`, `widgets/askGeminiSheet.dart`, `pages/promptPreviewPage.dart`, `pages/geminiSettingsPage.dart` | `test/gemini_client_test.dart`, `test/gemini_ui_test.dart` |
 | C10 The receipt's category: the rule, editing categories, sync | `struct/compositeCategory.dart`, `struct/syncRegistry.dart`, `struct/sharedSync.dart` | `test/composite_category_test.dart`, `test/shared_sync_test.dart` |
 

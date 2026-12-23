@@ -35,6 +35,7 @@ import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/openSnackbar.dart';
+import 'package:budget/widgets/attachedReceiptSources.dart';
 import 'package:budget/widgets/receiptScanFlow.dart';
 import 'package:budget/widgets/receiptUploadPopup.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -85,9 +86,9 @@ Future<void> openStoredTransaction(BuildContext context, Transaction t) async {
 
 // Opens the editor on a transaction to split it into items. Nothing is saved until the user saves.
 // Without a context the page opens on the app's navigator. With `scan`, the editor starts a receipt
-// scan as it opens.
+// scan as it opens, from `scanPhotos` when they are given.
 Future<void> openSplitEditor(BuildContext? context, Transaction transaction,
-    {bool scan = false}) async {
+    {bool scan = false, ReceiptPhotoSet? scanPhotos}) async {
   if (!canSplit(transaction)) return;
   Map<String, List<String>> tags =
       await database.getTagPksOfTransactions([transaction.transactionPk]);
@@ -102,6 +103,7 @@ Future<void> openSplitEditor(BuildContext? context, Transaction transaction,
           personPks: people[transaction.transactionPk]),
       splitting: true,
       startWithScan: scan,
+      scanPhotos: scanPhotos,
     ),
   );
 }
@@ -157,6 +159,8 @@ class CompositeTransactionPage extends StatefulWidget {
     this.splitting = false,
     this.startWithScan = false,
     this.showAdded = true,
+    this.scanPhotos,
+    this.unsavedEdits = false,
     super.key,
   });
   final CompositeDraft draft;
@@ -168,6 +172,11 @@ class CompositeTransactionPage extends StatefulWidget {
   final bool startWithScan;
   // Whether a snackbar says that a new composite was added. False when the opener says so itself.
   final bool showAdded;
+  // The photos that scan reads. Null to ask the user for them.
+  final ReceiptPhotoSet? scanPhotos;
+  // Whether the draft holds what the user typed on the add page and saved nowhere. Leaving then asks
+  // first, even when nothing changed on this page.
+  final bool unsavedEdits;
 
   @override
   State<CompositeTransactionPage> createState() =>
@@ -231,7 +240,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   @override
   void initState() {
     super.initState();
-    savedSignature = draftSignature(draft);
+    savedSignature = widget.unsavedEdits ? "" : draftSignature(draft);
     draft.unsavedLabels.addListener(unsavedLabelsChanged);
     draft.unsavedLabels.addHolder(labelHolder);
     openedExcluded = !draft.paid;
@@ -244,7 +253,8 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       });
     }
     if (widget.startWithScan) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => scanReceipt());
+      WidgetsBinding.instance.addPostFrameCallback(
+          (_) => scanReceipt(photos: widget.scanPhotos));
     }
   }
 
@@ -571,8 +581,9 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     );
   }
 
-  // Fills the items from a receipt scan. Items already there are replaced once the user agrees.
-  Future<void> scanReceipt() async {
+  // Fills the items from a receipt scan. Items already there are replaced once the user agrees. The scan
+  // reads `photos` or the file attached with `link` when one is given, and asks for photos otherwise.
+  Future<void> scanReceipt({ReceiptPhotoSet? photos, String? link}) async {
     draft.name = titleController.text.trim();
     draft.note = noteController.text;
     if (draft.items.isNotEmpty) {
@@ -595,8 +606,12 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       );
       if (!replace || !mounted) return;
     }
+    if (link != null) {
+      photos = await loadAttachedReceipts(context, [link]);
+      if (photos == null || !mounted) return;
+    }
     ReceiptScanOutcome? outcome = await scanReceiptInto(context, draft,
-        onPicked: () => scannedReceipt = true);
+        startFrom: photos, onPicked: () => scannedReceipt = true);
     if (!mounted) return;
     // The review may have made a label that no item has.
     draft.unsavedLabels.dropUnheld();
@@ -905,6 +920,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                     draft.note = note;
                     if (setInput) noteController.text = note;
                   },
+                  onScanAttachment: (link) => scanReceipt(link: link),
                   labels: noteLabels,
                 ),
               ),

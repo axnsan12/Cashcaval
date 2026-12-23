@@ -4,6 +4,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart' show addAssociatedTitles;
 import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/pages/receiptReviewPage.dart';
+import 'package:budget/struct/attachedReceipts.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -13,6 +14,7 @@ import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/askGeminiSheet.dart';
+import 'package:budget/widgets/attachedReceiptSources.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -24,9 +26,9 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-// The receipt scan from the user's tap to the filled editor: pick photos, ask before sending, read
-// the receipt, review it, and fill the composite. Gemini is called only after the user sends. A scan
-// that fails or stops keeps its photos, so the user can send them again.
+// The receipt scan from the user's tap to the filled editor: pick photos or attachments, ask before
+// sending, read the receipt, review it, and fill the composite. Gemini is called only after the user
+// sends. A scan that fails or stops keeps its photos, so the user can send them again.
 
 const String receiptScanShareCategoriesSetting = "receiptScanShareCategories";
 const String _shareCategoriesOption = "share-categories";
@@ -40,7 +42,7 @@ class ReceiptScanOutcome {
     this.dateFromReceipt = false,
   });
 
-  // Empty when the user turned "Attach the photo" off.
+  // Empty when the user turned "Attach the photo" off, and when the photos are attached already.
   final List<GeminiAttachment> photos;
 
   // The files as the user picked them, in the order of photos. Compression starts from these.
@@ -55,17 +57,21 @@ class ReceiptScanOutcome {
 
 // Runs a receipt scan into `draft`. Fills the draft's items when the user takes them and returns
 // the photos to attach; returns null when the user stops on the way. Nothing in the draft changes
-// before "Use Items". Calls `onPicked` once the scan has photos.
+// before "Use Items". Calls `onPicked` once the scan has photos. With `startFrom`, the scan reads those
+// photos instead of asking for a source; a rescan asks.
 Future<ReceiptScanOutcome?> scanReceiptInto(
     BuildContext context, CompositeDraft draft,
-    {VoidCallback? onPicked}) async {
+    {ReceiptPhotoSet? startFrom, VoidCallback? onPicked}) async {
   // The model of the last request, which a rescan starts from.
   String? lastModel;
   while (context.mounted) {
-    ReceiptPhotoSet? picked = await pickReceiptPhotos(context);
+    ReceiptPhotoSet? picked =
+        startFrom ?? await pickReceiptPhotos(context, note: draft.note);
+    startFrom = null;
     if (picked == null || !context.mounted) return null;
     onPicked?.call();
     List<GeminiAttachment> photos = picked.photos;
+    bool attached = photosAreAttachedTo(picked, draft.note);
 
     List<TransactionCategory> categories =
         await database.getAllCategories(includeSubCategories: true);
@@ -146,6 +152,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
         rules: rules,
         fallback: fallback,
         deposits: deposits,
+        offerToAttach: !attached,
       ),
     );
     if (review is! ReceiptReviewResult) return null;
@@ -189,11 +196,16 @@ Future<void> openReceiptScanEditor() async {
 IconData _icon(IconData outlined, IconData rounded) =>
     appStateSettings["outlinedIcons"] == true ? outlined : rounded;
 
-// Asks for the photos of a receipt and prepares them. Returns null when the user stops or a photo
-// can't be read.
-Future<ReceiptPhotoSet?> pickReceiptPhotos(BuildContext context) async {
-  Object? source = await _pickReceiptSource(context);
+// Asks for the photos of a receipt and prepares them. The files attached in `note`, the note of the
+// transaction being scanned into, are offered first. Returns null when the user stops or a photo can't be
+// read.
+Future<ReceiptPhotoSet?> pickReceiptPhotos(BuildContext context,
+    {String note = ""}) async {
+  Object? source = await _pickReceiptSource(context, note);
   if (source is ReceiptPhotoSet) return source;
+  if (source is List<String> && context.mounted) {
+    return await loadAttachedReceipts(context, source);
+  }
   if (source is! ReceiptPhotoSource || !context.mounted) return null;
 
   List<PickedReceiptFile> files;
@@ -236,19 +248,25 @@ Future<void> offerLostReceiptPhotos() async {
   ));
 }
 
-// Asks where the photos come from. Returns a ReceiptPhotoSource, the photos kept from the last scan, or
-// null. The camera is not offered on the web.
-Future<Object?> _pickReceiptSource(BuildContext context) async {
+// Asks where the photos come from. Returns the links of attachments, a ReceiptPhotoSource, the photos kept
+// from the last scan, or null. Kept photos that are attached to the note show as attachments. The camera
+// is not offered on the web.
+Future<Object?> _pickReceiptSource(BuildContext context, String note) async {
+  List<String> attached = attachedFileLinks(note);
   ReceiptPhotoSet? kept = keptReceiptPhotos;
+  bool keptIsAttached = kept != null && photosAreAttachedTo(kept, note);
   return await openBottomSheet(
     context,
+    fullSnap: true,
     PopupFramework(
       title: "scan-receipt".tr(),
       subtitle: "scan-receipt-description"
           .tr(args: [receiptPhotoLimit.toString()]),
       child: Column(
         children: [
-          if (kept != null)
+          if (attached.isNotEmpty)
+            AttachedReceiptSources(links: attached, kept: kept),
+          if (kept != null && !keptIsAttached)
             _SourceButton(
               key: const ValueKey("receipt-source-kept"),
               label: (kept.photos.length == 1
@@ -284,7 +302,7 @@ Future<Object?> _pickReceiptSource(BuildContext context) async {
   );
 }
 
-// Small pictures of the kept photos, so the user can tell which receipt they show. A PDF shows an icon.
+// Small pictures of the kept photos.
 class _KeptPhotos extends StatelessWidget {
   const _KeptPhotos({required this.photos});
 
@@ -297,23 +315,7 @@ class _KeptPhotos extends StatelessWidget {
         for (GeminiAttachment photo in photos)
           Padding(
             padding: const EdgeInsetsDirectional.only(end: 8),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: photo.isImage
-                  ? Image.memory(
-                      photo.bytes,
-                      width: 56,
-                      height: 72,
-                      cacheHeight: 300,
-                      fit: BoxFit.cover,
-                    )
-                  : Icon(
-                      _icon(Icons.picture_as_pdf_outlined,
-                          Icons.picture_as_pdf_rounded),
-                      size: 40,
-                      color: Theme.of(context).colorScheme.secondary,
-                    ),
-            ),
+            child: ReceiptPhotoPreview(photo: photo),
           ),
       ],
     );

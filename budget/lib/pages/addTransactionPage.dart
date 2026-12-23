@@ -4,6 +4,9 @@ import 'package:budget/struct/addTransactionPrompts.dart';
 import 'package:budget/struct/logging.dart';
 import 'package:budget/struct/unusualDate.dart';
 import 'package:budget/widgets/unusualDatePopup.dart';
+import 'package:budget/struct/attachedReceipts.dart';
+import 'package:budget/struct/receiptPhotos.dart';
+import 'package:budget/widgets/attachedReceiptSources.dart';
 import 'package:budget/pages/transferBalancePage.dart';
 import 'package:budget/database/generatePreviewData.dart';
 import 'package:budget/database/tables.dart';
@@ -835,15 +838,16 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   }
 
   // Saves the page, then opens the saved transaction in the composite editor to split it. With
-  // `scan`, the editor starts a receipt scan that fills the items.
-  Future<void> splitIntoItems({bool scan = false}) async {
+  // `scan`, the editor starts a receipt scan that fills the items, from `scanPhotos` when they are given.
+  Future<void> splitIntoItems(
+      {bool scan = false, ReceiptPhotoSet? scanPhotos}) async {
     bool result = await addTransaction();
     if (result == false) return;
     Transaction? saved =
         await database.tryGetTransactionFromPk(widget.transaction!.transactionPk);
     if (mounted) popRoute(context);
     if (saved == null) return;
-    await openSplitEditor(null, saved, scan: scan);
+    await openSplitEditor(null, saved, scan: scan, scanPhotos: scanPhotos);
   }
 
   // Whether the page can start a receipt scan: a new expense or income, or a transaction that can be
@@ -852,21 +856,51 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       selectedType == null &&
       (widget.transaction == null || canSplit(widget.transaction!));
 
-  // Scans a receipt into a composite. A new transaction becomes a new composite in the page's account
-  // at the page's date. A transaction being edited is saved and split, and the scan fills its items.
-  Future<void> scanReceipt() async {
+  // Scans a receipt into a composite, from `photos` when they are given. A new transaction becomes a new
+  // composite that takes over what the user entered. A transaction being edited is saved and split, and
+  // the scan fills its items.
+  Future<void> scanReceipt({ReceiptPhotoSet? photos}) async {
     if (widget.transaction != null) {
-      await splitIntoItems(scan: true);
+      await splitIntoItems(scan: true, scanPhotos: photos);
       return;
     }
+    Transaction entered = createTransaction();
     CompositeDraft draft = CompositeDraft(
+      name: entered.name,
+      note: entered.note,
       walletPk: selectedWalletPk,
       date: selectedDate,
       paid: selectedPaid,
+      total: entered.amount == 0 ? null : entered.amount,
+      categoryPk: selectedCategory?.categoryPk,
+      subCategoryPk: selectedSubCategory?.categoryPk,
+      exchangeRate: entered.exchangeRate,
+      exchangeRateCurrency: entered.exchangeRateCurrency,
+      exchangeRateOrigin: entered.exchangeRateOrigin,
+      newItemTagPks: noteLabels.selectedPks(LabelKind.tag),
+      newItemPersonPks: noteLabels.selectedPks(LabelKind.person),
+      unsavedLabels: noteLabels.unsaved,
     );
+    bool unsavedEdits = await hasUnsavedChanges();
+    if (!mounted) return;
     popRoute(context);
     await pushRoute(
-        null, CompositeTransactionPage(draft: draft, startWithScan: true));
+      null,
+      CompositeTransactionPage(
+        draft: draft,
+        startWithScan: true,
+        scanPhotos: photos,
+        unsavedEdits: unsavedEdits,
+      ),
+    );
+  }
+
+  // Scans the file that is attached with `link`. Reads it before the page closes, so the page stays as it
+  // is when the file can't be read.
+  Future<void> scanAttachment(String link) async {
+    ReceiptPhotoSet? photos = await loadAttachedReceipts(context, [link]);
+    if (photos == null || !mounted) return;
+    await scanReceipt(photos: photos);
   }
 
   // Saves the edits, makes a copy of the saved transaction and opens the copy's edit page in place
@@ -1810,6 +1844,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             },
             setSelectedNoteController: setSelectedNoteController,
             onScanReceipt: canScanReceipt ? scanReceipt : null,
+            onScanAttachment: canScanReceipt ? scanAttachment : null,
             labels: noteLabels,
           ),
         ),
@@ -5330,6 +5365,7 @@ class TransactionNotesTextInput extends StatefulWidget {
     required this.setNotesInputFocused,
     required this.setSelectedNoteController,
     this.onScanReceipt,
+    this.onScanAttachment,
     this.labels,
     super.key,
   });
@@ -5341,6 +5377,9 @@ class TransactionNotesTextInput extends StatefulWidget {
   final Function(String note, {bool setInput}) setSelectedNoteController;
   // Cashcaval: starts a receipt scan. The Add attachment row shows a scan button when it is set.
   final VoidCallback? onScanReceipt;
+  // Cashcaval: scans the file of an attachment link as a receipt. The rows of Drive files show a scan
+  // button when it is set.
+  final void Function(String link)? onScanAttachment;
 
   @override
   State<TransactionNotesTextInput> createState() =>
@@ -5580,6 +5619,22 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
                                         });
                                       }
                                     },
+                                  ),
+                                ),
+                              if (widget.onScanAttachment != null &&
+                                  attachedFileIdOf(link) != null)
+                                Padding(
+                                  padding: const EdgeInsetsDirectional.only(
+                                      end: 3, start: 5),
+                                  child: IconButtonScaled(
+                                    key: ValueKey("scan-attachment-" + link),
+                                    tooltip: "scan-attachment".tr(),
+                                    iconData: appStateSettings["outlinedIcons"]
+                                        ? Icons.document_scanner_outlined
+                                        : Icons.document_scanner_rounded,
+                                    iconSize: 16,
+                                    scale: 1.6,
+                                    onTap: () => widget.onScanAttachment!(link),
                                   ),
                                 ),
                               Padding(
