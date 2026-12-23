@@ -1736,7 +1736,7 @@
   "gemini-error-key-rejected": "Gemini refused: key not valid. Check it in Gemini settings.",
   "gemini-error-billing": "Gemini refused: this project has prepaid billing and no credit left.",
   "gemini-error-quota": "Gemini refused: too many requests. Wait a minute, or check the key's quota.",
-  "gemini-error-model-not-found": "Gemini doesn't offer the model {} to this key. Pick another in Gemini settings.",
+  "gemini-error-model-not-found": "Gemini doesn't offer the model {} to this key. Pick another model.",
   "gemini-error-unavailable": "Gemini didn't answer. Try again later.",
   "gemini-error-network": "Couldn't reach Gemini. Check the connection and try again.",
   "gemini-error-malformed": "Gemini's answer couldn't be read, so Cashcaval didn't use it.",
@@ -3220,5 +3220,11 @@
   "receipt-photo-kept-description": "Tap to go on with the scan",
   "gemini-elapsed-seconds": "{} s",
   "changelog-scan-retry": "Receipt Scan Retry",
-  "changelog-scan-retry-description": "A scan that fails, takes too long or is cancelled keeps the photo and your choices, so you can send it again"
+  "changelog-scan-retry-description": "A scan that fails, takes too long or is cancelled keeps the photo and your choices, so you can send it again",
+  "gemini-models-loaded-on": "List loaded on {}",
+  "gemini-refresh-models": "Refresh",
+  "gemini-model-for-request": "For this request only. Gemini settings hold the default.",
+  "gemini-pick-model": "Pick Another Model",
+  "changelog-gemini-models": "Gemini Models",
+  "changelog-gemini-models-description": "Pick the model right on the Ask Gemini sheet, from a list that stays loaded and shows the newest models first"
 }

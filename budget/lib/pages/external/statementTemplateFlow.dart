@@ -6,7 +6,6 @@ import 'package:budget/struct/external/statementDiagnostics.dart';
 import 'package:budget/struct/external/statementTemplateSession.dart';
 import 'package:budget/struct/external/statementTextTemplate.dart';
 import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/widgets/askGeminiSheet.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart';
@@ -258,6 +257,8 @@ Future<StatementLayoutResult?> _askGemini(
   StatementReadAttempt attempt,
   StatementTemplateSession session,
 ) async {
+  // The model of the last request, which the second try starts from.
+  String? lastModel;
   while (true) {
     int number = session.attempts.length + 1;
     Stopwatch watch = Stopwatch();
@@ -270,6 +271,7 @@ Future<StatementLayoutResult?> _askGemini(
       askingDescription: "statement-template-asking-description".tr(),
       failedTitle: "statement-template-failed".tr(),
       instructionsSummary: "statement-template-instructions-summary".tr(),
+      initialModel: lastModel,
       options: [
         GeminiSendOption(
           key: _maskOption,
@@ -277,11 +279,12 @@ Future<StatementLayoutResult?> _askGemini(
           description: "gemini-mask-digits-description".tr(),
         ),
       ],
-      buildRequest: (options) => session.buildRequest(
-        model: currentGeminiModel(),
+      buildRequest: (options, model) => session.buildRequest(
+        model: model,
         mask: options[_maskOption] != false,
       ),
       send: (request, cancellation) async {
+        lastModel = request.model;
         watch
           ..reset()
           ..start();

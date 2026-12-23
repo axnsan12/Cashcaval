@@ -1,3 +1,4 @@
+import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
@@ -14,7 +15,8 @@ const List<String> suggestedGeminiModels = [
 ];
 
 // Settings keys. Consent and the skipped sheets belong to this device: restores and sync keep this
-// device's values (settings.dart lists them as device settings).
+// device's values (settings.dart lists them as device settings). They also keep a model that was picked
+// on this device (keepGeminiModel).
 const String geminiModelSetting = "geminiModel";
 const String geminiConsentSetting = "geminiConsent";
 const String geminiSheetSkippedSetting = "geminiSheetSkipped";
@@ -52,9 +54,17 @@ Future<String?> readGeminiKey() async {
   return key == null || key.trim().isEmpty ? null : key;
 }
 
-// Saves `key` in the secret store, or removes the saved key when it is null or empty.
+// SharedPreferences key of the model list that Gemini gave for the saved key (geminiModels.dart).
+const String geminiModelListPreference = "geminiModelList";
+
+// Saves `key` in the secret store, or removes the saved key when it is null or empty. Another key drops
+// the model list of the one before.
 Future<void> saveGeminiKey(String? key) async {
+  String? before = await readGeminiKey();
   await secretStore.write(geminiApiKeySecret, key?.trim());
+  if (await readGeminiKey() != before) {
+    await sharedPreferences.remove(geminiModelListPreference);
+  }
 }
 
 // Returns the key with every character hidden except the last four.

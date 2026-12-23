@@ -68,6 +68,10 @@ class GeminiSheetError {
 typedef GeminiSend<T> = Future<T> Function(
     GeminiRequest request, GeminiCancellation cancellation);
 
+// Builds a request from the sheet's switches and its model.
+typedef GeminiRequestBuilder = GeminiRequest Function(
+    Map<String, bool> options, String model);
+
 // How long a request runs before the sheet counts its seconds.
 const Duration geminiCountAfter = Duration(seconds: 3);
 
@@ -75,9 +79,11 @@ const Duration geminiCountAfter = Duration(seconds: 3);
 const Duration geminiSlowAfter = Duration(seconds: 15);
 
 // Shows the Ask Gemini sheet for the request that `buildRequest` returns, and rebuilds the request when
-// the user flips an option. Send calls `send` while the sheet stays open and shows `askingTitle` with
-// a progress bar and Cancel. Returns the answer once `send` completes, or null when the user closes
-// the sheet. The first Send of a kind on this device records consent for that kind.
+// the user flips an option or picks another model. The model starts from `initialModel`, or else from
+// the one in the Gemini settings, and picking one here leaves the settings alone. Send calls `send`
+// while the sheet stays open and shows `askingTitle` with a progress bar and Cancel. Returns the answer
+// once `send` completes, or null when the user closes the sheet. The first Send of a kind on this
+// device records consent for that kind.
 //
 // When `send` throws, the sheet is back as it was before Send, with the error on it, so nothing the user
 // picked is lost. Cancel and Back stop the request and do the same without an error. A swipe or a tap
@@ -89,7 +95,7 @@ const Duration geminiSlowAfter = Duration(seconds: 15);
 // user's go-ahead. The sheet's list shows only when that request fails or is cancelled.
 Future<GeminiAnswer<T>?> askGemini<T>(
   BuildContext context, {
-  required GeminiRequest Function(Map<String, bool> options) buildRequest,
+  required GeminiRequestBuilder buildRequest,
   required GeminiSend<T> send,
   required String askingTitle,
   required String askingDescription,
@@ -100,9 +106,12 @@ Future<GeminiAnswer<T>?> askGemini<T>(
   String? attachmentsNote,
   List<GeminiSendOption> options = const [],
   bool offerDontAskAgain = false,
+  String? initialModel,
   Widget Function(BuildContext context, GeminiRequest request)? detailsBuilder,
 }) async {
-  GeminiPurpose purpose = buildRequest(_initialOptions(options)).purpose;
+  GeminiPurpose purpose = buildRequest(
+          _initialOptions(options), initialModel ?? currentGeminiModel())
+      .purpose;
   bool sendNow = offerDontAskAgain &&
       isGeminiSheetSkipped(purpose) &&
       hasGeminiConsent(purpose) &&
@@ -125,6 +134,7 @@ Future<GeminiAnswer<T>?> askGemini<T>(
       options: options,
       offerDontAskAgain: offerDontAskAgain,
       sendNow: sendNow,
+      initialModel: initialModel,
       detailsBuilder: detailsBuilder,
     ),
     canDismiss: () => !(sheet.currentState?.asking ?? sendNow),
@@ -153,11 +163,12 @@ class AskGeminiSheet extends StatefulWidget {
     this.options = const [],
     this.offerDontAskAgain = false,
     this.sendNow = false,
+    this.initialModel,
     this.detailsBuilder,
     super.key,
   });
 
-  final GeminiRequest Function(Map<String, bool> options) buildRequest;
+  final GeminiRequestBuilder buildRequest;
   final GeminiSend<Object?> send;
   // What the sheet shows while the request runs.
   final String askingTitle;
@@ -175,6 +186,8 @@ class AskGeminiSheet extends StatefulWidget {
   final bool offerDontAskAgain;
   // Whether the request goes out as the sheet opens.
   final bool sendNow;
+  // The model the sheet starts with, when it is not the one in the Gemini settings.
+  final String? initialModel;
   // Shows what the request carries in more detail than its one-line rows, such as the sample rows.
   // Called again when an option changes the request.
   final Widget Function(BuildContext context, GeminiRequest request)? detailsBuilder;
@@ -190,9 +203,12 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
   late final TapGestureRecognizer seePromptRecognizer = TapGestureRecognizer()
     ..onTap = openPreview;
 
-  // The request as the options stand. It is rebuilt when an option changes and after a visit to the
-  // Gemini settings.
-  late GeminiRequest request = widget.buildRequest(optionValues);
+  // The model picked on this sheet, or null for the one in the Gemini settings.
+  late String? pickedModel = widget.initialModel;
+
+  // The request as the options and the model stand. It is rebuilt when one of them changes and after a
+  // visit to the Gemini settings.
+  late GeminiRequest request = buildRequest();
 
   late bool dontAskAgain =
       widget.offerDontAskAgain && isGeminiSheetSkipped(request.purpose);
@@ -205,6 +221,9 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
   Timer? clock;
   int seconds = 0;
   Timer? fitTimer;
+
+  GeminiRequest buildRequest() =>
+      widget.buildRequest(optionValues, pickedModel ?? currentGeminiModel());
 
   bool get asking => running != null;
 
@@ -315,6 +334,13 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
     if (error is! GeminiException) {
       return GeminiSheetError(message: error.toString());
     }
+    if (error.kind == GeminiErrorKind.modelNotFound) {
+      return GeminiSheetError(
+        message: error.message(model: sent.model),
+        actionLabel: "gemini-pick-model".tr(),
+        onAction: (_) => pickModel(),
+      );
+    }
     return GeminiSheetError(
       message: error.message(model: sent.model),
       actionLabel: error.fixInSettings ? "open-gemini-settings".tr() : null,
@@ -337,8 +363,30 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
   Future<void> openSettings() async {
     await pushRoute(context, GeminiSettingsPage());
     if (!mounted) return;
-    setState(() => request = widget.buildRequest(optionValues));
+    setState(() => request = buildRequest());
     await readKey();
+  }
+
+  Future<void> pickModel() async {
+    if (hasKey == null) await readKey();
+    if (!mounted) return;
+    dynamic picked = await openBottomSheet(
+      context,
+      GeminiModelSheet(
+        hasKey: hasKey == true,
+        current: request.model,
+        subtitle: "gemini-model-for-request".tr(),
+      ),
+    );
+    if (picked is! String || !mounted) return;
+    bool hadError = error != null;
+    setState(() {
+      pickedModel = picked;
+      request = buildRequest();
+      // The error was about the model before.
+      error = null;
+    });
+    if (hadError) fitSheet();
   }
 
   @override
@@ -380,6 +428,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
             request: current,
             instructionsSummary: widget.instructionsSummary,
             attachmentsNote: widget.attachmentsNote,
+            onPickModel: pickModel,
           ),
           if (widget.detailsBuilder != null) widget.detailsBuilder!(context, current),
           for (GeminiSendOption option in widget.options)
@@ -388,7 +437,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
               value: optionValues[option.key] ?? option.initialValue,
               onChanged: (value) => setState(() {
                 optionValues[option.key] = value;
-                request = widget.buildRequest(optionValues);
+                request = buildRequest();
               }),
             ),
           SizedBox(height: 12),
@@ -643,12 +692,15 @@ class GeminiSendList extends StatelessWidget {
     required this.request,
     this.instructionsSummary,
     this.attachmentsNote,
+    this.onPickModel,
     super.key,
   });
 
   final GeminiRequest request;
   final String? instructionsSummary;
   final String? attachmentsNote;
+  // Opens the model sheet. The model's row is a button with it.
+  final VoidCallback? onPickModel;
 
   @override
   Widget build(BuildContext context) {
@@ -706,8 +758,10 @@ class GeminiSendList extends StatelessWidget {
         ),
       GeminiSendRow(
         icon: outlined ? Icons.auto_awesome_outlined : Icons.auto_awesome_rounded,
+        key: ValueKey("gemini-send-model"),
         title: "gemini-model".tr(),
         description: request.model,
+        onTap: onPickModel,
       ),
     ];
     return Container(
@@ -741,16 +795,18 @@ class GeminiSendRow extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.description,
+    this.onTap,
     super.key,
   });
 
   final IconData icon;
   final String title;
   final String description;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    Widget row = Padding(
       padding: const EdgeInsetsDirectional.symmetric(vertical: 10),
       child: Row(
         children: [
@@ -776,7 +832,26 @@ class GeminiSendRow extends StatelessWidget {
               ],
             ),
           ),
+          if (onTap != null) ...[
+            SizedBox(width: 10),
+            Icon(
+              appStateSettings["outlinedIcons"] == true
+                  ? Icons.expand_more_outlined
+                  : Icons.expand_more_rounded,
+              size: 24,
+              color: Theme.of(context).colorScheme.secondary,
+            ),
+          ],
         ],
+      ),
+    );
+    if (onTap == null) return row;
+    return Semantics(
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: row,
       ),
     );
   }

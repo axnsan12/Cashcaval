@@ -109,4 +109,5 @@ The main decisions behind these features. Each document records its own in full.
   account is unlinked.
 - **Gemini:** only on request, never in the background, always through the Ask Gemini sheet with
   Prompt Preview. The system prompt of each kind of request is editable on one page (Gemini settings ›
-  Prompts); the response schema stays Cashcaval's.
+  Prompts); the response schema stays Cashcaval's. Gemini settings hold the default model, and the sheet
+  can pick another for one request.
