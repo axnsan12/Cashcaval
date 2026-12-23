@@ -299,7 +299,7 @@ void main() {
   });
 
   group('the list setting', () {
-    testWidgets('people chips show unless the setting is off', (tester) async {
+    testWidgets('layout 2 shows people chips unless the setting is off', (tester) async {
       FinanceDatabase db = await openTestDatabase(tester);
       Transaction t = await dbRun(tester, () async {
         await db.into(db.transactions).insert(TransactionsCompanion.insert(
@@ -325,10 +325,12 @@ void main() {
             ],
             child: cashcavalTestApp(TransactionEntryTag(transaction: t)),
           );
-      await loadTestSettings({"transactionEntryShowPeople": true});
+      await loadTestSettings(
+          {"transactionEntryLayoutType": 2, "transactionEntryShowPeople": true});
       await tester.pumpWidget(build());
       expect(find.textContaining("Dan"), findsWidgets);
-      await loadTestSettings({"transactionEntryShowPeople": false});
+      await loadTestSettings(
+          {"transactionEntryLayoutType": 2, "transactionEntryShowPeople": false});
       await tester.pumpWidget(Container());
       await tester.pumpWidget(build());
       expect(find.textContaining("Dan"), findsNothing);

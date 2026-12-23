@@ -1326,7 +1326,7 @@
   "list-layout": "List Layout",
   "list-layout-description": "How transactions look in lists",
   "tag-icons": "Tag Icons",
-  "tag-icons-description": "Show each tag's icon",
+  "tag-icons-description": "Show each tag's icon in lists and in the receipt editor",
   "goal-progress": "Goal Progress",
   "goal-progress-description": "Percentage reached, on goal and loan tags",
   "subcategory-icon": "Subcategory Icon",
@@ -3331,5 +3331,9 @@
   "expected-amount": "Expected {}",
   "lines-add-up-to-typed": "The lines add up to {}; your amount is {}.",
   "scale-items-to-typed": "Scale Items to Your Amount",
-  "scale-items-to-typed-description": "Multiplies every line by your amount ÷ the receipt total. Unit prices stay in each line's note."
+  "scale-items-to-typed-description": "Multiplies every line by your amount ÷ the receipt total. Unit prices stay in each line's note.",
+  "example-tag-home": "Home",
+  "example-tag-gift": "Gift",
+  "changelog-label-line": "Tags and People on Their Own Row",
+  "changelog-label-line-description": "Transaction lists no longer show tags and people by default. The third layout under Settings › Theme & Style › List Layout shows them on a second row. A row holds up to four chips, and +N counts the others."
 }

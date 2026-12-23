@@ -532,6 +532,7 @@ class TransactionEntry extends StatelessWidget {
         shrinkWrap: transferLegRow,
         receiptChip: receiptChip,
         nestedUnderTarget: nestedUnderTarget,
+        layoutTypeOverride: layoutTypeOverride,
       );
       Widget noteIcon = TransactionEntryNote(
         transaction: transaction,

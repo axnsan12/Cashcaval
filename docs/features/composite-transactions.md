@@ -188,7 +188,9 @@ mockups pixel by pixel. For composites in particular:
   column).
 - Category dots sit in a fixed-width column, vertically centred on the line of category names; icons,
   chips and chevrons are centred on the text line they belong to.
-- Chips and buttons never shrink or clip: a row that does not fit wraps or scrolls.
+- Chips and buttons never shrink or clip: a row that does not fit wraps or scrolls. An item row in a list
+  keeps its chips on one line instead, and a "+N" chip counts the ones that don't fit
+  ([tags-and-people.md](tags-and-people.md) §4.6).
 - Outlined and dashed boxes (the Not itemized line, warnings) keep at least 8 dp inside and 6 dp
   outside.
 - Category tags use one style everywhere; amber is reserved for warnings and weak guesses.
@@ -212,7 +214,8 @@ mockups pixel by pixel. For composites in particular:
 - **Expanded** (screen 2): the header, then one item row per item in receipt order, drawn as nested rows
   (the `.tx.child` connector in the mockups). An expense or income item row shows the category icon,
   the item name (or the category name when the name is empty), a category chip when its category
-  differs from the receipt's, tag chips, and the amount. An income item shows green with the
+  differs from the receipt's, and the amount. The list layout with a second chip line shows the item's
+  tags and people there ([tags-and-people.md](tags-and-people.md) §4.6). An income item shows green with the
   up arrow.
 - **Transfer item rows** (screen 14) show the Balance Correction icon, the item name (or "To <account>"
   when unnamed), a chip "→ Pending reimbursements" ("← Savings" for money coming in), and the amount.

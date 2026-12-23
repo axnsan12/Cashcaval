@@ -12,6 +12,7 @@ import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionEntry/chipLine.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
@@ -640,8 +641,8 @@ class ChipLinePlaceholder extends StatelessWidget {
 
 // One item of a composite under its header: the connector, the item's category icon, its name (or
 // its category's name in grey), chips for the purchase it gives money back for or the money that came
-// back for it, a category other than the composite's main one, its quantity, a transfer's other
-// account and its tags, and its amount under the header's.
+// back for it, a category other than the composite's main one, its quantity and a transfer's other
+// account, its tags and people where list rows show them, and its amount under the header's.
 class CompositeItemRow extends StatelessWidget {
   const CompositeItemRow({
     required this.item,
@@ -738,11 +739,10 @@ class CompositeItemRow extends StatelessWidget {
                 allDecimals: true,
               ),
         ),
-      for (Tag tag in Provider.of<AllTags>(
-        context,
-      ).forTransaction(item.transactionPk))
-        UserTagChip(tag: tag),
     ];
+    List<Widget> labels = listRowsShowLabels()
+        ? labelChips(context, item.transactionPk)
+        : const [];
     return _RowFrame(
       selected: selected,
       background: background,
@@ -798,12 +798,10 @@ class CompositeItemRow extends StatelessWidget {
                             : null,
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(top: 1),
-                      child: chips.isEmpty
-                          ? const ChipLinePlaceholder()
-                          : Wrap(runSpacing: 2, children: chips),
-                    ),
+                    SizedBox(height: 1),
+                    if (chips.isEmpty && labels.isEmpty)
+                      const ChipLinePlaceholder(),
+                    ...chipLines(chips, labels),
                   ],
                 ),
               ),

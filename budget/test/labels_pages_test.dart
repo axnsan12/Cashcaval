@@ -286,6 +286,7 @@ void main() {
   });
 
   testWidgets('an entry shows its people after its tags', (tester) async {
+    await loadTestSettings({"transactionEntryLayoutType": 2});
     phoneScreen(tester);
     Tag tag = Tag(
       tagPk: "g1",

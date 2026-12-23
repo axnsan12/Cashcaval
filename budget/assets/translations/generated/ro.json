@@ -1326,7 +1326,7 @@
   "list-layout": "Aspectul listei",
   "list-layout-description": "Cum arată tranzacțiile în liste",
   "tag-icons": "Pictograme pentru etichete",
-  "tag-icons-description": "Arată pictograma fiecărei etichete",
+  "tag-icons-description": "Arată pictograma fiecărei etichete în liste și la editarea unui bon",
   "goal-progress": "Progresul obiectivelor",
   "goal-progress-description": "Procentul atins, pe etichetele de obiective și împrumuturi",
   "subcategory-icon": "Pictograma subcategoriei",
@@ -3331,5 +3331,9 @@
   "expected-amount": "Suma așteptată {}",
   "lines-add-up-to-typed": "Liniile însumează {}; suma ta este de {}.",
   "scale-items-to-typed": "Scalează articolele la suma ta",
-  "scale-items-to-typed-description": "Înmulțește fiecare linie cu suma ta ÷ totalul bonului. Prețurile unitare rămân în nota fiecărei linii."
+  "scale-items-to-typed-description": "Înmulțește fiecare linie cu suma ta ÷ totalul bonului. Prețurile unitare rămân în nota fiecărei linii.",
+  "example-tag-home": "Casă",
+  "example-tag-gift": "Cadou",
+  "changelog-label-line": "Etichete și persoane pe rândul lor",
+  "changelog-label-line-description": "Listele de tranzacții nu mai arată implicit etichetele și persoanele. Al treilea aspect din Setări › Temă și stil › Aspectul listei le arată pe un al doilea rând. Un rând cuprinde cel mult patru, iar +N le numără pe celelalte."
 }

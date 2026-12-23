@@ -6,7 +6,9 @@ import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/pages/transactionsListPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/defaultPreferences.dart' show labelLineLayoutType;
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/settingsContainers.dart';
@@ -18,6 +20,7 @@ import 'package:budget/widgets/transactionEntry/transactionEntryTypeButton.dart'
 import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 /// Opens the list layout sheet as a settings row.
 class TransactionsListLayoutSetting extends StatelessWidget {
@@ -74,12 +77,14 @@ class _TransactionsListLayoutSheetState
     });
   }
 
-  Transaction previewTransaction() {
+  // The layout with a label line shows a note as an icon only. Its preview leaves the note out, so the
+  // example labels fit a narrow screen.
+  Transaction previewTransaction(int layoutType) {
     return Transaction(
       transactionPk: "-1",
       name: "example-transaction".tr(),
       amount: -12,
-      note: "example-note".tr(),
+      note: layoutType == labelLineLayoutType ? "" : "example-note".tr(),
       categoryFk: previewCategory?.categoryPk ?? "-1",
       walletFk: appStateSettings["selectedWalletPk"] ?? "0",
       dateCreated: DateTime.now(),
@@ -89,9 +94,46 @@ class _TransactionsListLayoutSheetState
     );
   }
 
+  int get selectedLayoutType =>
+      appStateSettings["transactionEntryLayoutType"] ?? 0;
+
+  // Gives the previews two tags and a person of their own, without the database.
+  Widget withExampleLabels(Widget child) {
+    Tag exampleTag(String nameKey, String colour) => Tag(
+          tagPk: nameKey,
+          name: nameKey.tr(),
+          colour: colour,
+          dateCreated: DateTime(2000),
+          order: 0,
+          archived: false,
+        );
+    List<Tag> tags = [
+      exampleTag("example-tag-home", "0xFF42A5F5"),
+      exampleTag("example-tag-gift", "0xFFEC407A"),
+    ];
+    Person person = Person(
+      personPk: "-1",
+      name: "Ana",
+      colour: "0xFF66BB6A",
+      dateCreated: DateTime(2000),
+      order: 0,
+      archived: false,
+    );
+    return MultiProvider(
+      providers: [
+        Provider<AllTags>.value(
+            value: AllTags(list: tags, byTransactionPk: {"-1": tags})),
+        Provider<AllPeople>.value(
+            value: AllPeople(list: [person], byTransactionPk: {
+          "-1": [person]
+        })),
+      ],
+      child: child,
+    );
+  }
+
   Widget layoutCard(int layoutType) {
-    bool selected =
-        (appStateSettings["transactionEntryLayoutType"] ?? 0) == layoutType;
+    bool selected = selectedLayoutType == layoutType;
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
       child: Tappable(
@@ -126,7 +168,7 @@ class _TransactionsListLayoutSheetState
               containerColor: Colors.transparent,
               openPage: Container(),
               category: previewCategory ?? previewPlaceholderCategory(),
-              transaction: previewTransaction(),
+              transaction: previewTransaction(layoutType),
               layoutTypeOverride: layoutType,
             ),
           ),
@@ -156,8 +198,15 @@ class _TransactionsListLayoutSheetState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        layoutCard(0),
-        layoutCard(1),
+        withExampleLabels(
+          Column(
+            children: [
+              layoutCard(0),
+              layoutCard(1),
+              layoutCard(labelLineLayoutType),
+            ],
+          ),
+        ),
         SizedBox(height: 8),
         SettingsContainer(
           title: "transaction-actions".tr(),
@@ -194,13 +243,16 @@ class _TransactionsListLayoutSheetState
               ? Icons.image_outlined
               : Icons.image_rounded,
         ),
-        settingSwitch(
-          "transactionEntryShowPeople",
-          "show-people",
-          "show-people-description",
-          appStateSettings["outlinedIcons"]
-              ? Icons.people_outlined
-              : Icons.people_rounded,
+        AnimatedExpanded(
+          expand: selectedLayoutType == labelLineLayoutType,
+          child: settingSwitch(
+            "transactionEntryShowPeople",
+            "show-people",
+            "show-people-description",
+            appStateSettings["outlinedIcons"]
+                ? Icons.people_outlined
+                : Icons.people_rounded,
+          ),
         ),
         settingSwitch(
           "transactionEntryShowObjectivePercentage",

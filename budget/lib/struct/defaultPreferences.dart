@@ -49,7 +49,8 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "widgetBudgetPk": null,
     // Read only to migrate older settings into transactionEntryLayoutType.
     "nonCompactTransactions": false,
-    // Transaction rows (Cashew's keys): 0 is compact, 1 adds a note line.
+    // Transaction rows (Cashew's key): 0 is compact, 1 adds a note line. Cashcaval's own 2 is compact
+    // with a second chip line for tags and people. 7.1.1 and older draw it as 0.
     "transactionEntryLayoutType": 0,
     // 0 marks typed transactions with an action button beside the category
     // icon. 1 expands a row on tap to show its actions.
@@ -66,7 +67,7 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "androidFloatingTabBar": false,
     "transactionEntryShowTime": true,
     "transactionEntryShowTagIcon": true,
-    // Shows the @people chips of a transaction in lists.
+    // Shows the @people chips of a transaction in lists, in layout 2.
     "transactionEntryShowPeople": true,
     "transactionEntryShowObjectivePercentage": true,
     "useSubcategoryIcon": false,
@@ -604,6 +605,10 @@ attemptToMigrateCustomNumberFormattingSettings() {
         "Error migrating setting long term loans amounts to 0 " + e.toString());
   }
 }
+
+/// The `transactionEntryLayoutType` that shows tags and people, on a second chip
+/// line.
+const int labelLineLayoutType = 2;
 
 /// Returns [settings] with `transactionEntryLayoutType` taken from the older
 /// `nonCompactTransactions` switch when the newer key has no value yet.

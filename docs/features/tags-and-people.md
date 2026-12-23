@@ -82,7 +82,7 @@ The starting point of the design in §4. File and widget names are those of that
   for links found in the text (`extractLinks`). The text is a plain string in `transactions.note`
   (`NOTE_LIMIT` 500). Nothing reads `#`.
 - **Entries**: `UserTagChip` in `transactionEntryTag.dart` draws a tag in its colour, with its icon or emoji
-  when "tag icons" is on, else as `#name`.
+  when "tag icons" is on, else as `#name`. §4.6 says which list layout shows them.
 - **Filters** (`transactionFilters.dart`, `TransactionFiltersSelection`, used by Transactions search,
   Calendar and account details): the tags row is a `SelectChips` of all tags, multi-select. The same
   file has rows for accounts, budgets (included and excluded), goals, loans and categories, plus the
@@ -309,8 +309,9 @@ People behave as tags do, with `@`:
 - **People page** (a `morePagePeople` tile next to Tags on the More page, TP-20): the tags page of §4.5 for people. TP-21 is its empty state.
   Its editor (TP-22) has the name, colour and icon or emoji, like a tag's. People have no extra fields
   yet (§8 explains where they would go).
-- **In the app**: entries show people as chips with an `@` after the tags (TP-23); the filter sheet gets a People
-  row (TP-32); the transaction list and the other places that group by tag gain the same for people (§4.6).
+- **In the app**: entries show people as chips with an `@` after the tags (TP-23, in the list layout that
+  §4.6 names); the filter sheet gets a People row (TP-32); the transaction list and the other places that
+  group by tag gain the same for people (§4.6).
 - **Number of people**: a household has tens of them. The same widgets cope with hundreds.
 - **Old notes**: the update reads the `@words` of existing notes by itself (§4.7). `@` and `#` stay apart: a
   `@dan` in the notes is matched only against people, a `#dan` only against tags, and a tag that happens to
@@ -340,14 +341,27 @@ People behave as tags do, with `@`:
 |---|---|---|
 | Transaction page | row (§4.1) | row (§4.1) |
 | Composite editor and item sheet | shared tags row, per-item tags | the same, TP-24 |
-| Transaction entries | chips, colour and icon as today | chips with `@`, after the tags (TP-23) |
+| Transaction entries and receipt item rows, in the third list layout only | chips on a second line | chips with `@`, after the tags (TP-23) |
 | Filter sheet and Transactions search | row (TP-32) | row (TP-32) |
 | Transactions list header | none | none |
 | Summary and totals | the filter sheet's tags (`searchFilters.tagPks`) | `personPks` the same way |
-| Settings › Transactions list layout | "show tag icons" | "show people" (`transactionEntryShowPeople`, on by default) |
+| Settings › List Layout | the third layout; "Tag Icons", which the receipt editor follows too | the third layout; "Show people" (`transactionEntryShowPeople`, on by default), offered while that layout is selected |
 
 "Summary" means the filter sheet that Transactions search, Calendar, account details and the all-transactions
 summary page open (§12, question 15).
+
+**List rows.** `transactionEntryLayoutType` picks the layout of the rows in transaction lists: 0 (compact,
+the default), 1 (with a note line) or 2 (compact, with a second chip line). Only 2 shows tags and people:
+the tags, then the people, on a line of their own under the other chips. TP-23 shows them on one line with the
+other chips, which leaves too little room for each. A row without tags or people has no second line. The items of
+a receipt follow the same layout. The chips of the editors and of other pages don't depend on it.
+
+Each chip line (`ChipLine` in `widgets/transactionEntry/chipLine.dart`) shows at most four chips, or fewer when
+they don't fit, and then a grey "+N" chip that counts the others. Chips keep their natural width. Only a chip that is
+alone on its line, or alone beside "+N", shrinks and ends in an ellipsis.
+
+Layout 2 is Cashcaval's own. Version 7.1.1 and older draw it as layout 0, with tags and people among the
+other chips, and select no card in the List Layout sheet.
 
 ### 4.7 Reading the notes of past transactions (TP-27 … TP-31, TP-39)
 
@@ -938,7 +952,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | TP4 Browsable lists | `widgets/browsableChips.dart`, `widgets/itemPickerSheet.dart`, `widgets/accountPicker.dart`, `widgets/selectCategory.dart`, `widgets/selectChips.dart` | `test/browsable_chips_test.dart`, `test/account_picker_test.dart`, `test/chip_highlight_test.dart` |
 | TP5 Transaction page | `struct/noteLabels.dart`, `widgets/noteLabelWidgets.dart`, `pages/addTransactionPage.dart`, `pages/compositeTransactionPage.dart` | `test/note_labels_test.dart`, `test/note_labels_pages_test.dart`, `test/receipt_review_labels_test.dart` |
 | TP6 Old notes, the CSV switch | `struct/tagsFromNotes.dart`, `pages/tagsFromNotesPage.dart`, `struct/csvNoteLabels.dart`, `widgets/importCSVNoteLabels.dart` | `test/tags_from_notes_test.dart`, `test/tags_from_notes_pages_test.dart` |
-| TP7 Filters, chips in lists | `pages/transactionFilters.dart`, `widgets/transactionEntry/transactionEntryTag.dart` | `test/people_filters_test.dart` |
+| TP7 Filters, chips in lists | `pages/transactionFilters.dart`, `widgets/transactionEntry/transactionEntryTag.dart`, `widgets/transactionEntry/chipLine.dart`, `widgets/transactionsListLayoutSheet.dart` | `test/people_filters_test.dart`, `test/chip_line_test.dart`, `test/label_line_test.dart` |
 
 ---
 

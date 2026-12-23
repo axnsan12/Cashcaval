@@ -2,6 +2,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
 import 'package:budget/pages/objectivesListPage.dart';
+import 'package:budget/struct/defaultPreferences.dart' show labelLineLayoutType;
 import 'package:budget/struct/hashtags.dart' show tagSigil, personSigil;
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/transactionLinks.dart';
@@ -9,12 +10,29 @@ import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/categoryIcon.dart';
+import 'package:budget/widgets/transactionEntry/chipLine.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/infiniteRotationAnimation.dart';
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:flutter/material.dart';
 import 'package:budget/colors.dart';
 import 'package:provider/provider.dart';
+
+/// Returns whether list rows show tags and people: in [layoutType], or in the layout from the settings.
+bool listRowsShowLabels([int? layoutType]) =>
+    (layoutType ?? appStateSettings["transactionEntryLayoutType"]) ==
+    labelLineLayoutType;
+
+/// Returns the chips of the second line of a list row: the transaction's tags, then its people.
+List<Widget> labelChips(BuildContext context, String transactionPk) => [
+      for (Tag tag
+          in Provider.of<AllTags>(context).forTransaction(transactionPk))
+        UserTagChip(tag: tag),
+      if (appStateSettings["transactionEntryShowPeople"] != false)
+        for (Person person
+            in Provider.of<AllPeople>(context).forTransaction(transactionPk))
+          UserPersonChip(person: person),
+    ];
 
 class TransactionEntryTag extends StatelessWidget {
   const TransactionEntryTag({
@@ -28,8 +46,11 @@ class TransactionEntryTag extends StatelessWidget {
     this.shrinkWrap = false,
     this.receiptChip,
     this.nestedUnderTarget = false,
+    this.layoutTypeOverride,
     super.key,
   });
+  // Shows the chips of this layout instead of transactionEntryLayoutType.
+  final int? layoutTypeOverride;
   // Whether the row hangs under its purchase in the list, so the purchase's chip would repeat it.
   final bool nestedUnderTarget;
   final Transaction transaction;
@@ -63,15 +84,10 @@ class TransactionEntryTag extends StatelessWidget {
           .copyWith(colorScheme: getColorScheme(Theme.of(context).brightness)),
       child: Padding(
         padding: const EdgeInsetsDirectional.only(top: 1.0),
-        child: LayoutBuilder(builder: (context, constraints) {
-          double maxWidth = constraints.maxWidth;
-          List<Tag> transactionTags = Provider.of<AllTags>(context)
-              .forTransaction(transaction.transactionPk);
-          List<Person> transactionPeople =
-              appStateSettings["transactionEntryShowPeople"] == false
-                  ? const []
-                  : Provider.of<AllPeople>(context)
-                      .forTransaction(transaction.transactionPk);
+        child: Builder(builder: (context) {
+          List<Widget> labels = listRowsShowLabels(layoutTypeOverride)
+              ? labelChips(context, transaction.transactionPk)
+              : const [];
           AllLinks links = allLinksOf(context);
           Transaction? linkTarget =
               transaction.linkedTransactionFk == null || nestedUnderTarget
@@ -86,13 +102,10 @@ class TransactionEntryTag extends StatelessWidget {
             transaction.objectiveLoanFk != null, //3
             transaction.objectiveFk != null, //4
             showExcludedBudgetTagCheck, //5
-            transactionTags.isNotEmpty, //6
-            receiptChip != null, //7
-            linkTarget != null, //8
-            back != null, //9
-            transactionPeople.isNotEmpty, //10
+            receiptChip != null, //6
+            linkTarget != null, //7
+            back != null, //8
           ];
-          int tagCount = tagsToShow.where((element) => element == true).length;
           List<Widget> tags = [
             // 0
             TransactionTag(
@@ -207,14 +220,6 @@ class TransactionEntryTag extends StatelessWidget {
               name: "excluded".tr(),
             ),
             // 6
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (Tag tag in transactionTags)
-                  Flexible(child: UserTagChip(tag: tag)),
-              ],
-            ),
-            // 7
             TransactionTag(
               color: Theme.of(context).colorScheme.tertiary,
               name: receiptChip ?? "",
@@ -230,35 +235,24 @@ class TransactionEntryTag extends StatelessWidget {
               ),
             ),
           ];
-          if (tagsToShow[8] || tagsToShow[9]) {
+          if (tagsToShow[7] || tagsToShow[8]) {
             tags.addAll(linkChips(context, linkTarget, back));
           } else {
             tags.addAll([SizedBox.shrink(), SizedBox.shrink()]);
           }
-          // 10
-          tags.add(Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (Person person in transactionPeople)
-                Flexible(child: UserPersonChip(person: person)),
-            ],
-          ));
-          // The receipt and link chips lead the row, and the people follow the tags.
-          List<int> order = [7, 8, 9, 0, 1, 2, 3, 4, 5, 6, 10];
-          // work in preogress...
-          // if maxwidth > maxWidth/tagCount, wrap in flexible, otherwise dont
+          // The receipt and link chips lead the row.
+          List<int> order = [6, 7, 8, 0, 1, 2, 3, 4, 5];
+          List<Widget> chips = [
+            for (int i in order)
+              if (tagsToShow[i]) tags[i]
+          ];
           return Column(
             mainAxisAlignment: MainAxisAlignment.start,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisSize:
-                    shrinkWrap ? MainAxisSize.min : MainAxisSize.max,
-                children: [
-                  for (int i in order)
-                    if (tagsToShow[i]) Flexible(child: tags[i])
-                ],
-              ),
+              // Widens the column to the room available, so the chips start at its start edge.
+              if (shrinkWrap == false) SizedBox(width: double.infinity),
+              ...chipLines(chips, labels),
               if (transaction.sharedKey != null ||
                   transaction.sharedStatus == SharedStatus.waiting)
                 SharedBudgetLabel(transaction: transaction),
@@ -286,7 +280,7 @@ String linkChipName(Transaction target, String rowName) {
 String backChipName(String money) => "↩ " + "amount-back".tr(args: [money]);
 
 extension on TransactionEntryTag {
-  // The chips of a link, in tag slots 8 and 9: on a refund, the purchase it belongs to (its date
+  // The chips of a link, in tag slots 7 and 8: on a refund, the purchase it belongs to (its date
   // alone when the refund has the purchase's title); on a purchase, what came back. A tap on the
   // refund's chip opens the purchase.
   List<Widget> linkChips(BuildContext context, Transaction? target, double? back) {
@@ -296,7 +290,7 @@ extension on TransactionEntryTag {
     String money(double amount) => convertToMoney(wallets, amount.abs(),
         currencyKey: account?.currency, decimals: account?.decimals);
     return [
-      // 8
+      // 7
       target == null
           ? SizedBox.shrink()
           : GestureDetector(
@@ -307,7 +301,7 @@ extension on TransactionEntryTag {
                 name: linkChipName(target, transaction.name),
               ),
             ),
-      // 9
+      // 8
       back == null
           ? SizedBox.shrink()
           : KeyedSubtree(
