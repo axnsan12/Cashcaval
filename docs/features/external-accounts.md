@@ -54,10 +54,10 @@ Cashcaval's accounts and transactions stay as they are.
    duplicated.
 3. A user connects their bank through Enable Banking. New bank rows arrive a few times a day on their
    own, and at once when the user opens the app.
-4. A user's bank app sends a notification for each card payment. Cashcaval quietly puts the payment in the
-   user's review list, or, if the user chooses, asks at once or adds it right away. When the bank books
-   the payment two days later, Cashcaval links the booked row to the same transaction instead of adding a
-   second one.
+4. A user's bank app sends a notification for each card payment. Cashcaval adds the payment right away,
+   and asks for the category only when it doesn't know it. If the user chooses, it asks about every
+   payment, or leaves them for review. When the bank books the payment two days later, Cashcaval links the booked row to the same transaction
+   instead of adding a second one.
 5. A user's card has no API and no CSV export. The user scrolls its list in the issuer's app while
    Cashcaval reads it.
 6. A user splits bills in Splitwise and invests with a broker that has an API. Cashcaval's accounts for
@@ -190,9 +190,9 @@ of a statement, a period or a balance.
   account, review count and source health, plus "Review all". This page replaces the debug-only
   "Notification Transactions" entry in `pages/settingsPage.dart`.
 - **Transaction page**: a chip "Seen by Northbank card · Bank · Notif" (EA-30).
-- **Android notifications**: new transactions with Add and Edit actions, only for accounts set to
-  "Ask me" or "Add at once" (EA-17; the default posts none), renewal reminders,
-  sources that stopped working.
+- **Android notifications**: new transactions with Add and Edit actions, for the payments that Cashcaval
+  asks about (EA-17), renewal reminders, sources that stopped working.
+- **When the app opens**: a sheet for each payment that Cashcaval still asks about (EA-47).
 
 ### 5.2 Linking an external account (EA-02, EA-03)
 
@@ -231,7 +231,7 @@ Rules:
 5. **Coverage**: a strip for the last six months, one line per source. Days that a complete source
    covers are filled in. It explains where the balance check can start.
 6. **Settings**: Balance in the bank app (the offset, EA-38); Match from; Link automatically (on by
-   default); "New transactions from notifications": Review later (default), Ask me, or Add at once;
+   default); "New transactions from notifications": Add directly (default), Ask me, or Review later;
    Balance history (EA-40); Upload statement; Unlink (EA-36).
 
 ### 5.4 Sources
@@ -430,19 +430,68 @@ Cashcaval's, so a user who had it grants it again.
    transactions, such as login codes and offers.
 4. **Route**: "Card ••4821 → Northbank card". Several external accounts can share one app, each with
    its own number. Without a number field, every match goes to this account.
-5. **New transactions**: Review later (the default), Ask me, or Add at once (the account setting of
-   §5.3).
+5. **New transactions**: Add directly, Ask me, or Review later (the account setting of §5.3).
 
-**New rows** (EA-17). What happens to a row with no match depends on the account's setting:
+**New rows** (EA-17, EA-47). What happens to a row that isn't linked depends on the account's setting:
 
-- **Review later** (default): the row goes silently into the account's review list (Unmatched,
-  §5.6), and the review count on the account card goes up. Cashcaval posts no system notification.
-- **Ask me**: Cashcaval posts "Northbank card · −23.40 ZipRide" with "Add" and "Edit". "Add" creates the
-  transaction with the renamed merchant and its category (rename rule, else associated titles, else
-  the template's default category). "Edit" opens the prefilled add page, like Cashew's "Edit
-  Transaction Before Adding".
-- **Add at once**: Cashcaval adds the transaction the same way and posts "Added −23.40 ZipRide" with
-  "Undo".
+- **Add directly**: Cashcaval adds the transaction as soon as the bank's notification arrives, also
+  while Cashcaval is closed, and posts nothing. The transaction gets the renamed merchant, and its
+  category from the rename rule, else associated titles, else the template's default category. When
+  none of them gives a category, or when the matching engine has a suggestion for the payment, Cashcaval
+  asks, as with "Ask me". A suggestion means that Cashcaval may have the payment already: a bill that is
+  due, the other side of a transfer, or a transaction typed under another title.
+- **Ask me**: Cashcaval asks about every new row.
+- **Review later**: the row stays in the external account, under Unmatched (§5.6), and nothing is added
+  to the Cashcaval account. The review count on the account card goes up. Cashcaval posts nothing.
+
+**Asking** (`newRowAsks.dart`). Cashcaval asks in two places at once, and an answer in either one settles
+both:
+
+- **A system notification** (EA-17): "Northbank card · −23.40 ZipRide" with "Add" and "Edit". Its text
+  gives the category, or says that the payment may already be in Cashcaval. "Add" creates the transaction
+  with the renamed merchant and its category, and opens the prefilled add page (EA-26) when no category is
+  known. "Edit" and a tap on the notification open the add page. A notification can be older than what the
+  user did since: when the payment is linked, ignored or voided by then, all three open what became of it
+  and say so, and add nothing.
+- **A sheet when the app opens** (EA-47): Cashew's category picker with the payment above it. Picking a
+  category adds the payment, and associated titles remember the category, so "Add directly" doesn't ask
+  about that merchant again. A payment whose category is known has "Add to Transport" as well. "Edit"
+  opens the add page.
+
+The sheet opens once nothing else covers the app's main pages: on start and on resume, when a
+notification is read while the app is open, or when the last page over them closes. It waits while the
+app is locked, during onboarding and before a restart. Of the dialogs of one start, those that open first (the changelog,
+Cashew's attachments, the support dialog) come before it. The later ones, the backup reminder and the
+offer of tags from notes, wait until the questions are answered, because a payment that just happened matters more than a
+reminder that can come at any time. A tapped notification answers its own row, so the app opens on that
+row alone, and the other waiting rows follow when the user is back on the main pages.
+
+Up to three waiting rows come one after another ("1 of 3"). More of them, such as after a few days
+away, get a single popup, "5 New Transactions", with "Review Now" and "Review Later". "Review Now" opens
+the review queue on Suggested when one of the rows has a suggestion, else on Unmatched. Closing the sheet,
+or "Review Later", skips the row: nothing is added, the notification goes away, and the row waits in the
+review queue, under Suggested when it has a suggestion, else under Unmatched. A row that the user links,
+adds or ignores elsewhere isn't asked about anymore, and its notification goes away. The setting applies to
+the first notification of a payment, so a second app that reports the same one doesn't ask again.
+
+**A payment with a candidate.** The user may have typed the payment already. The matching engine runs for
+the waiting rows right before the sheet, so a payment typed a moment ago is linked and not asked about.
+When the engine only has a suggestion, for example because the title differs, the sheet is "Already in
+Cashcaval?" instead, whether the account is set to "Add directly" or "Ask me": the suggestion card of the
+review queue (§5.6) with its actions, then "Add as New", which goes on to the category, and "Review
+Later". "Add" and a tap on the notification open the same sheet for such a payment.
+
+So each setting falls back to the next: Add directly asks when it doesn't know the category or may have the
+payment already, and a question that the user skips becomes Review later.
+
+A newly linked account starts with Add directly. In the database, an account without a value reads as
+Review later, and nothing marks whether the user chose it, so the app never changes an account's stored
+setting by itself.
+
+The setting applies to every payment that a new notification reports, also when the bank connection
+listed it first. It leaves out a payment that the user already decided on, such as an ignored one, and
+one in another currency whose amount in the account's currency isn't known yet: that row waits under
+Unmatched.
 
 When the user typed the transaction first, the engine links it silently and posts nothing, whatever
 the setting.
@@ -654,10 +703,13 @@ A list per external account, grouped by day like the transactions list:
   differs.
 - **Badges** for the sources that saw it: Bank, Notif, PDF (CSV or XLSX when the account's
   statements are spreadsheet files), Scan, API.
-- **Status**: "pending" for pending rows; void rows struck through.
+- **Status**: a "pending" tag on a payment that the bank itself lists as pending, in its connection or
+  its app; void rows struck through. A notification doesn't tell whether the bank booked the payment, so
+  a payment that only notifications reported carries no status.
 - **Right side**: the amount, and the match state: ✓ Linked, ✓ Added, ? Suggested, • Unmatched,
   ◷ Awaiting statement, ⚠ Conflict, – Ignored. Rows before Match from are faint and carry no state.
-- **Filters**: All, Awaiting, Pending, and one chip per source. Search by merchant or amount.
+- **Filters**: All, Awaiting, Pending while the bank lists any payment as pending, and one chip per
+  source. Search by merchant or amount.
   Rows to review are the review queue's (§5.6), so the list has no filter for them.
 
 **Detail** (EA-23):
@@ -665,7 +717,8 @@ A list per external account, grouped by day like the transactions list:
 - **Merged values**: event and booking dates, amount (with the original amount and rate for FX),
   merchant, note, status.
 - **Seen by**: one card per source row with its own values, its raw text (expandable) and when it
-  arrived. Values that disagree are marked ("Notification said 23.00").
+  arrived. Values that disagree are marked ("Notification said 23.00"). A notification's card shows no
+  status.
 - **In Cashcaval**: the linked Cashcaval entry (§9): a transaction row, or a composite's header row with its
   items (a tap opens it), and how it was linked: "Linked automatically: same amount, same day, names
   agree" or "You linked it on Dec 3". Actions: Change, Unlink. A row without a link shows its
@@ -982,13 +1035,14 @@ enum ExternalKeptCopy { none, original, decrypted }
 
 enum ExternalSourceStatus { active, paused, needsSetup, needsAttention, expired }
 
+// A notification's row is stored as pending until a row of another source joins it (§7.2.4).
 enum ExternalRowStatus { booked, pending, voided }
 
 enum ExternalImportStatus { applied, removed }
 
 enum ExternalTotalsCheck { notApplicable, passed, failed, acceptedByUser }
 
-// What happens to a new notification or scan row that matches no Cashcaval transaction.
+// What happens to a new notification row that matches no Cashcaval transaction.
 enum ExternalNewRowAction { review, ask, addAtOnce }
 
 enum ExternalMatchKind {
@@ -1041,7 +1095,8 @@ class ExternalAccounts extends Table {
   // Transactions dated earlier are listed but never queued or used by the balance check.
   DateTimeColumn get matchFrom => dateTime()();
   BoolColumn get autoLink => boolean().withDefault(const Constant(true))();
-  // Review later by default: new rows wait in the review list, with no system notification.
+  // What happens to new notification rows. Linking an account stores "Add directly"; the column's
+  // default is "Review later".
   IntColumn get newRowAction =>
       intEnum<ExternalNewRowAction>().withDefault(const Constant(0))();
   // What the bank's app shows. The amounts it adds are in external_balance_offsets.
@@ -1492,6 +1547,7 @@ from1003To1004: (m, schema) async {
 | Gemini suggestions not yet confirmed or rejected, the fingerprints of rejected ones (the newest 2,000), and what the last request of each account asked about | App-private file `externalGeminiSuggestions.json` (the browser's local storage on the web); suggestions expire after 30 days, and everything of an account goes when the account is unlinked on this device. Android's backup rules leave the file out | Gemini's output is not deterministic, so it stays out of the synced tables, which every device must compute alike (§6.1, principle 3) |
 | Notification queue, recent notifications per app | Native app-private SharedPreferences file `CashcavalNotificationQueue` | Raw text of the user's notifications, including ones that are not transactions |
 | Notifications that failed to parse, per source | SharedPreferences key `externalNotificationFailures`, outside `userSettings` | The same; kept 30 days, never synced |
+| The new rows that wait for the user's answer (EA-17, EA-47) | SharedPreferences keys `externalNewRowAsk:<external transaction>`, outside `userSettings` | Only the phone that reads the notifications asks. A key for each row, because the app and the background job write from two isolates |
 | Fetch counters, "back off until", last user-present fetch, per bank | SharedPreferences key `externalFetchState`, outside `userSettings` | Per device and day; neither synced nor backed up |
 | Scan session state | Memory | Transient |
 
@@ -1667,7 +1723,7 @@ writes.
 | Amount, original amount and currency | The first row that has it, in the order: PSD2 booked, statement, API, PSD2 pending, scan, notification |
 | Event date | A row with a known time (a notification); else the first true event date in the order scan, PSD2, statement; else the earliest booking date |
 | Booking date | PSD2 booked, then statement |
-| Status | Voided when the first row in amount order is voided; else booked when any row is booked; else pending |
+| Status | Voided when the first row in amount order is voided; else booked when any row is booked; else pending. A notification's row is stored as pending. `pendingAtBank` (`linkState.dart`) tells a payment that the bank lists as pending from one that only notifications reported, and every page asks it |
 | Counterparty | The first non-empty one in the order scan, PSD2, statement, notification, API. Scans carry the bank's cleaned names |
 | Display name, rename rule | The first rule hit, trying rows in counterparty order; else the fallback name of the chosen counterparty (rename plan §6.7) |
 | MCC | Any row that has one |
@@ -1823,6 +1879,10 @@ into `dismissedConflicts`.
   for any other row, `row.amount`.
 - `includesPending(row)`: true for `expected` and `interimAvailable`, and for shown values when
   `shownIncludesPending` is set.
+- A row for which it is false holds booked payments only. It leaves out the payments that the bank
+  lists as pending, those booked after its day, and those that only notifications reported and whose
+  posting delay (§7.7) runs past its day. After the delay, a payment from a notification counts as
+  booked.
 - Nothing is stored converted. Changing the limit history changes the balances computed from old
   rows at once, and every device computes the same values.
 - Defaults when an account is linked: a card gets `availableCredit` with `offsetAppliesTo` = {reading,
@@ -1847,8 +1907,8 @@ Steps:
 1. **What to compare.** With no balance row, the result is "Can't check". Otherwise:
    - When `b` is a reading, or complete sources cover the days from `t` to now, Cashcaval carries `b`
      forward: the bank value is `balanceOf(b)` plus the external transactions with an event time
-     after `t`, pending ones included (and, when `includesPending(b)` is false, pending ones from
-     before `t` too), and the Cashcaval value is `K(now)`. When the rows after `t` change the value, the
+     after `t`, pending ones included (and, when `includesPending(b)` is false, the ones from before
+     `t` that `b` leaves out too), and the Cashcaval value is `K(now)`. When the rows after `t` change the value, the
      card adds "Expected now" with the carried value. The reading stays the starting point until a
      newer balance row arrives.
    - Otherwise Cashcaval compares `balanceOf(b)` with `K(t)` at `t` only. When `t` is more than 2 days
@@ -1898,11 +1958,13 @@ account "Card".
 
 | Row | Source | Arrives | Values |
 |---|---|---|---|
-| N1 | Notification | Nov 3, 18:42 | "Card ••4821: 23.40 RON paid at ZIPRIDE*TRIP". Event Nov 3, 18:42 (time known); −23.40; merchant key `ZIPRIDE*TRIP`; pending |
+| N1 | Notification | Nov 3, 18:42 | "Card ••4821: 23.40 RON paid at ZIPRIDE*TRIP". Event Nov 3, 18:42 (time known); −23.40; merchant key `ZIPRIDE*TRIP`. Stored as pending, which the pages don't show |
 | P1 | PSD2 | Nov 5 | `entry_reference` 771204, DBIT 23.40, `transaction_date` Nov 3, `booking_date` Nov 5, text "POS 03/11/2026 ZIPRIDE*TRIP AMSTERDAM NL". Merchant key `ZIPRIDE*TRIP` (country and city stripped); booked |
 | S1 | Statement | Dec 2 | Line "03.11 05.11 ZIPRIDE*TRIP AMSTERDAM 23.40". Event Nov 3, booking Nov 5 |
 
-- N1 founds E1 = `e-<N1>`, pending.
+- N1 founds E1 = `e-<N1>`. With "Add directly" and a rename rule that puts ZipRide in Transport, Cashcaval
+  adds the transaction "ZipRide" −23.40 at 18:42 and records it as E1's decision. Without a known
+  category, or with a suggested match, it asks, and E1 gets its decision from the answer.
 - P1: E1 is the only candidate. Same direction, same amount, both true event dates on Nov 3,
   similarity 1.0, cost −3.0. P1 joins E1. E1 becomes booked, takes P1's amount, and keeps N1's event
   time.
@@ -1916,8 +1978,8 @@ CAFE LUNA. Nov 5: PSD2 rows P2 and P3, both −9.50, event date Nov 4.
 - N2 founds E2. N3 cannot join E2, which already has a notification row, so it founds E3.
 - P2 and P3 each fit E2 and E3 at the same cost (−3.0). The tie goes by row key and external key, so
   each joins a different one, and every device picks the same pairs.
-- If only P2 had come (the second payment declined), E3 would stay pending. Once a complete import
-  covers Nov 9 (Nov 4 plus 5 days), E3 shows "Not confirmed by the bank".
+- If only P2 had come (the second payment declined), E3 would keep its notification row alone. Once a
+  complete import covers Nov 9 (Nov 4 plus 5 days), E3 shows "Not confirmed by the bank".
 
 **Example 3: foreign currency.** Nov 12, 19:05, notification N4: "Card ••4821: 12.00 EUR paid at
 BOOKNOOK LISBOA". Its row has no RON amount and an original amount of −12.00 EUR. Nov 14, PSD2 row
@@ -1994,7 +2056,7 @@ interimAvailable}.
 - Dec 14, 09:30, the user records 3,715.40 (EA-39). `offsetAt(Dec 14)` is 5,000.00, so the balance is
   3,715.40 − 5,000.00 = −1,284.60. `K(09:30)` is −1,272.10, so `d0` = −12.50, explained by X5 as in
   Example 7.
-- At 18:00 a notification brings "Café Luna" −9.50 (pending), and the user enters it in Cashcaval. The
+- At 18:00 a notification brings "Café Luna" −9.50, and Cashcaval adds it. The
   check carries the reading forward: −1,284.60 − 9.50 = −1,294.10 against `K(18:00)` = −1,281.60.
   The difference is still 12.50 and still X5.
 - An older reading of Feb 10, 2026 typed as 1,840.00 used the limit of that day: 1,840.00 − 3,000.00
@@ -2223,9 +2285,9 @@ confirms the preview of parsed rows before anything is stored.
 - Otherwise the service enqueues a unique one-time WorkManager job (`CashcavalBackgroundWorker`) with a
   10-second delay, which batches bursts. Expedited work can't be delayed, so the job is ordinary
   work. The job starts a Flutter engine without a UI at the Dart entry point `cashcavalBackgroundMain`,
-  which drains the queue, parses, writes rows, merges and matches, and posts a notification only for
-  accounts set to "Ask me" or "Add at once" (EA-17). A notification that arrives while a job runs
-  makes the job run once more when it ends.
+  which drains the queue, parses, writes rows, merges and matches. It then adds the transactions of
+  accounts set to "Add directly" and posts a notification for each row it asks about (EA-17); the
+  sheet of EA-47 opens with the app. A notification that arrives while a job runs makes the job run once more when it ends.
 - Some vendors stop background services to save battery. The notification setup links to Android's
   battery optimisation settings and explains why.
 
@@ -2342,7 +2404,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA5 Matching | `matching.dart`, `matchRunner.dart`, `links.dart`, `linkState.dart`, `decisions.dart`, `entryCallbacks.dart`, `postingDelay.dart`, `previewMatches.dart`, `statementRates.dart` | `test/external_matching_test.dart`, `test/external_match_runner_test.dart`, `test/posting_delay_test.dart`, `test/statement_rates_test.dart` |
 | EA5 The review queue | `reviewQueue.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart`, `widgets/externalTransactionChip.dart` | `test/review_queue_test.dart`, `test/add_from_external_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/home_review_queue_test.dart` |
 | EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart` |
-| EA7 Notifications | `notificationTemplate.dart`, `notificationSource.dart`, `notificationRuntime.dart`, `notificationDiagnostics.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationTemplatePage.dart`, `notificationSourcePage.dart`; `CashcavalNotificationListener.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_template_test.dart`, `test/notification_source_test.dart`, `test/notification_pages_test.dart` |
+| EA7 Notifications | `notificationTemplate.dart`, `notificationSource.dart`, `notificationRuntime.dart`, `newRowAsks.dart`, `notificationDiagnostics.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationTemplatePage.dart`, `notificationSourcePage.dart`, `newRowPrompt.dart`; `CashcavalNotificationListener.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_template_test.dart`, `test/notification_source_test.dart`, `test/notification_pages_test.dart`, `test/new_row_prompt_test.dart` |
 | EA8 Enable Banking | `enableBanking/`; `enableBankingSetupPage.dart`, `bankConsentPage.dart`, `bankAccountsMappingPage.dart`, `bankAccountPicker.dart`, `bankSourcePage.dart`; `KeystoreSigner.kt`; the callback page and the IP echo in `server/cashcaval-site/` | `test/enable_banking_client_test.dart`, `test/enable_banking_fetch_test.dart`, `test/psd2_rows_test.dart`, `test/bank_pages_test.dart` |
 | EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `patternSafety.dart`, `struct/gemini/digitMask.dart`, `struct/gemini/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/pattern_safety_test.dart` |
 | EA9a Sending a file to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/diagnostics/`, `widgets/diagnosticsSheet.dart`, `statementDiagnostics.dart` | `test/diagnostics_envelope_test.dart`, `test/diagnostics_sheet_test.dart` |
@@ -2464,7 +2526,7 @@ sync like other Cashcaval data. The user grants notification access in Android's
 | Vendors that stop background work | Late notifications and fetches | Battery settings hint; fetch on app start; queued notifications are processed later, not lost |
 | Restricted settings on an APK install | The scan's switch stays greyed out on Android 13 and later | EA-18 says where "Allow restricted settings" is |
 | Two devices act as fetching device after a restore | Double fetches, wasted bank reads | Fetch only where `device_id` equals this device's `clientID`; others show "Set up here" |
-| Notification transactions plus hand-typed ones | Duplicates in Cashcaval | "Review later" is the default, so nothing is added unasked; with "Add at once", the engine links a typed one when it exists, otherwise "Possible duplicate in Cashcaval" |
+| Notification transactions plus hand-typed ones | Duplicates in Cashcaval | The engine links a transaction the user typed first when the amount, day and name agree. With another name, the engine suggests the pair, and "Add directly" and "Ask me" show it before they add anything (EA-47). A transaction typed after its payment was added is a second one, which the user deletes |
 | PSD3 and the Payment Services Regulation | The 4-a-day and 180-day figures may change | They are constants in `enableBanking/ebSources.dart` and `ebConsent.dart` |
 | A service closes or changes its API, or needs a paid plan (a broker, Splitwise) | That source stops updating, or never ships | One adapter per service, each after its terms are checked; "Coming later" until then; the source shows the error and keeps its rows |
 | The offset is out of date (a limit change not recorded) | Every reading differs by the same amount | When readings since a date all differ by one round amount, the card asks "Did the limit change?" and opens EA-38 |
@@ -2490,10 +2552,11 @@ sync like other Cashcaval data. The user grants notification access in Android's
 5. **Raw payload retention [EA1].** **Decided:** raw payloads are kept for good.
 6. **API authentication [EA11].** **Decided:** the user pastes a personal API key per service. Cashcaval
    registers no OAuth application with any service and ships no secret.
-7. **Default for new notification transactions [EA7].** **Decided:** "Review later". A new row
-   without a match is queued silently in the account's review list (Unmatched), and no system
-   notification is posted. "Ask me" (a notification with Add and Edit) and "Add at once" (with Undo)
-   are choices per account.
+7. **Default for new notification transactions [EA7].** **Decided:** "Add directly", with no system
+   notification. "Ask me" (a notification, and a sheet when the app opens) and "Review later" (the row
+   stays in the external account) are choices per account. A payment without a known category is asked
+   about rather than added to a catch-all category, and so is a payment that Cashcaval may have already. A
+   question that the user skips becomes Review later.
 8. **Automatic links by default [EA5].** **Decided:** on, with the conservative rule of §7.4.3.
 9. **Gemini [EA9].** **Decided:** only on request, everywhere: templates, reconciliation and any
    later use. Never in the background (§7.8, §11.2).

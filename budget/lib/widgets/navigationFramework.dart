@@ -32,10 +32,12 @@ import 'package:budget/pages/walletDetailsPage.dart';
 import 'package:budget/pages/creditDebtTransactionsPage.dart';
 import 'package:budget/struct/exchangeRateUpdates.dart';
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/pages/tagsFromNotesPage.dart' show offerNotesAfterUpgrade;
+import 'package:budget/pages/tagsFromNotesPage.dart'
+    show offerNotesAfterUpgrade;
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/pinnedTransactions.dart';
+import 'package:budget/pages/external/newRowPrompt.dart';
 import 'package:budget/struct/quickActions.dart';
 import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/settings.dart';
@@ -94,14 +96,16 @@ BuildContext liveContext(BuildContext context) =>
     context.mounted ? context : navigatorKey.currentContext ?? context;
 
 // Returns once the page of `context` has been in front for a second, with no dialog, sheet or page
-// over it, or false when it is gone.
+// over it and no question about a new bank row on its way, or false when the page is gone.
 Future<bool> untilInFront(BuildContext context) async {
   const Duration step = Duration(milliseconds: 250);
   int inFront = 0;
   while (inFront < 4) {
     await Future.delayed(step);
     if (!context.mounted) return false;
-    inFront = ModalRoute.of(context)?.isCurrent == false ? 0 : inFront + 1;
+    bool covered =
+        ModalRoute.of(context)?.isCurrent == false || newRowPrompts.busy;
+    inFront = covered ? 0 : inFront + 1;
   }
   return true;
 }
@@ -114,6 +118,7 @@ class InitialPageRouteNavigator extends StatelessWidget {
   Widget build(BuildContext context) {
     return Navigator(
       key: navigatorKey,
+      observers: [NewRowPromptObserver()],
       onGenerateRoute: (settings) => PageRouteBuilder(
         pageBuilder: (context, animation, secondaryAnimation) =>
             AnimatedSwitcher(
@@ -502,6 +507,8 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       runQuickActionsPayLoads(context);
       // Cashcaval: offers a receipt photo that came in after Android had ended the app.
       offerLostReceiptPhotos();
+      // Cashcaval: asks about new bank rows once the startup dialogs above had their turn.
+      newRowPrompts.homeIsReady();
       initializeLocalizedMonthNames();
 
       if (entireAppLoaded == false) {
@@ -514,7 +521,10 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
           isChangelogShown == false &&
           isCashewSupportShown == false &&
           isCashewAttachmentsOfferShown == false) {
-        openBackupReminderPopupCheck(context);
+        // Cashcaval: comes after the questions about new bank rows, not on top of them.
+        untilInFront(context).then((inFront) {
+          if (inFront) openBackupReminderPopupCheck(context);
+        });
       }
 
       // Cashcaval: after the upgrade that adds people, tells the user about the people read from the

@@ -1,11 +1,16 @@
 import 'dart:convert';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/external/decisions.dart'
+    show ExternalDraft, draftFromExternal, ignoreExternal;
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/notificationDiagnostics.dart';
+import 'package:budget/struct/external/newRowAsks.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
 import 'package:budget/struct/external/parsedRow.dart';
+import 'package:budget/struct/external/reviewQueue.dart'
+    show ReviewQueue, SuggestionCard, loadReviewQueue;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,19 +20,28 @@ import 'helpers/matching_fixture.dart';
 
 // The bank notification source (EA7): the queue drains into rows that merge with the bank's later
 // booking, a repost makes no second row, card numbers route rows to their accounts, parse failures
-// stay as samples, and each account's setting for new rows decides what Cashcaval posts. Every
-// notification is invented.
+// stay as samples, and each account's setting for new rows decides whether Cashcaval adds a payment,
+// asks about it or leaves it for later. Every notification is invented.
 
 class RecordingNotifier implements NewRowNotifier {
   List<String> asked = [];
-  List<(String, String)> addedRows = [];
+  // The asked ones that Cashcaval may have already.
+  List<String> candidates = [];
+  List<String> withdrawn = [];
 
   @override
-  Future<void> ask(ExternalAccount account, ExternalTransaction row) async =>
-      asked.add(row.counterparty ?? "");
+  Future<void> post(
+    ExternalAccount account,
+    ExternalTransaction row, {
+    required bool candidate,
+  }) async {
+    asked.add(row.counterparty ?? "");
+    if (candidate) candidates.add(row.counterparty ?? "");
+  }
+
   @override
-  Future<void> added(ExternalAccount account, ExternalTransaction row, String transactionPk) async =>
-      addedRows.add((row.counterparty ?? "", transactionPk));
+  Future<void> withdraw(String externalTransactionPk) async =>
+      withdrawn.add(externalTransactionPk);
 }
 
 class MemoryDiagnostics implements NotificationDiagnostics {
@@ -50,6 +64,7 @@ void main() {
   late MatchingFixture f;
   late FakeBridge bridge;
   late RecordingNotifier notifier;
+  late NewRowAsks asks;
   late NotificationFailures failures;
   late String templatePk;
   int seq = 0;
@@ -80,6 +95,18 @@ void main() {
     f.account = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
   }
 
+  // Saves the template again without a default category, as the template builder does.
+  Future<void> useTemplateWithoutCategory() async {
+    ExternalParseTemplate stored = (await f.db.externalAccountsDao.getTemplate(templatePk))!;
+    await f.db.externalAccountsDao.saveNotificationTemplate(
+      templatePk: templatePk,
+      name: stored.name,
+      appPackage: app,
+      definition: Map<String, Object?>.from(jsonDecode(stored.definition) as Map)
+        ..remove("defaultCategoryFk"),
+    );
+  }
+
   Future<NotificationDrainResult> drain({
     Future<bool> Function()? shouldStop,
     NotificationDiagnostics? diagnostics,
@@ -89,7 +116,7 @@ void main() {
         deviceId: device,
         bridge: bridge,
         failures: failures,
-        notifier: notifier,
+        asks: asks,
         shouldStop: shouldStop,
         diagnostics: diagnostics,
       );
@@ -104,6 +131,7 @@ void main() {
     await f.setUp();
     bridge = FakeBridge();
     notifier = RecordingNotifier();
+    asks = NewRowAsks(failures.prefs, notifier);
     List<NotificationToken> tokens = notificationTokens("Northbank\n$sample");
     int at(String t) => tokens.indexWhere((x) => x.text == t);
     MarkedNotificationTemplate template = buildMarkedTemplate(
@@ -211,13 +239,13 @@ void main() {
     expect(failures.of(second.externalSourcePk).map((n) => n.text), kept.map((n) => n.text));
   });
 
-  test('with Review later, a new row waits under Unmatched and nothing is posted', () async {
-    expect(f.account.newRowAction, ExternalNewRowAction.review);
+  test('with Review later, a new row stays in the external account and nothing is posted', () async {
+    await setAction(ExternalNewRowAction.review);
     bridge.queue = [note(sample, DateTime(2026, 12, 3, 18, 42))];
     NotificationDrainResult result = await drain();
     expect(result.newRows, 1);
     expect(notifier.asked, isEmpty);
-    expect(notifier.addedRows, isEmpty);
+    expect(await f.db.select(f.db.transactions).get(), isEmpty);
     expect(await f.matchOf("ZIPRIDE"), isNull);
   });
 
@@ -230,23 +258,253 @@ void main() {
     ];
     await drain();
     expect(notifier.asked, ["CAFE LUNA"]);
-    expect(notifier.addedRows, isEmpty);
+    expect(await f.db.select(f.db.transactions).get(), hasLength(1));
     expect((await f.matchOf("ZIPRIDE"))?.entryRef, isNotNull);
   });
 
-  test('Add at once adds the transaction with the template\'s category and posts it', () async {
-    await setAction(ExternalNewRowAction.addAtOnce);
+  test('a new account adds payments directly with the template\'s category, and posts nothing',
+      () async {
+    expect(f.account.newRowAction, ExternalNewRowAction.addAtOnce);
     bridge.queue = [note(sample, DateTime(2026, 12, 3, 18, 42))];
     await drain();
     expect(notifier.asked, isEmpty);
-    expect(notifier.addedRows, hasLength(1));
-    Transaction added = await (f.db.select(f.db.transactions)
-          ..where((t) => t.transactionPk.equals(notifier.addedRows.single.$2)))
-        .getSingle();
+    Transaction added = await f.db.select(f.db.transactions).getSingle();
     expect(added.amount, -23.40);
     expect(added.categoryFk, "transport");
     expect(added.walletFk, "card");
     expect((await f.decisionOf("ZIPRIDE"))?.kind, ExternalDecisionKind.created);
+  });
+
+  test('Add directly asks about a payment whose category isn\'t known, and adds the others', () async {
+    await useTemplateWithoutCategory();
+    await f.db.into(f.db.associatedTitles).insert(
+          AssociatedTitlesCompanion.insert(title: "Cafe Luna", categoryFk: "food", order: 0),
+        );
+    bridge.queue = [
+      note(sample, DateTime(2026, 12, 3, 18, 42)),
+      note("Card ••4821: 9.50 RON paid at CAFE LUNA", DateTime(2026, 12, 4, 8, 12)),
+    ];
+    await drain();
+    expect(notifier.asked, ["ZIPRIDE*TRIP"]);
+    Transaction added = await f.db.select(f.db.transactions).getSingle();
+    expect((added.amount, added.categoryFk), (-9.50, "food"));
+    ExternalTransaction ride = await f.external("ZIPRIDE");
+    expect(await asks.waiting(), [ride.externalTransactionPk]);
+    // Without an answer, it waits like a row of "Review later".
+    expect((await loadReviewQueue(f.db, f.account)).unmatched.single.pk, ride.externalTransactionPk);
+  });
+
+  test('Add directly asks about a payment that Cashcaval may have already, and adds the others',
+      () async {
+    DateTime now = DateTime.now();
+    DateTime noon = DateTime(now.year, now.month, now.day, 12);
+    // A bill that is due, a payment typed under another title, and one leg of a transfer.
+    await f.cashcaval("bill", "Ride pass", -23.40, noon,
+        paid: false, type: TransactionSpecialType.upcoming);
+    await f.cashcaval("typed", "Breakfast", -9.50, noon);
+    ExternalAccount savings = await f.db.externalAccountsDao.createAccount(
+      walletPk: "savings",
+      currency: "ron",
+      name: "Northbank savings",
+      kind: ExternalAccountKind.bankAccount,
+      matchFrom: DateTime(2026, 10, 1),
+    );
+    await f.notify([MatchingFixture.row(noon, 500, "TRANSFER IN")],
+        accountPk: savings.externalAccountPk);
+    bridge.queue = [
+      note(sample, noon),
+      note("Card ••4821: 9.50 RON paid at CAFE LUNA", noon),
+      note("Card ••4821: 500.00 RON paid at OWN TRANSFER", noon),
+      note("Card ••4821: 61.18 RON paid at BOOKNOOK", noon),
+    ];
+    await drain();
+    expect((await f.matchOf("ZIPRIDE"))?.kind, ExternalMatchKind.markPaidSuggested);
+    expect((await f.matchOf("CAFE LUNA"))?.kind, ExternalMatchKind.suggested);
+    expect((await f.matchOf("OWN TRANSFER"))?.kind, ExternalMatchKind.transferSuggested);
+    List<String> asked = ["ZIPRIDE*TRIP", "CAFE LUNA", "OWN TRANSFER"];
+    expect(notifier.asked, unorderedEquals(asked));
+    expect(notifier.candidates, unorderedEquals(asked));
+    // The sheet shows the suggestion of the review queue, so each of them needs one there.
+    ReviewQueue queue = await loadReviewQueue(f.db, f.account);
+    expect([for (SuggestionCard card in queue.suggested) card.row.x.counterparty], unorderedEquals(asked));
+    List<Transaction> added = await f.db.select(f.db.transactions).get();
+    expect({for (Transaction t in added) t.name.toLowerCase()}, {"ride pass", "breakfast", "booknook"});
+  });
+
+  test('Add directly asks when the known category was deleted', () async {
+    await (f.db.delete(f.db.categories)..where((c) => c.categoryPk.equals("transport"))).go();
+    bridge.queue = [note(sample, DateTime(2026, 12, 3, 18, 42))];
+    await drain();
+    expect(notifier.asked, ["ZIPRIDE*TRIP"]);
+    expect(await f.db.select(f.db.transactions).get(), isEmpty);
+  });
+
+  test('a row waits for an answer until the user gives one, here or elsewhere', () async {
+    await setAction(ExternalNewRowAction.ask);
+    bridge.queue = [
+      note(sample, DateTime(2026, 12, 3, 18, 42)),
+      note("Card ••4821: 9.50 RON paid at CAFE LUNA", DateTime(2026, 12, 4, 8, 12)),
+      note("Card ••4821: 61.18 RON paid at BOOKNOOK", DateTime(2026, 12, 4, 9, 0)),
+    ];
+    await drain();
+    String ride = (await f.external("ZIPRIDE")).externalTransactionPk;
+    String cafe = (await f.external("CAFE LUNA")).externalTransactionPk;
+    String book = (await f.external("BOOKNOOK")).externalTransactionPk;
+    expect((await asks.open(f.db)).map((a) => a.pk), unorderedEquals([ride, cafe, book]));
+    expect(notifier.withdrawn, isEmpty);
+
+    // Ignored in the review queue: it needs no answer anymore, and its notification goes.
+    await ignoreExternal(f.db, cafe);
+    expect((await asks.open(f.db)).map((a) => a.pk), unorderedEquals([ride, book]));
+    expect(notifier.withdrawn, [cafe]);
+
+    await asks.answered(ride);
+    expect(await asks.waiting(), [book]);
+    expect(notifier.withdrawn, [cafe, ride]);
+    expect(await asks.isOpen(f.db, ride), isFalse);
+    expect(await asks.isOpen(f.db, book), isTrue);
+  });
+
+  test('a row that the background job adds stays when the app answers another', () async {
+    await setAction(ExternalNewRowAction.ask);
+    bridge.queue = [note(sample, DateTime(2026, 12, 3, 18, 42))];
+    await drain();
+    String ride = (await f.external("ZIPRIDE")).externalTransactionPk;
+    // The app read the list, and then the job, which has a cache of its own, adds a row.
+    expect(await asks.waiting(), [ride]);
+    SharedPreferences.resetStatic();
+    NewRowAsks job = NewRowAsks(await SharedPreferences.getInstance(), notifier);
+    expect(identical(job.prefs, asks.prefs), isFalse);
+    await job.keep("from-the-job");
+    await asks.answered(ride);
+    expect(await asks.waiting(), ["from-the-job"]);
+    expect(await job.waiting(), ["from-the-job"]);
+  });
+
+  test('a skipped payment isn\'t asked about again when a second app reports it', () async {
+    await setAction(ExternalNewRowAction.ask);
+    ExternalSource wallet = await f.db.into(f.db.externalSources).insertReturning(
+          ExternalSourcesCompanion.insert(
+            externalAccountFk: f.accountPk,
+            kind: ExternalSourceKind.notification,
+            label: "Wallet app",
+          ),
+        );
+    await listen(f.notifications, number: "4821");
+    bridge.queue = [note(sample, DateTime(2026, 12, 3, 18, 42))];
+    await drain();
+    String ride = (await f.external("ZIPRIDE")).externalTransactionPk;
+    expect(notifier.asked, ["ZIPRIDE*TRIP"]);
+    await asks.answered(ride);
+
+    await listen(wallet, number: "4821");
+    await f.db.externalAccountsDao.updateSource(f.notifications.copyWith(deviceId: const Value(null)));
+    bridge.queue = [note(sample, DateTime(2026, 12, 3, 18, 55))];
+    await drain();
+    expect(await externalsOf(f.accountPk), hasLength(1));
+    expect(notifier.asked, ["ZIPRIDE*TRIP"]);
+    expect(await asks.waiting(), isEmpty);
+  });
+
+  test('a draft has no deleted category, and a subcategory comes with its main one', () async {
+    await f.db.into(f.db.categories).insert(CategoriesCompanion.insert(
+        categoryPk: const Value("taxi"),
+        name: "Taxi",
+        order: 0,
+        mainCategoryPk: const Value("transport")));
+    Future<void> title(String categoryPk) async {
+      await f.db.delete(f.db.associatedTitles).go();
+      await f.db.into(f.db.associatedTitles).insert(
+          AssociatedTitlesCompanion.insert(title: "ZIPRIDE", categoryFk: categoryPk, order: 0));
+    }
+
+    await f.notify([MatchingFixture.row(DateTime(2026, 12, 3), -23.40, "ZIPRIDE")]);
+    ExternalTransaction ride = await f.external("ZIPRIDE");
+    Future<(String?, String?)> category() async {
+      ExternalDraft draft = (await draftFromExternal(f.db, ride.externalTransactionPk))!;
+      return (draft.categoryPk, draft.subCategoryPk);
+    }
+
+    await title("taxi");
+    expect(await category(), ("transport", "taxi"));
+    // A rename rule wins over the title until its category is deleted.
+    Future<void> rule(String categoryPk, String? subCategoryPk) async {
+      await f.db.into(f.db.merchantRenameRules).insertOnConflictUpdate(
+            MerchantRenameRulesCompanion.insert(
+              merchantRenameRulePk: const Value("rule"),
+              pattern: "ZIPRIDE",
+              displayName: "ZIPRIDE",
+              origin: RenameRuleOrigin.manual,
+              categoryFk: Value(categoryPk),
+              subCategoryFk: Value(subCategoryPk),
+            ),
+          );
+      await (f.db.update(f.db.externalTransactions)).write(
+        const ExternalTransactionsCompanion(renameRuleFk: Value("rule")),
+      );
+    }
+
+    await rule("food", "taxi");
+    expect(await category(), ("food", null));
+    await rule("gone", null);
+    expect(await category(), ("transport", "taxi"));
+    await title("gone");
+    expect(await category(), (null, null));
+  });
+
+  test('Add directly adds a payment that the bank listed before the notification came', () async {
+    ExternalSource bank = await f.db.externalAccountsDao
+        .sourceOfKind(f.accountPk, ExternalSourceKind.psd2, label: "Northbank");
+    Future<void> fetch(ExternalRowStatus status) async {
+      await ExternalImporter(f.db).apply(ExternalImportRequest(
+        accountPk: f.accountPk,
+        sourcePk: bank.externalSourcePk,
+        rows: [
+          ParsedRow(
+            eventDate: DateTime(2026, 12, 3),
+            bookingDate: status == ExternalRowStatus.booked ? DateTime(2026, 12, 5) : null,
+            amount: -23.40,
+            counterparty: "ZIPRIDE*TRIP",
+            sourceId: "entry-1",
+            status: status,
+          ),
+        ],
+      ));
+    }
+
+    await fetch(ExternalRowStatus.pending);
+    bridge.queue = [note(sample, DateTime(2026, 12, 3, 18, 42))];
+    NotificationDrainResult result = await drain();
+    expect(result.newRows, 0);
+    String added = (await f.db.select(f.db.transactions).getSingle()).transactionPk;
+
+    // The booked row joins them, and the transaction stays the only one.
+    await fetch(ExternalRowStatus.booked);
+    ExternalTransaction ride = (await externalsOf(f.accountPk)).single;
+    expect(ride.status, ExternalRowStatus.booked);
+    expect((await f.decisionOf("ZIPRIDE"))?.entryRef?.transactionPk, added);
+    expect(await f.db.select(f.db.transactions).get(), hasLength(1));
+  });
+
+  test('Add directly leaves a payment that the user ignored alone', () async {
+    ExternalSource bank = await f.db.externalAccountsDao
+        .sourceOfKind(f.accountPk, ExternalSourceKind.psd2, label: "Northbank");
+    await ExternalImporter(f.db).apply(ExternalImportRequest(
+      accountPk: f.accountPk,
+      sourcePk: bank.externalSourcePk,
+      rows: [
+        ParsedRow(
+          eventDate: DateTime(2026, 12, 3),
+          amount: -23.40,
+          counterparty: "ZIPRIDE*TRIP",
+          sourceId: "entry-1",
+        ),
+      ],
+    ));
+    await ignoreExternal(f.db, (await externalsOf(f.accountPk)).single.externalTransactionPk);
+    bridge.queue = [note(sample, DateTime(2026, 12, 3, 18, 42))];
+    await drain();
+    expect(await f.db.select(f.db.transactions).get(), isEmpty);
   });
 
   test('a drain told to stop leaves the unwritten notifications queued', () async {
@@ -286,7 +544,8 @@ void main() {
     expect(stored["sourceRef"], notes[0]["sourceRef"]);
     expect(stored["external"], isNotNull);
     expect(log.of("newRows").single["new"], [stored["external"]]);
-    expect(log.of("added").single["transaction"], notifier.addedRows.single.$2);
+    String added = (await f.db.select(f.db.transactions).getSingle()).transactionPk;
+    expect(log.of("added").single["transaction"], added);
 
     Map<String, Object?> report = await notificationDiagnosticsReport(
       f.db,
@@ -304,7 +563,7 @@ void main() {
     expect((report["templates"] as List).single["pk"], templatePk);
     expect((report["rows"] as List).single["sourceRef"], stored["sourceRef"]);
     expect((report["externalTransactions"] as List).single["pk"], stored["external"]);
-    expect((report["transactions"] as List).single["pk"], notifier.addedRows.single.$2);
+    expect((report["transactions"] as List).single["pk"], added);
   });
 
   test('earlier notifications the template reads can be added without posting anything', () async {

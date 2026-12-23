@@ -331,20 +331,9 @@ void main() {
         findsOneWidget,
       );
 
-      expect(
-        find.descendant(
-          of: rowOf("e-cafe"),
-          matching: find.byKey(const ValueKey("external-pending-tag")),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: rowOf("e-zip"),
-          matching: find.byKey(const ValueKey("external-pending-tag")),
-        ),
-        findsNothing,
-      );
+      // Café Luna's stored status is pending, but only a notification reported it.
+      expect(find.byKey(const ValueKey("external-pending-tag")), findsNothing);
+      expect(find.widgetWithText(ChoiceChip, "Pending"), findsNothing);
 
       RichText struck = tester.widget<RichText>(
         find
@@ -379,10 +368,6 @@ void main() {
     Set<String> all = {"e-cafe", "e-zip", "e-fresh", "e-stream", "e-petro"};
     expect(shownRows(), all);
 
-    await tester.tap(chip("Pending"));
-    await settle(tester, rounds: 2);
-    expect(shownRows(), {"e-cafe"});
-
     await tester.tap(chip("Notifications"));
     await settle(tester, rounds: 2);
     expect(shownRows(), {"e-cafe", "e-zip"});
@@ -403,6 +388,50 @@ void main() {
     await searchFor(tester, "nothing like it");
     expect(shownRows(), isEmpty);
     expect(find.text("No transactions match"), findsOneWidget);
+  });
+
+  testWidgets('only a payment that the bank lists as pending shows as pending', (
+    tester,
+  ) async {
+    phoneScreen(tester);
+    await seed(tester);
+    await run(
+      tester,
+      () => db
+          .into(db.externalTransactions)
+          .insert(
+            ExternalTransactionsCompanion.insert(
+              externalTransactionPk: "e-hold",
+              externalAccountFk: account.externalAccountPk,
+              status: ExternalRowStatus.pending,
+              eventDate: DateTime(2026, 11, 14),
+              amount: Value(-61.18),
+              counterparty: Value("BOOKNOOK"),
+              displayName: Value("BookNook"),
+              sourceKinds:
+                  bit(ExternalSourceKind.psd2) |
+                  bit(ExternalSourceKind.notification),
+              primaryRowFk: "e-hold-row",
+              dateCreated: DateTime(2026, 11, 14),
+            ),
+          ),
+    );
+    await openList(tester);
+    Finder tag = find.byKey(const ValueKey("external-pending-tag"));
+    expect(tag, findsOneWidget);
+    expect(find.descendant(of: rowOf("e-hold"), matching: tag), findsOneWidget);
+    await tester.tap(chip("Pending"));
+    await settle(tester, rounds: 2);
+    expect(shownRows(), {"e-hold"});
+    await tester.tap(chip("All"));
+    await settle(tester, rounds: 2);
+
+    await tester.tap(rowOf("e-cafe"));
+    await settle(tester);
+    expect(find.byKey(const ValueKey("external-merged")), findsOneWidget);
+    expect(find.byKey(const ValueKey("external-merged-status")), findsNothing);
+    expect(find.byKey(const ValueKey("seen-by-cafe-n")), findsOneWidget);
+    expect(find.textContaining("Pending"), findsNothing);
   });
 
   testWidgets(
@@ -448,7 +477,7 @@ void main() {
       expect(notification, findsOneWidget);
       expect(statement, findsOneWidget);
 
-      // The notification said 23.00 and was pending: both are marked.
+      // The notification said 23.00, so its amount is marked. It has no status to compare.
       expect(
         find.descendant(of: notification, matching: find.text("Notif")),
         findsOneWidget,
@@ -466,7 +495,7 @@ void main() {
       );
       expect(
         find.descendant(of: notification, matching: find.text("other status")),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.descendant(

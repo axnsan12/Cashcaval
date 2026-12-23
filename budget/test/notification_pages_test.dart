@@ -100,7 +100,16 @@ void main() {
     expect(find.text("Not a transaction · ignored"), findsOneWidget);
     expect(find.text("paid at"), findsOneWidget);
 
-    await tester.tap(find.text("Add at once"));
+    // A new account adds payments directly, and that choice comes first.
+    expect(tester.widget<NewRowActionChips>(find.byType(NewRowActionChips)).selected,
+        ExternalNewRowAction.addAtOnce);
+    List<double> tops = [
+      for (String label in ["Add directly", "Ask me", "Review later"])
+        tester.getTopLeft(find.text(label).last).dy * 1000 +
+            tester.getTopLeft(find.text(label).last).dx,
+    ];
+    expect(tops, [...tops]..sort());
+    await tester.tap(find.text("Ask me"));
     await tester.tap(find.byKey(const ValueKey("notification-template-save")));
     await settle(tester);
 
@@ -120,7 +129,7 @@ void main() {
     );
     expect(template?.appPackage, app);
     ExternalAccount? saved = await dbRun(tester, () => db.externalAccountsDao.getAccount(account.externalAccountPk));
-    expect(saved?.newRowAction, ExternalNewRowAction.addAtOnce);
+    expect(saved?.newRowAction, ExternalNewRowAction.ask);
     expect(bridge.allowList, [app]);
     expect(bridge.capturing, isFalse);
   });
@@ -229,7 +238,14 @@ void main() {
     expect(find.text("“Card ••4821 paid at BOOKNOOK”"), findsOneWidget);
     expect(find.text("••4821"), findsOneWidget);
     expect(find.text("This phone"), findsOneWidget);
-    expect(find.text("New rows wait in the review list. Cashcaval posts no notification."), findsOneWidget);
+    expect(find.textContaining("only when it doesn't know the merchant's category"), findsOneWidget);
+    await tester.tap(find.text("Review later"));
+    await settle(tester);
+    expect(find.textContaining("New payments stay in the external account"), findsOneWidget);
+    expect(
+      (await dbRun(tester, () => db.externalAccountsDao.getAccounts())).single.newRowAction,
+      ExternalNewRowAction.review,
+    );
     expect(tester.takeException(), isNull);
   });
 

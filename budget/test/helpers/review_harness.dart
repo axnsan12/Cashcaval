@@ -1,6 +1,7 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
+import 'package:budget/struct/external/newRowAsks.dart' show NewRowNotifier;
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -13,6 +14,18 @@ import 'widget_harness.dart';
 
 // Shared setup of the review queue screen tests: the accounts of MatchingFixture, dates counted
 // back from today, and an app with Cashcaval's English strings and a snackbar host. Data is invented.
+
+// Stands in for the system notifications of new bank rows, which tests have no plugin for.
+class SilentNewRowNotifier implements NewRowNotifier {
+  @override
+  Future<void> post(
+    ExternalAccount account,
+    ExternalTransaction row, {
+    required bool candidate,
+  }) async {}
+  @override
+  Future<void> withdraw(String externalTransactionPk) async {}
+}
 
 TransactionWallet _wallet(String pk, String name, int order, String currency) =>
     TransactionWallet(
@@ -72,12 +85,13 @@ Future<MatchingFixture> openReviewFixture(WidgetTester tester) async {
 }
 
 // Shows a page with an "open" button that runs `open`, and taps it. The app has Cashcaval's English
-// strings, the fixture's accounts and a snackbar host, at `textScale`.
+// strings, the fixture's accounts and a snackbar host, at `textScale`. `observers` watch its navigator.
 Future<void> pumpAndRun(
   WidgetTester tester,
   Future<void> Function(BuildContext context) open, {
   double textScale = 1,
   Size size = const Size(400, 2000),
+  List<NavigatorObserver> observers = const [],
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -101,6 +115,7 @@ Future<void> pumpAndRun(
           ],
           child: MaterialApp(
             navigatorKey: navigatorKey,
+            navigatorObservers: observers,
             theme: getLightTheme(),
             localizationsDelegates: context.localizationDelegates,
             supportedLocales: context.supportedLocales,

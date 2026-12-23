@@ -6,6 +6,7 @@ import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/matchRunner.dart';
+import 'package:budget/struct/external/newRowAsks.dart';
 import 'package:budget/struct/external/notificationDiagnostics.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
 import 'package:budget/struct/external/parsedRow.dart';
@@ -255,14 +256,6 @@ class NotificationFailures {
   }
 }
 
-// What Cashcaval does with a new row that matched nothing, per the account's setting (EA-17): with
-// "Ask me" it posts the row with Add and Edit; with "Add at once" it adds the transaction and posts
-// it with Undo. The app's implementation posts local notifications; tests record the calls.
-abstract class NewRowNotifier {
-  Future<void> ask(ExternalAccount account, ExternalTransaction row);
-  Future<void> added(ExternalAccount account, ExternalTransaction row, String transactionPk);
-}
-
 class NotificationDrainResult {
   const NotificationDrainResult({
     this.read = 0,
@@ -284,15 +277,16 @@ class NotificationDrainResult {
 }
 
 // Takes the queue and imports what the templates read. `deviceId` is this device's clientID; only
-// its sources listen. `shouldStop` is checked before each account's import; when it says stop, the
-// rest of the queue stays for the next drain. `diagnostics` receives an event per notification,
-// import and new row. Returns what happened.
+// its sources listen. `asks` asks the user about new rows; without it, they wait in the review list
+// whatever the account's setting. `shouldStop` is checked before each account's import; when it says stop, the rest of the
+// queue stays for the next drain. `diagnostics` receives an event per notification, import and new
+// row. Returns what happened.
 Future<NotificationDrainResult> drainNotifications(
   FinanceDatabase db, {
   required String deviceId,
   required NotificationBridge bridge,
   required NotificationFailures failures,
-  NewRowNotifier? notifier,
+  NewRowAsks? asks,
   Future<bool> Function()? shouldStop,
   NotificationDiagnostics? diagnostics,
 }) async {
@@ -457,7 +451,7 @@ Future<NotificationDrainResult> drainNotifications(
       source,
       result.importPk!,
       started,
-      notifier,
+      asks,
       templates,
       diagnostics,
     );
@@ -498,14 +492,30 @@ NotificationTemplate? _templateOf(ExternalParseTemplate t) {
   }
 }
 
-// Applies the account's setting to the external transactions that this import started and that
-// matched nothing. Returns how many the import started.
+// Returns the category for a payment that Cashcaval adds on its own, and its subcategory: the one its
+// merchant has, else the template's default. Returns null when neither is known or exists.
+Future<(String, String?)?> _knownCategory(
+  FinanceDatabase db,
+  ExternalDraft draft,
+  NotificationTemplate? template,
+) async {
+  if (draft.categoryPk != null) return (draft.categoryPk!, draft.subCategoryPk);
+  return existingCategory(db, template?.defaultCategoryFk, null);
+}
+
+// Applies the account's setting to the external transactions that this import's new rows belong to:
+// "Add directly" adds a transaction, "Ask me" asks the user, and "Review later" does nothing. "Add
+// directly" asks as well about a payment without a known category, and about one that the matching engine
+// has a suggestion for, because Cashcaval may have it already. The setting applies once, to the first
+// notification of a payment, so a second app that reports it doesn't ask again. Leaves out a payment
+// that is linked or that the user decided on, and one without an amount in the account's currency.
+// Returns how many external transactions the import started.
 Future<int> _actOnNewRows(
   FinanceDatabase db,
   ExternalSource source,
   String importPk,
   DateTime started,
-  NewRowNotifier? notifier,
+  NewRowAsks? asks,
   Map<String, NotificationTemplate?> templates,
   NotificationDiagnostics? diagnostics,
 ) async {
@@ -521,13 +531,23 @@ Future<int> _actOnNewRows(
   if (externals.isEmpty) return 0;
   ExternalAccount? account = await db.externalAccountsDao.getAccount(source.externalAccountFk);
   if (account == null) return 0;
-  // Only external transactions that consist of this import's rows alone are new.
+  // An external transaction is new when it consists of this import's rows alone. Another source may
+  // have seen the payment first.
   Set<String> fresh = {};
+  Set<String> notified = {};
+  Set<String> notificationSources = {
+    for (ExternalSource s in await db.externalAccountsDao.getSources(account.externalAccountPk))
+      if (s.kind == ExternalSourceKind.notification) s.externalSourcePk,
+  };
   for (String pk in externals) {
-    List<ExternalSourceRow> all = await (db.select(
-      db.externalSourceRows,
-    )..where((r) => r.externalTransactionFk.equals(pk))).get();
-    if (all.every((r) => r.externalImportFk == importPk)) fresh.add(pk);
+    List<ExternalSourceRow> earlier = [
+      for (ExternalSourceRow r in await (db.select(
+        db.externalSourceRows,
+      )..where((r) => r.externalTransactionFk.equals(pk))).get())
+        if (r.externalImportFk != importPk) r,
+    ];
+    if (earlier.isEmpty) fresh.add(pk);
+    if (earlier.any((r) => notificationSources.contains(r.externalSourceFk))) notified.add(pk);
   }
   await diagnostics?.record({
     "event": "newRows",
@@ -537,41 +557,42 @@ Future<int> _actOnNewRows(
     "new": fresh.toList(),
     "setting": account.newRowAction.name,
   });
-  if (account.newRowAction == ExternalNewRowAction.review || notifier == null) return fresh.length;
+  if (account.newRowAction == ExternalNewRowAction.review || asks == null) return fresh.length;
   AccountLinkState state = await loadLinkState(db, account);
   NotificationTemplate? template =
       templates[NotificationSourceConfig.of(db.externalAccountsDao.configOf(source)).templatePk];
-  for (String pk in fresh) {
+  for (String pk in externals) {
     if (state.links.containsKey(pk)) {
       await diagnostics?.record({"event": "linked", "external": pk});
       continue;
     }
+    if (state.decisions.containsKey(pk) || notified.contains(pk)) continue;
     ExternalTransaction? x = state.transactions[pk];
     if (x == null || x.amount == null) continue;
-    if (account.newRowAction == ExternalNewRowAction.addAtOnce) {
-      ExternalDraft? draft = await draftFromExternal(db, pk);
-      String? category = draft?.categoryPk ?? template?.defaultCategoryFk;
-      String? added = category == null
-          ? null
-          : await quickAddExternal(
-              db,
-              pk,
-              categoryPk: category,
-              subCategoryPk: draft?.categoryPk == null ? null : draft?.subCategoryPk,
-            );
-      if (added != null) {
-        await notifier.added(account, x, added);
-        await diagnostics?.record({
-          "event": "added",
-          "external": pk,
-          "transaction": added,
-          "category": category,
-        });
-        continue;
-      }
+    ExternalDraft? draft = await draftFromExternal(db, pk);
+    if (draft == null) continue;
+    bool candidate = state.matches[pk]?.kind.isSuggestion ?? false;
+    (String, String?)? category =
+        account.newRowAction == ExternalNewRowAction.addAtOnce && !candidate
+        ? await _knownCategory(db, draft, template)
+        : null;
+    if (category == null) {
+      await asks.ask(account, x, candidate: candidate);
+      await diagnostics?.record({"event": "asked", "external": pk});
+      continue;
     }
-    await notifier.ask(account, x);
-    await diagnostics?.record({"event": "asked", "external": pk});
+    String? added = await quickAddExternal(
+      db,
+      pk,
+      categoryPk: category.$1,
+      subCategoryPk: category.$2,
+    );
+    await diagnostics?.record({
+      "event": "added",
+      "external": pk,
+      "transaction": added,
+      "category": category.$1,
+    });
   }
   return fresh.length;
 }

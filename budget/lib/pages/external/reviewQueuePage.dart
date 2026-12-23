@@ -860,18 +860,21 @@ class ExternalRowSuggestion extends StatefulWidget {
   const ExternalRowSuggestion({
     required this.account,
     required this.externalTransactionPk,
+    this.initial,
     super.key,
   });
 
   final ExternalAccount account;
   final String externalTransactionPk;
+  // The account's queue when the caller has it, for the first frame.
+  final ReviewQueues? initial;
 
   @override
   State<ExternalRowSuggestion> createState() => _ExternalRowSuggestionState();
 }
 
 class _ExternalRowSuggestionState extends State<ExternalRowSuggestion> {
-  ReviewQueues? data;
+  late ReviewQueues? data = widget.initial;
 
   late final ExternalReviewWatch<ReviewQueues> watch = ExternalReviewWatch(
     load: () => loadReviewQueues(database, accountPk: widget.account.externalAccountPk),

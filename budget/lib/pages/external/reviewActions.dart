@@ -218,6 +218,24 @@ Future<bool> reviewAdd(
     categoryPk = choice.main!.categoryPk;
     subCategoryPk = choice.sub?.categoryPk;
   }
+  return addRowInCategory(
+    x,
+    draft,
+    categoryPk: categoryPk,
+    subCategoryPk: subCategoryPk,
+    picked: picked,
+  );
+}
+
+// Adds a bank row as a transaction in a category and shows the snackbar with Undo. A category that
+// the user `picked` is remembered for the row's title. Returns whether the row was added.
+Future<bool> addRowInCategory(
+  ExternalTransaction x,
+  ExternalDraft draft, {
+  required String categoryPk,
+  String? subCategoryPk,
+  TransactionCategory? picked,
+}) async {
   ExternalMatchDecision? before =
       await database.externalAccountsDao.decisionOf(x.externalTransactionPk);
   String? pk = await quickAddExternal(

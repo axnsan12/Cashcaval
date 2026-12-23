@@ -1,5 +1,6 @@
 import 'package:animations/animations.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/newRowPrompt.dart' show newRowPrompts;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/breathingAnimation.dart';
@@ -108,6 +109,14 @@ Future<AuthResult> checkBiometrics({
   }
 }
 
+// The last answer to the app lock, for code outside the widgets below.
+AuthResult _lastAuthResult = AuthResult.waiting;
+
+// Whether the lock screen covers the app.
+bool get appIsLocked =>
+    appStateSettings["requireAuth"] == true &&
+    _lastAuthResult != AuthResult.authenticated;
+
 class InitializeBiometrics extends StatefulWidget {
   final Widget child;
   const InitializeBiometrics({required this.child, super.key});
@@ -154,7 +163,7 @@ class _InitializeBiometricsState extends State<InitializeBiometrics>
           shouldLockOnResume(
               biometricLockMode(appStateSettings), left, DateTime.now())) {
         setState(() {
-          authResult = AuthResult.waiting;
+          authResult = _lastAuthResult = AuthResult.waiting;
         });
         _biometricCheck();
       }
@@ -167,17 +176,19 @@ class _InitializeBiometricsState extends State<InitializeBiometrics>
     authenticating = false;
     if (!mounted) return;
     setState(() {
-      authResult = result;
+      authResult = _lastAuthResult = result;
       if (result == AuthResult.authenticated) unlockedOnce = true;
     });
     if (authResult == AuthResult.errorBackupRestoreLaunch) {
       // Allow bypass on initial backup restore launch
       _biometricErrorPopup();
       setState(() {
-        authResult = AuthResult.authenticated;
+        authResult = _lastAuthResult = AuthResult.authenticated;
         unlockedOnce = true;
       });
     }
+    // Cashcaval: new bank rows wait for the unlock before the app asks about them.
+    if (authResult == AuthResult.authenticated) newRowPrompts.schedule();
   }
 
   _biometricErrorPopup() {

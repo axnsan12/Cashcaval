@@ -262,21 +262,39 @@ class ExternalDraft {
   final String? subCategoryPk;
 }
 
+// Returns a category that still exists and its subcategory, or null. A subcategory in `categoryPk`,
+// which an associated title or a rename rule can hold, comes back under its main category. A
+// subcategory of another category is left out.
+Future<(String, String?)?> existingCategory(
+    FinanceDatabase db, String? categoryPk, String? subCategoryPk) async {
+  Future<TransactionCategory?> find(String? pk) async =>
+      pk == null ? null : await db.getCategoryInstanceOrNull(pk);
+  TransactionCategory? category = await find(categoryPk);
+  if (category == null) return null;
+  if (category.mainCategoryPk != null) {
+    TransactionCategory? main = await find(category.mainCategoryPk);
+    return main == null ? null : (main.categoryPk, category.categoryPk);
+  }
+  TransactionCategory? sub = await find(subCategoryPk);
+  return (
+    category.categoryPk,
+    sub?.mainCategoryPk == category.categoryPk ? sub!.categoryPk : null,
+  );
+}
+
 Future<ExternalDraft?> draftFromExternal(FinanceDatabase db, String externalTransactionPk) async {
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);
   ExternalAccount? account = await db.externalAccountsDao.getAccount(x.externalAccountFk);
   if (account == null || x.amount == null) return null;
   String title = (x.displayName ?? x.counterparty ?? "").trim();
-  String? categoryPk;
-  String? subCategoryPk;
+  (String, String?)? category;
   if (x.renameRuleFk != null) {
     MerchantRenameRule? rule = await (db.select(db.merchantRenameRules)
           ..where((r) => r.merchantRenameRulePk.equals(x.renameRuleFk!)))
         .getSingleOrNull();
-    categoryPk = rule?.categoryFk;
-    subCategoryPk = rule?.subCategoryFk;
+    category = await existingCategory(db, rule?.categoryFk, rule?.subCategoryFk);
   }
-  categoryPk ??= await categoryForTitle(db, title);
+  category ??= await existingCategory(db, await categoryForTitle(db, title), null);
   DateTime date = x.eventTimeKnown
       ? x.eventDate
       : DateTime(x.eventDate.year, x.eventDate.month, x.eventDate.day, 12);
@@ -285,15 +303,35 @@ Future<ExternalDraft?> draftFromExternal(FinanceDatabase db, String externalTran
     amount: x.amount!,
     date: date,
     walletPk: account.walletFk,
-    categoryPk: categoryPk,
-    subCategoryPk: categoryPk == null ? null : subCategoryPk,
+    categoryPk: category?.$1,
+    subCategoryPk: category?.$2,
   );
 }
 
-// Adds a Cashcaval transaction for an external transaction (Add, "Add 5") and records it as created.
-// Returns its key, or null when no category is known and none was given.
+// What became of an external transaction that needs no answer anymore.
+class SettledRow {
+  const SettledRow(this.entry);
+  // The Cashcaval entry it is linked to, or null when it is ignored, voided or gone.
+  final CashcavalEntryRef? entry;
+}
+
+// Returns what became of an external transaction, or null while nothing in Cashcaval accounts for it. A
+// decision that names a deleted entry settles nothing here, so the row can be added again.
+Future<SettledRow?> settledRowOf(FinanceDatabase db, String externalTransactionPk) async {
+  ExternalTransaction? x = await db.externalAccountsDao.getTransaction(externalTransactionPk);
+  if (x == null || x.status == ExternalRowStatus.voided) return const SettledRow(null);
+  EffectiveLink? link = await linkOf(db, externalTransactionPk);
+  if (link != null) return SettledRow(link.ref);
+  ExternalMatchDecision? decision = await db.externalAccountsDao.decisionOf(externalTransactionPk);
+  return decision?.kind == ExternalDecisionKind.ignored ? const SettledRow(null) : null;
+}
+
+// Adds a Cashcaval transaction for an external transaction and records it as created: Add on several
+// rows, Add Again, and the sheet of EA-47. Returns its key, or null when no category is known and
+// none was given, or when the row was settled in the meantime.
 Future<String?> quickAddExternal(FinanceDatabase db, String externalTransactionPk,
     {String? categoryPk, String? subCategoryPk, String? title, String? note}) async {
+  if (await settledRowOf(db, externalTransactionPk) != null) return null;
   ExternalDraft? draft = await draftFromExternal(db, externalTransactionPk);
   if (draft == null) return null;
   String? category = categoryPk ?? draft.categoryPk;

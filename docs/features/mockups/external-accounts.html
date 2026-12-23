@@ -660,13 +660,14 @@ statement</span>, <span class="expense">⚠ Conflict</span>, <span class="faint"
         <div class="hstack small"><span>Card ••4821</span><span class="right chip on">Northbank card ▾</span></div>
         <div class="hstack small"><span>Card ••7730</span><span class="right chip">Choose account ▾</span></div>
         <div class="section-header">New transactions</div>
-        <div class="segmented"><div class="on">Review later</div><div>Ask me</div><div>Add at once</div></div>
+        <div class="segmented"><div class="on">Add directly</div><div>Ask me</div><div>Review later</div></div>
         <div class="btn block">Save</div>
       </div>
     </div>
     <div class="caption"><b>EA-16 Template builder.</b> Marked words become a pattern with the fixed words around them as
     anchors. Every other sample is parsed live. A card number routes rows to different external accounts. New
-    transactions default to Review later: they wait in the review list, with no system notification.</div>
+    transactions default to Add directly: Cashcaval adds each payment, and asks only when it doesn't know the
+    category or may have the payment already.</div>
   </div>
 
   <!-- EA-17 -->
@@ -682,12 +683,6 @@ statement</span>, <span class="expense">⚠ Conflict</span>, <span class="faint"
           <div class="actions"><span>ADD</span><span>EDIT</span></div>
         </div>
         <div class="sysnote">
-          <div class="tiny muted">⬤ Cashcaval · 08:12</div>
-          <div class="bold small">Added −9.50 Café Luna</div>
-          <div class="small muted">Northbank card · Coffee</div>
-          <div class="actions"><span>UNDO</span></div>
-        </div>
-        <div class="sysnote">
           <div class="tiny muted">⬤ Cashcaval · 09:00</div>
           <div class="bold small">Northbank access ends in 7 days</div>
           <div class="small muted">Renewing takes one bank login.</div>
@@ -695,10 +690,45 @@ statement</span>, <span class="expense">⚠ Conflict</span>, <span class="faint"
         </div>
       </div>
     </div>
-    <div class="caption"><b>EA-17 Android notifications.</b> With the default, Review later, Cashcaval posts no notification
-    for a new row: it waits under Unmatched (EA-25) and raises the account's review count. An account set to "Ask
-    me" gets the first one, with Add and Edit (Edit opens EA-26); "Add at once" gets the second, with Undo. A
-    transaction the user already typed is linked silently. Renewal reminders come from the fetching device.</div>
+    <div class="caption"><b>EA-17 Android notifications.</b> The first one asks about a new row, with Add
+    and Edit (Edit opens EA-26): every row of an account set to "Ask me", and with the default, Add directly, a
+    row whose category isn't known or that Cashcaval may have already ("May already be in Cashcaval"). EA-47 asks
+    about the same rows in the app. Other rows of Add directly are
+    added, and Review later leaves them under Unmatched (EA-25), both without a notification. A transaction the
+    user already typed is linked silently. Renewal reminders come from the fetching device.</div>
+  </div>
+
+  <!-- EA-47 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="title left">Home</div></div>
+      <div class="content">
+        <div class="card">
+          <div class="bold">Select Category</div>
+          <div class="small muted">New transaction from Northbank card · 1 of 2</div>
+          <div class="card outline small" style="padding:8px 12px"><b>−23.40</b> · ZipRide · Dec 14, 18:42</div>
+          <div class="btn block">Add to Transport</div>
+          <div class="acts"><div class="btn secondary">Edit</div><div class="btn secondary">Review Later</div></div>
+          <div class="chips" style="flex-wrap:wrap"><span class="chip">🍽 Dining</span><span class="chip">🛒 Groceries</span><span class="chip on">🚋 Transport</span><span class="chip">📚 Books</span><span class="chip">＋</span></div>
+        </div>
+        <div class="card">
+          <div class="bold">Already in Cashcaval?</div>
+          <div class="small muted">New transaction from Northbank card · 2 of 2</div>
+          <div class="pairs">
+            <div class="pair"><span class="chip tag">Notif</span><span class="nm">Café Luna</span><span class="dt">Dec 14</span><span class="amt expense">−9.50</span></div>
+            <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Coffee</span><span class="dt">Dec 14</span><span class="amt expense">−9.50</span></div>
+          </div>
+          <div class="acts"><div class="btn grow">Link</div><div class="btn secondary grow">Others</div><div class="iconbtn">⋮</div></div>
+          <div class="acts"><div class="btn secondary">Add as New</div><div class="btn secondary">Review Later</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="caption"><b>EA-47 New payment.</b> Opens on the home screen for each row that EA-17 asks about, one after
+    another. Picking a category adds the payment. "Add to…" shows only when the category is known. When Cashcaval has
+    a candidate for the payment, "Already in Cashcaval?" comes first, with the suggestion card of EA-24. Closing the
+    sheet, or Review Later, leaves the row under Unmatched (EA-25), or under Suggested (EA-24) when it has a candidate,
+    and takes its notification away.</div>
   </div>
 
   <!-- EA-18 -->
@@ -884,7 +914,7 @@ Repayment · 13 Dec · +700.00 RON</div>
       <div class="content fixed" style="gap:6px">
         <div class="chips"><span class="chip on">✓ All</span><span class="chip">Review 7</span><span class="chip">Unmatched</span><span class="chip">Awaiting</span></div>
         <div class="day-banner"><span>Today, Dec 14</span></div>
-        <div class="tx"><div class="cat">☕</div><div class="body"><div class="name"><i>Café Luna</i> <span class="tiny faint">pending</span></div><div class="meta"><span class="chip tag">Notif</span><span class="tiny faint mono">CAFE LUNA SRL</span></div></div><div><div class="amount expense">−9.50</div><div class="state link">? Suggested</div></div></div>
+        <div class="tx"><div class="cat">☕</div><div class="body"><div class="name">Café Luna</div><div class="meta"><span class="chip tag">Notif</span><span class="tiny faint mono">CAFE LUNA SRL</span></div></div><div><div class="amount expense">−9.50</div><div class="state link">? Suggested</div></div></div>
         <div class="day-banner"><span>Dec 13</span></div>
         <div class="tx"><div class="cat">🚕</div><div class="body"><div class="name">ZipRide</div><div class="meta"><span class="chip tag">Notif</span><span class="chip tag blue">Bank</span><span class="tiny faint mono">ZIPRIDE *TRIP</span></div></div><div><div class="amount expense">−23.40</div><div class="state income">✓ Linked</div></div></div>
         <div class="tx"><div class="cat">🛒</div><div class="body"><div class="name">FreshMart</div><div class="meta"><span class="chip tag">Notif</span><span class="chip tag blue">Bank</span><span class="tiny faint mono">FRESHMART 0423</span></div></div><div><div class="amount expense">−84.00</div><div class="state income">✓ Added</div></div></div>
@@ -898,7 +928,7 @@ Repayment · 13 Dec · +700.00 RON</div>
       </div>
     </div>
     <div class="caption"><b>EA-22 External transactions.</b> Renamed merchant, raw text in faint monospace, source badges,
-    and the match state. Pending rows are italic; rows before Match from are faint and carry no state. "Awaiting"
+    and the match state. A payment that the bank lists as pending has a "pending" tag; rows before Match from are faint and carry no state. "Awaiting"
     lists rows waiting for the next statement (EA-42).</div>
   </div>
 
@@ -912,7 +942,7 @@ Repayment · 13 Dec · +700.00 RON</div>
         <div class="small muted">Nov 3, 18:42 · booked Nov 5 · Northbank card</div>
         <div style="margin-top:6px"><span class="chip" style="padding:4px 10px;font-size:12px">✎ Rule: ZIPRIDE* → ZipRide</span></div></div>
         <div class="section-header">Seen by</div>
-        <div class="card" style="padding:8px 12px"><div class="hstack"><span class="chip tag">Notif</span><span class="tiny muted">Nov 3, 18:42 · pending</span><span class="right small">−23.40</span></div><div class="mono faint" style="margin-top:3px">Card ••4821: 23.40 RON paid at ZIPRIDE*TRIP</div></div>
+        <div class="card" style="padding:8px 12px"><div class="hstack"><span class="chip tag">Notif</span><span class="tiny muted">Nov 3, 18:42</span><span class="right small">−23.40</span></div><div class="mono faint" style="margin-top:3px">Card ••4821: 23.40 RON paid at ZIPRIDE*TRIP</div></div>
         <div class="card" style="padding:8px 12px"><div class="hstack"><span class="chip tag blue">Bank</span><span class="tiny muted">Nov 5 · booked · ref 771204</span><span class="right small">−23.40</span></div><div class="mono faint" style="margin-top:3px">POS 03/11/2026 ZIPRIDE*TRIP AMSTERDAM NL</div></div>
         <div class="card" style="padding:8px 12px"><div class="hstack"><span class="chip tag green">PDF</span><span class="tiny muted">Dec 2 · Nov statement</span><span class="right small">−23.40</span></div><div class="mono faint" style="margin-top:3px">03.11 05.11 ZIPRIDE*TRIP AMSTERDAM 23.40</div></div>
         <div class="section-header">In Cashcaval</div>
@@ -1427,7 +1457,7 @@ Repayment · 13 Dec · +700.00 RON</div>
           <div class="acts"><div class="btn secondary">Open settings</div></div>
         </div>
         <div class="setting" style="padding:4px"><div class="text"><div class="t">Listening on</div><div class="d">Work phone (this phone) · last 18:42</div></div></div>
-        <div class="setting" style="padding:4px"><div class="text"><div class="t">New transactions</div><div class="d">Review later · no notification</div></div><div>›</div></div>
+        <div class="setting" style="padding:4px"><div class="text"><div class="t">New transactions</div><div class="d">Add directly · no notification</div></div><div>›</div></div>
         <div class="setting" style="padding:4px"><div class="text"><div class="t">Battery</div><div class="d">Some phones stop background apps. Allow Cashcaval to run in the background.</div></div><div>›</div></div>
       </div>
     </div>

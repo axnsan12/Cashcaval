@@ -119,9 +119,6 @@ class ReviewQueue {
       };
 }
 
-bool _isSuggestion(ExternalMatchKind kind) =>
-    kind != ExternalMatchKind.none && kind != ExternalMatchKind.autoLinked;
-
 DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
 
 Future<ReviewEntry?> _entry(FinanceDatabase db, CashcavalEntryRef? ref, Map<String, ReviewEntry?> cache) async {
@@ -273,7 +270,7 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
       continue;
     }
     ExternalMatch? m = row.match;
-    if (m == null || !_isSuggestion(m.kind)) {
+    if (m == null || !m.kind.isSuggestion) {
       unmatched.add(row);
       continue;
     }

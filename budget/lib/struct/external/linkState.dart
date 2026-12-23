@@ -129,6 +129,15 @@ bool confirmedByCompleteSource(ExternalTransaction x) {
       (has(ExternalSourceKind.psd2) && x.status == ExternalRowStatus.booked);
 }
 
+// Whether only notifications reported a payment, so nothing says yet that the bank booked it.
+bool seenOnlyByNotifications(ExternalTransaction x) =>
+    x.sourceKinds == 1 << ExternalSourceKind.notification.index;
+
+// Whether the bank lists a payment as pending, in its feed or in its app. A payment that only
+// notifications reported isn't pending: a notification doesn't tell its status.
+bool pendingAtBank(ExternalTransaction x) =>
+    x.status == ExternalRowStatus.pending && !seenOnlyByNotifications(x);
+
 class AccountLinkState {
   AccountLinkState({
     required this.account,

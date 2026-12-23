@@ -90,17 +90,7 @@ Future<bool> runNotificationPayLoads(context) async {
   } else if (await runExternalNotificationPayload(
     notificationPayload!,
     openAdd: (pk) => openAddFromExternal(context, pk),
-    openTransaction: (transactionPk) async {
-      Transaction transaction =
-          await database.getTransactionFromPk(transactionPk);
-      await pushRoute(
-        context,
-        AddTransactionPage(
-          transaction: transaction,
-          routesToPopAfterDelete: RoutesToPopAfterDelete.One,
-        ),
-      );
-    },
+    openSettled: (pk, settled) => openSettledRow(context, pk, settled),
     show: (message) => openSnackbar(SnackbarMessage(title: message)),
   )) {
     notificationPayload = "";

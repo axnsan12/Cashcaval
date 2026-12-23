@@ -15,13 +15,16 @@ enum ExternalKeptCopy { none, original, decrypted }
 
 enum ExternalSourceStatus { active, paused, needsSetup, needsAttention, expired }
 
+// A notification doesn't say whether the bank booked the payment, so its row is stored as pending
+// until a row of another source joins it. `pendingAtBank` in linkState.dart tells it apart from a
+// payment that the bank itself lists as pending.
 enum ExternalRowStatus { booked, pending, voided }
 
 enum ExternalImportStatus { applied, removed }
 
 enum ExternalTotalsCheck { notApplicable, passed, failed, acceptedByUser }
 
-// What happens to a new notification or scan row that matches no Cashcaval transaction.
+// What happens to a new notification row that matches no Cashcaval transaction.
 enum ExternalNewRowAction { review, ask, addAtOnce }
 
 enum ExternalMatchKind {
@@ -33,7 +36,10 @@ enum ExternalMatchKind {
   transferSuggested,
   markPaidSuggested,
   splitSuggested,
-  refundSuggested,
+  refundSuggested;
+
+  // Whether the engine found entries that only the user can confirm.
+  bool get isSuggestion => this != none && this != autoLinked;
 }
 
 enum ExternalDecisionKind { confirmed, created, ignored, rejected }

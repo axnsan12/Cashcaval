@@ -128,6 +128,7 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
           : ExternalShownBalanceMode.balance),
       offsetAppliesTo:
           Value(defaultOffsetAppliesTo(card: kind == ExternalAccountKind.card)),
+      newRowAction: const Value(ExternalNewRowAction.addAtOnce),
       dateTimeModified: Value(DateTime.now()),
     );
     String pk = (await into(externalAccounts).insertReturning(row)).externalAccountPk;

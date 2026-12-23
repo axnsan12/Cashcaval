@@ -18,6 +18,7 @@ import 'package:budget/struct/compositeTransactions.dart'
     show CashcavalEntryRef, ResolvedEntry, itemsOf, resolveEntry;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/struct/external/linkState.dart' show pendingAtBank;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason;
 import 'package:budget/struct/external/reviewQueue.dart' show ReviewEntry;
@@ -226,8 +227,8 @@ class _ExternalTransactionDetailState
 }
 
 // The merged values of an external transaction: the merchant and the amount, the original amount
-// in another currency, the dates, the status, the sources' badges, the raw text, and where the name
-// comes from.
+// in another currency, the dates, the sources' badges, the status, the raw text, and where the name
+// comes from. A payment that only notifications reported has no status.
 class ExternalMergedCard extends StatelessWidget {
   const ExternalMergedCard({
     required this.transaction,
@@ -326,16 +327,17 @@ class ExternalMergedCard extends StatelessWidget {
                 sourceKinds: t.sourceKinds,
                 statementExtension: statementExtension,
               ),
-              KeyedSubtree(
-                key: ValueKey("external-merged-status"),
-                child: TransactionTag(
-                  color: t.status == ExternalRowStatus.booked
-                      ? getColor(context, "incomeAmount")
-                      : Colors.grey,
-                  name: externalStatusName(t.status),
-                  margin: EdgeInsetsDirectional.zero,
+              if (t.status != ExternalRowStatus.pending || pendingAtBank(t))
+                KeyedSubtree(
+                  key: ValueKey("external-merged-status"),
+                  child: TransactionTag(
+                    color: t.status == ExternalRowStatus.booked
+                        ? getColor(context, "incomeAmount")
+                        : Colors.grey,
+                    name: externalStatusName(t.status),
+                    margin: EdgeInsetsDirectional.zero,
+                  ),
                 ),
-              ),
             ],
           ),
           // Without a rule, ExternalNameSource shows the raw text instead.
@@ -489,7 +491,9 @@ class _ExternalSeenByCardState extends State<ExternalSeenByCard> {
       merged.amount != null &&
       (row.amount! - merged.amount!).abs() >= 0.005;
   bool get dateDiffers => row.eventDate.justDay() != merged.eventDate.justDay();
-  bool get statusDiffers => row.status != merged.status;
+  // A notification doesn't tell a payment's status, so its card shows none.
+  bool get hasStatus => widget.kind != ExternalSourceKind.notification;
+  bool get statusDiffers => hasStatus && row.status != merged.status;
 
   // The payload as indented JSON, or as it is when it isn't JSON.
   String get payload {
@@ -512,7 +516,7 @@ class _ExternalSeenByCardState extends State<ExternalSeenByCard> {
         "external-transaction-booked".tr(
           namedArgs: {"date": externalDateText(row.bookingDate!)},
         ),
-      if (row.status != ExternalRowStatus.booked)
+      if (hasStatus && row.status != ExternalRowStatus.booked)
         externalStatusName(row.status),
     ].join(" · ");
     String raw = [

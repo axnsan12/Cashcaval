@@ -1,12 +1,14 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/pages/compositeTransactionPage.dart' show openCompositeEditor;
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/renameRulePrompt.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -78,6 +80,40 @@ Future<void> openAddFromExternal(
   );
   if (source == null || !context.mounted) return;
   await pushRoute(context, AddTransactionPage.fromExternal(source));
+}
+
+// Opens what became of a bank row that needs no answer anymore: the transaction it is linked to, or
+// the row's own page when it is ignored or voided.
+Future<void> openSettledRow(
+  BuildContext context,
+  String externalTransactionPk,
+  SettledRow settled,
+) async {
+  if (settled.entry?.compositePk != null) {
+    await openCompositeEditor(context, settled.entry!.compositePk!);
+    return;
+  }
+  String? transactionPk = settled.entry?.transactionPk;
+  Transaction? transaction = transactionPk == null
+      ? null
+      : await database.tryGetTransactionFromPk(transactionPk);
+  bool rowExists =
+      await database.externalAccountsDao.getTransaction(externalTransactionPk) != null;
+  if (!context.mounted) return;
+  if (transaction != null) {
+    await pushRoute(
+      context,
+      AddTransactionPage(
+        transaction: transaction,
+        routesToPopAfterDelete: RoutesToPopAfterDelete.One,
+      ),
+    );
+  } else if (rowExists) {
+    await pushRoute(
+      context,
+      ExternalTransactionPage(externalTransactionPk: externalTransactionPk),
+    );
+  }
 }
 
 // Runs after the add page saved a new transaction from a bank row: records the decision `created`

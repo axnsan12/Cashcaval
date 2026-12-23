@@ -35,7 +35,7 @@ import 'package:flutter/material.dart';
 // card number; the listening device; the account's setting for new rows; the battery hint; Pause,
 // Share Diagnostics and Remove Source.
 
-// The three settings for new rows that matched nothing (EA-17).
+// The three settings for new rows that matched nothing (EA-17), the default of new accounts first.
 class NewRowActionChips extends StatelessWidget {
   const NewRowActionChips({required this.selected, required this.onSelected, super.key});
 
@@ -49,7 +49,11 @@ class NewRowActionChips extends StatelessWidget {
       children: [
         SelectChips<ExternalNewRowAction>(
           key: const ValueKey("notification-new-rows"),
-          items: ExternalNewRowAction.values,
+          items: const [
+            ExternalNewRowAction.addAtOnce,
+            ExternalNewRowAction.ask,
+            ExternalNewRowAction.review,
+          ],
           allowMultipleSelected: false,
           wrapped: true,
           extraHorizontalPadding: 13,

@@ -40,6 +40,7 @@ void main() {
     ExternalRowStatus status = ExternalRowStatus.booked,
     DateTime? booked,
     bool confirmed = false,
+    bool onlyNotified = false,
   }) =>
       ExternalRowInput(
         key: key,
@@ -48,6 +49,7 @@ void main() {
         bookingDate: booked,
         status: status,
         confirmed: confirmed,
+        onlyNotified: onlyNotified,
         linkKey: link,
       );
 
@@ -487,6 +489,32 @@ void main() {
       expect(off.kind, BalanceCheckKind.difference);
       expect(off.bank, closeTo(-1294.10, 1e-9));
       expect(off.difference, closeTo(-9.50, 1e-9));
+    });
+
+    test('a payment that only notifications reported counts as booked after the posting delay', () {
+      BalanceCheck on(DateTime paidOn) => BalanceReconciler(
+            BalanceCheckInput(
+              shown: northbank(includesPending: false),
+              matchFrom: DateTime(2026, 11, 1),
+              card: true,
+              postingDelay: 5,
+              balances: [
+                balance("r", ExternalBalanceType.reading, 3715.40, DateTime(2026, 12, 14, 9, 30)),
+              ],
+              externals: [
+                x("x0", -1275.10, DateTime(2026, 11, 3), link: "t:t0"),
+                x("n1", -9.5, paidOn,
+                    link: "t:t1", status: ExternalRowStatus.pending, onlyNotified: true),
+              ],
+              cashcaval: [k("t0", -1275.10, DateTime(2026, 11, 3)), k("t1", -9.5, paidOn)],
+            ),
+            now: DateTime(2026, 12, 14, 10),
+          ).check();
+      // The reading of Dec 14 can't hold the payment of the day before, but it holds the one of Dec 9.
+      expect(on(DateTime(2026, 12, 13)).bank, closeTo(-1294.10, 1e-9));
+      expect(on(DateTime(2026, 12, 10)).bank, closeTo(-1294.10, 1e-9));
+      expect(on(DateTime(2026, 12, 9)).kind, BalanceCheckKind.ok);
+      expect(on(DateTime(2026, 11, 20)).kind, BalanceCheckKind.ok);
     });
 
     test('an old balance that nothing carries forward can\'t be checked', () {

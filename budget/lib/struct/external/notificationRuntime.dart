@@ -3,13 +3,17 @@ import 'dart:convert';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/external/newRowPrompt.dart';
 import 'package:budget/struct/backgroundJobs.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAccount;
+import 'package:budget/struct/external/newRowAsks.dart';
 import 'package:budget/struct/external/notificationDiagnostics.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/notificationsGlobal.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:drift/drift.dart' show TableUpdateQuery;
 import 'package:easy_localization/easy_localization.dart';
 // Loads translations without the EasyLocalization widget, for notifications posted in the
 // background.
@@ -25,15 +29,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 // Runs the notification source in the app and in background jobs (EA7). In the app, Cashcaval
 // drains the listener's queue on start, on resume, and a moment after each notification the
 // listener queues. While Cashcaval is closed, the listener starts a background job, which drains the
-// queue with `drainNotificationsInBackground`. New rows that matched nothing are posted as local
-// notifications for accounts set to "Ask me" or "Add at once" (EA-17); their buttons come back
-// through the payloads that `runExternalNotificationPayload` handles.
+// queue with `drainNotificationsInBackground`. The new rows Cashcaval asks about (newRowAsks.dart) are
+// posted as local notifications, whose buttons come back through the payloads that
+// `runExternalNotificationPayload` handles, and the app asks about them on its home screen after each
+// drain.
 
 const String _channelId = "bankRows";
 
-// Payloads of the notifications that EA-17 posts. An action button adds "&action=<id>".
+// The payload of the notifications that EA-17 posts. An action button adds "&action=<id>".
 const String _rowPayload = "externalRow";
-const String _addedPayload = "externalAdded";
 
 // Writes the apps of this device's notification sources into the listener's allow-list.
 Future<void> syncNotificationAllowList(FinanceDatabase db, {NotificationBridge? bridge}) async {
@@ -56,6 +60,7 @@ class _NotificationRuntime with WidgetsBindingObserver {
       _debounce?.cancel();
       _debounce = Timer(const Duration(seconds: 1), drain);
     });
+    withdrawSettledRows(db);
     await syncNotificationAllowList(db);
     await drain();
   }
@@ -82,7 +87,7 @@ class _NotificationRuntime with WidgetsBindingObserver {
           bridge: notificationBridge,
           failures: NotificationFailures(sharedPreferences),
           diagnostics: FileNotificationDiagnostics(),
-          notifier: const LocalNewRowNotifier(),
+          asks: newRowAsks,
         );
       } while (_again);
     } catch (e, stack) {
@@ -90,6 +95,7 @@ class _NotificationRuntime with WidgetsBindingObserver {
     } finally {
       _running = false;
     }
+    newRowPrompts.schedule();
   }
 }
 
@@ -136,20 +142,43 @@ NotificationDetails _details(List<AndroidNotificationAction> actions) => Notific
       ),
     );
 
+// The notifications of the rows Cashcaval asks about. Tests replace it with a recorder.
+NewRowNotifier newRowNotifier = const LocalNewRowNotifier();
+
+// The rows that wait for an answer on this device.
+NewRowAsks get newRowAsks => NewRowAsks(sharedPreferences, newRowNotifier);
+
+// Returns the text under the title of a row's notification: whether Cashcaval may have the payment
+// already, else the category that Add gives it.
+String newRowNotificationText(String? category, {required bool candidate}) {
+  if (candidate) return "external-notify-candidate".tr();
+  return category == null
+      ? "external-notify-not-in-cashcaval".tr()
+      : "external-notify-not-in-cashcaval-category".tr(args: [category]);
+}
+
 // Posts new bank rows as local notifications (EA-17).
 class LocalNewRowNotifier implements NewRowNotifier {
   const LocalNewRowNotifier();
 
   @override
-  Future<void> ask(ExternalAccount account, ExternalTransaction row) async {
+  Future<void> withdraw(String externalTransactionPk) async {
+    if (!notificationBridge.available) return;
+    await flutterLocalNotificationsPlugin.cancel(id: _notificationId(externalTransactionPk));
+  }
+
+  @override
+  Future<void> post(
+    ExternalAccount account,
+    ExternalTransaction row, {
+    required bool candidate,
+  }) async {
     ExternalDraft? draft = await draftFromExternal(database, row.externalTransactionPk);
     String? category = await _categoryName(database, draft?.categoryPk);
     await flutterLocalNotificationsPlugin.show(
       id: _notificationId(row.externalTransactionPk),
       title: "${account.name} · ${_amountText(row.amount ?? 0)} ${_rowName(row)}",
-      body: category == null
-          ? "external-notify-not-in-cashcaval".tr()
-          : "external-notify-not-in-cashcaval-category".tr(args: [category]),
+      body: newRowNotificationText(category, candidate: candidate),
       notificationDetails: _details([
         AndroidNotificationAction("add", "add".tr(), showsUserInterface: true),
         AndroidNotificationAction("edit", "edit".tr(), showsUserInterface: true),
@@ -157,45 +186,49 @@ class LocalNewRowNotifier implements NewRowNotifier {
       payload: "$_rowPayload?pk=${Uri.encodeQueryComponent(row.externalTransactionPk)}",
     );
   }
-
-  @override
-  Future<void> added(ExternalAccount account, ExternalTransaction row, String transactionPk) async {
-    String? category = await _categoryName(
-      database,
-      (await database.getTransactionFromPk(transactionPk)).categoryFk,
-    );
-    await flutterLocalNotificationsPlugin.show(
-      id: _notificationId(row.externalTransactionPk),
-      title: "external-notify-added".tr(args: ["${_amountText(row.amount ?? 0)} ${_rowName(row)}"]),
-      body: [account.name, if (category != null) category].join(" · "),
-      notificationDetails: _details([
-        AndroidNotificationAction("undo", "review-undo".tr(), showsUserInterface: true),
-      ]),
-      payload: "$_addedPayload?pk=${Uri.encodeQueryComponent(row.externalTransactionPk)}"
-          "&transactionPk=${Uri.encodeQueryComponent(transactionPk)}",
-    );
-  }
 }
 
-// Returns a notification's payload with the button the user tapped, for the payloads of EA-17.
+// Returns a notification's payload with the button the user tapped, for the payload of EA-17.
 String? payloadWithAction(NotificationResponse response) {
   String? payload = response.payload;
   String? action = response.actionId;
   if (payload == null || action == null || action.isEmpty) return payload;
-  if (!payload.startsWith(_rowPayload) && !payload.startsWith(_addedPayload)) return payload;
+  if (!payload.startsWith(_rowPayload)) return payload;
   return "$payload&action=${Uri.encodeQueryComponent(action)}";
 }
 
-// Handles the payload of an EA-17 notification. Returns false for any other payload.
+// Withdraws the notification of each waiting row that the user or the matching engine settles
+// anywhere in the app. Runs shortly after the last change.
+StreamSubscription<Object?> withdrawSettledRows(
+  FinanceDatabase db, {
+  Duration delay = const Duration(milliseconds: 500),
+}) {
+  Timer? timer;
+  return db
+      .tableUpdates(TableUpdateQuery.onAllTables([
+        db.externalMatchDecisions,
+        db.externalMatches,
+        db.externalTransactions,
+      ]))
+      .listen((_) {
+    timer?.cancel();
+    timer = Timer(delay, () async {
+      if (!appDataClosed) await newRowAsks.open(db);
+    });
+  });
+}
+
+// Handles the payload of an EA-17 notification. Returns false for any other payload. Add adds the
+// transaction, and opens the add page when no category is known. Edit, or a tap on the notification,
+// opens the add page on the row. Either one answers the question, so the home screen doesn't ask.
 //
-// - A row's Add adds the transaction the way "Add at once" does, and opens the add page when no
-//   category is known; its Edit, or a tap on it, opens the add page on the row.
-// - An added row's Undo deletes the transaction and puts the row back under Unmatched; a tap opens
-//   the transaction.
+// The notification can be older than what the user did since. A payment that was settled meanwhile
+// opens what became of it instead. When Cashcaval has a candidate for the payment, Add and a tap open the
+// sheet that asks about it.
 Future<bool> runExternalNotificationPayload(
   String payload, {
   required Future<void> Function(String externalTransactionPk) openAdd,
-  required Future<void> Function(String transactionPk) openTransaction,
+  required Future<void> Function(String externalTransactionPk, SettledRow settled) openSettled,
   required void Function(String message) show,
 }) async {
   Uri uri = Uri.parse(payload);
@@ -203,7 +236,17 @@ Future<bool> runExternalNotificationPayload(
   String? action = uri.queryParameters["action"];
   if (pk == null) return false;
   if (uri.path == _rowPayload) {
-    await flutterLocalNotificationsPlugin.cancel(id: _notificationId(pk));
+    await newRowAsks.answered(pk);
+    newRowPrompts.closeFor(pk);
+    ExternalTransaction? row = await database.externalAccountsDao.getTransaction(pk);
+    if (row != null) await runMatchingForAccount(database, row.externalAccountFk);
+    SettledRow? settled = await settledRowOf(database, pk);
+    if (settled != null) {
+      show((settled.entry == null ? "external-notify-ignored" : "external-notify-settled").tr());
+      await openSettled(pk, settled);
+      return true;
+    }
+    if (action != "edit" && await newRowPrompts.askAboutCandidate(pk)) return true;
     if (action == "add") {
       ExternalDraft? draft = await draftFromExternal(database, pk);
       String? added = await quickAddExternal(database, pk);
@@ -213,19 +256,6 @@ Future<bool> runExternalNotificationPayload(
       }
     }
     await openAdd(pk);
-    return true;
-  }
-  if (uri.path == _addedPayload) {
-    String? transactionPk = uri.queryParameters["transactionPk"];
-    if (transactionPk == null) return false;
-    if (action == "undo") {
-      await flutterLocalNotificationsPlugin.cancel(id: _notificationId(pk));
-      await database.deleteTransaction(transactionPk);
-      await restoreDecision(database, pk, null);
-      show("external-notify-undone".tr());
-      return true;
-    }
-    await openTransaction(transactionPk);
     return true;
   }
   return false;
@@ -279,7 +309,7 @@ Future<void> drainNotificationsInBackground() async {
       bridge: notificationBridge,
       failures: NotificationFailures(sharedPreferences),
       diagnostics: FileNotificationDiagnostics(),
-      notifier: const LocalNewRowNotifier(),
+      asks: newRowAsks,
       shouldStop: backgroundUiActive,
     );
   } finally {

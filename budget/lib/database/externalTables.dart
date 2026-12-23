@@ -49,7 +49,8 @@ class ExternalAccounts extends Table {
   // Transactions dated earlier are listed but never queued or used by the balance check.
   DateTimeColumn get matchFrom => dateTime()();
   BoolColumn get autoLink => boolean().withDefault(const Constant(true))();
-  // Review later by default: new rows wait in the review list, with no system notification.
+  // What happens to new notification rows. createAccount sets "Add directly" on a new account. The
+  // column's default is "Review later", for accounts that a file or a device without a value brings.
   IntColumn get newRowAction =>
       intEnum<ExternalNewRowAction>().withDefault(const Constant(0))();
   // What the bank's app shows. The amounts it adds are in external_balance_offsets.

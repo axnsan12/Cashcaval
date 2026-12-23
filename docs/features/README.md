@@ -99,9 +99,9 @@ The main decisions behind these features. Each document records its own in full.
   worth graph converts balances at each point's date; statement rates are written as fixed rates (also
   on main-currency transactions paid abroad) unless they are more than 10 % off the day's rate.
 - **External accounts:** one per Cashcaval account; consent dates and source status may live in the synced
-  database; raw payloads are kept; automatic links use the conservative rule; new notification rows go
-  to Review later; posting delay starts at 5 days and is learned; decrypted statement copies are off by
-  default; statement passwords are never saved on the web; Enable Banking keys stay on the device and
+  database; raw payloads are kept; automatic links use the conservative rule; new notification
+  payments are added directly, and asked about when their category isn't known; posting delay starts at
+  5 days and is learned; decrypted statement copies are off by default; statement passwords are never saved on the web; Enable Banking keys stay on the device and
   each user registers their own application; API services, when they come, use personal keys.
 - **Rename rules:** a rule may set a category; renaming past transactions (titles, and the rule's
   category when it has one) is offered unchecked, and again from the rule's page and on every save; rules

@@ -144,6 +144,7 @@ class ExternalRowInput {
     this.bookingDate,
     this.status = ExternalRowStatus.booked,
     this.confirmed = false,
+    this.onlyNotified = false,
     this.linkKey,
   });
 
@@ -155,10 +156,13 @@ class ExternalRowInput {
   final ExternalRowStatus status;
   // A statement row or a booked bank row confirms it.
   final bool confirmed;
+  // Only notifications reported it, so its status says nothing about the bank.
+  final bool onlyNotified;
   // The stored ref of the Cashcaval entry it is linked to.
   final String? linkKey;
 
-  bool get pending => status == ExternalRowStatus.pending;
+  // Whether the bank lists it as pending.
+  bool get pending => status == ExternalRowStatus.pending && !onlyNotified;
   bool get counts => status != ExternalRowStatus.voided && amount != null;
 }
 
@@ -461,11 +465,15 @@ class BalanceReconciler {
   }
 
   // Whether `b` doesn't hold `x` yet although `x` happened by `b`'s time: a payment that waits for
-  // a later statement, or a payment not booked by then when `b` holds booked payments only.
+  // a later statement, or a payment not booked by then when `b` holds booked payments only. A payment
+  // that only notifications reported counts as booked once its posting delay has passed.
   bool _notYetIn(BalanceRowInput b, ExternalRowInput x) {
     if (!x.counts || x.eventDate.isAfter(b.time)) return false;
     if (b.type == ExternalBalanceType.statementClosing) return _waitingFor(b, x);
     if (shown.includesPending(b)) return false;
+    if (x.onlyNotified) {
+      return _addDays(_day(x.eventDate), input.postingDelay).isAfter(_day(b.time));
+    }
     return x.pending ||
         (x.bookingDate != null && _day(x.bookingDate!).isAfter(_day(b.time)));
   }
@@ -992,6 +1000,7 @@ Future<BalanceCheckData> loadBalanceCheck(
         bookingDate: x.bookingDate,
         status: x.status,
         confirmed: confirmedByCompleteSource(x),
+        onlyNotified: seenOnlyByNotifications(x),
         linkKey: state.links[x.externalTransactionPk]?.key,
       ),
   ];

@@ -5,6 +5,7 @@ import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/linkState.dart' show pendingAtBank;
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/widgets/dateDivider.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -17,8 +18,9 @@ import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-// The filter chips of the list: every row, those awaiting the next statement, the pending ones, or
-// those that a source of one kind saw. Rows to review are the review queue's.
+// The filter chips of the list: every row, those awaiting the next statement, those the bank lists as
+// pending when there are any, or those that a source of one kind saw. Rows to review are the review
+// queue's.
 const String _allFilter = "all";
 const String _awaitingFilter = "awaiting";
 const String _pendingFilter = "pending";
@@ -33,8 +35,7 @@ bool externalFilterMatches(
   String pk = transaction.externalTransactionPk;
   if (filter == _allFilter) return true;
   if (filter == _awaitingFilter) return states.awaiting.contains(pk);
-  if (filter == _pendingFilter)
-    return transaction.status == ExternalRowStatus.pending;
+  if (filter == _pendingFilter) return pendingAtBank(transaction);
   return externalSourceKindsOf(transaction.sourceKinds)
       .any((kind) => kind.name == filter);
 }
@@ -75,8 +76,8 @@ bool externalSearchMatches(ExternalTransaction transaction, String query) {
 }
 
 // The external transactions of one account, grouped by day (EA-22): the merchant name with the raw
-// text below it, the badges of the sources that saw it, pending and voided rows, and the amount with
-// the match state below it. Rows before Match from are faint and carry no state. Filter chips and a
+// text below it, the badges of the sources that saw it, a tag on a payment that the bank lists as
+// pending, voided rows struck through, and the amount with the match state below it. Rows before Match from are faint and carry no state. Filter chips and a
 // search narrow the list; a tap opens the detail.
 class ExternalTransactionsPage extends StatefulWidget {
   const ExternalTransactionsPage({required this.account, super.key});
@@ -152,7 +153,7 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
     List<String> filters = [
       _allFilter,
       _awaitingFilter,
-      _pendingFilter,
+      if ((all ?? const []).any(pendingAtBank)) _pendingFilter,
       for (ExternalSourceKind k in kinds) k.name,
     ];
     if (!filters.contains(filter)) filter = _allFilter;
@@ -419,7 +420,7 @@ class ExternalTransactionRow extends StatelessWidget {
                           kind: kind,
                           statementExtension: statementExtension,
                         ),
-                      if (t.status == ExternalRowStatus.pending)
+                      if (pendingAtBank(t))
                         KeyedSubtree(
                           key: ValueKey("external-pending-tag"),
                           child: TransactionTag(
