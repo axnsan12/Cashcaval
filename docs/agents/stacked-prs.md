@@ -1,41 +1,96 @@
 # Stacked pull requests
 
-A stack is a line of pull requests where each one is based on the one before it. It lets changes that
-build on each other be written, reviewed and tested on top of each other, and land on `main` together.
-This file covers how a stack is built, changed and merged. [AGENTS.md](../../AGENTS.md) applies to every
-pull request in it.
+A stack is a line of pull requests where each one is based on the one before it. It lets several changes
+land on `main` together, each still reviewed and tested as a pull request of its own. This file covers how
+a stack is built, reviewed, changed and merged. [AGENTS.md](../../AGENTS.md) applies to every pull request
+in it.
 
 Most changes don't need a stack: they branch from `main` and merge on their own. Use one when a change
 needs code from another that isn't merged yet, or when the maintainer wants several changes to land
 together. Every pull request in a stack adds work whenever one below it changes, so keep stacks short.
 
+## The course of a stack
+
+1. **Parallel work.** Every step is written on its own branch. The branches start from the same commit of
+   `main` wherever that is practical.
+2. **The maintainer's initial review** of each step, with its owner.
+3. **First round review.** Once every step is approved, the coordinator reviews each branch by itself.
+4. **Stacking.** The branches are rebased into one line, pushed, and opened as pull requests.
+5. **Second round review.** The coordinator checks the whole stack against what was asked for, and reports
+   to the maintainer.
+6. **Merging**, when the maintainer asks for it.
+
+A phase starts when the one before it is finished for every step. Stacking early costs the most: each
+later fix in a lower step then makes every step above it rebase, test and push again.
+
 ## Terms
 
-- **Step**: one pull request of the stack.
-- **Below / above**: the pull request that another one is based on is below it. The bottom one targets
-  `main`.
-- **Tip**: the last commit of a pull request's branch.
-- **Old base**: the commit a branch was last rebased on. Every rebase needs it.
+- **Step**: one change of the stack, on its own branch. Stacking makes it a pull request.
+- **Branching point**: the commit of `main` that the steps start from.
+- **Below / above**: the step that another one is based on is below it. The bottom one targets `main`.
+- **Tip**: the last commit of a step's branch.
+- **Old base**: the commit a branch was last rebased on, at first the branching point. Every rebase needs it.
 - **Frozen**: green and finished, with another pull request already building on that exact tip.
 
 ## Roles
 
-- **The coordinator** is one session. It decides the order, passes tips from one step to the next, hands
-  out the emulators, checks the fixes in the code and does the merge when the maintainer asks for it.
+- **The coordinator** is one session. It picks the branching point and the order, hands out the emulators,
+  does both review rounds, passes tips from one step to the next while stacking, and does the merge when
+  the maintainer asks for it.
 - **Each step has one owner**, a session with its own worktree and branch. Only the owner commits to that
   branch or pushes it.
-- The maintainer reviews each step with its owner. The owner tells the coordinator when it is approved.
-- One session can own every step of a short stack. It is then the coordinator too.
+- **The maintainer** reviews each step with its owner, and the results of the second round with the
+  coordinator.
+- One session can own every step of a short stack. It is then the coordinator too, and still does both
+  rounds.
 
 Messages between sessions name tips by their full SHA. A report says what was checked, with test counts,
 and what was not checked.
 
-## Building the stack
+## Parallel work
 
-1. Fix the order first. A step that others need goes low. A step that changes the database schema goes as
+1. The coordinator writes down the steps, their owners and the branching point, and names the places that
+   several steps will touch.
+2. Each step branches from the branching point and stays on it. It doesn't follow `main` or the other
+   steps, so nobody rebases, retests or waits because of someone else's change.
+3. A step starts from another step's branch only when it needs that step's code, or when the two would
+   conflict in more than a few places. Two steps that change the database schema are the usual case: the
+   second one starts from the first, because each version's migration and generated files build on the
+   version before.
+4. Small conflicts are no reason to wait. New translation keys, changelog cards and new settings are
+   resolved once, while stacking.
+5. The owner runs the analyzer and the full test suite, and checks the change in the app, as for any pull
+   request. The branch stays local: it is pushed when it joins the stack.
+6. The owner shows the step to the maintainer. When it is approved, the owner sends the coordinator the
+   tip that the approval covers. A later change that the maintainer can see needs a new approval.
+
+## First round review
+
+The first round starts when the maintainer has approved every step, and it covers one branch at a time.
+The coordinator reads each branch's whole diff from its base:
+
+- Does the code do what the step says, also in the cases that the owner didn't mention?
+- Does it work with the data, settings, backups and synced devices of the last release?
+- Would the tests fail without the change? Does the step follow AGENTS.md?
+- Where does it touch the same code as another step? This settles the order and prepares the rebases.
+
+The findings go to the owners, who fix them on their branches. The coordinator reads each fix in the diff,
+because a fix that is only reported is not checked. When a fix changes what the maintainer approved, the
+owner shows them the step again.
+
+The round is over when no finding is open on any branch. Stacking doesn't start before that, not even for
+the steps that are ready.
+
+## Stacking
+
+1. **Fix the order.** A step that others need goes low. A step that changes the database schema goes as
    high as it can, so that few steps have to be rebased over it, and only one step adds a given schema
    version.
-2. Branch from the tip of the step below, and open the pull request against that step's branch:
+2. **Rebase each step once, from the bottom up.** The bottom step goes onto the current `main`, and every
+   other one onto the tip of the step below. Follow the steps under
+   [Changing a pull request that has others above it](#changing-a-pull-request-that-has-others-above-it),
+   with the branching point as the old base, or the other step's old tip for a step that started from one.
+3. **Open the pull request** against the branch of the step below:
 
    ```
    gh pr create --base <branch below> --head <this branch>
@@ -43,8 +98,7 @@ and what was not checked.
 
    GitHub then shows only this step's changes, and links the pull requests into a stack. CI runs on each
    of them, whatever its base is.
-3. A step moves on only when its own pull request is green. A red one blocks everything above it.
-4. A step can be written before its turn. It stays a local branch until the one below it is approved.
+4. **A step moves on only when its own pull request is green.** A red one blocks everything above it.
 
 ## Changing a pull request that has others above it
 
@@ -94,11 +148,18 @@ Steps 1 to 4 don't need to wait. Worktrees share one repository, so a step can r
 of the step below before it is pushed, and be ready when its turn comes. Only the push waits. When the
 tip below changes after all, repeat from step 1.
 
-## Reviewing the whole stack
+## Second round review
 
-Review the stack as one change before it is merged, from `main` to the top tip. The review of each step
-can't show how the steps work together. Look in particular at:
+The second round starts when every pull request of the stack is green. It covers the stack as one change,
+from `main` to the top tip, and answers two questions.
 
+**Is everything that was asked for there?** The coordinator goes through the maintainer's request and the
+later feedback, point by point, and finds each one in the code and in the running app.
+
+**Did the integration cause a problem?** The first round can't show how the steps work together. Look in
+particular at:
+
+- **The conflicts that were resolved** while stacking, and code that two steps changed.
 - **A list or default that a later step extends.** Code in a lower step that compares against "the
   defaults" can stop matching.
 - **Data written by the last release**: stored settings, backups, and a shared sync file from a device that
@@ -107,13 +168,20 @@ can't show how the steps work together. Look in particular at:
   old version stored.
 - **A second place that needs the same change**, such as copying tags in one place and people in another.
 
-Send each finding to the owner of the code, and read the fix in the diff before it is pushed. A fix that
-is only reported is not checked.
+The coordinator runs the app from the top tip itself (AGENTS.md §5), and takes screenshots where they show
+a result better than words (AGENTS.md §6).
+
+**The results go to the maintainer, in the coordinator's own conversation.** The report lists each point of
+the request with its state, each finding with what it does to a user and a proposed fix, and what wasn't
+checked. The coordinator doesn't send findings to the owners, and doesn't fix them, until the maintainer
+has reviewed the report. After that, the findings that the maintainer wants fixed go to the owners of the
+code, as described above for a stack that is already up. The coordinator reads each of those fixes in the
+diff before it is pushed.
 
 ## Merging
 
-The coordinator merges only when the maintainer asks for it. A request to merge doesn't cover a version
-bump, a tag or a release (AGENTS.md §8).
+The coordinator merges only when the maintainer asks for it, after the second round. A request to merge
+doesn't cover a version bump, a tag or a release (AGENTS.md §8).
 
 1. **Check every pull request**: open, not a draft, green, and at the tip that was last reported.
 2. **Check the line**: `main` hasn't moved, and each tip contains the one below it.

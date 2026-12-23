@@ -57,8 +57,8 @@ add.
 
 Most pull requests branch from `main` and merge on their own. Stack them only when a change needs code
 from one that isn't merged yet, or when the maintainer wants several changes to land together. Read
-[docs/agents/stacked-prs.md](docs/agents/stacked-prs.md) before adding to a stack, changing a pull
-request in one, or merging one.
+[docs/agents/stacked-prs.md](docs/agents/stacked-prs.md) before starting a stack, writing a step of one,
+changing a pull request in one, or merging one.
 
 ## 2. Code
 
