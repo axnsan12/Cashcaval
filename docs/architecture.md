@@ -56,7 +56,14 @@ background jobs while Cashcaval is closed: reading queued notifications and fetc
 `MaterialApp.builder` wraps the app in: `OnAppResume → InitializeBiometrics → InitializeAppLinks →
 WatchForDayChange → WatchSelectedWalletPk → WatchAllWallets`. 5.4.3 also has
 `InitializeNotificationService`. Cashcaval adds `WatchAllTags → WatchAllPeople → WatchDatedRates →
-WatchAllComposites → WatchAllLinks`.
+WatchAllComposites → WatchAllLinks`, with `TextSizeScope` around all of them for the Text Size setting.
+
+Each `Watch…` widget opens a new database stream whenever it is built, so this builder must not build
+again for changes that don't concern it. Android sends new insets on every frame while the keyboard opens
+or closes, and `MediaQuery.of(context)` rebuilds its reader for each of them. Code that needs one part of
+the `MediaQuery` reads that part (`MediaQuery.sizeOf`, `paddingOf`, `viewInsetsOf`), and a widget that
+only changes it for its child, such as `MediaQuery.removePadding`, sits in a small `Builder` of its own.
+`test/keyboard_frames_test.dart` counts what builds again during such an animation.
 
 Work after the first frame happens in `PageNavigationFrameworkState.initState`
 (`lib/widgets/navigationFramework.dart`):

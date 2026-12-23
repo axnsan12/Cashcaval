@@ -13,6 +13,7 @@ import 'package:budget/struct/languageMap.dart';
 import 'package:budget/struct/initializeBiometrics.dart';
 import 'package:budget/widgets/util/appLinks.dart';
 import 'package:budget/widgets/util/onAppResume.dart';
+import 'package:budget/widgets/util/textSizeScope.dart';
 import 'package:budget/widgets/util/watchForDayChange.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/database/tables.dart';
@@ -213,12 +214,11 @@ class App extends StatelessWidget {
             ),
         );
 
-        // Text Size multiplies the size the system gives each font size, so
-        // the system's own curve still applies. The MediaQuery stays in the
-        // tree at a scale of 1, so changing it keeps the open pages.
-        mainWidget = MediaQuery(
-          data: withTextSize(
-              MediaQuery.of(context), fontScaleOf(appStateSettings)),
+        // This builder must not read the MediaQuery itself: it would then run on
+        // every frame of the keyboard's animation, and each run gives the
+        // watchers above new streams.
+        mainWidget = TextSizeScope(
+          factor: fontScaleOf(appStateSettings),
           child: mainWidget,
         );
 

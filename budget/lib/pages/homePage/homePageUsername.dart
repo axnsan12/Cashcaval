@@ -78,8 +78,7 @@ class HomePageUsername extends StatelessWidget {
           },
           child: Padding(
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 9),
-            child: MediaQuery(
-              data: MediaQuery.of(context).copyWith(textScaleFactor: 1.0),
+            child: MediaQuery.withNoTextScaling(
               child: PartyHat(
                 size: 28,
                 enabled: !showGreeting,

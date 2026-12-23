@@ -612,9 +612,7 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
                       value.round().toStringAsFixed(2)) {
                     return Padding(
                       padding: const EdgeInsets.only(top: 7),
-                      child: MediaQuery(
-                        data: MediaQuery.of(context)
-                            .copyWith(textScaler: TextScaler.linear(1.0)),
+                      child: MediaQuery.withNoTextScaling(
                         child: TextFont(
                           maxLines: 1,
                           textAlign: TextAlign.center,
@@ -671,9 +669,7 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
                   }
                   return Padding(
                     padding: const EdgeInsets.only(right: 8.0),
-                    child: MediaQuery(
-                      data: MediaQuery.of(context)
-                          .copyWith(textScaler: TextScaler.linear(1.0)),
+                    child: MediaQuery.withNoTextScaling(
                       child: TextFont(
                         overflow: TextOverflow.fade,
                         maxLines: 1,

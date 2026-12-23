@@ -211,7 +211,7 @@ class TextFont extends StatelessWidget {
                         children: richTextSpan,
                       ),
                       textScaler: TextScaler.linear(
-                          MediaQuery.of(context).textScaleFactor),
+                          MediaQuery.textScaleFactorOf(context)),
                     )
                   : autoSizeText
                       ? AutoSizeText(

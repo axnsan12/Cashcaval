@@ -1064,15 +1064,13 @@ class _TodayIndicatorState extends State<TodayIndicator> {
                         child: Padding(
                           padding: EdgeInsetsDirectional.only(
                               top: 3, end: 5, start: 5, bottom: 3),
-                          child: MediaQuery(
+                          child: MediaQuery.withNoTextScaling(
                             child: TextFont(
                               textAlign: TextAlign.center,
                               text: "today".tr(),
                               fontSize: widget.large ? 10 : 9,
                               textColor: getColor(context, "white"),
                             ),
-                            data: MediaQuery.of(context)
-                                .copyWith(textScaleFactor: 1.0),
                           ),
                         ),
                       ),

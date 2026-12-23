@@ -688,7 +688,7 @@ class _SelectAmountState extends State<SelectAmount> {
                 (widget.hideWalletPickerIfOneCurrency &&
                     Provider.of<AllWallets>(context).allContainSameCurrency())
             ? SizedBox.shrink()
-            : MediaQuery(
+            : MediaQuery.withNoTextScaling(
                 child: Padding(
                   padding: const EdgeInsetsDirectional.symmetric(vertical: 3.0),
                   child: AnimatedExpanded(
@@ -737,8 +737,6 @@ class _SelectAmountState extends State<SelectAmount> {
                     ),
                   ),
                 ),
-                data: MediaQuery.of(context)
-                    .copyWith(textScaler: TextScaler.linear(1.0)),
               ),
       ],
     );

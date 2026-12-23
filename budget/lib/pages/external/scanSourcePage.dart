@@ -621,7 +621,7 @@ class _ScanAppPickerSheetState extends State<ScanAppPickerSheet> {
           ),
           SizedBox(height: 4),
           ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.45),
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.45),
             child: ListView.builder(
               // A list inside a sheet would otherwise add the status bar's height above its first row.
               padding: EdgeInsets.zero,

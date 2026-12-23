@@ -226,7 +226,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   double? selectedExchangeRate;
   String? selectedExchangeRateCurrency;
   FixedRateOrigin? selectedExchangeRateOrigin;
-  bool notesInputFocused = false;
+  // Only the button that closes the keyboard needs this. A notifier keeps the
+  // page from rebuilding right as the keyboard starts to open.
+  final ValueNotifier<bool> notesInputFocused = ValueNotifier(false);
   bool showMoreOptions = false;
   List<String> selectedExcludedBudgetPks = [];
   // The transaction this one gives money back for. The key is set at once; the row loads after.
@@ -1360,6 +1362,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   void dispose() {
     linkedRowsSubscription?.cancel();
     noteLabels.dispose();
+    notesInputFocused.dispose();
     super.dispose();
   }
 
@@ -1799,9 +1802,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           child: TransactionNotesTextInput(
             noteInputController: _noteInputController,
             setNotesInputFocused: (isFocused) {
-              setState(() {
-                notesInputFocused = isFocused;
-              });
+              notesInputFocused.value = isFocused;
             },
             setSelectedNoteController: setSelectedNoteController,
             onScanReceipt: canScanReceipt ? scanReceipt : null,
@@ -2907,7 +2908,11 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       : Icons.more_vert_rounded),
                 )
         ],
-        overlay: MinimizeKeyboardFABOverlay(isEnabled: notesInputFocused),
+        overlay: ValueListenableBuilder<bool>(
+          valueListenable: notesInputFocused,
+          builder: (context, isFocused, _) =>
+              MinimizeKeyboardFABOverlay(isEnabled: isFocused),
+        ),
         staticOverlay: Align(
           alignment: AlignmentDirectional.bottomCenter,
           child: AddGradientOnTop(

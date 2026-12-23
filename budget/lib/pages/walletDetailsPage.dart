@@ -1714,7 +1714,7 @@ class _SelectedPeriodAppBarState extends State<SelectedPeriodAppBar> {
 
   @override
   Widget build(BuildContext context) {
-    double totalTranslation = 56 + MediaQuery.of(context).padding.top;
+    double totalTranslation = 56 + MediaQuery.paddingOf(context).top;
     return Transform.translate(
       offset: Offset(0, -1),
       child: ClipRRect(

@@ -465,15 +465,14 @@ class PageFrameworkState extends State<PageFramework>
                 delegate: SliverChildListDelegate([
                   ...widget.listWidgets!,
                   widget.bottomPadding
-                      ? SizedBox(
-                          height: MediaQuery.paddingOf(context).bottom + 15)
+                      ? const _PageBottomPadding()
                       : SizedBox.shrink(),
                 ]),
               ),
             )
           : SliverToBoxAdapter(
               child: widget.bottomPadding
-                  ? SizedBox(height: MediaQuery.paddingOf(context).bottom + 15)
+                  ? const _PageBottomPadding()
                   : SizedBox.shrink(),
             ),
     ];
@@ -765,11 +764,16 @@ class PageFrameworkState extends State<PageFramework>
       child: child,
     );
 
-    child = MediaQuery.removePadding(
-      context: context,
-      removeLeft: true,
-      removeRight: true,
-      child: child,
+    // The Builder reads the whole MediaQuery in place of the page, so the new
+    // insets of each frame of the keyboard's animation don't rebuild the page.
+    Widget paddedChild = child;
+    child = Builder(
+      builder: (context) => MediaQuery.removePadding(
+        context: context,
+        removeLeft: true,
+        removeRight: true,
+        child: paddedChild,
+      ),
     );
 
     if (widget.selectedTransactionsAppBar != null)
@@ -801,6 +805,18 @@ class PageFrameworkState extends State<PageFramework>
     } else {
       return childListener;
     }
+  }
+}
+
+// The space under the last widget of a page. It reads the bottom padding
+// itself, because the padding shrinks to nothing over the first frames in which
+// the keyboard opens, and reading it in the page would rebuild the page.
+class _PageBottomPadding extends StatelessWidget {
+  const _PageBottomPadding();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(height: MediaQuery.paddingOf(context).bottom + 15);
   }
 }
 
@@ -952,9 +968,7 @@ class PageFrameworkSliverAppBar extends StatelessWidget {
           expandedTitleScale: expandedTitleScale,
           titlePadding: EdgeInsetsDirectional.symmetric(
               vertical: titleVerticalPadding, horizontal: 18),
-          title: MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(1.0)),
+          title: MediaQuery.withNoTextScaling(
             child: Transform.translate(
               offset: centeredTitleWithDefault
                   ? Offset(

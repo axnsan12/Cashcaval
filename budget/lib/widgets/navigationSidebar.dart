@@ -355,9 +355,7 @@ class SidebarClock extends StatelessWidget {
     return appStateSettings["expandedNavigationSidebar"]
         ? Center(
             key: ValueKey(appStateSettings["expandedNavigationSidebar"]),
-            child: MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: TextScaler.linear(1.0)),
+            child: MediaQuery.withNoTextScaling(
               child: TimerBuilder.periodic(
                 Duration(seconds: 5),
                 builder: (context) {

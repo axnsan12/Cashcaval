@@ -186,9 +186,7 @@ class _LineChartState extends State<_LineChart> with WidgetsBindingObserver {
               //   showTodayTomorrow: false,
               // );
 
-              return MediaQuery(
-                data: MediaQuery.of(context)
-                    .copyWith(textScaler: TextScaler.linear(1.0)),
+              return MediaQuery.withNoTextScaling(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 8.0),
                   child: TextFont(
@@ -235,9 +233,7 @@ class _LineChartState extends State<_LineChart> with WidgetsBindingObserver {
 
               return Padding(
                 padding: const EdgeInsets.only(right: 8.0),
-                child: MediaQuery(
-                  data: MediaQuery.of(context)
-                      .copyWith(textScaler: TextScaler.linear(1.0)),
+                child: MediaQuery.withNoTextScaling(
                   child: TextFont(
                     overflow: TextOverflow.fade,
                     maxLines: 1,

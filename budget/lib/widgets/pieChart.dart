@@ -410,15 +410,13 @@ class _Badge extends StatelessWidget {
                           color: Theme.of(context).colorScheme.background,
                         ),
                         child: Center(
-                          child: MediaQuery(
+                          child: MediaQuery.withNoTextScaling(
                             child: TextFont(
                               text: convertToPercent(percent),
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
                               textAlign: TextAlign.center,
                             ),
-                            data: MediaQuery.of(context)
-                                .copyWith(textScaleFactor: 1.0),
                           ),
                         ),
                       ),
