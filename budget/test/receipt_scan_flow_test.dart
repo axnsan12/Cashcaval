@@ -17,7 +17,6 @@ import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
@@ -34,6 +33,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/category_picker.dart';
 import 'helpers/widget_harness.dart';
 
 class FakeSecretStore implements SecretStore {
@@ -674,8 +674,9 @@ void main() {
         act: () async {
           await tester.tap(find.text("PAPER TWL 2R"));
           await settle(tester);
-          await tester.tap(find.byWidgetPredicate((w) =>
-              w is CategoryIcon && w.categoryPk == "home" && w.size == 42));
+          await tester.tap(find.byKey(const ValueKey("category-heading")));
+          await settle(tester);
+          await tester.tap(categoryInPicker("home"));
           await settle(tester);
           await tester.tap(find.descendant(
               of: find.byType(CompositeItemSheet), matching: find.text("Done")));

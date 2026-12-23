@@ -21,6 +21,7 @@ class PopupFramework extends StatelessWidget {
     this.showCloseButton = false,
     this.icon,
     this.outsideExtraWidget,
+    this.heading,
   }) : super(key: key);
   final Widget child;
   final String? title;
@@ -33,6 +34,8 @@ class PopupFramework extends StatelessWidget {
   final bool showCloseButton;
   final Widget? icon;
   final Widget? outsideExtraWidget;
+  // Takes the place of the title, the subtitle and the icon, across the full width of the sheet.
+  final Widget? heading;
   @override
   Widget build(BuildContext context) {
     return Stack(
@@ -42,8 +45,11 @@ class PopupFramework extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (title != null) SizedBox(height: 14),
-              getPlatform() == PlatformOS.isIOS
+              if (heading == null && title != null) SizedBox(height: 14),
+              if (heading != null)
+                heading!
+              else
+                getPlatform() == PlatformOS.isIOS
                   ? Stack(
                       alignment: AlignmentDirectional.topStart,
                       children: [

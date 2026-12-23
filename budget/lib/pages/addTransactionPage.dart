@@ -41,6 +41,7 @@ import 'package:budget/widgets/navigationFramework.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
@@ -1727,18 +1728,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
   @override
   Widget build(BuildContext context) {
-    Color categoryColor = dynamicPastel(
-      context,
-      HexColor(
-        selectedCategory?.colour,
-        defaultColor: dynamicPastel(
-          context,
-          Theme.of(context).colorScheme.primary,
-          amount: appStateSettings["materialYou"] ? 0.55 : 0.2,
-        ),
-      ),
-      amount: 0.35,
-    );
+    Color categoryColor = categoryHeaderColor(context, selectedCategory);
 
     Widget transactionTextInput = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -4905,6 +4895,7 @@ Future<MainAndSubcategory> selectCategorySequence(
       selectedIncomeInitial, // if this is null, always show all categories
   String? subtitle,
   bool allowReorder = true,
+  List<String>? hideCategoryFks,
 }) async {
   MainAndSubcategory mainAndSubcategory = MainAndSubcategory();
   dynamic result = await openBottomSheet(
@@ -4921,6 +4912,7 @@ Future<MainAndSubcategory> selectCategorySequence(
       setSelectedIncome: setSelectedIncome,
       selectedIncomeInitial: selectedIncomeInitial,
       allowReorder: allowReorder,
+      hideCategoryFks: hideCategoryFks,
     ),
   );
   if (result != null && result is TransactionCategory) {
@@ -5012,6 +5004,7 @@ class SelectCategoryWithIncomeExpenseSelector extends StatefulWidget {
     required this.selectedIncomeInitial,
     this.allowReorder = true,
     this.subtitle,
+    this.hideCategoryFks,
     super.key,
   });
 
@@ -5026,6 +5019,7 @@ class SelectCategoryWithIncomeExpenseSelector extends StatefulWidget {
   final bool? selectedIncomeInitial;
   final bool allowReorder;
   final String? subtitle;
+  final List<String>? hideCategoryFks;
 
   @override
   State<SelectCategoryWithIncomeExpenseSelector> createState() =>
@@ -5126,6 +5120,7 @@ class _SelectCategoryWithIncomeExpenseSelectorState
               selectedCategory: widget.selectedCategory,
               setSelectedCategory: widget.setSelectedCategory,
               selectedIncome: selectedIncome,
+              hideCategoryFks: widget.hideCategoryFks,
               allowRearrange: false,
               // selectedIncome == null && widget.selectedIncomeInitial == null,
             ),

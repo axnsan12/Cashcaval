@@ -12,10 +12,10 @@ import 'package:budget/struct/depositWords.dart';
 import 'package:budget/struct/depositsCategory.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/selectAmount.dart';
-import 'package:budget/widgets/selectCategory.dart';
 import 'package:budget/widgets/browsableChips.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -26,6 +26,7 @@ import 'package:budget/widgets/transactionLinksSection.dart' show describeLink;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:sliding_sheet/sliding_sheet.dart' show SheetController;
 
 // The units a quantity can have. "pcs" is stored as no unit.
 const List<String> quantityUnits = ["pcs", "kg", "g", "l", "ml"];
@@ -46,13 +47,28 @@ Future<CompositeItemSheetResult?> openCompositeItemSheet(
   required CompositeDraft draft,
   required bool isNew,
 }) async {
+  // Loaded before the sheet opens, so its heading starts in the category's colour.
+  TransactionCategory? category = await _categoryOrNull(item.categoryPk);
+  TransactionCategory? subCategory = await _categoryOrNull(item.subCategoryPk);
+  if (!context.mounted) return null;
   dynamic result = await openBottomSheet(
     context,
     fullSnap: true,
-    CompositeItemSheet(item: item.copy(), draft: draft, isNew: isNew),
+    CompositeItemSheet(
+      item: item.copy(),
+      draft: draft,
+      isNew: isNew,
+      category: category,
+      subCategory: subCategory,
+    ),
   );
   return result is CompositeItemSheetResult ? result : null;
 }
+
+Future<TransactionCategory?> _categoryOrNull(String? categoryPk) async =>
+    categoryPk == null
+    ? null
+    : await database.getCategoryInstanceOrNull(categoryPk);
 
 // Edits one item of a composite: its name, kind, quantity and amount, category or transfer account,
 // note, tags, goal and budget exclusions.
@@ -61,11 +77,16 @@ class CompositeItemSheet extends StatefulWidget {
     required this.item,
     required this.draft,
     required this.isNew,
+    this.category,
+    this.subCategory,
     super.key,
   });
   final CompositeItemDraft item;
   final CompositeDraft draft;
   final bool isNew;
+  // The item's category and subcategory as the sheet opens.
+  final TransactionCategory? category;
+  final TransactionCategory? subCategory;
 
   @override
   State<CompositeItemSheet> createState() => _CompositeItemSheetState();
@@ -90,8 +111,10 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
       item.personPks = noteLabels.selectedPks(LabelKind.person);
     },
   );
-  TransactionCategory? category;
-  TransactionCategory? subCategory;
+  late TransactionCategory? category = widget.category;
+  late TransactionCategory? subCategory = widget.subCategory;
+  // The Balance Correction category, whose icon heads a transfer item.
+  TransactionCategory? transferCategory;
   // The transaction the item gives money back for.
   Transaction? linkTarget;
 
@@ -99,6 +122,8 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   void initState() {
     super.initState();
     loadCategories();
+    // The row of subcategories opens after the sheet took its height.
+    if (widget.category != null) fitSheet(after: const [850]);
   }
 
   @override
@@ -110,12 +135,10 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   }
 
   Future<void> loadCategories() async {
-    TransactionCategory? main = item.categoryPk == null
-        ? null
-        : await database.getCategoryInstanceOrNull(item.categoryPk!);
-    TransactionCategory? sub = item.subCategoryPk == null
-        ? null
-        : await database.getCategoryInstanceOrNull(item.subCategoryPk!);
+    TransactionCategory? main = await _categoryOrNull(item.categoryPk);
+    TransactionCategory? sub = await _categoryOrNull(item.subCategoryPk);
+    TransactionCategory? transfers =
+        await _categoryOrNull(balanceCorrectionCategoryPk);
     Transaction? target = item.linkedTransactionFk == null
         ? null
         : await database.tryGetTransactionFromPk(item.linkedTransactionFk!);
@@ -123,6 +146,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
       setState(() {
         category = main;
         subCategory = sub;
+        transferCategory = transfers;
         linkTarget = target;
       });
     }
@@ -135,9 +159,24 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
 
   int get decimals => account?.decimals ?? 2;
 
+  // Brings the end of the sheet back into view after its content grew, such as when the transfer
+  // fields or a row of subcategories show up. The row of subcategories opens over 800 ms, so the
+  // sheet settles once more after it. A sheet that is scrolled already fills the screen, and stays
+  // where it is.
+  void fitSheet({List<int> after = const [100, 850]}) {
+    for (int delay in after) {
+      Future.delayed(Duration(milliseconds: delay), () {
+        if (!mounted) return;
+        SheetController? sheet = SheetController.of(context);
+        if (sheet?.state?.isAtTop != true) return;
+        sheet!.snapToExtent(0, duration: const Duration(milliseconds: 300));
+      });
+    }
+  }
+
   void setKind(CompositeItemKind kind) {
+    CompositeItemKind old = item.kind;
     setState(() {
-      CompositeItemKind old = item.kind;
       item.kind = kind;
       if (kind == CompositeItemKind.transfer) {
         item.categoryPk = null;
@@ -158,9 +197,33 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         item.amount = signedForKind(item.amount, kind);
       }
     });
+    // Transfers have other fields than expenses and income.
+    if (old != kind &&
+        (old == CompositeItemKind.transfer ||
+            kind == CompositeItemKind.transfer)) {
+      fitSheet();
+    }
   }
 
+  // Opens the category picker of the add page, with the subcategories after it.
+  Future<void> pickCategory() => selectCategorySequence(
+    context,
+    selectedCategory: category,
+    setSelectedCategory: (c) {
+      categoryPicked = true;
+      setCategory(c);
+    },
+    selectedSubCategory: subCategory,
+    setSelectedSubCategory: (c) => setSubCategory(c, toggle: false),
+    skipIfSet: false,
+    // A discount is income in an expense category, so its category decides which ones to list.
+    selectedIncomeInitial:
+        category?.income ?? item.kind == CompositeItemKind.income,
+    hideCategoryFks: const [balanceCorrectionCategoryPk],
+  );
+
   void setCategory(TransactionCategory selected) {
+    TransactionCategory? before = category;
     setState(() {
       category = selected;
       item.categoryPk = selected.categoryPk;
@@ -168,8 +231,9 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         subCategory = null;
         item.subCategoryPk = null;
       }
-      // A category of the other kind turns an expense into income and back.
-      if (!item.isTransfer) {
+      // A category of the other kind turns an expense into income and back. Between two categories of
+      // one kind the item keeps its own, so a discount stays a discount.
+      if (!item.isTransfer && before?.income != selected.income) {
         CompositeItemKind kind = selected.income
             ? CompositeItemKind.income
             : CompositeItemKind.expense;
@@ -179,6 +243,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         }
       }
     });
+    if (before?.categoryPk != selected.categoryPk) fitSheet();
   }
 
   // Puts the item in the Deposits category the first time a typed name holds a deposit word, unless
@@ -204,9 +269,11 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     });
   }
 
-  void setSubCategory(TransactionCategory? selected) {
+  // With `toggle`, selecting the subcategory the item has takes it off.
+  void setSubCategory(TransactionCategory? selected, {bool toggle = true}) {
     setState(() {
-      bool toggleOff = selected?.categoryPk == subCategory?.categoryPk;
+      bool toggleOff =
+          toggle && selected?.categoryPk == subCategory?.categoryPk;
       subCategory = toggleOff ? null : selected;
       item.subCategoryPk = subCategory?.categoryPk;
     });
@@ -309,7 +376,20 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     AllWallets wallets = Provider.of<AllWallets>(context);
     String? blocker = itemBlocker();
     return PopupFramework(
-      title: widget.isNew ? "add-item".tr() : "edit-item".tr(),
+      heading: CategoryHeading(
+        title: widget.isNew ? "add-item".tr() : "edit-item".tr(),
+        category: item.isTransfer ? transferCategory : category,
+        label: item.isTransfer ? "transfer".tr() : null,
+        onTap: item.isTransfer ? null : pickCategory,
+        bottom: item.isTransfer || category == null
+            ? null
+            : SelectSubcategoryChips(
+                selectedCategoryPk: category!.categoryPk,
+                selectedSubCategoryPk: subCategory?.categoryPk,
+                setSelectedSubCategory: setSubCategory,
+                padding: const EdgeInsetsDirectional.only(bottom: 6),
+              ),
+      ),
       hasPadding: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -360,7 +440,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
           SizedBox(height: 12),
           if (!item.isTransfer) ...expenseFields(wallets),
           if (item.isTransfer) ...transferFields(wallets),
-          SizedBox(height: 8),
+          SizedBox(height: 12),
           Focus(
             onFocusChange: noteLabels.setNoteFocused,
             child: TextInput(
@@ -529,26 +609,6 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
           ],
         ),
       ),
-      SizedBox(height: 14),
-      _SectionHeader("category".tr().capitalizeFirst),
-      SelectCategory(
-        horizontalList: true,
-        popRoute: false,
-        selectedCategory: category,
-        setSelectedCategory: (c) {
-          categoryPicked = true;
-          setCategory(c);
-        },
-        hideCategoryFks: const [balanceCorrectionCategoryPk],
-        listPadding: const EdgeInsetsDirectional.symmetric(horizontal: 13),
-      ),
-      if (category != null)
-        SelectSubcategoryChips(
-          selectedCategoryPk: category!.categoryPk,
-          selectedSubCategoryPk: subCategory?.categoryPk,
-          setSelectedSubCategory: setSubCategory,
-          padding: const EdgeInsetsDirectional.only(top: 4, bottom: 4),
-        ),
       if (linkTarget != null && item.linkedTransactionFk != null)
         Padding(
           key: const ValueKey("item-link-line"),
@@ -666,10 +726,14 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         getLabel: (TransactionWallet w) => getWalletStringName(wallets, w),
         getSelected: (TransactionWallet w) =>
             w.walletPk == item.transferWalletPk,
-        onSelected: (TransactionWallet w) => setState(() {
-          if (to?.currency != w.currency) item.legAmount = null;
-          item.transferWalletPk = w.walletPk;
-        }),
+        onSelected: (TransactionWallet w) {
+          setState(() {
+            if (to?.currency != w.currency) item.legAmount = null;
+            item.transferWalletPk = w.walletPk;
+          });
+          // The line about the other account shows up under the accounts.
+          if (to == null) fitSheet();
+        },
       ),
       if (from != null && to != null) otherSide(wallets, from, to),
     ];

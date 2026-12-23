@@ -5,7 +5,8 @@ import 'package:budget/struct/compositeSelection.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
-import 'package:budget/widgets/categoryIcon.dart';
+import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -16,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/category_picker.dart';
 import 'helpers/widget_harness.dart';
 
 TransactionWallet wallet(String pk, String name) => TransactionWallet(
@@ -64,6 +66,13 @@ void main() {
       ]) {
         await db.into(db.categories).insert(CategoriesCompanion.insert(
             categoryPk: Value(c.$1), name: c.$2, order: order++));
+      }
+      for ((String, String) sub in [("fruit", "Fruit"), ("dairy", "Dairy")]) {
+        await db.into(db.categories).insert(CategoriesCompanion.insert(
+            categoryPk: Value(sub.$1),
+            name: sub.$2,
+            order: order++,
+            mainCategoryPk: Value("food")));
       }
       await db.into(db.transactions).insert(TransactionsCompanion.insert(
             transactionPk: Value("shop"),
@@ -125,6 +134,10 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
   }
+
+  // Finds a text in the coloured heading of the item sheet, its subcategory chips included.
+  Finder headingText(String text) => find.descendant(
+      of: find.byType(CategoryHeading), matching: find.text(text));
 
   Future<void> keypad(WidgetTester tester, String digits) async {
     for (String d in digits.split("")) {
@@ -195,14 +208,13 @@ void main() {
     await keypad(tester, "6.9");
     await tester.tap(find.text("Set Amount"));
     await settle(tester);
-    expect(
-        find.descendant(
-            of: find.byType(CompositeItemSheet),
-            matching: find.text("Balance Correction")),
-        findsNothing);
-    await tester.tap(find.byWidgetPredicate(
-        (w) => w is CategoryIcon && w.categoryPk == "home" && w.size == 42));
+    expect(headingText("Select Category"), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("category-heading")));
     await settle(tester);
+    expect(categoryInPicker("0"), findsNothing);
+    await tester.tap(categoryInPicker("home"));
+    await settle(tester);
+    expect(headingText("Home"), findsOneWidget);
     await tester.tap(find.text("Done"));
     await settle(tester);
 
@@ -227,6 +239,101 @@ void main() {
         (db.select(db.compositeTransactions)).getSingle()))!;
     expect(header.name, "Supermarket");
     expect(header.total, closeTo(-84.2, 1e-9));
+  });
+
+  // Opens the sheet of `item`.
+  Future<void> openItem(WidgetTester tester, CompositeItemDraft item) async {
+    CompositeDraft draft = CompositeDraft(
+        name: "Supermarket", walletPk: "card", date: when, items: []);
+    await pumpAndOpen(
+        tester,
+        (context) =>
+            openCompositeItemSheet(context, item: item, draft: draft, isNew: false));
+  }
+
+  testWidgets('the picker of an item offers the subcategories after the category', (tester) async {
+    await seed(tester);
+    CompositeDraft draft = CompositeDraft(walletPk: "card", date: when, items: []);
+    CompositeItemSheetResult? result;
+    await pumpAndOpen(tester, (context) async {
+      result = await openCompositeItemSheet(context,
+          item: CompositeItemDraft(
+              name: "Apples", amount: -3, kind: CompositeItemKind.expense, categoryPk: "home"),
+          draft: draft,
+          isNew: false);
+    });
+    await tester.tap(find.byKey(const ValueKey("category-heading")));
+    await settle(tester);
+    await tester.tap(categoryInPicker("food"));
+    await settle(tester);
+    expect(find.text("Select Subcategory"), findsOneWidget);
+    await tester.tap(categoryInPicker("fruit"));
+    await settle(tester);
+    // The heading shows the category, and its subcategories as chips with the chosen one on.
+    expect(headingText("Food"), findsOneWidget);
+    ChoiceChip chip(String name) => tester.widget<ChoiceChip>(find
+        .ancestor(of: headingText(name).hitTestable(), matching: find.byType(ChoiceChip))
+        .first);
+    expect(chip("Fruit").selected, isTrue);
+    expect(chip("Dairy").selected, isFalse);
+    await tester.tap(find.text("Done"));
+    await settle(tester);
+    expect([result!.item!.categoryPk, result!.item!.subCategoryPk], ["food", "fruit"]);
+    expect(result!.item!.amount, -3);
+  });
+
+  testWidgets('a discount stays a discount in another expense category', (tester) async {
+    await seed(tester);
+    CompositeItemSheetResult? result;
+    await pumpAndOpen(tester, (context) async {
+      result = await openCompositeItemSheet(context,
+          item: CompositeItemDraft(
+              name: "Discount", amount: 5, kind: CompositeItemKind.income, categoryPk: "food"),
+          draft: CompositeDraft(walletPk: "card", date: when, items: []),
+          isNew: false);
+    });
+    await tester.tap(find.byKey(const ValueKey("category-heading")));
+    await settle(tester);
+    await tester.tap(categoryInPicker("home"));
+    await settle(tester);
+    await tester.tap(find.text("Done"));
+    await settle(tester);
+    expect([result!.item!.categoryPk, result!.item!.amount, result!.item!.kind],
+        ["home", 5, CompositeItemKind.income]);
+  });
+
+  testWidgets('the sheet opens with its buttons in view, below the row of subcategories',
+      (tester) async {
+    await seed(tester);
+    await openItem(
+        tester,
+        CompositeItemDraft(
+            name: "Milk", amount: -5, kind: CompositeItemKind.expense, categoryPk: "food"));
+    expect(headingText("Fruit"), findsWidgets);
+    // The sheet moves once more after the row has opened.
+    await settle(tester);
+    Rect done = tester.getRect(find.widgetWithText(Button, "Done"));
+    Rect sheet = tester.getRect(find.byType(CompositeItemSheet));
+    // The space under the buttons shows too: the sheet ends where the screen does.
+    expect(sheet.bottom, closeTo(1800, 0.5));
+    expect(done.bottom, lessThan(1800 - 10));
+  });
+
+  testWidgets('the heading sits above the name field', (tester) async {
+    await seed(tester);
+    await openItem(
+        tester,
+        CompositeItemDraft(
+            name: "Soap", amount: -5, kind: CompositeItemKind.expense, categoryPk: "home"));
+    Rect heading = tester.getRect(find.byType(CategoryHeading));
+    Rect sheet = tester.getRect(find.byType(CompositeItemSheet));
+    Rect name = tester.getRect(find
+        .descendant(of: find.byType(CompositeItemSheet), matching: find.byType(TextField))
+        .first);
+    expect(heading.top, sheet.top);
+    expect(heading.width, sheet.width);
+    expect(heading.bottom, lessThanOrEqualTo(name.top));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('with Keep Total off the total follows the items', (tester) async {

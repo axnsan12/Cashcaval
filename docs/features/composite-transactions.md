@@ -228,7 +228,11 @@ Back with unsaved changes shows the existing discard popup.
 
 ### Item sheet (screens 4, 15)
 
-A bottom sheet over the editor, titled "Edit Item" or "Add Item":
+A bottom sheet over the editor. Its heading takes the colour of the item's category: "Edit Item" or "Add
+Item" at the start with the category's name under it, the category's icon at the end, and the chips of
+its subcategories below. A tap on the heading opens the category picker of the add page: the grid of
+categories, then the subcategories. The mockup has rows of chips in the body of the sheet instead. A
+transfer item's heading reads "Transfer" and has no picker.
 
 - Name field with title suggestions; choosing a suggestion sets its category, as on the add page.
 - **Kind**: a segmented control "Expense / Income / Transfer". An income item inside an expense
@@ -244,8 +248,8 @@ A bottom sheet over the editor, titled "Edit Item" or "Add Item":
     changes a quantity or a unit price, and the Rest item shows no quantity fields: setting one on it
     makes it an ordinary item, and the next unnamed item without a quantity, or a Not itemized line,
     becomes the Rest.
-  - Category chips (the same `SelectCategory` grid as the add page, with "Edit Categories"), then
-    subcategory chips for the chosen category.
+  - Picking a category of the other kind turns an expense into an income and back. Between two
+    categories of one kind the item keeps its kind, so a discount stays a discount.
   - Item note, item tags, goal, "Exclude from Budgets" (per item), and the "Linked To" row of linked
     transactions.
 - **Transfer** (screen 15):
@@ -815,7 +819,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | C2 Drafts, saving, merging, deleting, `repairComposites`, the interface for external accounts | `struct/compositeTransactions.dart`; `struct/exchangeRateHistory.dart` writes a rate to every item | `test/composite_transactions_test.dart` |
 | C3 Sync | `struct/syncRegistry.dart`, `struct/sharedSync.dart` | `test/shared_sync_test.dart` |
 | C4, C9 Lists: the header, item and leg rows, the swipe | `struct/listGrouping.dart`, `widgets/transactionEntries.dart`, `widgets/transactionEntry/compositeRows.dart`, `widgets/transactionEntry/swipeToSplit.dart` | `test/list_grouping_test.dart`, `test/composite_list_test.dart` |
-| C5 Editor and item sheet | `pages/compositeTransactionPage.dart`, `widgets/compositeItemSheet.dart` | `test/composite_editor_test.dart` |
+| C5 Editor and item sheet | `pages/compositeTransactionPage.dart`, `widgets/compositeItemSheet.dart`, `widgets/categoryHeading.dart` | `test/composite_editor_test.dart`, `test/category_heading_test.dart` |
 | C6 Selection, bulk edit, duplicate, delete | `struct/compositeSelection.dart`, `struct/bulkEdit.dart`, `widgets/selectedTransactionsAppBar.dart` | `test/composite_selection_test.dart`, `test/bulk_edit_test.dart` |
 | C7 CSV and Export to Cashew | `struct/compositeExport.dart`, `widgets/exportCSV.dart`, `widgets/importCSV.dart` | `test/composite_export_test.dart` |
 | C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptPhotos.dart`, `widgets/receiptScanFlow.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_scan_flow_test.dart` |
