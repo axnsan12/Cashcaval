@@ -1164,27 +1164,11 @@ class _BudgetLineGraphState extends State<BudgetLineGraph> {
                         ? 2
                         : 0));
             index++) {
-          DateTime datePast = DateTime(
-            (widget.dateForRange ?? DateTime.now()).year -
-                (widget.budget.reoccurrence == BudgetReoccurence.yearly
-                    ? index * widget.budget.periodLength
-                    : 0),
-            (widget.dateForRange ?? DateTime.now()).month -
-                (widget.budget.reoccurrence == BudgetReoccurence.monthly
-                    ? index * widget.budget.periodLength
-                    : 0),
-            (widget.dateForRange ?? DateTime.now()).day -
-                (widget.budget.reoccurrence == BudgetReoccurence.daily
-                    ? index * widget.budget.periodLength
-                    : 0) -
-                (widget.budget.reoccurrence == BudgetReoccurence.weekly
-                    ? index * 7 * widget.budget.periodLength
-                    : 0),
-            0,
-            0,
-            1,
+          DateTime datePast = getDatePastToDetermineBudgetDate(
+            index,
+            widget.budget,
+            from: widget.dateForRange,
           );
-
           DateTimeRange budgetRange = getBudgetDate(widget.budget, datePast);
           dateTimeRanges.add(budgetRange);
           watchedPastSpendingTotals
