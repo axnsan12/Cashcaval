@@ -538,6 +538,53 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     });
 
+    testWidgets("signing in from the banner asks before it syncs a restored backup",
+        (tester) async {
+      const String question = "Sync this backup?";
+      await storedAccountWithoutGrant(tester);
+      await pumpSnackbarHost(tester);
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNotNull);
+      appStateSettings["backupSync"] = true;
+      appStateSettings["autoBackups"] = false;
+      await global.sharedPreferences.setBool(askBeforeSyncPreference, true);
+      addTearDown(() => global.sharedPreferences.remove(askBeforeSyncPreference));
+
+      await tester.tap(await signInBanner(tester));
+      await settleIo(tester, until: appears(find.text(question)));
+      expect(googleUser?.email, "tester@example.com");
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.text("Turn Off Sync"));
+      await settleIo(tester, until: disappears(find.text(question)));
+
+      expect(find.text(question), findsNothing);
+      expect(appStateSettings["backupSync"], isFalse);
+      expect(global.sharedPreferences.containsKey(askBeforeSyncPreference), isFalse);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets("a first sign-in after a restore asks before it syncs the backup",
+        (tester) async {
+      await pumpSnackbarHost(tester);
+      google.reset(ticked: {...baseScopes});
+      // The backup comes from a device that synced; this one never signed in.
+      appStateSettings["backupSync"] = true;
+      appStateSettings["autoBackups"] = false;
+      await global.sharedPreferences.setBool(askBeforeSyncPreference, true);
+      addTearDown(() => global.sharedPreferences.remove(askBeforeSyncPreference));
+
+      signInAndSync(navigatorKey.currentContext!, next: () {});
+      await settleIo(tester, until: appears(find.text("Sync this backup?")));
+
+      expect(find.text("Sync this backup?"), findsOneWidget);
+      expect(appStateSettings["hasSignedIn"], isTrue);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.text("Turn Off Sync"));
+      await settleIo(tester, until: disappears(find.text("Sync this backup?")));
+      expect(appStateSettings["backupSync"], isFalse);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
     testWidgets("cancelling the sign-in from the error snackbar keeps the account and sync on",
         (tester) async {
       await pumpSnackbarHost(tester);

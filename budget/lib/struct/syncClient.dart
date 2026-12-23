@@ -258,9 +258,6 @@ Future<bool> _syncData(BuildContext context) async {
           updateGlobalState: false);
     }
 
-    // Settles the question for a sync that the user started by signing in.
-    await sharedPreferences.remove(askBeforeSyncPreference);
-
     // The merge may have changed custom currencies, custom rates and pins.
     await loadTableBackedSettings(pagesNeedingRefresh: [0]);
 

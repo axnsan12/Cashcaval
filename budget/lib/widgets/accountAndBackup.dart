@@ -733,7 +733,9 @@ Future<bool> signInAndSync(BuildContext context,
     }
     if (googleUser != null) {
       loadingIndeterminateKey.currentState?.setVisibility(true);
-      await syncData(context);
+      if (await confirmSyncAfterRestore(liveContext(context))) {
+        await syncData(liveContext(context));
+      }
       loadingIndeterminateKey.currentState?.setVisibility(true);
       await createBackupInBackground(context);
     } else {

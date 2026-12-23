@@ -263,10 +263,10 @@ Data all change the data under the running app. The app then restarts by itself.
   the start waits until the user closes it. The notice waits in SharedPreferences, outside the settings,
   which the restore replaces.
 - **Sync** waits for the user after a restore, because it merges the backup into the data in Google Drive.
-  Before the first sync Cashcaval asks whether to sync now, turn sync off or open the sync settings
-  (`confirmSyncAfterRestore`). At a start the question waits until the other dialogs are closed. A flag in
-  SharedPreferences, `askBeforeSyncAfterRestore`, keeps it until the user answers, also over several
-  starts, and a change syncs nothing until then.
+  Before the first sync, also the one that follows a sign-in, Cashcaval asks whether to sync now, turn
+  sync off or open the sync settings (`confirmSyncAfterRestore`). At a start the question waits until
+  the other dialogs are closed. A flag in SharedPreferences, `askBeforeSyncAfterRestore`, keeps it until
+  the user answers, also over several starts, and a change syncs nothing until then.
 - **Delete All Data** also keeps the settings from being written again until the restart. When the app ends
   between the database and the settings, the next start deletes the rest (`finishDeletingAppData`), so it
   isn't empty but still signed in, with a sync that brings the data back.
