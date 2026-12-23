@@ -120,8 +120,6 @@ class WatchedWalletDetailsPage extends StatelessWidget {
   }
 }
 
-bool categoryIsSelectedOnAllSpending = false;
-
 const String summaryStackedBarOutgoingKey = "outgoing";
 const String summaryStackedBarIncomingKey = "incoming";
 
@@ -1853,11 +1851,6 @@ class _WalletDetailsCategorySelectionState
             setState(() {
               selectedCategory = category;
             });
-            if (category == null) {
-              categoryIsSelectedOnAllSpending = false;
-            } else {
-              categoryIsSelectedOnAllSpending = true;
-            }
           },
           onSelectedIncome: (bool isIncome) {
             setState(() {

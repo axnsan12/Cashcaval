@@ -251,41 +251,72 @@ class PageNavigationFrameworkSafeArea extends StatelessWidget {
   }
 }
 
-class HandleWillPopScope extends StatelessWidget {
+// The main page in front, as PageNavigationFramework numbers them. Home is 0.
+final ValueNotifier<int> currentMainPage = ValueNotifier(0);
+
+// Returns the main page that the app starts on: the first page of the navigation bar, which the user
+// can change, or Home beside the navigation sidebar.
+int startMainPage({required double sidebarWidth}) => sidebarWidth > 0
+    ? 0
+    : navBarIconsData[appStateSettings["customNavBarShortcut0"]]?.navigationIndexedStackIndex ?? 0;
+
+// Handles Back for the pages under it: the page or sheet in front of the main pages takes it first,
+// then a selection of transactions, then a main page other than the one the app starts on, which gives
+// way to that one. Android only passes Back to the app while the route in front can't pop, so
+// `canPop` always tells whether one of them is left. When none is, Android leaves the app.
+class HandleWillPopScope extends StatefulWidget {
   const HandleWillPopScope({required this.child, super.key});
   final Widget child;
 
   @override
+  State<HandleWillPopScope> createState() => _HandleWillPopScopeState();
+}
+
+class _HandleWillPopScopeState extends State<HandleWillPopScope> {
+  // Whether a route under this widget takes Back.
+  bool _routeHandlesBack = false;
+
+  bool get _hasSelection =>
+      globalSelectedID.value.values.any((pks) => pks.isNotEmpty);
+
+  Future<void> _onBack() async {
+    if (await maybePopRoute(navigatorKey.currentContext)) return;
+    if (_hasSelection) {
+      globalSelectedID.value = {
+        for (String key in globalSelectedID.value.keys) key: [],
+      };
+    } else if (mounted && currentMainPage.value != _startPage) {
+      pageNavigationFrameworkKey.currentState?.changePage(_startPage);
+    } else {
+      // The route in front only said that it might take Back.
+      await SystemNavigator.pop();
+    }
+  }
+
+  int get _startPage =>
+      startMainPage(sidebarWidth: getWidthNavigationSidebar(context));
+
+  @override
   Widget build(BuildContext context) {
-    return WillPopScope(
-      child: child,
-      onWillPop: () async {
-        bool popResult = await maybePopRoute(navigatorKey.currentContext);
-        if (popResult == true) return false;
-
-        // Deselect selected transactions
-        int notEmpty = 0;
-        for (String key in globalSelectedID.value.keys) {
-          if (globalSelectedID.value[key]?.isNotEmpty == true) notEmpty++;
-          globalSelectedID.value[key] = [];
-        }
-        globalSelectedID.notifyListeners();
-
-        // Allow the back button to exit the app when on home
-        if (notEmpty <= 0) {
-          if (pageNavigationFrameworkKey.currentState?.currentPage == 0) {
-            return true;
-          } else {
-            // Allow back button deselect a selected category first on All Spending page
-            if (pageNavigationFrameworkKey.currentState?.currentPage == 7 &&
-                categoryIsSelectedOnAllSpending) {
-              return true;
-            }
-            pageNavigationFrameworkKey.currentState?.changePage(0);
-          }
-        }
-        return false;
-      },
+    return ListenableBuilder(
+      listenable: Listenable.merge([globalSelectedID, currentMainPage]),
+      builder: (context, child) => PopScope(
+        canPop: !_routeHandlesBack &&
+            !_hasSelection &&
+            currentMainPage.value == _startPage,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped) _onBack();
+        },
+        child: child!,
+      ),
+      child: NotificationListener<NavigationNotification>(
+        onNotification: (notification) {
+          if (_routeHandlesBack != notification.canHandlePop)
+            setState(() => _routeHandlesBack = notification.canHandlePop);
+          return false;
+        },
+        child: widget.child,
+      ),
     );
   }
 }
@@ -422,13 +453,8 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
     CreditDebtTransactions(key: creditDebtTransactionsKey, isCredit: null), //17
   ];
 
-  late int currentPage = widget.widthSideNavigationBar <= 0
-      ? (int.tryParse(navBarIconsData[appStateSettings["customNavBarShortcut0"]]
-                  ?.navigationIndexedStackIndex
-                  .toString() ??
-              "") ??
-          0)
-      : 0;
+  late int currentPage =
+      startMainPage(sidebarWidth: widget.widthSideNavigationBar);
   int previousPage = 0;
 
   void changePage(int page, {bool switchNavbar = true}) {
@@ -439,6 +465,7 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       previousPage = currentPage;
       currentPage = page;
     });
+    currentMainPage.value = page;
     if (appStateSettings["tabNavigationHapticFeedback"] == true) {
       HapticFeedback.mediumImpact();
     }
@@ -470,6 +497,7 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
     // Functions to run after entire UI loaded
     Future.delayed(Duration.zero, () async {
       sidebarStateKey.currentState?.setSelectedIndex(currentPage);
+      currentMainPage.value = currentPage;
 
       SystemChrome.setSystemUIOverlayStyle(getSystemUiOverlayStyle(
           Theme.of(context).extension<AppColors>(),
