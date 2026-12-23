@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import 'package:budget/struct/external/scan/scanRows.dart';
+import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/scanTemplateSession.dart';
+import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:budget/struct/gemini/geminiClient.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -83,7 +85,7 @@ ScreenReading reading({required List<ScanRow> rows}) =>
 
 void main() {
   group("masking", () {
-    test("changes every digit and keeps the shape of every text", () {
+    test("changes every digit and day, and keeps the shape of every text", () {
       List<List<String>> masked = maskScanSamples(invented, seed: 7);
       for (int i = 0; i < invented.length; i++) {
         for (int j = 0; j < invented[i].length; j++) {
@@ -192,6 +194,135 @@ void main() {
       ScanTemplateAttempt attempt =
           session.evaluate(answerFor(session.samples, template: templateJson(amount: r"(?<amount>[\d")));
       expect(attempt.rejection!.kind, ScanTemplateRejectionKind.format);
+    });
+
+    Map<String, Object?> withoutHeadings({String? date}) => templateJson()
+      ..["date_pattern"] = date
+      ..["heading_pattern"] = null
+      ..["ignore_patterns"] = [r"^Recent activity$", r"^Azi$"];
+
+    test("rejects a template that misses the dates the rows print, even when Gemini misses them too", () {
+      ScanTemplateSession session = newSession();
+      Map<String, Object?> answer = answerFor(session.samples, template: withoutHeadings());
+      for (Map row in answer["rows"] as List) {
+        if (row["kind"] == "heading") row["kind"] = "noise";
+        row["date_text"] = null;
+      }
+      ScanTemplateAttempt attempt = session.evaluate(answer);
+      expect(attempt.rejection?.kind, ScanTemplateRejectionKind.disagrees);
+      expect(attempt.rejection!.disagreements.map((d) => d.field), ["date", "date", "date"]);
+      expect(attempt.rejection!.disagreements.map((d) => d.index), [1, 2, 4]);
+      expect(session.buildRequest(model: "m").data[2], contains("the template gave none"));
+    });
+
+    test("settles the decimal separator, the currency's name and a missing separator by itself", () {
+      ScanTemplateSession session = newSession();
+      Map<String, Object?> answer =
+          answerFor(session.samples, template: templateJson()..["decimal_separator"] = ",");
+      for (Map row in answer["rows"] as List) {
+        if (row["amount"] is double) row["amount"] = ((row["amount"] as double) * 100).roundToDouble();
+        if (row["currency"] != null) row["currency"] = "lei";
+      }
+      ScanTemplateAttempt attempt = session.evaluate(answer);
+      expect(attempt.rejection?.toJson(), isNull);
+      expect(attempt.template!.decimalSeparator, ".");
+    });
+
+    test("rejects a date pattern that names the month", () {
+      ScanTemplateSession session = newSession();
+      ScanTemplateAttempt named = session.evaluate(
+        answerFor(session.samples, template: templateJson()..["date_pattern"] = r"\| (?<date>\d{1,2} dec)(?: \||$)"),
+      );
+      expect(named.rejection?.kind, ScanTemplateRejectionKind.disagrees);
+      expect(named.rejection!.disagreements.map((d) => d.field).toSet(), {"date in a later month"});
+      expect(named.rejection!.disagreements.first.expected, endsWith(" jan"));
+    });
+
+    test("corrects a pattern without its group and a dot that not every month has", () {
+      Map<String, String> corrected = {
+        r"(?<date>\d+ [^\d\s]+\. \d{4})": r"(?<date>\d+ [^\d\s]+\.? \d{4})",
+        r"(?<date>\d+\s[a-z]{3}\.\s\d+)": r"(?<date>\d+\s[a-z]{3}\.?\s\d+)",
+        r"\d+ \w+\. \d+": r"(?<date>\d+ \w+\.? \d+)",
+        r"\| (?<date>[A-Za-z]+\.? \d+)": r"\| (?<date>[A-Za-z]+\.? \d+)",
+        r"(?<date>\d{2}\s+[^\d\s]+ \d{4})": r"(?<date>\d{1,2}\s+[^\d\s]+ \d{4})",
+        r"(?<date>\d\d \w+ \d{4})": r"(?<date>\d{1,2} \w+ \d{4})",
+        // The dots and the two digits of a numeric date stay.
+        r"(?<date>\d{2}\.\d{2}\.\d{4})": r"(?<date>\d{2}\.\d{2}\.\d{4})",
+        r"(?<date>[0-9]{2}\.[0-9]{2}\.\d{4})": r"(?<date>[0-9]{2}\.[0-9]{2}\.\d{4})",
+      };
+      for (MapEntry<String, String> e in corrected.entries) {
+        ScanTemplate t = scanTemplateFromAnswer(
+            {"template": templateJson()..["date_pattern"] = e.key..["merchant_pattern"] = r"^[^|]+"});
+        expect(t.fields["date"], e.value);
+        expect(t.fields["merchant"], r"(?<merchant>^[^|]+)");
+        expect(t.problems(), isEmpty);
+      }
+    });
+
+    test("leaves out a list that isn't on the screen or that is found without it", () {
+      ScanSnapshot screen = ScanSnapshot(
+        sequence: 1,
+        timeMs: 0,
+        package: "ro.example.meridian",
+        root: ScanNode(children: [
+          // A longer list than the transactions.
+          ScanNode(cls: "android.view.View", viewId: "menu", scrollable: true, children: [
+            for (int i = 0; i < 12; i++) label("Entry $i"),
+          ]),
+          ScanNode(cls: "android.view.View", viewId: "history", scrollable: true, children: [
+            for (List<String> texts in invented) listRow(texts),
+          ]),
+        ]),
+      );
+      String? listOf(ScanSnapshot? structure, String viewId) {
+        ScanTemplateSession session = ScanTemplateSession(
+            samples: invented,
+            context: testScanContext(),
+            accountCurrency: "ron",
+            maskSeed: 42,
+            structure: structure);
+        ScanTemplateAttempt attempt = session.evaluate(
+            answerFor(session.samples, template: templateJson()..["list_view_id"] = viewId));
+        expect(attempt.rejection?.toJson(), isNull);
+        return attempt.template!.listViewId;
+      }
+
+      expect(listOf(screen, "history"), "history");
+      expect(listOf(screen, "menu"), isNull);
+      expect(listOf(screen, "missing"), isNull);
+      expect(listOf(null, "history"), isNull);
+    });
+
+    test("finds a missed date that shares its text with the amount", () {
+      List<List<String>> samples = [
+        for (int i = 0; i < 4; i++) ["Shop $i", "-1$i.50 RON, 1$i dec. 2026"],
+      ];
+      ScanTemplateSession session = ScanTemplateSession(
+          samples: samples, context: testScanContext(), accountCurrency: "ron", maskSeed: 42, mask: false);
+      Map<String, Object?> answerWith(String? datePattern) => {
+            "template": templateJson()
+              ..["amount_pattern"] = r"(?<sign>[-+])(?<amount>[\d.,]+) (?<currency>[A-Z]{3})"
+              ..["merchant_pattern"] = r"^(?<merchant>[^|]+)"
+              ..["heading_pattern"] = null
+              ..["status_pattern"] = null
+              ..["date_pattern"] = datePattern,
+            "rows": [
+              for (int i = 0; i < 4; i++)
+                {"row": i + 1, "kind": "transaction", "amount": -10.5 - i, "currency": "RON", "merchant": "Shop $i"},
+            ],
+          };
+      ScanTemplateAttempt none = session.evaluate(answerWith(null));
+      expect(none.rejection!.disagreements.map((d) => d.field).toSet(), {"date"});
+      expect(none.rejection!.disagreements.first.expected, "10 dec. 2026");
+      ScanTemplateAttempt named = session.evaluate(answerWith(r"(?<date>\d+ dec\. \d+)"));
+      expect(named.rejection!.disagreements.map((d) => d.field).toSet(), {"date in a later month"});
+      // Not every short name has a dot, and Romanian writes September with four letters.
+      expect(session.evaluate(answerWith(r"(?<date>\d+ [^ ]+[.] \d{4})")).rejection!.disagreements.first.expected,
+          "10 may 2027");
+      expect(session.evaluate(answerWith(r"(?<date>\d+ [a-z]{3}\.? \d{4})")).rejection!.disagreements.first.expected,
+          "10 sept. 2027");
+      ScanTemplateAttempt good = session.evaluate(answerWith(r"(?<date>\d+ [^\d\s]+ \d{4})"));
+      expect(good.rejection?.toJson(), isNull);
     });
 
     test("rejects a template whose result differs from Gemini's parse", () {

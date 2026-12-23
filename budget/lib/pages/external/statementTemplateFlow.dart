@@ -109,7 +109,7 @@ class StatementProblemSheet<T> extends StatelessWidget {
 
 enum _LayoutChoice { askGemini, sendToDevelopers, pickAnother }
 
-enum _RejectedChoice { askAgain, sendToDevelopers, back }
+enum _RejectedChoice { askAgain, useAnyway, sendToDevelopers, back }
 
 // Builds the confirmation sheet for `attempt` and opens it. Shows a short message when the bundle
 // can't be prepared, for example when a protected PDF no longer decrypts.
@@ -327,7 +327,14 @@ Future<StatementLayoutResult?> _askGemini(
       context,
       evaluated,
       canAskAgain: session.canRepair,
+      canUse: session.usable != null,
     );
+    if (next == _RejectedChoice.useAnyway) {
+      return StatementLayoutResult(
+        parse: session.usable!.parse,
+        template: session.usable!.template,
+      );
+    }
     if (next == _RejectedChoice.sendToDevelopers && context.mounted) {
       await sendStatementToDevelopers(context, attempt);
       return null;
@@ -340,18 +347,26 @@ Future<_RejectedChoice?> _showRejected(
   BuildContext context,
   StatementTemplateAttempt attempt, {
   required bool canAskAgain,
+  required bool canUse,
 }) async {
-  bool totals =
-      attempt.rejection?.kind == StatementTemplateRejectionKind.totalsFailed;
+  var (String title, String reason) = switch (attempt.rejection?.kind) {
+    StatementTemplateRejectionKind.totalsFailed => (
+      "statement-template-rejected-title",
+      "statement-template-rejected-totals",
+    ),
+    StatementTemplateRejectionKind.unchecked => (
+      "statement-template-unchecked-title",
+      "statement-template-rejected-unchecked",
+    ),
+    _ => ("statement-template-rejected-title", "statement-template-rejected-other"),
+  };
   dynamic choice = await openBottomSheet(
     context,
     fullSnap: true,
     StatementProblemSheet<_RejectedChoice>(
-      title: "statement-template-rejected-title".tr(),
+      title: title.tr(),
       description: [
-        totals
-            ? "statement-template-rejected-totals".tr()
-            : "statement-template-rejected-other".tr(),
+        reason.tr(),
         canAskAgain
             ? "statement-template-rejected-again".tr()
             : "statement-template-rejected-final".tr(),
@@ -364,10 +379,17 @@ Future<_RejectedChoice?> _showRejected(
             primary: true,
             keyName: "statement-template-ask-again",
           ),
+        if (canUse)
+          StatementProblemAction(
+            _RejectedChoice.useAnyway,
+            "statement-template-use-anyway".tr(),
+            primary: !canAskAgain,
+            keyName: "statement-template-use-anyway",
+          ),
         StatementProblemAction(
           _RejectedChoice.sendToDevelopers,
           "diagnostics-send-to-developers".tr(),
-          primary: !canAskAgain,
+          primary: !canAskAgain && !canUse,
           keyName: "statement-send-to-developers",
         ),
         StatementProblemAction(

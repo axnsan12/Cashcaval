@@ -10,6 +10,8 @@ import 'package:budget/struct/external/pdfText.dart';
 import 'package:budget/struct/external/statementDiagnostics.dart';
 import 'package:budget/struct/external/statementImport.dart'
     show StatementFile, readPdfStatement;
+import 'package:budget/struct/external/scan/scanTemplateSession.dart' show scanTemplateInstructions;
+import 'package:budget/struct/external/statementTemplateChecks.dart';
 import 'package:budget/struct/external/statementTemplateSession.dart';
 import 'package:budget/struct/external/statementTextTemplate.dart';
 import 'package:budget/struct/gemini/digitMask.dart';
@@ -34,9 +36,8 @@ void main() {
   });
 
   group('digit mask', () {
-    test('changes every digit and keeps everything else', () {
-      String text =
-          "03.11.2026  ZIPRIDE*TRIP 4417  -1,204.50 RON  +40 721 000 111";
+    test('changes every digit outside dates and keeps everything else', () {
+      String text = "ZIPRIDE*TRIP 4417  -1,204.50 RON  +40 721 000 111";
       String masked = maskDigits(text, seed: 7);
       expect(masked.length, text.length);
       for (int i = 0; i < text.length; i++) {
@@ -48,12 +49,12 @@ void main() {
           expect(masked[i], text[i], reason: "character at $i");
         }
       }
-      // The shape of the date, the separators and the sign survive.
+      // The separators and the sign survive.
       expect(
         masked,
         matches(
           RegExp(
-            r'^\d\d\.\d\d\.\d{4}  ZIPRIDE\*TRIP \d{4}  -\d,\d{3}\.\d\d RON  \+\d\d \d{3} \d{3} \d{3}$',
+            r'^ZIPRIDE\*TRIP \d{4}  -\d,\d{3}\.\d\d RON  \+\d\d \d{3} \d{3} \d{3}$',
           ),
         ),
       );
@@ -119,15 +120,19 @@ void main() {
       expect(request.dataLabels, ["Statement lines"]);
       String data = request.data.single;
       expect(data.split("\n").first, "10 lines, digits masked");
-      // Words stay; every digit changed.
+      // Words, months and years stay. The amounts and the days changed.
       expect(data, contains("Aurora Bank"));
       expect(data, isNot(contains("45.20")));
       expect(data, isNot(contains("2,000.00")));
-      expect(data, isNot(contains("2026")));
       List<String> real = statementLines(auroraStatement());
       List<String> sent = data.split("\n").skip(1).toList();
       expect(sent, hasLength(real.length));
-      expect(sent.join("\n"), maskDigits(real.join("\n"), seed: 5));
+      for (int i = 0; i < real.length; i++) {
+        expect(sent[i].length, real[i].length);
+        expect(sent[i] == real[i], !hasDigits(real[i]), reason: "${real[i]} became ${sent[i]}");
+      }
+      expect(sent[4], matches(RegExp(r"^\d\d\.11\.2026  FRESHMART STORE  -\d\d\.\d\d$")));
+      expect(sent[4], isNot(startsWith("03")));
     });
 
     test('with masking off, sends the lines as printed', () {
@@ -138,6 +143,12 @@ void main() {
       GeminiRequest request = session.buildRequest(model: "m", mask: false);
       expect(request.data.single.split("\n").first, "10 lines");
       expect(request.data.single, contains("-45.20"));
+    });
+
+    test('the prompts claim masked digits only when the data says so', () {
+      for (String prompt in [statementTemplateInstructions, scanTemplateInstructions]) {
+        expect(prompt, contains('says "digits masked", the digits of amounts'));
+      }
     });
 
     test('keeps the start and the end of a long statement', () {
@@ -288,10 +299,10 @@ void main() {
         auroraStatement(),
         maskSeed: 1,
       );
-      // The first answer misses the credit line: its row pattern needs a sign.
+      // The first answer misses a line: its row pattern reads two days only.
       StatementTemplateAttempt first = session.evaluate(
         auroraAnswer(
-          rowPattern: r"^(?<date>\d{2}\.\d{2}\.\d{4})\s{2}(?<description>.+?)\s{2}(?<amount>-[\d.,]+)$",
+          rowPattern: r"^(?<date>(?:03|12)\.\d{2}\.\d{4})\s{2}(?<description>.+?)\s{2}(?<amount>[+-][\d.,]+)$",
         ),
       );
       expect(first.accepted, isFalse);
@@ -356,8 +367,6 @@ void main() {
         auroraAnswer(
           rowPattern: r"^(?<date>\S+)\s+(?<amount>[\d.,]+)\s+" + nested,
         ),
-        auroraAnswer(debitsPattern: r"(?<value>[\d.,]+)\s+" + nested),
-        auroraAnswer()..["period_pattern"] = nested,
       ]) {
         StatementTemplateRejection? rejection = StatementTemplateSession(
           auroraStatement(),
@@ -365,6 +374,18 @@ void main() {
         ).evaluate(answer).rejection;
         expect(rejection?.kind, StatementTemplateRejectionKind.format);
         expect(rejection?.detail, contains("another unbounded repeat"));
+      }
+    });
+
+    test('leaves out a pattern for a total or the period that it cannot use', () {
+      for (String bad in [r"(\w+\s*)+$", r"(?<value>[\d", r"(?<value>\d+)-(?<value>\w+)", "x" * 700]) {
+        StatementTemplateAttempt attempt = StatementTemplateSession(
+          auroraStatement(),
+          maskSeed: 1,
+        ).evaluate(auroraAnswer(debitsPattern: bad)..["period_pattern"] = bad);
+        expect(attempt.accepted, isTrue, reason: bad);
+        expect(attempt.template!.periodPattern, isNull);
+        expect(attempt.totalsVerified, isTrue, reason: "the device finds the line itself");
       }
     });
 
@@ -388,19 +409,189 @@ void main() {
       );
     });
 
-    test('accepts a template without totals but does not call it verified', () {
-      StatementTemplateSession session = StatementTemplateSession(
+    Map<String, Object?> withoutTotals(Map<String, Object?> answer) => answer
+      ..["opening_pattern"] = null
+      ..["closing_pattern"] = null
+      ..["debits_pattern"] = null
+      ..["credits_pattern"] = null;
+
+    test('finds the printed totals that Gemini left out, and stores patterns for them', () {
+      StatementTemplateAttempt attempt = StatementTemplateSession(
         auroraStatement(),
         maskSeed: 1,
-      );
-      Map<String, Object?> answer = auroraAnswer(debitsPattern: null)
-        ..["opening_pattern"] = null
-        ..["closing_pattern"] = null
-        ..["credits_pattern"] = null;
-      StatementTemplateAttempt attempt = session.evaluate(answer);
+      ).evaluate(withoutTotals(auroraAnswer()));
       expect(attempt.accepted, isTrue);
-      expect(attempt.totalsVerified, isFalse);
-      expect(attempt.totals!.check, ExternalTotalsCheck.notApplicable);
+      expect(attempt.totalsVerified, isTrue);
+      expect(attempt.totals!.lines.map((line) => line.passed), everyElement(isTrue));
+      expect(attempt.totals!.lines, hasLength(4));
+      // The patterns read the totals of a later statement, and catch a row it misses.
+      StatementTextTemplate later = StatementTextTemplate.fromJson(
+        (jsonDecode(jsonEncode(attempt.template!.toJson())) as Map).cast<String, Object?>(),
+      );
+      var printed = later.parse(auroraStatement(debits: "80.00", closing: "9.99")).printed;
+      expect(printed.totalDebits, 80.00);
+      expect(printed.totalCredits, 2000.00);
+      expect(printed.openingBalance, 1000.00);
+      expect(printed.closingBalance, 9.99);
+    });
+
+    test('reads unsigned amounts the other way when only that reproduces the totals', () {
+      PdfStatementText text = auroraStatementLike([
+        "Aurora Bank  Account statement",
+        "Date  Description  Amount",
+        "03.11.2026  FRESHMART STORE  -\$45.20",
+        "07.11.2026  SALARY ACME LTD  \$2,000.00",
+        "12.11.2026  BOOKNOOK  -\$30.00",
+        "Total withdrawals  \$75.20",
+        "Total deposits  \$2,000.00",
+      ]);
+      // The sign group holds the currency symbol too, and unsigned amounts are said to be payments.
+      StatementTemplateAttempt attempt = StatementTemplateSession(text, maskSeed: 1).evaluate(
+        withoutTotals(
+          auroraAnswer(
+            rowPattern: r"^(?<date>\d{2}\.\d{2}\.\d{4})\s{2}(?<description>.+?)\s{2}(?<sign>[-$]+)(?<amount>[\d.,]+)$",
+          ),
+        ),
+      );
+      expect(attempt.parse!.rows.map((r) => r.amount), [-45.20, 2000.00, -30.00]);
+      expect(attempt.template!.unsignedAre, "credit");
+      expect(attempt.totalsVerified, isTrue);
+    });
+
+    test('widens a row pattern that is too narrow when the totals confirm it', () {
+      PdfStatementText text = auroraStatementLike([
+        "Aurora Bank  Account statement",
+        "03.11.2026  FRESHMART STORE 24  -\$45.20",
+        "07.11.2026  SALARY ACME LTD  \$2,000.00",
+        "12.11.2026  BOOKNOOK  -\$30.00",
+        "Total withdrawals  \$75.20",
+        "Total deposits  \$2,000.00",
+      ]);
+      String row(String description, String sign, String amount) =>
+          "^(?<date>\\d{2}\\.\\d{2}\\.\\d{4})\\s{2}$description\\s{2}$sign\\\$$amount";
+      for (String pattern in [
+        // A group that repeats a repeated group, which may not run.
+        row(r"(?<description>[^\s]+(?:\s+[^\s]+)*?)", r"(?<sign>[-+])", r"(?<amount>[\d,]+\.\d{2})"),
+        // Letters alone, and an amount without its thousands separator.
+        row(r"(?<description>[A-Z\s)]+)", r"(?<sign>-)", r"(?<amount>[\d.]+)"),
+      ]) {
+        StatementTemplateAttempt attempt = StatementTemplateSession(text, maskSeed: 1).evaluate(
+          withoutTotals(auroraAnswer(rowPattern: pattern)),
+        );
+        expect(attempt.accepted, isTrue, reason: "$pattern: ${attempt.rejection?.toJson()}");
+        expect(attempt.totalsVerified, isTrue);
+        expect(attempt.parse!.rows.map((r) => r.amount), [-45.20, 2000.00, -30.00]);
+        expect(attempt.parse!.rows.first.counterparty, "FRESHMART STORE 24");
+        expect(attempt.template!.rowPattern, contains("(?<description>.+?)"));
+      }
+      expect(widerRowPatterns(r"(?<date>\d+) (?<description>.+?) (?<amount>[-+\u2212]?\d[\d.,']*)"), isEmpty);
+    });
+
+    test('takes the order of day and month from the dates of the statement', () {
+      StatementTemplateAttempt read(List<String> dates) => StatementTemplateSession(
+        auroraStatementLike([
+          "Aurora Bank  Account statement",
+          for (var (i, date) in dates.indexed) "$date  SHOP $i  -${i + 1}.00",
+          "Total debits  ${dates.length * (dates.length + 1) ~/ 2}.00",
+          "Total credits  0.00",
+        ]),
+        maskSeed: 1,
+      ).evaluate(
+        withoutTotals(
+          auroraAnswer(rowPattern: r"^(?<date>\d{1,2}/\d{1,2}/\d{4})\s{2}(?<description>.+?)\s{2}(?<amount>[+-]?[\d.,]+)$"),
+        )
+          ..["date_format"] = "dd/MM/yyyy"
+          // The amounts show the decimal separator too.
+          ..["decimal_separator"] = ",",
+      );
+      StatementTemplateAttempt american = read(["11/03/2026", "11/09/2026", "11/28/2026"]);
+      expect(american.template!.dateFormat, "MM/dd/yyyy");
+      expect(american.parse!.rows.map((r) => r.eventDate.month), everyElement(11));
+      // Days and months of one digit are read too.
+      expect(read(["11/3/2026", "11/9/2026", "11/28/2026"]).parse!.rows, hasLength(3));
+      // Without a number above 12, Gemini's format stays.
+      expect(read(["11/03/2026", "11/09/2026", "11/12/2026"]).template!.dateFormat, "dd/MM/yyyy");
+    });
+
+    test('matches a name copied from the masked text back to the printed one', () {
+      PdfStatementText text = auroraStatementLike([
+        "Bank365  Account statement",
+        "03.11.2026  FRESHMART STORE  -45.20",
+        "Total debits  45.20",
+        "Total credits  0.00",
+      ]);
+      StatementTemplateSession session = StatementTemplateSession(text, maskSeed: 1);
+      String shown = session.buildRequest(model: "m").data.single.split("\n")[1].split("  ").first;
+      expect(shown, isNot("Bank365"));
+      StatementTemplateAttempt attempt = session.evaluate(
+        withoutTotals(auroraAnswer(recognise: [shown, "Account statement", "03.11.2026", "Not printed"])),
+      );
+      expect(attempt.accepted, isTrue, reason: "${attempt.rejection?.toJson()}");
+      expect(attempt.template!.recognise, ["Bank365", "Account statement"]);
+    });
+
+    test('rejects a row pattern that names the month', () {
+      PdfStatementText text = auroraStatementLike([
+        "Aurora Bank  Account statement",
+        "03 noiembrie 2026  FRESHMART STORE  -45.20",
+        "Total debits  45.20",
+        "Total credits  0.00",
+      ]);
+      StatementTemplateAttempt read(String date) => StatementTemplateSession(text, maskSeed: 1).evaluate(
+        withoutTotals(
+          auroraAnswer(rowPattern: "^(?<date>$date)\\s{2}(?<description>.+?)\\s{2}(?<amount>-?[\\d.,]+)\$"),
+        )..["date_format"] = "dd MMM yyyy",
+      );
+      StatementTemplateAttempt named = read(r"\d{2} noiembrie \d{4}");
+      expect(named.rejection?.kind, StatementTemplateRejectionKind.format);
+      expect(named.rejection?.detail, contains("names a month or a year"));
+      expect(named.rejection?.detail, isNot(contains("45.20")));
+      expect(read(r"\d{2} [^\d\s]+ \d{4}").accepted, isTrue);
+    });
+
+    test('asks once more about rows that no total checks, then leaves it to the user', () {
+      PdfStatementText text = auroraStatementLike([
+        "Aurora Bank  Account statement",
+        "03.11.2026  FRESHMART STORE  -45.20",
+        "07.11.2026  SALARY ACME LTD  +2,000.00",
+        "Credit limit  5,000.00",
+        "Available credit  4,100.00",
+      ]);
+      Map<String, Object?> answer() => withoutTotals(
+        auroraAnswer(
+          rowPattern: r"^(?<date>\d{2}\.\d{2}\.\d{4})\s{2}(?<description>.+?)\s{2}(?<amount>-[\d.,]+)$",
+        ),
+      );
+      StatementTemplateSession session = StatementTemplateSession(text, maskSeed: 1);
+      StatementTemplateAttempt first = session.evaluate(answer());
+      expect(first.rejection?.kind, StatementTemplateRejectionKind.unchecked);
+      expect(first.totalsVerified, isFalse);
+      expect(session.accepted, isNull);
+      expect(session.usable, same(first));
+      String report = session.buildRequest(model: "m").data[2];
+      expect(report, contains("No total that the statement prints checks the rows"));
+      expect(report, contains("SALARY ACME LTD"));
+      expect(report, contains("Credit limit"));
+      for (String figure in ["45.20", "2,000.00", "5,000.00", "4,100.00"]) {
+        expect(report, isNot(contains(figure)));
+      }
+      // A second template that fails leaves the first one to the user.
+      StatementTemplateAttempt broken = session.evaluate("not a template");
+      expect(broken.accepted, isFalse);
+      expect(session.usable, same(first));
+
+      StatementTemplateSession other = StatementTemplateSession(text, maskSeed: 1)..evaluate(answer());
+      StatementTemplateAttempt second = other.evaluate(answer());
+      expect(second.accepted, isTrue);
+      expect(second.totalsVerified, isFalse);
+      expect(second.totals!.check, ExternalTotalsCheck.notApplicable);
+    });
+
+    test('accepts an answer that leaves out a figure instead of setting it to null', () {
+      Map<String, Object?> answer = auroraAnswer()
+        ..remove("period_pattern")
+        ..remove("credit_signs");
+      expect(StatementTemplateSession(auroraStatement(), maskSeed: 1).evaluate(answer).accepted, isTrue);
     });
 
     test('reads separate debit and credit columns, and a sign column', () {

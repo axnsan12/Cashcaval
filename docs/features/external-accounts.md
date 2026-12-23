@@ -281,7 +281,8 @@ Works on every platform and needs no external service. It is the first source to
    - **PDF** (EA9a): a sheet, "Cashcaval Can't Read This Statement Yet", with three actions.
      "Ask Gemini" opens the Ask Gemini sheet (EA-10, §11; EA-45, §7.8), which lists what is sent,
      offers "Mask Digits" and has a "See prompt" link. Gemini's template runs on the statement and
-     is checked against the statement's own totals. The preview shows the rows it read, and the
+     is checked against the statement's own totals. When nothing on the statement checks it, the user
+     can ask once more or use it anyway. The preview shows the rows it read, and the
      template is stored, per issuer and layout, only when the user imports. "Send to the Developers"
      (§11.2) sends the plain statement, encrypted, to the developers by email. "Pick Another File"
      goes back to the picker. Without a Gemini key the sheet says so and cannot send.
@@ -618,10 +619,10 @@ and a number, which leaves out the keys of a PIN pad. The samples come from the 
 such rows. Gemini is never asked to parse the user's data, only to describe the app's row format:
 
 1. The sheet shows exactly which sample rows go out, as text: up to 10 rows of the failing screen,
-   headings and noise rows included. "Mask digits" is on by default: every digit is replaced by
-   another digit, keeping the shape, so amounts and dates keep their format (−49,90 can become
-   −73,40). Merchant names and status words are sent as they are, because the template needs them;
-   the sheet says so. It also states the Gemini terms (§11.2) and has a "See prompt" link (EA-45).
+   headings and noise rows included. "Mask Digits" is on by default: every digit is replaced by
+   another digit, keeping the shape (−49,90 can become −73,40), and every date gets another day of the
+   same month. Merchant names and status words are sent as they are, because the template needs them;
+   the sheet says so, and that masked data may degrade results. It also states the Gemini terms (§11.2) and has a "See prompt" link (EA-45).
    A second option, "Include the screen's structure", is on by default and adds the tree of the
    screen the rows came from: one view per line, indented by depth, with class, view id, whether it
    scrolls or is tapped, and its text with the digits masked on their own (up to 150 lines). It
@@ -643,14 +644,16 @@ such rows. Gemini is never asked to parse the user's data, only to describe the 
 7. A template is a pattern per field, not one pattern per row: each of amount, original amount, date,
    merchant, note, status, MCC and balance after has its own expression with named groups, matched
    against the texts of a row joined with " | ". An `MCC=NNNN` tag is left out of the merchant whatever
-   the pattern takes. The self-check compares the captured date text, not
-   a parsed date, because masked digits make impossible dates. The repair round is a second request
-   and goes through the Ask Gemini sheet like the first, so every call to Gemini starts with the
-   user's tap on Send.
+   the pattern takes. When the amount pattern fits several places, the first one with a known currency
+   outside the merchant is the amount, and a sign right in front of it counts even when the pattern
+   leaves it out. The self-check compares the captured date text, and then looks for dates that the
+   template and Gemini both missed (§7.8). The repair round is a second request and goes through the Ask
+   Gemini sheet like the first, so every call to Gemini starts with the user's tap on Send.
 8. A template can also say where the list is: `list_view_id` and `list_class` name the scrollable
    node whose children are the rows, for an app whose list is not the node with the most rows. The
    classifier looks for a node that matches the hint first and falls back to its own search when none
-   does. An answer whose hint matches no node of the screen structure is rejected as unusable.
+   does. Cashcaval leaves the hint out of Gemini's answer when it matches no node of the screen
+   structure, and when the search finds the same list without it.
 9. The user can write or edit a template by hand (EA-19 and the source page's Template row). The
    editor lists the fields as text (the eight patterns, the heading and ignore patterns, the list
    hint, the decimal separator, the words and the unsigned rule) and reads the latest scan again
@@ -2242,14 +2245,26 @@ class GeminiRequest {
 **Scan templates** (EA-44):
 
 - Data: the account's currency and up to 10 rows of the failing screen as text, headings and noise
-  rows included. With "Mask digits" on (default), each digit becomes another digit chosen by a
-  seeded generator, so separators, signs, lengths and date shapes stay; the sheet shows the masked
-  rows, which are exactly what is sent. Merchant names and status words are not masked.
+  rows included. With "Mask Digits" on (default), each digit becomes another digit chosen by a
+  seeded generator, so separators, signs and lengths stay; the sheet shows the masked rows, which are
+  exactly what is sent. Merchant names and status words are not masked.
+- Dates keep their month and year and get another day, and times become other times
+  (`printedDates.dart`). A date with every digit changed, such as `91.66.3131`, looks like no date at
+  all: Gemini leaves it out, or writes the month's name into the pattern. A day above 12 stays above 12,
+  so Gemini still sees whether the day or the month comes first. When the real dates don't show it, the
+  masked ones don't either.
 - The answer: a template (a regex per field with named groups, number separators, sign words, void
   statuses, the heading shape) and Gemini's own parse of every sample row.
 - Self-check: Cashcaval runs the template on the samples and compares with Gemini's parse field by
-  field (dates by their printed text when the digits are masked). Disagreeing rows go back once with both results ("repair"). A template that still disagrees
-  is rejected. A template that passes is shown on the scan preview for the user to confirm, then
+  field (dates by their printed text). Gemini's own parse can miss what its template misses, so the
+  device checks two more things itself: a row whose text the app recognises as a date must get one,
+  unless headings give the dates, and the template must read the same rows with the dates of each of the
+  next twelve months, whose names can be longer or have no dot. Cashcaval corrects small slips itself: it
+  adds the group that a pattern lacks, makes the dot after a month name optional and lets the day in
+  front of the name have one digit. The decimal separator comes from the amounts when they show it. A
+  currency that Gemini's parse gives by its symbol or word ("lei"), and an amount without its decimal
+  separator, count as agreeing. Disagreeing rows go back once with both results ("repair"). A template
+  that still disagrees is rejected. A template that passes is shown on the scan preview for the user to confirm, then
   stored per app package and app version with its samples.
 - Later scans use it on-device. When the share of unparsed rows on transaction screens rises above
   20 % after an app version change, the preview offers to ask again with fresh samples.
@@ -2258,16 +2273,43 @@ class GeminiRequest {
 digits masked as for scan templates (`digitMask.dart`); the answer is a text template (§7.1.3: a row
 regex with named groups, the formats and the patterns of the totals), validated against a JSON
 schema before it is used. The request carries up to 260 text rows, with the digits masked unless the user
-turns "Mask Digits" off. Cashcaval runs the template on the real statement. A template is rejected when its
-answer breaks the schema, when its regexes or formats do not compile, when a regex repeats a group
-that contains another unbounded repeat (`patternSafety.dart`; such a regex can take exponential
-time), when the statement is not recognised by it, when it reads no rows, and when the totals it
-reads disagree with the rows it parsed. A statement that prints no totals leaves the check at "not
-applicable": the template is accepted and shown as unchecked. A rejected template gets one repair
-round: a second request, behind its own Ask Gemini confirmation, that carries the previous template
-and a report of what was wrong (no figures from the statement) and the rows that no pattern read,
-masked the same way. A template that is still rejected ends in "Send to the Developers". The user
-confirms the preview of parsed rows before anything is stored.
+turns "Mask Digits" off. Cashcaval runs the template on the real statement and corrects or completes what
+the device can tell by itself (`statementTemplateChecks.dart`), without another request:
+
+- **Order of day and month.** A template with the wrong order can still reproduce the totals. When the
+  statement's dates allow only one order, because a number above 12 is no month, that order wins over
+  Gemini's. So does the decimal separator that the amounts show.
+- **Totals.** Gemini often leaves out a total that the statement prints. The device looks among the lines
+  that are no transactions for the sum of the debits, the sum of the credits, and two balances that differ
+  by the sum of all rows, and stores a pattern for each line it finds. Later statements are then checked
+  too. A total that Gemini names and the rows miss still fails the check, unless the device finds the
+  right line for that figure.
+- **Unsigned amounts.** When only the other direction reproduces the totals, that direction wins.
+- **Narrow row patterns.** Gemini's pattern can miss a deposit without a sign, a shop with a number in its
+  name or an amount above a thousand. The device tries wider versions: any text as the description, then a
+  sign that can be missing, then an amount of any digits and separators. One is used only when its rows
+  reproduce the printed totals.
+- **Recognise words.** A word copied from the masked text, such as "Bank400" for "Bank365", is replaced by
+  what the statement prints there. A word with a date or an amount is left out.
+- **Patterns for a total or the period** that can't be used are left out. The template works without them.
+
+A template is rejected when its answer breaks the schema, when its row pattern or formats do not compile,
+when the row pattern repeats a group that contains another unbounded repeat (`patternSafety.dart`; such a
+regex can take exponential time), when the statement is not recognised by it, when it reads no rows, when
+it would not read the same lines next month, and when the totals it reads disagree with the rows it
+parsed. The first template is also sent back when no total checks both money in and money out and lines
+with a date or an amount were left over. The user can use such a template anyway; the preview then says
+that the totals are not verified. A second one that is no better is accepted as unchecked, because some
+statements print no totals.
+
+A rejected template gets one repair round: a second request, behind its own Ask Gemini confirmation, that
+carries the previous template and a report of what was wrong (no figures from the statement) and the rows
+that no pattern read, masked the same way. A template that is still rejected ends in "Send to the
+Developers". The user confirms the preview of parsed rows before anything is stored.
+
+Template requests use Gemini's default temperature of 1. Google advises against a lower one for Gemini 3
+models, because they can then repeat themselves until the answer is cut off. All fields of the answer are
+required, and a figure that the statement doesn't print is null.
 
 **Suggestions for unmatched rows** (EA-46):
 
@@ -2492,7 +2534,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart` |
 | EA7 Notifications | `notificationTemplate.dart`, `notificationSource.dart`, `notificationRuntime.dart`, `newRowAsks.dart`, `notificationDiagnostics.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationTemplatePage.dart`, `notificationSourcePage.dart`, `newRowPrompt.dart`; `CashcavalNotificationListener.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_template_test.dart`, `test/notification_source_test.dart`, `test/notification_pages_test.dart`, `test/new_row_prompt_test.dart` |
 | EA8 Enable Banking | `enableBanking/`; `enableBankingSetupPage.dart`, `bankConsentPage.dart`, `bankAccountsMappingPage.dart`, `bankAccountPicker.dart`, `bankSourcePage.dart`; `KeystoreSigner.kt`; the callback page and the IP echo in `server/cashcaval-site/` | `test/enable_banking_client_test.dart`, `test/enable_banking_fetch_test.dart`, `test/psd2_rows_test.dart`, `test/bank_pages_test.dart` |
-| EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `patternSafety.dart`, `struct/gemini/digitMask.dart`, `struct/gemini/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/pattern_safety_test.dart` |
+| EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `statementTemplateChecks.dart`, `printedDates.dart`, `patternSafety.dart`, `struct/gemini/digitMask.dart`, `struct/gemini/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/printed_dates_test.dart`, `test/pattern_safety_test.dart` |
 | EA9a Sending a file to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/diagnostics/`, `widgets/diagnosticsSheet.dart`, `statementDiagnostics.dart` | `test/diagnostics_envelope_test.dart`, `test/diagnostics_sheet_test.dart` |
 | EA9b App scan | `scan/`; `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanDiagnosticsPage.dart`; `CashcavalScanService.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart` |
 | EA10 Gemini reconciliation | `geminiReconcile.dart`, `geminiSuggestionStore.dart`, `geminiSuggestionActions.dart`, `geminiReconcileDiagnostics.dart`; `geminiReconcileFlow.dart`, `geminiSuggestionsPage.dart` | `test/gemini_reconcile_test.dart`, `test/gemini_suggestions_page_test.dart` |
@@ -2620,7 +2662,7 @@ sync like other Cashcaval data. The user grants notification access in Android's
 | A service closes or changes its API, or needs a paid plan (a broker, Splitwise) | That source stops updating, or never ships | One adapter per service, each after its terms are checked; "Coming later" until then; the source shows the error and keeps its rows |
 | The offset is out of date (a limit change not recorded) | Every reading differs by the same amount | When readings since a date all differ by one round amount, the card asks "Did the limit change?" and opens EA-38 |
 | Gemini returns a wrong template | Scan rows parsed wrong | The self-check against Gemini's own parse, one repair round, the user's confirmation on the preview, and the re-ask when unparsed rows rise |
-| Masked digits change what Gemini infers | A template that misses a format | Masking keeps every separator, sign and length; the self-check runs on the user's real rows on-device before the template is used |
+| Masked digits change what Gemini infers | A template that misses a format | Masking keeps every separator, sign and length, and dates stay real dates; the self-check runs on the user's real rows on-device before the template is used |
 
 ---
 

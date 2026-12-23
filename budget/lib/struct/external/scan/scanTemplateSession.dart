@@ -1,6 +1,8 @@
 import 'dart:convert';
 
+import 'package:budget/struct/external/printedDates.dart';
 import 'package:budget/struct/external/scan/classifier.dart';
+import 'package:budget/struct/external/scan/scanFields.dart';
 import 'package:budget/struct/external/scan/scanRows.dart';
 import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
@@ -14,8 +16,8 @@ import 'package:budget/struct/gemini/schemaValidator.dart';
 // user's data: it describes the app's row format. The session holds up to ten sample rows of the
 // screen that failed, builds the request with their digits masked, checks each answer against the
 // schema, runs the template on the samples and compares the result with Gemini's own parse of every
-// row. Disagreeing rows go back once, with both results. A template that still disagrees is
-// rejected.
+// row, with the dates the app itself recognises, and with the same rows in later months. Disagreeing
+// rows go back once, with both results. A template that still disagrees is rejected.
 //
 // The session never sends anything. The page asks the user before every request and passes each
 // answer to `evaluate`.
@@ -60,6 +62,7 @@ const int scanStructureLineLimit = 150;
 // `scanStructureLineLimit` lines. Bounds are left out.
 String scanStructureOutline(ScanSnapshot snapshot, {required bool mask, required int seed, int limit = scanStructureLineLimit}) {
   List<String> lines = [];
+  DigitMask digits = DigitMask(seed: seed, texts: [for (ScanNode node in snapshot.root.walk()) ?node.label]);
   int total = 0;
   void visit(ScanNode node, int depth) {
     if (!node.visible) return;
@@ -73,7 +76,7 @@ String scanStructureOutline(ScanSnapshot snapshot, {required bool mask, required
       String? label = node.label;
       if (label != null) {
         String shown = label.length > 80 ? label.substring(0, 80) + "…" : label;
-        if (mask) shown = maskDigits(shown, seed: seed * 104729 + total);
+        if (mask) shown = digits.apply(shown, salt: 104729 + total);
         line.write(' "${shown.replaceAll("\n", " ")}"');
       }
       lines.add(line.toString());
@@ -88,15 +91,54 @@ String scanStructureOutline(ScanSnapshot snapshot, {required bool mask, required
   return lines.join("\n");
 }
 
-// Returns the samples with every digit of every text changed, the same way every time for one
+// Returns the samples with the digits of every text masked, the same way every time for one
 // `seed`: the sheet shows these texts, the request sends them and the self-check runs on them.
-List<List<String>> maskScanSamples(List<List<String>> samples, {required int seed}) => [
-      for (int i = 0; i < samples.length; i++)
-        [
-          for (int j = 0; j < samples[i].length; j++)
-            maskDigits(samples[i][j], seed: seed * 7919 + i * 131 + j),
-        ],
-    ];
+List<List<String>> maskScanSamples(List<List<String>> samples, {required int seed}) {
+  DigitMask digits = DigitMask(seed: seed, texts: samples.expand((texts) => texts));
+  return [
+    for (int i = 0; i < samples.length; i++)
+      [
+        for (int j = 0; j < samples[i].length; j++) digits.apply(samples[i][j], salt: i * 131 + j),
+      ],
+  ];
+}
+
+// Returns the rows of `samples` whose date `template` misses: a date that the app recognises in a row of
+// a list without headings, and a row that the template reads now but not with the date of a later month.
+// Gemini's own parse can miss the same date, so comparing the two doesn't show it.
+List<ScanDisagreement> missedScanDates(ScanTemplate template, List<List<String>> samples, ScanContext context) {
+  PrintedDateOrder order = PrintedDateOrder.of(samples.expand((texts) => texts));
+  List<ScanDisagreement> out = [];
+  for (int i = 0; i < samples.length; i++) {
+    ScanRow now = template.readRow(samples[i], context);
+    String? printed;
+    for (String text in samples[i]) {
+      for (String part in splitScanPayment(text, context.today, dayFirst: context.dayFirst) ?? [text]) {
+        if (readScanDate(part, context.today, dayFirst: context.dayFirst, wholeText: true) != null) printed ??= part;
+      }
+    }
+    if (printed == null) continue;
+    if (template.headingPattern == null && now.kind == ScanRowKind.transaction && now.fields!.dateText == null) {
+      out.add(ScanDisagreement(index: i, field: "date", expected: printed, actual: "none"));
+      continue;
+    }
+    List<List<String>> later = [for (String text in samples[i]) inLaterMonths(text, order)];
+    for (int j = 0; j < later.first.length; j++) {
+      ScanRow row = template.readRow([for (List<String> texts in later) texts[j]], context);
+      if (row.kind == now.kind && (now.date == null || row.date != null)) continue;
+      out.add(
+        ScanDisagreement(
+          index: i,
+          field: "date in a later month",
+          expected: inLaterMonths(printed, order)[j],
+          actual: "none",
+        ),
+      );
+      break;
+    }
+  }
+  return out;
+}
 
 // Returns the data part of the request: the account's currency and the rows, one per line, with the
 // texts of a row separated by `scanRowSeparator`.
@@ -193,8 +235,26 @@ Map<String, Object?> scanTemplateResponseSchema() => {
       "required": ["template", "rows"],
     };
 
-// Builds a template from a schema-valid answer's `template` object.
-ScanTemplate scanTemplateFromAnswer(Map<String, Object?> answer) {
+// Matches a repeated letter, as a pattern reads a month name, and the dot that it asks for after it.
+final RegExp _nameWithDot = RegExp(
+  r"((?:\[\^\\d[^\]]*\]|\[(?:[^\]\\0-9]|\\p\{L\w?\}|\\\.)+\]|\\[wD]|\\p\{L\w?\})(?:[+*]|\{[\d,]+\}))\\\.(?![?*+{])",
+);
+
+// Matches a day of two digits in front of a month name.
+final RegExp _twoDigitDay = RegExp(r"\\d(?:\{2\}|\\d)(?=(?:\\s| )[+*]?(?:\[|\\[wDp]))");
+
+// Corrects slips in a pattern that Gemini wrote for the text of one group. A pattern without named groups
+// gets `group` around it. In a date with a month name, the dot after the name becomes optional, because
+// "mai" has none, and the day can have one digit, which samples from late in a month don't show.
+String _correctedPattern(String pattern, String group) {
+  String named = pattern.contains(RegExp(r"\(\?P?<\w")) ? pattern : "(?<$group>$pattern)";
+  if (group != "date") return named;
+  return named.replaceAllMapped(_nameWithDot, (m) => "${m[1]}\\.?").replaceAll(_twoDigitDay, r"\d{1,2}");
+}
+
+// Builds a template from a schema-valid answer's `template` object, with `decimalSeparator` in place of
+// the answer's when it is given, and without the answer's list when `keepList` is false.
+ScanTemplate scanTemplateFromAnswer(Map<String, Object?> answer, {String? decimalSeparator, bool keepList = true}) {
   Map template = (answer["template"] as Map);
   String? pattern(String key) {
     Object? value = template[key];
@@ -216,18 +276,22 @@ ScanTemplate scanTemplateFromAnswer(Map<String, Object?> answer) {
         "mcc": "mcc_pattern",
         "balanceAfter": "balance_after_pattern",
       }.entries)
-        if (pattern(e.value) != null) e.key: pattern(e.value)!,
+        if (pattern(e.value) case String found)
+          e.key: scanTemplateFields[e.key]!.length == 1 ? _correctedPattern(found, e.key) : found,
     },
-    headingPattern: pattern("heading_pattern"),
+    headingPattern: switch (pattern("heading_pattern")) {
+      String found => _correctedPattern(found, "date"),
+      null => null,
+    },
     ignorePatterns: strings("ignore_patterns"),
-    decimalSeparator: template["decimal_separator"] as String? ?? "auto",
+    decimalSeparator: decimalSeparator ?? template["decimal_separator"] as String? ?? "auto",
     debitWords: strings("debit_words"),
     creditWords: strings("credit_words"),
     pendingWords: strings("pending_words"),
     voidWords: strings("void_words"),
     unsignedIsCredit: template["unsigned_is_credit"] == true,
-    listViewId: pattern("list_view_id"),
-    listClass: pattern("list_class"),
+    listViewId: keepList ? pattern("list_view_id") : null,
+    listClass: keepList ? pattern("list_class") : null,
   );
 }
 
@@ -368,6 +432,7 @@ class ScanTemplateSession {
       dataLabels: names,
       responseSchema: scanTemplateResponseSchema(),
       model: model,
+      temperature: geminiDefaultTemperature,
     );
   }
 
@@ -412,19 +477,18 @@ class ScanTemplateSession {
         template: template,
       );
     }
-    ScanListHint? hint = template.listHint;
+    // The amounts show the separator more surely than Gemini does. A list that the search finds without
+    // Gemini, or that isn't on the screen, needs no name.
     ScanSnapshot? screen = structure;
-    if (hint != null && screen != null && !screen.root.walk().any((n) => hint.matches(n) && n.children.isNotEmpty)) {
-      return reject(
-        ScanTemplateRejection(
-          ScanTemplateRejectionKind.format,
-          detail: "The list_view_id and list_class match no list on the screen structure.",
-        ),
-        template: template,
-      );
-    }
+    template = scanTemplateFromAnswer(
+      map,
+      decimalSeparator: template.decimalSeparatorIn(samples),
+      keepList: screen != null &&
+          !identical(findScanList(screen.root, hint: template.listHint), findScanList(screen.root)),
+    );
     List<ScanDisagreement> disagreements =
         checkScanTemplate(template, samples, expectedScanRows(map), _checkContext);
+    if (disagreements.isEmpty) disagreements = missedScanDates(template, samples, _checkContext);
     if (disagreements.isNotEmpty) {
       return reject(
         ScanTemplateRejection(ScanTemplateRejectionKind.disagrees, disagreements: disagreements),
@@ -441,16 +505,16 @@ class ScanTemplateSession {
 // scanTemplateFromAnswer reads. Each paragraph and bullet is one line, so the prompt editor wraps it
 // to the field's width.
 const String scanTemplateInstructions = """
-You describe how one banking app prints the rows of its transaction list, so that a program can read them. You get sample rows: each row is the texts of one list item, separated by " | ". Every digit in the samples has been replaced by another digit: the shape of dates and amounts is real, their values are not. You never parse the user's real data; you describe the format.
+You describe how one banking app prints the rows of its transaction list, so that a program can read them. You get sample rows: each row is the texts of one list item, separated by " | ". When the data says "digits masked", the digits of amounts and other numbers have been replaced by other digits, and the days of dates by other days of the same month: how they are printed is real, their values are not. You never parse the user's real data; you describe the format.
 
 Cashcaval runs your template on the sample rows and compares the result with your own parse of every row. Rows where the two disagree are sent back to you once. A template that still disagrees is not used.
 
-Part 1, the template. All patterns are regular expressions in Dart (ECMAScript) syntax, matched anywhere in the row's text joined with " | ", with named groups. In every pattern, don't repeat a group that contains +, * or {n,}, as in (\\w+\\s*)+: such a pattern is rejected. Escape backslashes for JSON.
-- amount_pattern: required. Named group (?<amount>...) holds the digits and separators of the transaction's own amount. Add (?<sign>...) for a sign or a word next to it and (?<currency>...) for the currency code or symbol.
+Part 1, the template. All patterns are regular expressions in Dart (ECMAScript) syntax, matched anywhere in the row's text joined with " | ", with named groups. The template reads later rows too, so never write a month name, a year or any other text of one payment into a pattern: read a month name with [^\\d\\s]+, which also reads the dot of "dec." and never asks for one, because "mai" has none. In every pattern, use each group name once, even in alternatives, and don't repeat a group that contains +, * or {n,}, as in (\\w+\\s*)+: such a pattern is rejected. Escape backslashes for JSON.
+- amount_pattern: required. Named group (?<amount>...) holds the digits and separators of the transaction's own amount: read them with \\d[\\d.,]*, because an amount above a thousand can have a second separator. Add (?<sign>...) for a sign or a word next to it, with [+-] for a printed sign even when the samples show only one of the two, and (?<currency>...) for the currency code or symbol.
 - original_amount_pattern: the amount in a foreign currency, when the row prints one next to the account's amount. Same groups. Null when no sample row has one.
 - date_pattern: named group (?<date>...) holds the date the row prints, as printed. Null when rows print no date and rely on heading rows.
 - heading_pattern: matches a whole heading row, such as "Today" or "12 December", with the date in (?<date>...). Null when the list has no headings.
-- merchant_pattern: named group (?<merchant>...) holds the merchant or description.
+- merchant_pattern: named group (?<merchant>...) holds the merchant or description. When that is the row's first text, use ^(?<merchant>[^|]+).
 - note_pattern, status_pattern, mcc_pattern, balance_after_pattern: optional, with the groups (?<note>...), (?<status>...), (?<mcc>...) and (?<amount>...). Null when absent.
 - list_view_id, list_class: only when a "Screen structure" is given and its list is not the node with the most rows: the view id (the part after "#") and the class of the scrollable node whose children are the rows. Null otherwise.
 - ignore_patterns: patterns of rows that are labels and not payments, such as a section title.
@@ -458,9 +522,9 @@ Part 1, the template. All patterns are regular expressions in Dart (ECMAScript) 
 - debit_words, credit_words: words in a row that mean money out and money in, such as "Plata" or "Refund". A sign group of "-" or "+" needs no word.
 - pending_words, void_words: words in the status text that mean a payment is not final and a payment that did not happen.
 - unsigned_is_credit: true when an amount that has no sign and no word is money coming in.
-Month names, currency codes and number formats are read by Cashcaval; do not describe them.
+Month names, currency codes, number formats and category codes such as "(MCC=5411 Grocery Stores)" are read by Cashcaval; do not describe them. Cashcaval takes such a category code out of the merchant.
 
-When a "Screen structure" is given, it is the tree of the screen the sample rows come from, one view per line, indented by depth. Each row of the list is one child of the list node. Use it to see which texts belong to one row and where the list is. Its digits are masked separately from the sample rows.
+When a "Screen structure" is given, it is the tree of the screen the sample rows come from, one view per line, indented by depth. Each row of the list is one child of the list node. Use it to see which texts belong to one row and where the list is. A view can show a whole row as one text with commas: your patterns still read the row as the samples print it, with " | " between its texts. Masked digits in it are masked separately from the sample rows.
 
 Part 2, rows: your own parse of every sample row, by its number in brackets.
 - kind: "heading" for a row that only gives a date, "noise" for a label or any row that is not a payment, "transaction" for a payment.

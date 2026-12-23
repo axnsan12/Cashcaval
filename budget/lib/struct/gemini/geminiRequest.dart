@@ -30,6 +30,10 @@ class GeminiAttachment {
   int get size => bytes.length;
 }
 
+// The temperature Gemini 3 models are tuned for. Below it, they can repeat themselves until the answer
+// is cut off, which a long pattern invites.
+const double geminiDefaultTemperature = 1;
+
 // Everything a Gemini call sends. The Ask Gemini sheet, the Prompt Preview page and the send path
 // all take this object, so what the user reviews is what goes out. Only GeminiClient turns it into
 // an HTTP body.

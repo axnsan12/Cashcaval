@@ -32,12 +32,23 @@ const Map<String, List<String>> scanTemplateFields = {
 String _dartPattern(String pattern) =>
     pattern.replaceAll("(?P<", "(?<").replaceAllMapped(RegExp(r'\(\?P=(\w+)\)'), (m) => "\\k<${m[1]}>");
 
+// Finds a sign at the end of the text in front of an amount. A dash after a letter or a digit joins words.
+final RegExp _signBefore = RegExp(r"(?:^|[^\p{L}\d])([-+\u2212\u2013\u2014])$", unicode: true);
+
+// Matches a class of Unicode characters, such as `\p{L}`, which only a Unicode pattern understands.
+final RegExp _unicodeClass = RegExp(r"\\[pP]\{");
+
 RegExp? _compile(String pattern) {
-  try {
-    return RegExp(_dartPattern(pattern));
-  } on FormatException {
-    return null;
+  String dart = _dartPattern(pattern);
+  // Unicode patterns refuse some harmless escapes, so a pattern is one only when it needs to be.
+  for (bool unicode in [if (dart.contains(_unicodeClass)) true, false]) {
+    try {
+      return RegExp(dart, unicode: unicode);
+    } on FormatException {
+      continue;
+    }
   }
+  return null;
 }
 
 // A template as Gemini drafted it or the user's device stored it.
@@ -202,15 +213,44 @@ class ScanTemplate implements ScanRowReader {
     }
   }
 
-  // Returns the amount a field pattern found: its value, sign text and currency text.
+  // Returns the decimal separator that the amounts in `rows` show, or null when they don't show one.
+  String? decimalSeparatorIn(Iterable<List<String>> rows) => detectDecimalSeparator([
+        for (List<String> texts in rows)
+          if (_amountMatch("amount", texts.join(scanRowSeparator)) case RegExpMatch m) ?_group(m, "amount"),
+      ]);
+
+  // Returns the place in `text` where a field pattern finds an amount. A shop's number in front of capital
+  // letters, such as "Shop 0031 NORTH", can fit the pattern too. So the first match with a known currency
+  // and outside the merchant comes before one with a known currency, and that before any other.
+  RegExpMatch? _amountMatch(String field, String text) {
+    List<RegExpMatch> found = [
+      for (RegExpMatch m in _fields[field]?.allMatches(text) ?? const <RegExpMatch>[])
+        if (_group(m, "amount") != null) m,
+    ];
+    if (found.length < 2) return found.firstOrNull;
+    RegExpMatch? named = _fields["merchant"]?.firstMatch(text);
+    String? merchant = named == null ? null : _group(named, "merchant");
+    int start = merchant == null ? -1 : text.indexOf(merchant, named!.start);
+    int end = merchant == null ? -1 : start + merchant.length;
+    bool known(RegExpMatch m) => switch (_group(m, "currency")) {
+          String currency => scanCurrencyOf(currency) != null,
+          null => true,
+        };
+    return found.where((m) => known(m) && (m.end <= start || m.start >= end)).firstOrNull ??
+        found.where(known).firstOrNull ??
+        found.first;
+  }
+
+  // Returns the amount a field pattern found: its value, sign text and currency text. A sign right in
+  // front of the amount counts when the pattern leaves it out, as one does that was written from rows
+  // with a minus only.
   (double, String?, String?)? _amountOf(String field, String text) {
-    RegExpMatch? m = _fields[field]?.firstMatch(text);
+    RegExpMatch? m = _amountMatch(field, text);
     if (m == null) return null;
-    String? number = _group(m, "amount");
-    if (number == null) return null;
-    double? value = parseStatementAmount(number, decimalSeparator: decimalSeparator);
+    double? value = parseStatementAmount(_group(m, "amount")!, decimalSeparator: decimalSeparator);
     if (value == null) return null;
-    return (value, _group(m, "sign"), _group(m, "currency"));
+    String? sign = _group(m, "sign") ?? _signBefore.firstMatch(text.substring(0, m.start))?[1];
+    return (value, sign, _group(m, "currency"));
   }
 
   @override
@@ -414,7 +454,9 @@ class ScanDisagreement {
 
 // Runs `template` on the sample rows and compares each with what Gemini said it is. Returns every
 // field that disagrees: the row's kind, then its date, amount, currency, merchant and status. A
-// date is compared by day, an amount to half a minor unit, and a merchant without its category code.
+// date is compared by its text, an amount to half a minor unit, and a merchant without its category code.
+// Two slips in Gemini's own parse don't count: a currency given by its symbol or word, and an amount
+// without its decimal separator.
 List<ScanDisagreement> checkScanTemplate(
   ScanTemplate template,
   List<List<String>> samples,
@@ -454,14 +496,17 @@ List<ScanDisagreement> checkScanTemplate(
       out.add(ScanDisagreement(
           index: i, field: "date", expected: want.dateText!, actual: f.dateText ?? "none"));
     }
-    if (want.amount != null && (f.amount == null || (f.amount! - want.amount!).abs() > 0.005)) {
+    bool sameAmount(double amount) =>
+        (amount - want.amount!).abs() <= 0.005 || (amount * 100 - want.amount!).abs() <= 0.5;
+    if (want.amount != null && (f.amount == null || !sameAmount(f.amount!))) {
       out.add(ScanDisagreement(
           index: i,
           field: "amount",
           expected: want.amount!.toStringAsFixed(2),
           actual: f.amount?.toStringAsFixed(2) ?? "none"));
     }
-    if (want.currency != null && f.currency != want.currency!.toLowerCase()) {
+    if (want.currency != null &&
+        f.currency != (scanCurrencyOf(want.currency!) ?? want.currency!.toLowerCase())) {
       out.add(ScanDisagreement(
           index: i, field: "currency", expected: want.currency!, actual: f.currency ?? "none"));
     }

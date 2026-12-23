@@ -159,12 +159,12 @@ void main() {
       expect(repair.dataLabels, ["Sample rows", "Screen structure", "Previous template", "What was wrong"]);
     });
 
-    test("an answer that names a list the screen doesn't have is rejected", () {
+    test("an answer that names a list the screen doesn't have is used without it", () {
       ScanTemplateSession s = session();
       Map<String, Object?> template = templateJson()..["list_view_id"] = "nothing";
       ScanTemplateAttempt attempt = s.evaluate(answerFor(s.samples, template: template));
-      expect(attempt.accepted, false);
-      expect(attempt.rejection!.kind, ScanTemplateRejectionKind.format);
+      expect(attempt.accepted, true);
+      expect(attempt.template!.listViewId, isNull);
     });
 
     test("an answer that names the list the screen has is accepted and keeps the hint", () {

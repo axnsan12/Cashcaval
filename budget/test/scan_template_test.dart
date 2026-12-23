@@ -56,6 +56,51 @@ void main() {
     expect(t.readRow(["Lidl", "Kaufland 22", "9.50 RON"], context).fields!.merchant, isNull);
   });
 
+  test("reads a sign that the pattern leaves out", () {
+    ScanTemplate t = ScanTemplate(fields: {
+      "amount": r"(?<sign>-)?(?<amount>\d[\d.,]*) (?<currency>[A-Z]{3})",
+      "merchant": r"^(?<merchant>[^|]+)",
+    }, decimalSeparator: ".");
+    double? amountOf(String text) => t.readRow(["Corner Shop", text], context).fields!.amount;
+    expect(amountOf("+152.10 RON, 13 dec. 2026"), 152.1);
+    expect(amountOf("-12.40 RON, 13 dec. 2026"), -12.4);
+    expect(amountOf("\u221212.40 RON, 13 dec. 2026"), -12.4);
+    expect(amountOf("12.40 RON, 13 dec. 2026"), -12.4);
+    expect(t.readRow(["Corner Shop", "+152.10 RON"], context).fields!.signAssumed, isFalse);
+  });
+
+  test("tells the amount from a number in the merchant's name", () {
+    ScanTemplate t = ScanTemplate(fields: {
+      "amount": r"(?<sign>[+-])?(?<amount>\d[\d.,]*)\s*(?<currency>[A-Z]{3})",
+      "merchant": r"^(?<merchant>[^|]+)",
+    }, decimalSeparator: ".");
+    for (String merchant in ["Shop 0031 NORTH C7", "Deals 12 EUR", "Shop 0031"]) {
+      ScanFields f = t.readRow([merchant, "-113.41 RON, 13 dec. 2026"], context).fields!;
+      expect(f.merchant, merchant);
+      expect(f.amount, -113.41);
+      expect(f.currency, "ron");
+    }
+    // Without a merchant pattern, a known currency decides.
+    ScanTemplate amountOnly = ScanTemplate(fields: {"amount": t.fields["amount"]!}, decimalSeparator: ".");
+    expect(amountOnly.readRow(["Shop 0031 NORTH", "+9.50 RON"], context).fields!.amount, 9.5);
+    ScanRow unknown = amountOnly.readRow(["Shop", "9.50 XQZ"], context);
+    expect(unknown.reason, ScanRejectReason.unknownCurrency);
+  });
+
+  test("reads classes of Unicode characters", () {
+    ScanTemplate t = ScanTemplate(fields: {
+      "amount": r"(?<sign>[\-+])(?<amount>[\d.]+) (?<currency>\p{Lu}{3})",
+      "merchant": r"^(?<merchant>[\p{L} ]+)",
+      // An escape that a Unicode pattern refuses.
+      "note": r"\, (?<note>\w+)$",
+    }, decimalSeparator: ".");
+    expect(t.problems(), isEmpty);
+    ScanFields f = t.readRow(["Brutăria Șase 12", "-9.50 RON, bread"], context).fields!;
+    expect(f.merchant, "Brutăria Șase");
+    expect(f.amount, -9.5);
+    expect(f.note, "bread");
+  });
+
   test("leaves the merchant category code out of the merchant, whatever the patterns say", () {
     ScanTemplate t = ScanTemplate(fields: {
       "amount": r"(?<sign>[-+])(?<amount>[\d.]+) (?<currency>[A-Z]{3})",

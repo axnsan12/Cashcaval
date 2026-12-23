@@ -80,6 +80,19 @@ class StatementTemplateTotals {
   Iterable<String> get patterns => [?opening, ?closing, ?debits, ?credits];
 }
 
+// Returns why `pattern` can't be used in a template, or null when it can.
+String? statementPatternProblem(String pattern) {
+  if (pattern.length > _maxPatternLength) return "too long";
+  try {
+    RegExp(pattern);
+  } catch (e) {
+    return "$e";
+  }
+  return hasNestedUnboundedRepeat(pattern)
+      ? "a repeated group contains another unbounded repeat: $pattern"
+      : null;
+}
+
 class StatementTextTemplate {
   StatementTextTemplate({
     required this.issuer,
@@ -105,7 +118,8 @@ class StatementTextTemplate {
   // Reads one transaction line. Named groups: `date` and either `amount` or `debit` and `credit`;
   // optional `description`, `sign` (text next to the amount that gives its direction) and `balance`.
   final String rowPattern;
-  // The date's shape, with dd, MM, yyyy, yy and MMM (a month name or its first three letters).
+  // The date's shape, with dd, MM, yyyy, yy and MMM (a month name or its first three letters). A day or
+  // a month with one digit fits dd and MM too.
   final String dateFormat;
   // "." or ",": the character that starts the decimals.
   final String decimalSeparator;
@@ -131,24 +145,11 @@ class StatementTextTemplate {
       );
     }
     for (String pattern in [rowPattern, ...totals.patterns, ?periodPattern]) {
-      if (pattern.length > _maxPatternLength) {
+      String? problem = statementPatternProblem(pattern);
+      if (problem != null) {
         throw StatementTemplateFormatException(
           StatementTemplateProblem.badPattern,
-          "too long",
-        );
-      }
-      try {
-        RegExp(pattern);
-      } catch (e) {
-        throw StatementTemplateFormatException(
-          StatementTemplateProblem.badPattern,
-          "$e",
-        );
-      }
-      if (hasNestedUnboundedRepeat(pattern)) {
-        throw StatementTemplateFormatException(
-          StatementTemplateProblem.badPattern,
-          "a repeated group contains another unbounded repeat: $pattern",
+          problem,
         );
       }
     }
@@ -184,6 +185,42 @@ class StatementTextTemplate {
         "unsignedAre",
       );
     }
+  }
+
+  StatementTextTemplate copyWith({
+    List<String>? recognise,
+    String? rowPattern,
+    String? dateFormat,
+    String? decimalSeparator,
+    String? unsignedAre,
+    StatementTemplateTotals? totals,
+    bool? negateBalances,
+  }) => StatementTextTemplate(
+    issuer: issuer,
+    recognise: recognise ?? this.recognise,
+    rowPattern: rowPattern ?? this.rowPattern,
+    dateFormat: dateFormat ?? this.dateFormat,
+    decimalSeparator: decimalSeparator ?? this.decimalSeparator,
+    unsignedAre: unsignedAre ?? this.unsignedAre,
+    creditSigns: creditSigns,
+    debitSigns: debitSigns,
+    totals: totals ?? this.totals,
+    negateBalances: negateBalances ?? this.negateBalances,
+    periodPattern: periodPattern,
+  );
+
+  // Returns the text of the date group in `line`, or null when the pattern doesn't read the line.
+  String? dateTextOf(String line) =>
+      _row.firstMatch(line)?.namedGroup("date")?.trim();
+
+  // Returns the texts of the amount groups in `line`: one amount, or a debit and a credit.
+  List<String> amountTextsOf(String line) {
+    RegExpMatch? match = _row.firstMatch(line);
+    if (match == null) return const [];
+    return [
+      for (String group in match.groupNames)
+        if (group == "amount" || group == "debit" || group == "credit") ?match.namedGroup(group)?.trim(),
+    ];
   }
 
   // Returns whether every recognise word is in `text`.
@@ -344,6 +381,9 @@ class StatementTextTemplate {
         return value.abs();
       if (debitSigns.any((word) => word.toUpperCase() == sign))
         return -value.abs();
+      // The sign can stand next to a currency symbol, as in "-\$".
+      if (sign.contains(RegExp(r'[-\u2212]'))) return -value.abs();
+      if (sign.contains("+")) return value.abs();
     }
     return unsignedAre == "credit" ? value.abs() : -value.abs();
   }
@@ -486,15 +526,18 @@ RegExp _dateRegex(String format, {required bool anchored}) {
     } else if (rest.startsWith("MMM")) {
       pattern.write(r"([A-Za-z\u00C0-\u017F]{3,12})");
       month = true;
-      i += 3;
-    } else if (rest.startsWith("MM")) {
-      pattern.write(r"(\d{2})");
-      month = true;
-      i += 2;
-    } else if (rest.startsWith("dd")) {
-      pattern.write(r"(\d{2})");
-      day = true;
-      i += 2;
+      i += rest.startsWith("MMMM") ? 4 : 3;
+    } else if (rest.startsWith("M") || rest.startsWith("d")) {
+      int length = rest.startsWith(RegExp("MM|dd")) ? 2 : 1;
+      // A day or a month below 10 can print one digit, unless the next part follows without a separator.
+      bool joined = rest.length > length && RegExp("[dMy]").hasMatch(rest[length]);
+      pattern.write(joined ? r"(\d{2})" : r"(\d{1,2})");
+      if (rest.startsWith("M")) {
+        month = true;
+      } else {
+        day = true;
+      }
+      i += length;
     } else if (RegExp(r'[A-Za-z]').hasMatch(format[i])) {
       throw FormatException("Unknown letter ${format[i]} in the date format");
     } else {
@@ -521,18 +564,18 @@ DateTime? parseTemplateDate(String text, String format) {
   if (match == null) return null;
   // The groups come in the order the letters appear in the format.
   List<String> order = [
-    for (RegExpMatch token in RegExp(r'yyyy|yy|MMM|MM|dd').allMatches(format))
+    for (RegExpMatch token in RegExp(r'yyyy|yy|M{3,4}|MM?|dd?').allMatches(format))
       token[0]!,
   ];
   int? day, month, year;
   for (int i = 0; i < order.length; i++) {
     String value = match[i + 1]!;
     switch (order[i]) {
-      case "dd":
+      case "dd" || "d":
         day = int.parse(value);
-      case "MM":
+      case "MM" || "M":
         month = int.parse(value);
-      case "MMM":
+      case "MMM" || "MMMM":
         month =
             _months[value
                 .toLowerCase()

@@ -221,8 +221,8 @@ void main() {
 
     await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-ask-gemini")));
     await tester.tap(find.byKey(const ValueKey("scan-preview-ask-gemini")));
-    await settleIo(tester, until: appears(find.text("Mask digits")));
-    expect(find.text("Mask digits"), findsOneWidget);
+    await settleIo(tester, until: appears(find.text("Mask Digits")));
+    expect(find.text("Mask Digits"), findsOneWidget);
     Finder rows = find.descendant(of: find.byKey(const ValueKey("scan-template-sample-rows")), matching: find.byType(Text));
     expect(rows, findsWidgets);
     String shown = [for (Text t in tester.widgetList<Text>(rows)) t.data].join("\n");
@@ -232,7 +232,7 @@ void main() {
     expect(sent, isEmpty);
 
     await tester.tap(find.text("Cancel"));
-    await settleIo(tester, until: disappears(find.text("Mask digits")));
+    await settleIo(tester, until: disappears(find.text("Mask Digits")));
     expect(sent, isEmpty);
     expect(find.byKey(const ValueKey("scan-preview-candidate")), findsNothing);
   });
@@ -293,7 +293,7 @@ void main() {
     await settleIo(tester, until: appears(find.byKey(const ValueKey("gemini-error"))));
     expect(find.text("Couldn't get a template"), findsOneWidget);
     expect(find.byKey(const ValueKey("scan-template-sample-rows")), findsOneWidget);
-    expect(find.text("Mask digits"), findsOneWidget);
+    expect(find.text("Mask Digits"), findsOneWidget);
 
     status = 200;
     // The sheet slides back up to its full height.

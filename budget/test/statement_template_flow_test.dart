@@ -189,7 +189,7 @@ void main() {
       String lines = parts.first["text"];
       expect(lines, contains("Aurora Bank"));
       expect(lines, isNot(contains("45.20")));
-      expect(lines, isNot(contains("2026")));
+      expect(lines, isNot(contains("03.11.2026  FRESHMART")));
       expect(sent.single.headers["x-goog-api-key"], "fake-gemini-key-1234");
 
       // The preview shows the rows the template read and says where the format came from.
@@ -478,6 +478,61 @@ void main() {
       expect(find.text("Send to the Developers"), findsNothing);
     },
   );
+
+  for (double textScale in [1.0, 1.5]) {
+    testWidgets(
+      'a template that no total checks can be used anyway (text scale $textScale)',
+      (tester) async {
+        // The statement prints no totals, only a limit and what is left of it.
+        reader = FakePdfReader(
+          auroraStatementLike([
+            "Aurora Bank  Account statement",
+            "03.11.2026  FRESHMART STORE  -45.20",
+            "07.11.2026  SALARY ACME LTD  +2,000.00",
+            "Credit limit  5,000.00",
+            "Available credit  4,100.00",
+          ]),
+        );
+        statementPdfReader = reader;
+        picks = [auroraFile()];
+        answers = [auroraAnswer()];
+        phoneScreen(tester, width: 360, height: 2400);
+        (db, account) = await openStatementDatabase(tester);
+        await pumpAndOpen(
+          tester,
+          (context) => openStatementUpload(context, account),
+          textScale: textScale,
+        );
+        await tester.tap(find.byKey(const ValueKey("statement-ask-gemini")));
+        await settle(tester);
+        await tester.tap(find.text("Agree and Send"));
+        await settle(tester);
+
+        expect(find.text("Gemini's Format Isn't Confirmed"), findsOneWidget);
+        expect(find.textContaining("found no total on the statement"), findsOneWidget);
+        double last = 0;
+        for (String key in [
+          "statement-template-ask-again",
+          "statement-template-use-anyway",
+          "statement-send-to-developers",
+          "statement-template-back",
+        ]) {
+          Rect button = tester.getRect(find.byKey(ValueKey(key)));
+          expect(button.left, greaterThanOrEqualTo(0), reason: key);
+          expect(button.right, lessThanOrEqualTo(360), reason: key);
+          expect(button.top, greaterThanOrEqualTo(last), reason: key);
+          last = button.bottom;
+        }
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byKey(const ValueKey("statement-template-use-anyway")));
+        await settle(tester);
+        expect(sent, hasLength(1));
+        expect(find.text("Statement Preview"), findsOneWidget);
+        expect(find.text("Import 2 Rows"), findsOneWidget);
+      },
+    );
+  }
 
   testWidgets(
     'a template that misses the totals gets one repair round, then is rejected',
