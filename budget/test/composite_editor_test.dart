@@ -91,9 +91,10 @@ void main() {
 
   // Pumps a page with a button that runs `open`, and taps it.
   Future<void> pumpAndOpen(
-      WidgetTester tester, Future<void> Function(BuildContext context) open) async {
+      WidgetTester tester, Future<void> Function(BuildContext context) open,
+      {Size screen = const Size(500, 1800)}) async {
     await loadTestSettings({"selectedWalletPk": "card"});
-    tester.view.physicalSize = const Size(500, 1800);
+    tester.view.physicalSize = screen;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(EasyLocalization(
@@ -632,36 +633,120 @@ void main() {
     expect(draft.items[1].amount, -135);
   });
 
-  testWidgets('deleting part of a receipt names its new total and offers Move to Rest',
-      (tester) async {
-    await seed(tester);
-    String compositePk = (await tester.runAsync<String?>(() => saveComposite(
-        db,
-        CompositeDraft(
-          name: "Market",
-          walletPk: "card",
-          date: when,
-          total: -30,
-          items: [
+  // Saves bread, soap and 21 USD that are not itemized, with a kept total of 30 USD.
+  Future<String> marketWithRest(WidgetTester tester) async => (await tester.runAsync<String?>(
+      () => saveComposite(
+          db,
+          CompositeDraft(name: "Market", walletPk: "card", date: when, total: -30, items: [
             CompositeItemDraft(
                 name: "Bread", amount: -4, kind: CompositeItemKind.expense, categoryPk: "food"),
             CompositeItemDraft(
                 name: "Soap", amount: -5, kind: CompositeItemKind.expense, categoryPk: "home"),
             CompositeItemDraft(amount: -21, kind: CompositeItemKind.expense, categoryPk: "food"),
-          ],
-        ))))!;
-    List<Transaction> items = (await tester.runAsync(() => itemsOf(db, compositePk)))!;
-    CompositeSelection selection = (await tester.runAsync(() =>
-        readSelection(db, items.where((t) => t.name == "Soap").toList())))!;
-    DeletePopupAction? action;
-    await pumpAndOpen(tester, (context) async {
-      action = await openCompositeDeletePopup(context, selection, title: "Delete?");
-    });
-    expect(find.text("1 item of Market: its total becomes -25 USD"), findsOneWidget);
-    await tester.tap(find.text("Move to Rest"));
+          ]))))!;
+
+  testWidgets('the not itemized amount has no Delete Item, and goes and comes with Keep Total',
+      (tester) async {
+    await seed(tester);
+    String pk = await marketWithRest(tester);
+    await pumpAndOpen(tester, (context) => openCompositeEditor(context, pk));
+    Finder inSheet(String text) =>
+        find.descendant(of: find.byType(CompositeItemSheet), matching: find.text(text));
+    await tester.tap(find.text("rest"));
     await settle(tester);
-    expect(action, DeletePopupAction.Extra);
+    expect(inSheet("Delete Item"), findsNothing);
+    await tester.tap(inSheet("Cancel"));
+    await settle(tester);
+    expect(find.text("rest"), findsOneWidget);
+    await tester.tap(find.text("Bread"));
+    await settle(tester);
+    expect(inSheet("Delete Item"), findsOneWidget);
+    await tester.runAsync(() => tester.binding.handlePopRoute());
+    await settle(tester);
+
+    Finder keepTotal = find.byKey(const ValueKey("keep-total"));
+    await tester.tap(keepTotal);
+    await settle(tester);
+    expect(find.text("2 items · 2 categories"), findsOneWidget);
+    expect(find.text("−9 USD"), findsOneWidget);
+    await tester.tap(keepTotal);
+    await settle(tester);
+    expect(find.text("rest"), findsOneWidget);
+    expect(find.text("−30 USD"), findsOneWidget);
+    // Nothing changed after all, so leaving asks nothing.
+    await tester.runAsync(() => tester.binding.handlePopRoute());
+    await settle(tester);
+    expect(find.text("Discard Changes?"), findsNothing);
+    expect(find.byType(CompositeTransactionPage), findsNothing);
   });
+
+  // The tests from here on load the app's fonts, which stay for the rest of the file.
+  for (double textScale in [1.0, 1.5]) {
+    testWidgets('deleting part of a receipt says that its total stays and offers to lower it, at $textScale',
+        (tester) async {
+      await seed(tester);
+      await tester.runAsync(loadAppFonts);
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      String compositePk = (await tester.runAsync<String?>(() => saveComposite(
+          db,
+          CompositeDraft(
+            name: "Market",
+            walletPk: "card",
+            date: when,
+            total: -30,
+            items: [
+              CompositeItemDraft(
+                  name: "Bread", amount: -4, kind: CompositeItemKind.expense, categoryPk: "food"),
+              CompositeItemDraft(
+                  name: "Soap", amount: -5, kind: CompositeItemKind.expense, categoryPk: "home"),
+              CompositeItemDraft(amount: -21, kind: CompositeItemKind.expense, categoryPk: "food"),
+            ],
+          ))))!;
+      List<Transaction> items = (await tester.runAsync(() => itemsOf(db, compositePk)))!;
+      CompositeSelection selection = (await tester.runAsync(() =>
+          readSelection(db, items.where((t) => t.name == "Soap").toList())))!;
+      DeletePopupAction? action;
+      await pumpAndOpen(tester, (context) async {
+        action = await openCompositeDeletePopup(context, selection, title: "Delete?");
+      }, screen: const Size(360, 780));
+      expect(
+          find.text("1 item of Market: its total stays -30 USD, and 5 USD becomes not itemized"),
+          findsOneWidget);
+      for (String label in ["Cancel", "Delete", "Lower the Total"]) {
+        Rect button = tester.getRect(find.text(label).hitTestable());
+        expect(button.left >= 0 && button.right <= 360 && button.bottom <= 780, isTrue, reason: label);
+      }
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text("Lower the Total"));
+      await settle(tester);
+      expect(action, DeletePopupAction.Extra);
+    });
+  }
+
+  for (double textScale in [1.0, 1.5]) {
+    testWidgets('deleting only the not itemized amount says why it stays, at $textScale',
+        (tester) async {
+      await seed(tester);
+      await tester.runAsync(loadAppFonts);
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      String pk = await marketWithRest(tester);
+      CompositeSelection selection = (await tester.runAsync(
+          () async => readSelection(db, [(await itemsOf(db, pk)).last])))!;
+      DeletePopupAction? action;
+      await pumpAndOpen(tester, (context) async {
+        action = await openCompositeDeletePopup(context, selection, title: "Delete?");
+      }, screen: const Size(360, 780));
+      expect(find.text("Not Itemized Amounts Can't Be Deleted"), findsOneWidget);
+      expect(find.textContaining("no item covers (Market)"), findsOneWidget);
+      expect(find.text("Delete"), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text("OK"));
+      await settle(tester);
+      expect(action, DeletePopupAction.Cancel);
+    });
+  }
 
   test('shared tags go on every item and come off every item', () {
     CompositeDraft draft = CompositeDraft(

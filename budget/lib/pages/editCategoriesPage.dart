@@ -611,7 +611,9 @@ Future<DeletePopupAction?> deleteCategoryPopup(
       openLoadingPopupTryCatch(() async {
         if (receiptItems > 0) {
           await deleteItems(
-              database, await itemPksInCategory(database, category.categoryPk));
+              database, await itemPksInCategory(database, category.categoryPk),
+              lowerTotal: true,
+              alsoNotItemized: true);
         }
         await database.deleteCategory(category.categoryPk, category.order);
         openSnackbar(

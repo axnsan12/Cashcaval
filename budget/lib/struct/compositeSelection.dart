@@ -290,25 +290,29 @@ Future<List<String>> duplicateCompositesOfSelection(
   ];
 }
 
-// One line of the delete popup for a composite that loses some of its items: how many it loses and
-// its total after. Null for a composite that goes whole.
+// One line of the delete popup for a composite that keeps some of its items: how many it loses, and what
+// happens to its total. It loses none when only its Not itemized amount is selected (deletableItems). A
+// composite that goes whole has no line.
 class PartialDelete {
   const PartialDelete({
     required this.compositePk,
     required this.name,
     required this.walletPk,
     required this.count,
-    required this.newTotal,
-    required this.canMoveToRest,
+    required this.amount,
+    required this.keptTotal,
+    required this.loweredTotal,
   });
   final String compositePk;
   final String name;
   final String walletPk;
   final int count;
-  // The total after the delete without Move to Rest.
-  final double newTotal;
-  // Whether the composite keeps its total and has a rest outside the selection.
-  final bool canMoveToRest;
+  // The sum of the items it loses.
+  final double amount;
+  // The total that stays, or null when the total follows the items or can't stay (takeItemsOff).
+  final double? keptTotal;
+  // The total when it becomes the sum of the items left.
+  final double loweredTotal;
 }
 
 // Describes what deleting a selection does to each composite that keeps some of its items.
@@ -325,26 +329,30 @@ Future<List<PartialDelete>> partialDeletesOf(
   for (MapEntry<String, Set<String>> e in deleted.entries) {
     CompositeDraft? draft = await loadCompositeDraft(db, e.key);
     if (draft == null || e.value.length >= draft.items.length) continue;
-    List<CompositeItemDraft> kept =
-        draft.items.where((i) => !e.value.contains(i.transactionPk)).toList();
-    int? rest = draft.restIndex;
-    bool restKept = rest != null && !e.value.contains(draft.items[rest].transactionPk);
+    Set<String> gone = deletableItems(draft, e.value);
+    double amountOf(bool taken) => sumOf([
+          for (CompositeItemDraft item in draft.items)
+            if (gone.contains(item.transactionPk) == taken) item.amount,
+        ]);
+    double amount = amountOf(true), left = amountOf(false);
+    double? total = draft.total;
     result.add(PartialDelete(
       compositePk: e.key,
       name: draft.name,
       walletPk: draft.walletPk,
-      count: e.value.length,
-      newTotal: sumOf(kept.map((i) => i.amount)),
-      canMoveToRest: draft.keepTotal && restKept,
+      count: gone.length,
+      amount: amount,
+      keptTotal: gone.isEmpty || takeItemsOff(draft, gone) ? total : null,
+      loweredTotal: left,
     ));
   }
   return result;
 }
 
-// Deletes a selection: plain rows as they are, items and legs through their composites. With
-// `moveToRest`, composites that keep their total give the deleted amounts to their rest.
+// Deletes a selection: plain rows as they are, items and legs through their composites. Composites that
+// keep their total still do, unless `lowerTotal` is set.
 Future<void> deleteSelection(FinanceDatabase db, CompositeSelection selection,
-    {bool moveToRest = false}) async {
+    {bool lowerTotal = false}) async {
   if (selection.plain.isNotEmpty) {
     await db.deleteTransactions([for (Transaction t in selection.plain) t.transactionPk]);
   }
@@ -354,7 +362,7 @@ Future<void> deleteSelection(FinanceDatabase db, CompositeSelection selection,
     ...selection.legs.keys,
   ];
   if (compositeRows.isNotEmpty) {
-    await deleteItems(db, compositeRows, moveToRest: moveToRest);
+    await deleteItems(db, compositeRows, lowerTotal: lowerTotal);
   }
 }
 

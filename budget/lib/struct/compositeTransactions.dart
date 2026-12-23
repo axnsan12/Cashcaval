@@ -1,5 +1,12 @@
 import 'package:budget/database/placeholderTransaction.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/activityPage.dart'
+    show
+        deletedAmountHolders,
+        getTransactionFromRecentlyDeleted,
+        hideDeletedTransaction,
+        recentlyDeletedTransactions,
+        rememberDeletedAmounts;
 import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
 import 'package:budget/struct/balanceTransfer.dart';
@@ -95,6 +102,12 @@ class CompositeItemDraft {
       quantity == null &&
       linkedTransactionFk == null;
 
+  // Whether the item holds what only a user adds. Tags and people can come from the whole composite.
+  bool get hasOwnDetails =>
+      note.trim() != "" ||
+      objectiveFk != null ||
+      (budgetFksExclude?.isNotEmpty ?? false);
+
   CompositeItemDraft copy() => CompositeItemDraft(
         transactionPk: transactionPk,
         name: name,
@@ -184,6 +197,9 @@ class CompositeDraft {
   List<String> newItemTagPks;
   // People that every new item gets.
   List<String> newItemPersonPks;
+  // The rows of items that the app took off the draft because nothing was left in them. The user didn't
+  // delete them, so the activity log doesn't offer them.
+  Set<String> emptiedPks = {};
 
   bool get keepTotal => total != null;
 
@@ -201,6 +217,11 @@ class CompositeDraft {
   // the items add up or the total follows them.
   double get notItemized =>
       keepTotal ? roundToDecimals(total! - itemsSum, 9) : 0;
+
+  // The index of the item that holds the Not itemized amount of a kept total: the rest, once the items add
+  // up. The app makes and changes it, so nobody deletes it. It goes when the other items make up the
+  // total, and when the total is no longer kept.
+  int? get notItemizedIndex => keepTotal && notItemized == 0 ? restIndex : null;
 
   // Whether the items add up to more than the total, which blocks saving ("Items are 0.50 more than
   // the total").
@@ -274,6 +295,115 @@ void applyKeepTotal(CompositeDraft draft, int? changedIndex) {
   int? rest = draft.restIndex;
   if (!draft.keepTotal || rest == null || rest == changedIndex) return;
   draft.items[rest].amount = restAmount(draft)!;
+}
+
+// Gives the tags and people that every item shares to the items the draft gets next, the one of the Not
+// itemized amount included. Otherwise the shared ones would stop being shared.
+void shareLabelsWithNewItems(CompositeDraft draft) {
+  draft.newItemTagPks = {...draft.newItemTagPks, ...sharedTags(draft.items)}.toList();
+  draft.newItemPersonPks =
+      {...draft.newItemPersonPks, ...sharedPeople(draft.items)}.toList();
+}
+
+// The keys among `pks` that a deletion takes off `draft`: all of them when the whole composite goes, and
+// otherwise all but the one of the Not itemized amount.
+Set<String> deletableItems(CompositeDraft draft, Set<String> pks) {
+  int? held = draft.notItemizedIndex;
+  if (held == null || draft.items.every((item) => pks.contains(item.transactionPk))) return pks;
+  return {...pks}..remove(draft.items[held].transactionPk);
+}
+
+// Takes the items with the keys `pks` off a draft. When it keeps its total, the rest takes up their
+// amounts, or else the Not itemized amount, which the next save makes an item in the category that the
+// draft had with all its items. The total becomes the sum of the items left when `lowerTotal` asks for
+// that, and when the items left come to more than the total. Returns whether the draft still keeps the
+// total it had.
+bool takeItemsOff(CompositeDraft draft, Set<String> pks, {bool lowerTotal = false}) {
+  CategoryChoice? category = draft.rootCategory;
+  shareLabelsWithNewItems(draft);
+  draft.items.removeWhere((item) => pks.contains(item.transactionPk));
+  if (!draft.keepTotal) return false;
+  if (!lowerTotal && draft.items.isNotEmpty) {
+    if (draft.categoryPk == null && category != null) {
+      draft.restCategoryPk = category.categoryPk;
+      draft.restSubCategoryPk = category.subCategoryPk;
+    }
+    if (_moveToRest(draft)) return true;
+  }
+  draft.total = draft.itemsSum;
+  return false;
+}
+
+// A total that a draft no longer keeps, with the item that held its Not itemized amount and the place the
+// item had, or null when no item held it.
+typedef KeptTotal = ({double total, (CompositeItemDraft, int)? held});
+
+// Stops keeping the total of a draft, whose Not itemized amount goes with it. Returns what keepTotalOf
+// needs to bring both back, or null when no amount went. The item that held it stays when it can be one
+// that the user made: when it has a note, a goal or a budget exclusion, or when another item has no name
+// either. It also stays when it is the only one.
+KeptTotal? stopKeepingTotal(CompositeDraft draft) {
+  double total = draft.total!;
+  bool hadLine = draft.notItemized != 0;
+  int? held = draft.notItemizedIndex;
+  draft.total = null;
+  if (hadLine) return (total: total, held: null);
+  if (held == null ||
+      draft.items.length == 1 ||
+      draft.items[held].hasOwnDetails ||
+      draft.items.where((item) => item.canBeRest).length > 1) return null;
+  return (total: total, held: (draft.items.removeAt(held), held));
+}
+
+// Keeps the total of a draft from now on: the one of `before`, whose Not itemized amount comes back with
+// what the items lack to it, or else the sum of the items. When the items come to more than the total of
+// `before`, their sum is kept too.
+void keepTotalOf(CompositeDraft draft, {KeptTotal? before}) {
+  draft.total = before?.total ?? draft.itemsSum;
+  if (before?.held case (CompositeItemDraft item, int place)) {
+    draft.items.insert(place.clamp(0, draft.items.length), item..amount = 0);
+  }
+  if (!_moveToRest(draft)) draft.total = draft.itemsSum;
+}
+
+// Puts a deleted item back into the draft of its composite, at the place `order`. `holder` is the item of
+// the draft that took up the amount when the item was deleted. It gives the amount back, and the total
+// grows by what it lacks. Without a holder the deletion changed the total, so a kept total grows by the
+// whole amount.
+void putItemBack(CompositeDraft draft, CompositeItemDraft item, int? order,
+    {CompositeItemDraft? holder}) {
+  draft.items.insert(
+      (order ?? draft.items.length).clamp(0, draft.items.length), item);
+  if (holder == null) {
+    if (draft.keepTotal) draft.total = sumOf([draft.total!, item.amount]);
+    return;
+  }
+  holder.amount = _amountLeft(holder.amount, item.amount);
+  if (draft.itemsExceedTotal) draft.total = draft.itemsSum;
+  // While the total is kept, the save takes an empty holder off.
+  if (!draft.keepTotal && holder.amount == 0 && !holder.hasOwnDetails) {
+    draft.items.remove(holder);
+    if (holder.transactionPk != null) draft.emptiedPks.add(holder.transactionPk!);
+  }
+}
+
+// What is left of `amount` after `taken` came out of it, or 0 when it doesn't hold that much.
+double _amountLeft(double amount, double taken) {
+  double left = roundToDecimals(amount - taken, 9);
+  return left.isNegative == amount.isNegative ? left : 0;
+}
+
+// Lets the rest, or the Not itemized amount, take up what the items lack to the total. Returns false,
+// and changes nothing, when the items come to more than the total.
+bool _moveToRest(CompositeDraft draft) {
+  int? rest = draft.restIndex;
+  double amount = rest == null ? draft.notItemized : restAmount(draft)!;
+  if (amount != 0 && amount.isNegative != draft.total!.isNegative) return false;
+  if (rest == null) return amount == 0 || draft.restCategory != null;
+  draft.items[rest]
+    ..amount = amount
+    ..kind = amount > 0 ? CompositeItemKind.income : CompositeItemKind.expense;
+  return true;
 }
 
 // The sign an item's amount takes for its kind: expenses negative, income positive. A transfer keeps
@@ -560,19 +690,31 @@ Transaction withoutComposite(Transaction item) => item.copyWith(
       unitPrice: Value(null),
     );
 
-// Returns a deleted transaction as it can come back. An item whose composite is gone comes back as a
-// plain transaction, because an item opens through its composite. One that was stored under the
-// placeholder key comes back under a key of its own.
-Future<Transaction> transactionToRestore(FinanceDatabase db, Transaction t) async {
-  if (t.transactionPk == unsavedTransactionPk) {
-    t = t.copyWith(transactionPk: uuid.v4());
-  }
-  if (t.compositeFk == null) return t;
-  CompositeTransaction? header = await (db.select(db.compositeTransactions)
-        ..where((c) => c.compositePk.equals(t.compositeFk!)))
-      .getSingleOrNull();
-  return header == null ? withoutComposite(t) : t;
-}
+// A saved item as a draft. `leg` is the other side of a transfer item.
+CompositeItemDraft itemDraftOf(Transaction t,
+        {Transaction? leg, List<String>? tagPks, List<String>? personPks}) =>
+    CompositeItemDraft(
+      transactionPk: t.transactionPk,
+      name: t.name,
+      amount: t.amount,
+      kind: kindOf(t),
+      categoryPk: t.categoryFk == balanceCorrectionCategoryPk ? null : t.categoryFk,
+      subCategoryPk: t.subCategoryFk,
+      note: t.note,
+      tagPks: tagPks,
+      personPks: personPks,
+      objectiveFk: t.objectiveFk,
+      budgetFksExclude: t.budgetFksExclude,
+      quantity: t.quantity,
+      quantityUnit: t.quantityUnit,
+      unitPrice: t.unitPrice,
+      transferWalletPk: leg?.walletFk,
+      legPk: t.pairedTransactionFk,
+      savedAmount: t.amount,
+      savedLegAmount: leg?.amount,
+      linkedTransactionFk: t.linkedTransactionFk,
+      linkType: t.linkType,
+    );
 
 // Loads a saved composite as a draft for the editor.
 Future<CompositeDraft?> loadCompositeDraft(
@@ -592,28 +734,10 @@ Future<CompositeDraft?> loadCompositeDraft(
     Transaction? leg = t.pairedTransactionFk == null
         ? null
         : await db.tryGetTransactionFromPk(t.pairedTransactionFk!);
-    drafts.add(CompositeItemDraft(
-      transactionPk: t.transactionPk,
-      name: t.name,
-      amount: t.amount,
-      kind: kindOf(t),
-      categoryPk: t.categoryFk == balanceCorrectionCategoryPk ? null : t.categoryFk,
-      subCategoryPk: t.subCategoryFk,
-      note: t.note,
-      tagPks: tags[t.transactionPk] ?? [],
-      personPks: people[t.transactionPk] ?? [],
-      objectiveFk: t.objectiveFk,
-      budgetFksExclude: t.budgetFksExclude,
-      quantity: t.quantity,
-      quantityUnit: t.quantityUnit,
-      unitPrice: t.unitPrice,
-      transferWalletPk: leg?.walletFk,
-      legPk: t.pairedTransactionFk,
-      savedAmount: t.amount,
-      savedLegAmount: leg?.amount,
-      linkedTransactionFk: t.linkedTransactionFk,
-      linkType: t.linkType,
-    ));
+    drafts.add(itemDraftOf(t,
+        leg: leg,
+        tagPks: tags[t.transactionPk],
+        personPks: people[t.transactionPk]));
   }
   return CompositeDraft(
     compositePk: header.compositePk,
@@ -685,6 +809,15 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
     ));
     if (items.last.categoryPk == null) throw CompositeError("item-needs-category");
   }
+  // Nothing is left to itemize, so the item that held the amount goes.
+  int? held = draft.notItemizedIndex;
+  if (held != null &&
+      items[held].amount == 0 &&
+      items.length > 1 &&
+      !items[held].hasOwnDetails) {
+    String? pk = items.removeAt(held).transactionPk;
+    if (pk != null) draft.emptiedPks.add(pk);
+  }
   if (draft.adoptPk != null &&
       !items.any((item) => item.transactionPk == draft.adoptPk)) {
     int? target;
@@ -700,6 +833,8 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
   }
 
   late String? result;
+  double? totalBefore;
+  List<String> deletedItems = [];
   await db.transaction(() async {
     DateTime now = modifiedAt ?? DateTime.now();
     Map<String, TransactionWallet> wallets = {
@@ -709,6 +844,12 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
     TransactionWallet? account = wallets[draft.walletPk];
     if (account == null) throw CompositeError("account-no-longer-exists");
 
+    if (draft.compositePk != null) {
+      totalBefore = (await (db.select(db.compositeTransactions)
+                ..where((c) => c.compositePk.equals(draft.compositePk!)))
+              .getSingleOrNull())
+          ?.total;
+    }
     List<Transaction> existingItems = draft.compositePk == null
         ? []
         : await itemsOf(db, draft.compositePk!);
@@ -767,6 +908,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
     for (Transaction t in existingItems) {
       if (kept.contains(t.transactionPk)) continue;
       toDelete.add(t.transactionPk);
+      deletedItems.add(t.transactionPk);
       if (t.pairedTransactionFk != null) toDelete.add(t.pairedTransactionFk!);
     }
     // An item that stopped being a transfer drops its leg; a transfer item keeps the leg it has.
@@ -855,7 +997,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
           oldItemAmount: sameLegAccount ? old?.amount : null,
           oldLegAmount: sameLegAccount ? oldLeg?.amount : null,
         );
-        String legPk = oldLeg?.transactionPk ?? uuid.v4();
+        String legPk = oldLeg?.transactionPk ?? item.legPk ?? uuid.v4();
         item.legPk = legPk;
         item.savedLegAmount = leg;
         rows.add(Transaction(
@@ -936,6 +1078,19 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
       }
     }
   });
+  for (String pk in draft.emptiedPks) {
+    if (deletedItems.remove(pk)) hideDeletedTransaction(pk);
+  }
+  draft.emptiedPks = {};
+  if (deletedItems.isNotEmpty) {
+    // With an unchanged total, the rest took up the amounts.
+    bool keptTotal = totalBefore != null && totalBefore == draft.total;
+    rememberDeletedAmounts(
+        deletedItems,
+        keptTotal
+            ? items.where((item) => item.canBeRest).firstOrNull?.transactionPk
+            : null);
+  }
   draft.compositePk = result;
   draft.items = items;
   draft.adoptPk = null;
@@ -1087,6 +1242,10 @@ Future<String?> mergeComposite(
       await hook(compositePk, survivor.transactionPk);
     }
   });
+  rememberDeletedAmounts([
+    for (Transaction t in flows)
+      if (t.transactionPk != survivor.transactionPk) t.transactionPk
+  ], survivor.transactionPk);
   return survivor.transactionPk;
 }
 
@@ -1117,11 +1276,12 @@ Future<Transaction?> itemOfLeg(FinanceDatabase db, String legPk) {
 }
 
 // Deletes items of composites by key. A leg's key deletes its transfer item, and a transfer item
-// takes its leg along. With `moveToRest`, a composite that keeps its total and has a rest left gives
-// the deleted amount to the rest; otherwise a kept total becomes the new sum. A composite left with
-// one item dissolves, one left with none goes. Keys of rows that are no items or legs are ignored.
+// takes its leg along. A composite that keeps its total still does (takeItemsOff), unless `lowerTotal`
+// is set, and keeps its Not itemized amount (deletableItems), unless `alsoNotItemized` is set. A
+// composite left with one item dissolves, one left with none goes. Keys of rows that are no items or legs
+// are ignored.
 Future<void> deleteItems(FinanceDatabase db, List<String> pks,
-    {bool moveToRest = false}) async {
+    {bool lowerTotal = false, bool alsoNotItemized = false}) async {
   Map<String, Set<String>> byComposite = {};
   for (String pk in pks) {
     Transaction? row = await db.tryGetTransactionFromPk(pk);
@@ -1136,25 +1296,97 @@ Future<void> deleteItems(FinanceDatabase db, List<String> pks,
   for (MapEntry<String, Set<String>> entry in byComposite.entries) {
     CompositeDraft? draft = await loadCompositeDraft(db, entry.key);
     if (draft == null) continue;
-    List<CompositeItemDraft> removed = draft.items
-        .where((item) => entry.value.contains(item.transactionPk))
-        .toList();
-    draft.items.removeWhere((item) => entry.value.contains(item.transactionPk));
+    Set<String> taken =
+        alsoNotItemized ? entry.value : deletableItems(draft, entry.value);
+    if (taken.isEmpty) continue;
+    takeItemsOff(draft, taken, lowerTotal: lowerTotal);
     if (draft.items.isEmpty) {
       await deleteComposite(db, entry.key);
-      continue;
+    } else {
+      await saveComposite(db, draft);
     }
-    if (draft.keepTotal) {
-      int? rest = draft.restIndex;
-      if (moveToRest && rest != null) {
-        draft.items[rest].amount = sumOf(
-            [draft.items[rest].amount, ...removed.map((item) => item.amount)]);
-      } else {
-        draft.total = draft.itemsSum;
+  }
+}
+
+// Brings a deleted transaction back, for the activity log, so that the amounts add up as before the
+// deletion:
+// - An item goes back into its composite, with the date, the account and the other shared fields that the
+//   composite has now, and takes its amount from the row that took it up (putItemBack).
+// - An item whose composite is gone comes back as a plain transaction, because an item opens through its
+//   composite. When its amount went to the transaction that the composite became, that one gives it back.
+// - A transfer item and its other side come back together, from either one.
+// A transaction that was stored under the placeholder key gets a key of its own.
+Future<void> restoreDeletedTransaction(FinanceDatabase db, Transaction t) async {
+  if (t.compositeFk == null && t.categoryFk == balanceCorrectionCategoryPk) {
+    Transaction? item = recentlyDeletedTransactions
+        .map((entry) => entry.value)
+        .where((d) => d.compositeFk != null && d.pairedTransactionFk == t.transactionPk)
+        .lastOrNull;
+    if (item != null && await db.tryGetTransactionFromPk(item.transactionPk) == null) {
+      t = item;
+    }
+  }
+  String deletedPk = t.transactionPk;
+  String? holderPk = deletedAmountHolders[deletedPk];
+  if (t.transactionPk == unsavedTransactionPk) {
+    t = t.copyWith(transactionPk: uuid.v4());
+  }
+  String? legPk = t.pairedTransactionFk;
+  Transaction? leg = legPk == null ? null : await db.tryGetTransactionFromPk(legPk);
+  Transaction? deletedLeg = legPk == null || leg != null || t.compositeFk == null
+      ? null
+      : getTransactionFromRecentlyDeleted(legPk);
+  CompositeDraft? draft =
+      t.compositeFk == null ? null : await loadCompositeDraft(db, t.compositeFk!);
+  if (draft != null &&
+      draft.items.any((item) => item.transactionPk == t.transactionPk)) return;
+
+  await db.transaction(() async {
+    if (draft != null) {
+      CompositeItemDraft item = itemDraftOf(t, leg: leg ?? deletedLeg)
+        ..legAmount = deletedLeg?.amount.abs();
+      CompositeItemDraft? holder = deletedAmountHolders.containsKey(deletedPk)
+          ? draft.items
+              .where((i) => i.transactionPk == holderPk && i.canBeRest)
+              .firstOrNull
+          : _likelyHolder(draft, item);
+      putItemBack(draft, item, t.compositeOrder, holder: holder);
+    }
+    if (draft != null && saveBlocker(draft) == null) {
+      await saveComposite(db, draft);
+    } else {
+      // Also a transfer item that can't be saved with its composite: its other side is gone, or is in the
+      // composite's account by now. The editor asks for the account.
+      await db.createOrUpdateTransaction(draft == null ? withoutComposite(t) : t);
+      if (deletedLeg != null) await db.createOrUpdateTransaction(deletedLeg);
+      Transaction? holder = draft != null || holderPk == null
+          ? null
+          : await db.tryGetTransactionFromPk(holderPk);
+      double left = holder == null ? 0 : _amountLeft(holder.amount, t.amount);
+      if (holder != null && holder.compositeFk == null && left != 0) {
+        await db.createOrUpdateTransaction(holder.copyWith(amount: left));
       }
     }
-    await saveComposite(db, draft);
-  }
+    // The other side came back too, so the log no longer offers it.
+    if (deletedLeg != null) {
+      await (db.delete(db.deleteLogs)
+            ..where((l) =>
+                l.type.equalsValue(DeleteLogType.Transaction) &
+                l.entryPk.isIn([t.transactionPk, deletedLeg.transactionPk])))
+          .go();
+    }
+  });
+}
+
+// The item that holds the amount of an item deleted by a version that didn't record it: the rest, when it
+// is large enough. The editor moved the amount there, and the list lowered the total.
+CompositeItemDraft? _likelyHolder(CompositeDraft draft, CompositeItemDraft item) {
+  int? rest = draft.restIndex;
+  if (!draft.keepTotal || rest == null) return null;
+  double amount = draft.items[rest].amount;
+  return amount == item.amount || _amountLeft(amount, item.amount) != 0
+      ? draft.items[rest]
+      : null;
 }
 
 // Turns 2–4 transactions of one account into a composite and returns its reference. A transfer leg

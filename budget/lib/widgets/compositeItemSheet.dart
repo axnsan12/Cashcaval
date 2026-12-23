@@ -41,12 +41,14 @@ class CompositeItemSheetResult {
   final bool deleted;
 }
 
-// Opens the sheet for one item of `draft`. Returns null when the user closes it without Done.
+// Opens the sheet for one item of `draft`. Returns null when the user closes it without Done. Without
+// `canDelete`, as for the Not itemized amount, the sheet has Cancel in place of Delete Item.
 Future<CompositeItemSheetResult?> openCompositeItemSheet(
   BuildContext context, {
   required CompositeItemDraft item,
   required CompositeDraft draft,
   required bool isNew,
+  bool canDelete = true,
 }) async {
   // Loaded before the sheet opens, so its heading starts in the category's colour.
   TransactionCategory? category = await _categoryOrNull(item.categoryPk);
@@ -59,6 +61,7 @@ Future<CompositeItemSheetResult?> openCompositeItemSheet(
       item: item.copy(),
       draft: draft,
       isNew: isNew,
+      canDelete: canDelete,
       category: category,
       subCategory: subCategory,
     ),
@@ -78,6 +81,7 @@ class CompositeItemSheet extends StatefulWidget {
     required this.item,
     required this.draft,
     required this.isNew,
+    this.canDelete = true,
     this.category,
     this.subCategory,
     super.key,
@@ -85,6 +89,7 @@ class CompositeItemSheet extends StatefulWidget {
   final CompositeItemDraft item;
   final CompositeDraft draft;
   final bool isNew;
+  final bool canDelete;
   // The item's category and subcategory as the sheet opens.
   final TransactionCategory? category;
   final TransactionCategory? subCategory;
@@ -495,13 +500,15 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
               children: [
                 Expanded(
                   child: Button(
-                    label: widget.isNew ? "cancel".tr() : "delete-item".tr(),
+                    label: widget.isNew || !widget.canDelete
+                        ? "cancel".tr()
+                        : "delete-item".tr(),
                     expandedLayout: true,
                     color: Theme.of(context).colorScheme.secondaryContainer,
                     textColor: Theme.of(context)
                         .colorScheme
                         .onSecondaryContainer,
-                    onTap: () => widget.isNew
+                    onTap: () => widget.isNew || !widget.canDelete
                         ? popRoute(context)
                         : popRoute(
                             context,

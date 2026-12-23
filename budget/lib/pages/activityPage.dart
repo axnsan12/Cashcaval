@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart' hide AppSettings;
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/struct/compositeTransactions.dart' show transactionToRestore;
+import 'package:budget/struct/compositeTransactions.dart' show restoreDeletedTransaction;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/dateDivider.dart';
@@ -25,8 +25,34 @@ import 'package:budget/functions.dart';
 
 List<MapEntry<String, Transaction>> recentlyDeletedTransactions = [];
 
+// Cashcaval: for each deleted item of a receipt, the key of the row that took up its amount, or null when
+// the receipt's total changed by it. Restoring the item takes the amount back from there. An item that
+// Cashcaval 7.1.0 or an earlier version deleted has no entry.
+Map<String, String?> deletedAmountHolders = {};
+
+void rememberDeletedAmounts(Iterable<String> transactionPks, String? holderPk) {
+  for (String pk in transactionPks) {
+    deletedAmountHolders[pk] = holderPk;
+  }
+  saveRecentlyDeletedTransactions();
+}
+
+// Cashcaval: the deleted transactions that the activity log leaves out, because the app deleted them on its
+// own: the Not itemized amount of a receipt whose items make up the total.
+Set<String> hiddenDeletions = {};
+
+void hideDeletedTransaction(String transactionPk) {
+  hiddenDeletions.add(transactionPk);
+  saveRecentlyDeletedTransactions();
+}
+
 void addTransactionToRecentlyDeleted(Transaction transaction,
     {bool save = true}) {
+  // Cashcaval: a transaction that was restored and deleted again comes back as it was last.
+  recentlyDeletedTransactions
+      .removeWhere((entry) => entry.key == transaction.transactionPk);
+  deletedAmountHolders.remove(transaction.transactionPk);
+  hiddenDeletions.remove(transaction.transactionPk);
   while (recentlyDeletedTransactions.length >= 50) {
     recentlyDeletedTransactions.removeAt(0);
   }
@@ -49,6 +75,9 @@ Future<void> saveRecentlyDeletedTransactions() async {
       .map((entry) => {
             'key': entry.key,
             'value': entry.value.toJson(),
+            if (deletedAmountHolders.containsKey(entry.key))
+              'amountHolder': deletedAmountHolders[entry.key],
+            if (hiddenDeletions.contains(entry.key)) 'hidden': true,
           })
       .toList();
   String jsonString = jsonEncode(encodedData);
@@ -69,6 +98,15 @@ Future<void> loadRecentlyDeletedTransactions() async {
                 Transaction.fromJson(entry['value'] as Map<String, dynamic>),
               ))
           .toList();
+      deletedAmountHolders = {
+        for (dynamic entry in decodedData)
+          if ((entry as Map).containsKey('amountHolder'))
+            entry['key'] as String: entry['amountHolder'] as String?,
+      };
+      hiddenDeletions = {
+        for (dynamic entry in decodedData)
+          if ((entry as Map)['hidden'] == true) entry['key'] as String,
+      };
     } catch (e) {
       print("Error loading recently deleted transactions: " + e.toString());
     }
@@ -105,8 +143,7 @@ void restoreTransaction(
           : Icons.restore_page_rounded,
       onSubmit: () async {
         try {
-          await database.createOrUpdateTransaction(
-              await transactionToRestore(database, transaction));
+          await restoreDeletedTransaction(database, transaction);
           await database.deleteDeleteLog(deleteLog.deleteLogPk);
           openSnackbar(
             SnackbarMessage(

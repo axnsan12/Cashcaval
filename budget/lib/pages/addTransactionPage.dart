@@ -4332,7 +4332,7 @@ void deleteTransactionPopup(
     }
     openLoadingPopupTryCatch(() async {
       await deleteSelection(database, selection,
-          moveToRest: action == DeletePopupAction.Extra);
+          lowerTotal: action == DeletePopupAction.Extra);
     });
     return;
   }
@@ -4388,9 +4388,10 @@ void deleteTransactionPopup(
   }
 }
 
-// Asks before deleting rows that belong to composites. It names what happens to each composite that
-// keeps some items, offers Move to Rest when a composite can keep its total, and says when a leg
-// takes its item along. Returns Delete, Extra for Move to Rest, or Cancel.
+// Asks before deleting rows that belong to composites. It names what happens to the total of each
+// composite that keeps some items, offers to lower the totals that would stay, and says when a leg takes
+// its item along. When the selection holds nothing but Not itemized amounts, it says why they stay.
+// Returns Delete, Extra for Lower the Total, or Cancel.
 Future<DeletePopupAction?> openCompositeDeletePopup(
   BuildContext context,
   CompositeSelection selection, {
@@ -4400,13 +4401,39 @@ Future<DeletePopupAction?> openCompositeDeletePopup(
   List<PartialDelete> partial = await partialDeletesOf(database, selection);
   if (!context.mounted) return null;
   AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
+  String money(PartialDelete p, double amount) => convertToMoney(wallets, amount,
+      currencyKey: wallets.indexedByPk[p.walletPk]?.currency);
+  String nameOf(PartialDelete p) => p.name.trim() == "" ? "receipt".tr() : p.name;
+  // Nothing goes when only Not itemized amounts are selected.
+  Iterable<PartialDelete> losing = partial.where((p) => p.count > 0);
+  if (losing.isEmpty &&
+      selection.plain.isEmpty &&
+      partial.length == selection.composites.length) {
+    await openPopup(
+      context,
+      title: "not-itemized-cannot-delete".tr(),
+      description: "not-itemized-cannot-delete-description"
+          .tr(args: [partial.map(nameOf).toSet().join(", ")]),
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.receipt_long_outlined
+          : Icons.receipt_long_rounded,
+      onSubmitLabel: "ok".tr(),
+      onSubmit: () => popRoute(context),
+    );
+    return DeletePopupAction.Cancel;
+  }
+  Iterable<PartialDelete> keeping = losing.where((p) => p.keptTotal != null);
   List<String> lines = [
     for (PartialDelete p in partial)
-      (p.count == 1 ? "partial-delete-line-one" : "partial-delete-line").tr(args: [
+      if (p.count == 0) "not-itemized-stays".tr(args: [nameOf(p)]),
+    for (PartialDelete p in losing)
+      ((p.keptTotal == null ? "partial-delete-line" : "partial-delete-keeps-line") +
+              (p.count == 1 ? "-one" : ""))
+          .tr(args: [
         if (p.count != 1) p.count.toString(),
-        p.name.trim() == "" ? "receipt".tr() : p.name,
-        convertToMoney(wallets, p.newTotal,
-            currencyKey: wallets.indexedByPk[p.walletPk]?.currency),
+        nameOf(p),
+        money(p, p.keptTotal ?? p.loweredTotal),
+        if (p.keptTotal != null) money(p, p.amount.abs()),
       ]),
     for (Transaction leg in selection.loneLegs)
       "leg-deletes-item".tr(args: [
@@ -4420,8 +4447,12 @@ Future<DeletePopupAction?> openCompositeDeletePopup(
     title: title,
     subtitle: subtitle,
     description: lines.isEmpty ? null : lines.join("\n"),
-    extraLabel:
-        partial.any((p) => p.canMoveToRest) ? "move-to-rest".tr() : null,
+    // Without a deleted discount, the total becomes larger.
+    extraLabel: keeping.isEmpty
+        ? null
+        : keeping.every((p) => p.loweredTotal.abs() < p.keptTotal!.abs())
+            ? "lower-the-total".tr()
+            : "change-the-total".tr(),
   );
 }
 
@@ -4513,13 +4544,13 @@ Future deleteTransactionsPopup(
         await createSafetySnapshot(SafetySnapshotReason.delete);
       }
       await deleteSelection(database, selection,
-          moveToRest: action == DeletePopupAction.Extra);
+          lowerTotal: action == DeletePopupAction.Extra);
       openSnackbar(SnackbarMessage(
         title: "deleted-transactions".tr(),
         icon: Icons.delete,
       ));
     });
-    // Move to Rest still deletes the rows, so callers that clear the selection on Delete do so.
+    // Lower the Total still deletes the rows, so callers that clear the selection on Delete do so.
     return DeletePopupAction.Delete;
   }
   // Refunds outside the selection whose purchases it deletes: ask whether they stay.

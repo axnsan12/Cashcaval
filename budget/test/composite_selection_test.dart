@@ -223,14 +223,12 @@ void main() {
     expect(plain.single.amount, -21);
   });
 
-  test('a partial delete says the new total and can move the amount to the rest', () async {
+  test('a partial delete says that the total stays and moves the amount to the rest', () async {
     String pk = await market();
     CompositeSelection selection = await readSelection(db, await rows(["Soap"]));
-    List<PartialDelete> lines = await partialDeletesOf(db, selection);
-    expect(lines.single.count, 1);
-    expect(lines.single.newTotal, -25);
-    expect(lines.single.canMoveToRest, isTrue);
-    await deleteSelection(db, selection, moveToRest: true);
+    PartialDelete line = (await partialDeletesOf(db, selection)).single;
+    expect([line.count, line.amount, line.keptTotal, line.loweredTotal], [1, -5, -30, -25]);
+    await deleteSelection(db, selection);
     List<Transaction> items = await itemsOf(db, pk);
     expect(items.map((t) => t.name).toSet(), {"Bread", ""});
     expect(items.firstWhere((t) => t.name == "").amount, -26);
@@ -249,7 +247,8 @@ void main() {
 
   test('deleting a category\'s items leaves the rest of each receipt with a new total', () async {
     String pk = await market();
-    await deleteItems(db, await itemPksInCategory(db, "food"));
+    await deleteItems(db, await itemPksInCategory(db, "food"),
+        lowerTotal: true, alsoNotItemized: true);
     expect(await itemsOf(db, pk), isEmpty);
     // The soap alone remains, as a plain transaction named after the receipt's item.
     Transaction soap = (await rows(["Soap"])).single;

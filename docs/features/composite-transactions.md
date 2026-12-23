@@ -110,6 +110,11 @@ transfer item's paired leg must follow its item (see [Invariants](#invariants)).
 - *Quantity* and *unit price*: "2 × 3.20" on a receipt line, stored as numbers on the item.
 - *Rest*: the item that takes up the difference when the total is kept fixed. It is the first expense
   or income item without a name and without a quantity, or a "Not itemized" line until it is saved.
+  - With Keep Total on, the app makes and changes it on its own, and nobody deletes it. It is there
+    whenever the other items don't make up the total, and goes when they do (`notItemizedIndex`).
+  - With Keep Total off there is none: an item without a name is an ordinary item then.
+  - The app takes it out on its own only while it holds nothing that a user adds. With a note, a goal or a
+    budget exclusion of its own it stays, without Keep Total too, and at an amount of 0.
 - The list row of a composite is its *header*; the items are *item rows* under it.
 - The *receipt's category* is the category of the composite as a whole, next to the ones of its items.
 
@@ -270,7 +275,10 @@ Top to bottom:
    - A header line: "Items", the counts under it ("7 items · 3 categories", plus "· 1 transfer" when
      there is one), and the "Keep Total" switch at the right (`total` is stored when on; see
      [Data model](#data-model)). When on, editing an item changes the Rest; when off, the total follows
-     the items.
+     the items. Turning it off takes the Rest out, so the total becomes the sum of the other items. Turning
+     it on again before saving brings back the total and the Rest. When nothing was left to itemize, there
+     is nothing to bring back, so it keeps the sum of the items. The item stays when another one has no
+     name either, because the app can't tell which of them the user made.
    - One row per item: drag handle, icon, name (or category name in grey when unnamed), then a meta
      line with the category chip when it differs from the receipt's, the quantity ("2 × 3.20") when
      set, and tag chips; the amount at the right. A transfer item's meta line shows
@@ -326,8 +334,8 @@ transfer item's heading reads "Transfer" and has no picker.
     (`buildBalanceTransferLegs`, `defaultTransferRate`). Editing it fixes the transfer's own rate.
   - Item note and item tags. A transfer item has no category, quantity, goal, budget exclusions or
     link: it is a Balance Correction row, which Summary and budgets leave out.
-- Buttons: "Delete Item" and "Done". Done with Keep Total on shows the Rest's new amount in a snackbar
-  line ("Rest: −72.20").
+- Buttons: "Delete Item" and "Done". The Rest has "Cancel" in place of "Delete Item" while the total is
+  kept. Done with Keep Total on shows the Rest's new amount in a snackbar line ("Rest: −72.20").
 
 ### Splitting an existing transaction (screens 5, 6, 16, 17)
 
@@ -373,18 +381,42 @@ transfer items has no Merge Items.
 - Delete on the editor: "Delete transaction with 6 items?" Deletes all items, the paired legs of
   transfer items, and the composite. The popup names each leg it deletes ("and +135.00 in Pending
   reimbursements").
-- Delete from the selection bar with only some items of a composite selected: "Delete 2 items of
-  Supermarket? Its total becomes −65.00." With Keep Total on and a Rest item in the composite, the popup
-  offers "Move to Rest" instead, which keeps the total; without a Rest, the stored total becomes the new
-  sum. A selected transfer item takes its paired leg with it.
+- Delete from the list or the selection bar with only some items of a composite selected
+  (`takeItemsOff`). A selected transfer item takes its paired leg with it.
+  - **Keep Total on:** the total stays, as in the editor, because it is what was paid. The deleted amount
+    goes to the Rest, or becomes a new one in the category that the composite had before the deletion, with
+    the tags and people that every item shares. The popup says "2 items of Supermarket: its total stays
+    −84.20, and 18.30 becomes not itemized". Its extra button "Lower the Total" makes the total the sum
+    of the items left, for an item that wasn't on the receipt. When a deleted discount makes that sum
+    larger, the button reads "Change the Total".
+  - **The Rest stays** when it is selected (`deletableItems`). When nothing else is selected, a popup says
+    why: "This is the part of the total that no item covers". It goes only with the whole composite, or
+    with its category.
+  - **The total can't stay** when the items left come to more than it, as after deleting a discount from a
+    composite without a Rest. It becomes the sum of the items left, and the popup says so: "its total
+    becomes −65.00".
+  - **Keep Total off:** the total follows the items.
 - Deleting a paired leg, from its own account's list or the selection bar, deletes its transfer item
   too, after a popup that shows both rows: "This is the other side of an item of Bistro. Delete both?"
   with "Delete Both" and "Cancel". A leg is never deleted alone, so no transfer item points to nothing.
 - When a deletion leaves one item, the composite dissolves: the last item takes the composite's name
   and note, keeps its own category, and loses `composite_fk` and its quantity. A last transfer item
   becomes a plain transfer leg with its pair. When a deletion leaves none, the composite row goes too.
-- Restoring a deleted item from the activity log puts it back in its composite. When the composite is
-  gone, the item comes back as a plain transaction.
+- Restoring a deleted item from the activity log (`restoreDeletedTransaction`) makes the amounts add up as
+  before the deletion. The app keeps the last 50 deleted transactions on the device for this, each deleted
+  item with the key of the row that took up its amount, or with none when the total changed by it
+  (`deletedAmountHolders`).
+  - The item goes back into its composite, at its place, with the date, the account and the other shared
+    fields that the composite has now. It takes its amount out of the Rest that took it up. When the Rest
+    was edited in between and holds less, the total grows by what it lacks. When the deletion lowered the
+    total, the total grows by the item.
+  - When the composite is gone, the item comes back as a plain transaction. When the composite became one
+    transaction that holds the item's amount, by a deletion or by Merge Items, that one gives it back.
+  - A transfer item and its other side come back together, from either of the two. When the other side is
+    no longer kept, the item comes back with "Other side missing".
+  - Tags, people and the links of refunds don't come back, as for any restored transaction.
+  - For an item that version 7.1.0 or an earlier one deleted, the app doesn't know where the amount went.
+    It takes the amount out of a Rest that is large enough, and otherwise raises the total.
 - Deleting a category that items use goes through the existing delete-category flow. Its popup gains
   a line "Includes 3 items of receipts; their receipts' totals will change", so the user can move them
   to another category first.
@@ -924,7 +956,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | C3 Sync | `struct/syncRegistry.dart`, `struct/sharedSync.dart` | `test/shared_sync_test.dart` |
 | C4, C9 Lists: the header, item and leg rows, the swipe | `struct/listGrouping.dart`, `widgets/transactionEntries.dart`, `widgets/transactionEntry/compositeRows.dart`, `widgets/transactionEntry/swipeToSplit.dart` | `test/list_grouping_test.dart`, `test/composite_list_test.dart` |
 | C5 Editor and item sheet | `pages/compositeTransactionPage.dart`, `widgets/compositeItemSheet.dart`, `widgets/categoryHeading.dart` | `test/composite_editor_test.dart`, `test/category_heading_test.dart` |
-| C6 Selection, bulk edit, duplicate, delete | `struct/compositeSelection.dart`, `struct/bulkEdit.dart`, `widgets/selectedTransactionsAppBar.dart` | `test/composite_selection_test.dart`, `test/bulk_edit_test.dart` |
+| C6 Selection, bulk edit, duplicate, delete | `struct/compositeSelection.dart`, `struct/bulkEdit.dart`, `widgets/selectedTransactionsAppBar.dart` | `test/composite_selection_test.dart`, `test/kept_total_test.dart`, `test/bulk_edit_test.dart` |
 | C7 CSV and Export to Cashew | `struct/compositeExport.dart`, `widgets/exportCSV.dart`, `widgets/importCSV.dart` | `test/composite_export_test.dart` |
 | C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptPhotos.dart`, `widgets/receiptScanFlow.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_scan_flow_test.dart` |
 | C8 Gemini requests, shared with external accounts | `struct/gemini/`, `widgets/askGeminiSheet.dart`, `pages/promptPreviewPage.dart`, `pages/geminiSettingsPage.dart` | `test/gemini_client_test.dart`, `test/gemini_ui_test.dart` |

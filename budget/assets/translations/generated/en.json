@@ -1607,7 +1607,13 @@
   "shared-changes-whole-receipts": "Date, account and Include Amount changes apply to whole receipts: {} receipts, {} items",
   "partial-delete-line": "{} items of {}: its total becomes {}",
   "leg-deletes-item": "A transfer of {} goes with its other side",
-  "move-to-rest": "Move to Rest",
+  "lower-the-total": "Lower the Total",
+  "change-the-total": "Change the Total",
+  "partial-delete-keeps-line": "{} items of {}: its total stays {}, and {} becomes not itemized",
+  "partial-delete-keeps-line-one": "1 item of {}: its total stays {}, and {} becomes not itemized",
+  "not-itemized-stays": "The not itemized amount of {} stays",
+  "not-itemized-cannot-delete": "Not Itemized Amounts Can't Be Deleted",
+  "not-itemized-cannot-delete-description": "This is the part of the total that no item covers ({}). It goes away when the items add up to the total, or when you turn off Keep Total.",
   "category-includes-receipt-items": "Includes {} items of receipts; their receipts' totals will change.",
   "partial-delete-line-one": "1 item of {}: its total becomes {}",
   "export-to-cashew-lost-composites": "Receipts and split transactions: each item becomes a transaction of its own, titled after its receipt",
@@ -3262,5 +3268,7 @@
   "changelog-repeat-day-description": "A monthly transaction can fall on the last day of every month, and one on the 29th or 30th keeps its day after a shorter month",
   "export-to-cashew-lost-repeat-day": "Repeats on the last day of the month. Cashew repeats from the day of the next date.",
   "changelog-item-categories": "Categories for Itemized Transactions",
-  "changelog-item-categories-description": "An itemized transaction has a category of its own, which sets its icon and color and is where new items start. A scanned receipt gets the category that holds most of its value. Items use the same category picker as other transactions."
+  "changelog-item-categories-description": "An itemized transaction has a category of its own, which sets its icon and color and is where new items start. A scanned receipt gets the category that holds most of its value. Items use the same category picker as other transactions.",
+  "changelog-kept-totals": "Totals That Stay",
+  "changelog-kept-totals-description": "Deleting an item of a receipt from the list leaves its total as it is while Keep Total is on. An item restored from the Activity Log goes back into its receipt."
 }

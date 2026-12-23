@@ -436,9 +436,9 @@ void main() {
     test('a partial delete moves the amount to the rest or changes the total', () async {
       CompositeDraft draft = supermarket();
       String pk = (await saveComposite(db, draft))!;
-      await deleteItems(db, [draft.items[3].transactionPk!], moveToRest: true);
+      await deleteItems(db, [draft.items[3].transactionPk!]);
       expect(await balance("card"), closeTo(-84.20, 1e-9));
-      await deleteItems(db, [draft.items[4].transactionPk!]);
+      await deleteItems(db, [draft.items[4].transactionPk!], lowerTotal: true);
       expect(await balance("card"), closeTo(-72.80, 1e-9));
       CompositeTransaction header =
           await (db.select(db.compositeTransactions)).getSingle();

@@ -1,4 +1,3 @@
-import 'package:budget/database/placeholderTransaction.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/activityPage.dart';
@@ -65,22 +64,6 @@ void main() {
       expect(restored?.name, "Milk");
       expect([restored!.compositeFk, restored.compositeOrder, restored.quantity, restored.unitPrice],
           [null, null, null, null]);
-    });
-  });
-
-  testWidgets('an item restored while its receipt is there goes back into it', (tester) async {
-    FinanceDatabase db = await openTestDatabase(tester);
-    await dbRun(tester, () async {
-      String pk = await receipt(db, "Market",
-          [for (String name in ["Milk", "Bread", "Soap"]) item(name, -5, "food", quantity: 2)]);
-      Transaction milk = (await itemsOf(db, pk)).first;
-      await deleteItems(db, [milk.transactionPk]);
-      Transaction restored = await transactionToRestore(db, milk);
-      expect([restored.transactionPk, restored.compositeFk, restored.quantity],
-          [milk.transactionPk, pk, 2]);
-      restored =
-          await transactionToRestore(db, milk.copyWith(transactionPk: unsavedTransactionPk));
-      expect(restored.transactionPk, isNot(unsavedTransactionPk));
     });
   });
 

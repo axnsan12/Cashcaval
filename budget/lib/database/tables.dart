@@ -5377,11 +5377,12 @@ class FinanceDatabase extends _$FinanceDatabase {
             transaction: transaction,
           );
         })
-        // Cashcaval: a transaction that moved off the placeholder key leaves a log there, but the user
-        // deleted nothing.
+        // Cashcaval: leaves out what the user didn't delete: a transaction that moved off the placeholder
+        // key, which leaves a log there, and what the app deleted on its own.
         .where((TransactionActivityLog log) =>
-            log.transaction != null ||
-            log.deleteLog?.entryPk != unsavedTransactionPk)
+            !hiddenDeletions.contains(log.deleteLog?.entryPk) &&
+            (log.transaction != null ||
+                log.deleteLog?.entryPk != unsavedTransactionPk))
         .toList());
   }
 

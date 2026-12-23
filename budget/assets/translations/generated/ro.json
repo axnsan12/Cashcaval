@@ -1607,7 +1607,13 @@
   "shared-changes-whole-receipts": "Modificările de dată, cont și Include suma se aplică bonurilor întregi: {} bonuri, {} articole",
   "partial-delete-line": "{} articole din {}: totalul devine {}",
   "leg-deletes-item": "Un transfer din {} se șterge împreună cu cealaltă parte",
-  "move-to-rest": "Mută în rest",
+  "lower-the-total": "Scade totalul",
+  "change-the-total": "Schimbă totalul",
+  "partial-delete-keeps-line": "{} articole din {}: totalul rămâne {}, iar {} devine nedetaliat",
+  "partial-delete-keeps-line-one": "1 articol din {}: totalul rămâne {}, iar {} devine nedetaliat",
+  "not-itemized-stays": "Suma nedetaliată din {} rămâne",
+  "not-itemized-cannot-delete": "Sumele nedetaliate nu pot fi șterse",
+  "not-itemized-cannot-delete-description": "Este partea din total pe care nu o acoperă niciun articol ({}). Dispare când articolele ajung la total sau când dezactivezi Păstrează totalul.",
   "category-includes-receipt-items": "Include {} articole din bonuri; totalurile bonurilor se vor schimba.",
   "partial-delete-line-one": "1 articol din {}: totalul devine {}",
   "export-to-cashew-lost-composites": "Bonurile și tranzacțiile împărțite: fiecare articol devine o tranzacție separată, cu numele bonului în titlu",
@@ -3262,5 +3268,7 @@
   "changelog-repeat-day-description": "O tranzacție lunară poate cădea în ultima zi a fiecărei luni, iar una din 29 sau 30 își păstrează ziua după o lună mai scurtă",
   "export-to-cashew-lost-repeat-day": "Repetările în ultima zi a lunii. Cashew repetă din ziua următoarei date.",
   "changelog-item-categories": "Categorii pentru tranzacțiile cu articole",
-  "changelog-item-categories-description": "O tranzacție cu articole are propria categorie, care îi dă pictograma și culoarea și de la care pornesc articolele noi. Un bon scanat primește categoria cu cea mai mare parte din valoare. Articolele folosesc același selector de categorii ca celelalte tranzacții."
+  "changelog-item-categories-description": "O tranzacție cu articole are propria categorie, care îi dă pictograma și culoarea și de la care pornesc articolele noi. Un bon scanat primește categoria cu cea mai mare parte din valoare. Articolele folosesc același selector de categorii ca celelalte tranzacții.",
+  "changelog-kept-totals": "Totaluri care rămân",
+  "changelog-kept-totals-description": "Dacă ștergi din listă un articol al unui bon, totalul bonului rămâne neschimbat cât timp Păstrează totalul este activ. Un articol restaurat din Jurnalul de activitate revine în bonul lui."
 }

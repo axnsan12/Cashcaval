@@ -292,13 +292,17 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     });
   }
 
+  // The total whose Not itemized amount went when Keep Total was turned off on this page. Turning it on
+  // again brings both back.
+  KeptTotal? totalBeforeOff;
+
   void setKeepTotal(bool on) {
     setState(() {
       if (on) {
-        draft.total = draft.itemsSum;
+        keepTotalOf(draft, before: totalBeforeOff);
+        totalBeforeOff = null;
       } else {
-        // The Not itemized difference becomes part of the total that the items make up.
-        draft.total = null;
+        totalBeforeOff = stopKeepingTotal(draft);
       }
     });
   }
@@ -388,11 +392,13 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       item: item,
       draft: draft,
       isNew: isNewItem,
+      canDelete: index != draft.notItemizedIndex,
     );
     if (result == null || !mounted) return;
     int? rest;
     setState(() {
       if (result.deleted) {
+        shareLabelsWithNewItems(draft);
         draft.items.removeAt(index!);
         applyKeepTotal(draft, null);
       } else if (isNewItem) {
