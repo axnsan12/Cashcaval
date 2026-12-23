@@ -27,56 +27,58 @@ class CashcavalRelease {
 /// The changes that are on their way to the next release. A pull request adds its card at the
 /// end. The commit that bumps the version moves the cards to a new [CashcavalRelease] and
 /// leaves this list empty, as `[]` on one line: the Deploy site workflow checks for that line.
-const List<CashcavalChange> nextVersionChanges = [
-  CashcavalChange(
-    "changelog-scan-retry",
-    "changelog-scan-retry-description",
-    Icons.replay_rounded,
-  ),
-  CashcavalChange(
-    "changelog-gemini-models",
-    "changelog-gemini-models-description",
-    Icons.auto_awesome_rounded,
-  ),
-  CashcavalChange(
-    "changelog-auto-rates",
-    "changelog-auto-rates-description",
-    Icons.published_with_changes_rounded,
-  ),
-  CashcavalChange(
-    "changelog-auto-restart",
-    "changelog-auto-restart-description",
-    Icons.restart_alt_rounded,
-  ),
-  CashcavalChange(
-    "changelog-notification-payments",
-    "changelog-notification-payments-description",
-    Icons.notifications_active_rounded,
-  ),
-  CashcavalChange(
-    "changelog-review-go-to",
-    "changelog-review-go-to-description",
-    Icons.fact_check_rounded,
-  ),
-  CashcavalChange(
-    "changelog-repeat-day",
-    "changelog-repeat-day-description",
-    Icons.event_repeat_rounded,
-  ),
-  CashcavalChange(
-    "changelog-item-categories",
-    "changelog-item-categories-description",
-    Icons.category_rounded,
-  ),
-  CashcavalChange(
-    "changelog-kept-totals",
-    "changelog-kept-totals-description",
-    Icons.receipt_long_rounded,
-  ),
-];
+const List<CashcavalChange> nextVersionChanges = [];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.
-const List<CashcavalRelease> cashcavalReleases = [];
+const List<CashcavalRelease> cashcavalReleases = [
+  CashcavalRelease("7.1.1", [
+    CashcavalChange(
+      "changelog-scan-retry",
+      "changelog-scan-retry-description",
+      Icons.replay_rounded,
+    ),
+    CashcavalChange(
+      "changelog-gemini-models",
+      "changelog-gemini-models-description",
+      Icons.auto_awesome_rounded,
+    ),
+    CashcavalChange(
+      "changelog-auto-rates",
+      "changelog-auto-rates-description",
+      Icons.published_with_changes_rounded,
+    ),
+    CashcavalChange(
+      "changelog-auto-restart",
+      "changelog-auto-restart-description",
+      Icons.restart_alt_rounded,
+    ),
+    CashcavalChange(
+      "changelog-notification-payments",
+      "changelog-notification-payments-description",
+      Icons.notifications_active_rounded,
+    ),
+    CashcavalChange(
+      "changelog-review-go-to",
+      "changelog-review-go-to-description",
+      Icons.fact_check_rounded,
+    ),
+    CashcavalChange(
+      "changelog-repeat-day",
+      "changelog-repeat-day-description",
+      Icons.event_repeat_rounded,
+    ),
+    CashcavalChange(
+      "changelog-item-categories",
+      "changelog-item-categories-description",
+      Icons.category_rounded,
+    ),
+    CashcavalChange(
+      "changelog-kept-totals",
+      "changelog-kept-totals-description",
+      Icons.receipt_long_rounded,
+    ),
+  ]),
+];
 
 /// The release that [cashcavalChanges] goes up to.
 const String cashewComparisonVersion = "7.1.0";
