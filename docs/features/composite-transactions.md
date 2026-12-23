@@ -381,8 +381,10 @@ transfer items has no Merge Items.
   too, after a popup that shows both rows: "This is the other side of an item of Bistro. Delete both?"
   with "Delete Both" and "Cancel". A leg is never deleted alone, so no transfer item points to nothing.
 - When a deletion leaves one item, the composite dissolves: the last item takes the composite's name
-  and note, keeps its own category, and loses `composite_fk`. A last transfer item becomes a plain transfer leg with its pair.
-  When a deletion leaves none, the composite row goes too.
+  and note, keeps its own category, and loses `composite_fk` and its quantity. A last transfer item
+  becomes a plain transfer leg with its pair. When a deletion leaves none, the composite row goes too.
+- Restoring a deleted item from the activity log puts it back in its composite. When the composite is
+  gone, the item comes back as a plain transaction.
 - Deleting a category that items use goes through the existing delete-category flow. Its popup gains
   a line "Includes 3 items of receipts; their receipts' totals will change", so the user can move them
   to another category first.
@@ -695,6 +697,7 @@ Kept by `struct/compositeTransactions.dart`, which is the only code that writes 
 11. No item has the key "-1", which the add page gives a transaction before it is saved. An item that
     comes from an unsaved transaction gets a new key
     ([storage-format.md](../storage-format.md#25-cashcavals-schema-versions)).
+12. A row that is not an item has no quantity.
 
 The composite logic writes rows itself. It does the category bookkeeping of `createOrUpdateTransaction`
 for each row, but not that function's rule that moves category "0" rows to second :30 or :31 (which
@@ -707,8 +710,8 @@ outside the composite logic, can break them (one device moves the date while ano
 - takes the shared fields from the most recently modified item of each composite and copies them to
   the others, and `date_created` and `paid` to the paired legs, with a fresh `date_time_modified`;
 - fixes a paired leg's sign, and, when both accounts use one currency, its amount;
-- clears `composite_fk` on items whose composite row is missing (the item becomes a plain transaction
-  titled with its own name, or a plain transfer leg);
+- clears `composite_fk` and the quantity on items whose composite row is missing (the item becomes a
+  plain transaction titled with its own name, or a plain transfer leg);
 - leaves a transfer item whose leg is missing as it is; the editor shows it amber, "Other side
   missing", with a "Choose Account" row that creates the leg again;
 - dissolves composites with one item and deletes composites with none;
@@ -717,8 +720,9 @@ outside the composite logic, can break them (one device moves the date while ano
   under its new main category;
 - returns whether it changed anything, so sync knows to upload.
 
-Every start puts rows right that break 3: `deleteWanderingTransactions` moves a row out of a subcategory
-instead of deleting it.
+Every start puts rows right that break 3 and 12, or that name a composite that is gone:
+`deleteWanderingTransactions` moves a row out of a subcategory instead of deleting it, and
+`releaseLeftoverItems` clears `composite_fk` and leftover quantities.
 
 A leg whose transfer item was deleted holds no link, so it stays as a plain Balance Correction row, as
 a transfer leg whose partner was deleted does today. Both devices run the same repair on the same

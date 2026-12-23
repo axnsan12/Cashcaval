@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart' hide AppSettings;
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/struct/compositeTransactions.dart' show transactionToRestore;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/dateDivider.dart';
@@ -104,7 +105,8 @@ void restoreTransaction(
           : Icons.restore_page_rounded,
       onSubmit: () async {
         try {
-          await database.createOrUpdateTransaction(transaction);
+          await database.createOrUpdateTransaction(
+              await transactionToRestore(database, transaction));
           await database.deleteDeleteLog(deleteLog.deleteLogPk);
           openSnackbar(
             SnackbarMessage(

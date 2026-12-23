@@ -551,6 +551,29 @@ CompositeItemKind kindOf(Transaction t) => t.categoryFk ==
     ? CompositeItemKind.transfer
     : (t.income ? CompositeItemKind.income : CompositeItemKind.expense);
 
+// An item as a plain transaction, without its composite and its quantity.
+Transaction withoutComposite(Transaction item) => item.copyWith(
+      compositeFk: Value(null),
+      compositeOrder: Value(null),
+      quantity: Value(null),
+      quantityUnit: Value(null),
+      unitPrice: Value(null),
+    );
+
+// Returns a deleted transaction as it can come back. An item whose composite is gone comes back as a
+// plain transaction, because an item opens through its composite. One that was stored under the
+// placeholder key comes back under a key of its own.
+Future<Transaction> transactionToRestore(FinanceDatabase db, Transaction t) async {
+  if (t.transactionPk == unsavedTransactionPk) {
+    t = t.copyWith(transactionPk: uuid.v4());
+  }
+  if (t.compositeFk == null) return t;
+  CompositeTransaction? header = await (db.select(db.compositeTransactions)
+        ..where((c) => c.compositePk.equals(t.compositeFk!)))
+      .getSingleOrNull();
+  return header == null ? withoutComposite(t) : t;
+}
+
 // Loads a saved composite as a draft for the editor.
 Future<CompositeDraft?> loadCompositeDraft(
     FinanceDatabase db, String compositePk) async {
@@ -779,6 +802,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
         if (name == "") name = draft.name.trim();
         note = [draft.note, item.note].where((n) => n.trim() != "").join("\n");
       }
+      bool hasQuantity = !dissolve && !item.isTransfer && item.quantity != null;
       Transaction row = Transaction(
         transactionPk: pk,
         pairedTransactionFk: null,
@@ -805,10 +829,9 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
         exchangeRateOrigin: draft.exchangeRateOrigin,
         compositeFk: dissolve ? null : compositePk,
         compositeOrder: dissolve ? null : i,
-        quantity: item.isTransfer ? null : item.quantity,
-        quantityUnit:
-            item.isTransfer || item.quantity == null ? null : item.quantityUnit,
-        unitPrice: item.isTransfer || item.quantity == null ? null : item.unitPrice,
+        quantity: hasQuantity ? item.quantity : null,
+        quantityUnit: hasQuantity ? item.quantityUnit : null,
+        unitPrice: hasQuantity ? item.unitPrice : null,
         linkedTransactionFk: item.linkedTransactionFk,
         linkType: item.linkedTransactionFk == null
             ? null
@@ -1249,18 +1272,15 @@ Future<bool> repairComposites(FinanceDatabase db) async {
       List<Transaction> items = entry.value;
       if (header == null) {
         for (Transaction t in items) {
-          await write(t.copyWith(
-              compositeFk: Value(null), compositeOrder: Value(null)));
+          await write(withoutComposite(t));
         }
         continue;
       }
       if (items.length == 1) {
         Transaction last = items.single;
-        await write(last.copyWith(
+        await write(withoutComposite(last).copyWith(
           name: last.name.trim() == "" ? header.name : last.name,
           note: [header.note, last.note].where((n) => n.trim() != "").join("\n"),
-          compositeFk: Value(null),
-          compositeOrder: Value(null),
         ));
         await _deleteHeader(db, header.compositePk);
         changed = true;

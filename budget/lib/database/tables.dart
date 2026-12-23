@@ -8842,6 +8842,29 @@ class FinanceDatabase extends _$FinanceDatabase {
     return true;
   }
 
+  // Cashcaval: puts rows right that hold what only a receipt's item may hold. An item whose receipt is
+  // gone can't be opened, so it becomes a plain transaction. A plain transaction loses a leftover
+  // quantity, which its page doesn't show and takes for a change. That second fix keeps the
+  // modification time, because every device makes it by itself.
+  Future<void> releaseLeftoverItems() async {
+    const String clearQuantity =
+        "quantity = NULL, quantity_unit = NULL, unit_price = NULL";
+    await customUpdate(
+      "UPDATE transactions SET composite_fk = NULL, composite_order = NULL, "
+      "$clearQuantity, date_time_modified = ? WHERE composite_fk IS NOT NULL AND "
+      "composite_fk NOT IN (SELECT composite_pk FROM composite_transactions)",
+      variables: [Variable<DateTime>(DateTime.now())],
+      updates: {transactions},
+      updateKind: UpdateKind.update,
+    );
+    await customUpdate(
+      "UPDATE transactions SET $clearQuantity WHERE composite_fk IS NULL AND "
+      "(quantity IS NOT NULL OR quantity_unit IS NOT NULL OR unit_price IS NOT NULL)",
+      updates: {transactions},
+      updateKind: UpdateKind.update,
+    );
+  }
+
   // titles not belonging to a category should be deleted
   Future<bool> deleteWanderingTitles() async {
     List<TransactionCategory> allCategories =

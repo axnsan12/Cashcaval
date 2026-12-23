@@ -568,6 +568,7 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       // The upcoming transactions may have been modified after a sync
       await setUpcomingNotifications(context);
 
+      await database.releaseLeftoverItems();
       await database.deleteWanderingTransactions();
       await database.deleteWanderingTitles();
       await database.fixDuplicateAssociatedTitles();
