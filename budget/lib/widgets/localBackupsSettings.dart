@@ -4,10 +4,8 @@ import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
-import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
-import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/saveFile.dart';
@@ -67,15 +65,15 @@ class _LocalBackupsPopupState extends State<LocalBackupsPopup> {
       onCancelLabel: "cancel".tr(),
     );
     if (confirmed != true) return;
-    String? problem = await restoreLocalBackup(backup);
-    if (problem != null) {
-      openSnackbar(SnackbarMessage(title: problem));
-      return;
-    }
-    await resetLanguageToSystem(context);
-    popRoute(context);
-    restartAppPopup(context,
-        description: "restart-required-to-load-backup".tr());
+    await openLoadingPopupTryCatch(
+      () async {
+        String? problem = await restoreLocalBackup(backup);
+        if (problem != null) throw (problem);
+        await resetLanguageToSystem(context);
+      },
+      onSuccess: (_) => restartAppAfterDataChange(
+          description: "restart-required-to-load-backup".tr()),
+    );
   }
 
   @override

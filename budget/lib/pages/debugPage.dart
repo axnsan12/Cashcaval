@@ -4,6 +4,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/main.dart';
 import 'package:budget/pages/aboutPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/struct/appRestart.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/fonts.dart';
 import 'package:budget/struct/logging.dart';
@@ -430,7 +431,8 @@ class DebugPage extends StatelessWidget {
                 label: "Redo migration (from db 37 above)",
                 onTap: () async {
                   await database.customStatement('PRAGMA user_version = 37');
-                  restartAppPopup(context);
+                  await closeAppData();
+                  restartAppAfterDataChange();
                 },
               ),
               SizedBox(height: 20),

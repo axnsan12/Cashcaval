@@ -60,6 +60,7 @@ import 'package:budget/widgets/showChangelog.dart';
 import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/widgets/globalLoadingProgress.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/restartNotice.dart';
 import 'package:budget/pages/editCategoriesPage.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
@@ -91,6 +92,19 @@ Future<BuildContext?> waitForNavigatorContext() async {
 // the page that started them.
 BuildContext liveContext(BuildContext context) =>
     context.mounted ? context : navigatorKey.currentContext ?? context;
+
+// Returns once the page of `context` has been in front for a second, with no dialog, sheet or page
+// over it, or false when it is gone.
+Future<bool> untilInFront(BuildContext context) async {
+  const Duration step = Duration(milliseconds: 250);
+  int inFront = 0;
+  while (inFront < 4) {
+    await Future.delayed(step);
+    if (!context.mounted) return false;
+    inFront = ModalRoute.of(context)?.isCurrent == false ? 0 : inFront + 1;
+  }
+  return true;
+}
 
 // Handles onboarding too!
 class InitialPageRouteNavigator extends StatelessWidget {
@@ -330,14 +344,14 @@ Future<bool> renewGoogleCredentialsOncePerLaunch() async {
 }
 
 Future<bool> runAllCloudFunctions(BuildContext context,
-    {bool forceSignIn = false}) async {
+    {bool forceSignIn = false, bool atStart = false}) async {
   print("Running All Cloud Functions");
   runningCloudFunctions = true;
   errorSigningInDuringCloud = false;
   try {
     loadingIndeterminateKey.currentState?.setVisibility(true);
     await runForceSignIn(liveContext(context));
-    if (await confirmSyncAfterRestore(liveContext(context))) {
+    if (await confirmSyncAfterRestore(liveContext(context), atStart: atStart)) {
       await syncData(liveContext(context));
     }
     loadingIndeterminateKey.currentState?.setVisibility(true);
@@ -458,6 +472,7 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
 
       bool isDatabaseCorruptedPopupShown = openDatabaseCorruptedPopup(context);
       if (isDatabaseCorruptedPopupShown) return;
+      await showRestartNotice(context);
 
       await initializeNotificationsPlatform();
 
@@ -491,7 +506,7 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
 
       if (entireAppLoaded == false) {
         createLocalBackupIfDue();
-        await runAllCloudFunctions(context);
+        await runAllCloudFunctions(context, atStart: true);
       }
 
       // Do this after cloud functions attempt (i.e. if user is not signed in we can show it)

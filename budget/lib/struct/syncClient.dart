@@ -52,13 +52,15 @@ String getCurrentDeviceName() {
 Debouncer syncAfterChangeDebounce = Debouncer(milliseconds: 5000);
 
 // Syncs 5 seconds after the last change, when the user turned on syncing every change. A change made
-// while a sync runs starts no new sync.
+// while a sync runs starts no new sync, and neither does one made before the user has answered
+// confirmSyncAfterRestore.
 void syncAfterChange() {
   if (appStateSettings["hasSignedIn"] == false) return;
   if (appStateSettings["backupSync"] == false) return;
   if (appStateSettings["syncEveryChange"] == false) return;
   if (errorSigningInDuringCloud == true) return;
   if (canSyncData == false) return;
+  if (sharedPreferences.getBool(askBeforeSyncPreference) == true) return;
   syncAfterChangeDebounce.run(() async {
     BuildContext? context = navigatorKey.currentContext;
     if (context == null || canSyncData == false) return;
@@ -138,17 +140,20 @@ Future<bool> syncData(BuildContext context) async {
   return syncDataCompleter.operation.value;
 }
 
-bool _askedAboutSyncAfterRestore = false;
-
 // Asks before the first sync after a restored backup that has sync turned on, because that sync merges
-// the backup into the data in Google Drive. Returns whether to sync now.
-Future<bool> confirmSyncAfterRestore(BuildContext context) async {
-  if (!isDatabaseImportedOnThisSession || _askedAboutSyncAfterRestore) {
-    return true;
-  }
+// the backup into the data in Google Drive. Returns whether to sync now. `atStart` waits for the other
+// dialogs of a start to close. A question that the user closes without an answer, or that the end of
+// the app cuts off, comes again before the next sync.
+Future<bool> confirmSyncAfterRestore(BuildContext context,
+    {bool atStart = false}) async {
+  if (sharedPreferences.getBool(askBeforeSyncPreference) != true) return true;
   if (appStateSettings["backupSync"] != true ||
       appStateSettings["hasSignedIn"] != true) return true;
-  _askedAboutSyncAfterRestore = true;
+  if (atStart) {
+    // Nothing loads while the question waits.
+    loadingIndeterminateKey.currentState?.setVisibility(false);
+    if (!await untilInFront(context)) return false;
+  }
   dynamic choice = await openPopup(
     context,
     title: "sync-restored-backup".tr(),
@@ -163,6 +168,8 @@ Future<bool> confirmSyncAfterRestore(BuildContext context) async {
     onExtra: () => popRoute(context, "manage"),
     onExtraLabel: "sync-settings".tr(),
   );
+  if (choice == null) return false;
+  await sharedPreferences.remove(askBeforeSyncPreference);
   if (choice == "off") {
     await updateSettings("backupSync", false, updateGlobalState: false);
   } else if (choice == "manage") {
@@ -250,6 +257,9 @@ Future<bool> _syncData(BuildContext context) async {
       await updateSettings("shouldSyncSettings", false,
           updateGlobalState: false);
     }
+
+    // Settles the question for a sync that the user started by signing in.
+    await sharedPreferences.remove(askBeforeSyncPreference);
 
     // The merge may have changed custom currencies, custom rates and pins.
     await loadTableBackedSettings(pagesNeedingRefresh: [0]);

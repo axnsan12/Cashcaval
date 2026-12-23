@@ -4,6 +4,7 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
+import 'package:budget/database/platform/storedFile.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:drift/wasm.dart';
@@ -146,8 +147,7 @@ Future<void> _holdTabLock() async {
 Future<void> _giveWay(web.BroadcastChannel channel) async {
   _showNotice('Cashcaval is now open in another tab.');
   try {
-    await database.close();
-    await (await _webSqlite)?.fileSystem.flush();
+    await closeDefaultDB();
   } catch (e) {
     print("Error closing the database for another tab: " + e.toString());
   }
@@ -185,6 +185,15 @@ Uint8List _readFile(VirtualFileSystem fileSystem, String path) {
   }
 }
 
+// Waits until every write so far is in IndexedDB. The file system's own flush waits only for the write
+// in progress. The writes queued behind it start together when that one ends, so a second flush waits
+// for them.
+Future<void> _flushAll(IndexedDbFileSystem fileSystem) async {
+  await fileSystem.flush();
+  await fileSystem.flush();
+}
+
+// Writes a whole file to a file system in memory.
 void _writeFile(VirtualFileSystem fileSystem, String path, Uint8List bytes) {
   VirtualFileSystemFile file = fileSystem
       .xOpen(
@@ -196,7 +205,6 @@ void _writeFile(VirtualFileSystem fileSystem, String path, Uint8List bytes) {
   try {
     file.xTruncate(0);
     file.xWrite(bytes, 0);
-    file.xSync(0);
   } finally {
     file.xClose();
   }
@@ -248,10 +256,26 @@ Future<DBFileInfo> getCurrentDBFileInfo(
   }
 }
 
-Future overwriteDefaultDB(Uint8List dataStore) async {
+// Closes the connection to the main database, once its writes are in IndexedDB.
+Future<void> closeDefaultDB() async {
+  await database.executor.close();
+  await _flushAll((await _loadWebSqlite()).fileSystem);
+}
+
+// Replaces the main database with a restored or imported one, after `closeDatabase` has closed the
+// connection. The new file is in IndexedDB once this returns, so the page can reload.
+Future overwriteDefaultDB(Uint8List dataStore,
+    {required Future<void> Function() closeDatabase}) async {
   _WebSqlite webSqlite = await _loadWebSqlite();
-  _writeFile(webSqlite.fileSystem, _filePath('db'), dataStore);
-  await webSqlite.fileSystem.flush();
+  await closeDatabase();
+  // SQLite would replay a journal of the old file into the new one.
+  String journal = _filePath('db') + '-journal';
+  if (webSqlite.fileSystem.xAccess(journal, 0) != 0) {
+    webSqlite.fileSystem.xDelete(journal, 0);
+    await _flushAll(webSqlite.fileSystem);
+  }
+  await replaceStoredFile(webSqlite.fileSystem, _filePath('db'), dataStore,
+      flush: () => _flushAll(webSqlite.fileSystem));
 }
 
 Future deleteDefaultDB() async {
@@ -261,5 +285,5 @@ Future deleteDefaultDB() async {
       webSqlite.fileSystem.xDelete(path, 0);
     }
   }
-  await webSqlite.fileSystem.flush();
+  await _flushAll(webSqlite.fileSystem);
 }

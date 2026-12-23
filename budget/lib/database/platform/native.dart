@@ -58,13 +58,37 @@ Future<DBFileInfo> getCurrentDBFileInfo(
   }
 }
 
-// Replaces the main database with a restored or imported one, after a safety snapshot of the current
-// data.
-Future overwriteDefaultDB(Uint8List dataStore) async {
-  await createSafetySnapshot(SafetySnapshotReason.restore);
+// Closes the connections to the main database.
+Future<void> closeDefaultDB() => database.executor.close();
+
+// Replaces the main database with a restored or imported one. Writes the new file next to it first, so a
+// full device leaves the data and the open database as they are. Then `closeDatabase` closes the
+// connections, and the new file takes the old one's place in one step.
+Future overwriteDefaultDB(Uint8List dataStore,
+    {required Future<void> Function() closeDatabase}) async {
   final dbFolder = await getApplicationDocumentsDirectory();
-  final dbFile = File(p.join(dbFolder.path, 'db.sqlite'));
-  await dbFile.writeAsBytes(dataStore);
+  final incoming = File(p.join(dbFolder.path, 'db-incoming.sqlite'));
+  try {
+    await incoming.writeAsBytes(dataStore, flush: true);
+  } catch (e) {
+    if (await incoming.exists()) await incoming.delete();
+    rethrow;
+  }
+  await closeDatabase();
+  final String path = p.join(dbFolder.path, 'db.sqlite');
+  // SQLite would replay a journal of the old file into the new one. A background job may still have the
+  // old file open and start a journal between the first call and the rename. After the rename SQLite
+  // refuses its writes, so the second call removes the last one.
+  await _deleteJournals(path);
+  await incoming.rename(path);
+  await _deleteJournals(path);
+}
+
+Future<void> _deleteJournals(String path) async {
+  for (String suffix in ['-journal', '-wal', '-shm']) {
+    File journal = File(path + suffix);
+    if (await journal.exists()) await journal.delete();
+  }
 }
 
 Future deleteDefaultDB() async {

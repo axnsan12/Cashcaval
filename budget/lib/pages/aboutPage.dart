@@ -5,7 +5,7 @@ import 'package:budget/pages/accountsPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/debugPage.dart';
 import 'package:budget/pages/onBoardingPage.dart';
-import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/appRestart.dart';
 import 'package:budget/struct/languageMap.dart';
 import 'package:budget/struct/logging.dart';
 import 'package:budget/struct/settings.dart';
@@ -1003,13 +1003,13 @@ class AboutDeepLinking extends StatelessWidget {
   }
 }
 
-// Note that this is different than forceDeleteDB()
+// Empties the database and the settings. deleteAppData with deleteFile is for a database that doesn't
+// open.
 Future clearDatabase(BuildContext context) async {
-  openLoadingPopup(context);
-  await Future.wait([database.deleteEverything(), sharedPreferences.clear()]);
-  await database.close();
-  popRoute(context);
-  restartAppPopup(context);
+  await openLoadingPopupTryCatch(
+    () => deleteAppData(),
+    onSuccess: (_) => restartAppAfterDataChange(),
+  );
 }
 
 class TranslationInfoBox extends StatelessWidget {

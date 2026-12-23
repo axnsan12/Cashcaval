@@ -8,7 +8,7 @@ import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
-import 'package:budget/widgets/restartApp.dart';
+import 'package:budget/struct/appRestart.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/timeDigits.dart';
@@ -933,42 +933,31 @@ String pluralString(bool condition, String string) {
 // }
 
 bool lockAppWaitForRestart = false;
-void restartAppPopup(context,
-    {String? subtitle, String? description, String? codeBlock}) async {
-  // For now, enforce this until better solution found
-  if (kIsWeb || true) {
-    // Lock the side navigation
-    lockAppWaitForRestart = true;
-    appStateKey.currentState?.refreshAppState();
 
-    openPopup(
-      context,
-      title: kIsWeb
-          ? "please-refresh-the-application".tr()
-          : "please-restart-the-application".tr(),
-      description: description,
-      subtitle: subtitle,
-      descriptionWidget: codeBlock == null
-          ? null
-          : Padding(
-              padding: const EdgeInsetsDirectional.only(top: 8, bottom: 12),
-              child: CodeBlock(text: codeBlock),
-            ),
-      icon: appStateSettings["outlinedIcons"]
-          ? Icons.restart_alt_outlined
-          : Icons.restart_alt_rounded,
-      barrierDismissible: false,
-      // Show code widget with the name of the file monospace font
-    );
-  } else {
-    // Pop all routes, select home tab
-    RestartApp.restartApp(context);
-    popAllRoutes(context);
-    Future.delayed(Duration(milliseconds: 100), () {
-      PageNavigationFramework.changePage(context, 0, switchNavbar: true);
-    });
-  }
+// Restarts the app after its data was replaced or deleted. Covers the app until the new start takes
+// over, and asks the user to restart it when that doesn't happen.
+Future<void> restartAppAfterDataChange({String? description}) async {
+  // Locks the side navigation.
+  lockAppWaitForRestart = true;
+  openLoadingPopup(navigatorKey.currentContext!);
+  if (await appRestarter()) return;
+  popRoute(navigatorKey.currentContext!);
+  appStateKey.currentState?.refreshAppState();
+  openPopup(
+    navigatorKey.currentContext!,
+    title: kIsWeb
+        ? "please-refresh-the-application".tr()
+        : "please-restart-the-application".tr(),
+    description: description,
+    icon: appStateSettings["outlinedIcons"]
+        ? Icons.restart_alt_outlined
+        : Icons.restart_alt_rounded,
+    barrierDismissible: false,
+  );
 }
+
+// Restarts the app and returns whether it did. Tests replace it.
+Future<bool> Function() appRestarter = restartApp;
 
 String filterEmailTitle(string) {
   // Remove store number (everything past the last '#' symbol)

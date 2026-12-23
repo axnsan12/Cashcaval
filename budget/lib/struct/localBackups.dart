@@ -2,8 +2,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/appRestart.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/struct/syncClient.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -79,14 +79,20 @@ Future<List<LocalBackup>> getLocalBackups() async {
   return backups;
 }
 
-// Writes a snapshot of the database, including the current settings, and deletes the oldest backups
-// beyond the limit.
-Future<LocalBackup> createLocalBackup({bool automatic = false}) async {
+// Stores the current settings in the database, for a copy of it. A failure doesn't stop the copy, which
+// then holds the settings of the last backup.
+Future<void> storeSettingsForCopy() async {
   try {
     await backupSettings();
   } catch (e) {
     print("Error creating settings entry in the db: " + e.toString());
   }
+}
+
+// Writes a snapshot of the database, including the current settings, and deletes the oldest backups
+// beyond the limit.
+Future<LocalBackup> createLocalBackup({bool automatic = false}) async {
+  await storeSettingsForCopy();
   DBFileInfo snapshot = await getCurrentDBFileInfo();
   DateTime now = DateTime.now();
   File file = File(
@@ -130,10 +136,12 @@ Future<void> deleteOldLocalBackups() async {
   }
 }
 
-// Writes a safety snapshot of the open database before a risky step. Does nothing on the web, which
-// has no local backups.
-Future<void> createSafetySnapshot(SafetySnapshotReason reason) async {
-  if (kIsWeb) return;
+// Writes a safety snapshot of the open database, including the current settings, before a risky step
+// and returns it, or null when it could not be written. Does nothing on the web, which has no local
+// backups.
+Future<LocalBackup?> createSafetySnapshot(SafetySnapshotReason reason) async {
+  if (kIsWeb) return null;
+  await storeSettingsForCopy();
   try {
     DBFileInfo snapshot = await getCurrentDBFileInfo();
     File file = File(
@@ -148,8 +156,10 @@ Future<void> createSafetySnapshot(SafetySnapshotReason reason) async {
     );
     await file.writeAsBytes(snapshot.dbFileBytes as Uint8List, flush: true);
     await deleteOldLocalBackups();
+    return LocalBackup(file: file, createdAt: DateTime.now(), reason: reason);
   } catch (e) {
     print("Error creating a safety snapshot: " + e.toString());
+    return null;
   }
 }
 
@@ -209,13 +219,6 @@ Future<String?> restoreLocalBackup(LocalBackup backup) async {
   Uint8List bytes = await backup.file.readAsBytes();
   String? problem = databaseFileProblem(bytes);
   if (problem != null) return problem;
-  await cancelAndPreventSyncOperation();
-  await overwriteDefaultDB(bytes);
-  await updateSettings(
-    "databaseJustImported",
-    true,
-    pagesNeedingRefresh: [],
-    updateGlobalState: false,
-  );
+  await replaceAppData(bytes);
   return null;
 }

@@ -15,6 +15,7 @@ import 'package:drift/isolate.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/addTransactionPrompts.dart';
+import 'package:budget/struct/appRestart.dart' show finishDeletingAppData;
 import 'package:budget/struct/cashewAttachments.dart';
 import 'package:budget/struct/cashewSupport.dart';
 import 'package:budget/struct/defaultPreferences.dart';
@@ -53,9 +54,11 @@ PackageInfo? packageInfoGlobal;
 Future<bool> initializeSettings() async {
   packageInfoGlobal = await PackageInfo.fromPlatform();
 
+  await finishDeletingAppData();
   Map<String, dynamic> userSettings = await getUserSettings();
   if (userSettings["databaseJustImported"] == true) {
     isDatabaseImportedOnThisSession = true;
+    await sharedPreferences.setBool(askBeforeSyncPreference, true);
     try {
       print("Settings were loaded from backup, trying to restore");
       userSettings = settingsAfterRestore(userSettings,
@@ -220,6 +223,9 @@ Future<bool> initializeSettings() async {
   return true;
 }
 
+// Set once the user has deleted all data. The stored settings then stay deleted until the restart.
+bool settingsDeleted = false;
+
 // setAppStateSettings
 Future<bool> updateSettings(
   String setting,
@@ -232,8 +238,10 @@ Future<bool> updateSettings(
   bool isChanged = appStateSettings[setting] != value;
 
   appStateSettings[setting] = value;
-  await sharedPreferences.setString(
-      'userSettings', json.encode(appStateSettings));
+  if (!settingsDeleted) {
+    await sharedPreferences.setString(
+        'userSettings', json.encode(appStateSettings));
+  }
 
   if (updateGlobalState == true) {
     // Only refresh global state if the value is different
@@ -373,9 +381,11 @@ void openLanguagePicker(BuildContext context) {
   );
 }
 
+// Forgets the chosen language, for a restore. The screen keeps it until the restart, because a new
+// language rebuilds the app and the database is closed by then.
 Future<void> resetLanguageToSystem(BuildContext context) async {
   if (appStateSettings["locale"].toString() == "System") return;
-  context.resetLocale();
+  await context.deleteSaveLocale();
   await updateSettings(
     "locale",
     "System",
@@ -522,6 +532,11 @@ Map<String, dynamic> settingsForDatabase(Map<String, dynamic> settings) {
   return withoutSecretSettings(settings)
     ..removeWhere((key, value) => tableBackedSettingsKeys.contains(key));
 }
+
+// SharedPreferences flag, outside the settings: the data comes from a restored backup, and the user
+// hasn't said yet whether to sync it (confirmSyncAfterRestore). Stays until the answer, also over
+// several starts.
+const String askBeforeSyncPreference = "askBeforeSyncAfterRestore";
 
 // SharedPreferences flag, outside the settings: this device has moved the table-backed settings
 // keys into their tables.

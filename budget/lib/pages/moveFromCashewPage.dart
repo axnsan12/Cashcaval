@@ -55,7 +55,7 @@ Future<void> openCashewFromGuide() async {
   ));
 }
 
-// Imports the file the user picks in Downloads, marks onboarding as done and asks for a restart, as an
+// Imports the file the user picks in Downloads, marks onboarding as done and restarts the app, as an
 // import from the settings does. The app is still empty, so no overwrite warning shows. A file that
 // can't be imported shows its error and leaves the user on the guide.
 Future<void> importCashewFileOnFirstStart(BuildContext context) async {
@@ -70,8 +70,7 @@ Future<void> importCashewFileOnFirstStart(BuildContext context) async {
     },
     onSuccess: (result) {
       if (result != null) {
-        restartAppPopup(
-          context,
+        restartAppAfterDataChange(
           description: kIsWeb
               ? "refresh-required-to-load-backup".tr()
               : "restart-required-to-load-backup".tr(),
