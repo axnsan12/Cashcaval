@@ -182,7 +182,6 @@ class HeatMap extends StatelessWidget {
         child: LinearGradientFadedEdges(
           enableBottom: false,
           enableTop: false,
-          gradientColor: backgroundColor,
           child: NotificationListener<ScrollNotification>(
             onNotification: (ScrollNotification scrollNotification) {
               if (loadMoreMonths != null &&

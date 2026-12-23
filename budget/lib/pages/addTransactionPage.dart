@@ -4133,7 +4133,11 @@ class _SelectExcludeBudgetState extends State<SelectExcludeBudget> {
               enabled: enableDoubleColumn(context),
               child: Padding(
                 padding: const EdgeInsetsDirectional.only(top: 4),
-                child: StickyLabelDivider(info: "exclude-from-budget".tr()),
+                child: StickyLabelDivider(
+                  info: "exclude-from-budget".tr(),
+                  // The section also shows on a sheet, and nothing scrolls under its heading.
+                  color: Colors.transparent,
+                ),
               ),
             ),
             Padding(
