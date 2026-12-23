@@ -1,15 +1,17 @@
 # Stacked pull requests
 
-A stack is a line of pull requests where each one is based on the one before it. It lets several build
-steps for the same release be written, reviewed and tested on top of each other, and land on `main`
-together. This file covers how a stack is built, changed and merged. [AGENTS.md](../../AGENTS.md)
-applies to every pull request in it.
+A stack is a line of pull requests where each one is based on the one before it. It lets changes that
+build on each other be written, reviewed and tested on top of each other, and land on `main` together.
+This file covers how a stack is built, changed and merged. [AGENTS.md](../../AGENTS.md) applies to every
+pull request in it.
 
-Use a stack when several steps wait for the same release, or when a step needs code from one that isn't
-merged yet. A change that stands alone branches from `main`.
+Most changes don't need a stack: they branch from `main` and merge on their own. Use one when a change
+needs code from another that isn't merged yet, or when the maintainer wants several changes to land
+together. Every pull request in a stack adds work whenever one below it changes, so keep stacks short.
 
 ## Terms
 
+- **Step**: one pull request of the stack.
 - **Below / above**: the pull request that another one is based on is below it. The bottom one targets
   `main`.
 - **Tip**: the last commit of a pull request's branch.
@@ -23,6 +25,7 @@ merged yet. A change that stands alone branches from `main`.
 - **Each step has one owner**, a session with its own worktree and branch. Only the owner commits to that
   branch or pushes it.
 - The maintainer reviews each step with its owner. The owner tells the coordinator when it is approved.
+- One session can own every step of a short stack. It is then the coordinator too.
 
 Messages between sessions name tips by their full SHA. A report says what was checked, with test counts,
 and what was not checked.
@@ -135,8 +138,8 @@ bump, a tag or a release (AGENTS.md §8).
    change the branch that a pull request in a stack targets (`gh pr edit --base`). Once `main` contains
    their commits, it marks all of them as merged by itself within about a minute, and deletes their
    branches.
-6. **Verify `main`**: it is at the top tip, every pull request shows as merged, and CI on `main` is green. A
-   push to `main` runs CI, and the Deploy site workflow's `check` job when files on its path filter changed.
-   The other Deploy site jobs need a tag or a manual run, so nothing is released.
+6. **Verify `main`**: it is at the top tip, every pull request shows as merged, and the workflows that the
+   push started are green: CI, the server checks when `server/` changed, and the Gradle cache when the
+   Android build files changed. Deploy site runs only for a tag or a manual run, so nothing is released.
 
 Report what is merged, what was only covered by automated tests, and which known problems remain.

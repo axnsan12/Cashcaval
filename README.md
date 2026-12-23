@@ -24,7 +24,7 @@ through exporting Cashew's data and imports it. Cashcaval has no Pro tier and no
 | Path | What |
 |---|---|
 | `budget/` | The Flutter app (Dart package name `budget`, kept from upstream) |
-| `docs/` | Architecture, storage format, feature plans and setup notes |
+| `docs/` | Architecture, storage format, Cashcaval's own features and setup notes |
 | `server/cashcaval-site/` | The cashcaval.cvjd.me site image: home page, privacy policy, FAQ, the web app at `/app/` and the APK |
 | `server/cashcaval-server/` | Cashcaval's server behind `cashcaval.cvjd.me/api` (Dart): renews the web app's Google sign-in |
 | `scripts/` | Helper scripts |
@@ -37,7 +37,9 @@ through exporting Cashew's data and imports it. Cashcaval has no Pro tier and no
 | [docs/storage-format.md](docs/storage-format.md) | Database schema, settings JSON and backup files, including the Cashew backups Cashcaval imports and exports |
 | [docs/google-cloud-setup.md](docs/google-cloud-setup.md) | Google Cloud project, OAuth clients and App Links setup |
 | [docs/automation-links.md](docs/automation-links.md) | Cashcaval's app links and the automation receiver |
-| [docs/features/README.md](docs/features/README.md) | Plans and mockups for Cashcaval's own features, with their build order |
+| [docs/diagnostics.md](docs/diagnostics.md) | The encrypted files a user can send to the developers, and how to decrypt them |
+| [docs/features/README.md](docs/features/README.md) | How each of Cashcaval's own features works, with mockups, the UI quality bar and the decisions behind them |
+| [AGENTS.md](AGENTS.md) | How changes are made in this repository |
 
 ## Building
 

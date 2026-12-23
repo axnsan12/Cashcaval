@@ -2,13 +2,19 @@
 
 This file tells coding agents how changes are made in this repository. The [README](README.md)
 covers the toolchain and the build. [docs/](docs/) covers the architecture, the storage format and
-the feature plans.
+Cashcaval's own features.
 
-Read these before changing anything substantial:
+Cashcaval is released and in use. The work is ongoing development: bug fixes, small improvements, and
+now and then a larger feature. People keep their real finances in the app, so every change has to work
+with the data, settings, backups and synced devices that already exist.
 
-- [docs/architecture.md](docs/architecture.md): how the app is put together, and the source layout.
-- [docs/features/README.md](docs/features/README.md): the plans, the build order and the UI quality bar.
-- [docs/storage-format.md](docs/storage-format.md): before touching the database, settings, backups or sync.
+Read what the change touches:
+
+- [docs/architecture.md](docs/architecture.md): how the app is put together, and where things are.
+- [docs/features/](docs/features/README.md): how each of Cashcaval's own features works, and why. Read a
+  feature's document before changing the feature. The README there has the UI quality bar.
+- [docs/storage-format.md](docs/storage-format.md): before touching the database, settings, backups or
+  sync.
 
 The Flutter app is in `budget/`. Run `flutter` and `dart` commands there.
 
@@ -17,19 +23,42 @@ an untracked local file. This file holds only what applies to everyone.
 
 ## 1. How a change is made
 
-1. **Start from the plan.** Each of Cashcaval's own features has a plan in `docs/features/`, with
-   milestones (such as EA8) and mockup screens (such as EA-12). Name the milestones and screen IDs in
-   commits, the pull request and screenshot captions. When the code has to differ from the plan,
-   update the plan in the same pull request.
-2. **Branch from `main`.** One build step, or one coherent part of one, per pull request. When several
-   steps wait for the same release, stack them: each one branches from the one before it. Read
-   [docs/agents/stacked-prs.md](docs/agents/stacked-prs.md) before adding to a stack, changing a pull
-   request in one, or merging one.
+1. **Understand it.** Read the code the change touches, and the feature's document when there is one.
+   Reproduce a bug before fixing it.
+2. **Branch from `main`.** One change per pull request, big or small. Something unrelated that turns up on
+   the way gets its own pull request, or a mention in the report.
 3. **Write the code** (§2), with tests (§3).
 4. **Run it** on the web build first and on the Android emulator last (§5), and check the screens
-   against the UI quality bar in `docs/features/README.md`.
+   against the UI quality bar in `docs/features/README.md`. A change to docs, tests or CI alone skips
+   this step.
 5. **Take a screenshot set** of every visible change (§6).
-6. **Open the pull request** (§7) and keep CI green. The maintainer merges.
+6. **Update the docs** that the change makes wrong, and the changelog (§2), in the same pull request.
+7. **Open the pull request** (§7) and keep CI green. The maintainer merges.
+
+### What each kind of change needs
+
+- **A bug fix** fixes the cause, not only the symptom, and comes with a test that fails without it. Look
+  for the same mistake in similar code. When the bug may have left wrong data behind, say in the pull
+  request what happens to that data.
+- **A small change**, such as a new option, a reworked row or a clearer message, needs no document of its
+  own. When a feature's document describes what changes, update it.
+- **A large feature** adds several screens, new tables or an outside service, or takes more than one pull
+  request. Write its document first, with mockups of the new screens
+  ([docs/features/README.md](docs/features/README.md#documenting-a-new-feature)), and agree on it with the
+  maintainer before writing the code. Split it into pull requests that each leave `main` ready to
+  release.
+- **Maintenance**, such as a dependency update, a refactor or a CI change, keeps the app's behaviour as it
+  is. Keep it apart from changes that don't.
+
+When it isn't clear how large a change should be, do the small version and say what the larger one would
+add.
+
+### Pull requests that build on each other
+
+Most pull requests branch from `main` and merge on their own. Stack them only when a change needs code
+from one that isn't merged yet, or when the maintainer wants several changes to land together. Read
+[docs/agents/stacked-prs.md](docs/agents/stacked-prs.md) before adding to a stack, changing a pull
+request in one, or merging one.
 
 ## 2. Code
 
@@ -55,6 +84,8 @@ an untracked local file. This file holds only what applies to everyone.
   they fix before the pull request is reviewed.
 - The message is a subject line, plus one to three sentences of body only when the change needs
   explaining. Keep longer write-ups for large changes.
+- Name the screen ID (EA-12) or the part (EA5) when the change is about something that a feature's document
+  names.
 
 ### Changelog
 
@@ -74,8 +105,11 @@ feature.
 
 ### Docs
 
-- Write plans and technical docs in a neutral third person. User stories say "A user…", and decisions
-  belong to the project.
+- Docs describe the app as it is. Change them in the pull request that makes them wrong, and leave the
+  history to git.
+- Write docs in a neutral third person. User stories say "A user…", and decisions belong to the project.
+- Code and tests cite sections (§5.4), screen IDs (EA-12) and parts (EA5) of the feature documents. Add new
+  ones at the end of their list, and don't renumber the existing ones.
 - Cashew 6.x is closed source. Describe its behaviour only as seen in the app and in its backup
   files.
 
@@ -88,8 +122,8 @@ flutter analyze --no-fatal-infos --no-fatal-warnings
 flutter test
 ```
 
-- Every behaviour change and every layout change gets a test wherever one is possible. For a layout
-  fix, write a widget test that checks positions or overflow.
+- Every behaviour change and every layout change gets a test wherever one is possible. A bug fix gets a
+  test that fails without it. For a layout fix, write a widget test that checks positions or overflow.
 - Pump layout tests at text scale 1.0 and at a larger one, such as 1.3 or 1.5, on a 360 dp wide
   screen.
 - Shared helpers are in `test/helpers/`. `widget_harness.dart` has `loadTestSettings`,
@@ -114,14 +148,16 @@ flutter test
 
 ### Schema changes
 
-1. Change the tables in `lib/database/` and add the next schema version (Cashcaval's versions start
-   at 1000).
-2. Write the migration in `tables.dart`.
+1. Change the tables in `lib/database/` and add the next schema version after the last one in
+   `docs/storage-format.md` §2.5. Never change the migration of a version that was released: add a new
+   version instead.
+2. Write the migration in `tables.dart`. Enums are stored by index, so new values go at the end. That
+   includes `DeleteLogType` and `UpdateLogType`.
 3. Regenerate:
 
    ```
    dart run build_runner build --delete-conflicting-outputs
-   dart run drift_dev schema dump lib/database/tables.dart drift_schemas/
+   dart run drift_dev schema dump lib/database/tables.dart drift_schemas/drift_schema_v<version>.json
    dart run drift_dev schema steps drift_schemas/ lib/database/schema_versions.dart
    dart run drift_dev schema generate --data-classes --companions drift_schemas/ test/generated_migrations/
    ```
@@ -191,8 +227,6 @@ machine are kept in local notes outside the repository, not here.
 - Test Google sign-in, Drive backups and sync with a dedicated test Google account, never a personal
   one. Agents may click through the account chooser and consent screens for that account. They never
   type a password or a second-factor code.
-- While the OAuth app is in Testing, the account must be on the test-user list, and its grants expire
-  after 7 days.
 - Test Enable Banking with a sandbox application and its mock banks. The application must list
   `https://cashcaval.cvjd.me/eb/callback` as a redirect URL.
 - The Gemini key is the user's own and lives in secure storage. Never print it or put it in a backup.
@@ -200,9 +234,10 @@ machine are kept in local notes outside the repository, not here.
 ## 6. Screenshot sets
 
 Every change a user can see gets a captioned screenshot set: a new screen, a reworked layout, a new
-dialog, sheet or flow, or a layout fix. A change to wording alone needs one shot or none. Give the
-page (see "The page") to the user with the report on the change. The pull request description
-neither posts nor mentions the set.
+dialog, sheet or flow, or a layout fix. The set is as small as the change: a small fix needs only its
+before and after, and a change to wording alone needs one shot or none. Give the page (see "The page")
+to the user with the report on the change. The pull request description neither posts nor mentions the
+set.
 
 ### What to capture
 
@@ -221,7 +256,7 @@ neither posts nor mentions the set.
 Each shot gets a number, a short title and one or two sentences under it:
 
 - what the screen shows, and what to look at;
-- the mockup screen ID it implements, and where it departs from the mockup;
+- the screen ID, when a feature's document has one, and where the screen departs from its mockup;
 - any bug seen on the way that the change doesn't fix, and whether it was there before.
 
 One caption for a whole batch isn't enough.
@@ -255,9 +290,11 @@ repository.
 
 ## 7. Pull requests
 
-- The title says what the pull request delivers. The description opens with the build step and
-  milestones it covers. Then come short sections per area, with bullets that name screens by their
-  IDs. It ends with a "Tests:" paragraph: the new tests, the full suite's result, and what was
+- The title says what the pull request delivers, because the release notes are made of the titles (§8).
+- The description opens with what changes for a user and why, and the issue it closes ("Fixes #12") when
+  there is one. For a bug, it gives the cause. A small change needs no more than that. A large one gets a
+  short section per area, with bullets that name screens by their IDs.
+- The description ends with a "Tests:" paragraph: the new tests, the full suite's result, and what was
   checked by hand on the emulator and the web build. List anything left undone or unchecked.
 - Leave screenshots and screenshot sets out of the description: no images, links or mentions.
 - Never post a claude.ai link to GitHub: not in a pull request, a comment, an issue, a commit message
