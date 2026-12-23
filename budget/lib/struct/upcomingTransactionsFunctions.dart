@@ -1,6 +1,7 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/struct/balanceTransfer.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/repeatDay.dart';
 import 'package:budget/struct/settings.dart';
@@ -377,14 +378,17 @@ bool shouldConfirmPaidAmount(int setting, double amount) {
 
 /// Returns the amount for the other leg of a transfer when one leg is paid
 /// with [paidAmount] instead of its [scheduledAmount]. The other leg keeps the
-/// pair's exchange rate. A zero scheduled amount gives no rate, so the other
-/// leg gets the opposite of the paid amount.
+/// pair's exchange rate. A leg scheduled at zero gives no rate, so the other
+/// leg gets the opposite of the paid amount at [currentRate], the units of its
+/// currency that one unit of the paid leg's currency buys.
 double pairedLegPaidAmount({
   required double scheduledAmount,
   required double pairedScheduledAmount,
   required double paidAmount,
+  double currentRate = 1,
 }) {
-  if (scheduledAmount == 0) return -paidAmount;
+  if (scheduledAmount == 0 || pairedScheduledAmount == 0)
+    return -paidAmount * currentRate;
   return pairedScheduledAmount * (paidAmount / scheduledAmount);
 }
 
@@ -402,6 +406,7 @@ Future markAsPaid({
         scheduledAmount: otherLegOf.amount,
         pairedScheduledAmount: leg.amount,
         paidAmount: amount,
+        currentRate: _currentRateBetween(otherLegOf, leg),
       );
     }
     return leg.copyWith(
@@ -425,6 +430,16 @@ Future markAsSkipped({required Transaction transaction}) {
       createdAnotherFutureTransaction: Value(true),
     ),
   );
+}
+
+/// Returns how many units of [to]'s currency one unit of [from]'s currency buys now, or 1 when a rate
+/// is unknown.
+double _currentRateBetween(Transaction from, Transaction to) {
+  AllWallets allWallets = Provider.of<AllWallets>(navigatorKey.currentContext!,
+      listen: false);
+  return defaultTransferRate(allWallets.indexedByPk[from.walletFk]?.currency,
+          allWallets.indexedByPk[to.walletFk]?.currency) ??
+      1;
 }
 
 /// Replaces [transaction] with what [finish] makes of it and adds the next occurrence. The other leg

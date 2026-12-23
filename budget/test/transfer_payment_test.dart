@@ -115,16 +115,19 @@ void main() {
   // Opens the app with the Balance Correction category and the two legs of a transfer.
   Future<FinanceDatabase> openWithLegs(
     WidgetTester tester, {
+    double outgoing = -100,
+    double incoming = 100,
     DateTime? incomingEnds,
+    AllWallets? wallets,
   }) async {
     phoneScreen(tester);
     FinanceDatabase db = await openTestDatabase(tester);
-    await pumpExternalApp(tester, const Scaffold());
+    await pumpExternalApp(tester, const Scaffold(), allWallets: wallets);
     await dbRun(tester, () async {
       await db.into(db.categories).insert(
           CategoriesCompanion.insert(categoryPk: Value("0"), name: "Transfer", order: 1));
-      await insertLeg(db, "in", 100, wallet: "cash", endDate: incomingEnds);
-      await insertLeg(db, "out", -100, wallet: "card", paired: "in");
+      await insertLeg(db, "in", incoming, wallet: "cash", income: true, endDate: incomingEnds);
+      await insertLeg(db, "out", outgoing, wallet: "card", income: false, paired: "in");
     });
     return db;
   }
@@ -135,6 +138,35 @@ void main() {
   // The titles of the snackbar on screen and of the ones waiting behind it.
   List<String> snackbarTitles() =>
       [for (var message in snackbarKey.currentState!.currentQueue) message.title];
+
+  for ((double, double) amounts in [(-100, 0), (0, 100), (0, 0)]) {
+    testWidgets("the amount reaches the other leg with legs scheduled at $amounts", (tester) async {
+      FinanceDatabase db =
+          await openWithLegs(tester, outgoing: amounts.$1, incoming: amounts.$2);
+      await payThroughPopup(tester, await read(tester, db, "out"), "71");
+      expect((await read(tester, db, "out")).amount, -71);
+      expect((await read(tester, db, "in")).amount, 71);
+      // The next occurrences keep their scheduled amounts.
+      expect((await read(tester, db, "out::predict::1")).amount, amounts.$1);
+      expect((await read(tester, db, "in::predict::1")).amount, amounts.$2);
+      await dismissSnackbars(tester);
+    });
+  }
+
+  testWidgets("a leg scheduled at 0 in another currency gets the amount at the current rate",
+      (tester) async {
+    appStateSettings["customCurrencyAmounts"] = {"eur": 0.8, "ron": 4.0};
+    TransactionWallet euro = testWallets.last.copyWith(currency: Value("eur"));
+    AllWallets wallets = AllWallets(
+      list: [testWallets.first, euro],
+      indexedByPk: {"card": testWallets.first, "cash": euro},
+    );
+    FinanceDatabase db = await openWithLegs(tester, incoming: 0, wallets: wallets);
+    await payThroughPopup(tester, await read(tester, db, "out"), "75");
+    expect((await read(tester, db, "out")).amount, -75);
+    expect((await read(tester, db, "in")).amount, closeTo(15, 1e-9));
+    await dismissSnackbars(tester);
+  });
 
   // Runs `change` and returns how many times it refreshes an open list of transactions. The list
   // listens outside the fake clock, where its query can't hold up the writes of `change`.

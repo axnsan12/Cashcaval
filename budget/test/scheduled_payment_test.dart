@@ -42,6 +42,27 @@ void main() {
         42,
       );
     });
+    test('mirrors the paid amount when only the other leg is scheduled at 0', () {
+      expect(
+        pairedLegPaidAmount(
+          scheduledAmount: -100,
+          pairedScheduledAmount: 0,
+          paidAmount: -42,
+        ),
+        42,
+      );
+    });
+    test('converts at the current rate when a leg is scheduled at 0', () {
+      expect(
+        pairedLegPaidAmount(
+          scheduledAmount: 0,
+          pairedScheduledAmount: 0,
+          paidAmount: -42,
+          currentRate: 5,
+        ),
+        210,
+      );
+    });
   });
 
   group('TransactionNotesTextInput', () {

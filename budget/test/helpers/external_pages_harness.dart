@@ -104,10 +104,12 @@ void phoneScreen(
 }
 
 // Shows `home` with Cashcaval's English strings, the accounts and a snackbar host, at `textScale`.
+// `allWallets` replaces the two RON accounts.
 Future<void> pumpExternalApp(
   WidgetTester tester,
   Widget home, {
   double textScale = 1,
+  AllWallets? allWallets,
 }) async {
   await tester.pumpWidget(
     EasyLocalization(
@@ -120,7 +122,7 @@ Future<void> pumpExternalApp(
       child: Builder(
         builder: (context) => MultiProvider(
           providers: [
-            Provider<AllWallets>.value(value: testAllWallets),
+            Provider<AllWallets>.value(value: allWallets ?? testAllWallets),
             Provider<AllTags>.value(
               value: AllTags(list: [], byTransactionPk: {}),
             ),
