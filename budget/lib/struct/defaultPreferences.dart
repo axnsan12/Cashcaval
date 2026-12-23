@@ -328,11 +328,13 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "exchangeRatesByDate": true,
     // Set when the one-time card that explains rates by date is dismissed.
     "exchangeRatesByDateExplained": false,
-    // Gemini, with the user's own key (kept in the secret store, not here). The model ID, empty for
-    // defaultGeminiModel; consent per kind of use as {purpose: ISO date}; the kinds whose requests
-    // skip the Ask Gemini sheet; the user's own system prompts as {purpose: prompt}, empty for the
-    // built-in ones. Consent and the skipped sheets are device settings.
+    // Gemini, with the user's own key (kept in the secret store, not here). The IDs of the text model and
+    // the decision model, empty for defaultGeminiModel and defaultDecisionModel; consent per kind of use
+    // as {purpose: ISO date}; the kinds whose requests skip the Ask Gemini sheet; the user's own system
+    // prompts as {purpose: prompt}, empty for the built-in ones. Consent and the skipped sheets are
+    // device settings.
     geminiModelSetting: "",
+    geminiDecisionModelSetting: "",
     geminiConsentSetting: {},
     geminiSheetSkippedSetting: [],
     geminiPromptsSetting: {},

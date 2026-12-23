@@ -15,6 +15,8 @@ const int exactNearDays = 4;
 const int exactFarDays = 12;
 const int groupDays = 3;
 const int amountDiffersDays = 2;
+// The pass that proposes an entry with another amount.
+const int amountDiffersPass = 5;
 const int otherAccountDays = 4;
 const int transferPairDays = 3;
 const int markPaidDays = 7;
@@ -456,7 +458,7 @@ class _Engine {
               p,
     ];
     for (_Pair p in greedy(close)) {
-      record(p, ExternalMatchKind.suggested, 5);
+      record(p, ExternalMatchKind.suggested, amountDiffersPass);
     }
 
     // Pass 6: exact amount in another wallet.

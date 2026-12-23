@@ -1,20 +1,21 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/addTransactionPage.dart' show MainAndSubcategory;
 import 'package:budget/pages/external/externalTransactionPage.dart' show externalDateText;
 import 'package:budget/pages/external/externalTransactionsPage.dart' show externalTransactionName;
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/geminiReconcileFlow.dart';
 import 'package:budget/pages/external/reviewActions.dart';
+import 'package:budget/pages/external/reviewQueuePage.dart' show ReviewQueuePage;
+import 'package:budget/pages/promptPreviewPage.dart' show geminiSecondaryText;
 import 'package:budget/struct/compositeTransactions.dart' show ResolvedEntry, resolveEntry;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/geminiReconcile.dart';
-import 'package:budget/struct/external/geminiReconcileDiagnostics.dart';
 import 'package:budget/struct/external/geminiSuggestionActions.dart';
 import 'package:budget/struct/external/geminiSuggestionStore.dart';
 import 'package:budget/struct/external/linkState.dart' show existingEntryKeys;
 import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/reconcilePairs.dart';
 import 'package:budget/struct/external/reviewQueue.dart' show ReviewEntry;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -24,16 +25,16 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-// Gemini's suggestions for one external account (EA-46, docs/features/external-accounts.md §5.6): a
-// card for each suggestion that passed Cashcaval's checks. A card needs its own confirmation, and
-// nothing is written before one. A rejected card never comes back.
+// Gemini's suggestions for one external account (EA-46, docs/features/external-accounts.md §5.6): what
+// explains the balance difference, and a card for each combination of rows that Gemini is sure enough
+// of. A card needs its own confirmation, and nothing is written before one. A rejected card never
+// comes back.
 
 // What a card shows after the user acted on it.
-enum SuggestionOutcome { linked, added, moved, deleted, rejected }
+enum SuggestionOutcome { linked, moved, deleted, rejected }
 
 String suggestionOutcomeLabel(SuggestionOutcome outcome) => switch (outcome) {
       SuggestionOutcome.linked => "gemini-suggestion-linked".tr(),
-      SuggestionOutcome.added => "gemini-suggestion-added".tr(),
       SuggestionOutcome.moved => "gemini-suggestion-moved".tr(),
       SuggestionOutcome.deleted => "gemini-suggestion-deleted".tr(),
       SuggestionOutcome.rejected => "gemini-suggestion-rejected".tr(),
@@ -43,14 +44,29 @@ String suggestionKindTitle(ReconcileKind kind) => switch (kind) {
       ReconcileKind.link => "gemini-kind-link".tr(),
       ReconcileKind.group => "gemini-kind-group".tr(),
       ReconcileKind.duplicate => "gemini-kind-duplicate".tr(),
-      ReconcileKind.missing => "gemini-kind-missing".tr(),
       ReconcileKind.wrongAccount => "gemini-kind-wrong-account".tr(),
     };
 
+// Returns why the rows of `s` are suggested: what fits, and how sure Gemini is of the texts.
+String suggestionReason(GeminiSuggestion s) => switch (s.kind) {
+      ReconcileKind.link => "gemini-reason-link",
+      ReconcileKind.group => "gemini-reason-group",
+      ReconcileKind.duplicate => "gemini-reason-duplicate",
+      ReconcileKind.wrongAccount => "gemini-reason-wrong-account",
+    }
+        .tr(namedArgs: {
+      "days": s.daysApart == 0
+          ? "gemini-reason-same-day".tr()
+          : externalCount("gemini-reason-days", s.daysApart),
+      "percent": s.percent.toString(),
+    });
+
 // A Cashcaval entry of a suggestion, as a card lists it.
 class SuggestionEntry {
-  const SuggestionEntry(this.entry, {this.otherAccount = false});
+  const SuggestionEntry(this.entry, {this.otherAccount = false, this.linked = false});
   final ReviewEntry entry;
+  // Linked to a bank row already.
+  final bool linked;
   // Held by another account.
   final bool otherAccount;
 }
@@ -77,16 +93,18 @@ Future<List<SuggestionCardData>> loadSuggestionCards(
       if (x != null) banks.add(x);
     }
     List<SuggestionEntry> entries = [];
-    for (String key in [...s.entryKeys, ...s.otherKeys]) {
+    List<String> keys = [?s.linkedKey, ...s.entryKeys, ...s.otherKeys];
+    for (String key in keys) {
       ResolvedEntry? resolved = await resolveEntry(db, entryRefOfKey(key));
       if (resolved != null) {
         entries.add(SuggestionEntry(
           ReviewEntry(ref: entryRefOfKey(key), resolved: resolved),
           otherAccount: s.otherKeys.contains(key),
+          linked: key == s.linkedKey,
         ));
       }
     }
-    if (banks.length == s.externalPks.length && entries.length == s.entryKeys.length + s.otherKeys.length) {
+    if (banks.length == s.externalPks.length && entries.length == keys.length) {
       cards.add(SuggestionCardData(suggestion: s, banks: banks, entries: entries));
     }
   }
@@ -105,6 +123,8 @@ class GeminiSuggestionsPage extends StatefulWidget {
 class _GeminiSuggestionsPageState extends State<GeminiSuggestionsPage> {
   ExternalAccount? account;
   ReconcileRun? run;
+  // How many bank rows that no suggestion covers still wait for an entry.
+  int missing = 0;
   List<SuggestionCardData> cards = [];
   bool loaded = false;
   // The card whose action is running, so a second tap doesn't start another.
@@ -130,11 +150,13 @@ class _GeminiSuggestionsPageState extends State<GeminiSuggestionsPage> {
     }
     List<SuggestionCardData> data = await loadSuggestionCards(database, fitting);
     ReconcileRun? lastRun = await geminiSuggestionStore.runOf(found.externalAccountPk);
+    int open = await countOpenBankRows(database, found, lastRun?.missing ?? const []);
     if (!mounted) return;
     setState(() {
       account = found;
       cards = data;
       run = lastRun;
+      missing = open;
       loaded = true;
     });
   }
@@ -178,27 +200,20 @@ class _GeminiSuggestionsPageState extends State<GeminiSuggestionsPage> {
           case ReconcileKind.wrongAccount:
             await confirmWrongAccountSuggestion(database, s);
             await finish(card, SuggestionOutcome.moved);
-          case ReconcileKind.missing:
-            if (await confirmMissing(card)) await finish(card, SuggestionOutcome.added);
           case ReconcileKind.duplicate:
             if (await confirmDuplicate(card)) await finish(card, SuggestionOutcome.deleted);
         }
       });
 
-  // Adds the missing row, asking for a category when none is known.
-  Future<bool> confirmMissing(SuggestionCardData card) async {
-    GeminiSuggestion s = card.suggestion;
-    if (await confirmMissingSuggestion(database, s)) return true;
-    if (!mounted) return false;
-    MainAndSubcategory choice = await pickReviewCategory(context, card.banks.single, account!);
-    if (choice.main == null) return false;
-    return confirmMissingSuggestion(database, s,
-        categoryPk: choice.main!.categoryPk, subCategoryPk: choice.sub?.categoryPk);
-  }
-
   // Asks which of the two entries to delete, then deletes it after the app's own confirmation. Links
-  // the bank row to the other one. Returns whether an entry was deleted.
+  // the bank row to the other one. When one is linked already, the other is the one to delete. Returns
+  // whether an entry was deleted.
   Future<bool> confirmDuplicate(SuggestionCardData card) async {
+    if (card.suggestion.linkedKey != null) {
+      ReviewEntry spare = card.entries.firstWhere((e) => !e.linked).entry;
+      await reviewDeleteEntry(context, spare);
+      return !(await existingEntryKeys(database, [spare.key])).contains(spare.key);
+    }
     List<ReviewEntry> twins = [for (SuggestionEntry e in card.entries) e.entry];
     dynamic picked = await openBottomSheet(
       context,
@@ -212,6 +227,13 @@ class _GeminiSuggestionsPageState extends State<GeminiSuggestionsPage> {
     ReviewEntry kept = twins.firstWhere((e) => e.key != picked.key);
     await linkDuplicateSurvivor(database, card.suggestion, kept.key);
     return true;
+  }
+
+  // Opens the review queue, and counts the rows left over again afterwards.
+  Future<void> openQueue() async {
+    await pushRoute(context, ReviewQueuePage(externalAccountPk: widget.externalAccountPk));
+    int open = await countOpenBankRows(database, account!, run?.missing ?? const []);
+    if (mounted) setState(() => missing = open);
   }
 
   Future<void> askAgain() async {
@@ -229,16 +251,17 @@ class _GeminiSuggestionsPageState extends State<GeminiSuggestionsPage> {
       listWidgets: [
         if (a != null) ...[
           _Header(account: a, run: run, cards: cards),
+          if (run?.difference != null) _BreakdownCard(run: run!, account: a),
           for (SuggestionCardData card in cards)
             SuggestionCard(
               key: ValueKey("gemini-card-" + card.suggestion.fingerprint),
               data: card,
               account: a,
-              difference: run?.difference,
               busy: busy != null,
               onConfirm: () => confirm(card),
               onReject: () => reject(card),
             ),
+          if (missing > 0) _MissingCard(count: missing, onOpen: openQueue),
           Padding(
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 10),
             child: Column(
@@ -249,12 +272,12 @@ class _GeminiSuggestionsPageState extends State<GeminiSuggestionsPage> {
                     text: "gemini-suggestions-footer".tr(),
                     fontSize: 13,
                     maxLines: 6,
-                    textColor: getColor(context, "textLight"),
+                    textColor: geminiSecondaryText(context),
                   ),
                 SizedBox(height: 10),
                 Button(
                   key: const ValueKey("gemini-ask-again"),
-                  label: "gemini-ask-again".tr(),
+                  label: run == null && cards.isEmpty ? "ask-gemini".tr() : "gemini-ask-again".tr(),
                   expandedLayout: true,
                   color: Theme.of(context).colorScheme.tertiaryContainer,
                   textColor: Theme.of(context).colorScheme.onTertiaryContainer,
@@ -280,102 +303,155 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     ReconcileRun? r = run;
-    bool any = cards.isNotEmpty;
-    String intro = r == null
-        ? "gemini-suggestions-saved".tr(args: [account.name])
-        : "gemini-suggestions-intro".tr(namedArgs: {
-            "bank": r.bankRows.toString(),
-            "cashcaval": r.cashcavalRows.toString(),
-            "account": account.name,
-          });
+    String text;
+    if (r == null) {
+      text = (cards.isEmpty ? "gemini-suggestions-not-asked" : "gemini-suggestions-saved")
+          .tr(args: [account.name]);
+    } else if (r.asked == 0) {
+      text = "gemini-suggestions-nothing-fits".tr();
+    } else {
+      text = [
+        "gemini-suggestions-intro".tr(namedArgs: {
+          "bank": r.bankRows.toString(),
+          "cashcaval": r.cashcavalRows.toString(),
+          "account": account.name,
+          "questions": externalCount("gemini-suggestions-questions", r.asked),
+        }),
+        if (cards.isEmpty) "gemini-suggestions-none".tr(),
+      ].join(" ");
+    }
+    return ExternalCard(
+      child: TextFont(
+        key: const ValueKey("gemini-suggestions-intro"),
+        text: text,
+        fontSize: 14,
+        maxLines: 10,
+      ),
+    );
+  }
+}
+
+// Why the balances differed when Gemini was asked. Cashcaval adds up the rows itself, so each line is an
+// exact sum.
+class _BreakdownCard extends StatelessWidget {
+  const _BreakdownCard({required this.run, required this.account});
+
+  final ReconcileRun run;
+  final ExternalAccount account;
+
+  @override
+  Widget build(BuildContext context) {
+    double difference = run.difference!;
+    ReconcileBreakdown breakdown = run.breakdown;
+    double left = breakdown.unexplained(difference);
+    String amount(double value, {bool plus = true}) =>
+        externalAmountText(context, value, account: account, plus: plus);
+    // A rest that rounds to nothing is explained.
+    bool explained = amount(left.abs(), plus: false) == amount(0, plus: false);
+    Widget line(String key, String label, double value, {bool strong = false}) => Padding(
+          padding: const EdgeInsetsDirectional.only(top: 6),
+          child: ExternalAmountRow(
+            key: ValueKey("gemini-breakdown-" + key),
+            leading: TextFont(
+              text: label,
+              fontSize: 14,
+              fontWeight: strong ? FontWeight.bold : FontWeight.normal,
+              maxLines: 3,
+            ),
+            trailing: TextFont(
+              text: amount(value),
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              textAlign: TextAlign.end,
+              maxLines: 2,
+            ),
+          ),
+        );
     return ExternalCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TextFont(
-            key: const ValueKey("gemini-suggestions-intro"),
-            text: any ? intro + " " + "gemini-suggestions-checked".tr() : "gemini-suggestions-none".tr(),
-            fontSize: 14,
-            maxLines: 10,
+            key: const ValueKey("gemini-breakdown"),
+            text: (difference < 0 ? "gemini-breakdown-less" : "gemini-breakdown-more")
+                .tr(args: [amount(difference.abs(), plus: false)]),
+            fontSize: 15,
+            fontWeight: FontWeight.bold,
+            maxLines: 4,
           ),
-          if (r?.summary != null)
+          for ((String, ReconcileShare) part in [
+            ("duplicates", breakdown.duplicates),
+            ("wrong-account", breakdown.wrongAccount),
+            ("missing", breakdown.missing),
+            ("extra", breakdown.extra),
+          ])
+            if (part.$2.count > 0)
+              line(part.$1, externalCount("gemini-breakdown-" + part.$1, part.$2.count), part.$2.amount),
+          if (explained)
             Padding(
-              padding: const EdgeInsetsDirectional.only(top: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextFont(
-                    text: "gemini-suggestions-summary".tr(),
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    maxLines: 2,
-                  ),
-                  const SizedBox(height: 2),
-                  TextFont(
-                    key: const ValueKey("gemini-suggestions-summary"),
-                    text: r!.summary!,
-                    fontSize: 14,
-                    maxLines: 30,
-                  ),
-                  const SizedBox(height: 2),
-                  TextFont(
-                    text: "gemini-suggestions-summary-unchecked".tr(),
-                    fontSize: 12,
-                    maxLines: 4,
-                    textColor: getColor(context, "textLight"),
-                  ),
-                ],
-              ),
-            ),
-          if (r != null && r.dropped > 0)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(top: 6),
+              padding: const EdgeInsetsDirectional.only(top: 8),
               child: TextFont(
-                key: const ValueKey("gemini-suggestions-dropped"),
-                text: externalCount("gemini-suggestions-dropped", r.dropped),
-                fontSize: 13,
+                key: const ValueKey("gemini-breakdown-explained"),
+                text: "gemini-breakdown-explained".tr(),
+                fontSize: 14,
                 maxLines: 3,
-                textColor: getColor(context, "warningOrange"),
               ),
-            ),
-          // Offered while the latest request of this session is still in memory.
-          if (r != null &&
-              r.dropped > 0 &&
-              (reconcileAttempts.of(account.externalAccountPk)?.hasProblem ?? false))
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton(
-                key: const ValueKey("gemini-send-diagnostics"),
-                onPressed: () => sendReconcileToDevelopers(context, account.externalAccountPk),
-                child: TextFont(
-                  text: "diagnostics-send-to-developers".tr(),
-                  fontSize: 13,
-                  maxLines: 2,
-                  textColor: Theme.of(context).colorScheme.primary,
-                ),
-              ),
-            ),
+            )
+          else
+            line("unexplained", "gemini-breakdown-unexplained".tr(), left, strong: true),
         ],
       ),
     );
   }
 }
 
-// One suggestion: Gemini's tag and what it found, the rows it names, Gemini's reason and the actions.
+// The bank rows that no suggestion covers, with the way to the review queue.
+class _MissingCard extends StatelessWidget {
+  const _MissingCard({required this.count, required this.onOpen});
+
+  final int count;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    return ExternalCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFont(
+            key: const ValueKey("gemini-missing"),
+            text: externalCount("gemini-missing", count),
+            fontSize: 14,
+            maxLines: 4,
+          ),
+          SizedBox(height: 8),
+          Button(
+            key: const ValueKey("gemini-open-queue"),
+            label: "gemini-open-queue".tr(),
+            expandedLayout: true,
+            color: Theme.of(context).colorScheme.tertiaryContainer,
+            textColor: Theme.of(context).colorScheme.onTertiaryContainer,
+            onTap: onOpen,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// One suggestion: Gemini's tag and what the rows are, the rows, why they fit, and the actions.
 class SuggestionCard extends StatelessWidget {
   const SuggestionCard({
     required this.data,
     required this.account,
     required this.onConfirm,
     required this.onReject,
-    this.difference,
     this.busy = false,
     super.key,
   });
 
   final SuggestionCardData data;
   final ExternalAccount account;
-  final double? difference;
   final bool busy;
   final VoidCallback onConfirm;
   final VoidCallback onReject;
@@ -383,8 +459,9 @@ class SuggestionCard extends StatelessWidget {
   String get confirmLabel => switch (data.suggestion.kind) {
         ReconcileKind.link => "gemini-action-link".tr(),
         ReconcileKind.group => "gemini-action-link-all".tr(),
-        ReconcileKind.duplicate => "gemini-action-delete-one".tr(),
-        ReconcileKind.missing => "gemini-action-add".tr(),
+        ReconcileKind.duplicate => data.suggestion.linkedKey == null
+            ? "gemini-action-delete-one".tr()
+            : "gemini-action-delete-extra".tr(),
         ReconcileKind.wrongAccount => "gemini-action-move".tr(),
       };
 
@@ -392,15 +469,7 @@ class SuggestionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     GeminiSuggestion s = data.suggestion;
     SuggestionOutcome? outcome = data.outcome;
-    Color faint = getColor(context, "textLight");
-    double? explains = s.explains;
-    String title = suggestionKindTitle(s.kind);
-    if (explains != null && difference != null) {
-      title = "gemini-explains".tr(namedArgs: {
-        "amount": externalAmountText(context, explains.abs(), account: account, plus: false),
-        "difference": externalAmountText(context, difference!.abs(), account: account, plus: false),
-      });
-    }
+    Color faint = geminiSecondaryText(context);
     Widget content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -408,7 +477,14 @@ class SuggestionCard extends StatelessWidget {
           children: [
             const _GeminiTag(),
             SizedBox(width: 8),
-            Expanded(child: TextFont(text: title, fontSize: 13, maxLines: 3, textColor: faint)),
+            Expanded(
+              child: TextFont(
+                text: suggestionKindTitle(s.kind),
+                fontSize: 13,
+                maxLines: 3,
+                textColor: faint,
+              ),
+            ),
           ],
         ),
         SizedBox(height: 6),
@@ -422,22 +498,25 @@ class SuggestionCard extends StatelessWidget {
           ),
         for (SuggestionEntry e in data.entries)
           _PairLine(
-            tag: e.otherAccount ? "gemini-tag-other".tr() : "gemini-tag-cashcaval".tr(),
+            tag: e.otherAccount
+                ? "gemini-tag-other".tr()
+                : e.linked
+                    ? "gemini-tag-linked".tr()
+                    : "gemini-tag-cashcaval".tr(),
             name: e.entry.resolved.name.trim().isEmpty ? "receipt".tr() : e.entry.resolved.name.trim(),
             date: externalDateText(e.entry.resolved.date),
             amount: e.entry.resolved.total,
             account: account,
           ),
-        if (s.reason.isNotEmpty)
-          Padding(
-            padding: const EdgeInsetsDirectional.only(top: 6, bottom: 2),
-            child: TextFont(
-              key: ValueKey("gemini-reason-" + s.fingerprint),
-              text: s.reason,
-              fontSize: 14,
-              maxLines: 6,
-            ),
+        Padding(
+          padding: const EdgeInsetsDirectional.only(top: 6, bottom: 2),
+          child: TextFont(
+            key: ValueKey("gemini-reason-" + s.fingerprint),
+            text: suggestionReason(s),
+            fontSize: 14,
+            maxLines: 6,
           ),
+        ),
         SizedBox(height: 8),
         if (outcome == null)
           Row(
@@ -555,7 +634,7 @@ class _PairLine extends StatelessWidget {
               text: tag + " · " + date,
               fontSize: 12,
               maxLines: 2,
-              textColor: getColor(context, "textLight"),
+              textColor: geminiSecondaryText(context),
             ),
           ],
         ),

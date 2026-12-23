@@ -4,6 +4,7 @@ import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/geminiReconcile.dart';
 import 'package:budget/struct/external/geminiReconcileDiagnostics.dart';
 import 'package:budget/struct/external/geminiSuggestionStore.dart';
+import 'package:budget/struct/external/reconcilePairs.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
@@ -199,13 +200,21 @@ void main() {
         accountPk,
         [
           GeminiSuggestion(
-              kind: ReconcileKind.missing,
+              kind: ReconcileKind.link,
               accountPk: accountPk,
-              reason: "The card fee is missing.",
+              certainty: 0.9,
+              daysApart: 0,
               createdAt: now,
               externalPks: ["e-$accountPk"]),
         ],
-        ReconcileRun(at: now, bankRows: 1, cashcavalRows: 0, dropped: 0, summary: "A fee."),
+        ReconcileRun(
+          at: now,
+          bankRows: 1,
+          cashcavalRows: 0,
+          asked: 1,
+          missing: const [],
+          breakdown: ReconcileBreakdown.fromJson(const {})!,
+        ),
       );
       reconcileAttempts.record(
         accountPk,

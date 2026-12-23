@@ -8,9 +8,9 @@ import 'package:budget/struct/diagnostics/diagnosticsBundle.dart';
 import 'package:budget/struct/external/geminiReconcile.dart';
 import 'package:budget/struct/external/geminiReconcileDiagnostics.dart';
 import 'package:budget/struct/external/geminiSuggestionStore.dart';
+import 'package:budget/struct/external/reconcilePairs.dart';
 import 'package:budget/struct/gemini/geminiClient.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
-import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/widgets/askGeminiSheet.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart' show openSendToDevelopers;
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -19,9 +19,10 @@ import 'package:budget/widgets/openPopup.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-// Asking Gemini to pair the rows that Cashcaval could not (EA-46, docs/features/external-accounts.md
-// §5.6, §7.8, §11.2). Every request starts from the user's tap on "Ask Gemini" in the review queue's
-// row actions or in the balance check, and goes through the Ask Gemini sheet that lists what is sent.
+// Asking Gemini which of the rows that Cashcaval could not pair belong together (EA-46,
+// docs/features/external-accounts.md §5.6, §7.8, §11.2). Every request starts from the user's tap on
+// "Ask Gemini" in the review queue's row actions or in the balance check, and goes through the Ask Gemini
+// sheet that lists what is sent.
 
 // Thrown when a request still holds the name of a person. Nothing is sent.
 class ReconcileLeakException implements Exception {
@@ -32,14 +33,15 @@ class ReconcileLeakException implements Exception {
   String toString() => "ReconcileLeakException(${names.length} names)";
 }
 
-// Sends `request`, checks the answer against `input` and stores what passes on the device. The leak
-// check runs here again, so no path sends a request that holds a person's name, unless the user turned
-// hiding off for this request (`hidden` false). Throws a
+// Sends the questions of `request`, which ask about `candidates`, and stores the suggestions that follow
+// from the answers on the device. The leak check runs here again, so no path sends a request that holds a
+// person's name, unless the user turned hiding off for this request (`hidden` false). Throws a
 // ReconcileLeakException for a leak and a GeminiException for a failed call or an unreadable answer.
 // Once `cancellation` is cancelled, nothing of the answer is kept, so the suggestions and the attempt of
 // an earlier request stay.
 Future<ReconcileOutcome> sendReconcileRequest(
   GeminiRequest request,
+  List<ReconcileCandidate> candidates,
   ReconcileInput input, {
   GeminiClient? client,
   GeminiSuggestionStore? store,
@@ -52,44 +54,47 @@ Future<ReconcileOutcome> sendReconcileRequest(
     List<String> leaks = reconcileRequestLeaks(request, input.knownNames);
     if (leaks.isNotEmpty) throw ReconcileLeakException(leaks);
   }
-  store ??= geminiSuggestionStore;
   DateTime at = now ?? DateTime.now();
-  GeminiResponse? response;
-  ReconcileOutcome? outcome;
+  GeminiDecisions decisions;
   try {
-    response = await (client ?? geminiClient)
-        .send(request, cancellation: cancellation);
-    outcome = validateReconcileAnswer(
-      response.json,
-      input,
-      rejected: await store.rejected(),
-      now: now,
-      hidden: hidden,
-    );
+    decisions = await (client ?? geminiClient).decide(request, cancellation: cancellation);
   } catch (error) {
-    if (!cancelled()) _recordAttempt(request, input, at, response, null, error, hidden);
+    String? answer = error is GeminiException ? error.answer : null;
+    if (!cancelled()) _recordAttempt(request, input, at, answer, null, error, hidden);
     rethrow;
   }
+  ReconcileOutcome outcome = reconcileOutcome(candidates, decisions.yes, input, now: at);
   if (cancelled()) return outcome;
-  _recordAttempt(request, input, at, response, outcome, null, hidden);
-  await store.replacePending(
-    input.accountPk,
-    outcome.suggestions,
-    ReconcileRun(
-      at: now ?? DateTime.now(),
-      bankRows: input.banks.length,
-      cashcavalRows: input.cashcaval.length,
-      dropped: outcome.dropped,
-      difference: input.difference,
-      summary: outcome.summary,
-    ),
-  );
+  _recordAttempt(request, input, at, decisions.text, outcome, null, hidden);
+  await _keep(outcome, input, decisions.yes.length, store ?? geminiSuggestionStore, at);
   return outcome;
 }
 
+// Stores `outcome` in place of the account's earlier suggestions.
+Future<void> _keep(
+  ReconcileOutcome outcome,
+  ReconcileInput input,
+  int asked,
+  GeminiSuggestionStore store,
+  DateTime at,
+) =>
+    store.replacePending(
+      input.accountPk,
+      outcome.suggestions,
+      ReconcileRun(
+        at: at,
+        bankRows: input.banks.length,
+        cashcavalRows: input.cashcaval.length,
+        asked: asked,
+        missing: outcome.missing,
+        breakdown: outcome.breakdown,
+        difference: input.difference,
+      ),
+    );
+
 // Keeps the request and its answer in memory, so that a problem with the answer can be sent to the
 // developers.
-void _recordAttempt(GeminiRequest request, ReconcileInput input, DateTime at, GeminiResponse? response,
+void _recordAttempt(GeminiRequest request, ReconcileInput input, DateTime at, String? answerText,
     ReconcileOutcome? outcome, Object? error, bool hidden) {
   reconcileAttempts.record(
     input.accountPk,
@@ -101,7 +106,7 @@ void _recordAttempt(GeminiRequest request, ReconcileInput input, DateTime at, Ge
       hadDifference: input.difference != null,
       hidden: hidden,
       at: at,
-      answerText: response?.text,
+      answerText: answerText,
       outcome: outcome,
       error: error,
     ),
@@ -140,13 +145,6 @@ Future<void> sendReconcileToDevelopers(BuildContext context, String accountPk) a
   );
 }
 
-ReconcileLabels _labels() => ReconcileLabels(
-      context: "gemini-reconcile-part-difference".tr(),
-      bank: "gemini-reconcile-part-bank".tr(),
-      cashcaval: "gemini-reconcile-part-cashcaval".tr(),
-      other: "gemini-reconcile-part-other".tr(),
-    );
-
 // Opens the sheet that offers the suggestions kept on the device, or to ask again. Returns true to open
 // them, false to ask again, and null when the user closes it.
 Future<bool?> _savedOrAsk(BuildContext context, int saved) async {
@@ -177,11 +175,19 @@ Future<bool?> _savedOrAsk(BuildContext context, int saved) async {
   return picked is bool ? picked : null;
 }
 
+// Describes the questions of a request, for the Ask Gemini sheet.
+String _questionsSummary(int candidates) => candidates > reconcileQuestionLimit
+    ? "gemini-reconcile-questions-limited".tr(namedArgs: {
+        "asked": reconcileQuestionLimit.toString(),
+        "all": candidates.toString(),
+      })
+    : externalCount("gemini-reconcile-questions", candidates);
+
 const String _hideOption = "hide-names-and-numbers";
 
 // Asks Gemini about the unmatched rows of `account` and opens its suggestions. `focusPk` puts one
 // bank row first. With `showSuggestions` false, the flow returns after storing the answer, for a
-// page that already shows them. Returns whether a request went out and was answered.
+// page that already shows them. Returns whether there is something new to show.
 Future<bool> askGeminiToReconcile(
   BuildContext context,
   ExternalAccount account, {
@@ -208,7 +214,18 @@ Future<bool> askGeminiToReconcile(
     );
     return false;
   }
-  GeminiRequest built = buildReconcileRequest(input, model: currentGeminiModel(), labels: _labels());
+  List<ReconcileCandidate> candidates =
+      reconcileCandidates(input, rejected: await geminiSuggestionStore.rejected());
+  if (!context.mounted) return false;
+  if (candidates.isEmpty) {
+    // No amounts fit, so there is nothing to ask. The page still says what explains the difference.
+    await _keep(reconcileOutcome(candidates, const {}, input), input, 0, geminiSuggestionStore, DateTime.now());
+    if (showSuggestions && context.mounted) {
+      await pushRoute(context, GeminiSuggestionsPage(externalAccountPk: account.externalAccountPk));
+    }
+    return true;
+  }
+  GeminiRequest built = buildReconcileRequest(candidates, input, model: "");
   if (reconcileRequestLeaks(built, input.knownNames).isNotEmpty) {
     await _showLeak(context);
     return false;
@@ -223,6 +240,8 @@ Future<bool> askGeminiToReconcile(
     askingDescription: "gemini-reconcile-asking-description".tr(),
     failedTitle: "gemini-reconcile-failed".tr(),
     instructionsSummary: "gemini-reconcile-instructions-summary".tr(),
+    questionsSummary: _questionsSummary(candidates.length),
+    modelKind: GeminiModelKind.decision,
     options: [
       GeminiSendOption(
         key: _hideOption,
@@ -232,10 +251,10 @@ Future<bool> askGeminiToReconcile(
     ],
     buildRequest: (options, model) {
       hidden = options[_hideOption] ?? true;
-      return buildReconcileRequest(input, model: model, labels: _labels(), hidden: hidden);
+      return buildReconcileRequest(candidates, input, model: model, hidden: hidden);
     },
     send: (request, cancellation) =>
-        sendReconcileRequest(request, input, cancellation: cancellation, hidden: hidden),
+        sendReconcileRequest(request, candidates, input, cancellation: cancellation, hidden: hidden),
     describeError: (error, request) => _describeFailure(error, request, input.accountPk),
   );
   if (answer == null || !context.mounted) return false;
@@ -254,8 +273,8 @@ Future<void> _showLeak(BuildContext context) => openPopup(
       onSubmit: () => popRoute(context),
     );
 
-// Returns the error for the Ask Gemini sheet, or null for Gemini's own message. An answer that failed the
-// checks can go to the developers from there.
+// Returns the error for the Ask Gemini sheet, or null for Gemini's own message. An answer that can't be
+// read can go to the developers from there.
 GeminiSheetError? _describeFailure(Object error, GeminiRequest request, String accountPk) {
   if (error is ReconcileLeakException) {
     return GeminiSheetError(

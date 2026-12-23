@@ -238,6 +238,102 @@ void main() {
     });
   });
 
+  group('decisions', () {
+    const GeminiRequest request = GeminiRequest(
+      purpose: GeminiPurpose.reconcile,
+      instructions: "Rows of a bank account.",
+      model: "models/gemini-decision-2",
+      questions: [
+        GeminiQuestion(id: "q1", text: "Same payment?", yes: "The texts fit.", no: "They don't."),
+        GeminiQuestion(id: "q2", text: "Same shop?", yes: "One shop.", no: "Two shops."),
+      ],
+    );
+
+    String answers(Map<String, Object?> yes) => jsonEncode({
+          "answers": {
+            for (MapEntry<String, Object?> e in yes.entries)
+              e.key: {"type": "noul", "noul": e.value, "confidence": 0.9},
+          },
+        });
+
+    Future<Object> decide(String body, {int status = 200}) async {
+      try {
+        return await clientAnswering(Recorder(), (_) => http.Response(body, status)).decide(request);
+      } on GeminiException catch (e) {
+        return e;
+      }
+    }
+
+    test('posts the questions to the decisions endpoint and reads how likely a yes is', () async {
+      Recorder recorder = Recorder();
+      GeminiDecisions decisions = await clientAnswering(
+              recorder, (_) => http.Response(answers({"q1": 0.97, "q2": 0}), 200))
+          .decide(request);
+      http.Request sent = recorder.requests.single;
+      expect(sent.url.toString(), "https://generativelanguage.googleapis.com/v1beta/decisions");
+      expect(sent.headers["x-goog-api-key"], testKey);
+      expect(jsonDecode(sent.body), {
+        "model": "gemini-decision-2",
+        "input": "Rows of a bank account.",
+        "questions": {
+          "q1": {
+            "type": "noul",
+            "instructions": "Same payment?",
+            "criteria": {"true_description": "The texts fit.", "false_description": "They don't."},
+          },
+          "q2": {
+            "type": "noul",
+            "instructions": "Same shop?",
+            "criteria": {"true_description": "One shop.", "false_description": "Two shops."},
+          },
+        },
+      });
+      expect(decisions.yes, {"q1": 0.97, "q2": 0.0});
+    });
+
+    test('an answer that leaves out a question, or is no probability, is malformed and kept', () async {
+      for (String body in [
+        answers({"q1": 0.9}),
+        answers({"q1": 0.9, "q2": "yes"}),
+        answers({"q1": 0.9, "q2": 1.2}),
+        "[]",
+        "<html>",
+      ]) {
+        Object error = await decide(body);
+        expect((error as GeminiException).kind, GeminiErrorKind.malformedAnswer, reason: body);
+        expect(error.answer, body);
+        expect(error.toString(), isNot(contains(body)));
+      }
+    });
+
+    test('a blocked request, in either form, is blocked', () async {
+      for ((int, Map<String, Object?>) refusal in [
+        (200, {"prompt_feedback": {"block_reason": "safety"}, "answers": {}}),
+        (400, {"error": {"code": "prohibited_content", "message": "Blocked."}}),
+      ]) {
+        Object error = await decide(jsonEncode(refusal.$2), status: refusal.$1);
+        expect((error as GeminiException).kind, GeminiErrorKind.blocked);
+      }
+    });
+
+    test('a model that answers no questions is not found', () async {
+      Object error = await decide(
+          jsonEncode({"error": {"message": "Requested model not found.", "code": "not_found"}}),
+          status: 404);
+      expect((error as GeminiException).kind, GeminiErrorKind.modelNotFound);
+    });
+
+    test('without a question, nothing is sent', () async {
+      Recorder recorder = Recorder();
+      await expectLater(
+        clientAnswering(recorder, (_) => http.Response("{}", 200)).decide(const GeminiRequest(
+            purpose: GeminiPurpose.reconcile, instructions: "", model: "m", questions: [])),
+        throwsArgumentError,
+      );
+      expect(recorder.requests, isEmpty);
+    });
+  });
+
   group('errors', () {
     Future<GeminiException> errorFor(int status, String body) async {
       return sendExpectingError(
@@ -279,6 +375,21 @@ void main() {
               "You exceeded your current quota."));
       expect(error.kind, GeminiErrorKind.quota);
       expect(error.message(), "gemini-error-quota");
+    });
+
+    test('HTTP 429 of a limit per minute passes by itself', () async {
+      GeminiException error = await errorFor(
+          429,
+          jsonEncode({
+            "error": {
+              "message": "Rate limit exceeded for model gemini-decision-2 (limit: 50000 input tokens per "
+                  "minute on Free Tier). Please retry in 3s.",
+              "code": "too_many_requests",
+            }
+          }));
+      expect(error.kind, GeminiErrorKind.minuteLimit);
+      expect(error.message(), "gemini-error-minute-limit");
+      expect(error.fixInSettings, isFalse);
     });
 
     test('HTTP 404: an unknown model', () async {
@@ -439,6 +550,11 @@ void main() {
                     ],
                   },
                   {
+                    "name": "models/gemini-decision-2",
+                    "displayName": "Decision 2",
+                    "supportedGenerationMethods": ["createDecision"],
+                  },
+                  {
                     "name": "models/text-embedding",
                     "supportedGenerationMethods": ["embedContent"],
                   },
@@ -446,7 +562,10 @@ void main() {
               }),
               200));
       List<GeminiModelInfo> models = await client.listModels();
-      expect(models.map((m) => m.id), ["gemini-flash-latest"]);
+      expect(models.map((m) => (m.id, m.kind)), [
+        ("gemini-flash-latest", GeminiModelKind.text),
+        ("gemini-decision-2", GeminiModelKind.decision),
+      ]);
     });
   });
 }

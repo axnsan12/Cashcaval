@@ -47,10 +47,35 @@ String geminiFileCount(int count) => count == 1
     ? "gemini-file-one".tr()
     : "gemini-files".tr(args: [count.toString()]);
 
-String _modelLine(GeminiRequest request) => "gemini-model-line".tr(args: [
-      request.model,
-      request.temperature.toString(),
-    ]);
+String _modelLine(GeminiRequest request) =>
+    request.modelKind == GeminiModelKind.decision
+        ? "gemini-decision-model-line".tr(args: [request.model])
+        : "gemini-model-line".tr(args: [
+            request.model,
+            request.temperature.toString(),
+          ]);
+
+// The questions of a request that share what a yes and a no mean. Each question goes out with both.
+class _QuestionGroup {
+  _QuestionGroup(this.yes, this.no);
+
+  final String yes;
+  final String no;
+  final List<String> texts = [];
+
+  // What the request sends for the group: the questions, then the meaning of the answers.
+  String get sent => texts.join("\n\n");
+}
+
+List<_QuestionGroup> _questionGroups(List<GeminiQuestion> questions) {
+  Map<(String, String), _QuestionGroup> groups = {};
+  for (GeminiQuestion question in questions) {
+    (groups[(question.yes, question.no)] ??= _QuestionGroup(question.yes, question.no))
+        .texts
+        .add(question.text);
+  }
+  return groups.values.toList();
+}
 
 String _prettySchema(Map<String, Object?> schema) =>
     JsonEncoder.withIndent("  ").convert(schema);
@@ -63,6 +88,19 @@ String promptPreviewText(GeminiRequest request) {
   text.writeln("gemini-instructions".tr());
   text.writeln(request.instructions);
   text.writeln();
+  if (request.questions != null) {
+    text.writeln("gemini-questions".tr());
+    for (_QuestionGroup group in _questionGroups(request.questions!)) {
+      text.writeln(group.sent);
+      text.writeln();
+      text.writeln("gemini-question-yes".tr() + " " + group.yes);
+      text.writeln("gemini-question-no".tr() + " " + group.no);
+      text.writeln();
+    }
+    text.writeln("gemini-response-format".tr());
+    text.write("gemini-answer-probability".tr());
+    return text.toString();
+  }
   text.writeln("gemini-data".tr());
   if (request.data.isEmpty) text.writeln("gemini-none".tr());
   for (int i = 0; i < request.data.length; i++) {
@@ -85,7 +123,8 @@ String promptPreviewText(GeminiRequest request) {
   return text.toString();
 }
 
-// The exact request a Gemini call sends: Instructions, Data, Attachments and the response format.
+// The exact request a Gemini call sends: Instructions, Data, Attachments and the response format. For a
+// decision model, Instructions and Questions.
 // It renders the same GeminiRequest object that GeminiClient encodes.
 class PromptPreviewPage extends StatelessWidget {
   const PromptPreviewPage({required this.request, this.sendLabel, super.key});
@@ -162,42 +201,72 @@ class PromptPreviewContent extends StatelessWidget {
                 .tr(args: [request.instructions.length.toString()]),
           ),
           PromptSentText(text: request.instructions),
-          _SectionHeader(
-            title: "gemini-data".tr(),
-            note: request.data.isEmpty
-                ? "gemini-none".tr()
-                : "gemini-sent-as-text".tr(),
-          ),
-          for (int i = 0; i < request.data.length; i++) ...[
-            if (request.dataLabel(i) != null)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(bottom: 4, top: 2),
-                child: TextFont(
-                  text: request.dataLabel(i)!,
-                  fontSize: 13,
-                  maxLines: 3,
-                  textColor: geminiSecondaryText(context),
+          if (request.questions != null) ...[
+            _SectionHeader(
+              title: "gemini-questions".tr(),
+              note: request.questions!.length.toString(),
+            ),
+            for (_QuestionGroup group in _questionGroups(request.questions!)) ...[
+              PromptSentText(text: group.sent),
+              for ((String, String) answer in [
+                ("gemini-question-yes".tr(), group.yes),
+                ("gemini-question-no".tr(), group.no),
+              ]) ...[
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(bottom: 4, top: 6),
+                  child: TextFont(
+                    text: answer.$1,
+                    fontSize: 13,
+                    maxLines: 3,
+                    textColor: geminiSecondaryText(context),
+                  ),
                 ),
-              ),
-            PromptSentText(text: request.data[i]),
-            SizedBox(height: 8),
+                PromptSentText(text: answer.$2),
+              ],
+              SizedBox(height: 14),
+            ],
+            _SectionHeader(
+              title: "gemini-response-format".tr(),
+              note: "gemini-answer-probability".tr(),
+            ),
+          ] else ...[
+            _SectionHeader(
+              title: "gemini-data".tr(),
+              note: request.data.isEmpty
+                  ? "gemini-none".tr()
+                  : "gemini-sent-as-text".tr(),
+            ),
+            for (int i = 0; i < request.data.length; i++) ...[
+              if (request.dataLabel(i) != null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(bottom: 4, top: 2),
+                  child: TextFont(
+                    text: request.dataLabel(i)!,
+                    fontSize: 13,
+                    maxLines: 3,
+                    textColor: geminiSecondaryText(context),
+                  ),
+                ),
+              PromptSentText(text: request.data[i]),
+              SizedBox(height: 8),
+            ],
+            _SectionHeader(
+              title: "gemini-attachments".tr(),
+              note: request.attachments.isEmpty
+                  ? "gemini-none".tr()
+                  : attachmentCounts.join(", "),
+            ),
+            for (GeminiAttachment attachment in request.attachments)
+              PromptPreviewAttachmentRow(attachment: attachment),
+            _SectionHeader(
+              title: "gemini-response-format".tr(),
+              note: request.responseSchema == null
+                  ? "gemini-plain-text".tr()
+                  : "gemini-json-schema".tr(),
+            ),
+            if (request.responseSchema != null)
+              _SchemaBlock(schema: request.responseSchema!),
           ],
-          _SectionHeader(
-            title: "gemini-attachments".tr(),
-            note: request.attachments.isEmpty
-                ? "gemini-none".tr()
-                : attachmentCounts.join(", "),
-          ),
-          for (GeminiAttachment attachment in request.attachments)
-            PromptPreviewAttachmentRow(attachment: attachment),
-          _SectionHeader(
-            title: "gemini-response-format".tr(),
-            note: request.responseSchema == null
-                ? "gemini-plain-text".tr()
-                : "gemini-json-schema".tr(),
-          ),
-          if (request.responseSchema != null)
-            _SchemaBlock(schema: request.responseSchema!),
         ],
       ),
     );

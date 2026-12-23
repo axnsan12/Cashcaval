@@ -2,12 +2,13 @@ import 'dart:convert';
 
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/gemini/geminiClient.dart';
+import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/gemini/geminiSettings.dart';
 
 // The models the user can pick from: their order, and the list that Gemini gave for the saved key. The
 // device keeps that list until the key changes (saveGeminiKey). It is stored in SharedPreferences under
 // geminiModelListPreference, outside the settings, so it stays out of backups and sync:
-// {"loadedAt": ISO date, "models": [{"id": …, "name": …}]}.
+// {"loadedAt": ISO date, "models": [{"id": …, "name": …, "kind": …}]}. A text model has no kind there.
 
 // The model list of the saved key, as Gemini gave it at loadedAt.
 class GeminiModelList {
@@ -15,6 +16,12 @@ class GeminiModelList {
 
   final List<GeminiModelInfo> models;
   final DateTime loadedAt;
+
+  // Returns the models of one kind.
+  List<GeminiModelInfo> of(GeminiModelKind kind) => [
+        for (GeminiModelInfo model in models)
+          if (model.kind == kind) model,
+      ];
 }
 
 final RegExp _numberedModel = RegExp(r"^gemini-(\d+(?:\.\d+)*)(?=-|$)");
@@ -39,15 +46,17 @@ int _compareVersions(List<int> a, List<int> b) {
 
 // Orders models for the model sheet: the default model first, then gemini-<number> from the highest
 // number down, then the others. Models with the same number, and the others, go by ID. Gemini's list
-// has no release dates to sort by. The default model is there even when `models` lacks it.
-List<GeminiModelInfo> sortGeminiModels(Iterable<GeminiModelInfo> models) {
-  int rank(GeminiModelInfo model) => model.id == defaultGeminiModel
+// has no release dates to sort by. The default model of `kind` is there even when `models` lacks it.
+List<GeminiModelInfo> sortGeminiModels(Iterable<GeminiModelInfo> models,
+    {GeminiModelKind kind = GeminiModelKind.text}) {
+  String standard = defaultModelOf(kind);
+  int rank(GeminiModelInfo model) => model.id == standard
       ? 0
       : _versionOf(model.id) != null
           ? 1
           : 2;
   Map<String, GeminiModelInfo> byId = {
-    defaultGeminiModel: const GeminiModelInfo(id: defaultGeminiModel),
+    standard: GeminiModelInfo(id: standard, kind: kind),
     for (GeminiModelInfo model in models) model.id: model,
   };
   return byId.values.toList()
@@ -74,6 +83,9 @@ GeminiModelList? savedGeminiModels() {
           GeminiModelInfo(
             id: model["id"] as String,
             displayName: model["name"] as String?,
+            kind: model["kind"] == GeminiModelKind.decision.name
+                ? GeminiModelKind.decision
+                : GeminiModelKind.text,
           ),
       ],
     );
@@ -101,6 +113,7 @@ Future<GeminiModelList> loadGeminiModels({DateTime? now}) async {
             {
               "id": model.id,
               if (model.displayName != null) "name": model.displayName,
+              if (model.kind != GeminiModelKind.text) "kind": model.kind.name,
             },
         ],
       }),

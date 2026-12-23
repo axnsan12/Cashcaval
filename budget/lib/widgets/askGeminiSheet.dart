@@ -103,14 +103,16 @@ Future<GeminiAnswer<T>?> askGemini<T>(
   GeminiSheetError? Function(Object error, GeminiRequest request)? describeError,
   String? subtitle,
   String? instructionsSummary,
+  String? questionsSummary,
   String? attachmentsNote,
   List<GeminiSendOption> options = const [],
   bool offerDontAskAgain = false,
   String? initialModel,
+  GeminiModelKind modelKind = GeminiModelKind.text,
   Widget Function(BuildContext context, GeminiRequest request)? detailsBuilder,
 }) async {
   GeminiPurpose purpose = buildRequest(
-          _initialOptions(options), initialModel ?? currentGeminiModel())
+          _initialOptions(options), initialModel ?? currentModelOf(modelKind))
       .purpose;
   // The sheet opens at the height of its content, and the content depends on the key.
   bool hasKey = await readGeminiKey() != null;
@@ -133,12 +135,14 @@ Future<GeminiAnswer<T>?> askGemini<T>(
       describeError: describeError,
       subtitle: subtitle,
       instructionsSummary: instructionsSummary,
+      questionsSummary: questionsSummary,
       attachmentsNote: attachmentsNote,
       options: options,
       offerDontAskAgain: offerDontAskAgain,
       sendNow: sendNow,
       hasKey: hasKey,
       initialModel: initialModel,
+      modelKind: modelKind,
       detailsBuilder: detailsBuilder,
     ),
     canDismiss: () => !(sheet.currentState?.asking ?? sendNow),
@@ -163,12 +167,14 @@ class AskGeminiSheet extends StatefulWidget {
     this.describeError,
     this.subtitle,
     this.instructionsSummary,
+    this.questionsSummary,
     this.attachmentsNote,
     this.options = const [],
     this.offerDontAskAgain = false,
     this.sendNow = false,
     this.hasKey,
     this.initialModel,
+    this.modelKind = GeminiModelKind.text,
     this.detailsBuilder,
     super.key,
   });
@@ -185,6 +191,8 @@ class AskGeminiSheet extends StatefulWidget {
   final String? subtitle;
   // What the instructions ask for, in a few words. The row shows their length without it.
   final String? instructionsSummary;
+  // What the questions are about, when a decision model answers the request.
+  final String? questionsSummary;
   // How the attachments were prepared, such as "Resized to 1600 px, no location data".
   final String? attachmentsNote;
   final List<GeminiSendOption> options;
@@ -195,6 +203,8 @@ class AskGeminiSheet extends StatefulWidget {
   final bool? hasKey;
   // The model the sheet starts with, when it is not the one in the Gemini settings.
   final String? initialModel;
+  // The kind of model that answers the request.
+  final GeminiModelKind modelKind;
   // Shows what the request carries in more detail than its one-line rows, such as the sample rows.
   // Called again when an option changes the request.
   final Widget Function(BuildContext context, GeminiRequest request)? detailsBuilder;
@@ -232,7 +242,8 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
   Timer? fitTimer;
 
   GeminiRequest buildRequest() =>
-      widget.buildRequest(optionValues, pickedModel ?? currentGeminiModel());
+      widget.buildRequest(
+          optionValues, pickedModel ?? currentModelOf(widget.modelKind));
 
   bool get asking => running != null;
 
@@ -408,6 +419,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
       GeminiModelSheet(
         hasKey: hasKey == true,
         current: request.model,
+        kind: widget.modelKind,
         subtitle: "gemini-model-for-request".tr(),
       ),
     );
@@ -460,6 +472,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
           GeminiSendList(
             request: current,
             instructionsSummary: widget.instructionsSummary,
+            questionsSummary: widget.questionsSummary,
             attachmentsNote: widget.attachmentsNote,
             onPickModel: pickModel,
           ),
@@ -719,11 +732,13 @@ class _GeminiErrorCard extends StatelessWidget {
   }
 }
 
-// The parts of a request, one row each: attachments, instructions, each data part and the model.
+// The parts of a request, one row each: attachments, instructions, each data part, the questions and the
+// model.
 class GeminiSendList extends StatelessWidget {
   const GeminiSendList({
     required this.request,
     this.instructionsSummary,
+    this.questionsSummary,
     this.attachmentsNote,
     this.onPickModel,
     super.key,
@@ -731,6 +746,7 @@ class GeminiSendList extends StatelessWidget {
 
   final GeminiRequest request;
   final String? instructionsSummary;
+  final String? questionsSummary;
   final String? attachmentsNote;
   // Opens the model sheet. The model's row is a button with it.
   final VoidCallback? onPickModel;
@@ -789,10 +805,20 @@ class GeminiSendList extends StatelessWidget {
           title: request.dataLabel(i) ?? "gemini-text-part".tr(),
           description: request.data[i].split("\n").first,
         ),
+      if (request.questions != null)
+        GeminiSendRow(
+          key: ValueKey("gemini-send-questions"),
+          icon: outlined ? Icons.quiz_outlined : Icons.quiz_rounded,
+          title: "gemini-questions".tr(),
+          description:
+              questionsSummary ?? request.questions!.length.toString(),
+        ),
       GeminiSendRow(
         icon: outlined ? Icons.auto_awesome_outlined : Icons.auto_awesome_rounded,
         key: ValueKey("gemini-send-model"),
-        title: "gemini-model".tr(),
+        title: request.modelKind == GeminiModelKind.decision
+            ? "gemini-decision-model".tr()
+            : "gemini-model".tr(),
         description: request.model,
         onTap: onPickModel,
       ),

@@ -14,10 +14,18 @@ const List<String> suggestedGeminiModels = [
   "gemini-flash-latest",
 ];
 
+// The decision model that answers yes/no questions, and the others offered before the list is loaded.
+const String defaultDecisionModel = "gemini-decision-2";
+const List<String> suggestedDecisionModels = [
+  "gemini-decision-2",
+  "gemini-decision-1",
+];
+
 // Settings keys. Consent and the skipped sheets belong to this device: restores and sync keep this
-// device's values (settings.dart lists them as device settings). They also keep a model that was picked
-// on this device (keepGeminiModel).
+// device's values (settings.dart lists them as device settings). They also keep the models that were
+// picked on this device (keepGeminiModel).
 const String geminiModelSetting = "geminiModel";
+const String geminiDecisionModelSetting = "geminiDecisionModel";
 const String geminiConsentSetting = "geminiConsent";
 const String geminiSheetSkippedSetting = "geminiSheetSkipped";
 
@@ -37,17 +45,38 @@ String geminiPurposeName(GeminiPurpose purpose) {
   }
 }
 
-String currentGeminiModel([Map<String, dynamic>? settings]) {
-  Object? model = (settings ?? appStateSettings)[geminiModelSetting];
+String _modelSettingOf(GeminiModelKind kind) => switch (kind) {
+      GeminiModelKind.text => geminiModelSetting,
+      GeminiModelKind.decision => geminiDecisionModelSetting,
+    };
+
+String defaultModelOf(GeminiModelKind kind) => switch (kind) {
+      GeminiModelKind.text => defaultGeminiModel,
+      GeminiModelKind.decision => defaultDecisionModel,
+    };
+
+List<String> suggestedModelsOf(GeminiModelKind kind) => switch (kind) {
+      GeminiModelKind.text => suggestedGeminiModels,
+      GeminiModelKind.decision => suggestedDecisionModels,
+    };
+
+// Returns the model of `kind` in the Gemini settings.
+String currentModelOf(GeminiModelKind kind, [Map<String, dynamic>? settings]) {
+  Object? model = (settings ?? appStateSettings)[_modelSettingOf(kind)];
   return model is String && model.trim().isNotEmpty
       ? model.trim()
-      : defaultGeminiModel;
+      : defaultModelOf(kind);
 }
 
-Future<void> setGeminiModel(String model) async {
-  await updateSettings(geminiModelSetting, model.trim(),
-      updateGlobalState: false);
-}
+Future<void> setModelOf(GeminiModelKind kind, String model) =>
+    updateSettings(_modelSettingOf(kind), model.trim(),
+        updateGlobalState: false);
+
+String currentGeminiModel([Map<String, dynamic>? settings]) =>
+    currentModelOf(GeminiModelKind.text, settings);
+
+Future<void> setGeminiModel(String model) =>
+    setModelOf(GeminiModelKind.text, model);
 
 Future<String?> readGeminiKey() async {
   String? key = await secretStore.read(geminiApiKeySecret);

@@ -1218,6 +1218,62 @@ void main() {
       expect(picked, "gemini-custom-001");
     });
 
+    testWidgets('the decision model has a row and a list of its own', (tester) async {
+      store.values[geminiApiKeySecret] = testKey;
+      await pumpSettings(tester);
+      Finder row = find.byKey(ValueKey("gemini-decision-model-row"));
+      expect(find.descendant(of: row, matching: find.text("gemini-decision-2")), findsOneWidget);
+      gemini.respond = (_) => http.Response(
+          jsonEncode({
+            "models": [
+              {
+                "name": "models/gemini-4-helium",
+                "supportedGenerationMethods": ["generateContent"],
+              },
+              {
+                "name": "models/gemini-decision-3",
+                "supportedGenerationMethods": ["createDecision"],
+              },
+            ],
+          }),
+          200);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(shownModels(tester), ["gemini-decision-2", "gemini-decision-1"]);
+      await tester.tap(find.text("Load Models for This Key"));
+      await settle(tester);
+      expect(shownModels(tester), ["gemini-decision-2", "gemini-decision-3"]);
+      await tester.tap(find.byKey(ValueKey("gemini-model-gemini-decision-3")));
+      await tester.pumpAndSettle();
+      expect(currentModelOf(GeminiModelKind.decision), "gemini-decision-3");
+      expect(currentGeminiModel(), defaultGeminiModel, reason: "the text model stays");
+
+      // The text model's list has no decision model.
+      await tester.tap(find.byKey(ValueKey("gemini-model-row")));
+      await tester.pumpAndSettle();
+      expect(shownModels(tester), ["gemini-flash-lite-latest", "gemini-4-helium"]);
+      await tester.tap(find.byKey(ValueKey("gemini-model-gemini-4-helium")));
+      await tester.pumpAndSettle();
+      expect(currentModelOf(GeminiModelKind.decision), "gemini-decision-3");
+    });
+
+    testWidgets('a model list from before decision models offers the known ones', (tester) async {
+      phone(tester);
+      store.values[geminiApiKeySecret] = testKey;
+      gemini.respond = (_) => http.Response(modelList(["gemini-4-helium"]), 200);
+      await tester.runAsync(loadGeminiModels);
+      await runSheet(
+          tester,
+          GeminiModelSheet(
+              hasKey: true, current: defaultDecisionModel, kind: GeminiModelKind.decision),
+          act: () async {
+        expect(find.text("Decision Model"), findsOneWidget);
+        expect(shownModels(tester), ["gemini-decision-2", "gemini-decision-1"]);
+        expect(find.byKey(ValueKey("gemini-refresh-models")), findsOneWidget);
+        await tester.tap(find.text("gemini-decision-1"));
+      });
+    });
+
     testWidgets('a picked model shows on the page and holds after a restart',
         (tester) async {
       store.values[geminiApiKeySecret] = testKey;
@@ -1390,11 +1446,16 @@ void main() {
         <String, dynamic>{"theme": "light", geminiModelSetting: ""},
         <String, dynamic>{"theme": "light", geminiModelSetting: "gemini-2.0-flash"},
       ]) {
-        await loadTestSettings({geminiModelSetting: "gemini-4-helium"});
-        expect(currentGeminiModel(settingsAfterRestore(appStateSettings, other)),
-            "gemini-4-helium");
+        await loadTestSettings({
+          geminiModelSetting: "gemini-4-helium",
+          geminiDecisionModelSetting: "gemini-decision-1",
+        });
+        Map<String, dynamic> restored = settingsAfterRestore(appStateSettings, other);
+        expect(currentGeminiModel(restored), "gemini-4-helium");
+        expect(currentModelOf(GeminiModelKind.decision, restored), "gemini-decision-1");
         await restoreSyncedSettings(jsonEncode({...await getDefaultPreferences(), ...other}));
         expect(currentGeminiModel(), "gemini-4-helium");
+        expect(currentModelOf(GeminiModelKind.decision), "gemini-decision-1");
       }
 
       // A device without a pick of its own takes the other one's.

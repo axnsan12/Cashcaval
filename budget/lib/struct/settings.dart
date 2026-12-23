@@ -439,13 +439,13 @@ void keepTrueSettings(
   }
 }
 
-// Keeps the Gemini model picked on this device. It goes with this device's key, which stays too. A device
-// where no model was picked takes the one in the restored settings.
+// Keeps the Gemini models picked on this device. They go with this device's key, which stays too. A
+// device where no model of a kind was picked takes the one in the restored settings.
 void keepGeminiModel(
     Map<String, dynamic> restored, Map<String, dynamic> deviceSettings) {
-  Object? model = deviceSettings[geminiModelSetting];
-  if (model is String && model.trim().isNotEmpty) {
-    restored[geminiModelSetting] = model;
+  for (String key in [geminiModelSetting, geminiDecisionModelSetting]) {
+    Object? model = deviceSettings[key];
+    if (model is String && model.trim().isNotEmpty) restored[key] = model;
   }
 }
 

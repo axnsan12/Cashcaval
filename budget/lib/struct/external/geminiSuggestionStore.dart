@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' show max;
 
 import 'package:budget/struct/external/geminiReconcile.dart';
+import 'package:budget/struct/external/reconcilePairs.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -61,46 +62,56 @@ class MemorySuggestionStorage implements SuggestionStorage {
   Future<void> write(String value) async => json = value;
 }
 
-// What one request asked about, for the header of the suggestions page.
+// What one request asked about and what the rows explain, for the head of the suggestions page.
 class ReconcileRun {
   const ReconcileRun({
     required this.at,
     required this.bankRows,
     required this.cashcavalRows,
-    required this.dropped,
+    required this.asked,
+    required this.missing,
+    required this.breakdown,
     this.difference,
-    this.summary,
   });
 
   final DateTime at;
   final int bankRows;
   final int cashcavalRows;
-  // How many of Gemini's suggestions failed the checks.
-  final int dropped;
+  // How many questions Gemini answered. 0 when no amounts fit, and Gemini wasn't asked.
+  final int asked;
+  // The keys of the bank rows that no suggestion found an entry for.
+  final List<String> missing;
+  final ReconcileBreakdown breakdown;
+  // The bank's balance minus Cashcaval's, or null when no difference was known.
   final double? difference;
-  // Gemini's explanation of the difference, as ReconcileOutcome.summary holds it.
-  final String? summary;
 
   Map<String, Object?> toJson() => {
         "at": at.millisecondsSinceEpoch,
         "bank": bankRows,
         "cashcaval": cashcavalRows,
-        "dropped": dropped,
+        "asked": asked,
+        "missing": missing,
+        "breakdown": breakdown.toJson(),
         if (difference != null) "difference": difference,
-        if (summary != null) "summary": summary,
       };
 
+  // Reads what `toJson` wrote. Returns null for anything else.
   static ReconcileRun? fromJson(Object? json) {
-    if (json is! Map || json["at"] is! int) return null;
+    if (json is! Map) return null;
+    ReconcileBreakdown? breakdown = ReconcileBreakdown.fromJson(json["breakdown"]);
+    if (breakdown == null || json["at"] is! int) return null;
     return ReconcileRun(
       at: DateTime.fromMillisecondsSinceEpoch(json["at"] as int),
       bankRows: json["bank"] is int ? json["bank"] as int : 0,
       cashcavalRows: json["cashcaval"] is int ? json["cashcaval"] as int : 0,
-      dropped: json["dropped"] is int ? json["dropped"] as int : 0,
+      asked: json["asked"] is int ? json["asked"] as int : 0,
+      missing: [
+        if (json["missing"] is List)
+          for (Object? key in json["missing"] as List)
+            if (key is String) key,
+      ],
+      breakdown: breakdown,
       difference: json["difference"] is num ? (json["difference"] as num).toDouble() : null,
-      summary: json["summary"] is String && (json["summary"] as String).isNotEmpty
-          ? json["summary"] as String
-          : null,
     );
   }
 }

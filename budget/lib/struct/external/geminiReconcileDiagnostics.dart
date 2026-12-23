@@ -8,7 +8,7 @@ import 'package:budget/struct/gemini/geminiRequest.dart';
 
 // The diagnostics of a reconciliation request (docs/diagnostics.md, docs/features/external-accounts.md
 // §7.8). An attempt keeps what was sent to Gemini and what came back, so that a request whose answer
-// fails the checks again and again can be sent to the developers. The bundle is built only for the
+// can't be read again and again can be sent to the developers. The bundle is built only for the
 // confirmation sheet and sent only when the user confirms.
 //
 // An attempt lives in memory, for the latest request of each account. It is never written to disk,
@@ -41,19 +41,16 @@ class ReconcileAttempt {
   final DateTime at;
   // The answer as Gemini returned it. Null when no answer came.
   final String? answerText;
-  // What the checks made of the answer. Null when the call or the reading of the answer failed.
+  // What the device made of the answer. Null when the call or the reading of the answer failed.
   final ReconcileOutcome? outcome;
   // The failure of the call or of the reading of the answer.
   final Object? error;
 
-  // Whether this attempt is worth sending: the call failed on the answer's shape, or the checks
-  // dropped suggestions.
-  bool get hasProblem {
-    Object? e = error;
-    if (e is GeminiException) return e.kind == GeminiErrorKind.malformedAnswer;
-    if (e != null) return false;
-    return (outcome?.dropped ?? 0) > 0;
-  }
+  // Whether this attempt is worth sending: Gemini answered, but not in the shape asked for.
+  bool get hasProblem => switch (error) {
+        GeminiException e => e.kind == GeminiErrorKind.malformedAnswer,
+        _ => false,
+      };
 }
 
 // The latest attempt of each account.
@@ -69,8 +66,12 @@ class ReconcileAttempts {
 
 ReconcileAttempts reconcileAttempts = ReconcileAttempts();
 
-// The text of `request` as it was sent: the instructions, then each data part.
-String reconcileRequestText(GeminiRequest request) => [request.instructions, ...request.data].join("\n\n");
+// The text of `request` as it was sent: what the questions are about, then each question.
+String reconcileRequestText(GeminiRequest request) => [
+      request.instructions,
+      for (GeminiQuestion q in request.questions ?? const [])
+        "${q.id}: ${q.text}\nYes: ${q.yes}\nNo: ${q.no}",
+    ].join("\n\n");
 
 // Builds the bundle of `attempt`: a report with the counts and the outcome of each check, the request
 // as sent, and the answer as received.
@@ -86,6 +87,7 @@ DiagnosticsBundle buildReconcileDiagnostics(ReconcileAttempt attempt, {Diagnosti
   report.facts["otherRows"] = attempt.otherRows;
   report.facts["hadDifference"] = attempt.hadDifference;
   report.facts["hidden"] = attempt.hidden;
+  report.facts["questions"] = attempt.request.questions?.length ?? 0;
   report.add(DiagnosticsStage("request", ok: true, data: {"characters": reconcileRequestText(attempt.request).length}));
   Object? error = attempt.error;
   if (error != null) {
@@ -100,15 +102,9 @@ DiagnosticsBundle buildReconcileDiagnostics(ReconcileAttempt attempt, {Diagnosti
     ReconcileOutcome? outcome = attempt.outcome;
     if (outcome != null) {
       report.add(DiagnosticsStage(
-        "checks",
-        ok: outcome.dropped == 0,
-        detail: outcome.dropped == 0 ? null : "${outcome.dropped} suggestions failed a check.",
-        data: {
-          "kept": outcome.suggestions.length,
-          "dropped": outcome.dropped,
-          "repeated": outcome.repeated,
-          "summary": outcome.summary != null,
-        },
+        "pairing",
+        ok: true,
+        data: {"suggestions": outcome.suggestions.length, "missing": outcome.missing.length},
       ));
     }
   }

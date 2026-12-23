@@ -24,7 +24,7 @@ own page, settings-row and popup widgets.
 
 ## 2. Which requests have a prompt
 
-Every Gemini request has one system prompt (`GeminiRequest.instructions`). The page lists each kind
+Every request to a text model has one system prompt (`GeminiRequest.instructions`). The page lists each kind
 of request that Cashcaval sends, in the order of `builtInGeminiPrompts`:
 
 | Kind (`GeminiPurpose`) | Name on the page | Built-in prompt |
@@ -32,11 +32,14 @@ of request that Cashcaval sends, in the order of `builtInGeminiPrompts`:
 | `receipt` | Receipt Scan | `receiptInstructions` |
 | `statementTemplate` | Statement Template | `statementTemplateInstructions` |
 | `scanTemplate` | Scan template | `scanTemplateInstructions` |
-| `reconcile` | Reconcile Rows | `reconcileInstructions` |
 
 A kind joins `builtInGeminiPrompts` in `struct/gemini/geminiPrompts.dart` when its feature starts
 sending requests. The page then lists it with no further change. Each entry carries the built-in text,
 a name and a one-sentence description (translation keys).
+
+Reconciliation (`reconcile`) has no prompt on the page. It asks a decision model yes/no questions, and
+their wording decides what a probability means ([external-accounts.md](external-accounts.md) §7.8). A
+prompt that a user saved for it in an earlier version is ignored.
 
 Only the system prompt is editable. The data parts (category names, sample rows), the attachments, the
 response schema and the temperature stay Cashcaval's. The model is a choice of its own (§3.1). The
@@ -99,8 +102,14 @@ Both rows open the same model sheet:
 - The model in use has a tick. When the list lacks it, it comes first.
 - "Other model ID" takes any ID.
 
-The default is an ordinary setting, `geminiModel`, but it goes with the key, which never leaves the
-device. A restore and the first sync after signing in therefore keep a model that was picked on this
+**The decision model.** Reconciliation needs a model that answers yes/no questions, which no text model
+does. The Decision Model row under Model holds it, `gemini-decision-2` until the user picks another, and
+the Decision Model row of the Ask Gemini sheet picks one for a single request. Both open the same model
+sheet, which then lists only decision models: `gemini-decision-2` and `gemini-decision-1` before a list is
+loaded, or when the kept list has none because an earlier version loaded it.
+
+The defaults are ordinary settings, `geminiModel` and `geminiDecisionModel`, but they go with the key, which
+never leaves the device. A restore and the first sync after signing in therefore keep a model that was picked on this
 device, and bring one only to a device where none was picked.
 
 ## 4. Storage

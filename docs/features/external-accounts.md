@@ -881,27 +881,36 @@ the link into a `confirmed` decision, so the dismissal stays with it. Link one a
 date" moves the account's Match from.
 
 **Gemini's suggestions** (EA-46). From Unmatched ("Ask Gemini") or from a balance check that no
-small set explains (EA-32), the user can ask Gemini to pair what the engine could not:
+small set explains (EA-32), the user can ask Gemini about the rows that no link settles yet:
 
-- The request holds the unmatched external transactions and the unlinked Cashcaval entries (§9) after
-  the balance anchor (at most 100 of each, nearest first), pseudonymised as §11.2 says, and the
-  difference to explain. Rows that the Suggested segment already proposes an entry for stay out, on
-  both sides. For "transactions in the wrong account", the request adds the unlinked transactions of
-  other accounts in the same currency whose amount equals an unmatched bank row's, and nothing else of
-  those accounts. An equal number in another currency is another amount, and Move keeps the number. The
-  dialog shows the terms, the switch "Hide Names and Numbers" (on for every request) and a "See prompt"
-  link (EA-45). With the switch off, the texts go out as they are, because hidden data can make the answer worse, above all for nicknames.
+- Cashcaval compares the unlinked external transactions with the unlinked Cashcaval entries (§9) after
+  the balance anchor (at most 100 of each, nearest first), and finds every combination whose amounts and
+  dates fit (§7.8). That includes the rows with an entry in the Suggested segment: the matcher proposes
+  an entry of the same amount whatever the texts say (§7.4.2), so a suggestion can be wrong, or two of them
+  crossed, and only the texts tell. A question about texts can't judge the matcher's other proposals (another
+  amount, a transfer, an unpaid bill, a split, a refund), so their rows stay out, on both sides.
+  For "transactions in the wrong account", it also looks at the unlinked transactions of other accounts in
+  the same currency whose amount equals an unmatched bank row's. An equal number in another currency is
+  another amount, and Move keeps the number.
+- Gemini judges the texts alone: one yes/no question per combination, without amounts or dates, with names
+  hidden as §11.2 says. The Ask Gemini sheet shows how many possible matches there are, the terms, the
+  switch "Hide Names and Numbers" (on for every request), the decision model and a "See prompt" link
+  (EA-45). With the switch off, the texts go out as they are, because hidden data can make the answer
+  worse, above all for nicknames. When no amounts fit, nothing is sent, and the page opens at once.
 - When suggestions from an earlier request are still on the device, "Ask Gemini" first offers to open
   them or to ask again. The page has an "Ask Gemini again" button as well.
-- Cashcaval validates the answer (§7.8): every ID exists, each row is used once, amounts add up. It
-  shows only what passes, each card marked "Gemini" with Gemini's reason in its own words. Above the
-  cards sits Gemini's summary of why the balances differ, in its own words and marked as not checked
-  by Cashcaval ("Gemini's own words. Cashcaval checks only the suggestions below."). The cards are:
-  links
-  ("same payment, 2 days apart"), groups, duplicates in Cashcaval, rows missing from Cashcaval, and
-  transactions in the wrong account.
-- Each card needs its own confirmation: Link, Add, Move, or "Delete one…", which asks which entry
-  and confirms before deleting. A confirmed card writes the same decision the queue's own action
+- The page has a card for each combination that Gemini is at least 50% sure of, marked "Gemini", with a
+  reason in Cashcaval's words: "Same amount, 2 days apart. Gemini is 94% sure of the match." The kinds are
+  links ("same payment"), groups, duplicates in Cashcaval, and transactions in the wrong account.
+- Above the cards, when a balance difference is known, Cashcaval explains it itself: how much more or less
+  the bank shows, then one line each, with a count and a sum, for transactions entered twice, transactions
+  in another account, bank rows without a transaction and transactions without a bank row, and last
+  what stays unexplained. It describes the moment of the request and doesn't follow later confirmations.
+- The bank rows that no card covers share one card below: how many still have no sure match, with a button
+  that opens the review queue, where they are linked or added.
+- Each card needs its own confirmation: Link, Move, or "Delete one…", which asks which entry
+  and confirms before deleting. When one of the two entries is linked already, the card says so, and
+  "Delete Extra" deletes the other after the same confirmation. A confirmed card writes the same decision the queue's own action
   writes, with the note "Suggested by Gemini". Reject hides that suggestion for good.
 - Nothing is written before a confirmation, and a card is checked again against the current rows
   when it is confirmed: when a row was linked or deleted meanwhile, the card says so and goes away.
@@ -1035,7 +1044,8 @@ the source; the rows below them go with the parent (§6.5).
 | Accessibility service turned off | Scan source | "Scanning is off in Android's settings." | Turn on |
 | API key rejected (HTTP 401) | Source | "The Splitwise key no longer works." | Paste a new key |
 | Gemini HTTP 402, 429 or invalid key | Where Gemini was asked | "Gemini refused: this project has prepaid billing and no credit left" (402), "too many requests" (429), "key not valid" | On the Ask Gemini sheet: Send again, or Open Gemini Settings |
-| Gemini's answer fails validation | Where Gemini was asked | "Gemini's answer didn't check out, so Cashcaval didn't use it: 2 suggested links name rows that don't exist." | Try again, or go on without it |
+| Gemini's limit per minute (HTTP 429 that names a minute) | Where Gemini was asked | "Gemini's limit per minute is used up. Wait a minute, then send again." | Send again |
+| Gemini's answer can't be read | Where Gemini was asked | "Gemini's answer couldn't be read, so Cashcaval didn't use it." | Send again; for a reconciliation also Send to the developers |
 | Secrets missing on this device (restored backup) | Source | "Set up on this device to keep updating." | Set up |
 
 ### 5.10 Platforms
@@ -2217,17 +2227,24 @@ class GeminiRequest {
   final String instructions; // the system instruction
   final List<String> data; // text parts: sample rows, rows to pair, context lines
   final List<GeminiAttachment> attachments; // name, MIME type, bytes; empty for scans
+  final List<GeminiQuestion>? questions; // for a decision model, which gets them and the instructions
   final Map<String, Object?> responseSchema;
   final String model;
   final double temperature;
 }
 ```
 
-- `GeminiClient.send(GeminiRequest)` is the only code that turns a request into an HTTP body. No
-  builder writes JSON for the API itself.
-- Each builder takes its instructions from `geminiPrompt(purpose)`. Each kind adds its built-in
-  prompt to `builtInGeminiPrompts`, and the user can change it on the Gemini Prompts page
-  ([gemini-prompts.md](gemini-prompts.md)).
+- `GeminiClient.encodeBody` is the only code that turns a request into an HTTP body. No builder writes
+  JSON for the API itself. `GeminiClient.send` asks a text model, and `GeminiClient.decide` asks a decision
+  model.
+- **Two kinds of model.** A text model writes an answer (`generateContent`). A decision model answers
+  yes/no questions, each with a probability, and writes nothing (`POST /v1beta/decisions`).
+  Reconciliation uses a decision model, everything else a text model. Each kind has its own model in the
+  Gemini settings ([gemini-prompts.md](gemini-prompts.md) §3.1).
+- A request for a text model takes its instructions from `geminiPrompt(purpose)`. Each kind adds its
+  built-in prompt to `builtInGeminiPrompts`, and the user can change it on the Gemini Prompts page
+  ([gemini-prompts.md](gemini-prompts.md)). The questions of a decision request can't be edited, because
+  their wording decides what a probability means.
 - `askGemini` (`widgets/askGeminiSheet.dart`) shows the sheet and sends the request while the sheet
   stays open. While Gemini works, the sheet shows a progress bar and Cancel, after 3 seconds the
   elapsed seconds, and after 15 seconds that Gemini is taking longer than usual. After an error, Cancel or Back it is as it was
@@ -2237,8 +2254,9 @@ class GeminiRequest {
   the sheet, such as one that a notification opened, waits until the user is back on the sheet.
 - **Prompt Preview** (EA-45) renders the same object in three sections: Instructions, Data (each
   text part as it will be sent) and Attachments (name, type, size and, for images, pixel size; "None"
-  when empty). The page scrolls; Copy copies all of it as plain text. The composite plan's receipt
-  scan uses the same object, sheet and page.
+  when empty). For a decision request the sections are Instructions and Questions: every question as it
+  is sent, and under the questions that share them, what a yes and a no mean. The page scrolls; Copy
+  copies all of it as plain text. The composite plan's receipt scan uses the same object, sheet and page.
 - A test builds each kind of request, serialises it through the client's body encoder, and checks
   that every text part and attachment in the body appears in the preview, and nothing else.
 
@@ -2313,11 +2331,21 @@ required, and a figure that the statement doesn't print is null.
 
 **Suggestions for unmatched rows** (EA-46):
 
-- Data: the difference to explain (bank minus Cashcaval), and the unmatched external transactions and
-  unlinked Cashcaval entries after the anchor (at most 100 each, nearest first), each as one line
-  `token | day | amount | text`. The token is `x1…` for a bank row, `c1…` for an entry of the account and
-  `o1…` for a transaction of another account, instead of the key. The day counts from the anchor day
-  instead of the date. The text is at most 80 characters.
+- **Combinations** (`reconcilePairs.dart`). The device compares the rows and lists every combination that
+  the amounts and the dates allow. Amounts are compared in minor units.
+  - A link: a bank row and an entry with the same amount, at most 12 days apart, as far as the matcher
+    looks (§7.4.2).
+  - A wrong account: a bank row and a transaction of another account in the same currency, likewise.
+  - A duplicate: two entries with the same amount, at most a day apart, when the bank has fewer unlinked
+    rows of that amount than Cashcaval has entries. The first of them can be linked: the matcher links one of
+    two equal entries by itself, and the other is left over.
+  - A group: two or three bank rows, at most 3 days apart, whose amounts add up to an entry's.
+  - A combination that the user rejected before is left out.
+- **Questions.** The request has one yes/no question per combination, with the texts of its rows (at most
+  80 characters each) and what a yes and a no mean, after a few sentences on what the rows are. Rows that
+  fit nothing, amounts, dates and the difference are not sent. A question takes about 100 tokens, and the
+  free tier allows 50,000 a minute, so a request asks at most 400, from the nearest bank row on, and the
+  sheet says how many there are in all.
 - Hidden: names of people become placeholders ("Person 1"), and long numbers become other numbers. A
   person or a number has the same replacement in every row, so Gemini still sees which rows share one,
   and the request says that they are hidden.
@@ -2334,26 +2362,18 @@ required, and a figure that the statement doesn't print is null.
   - A leak check refuses to send while the text of a row holds a known person's name. It runs when the
     request is built and again in the send path.
   - The user can turn hiding off for a request with "Hide Names and Numbers". The texts then go out as
-    they are, the request says that nothing is hidden, and the leak check doesn't run. The tokens, the
-    day numbers and the choice of rows stay the same.
-- The answer: a list of suggestions, each a kind (`link`, `group`, `duplicate`, `missing`,
-  `wrong_account`), the tokens it uses, a reason, and optionally the amount it explains, and after
-  them a `summary`: two to four plain sentences for the user about why the balances differ, naming
-  the causes the suggestions cover and what they leave unexplained. The response schema lists the
-  kinds and the request's tokens, and asks for the summary after the suggestions. Cashcaval trims the
-  summary to 700 characters and puts the people's names back, on the device only. It does not check
-  the summary against the rows, and the page says so. The summary is kept with the saved run (§6.6)
-  and shown above the cards.
-- Validation, on-device: every token exists; no row appears in two suggestions; a link or group adds
-  up within half a minor unit; a duplicate's two Cashcaval rows have the same amount and dates at most a
-  day apart; a claimed explanation of the difference equals the suggestion's own effect on the balance
-  (§7.5.2: adding a bank row adds its amount, deleting an entry removes it, moving an entry in adds it).
-  Suggestions that fail are dropped and counted ("2 of Gemini's suggestions didn't check out").
-  Suggestion shapes: a link has one bank row and one entry; a group has two or more bank rows and one
-  entry; a duplicate has two entries and optionally the bank row they match; missing has one bank row;
-  wrong account has one bank row and one entry of another account in the same currency. Cashcaval
-  computes what a suggestion explains itself, so a card never shows Gemini's arithmetic.
-- What passes is shown in EA-46 and kept on the device (§6.6). Confirming one writes the same
+    they are, and the leak check doesn't run. The combinations stay the same.
+- **The answer** is a probability per question. Combinations below 50% are dropped. That limit was measured
+  on invented rows with this wording, for both `gemini-decision-2` and `gemini-decision-1`, so changing the
+  wording means measuring again. An answer that leaves out a question is not used.
+- **Picking.** Among the rest, the device takes the set in which no row appears twice and the certainty of
+  all covered rows adds up to the most. Between equal texts the closest days win. A duplicate takes along
+  the bank row that fits one of its entries, so deleting the other entry links the one that stays.
+- **Explaining the difference.** The bank's balance less Cashcaval's is the sum of the bank rows that
+  Cashcaval lacks less the entries that the bank lacks, when everything else agrees. The device splits it
+  into the duplicates, the wrong accounts, the bank rows left over and the entries left over, each with its
+  effect on the balance (§7.5.2), and shows the rest as not explained.
+- The suggestions are shown in EA-46 and kept on the device (§6.6). Confirming one writes the same
   decision as the queue's own action, with the note "Suggested by Gemini". Rejecting one stores its
   fingerprint (kind and the rows' keys), so the same suggestion is not shown again.
 
@@ -2537,7 +2557,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `statementTemplateChecks.dart`, `printedDates.dart`, `patternSafety.dart`, `struct/gemini/digitMask.dart`, `struct/gemini/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/printed_dates_test.dart`, `test/pattern_safety_test.dart` |
 | EA9a Sending a file to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/diagnostics/`, `widgets/diagnosticsSheet.dart`, `statementDiagnostics.dart` | `test/diagnostics_envelope_test.dart`, `test/diagnostics_sheet_test.dart` |
 | EA9b App scan | `scan/`; `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanDiagnosticsPage.dart`; `CashcavalScanService.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart` |
-| EA10 Gemini reconciliation | `geminiReconcile.dart`, `geminiSuggestionStore.dart`, `geminiSuggestionActions.dart`, `geminiReconcileDiagnostics.dart`; `geminiReconcileFlow.dart`, `geminiSuggestionsPage.dart` | `test/gemini_reconcile_test.dart`, `test/gemini_suggestions_page_test.dart` |
+| EA10 Gemini reconciliation | `reconcilePairs.dart`, `geminiReconcile.dart`, `geminiSuggestionStore.dart`, `geminiSuggestionActions.dart`, `geminiReconcileDiagnostics.dart`; `geminiReconcileFlow.dart`, `geminiSuggestionsPage.dart` | `test/reconcile_pairs_test.dart`, `test/gemini_reconcile_test.dart`, `test/gemini_suggestions_page_test.dart` |
 | EA11 Other APIs | Not built. §5.4 describes the adapter; the first service also needs the pages of EA-43 and EA-20 and the API fetch of §8.1 | — |
 
 - **PDF text.** Text that a PDF draws several times over itself counts once, and a glyph taller than two
@@ -2546,10 +2566,13 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
   widgets.
 - **EA-46 departs from its mockup.** Its footer has no "See prompt" link, because the request is not kept
   after the sheet and the preview open before it is sent; the page offers "Ask Gemini again" instead. The
-  cards for a duplicate, a missing row and a row in the wrong account use the layout of the link card.
-- **"Send to the Developers" after a reconciliation** is offered on EA-46 when the checks dropped
-  suggestions, and in the error dialog when the answer was not readable. The latest request of each account
-  is kept in memory only, so the offer ends with the app session.
+  cards for a duplicate and a row in the wrong account use the layout of the link card. A card gives how
+  sure Gemini is in place of a reason in Gemini's words, the explanation of the difference is a list of
+  sums that Cashcaval works out, and the bank rows left over share one card that opens the review queue
+  instead of a card each.
+- **"Send to the Developers" after a reconciliation** is offered with the error when the answer was not
+  readable. The latest request of each account is kept in memory only, so the offer ends with the app
+  session.
 
 ---
 
@@ -2565,8 +2588,8 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | `code` and `state` | cashcaval.cvjd.me/eb/callback, in the URL | Once per consent. Useless without the key |
 | API keys, and the answers | Each service's API (Splitwise, a broker) | API fetches |
 | Statement files, original or without their password, when the user keeps them | The user's own Google Drive, folder `Cashcaval/Statements/<account>`, with the `drive.file` scope that attachments use | After each import |
-| A statement's transaction table, sample scan rows as text (digits masked by default), unmatched rows (pseudonymised) | Gemini, with the user's key | Only when the user asks, after consent for that use, and after the dialog showed what goes out |
-| A reconciliation request whose answer failed the checks, as sent (pseudonymised, digits masked), with Gemini's answer and a report, encrypted to the developers' public key | The developers, by email or as a file, as above | Only through the same sheet, which says that a person reads it |
+| A statement's transaction table, sample scan rows as text (digits masked by default), the texts of unmatched rows that can belong together (pseudonymised) | Gemini, with the user's key | Only when the user asks, after consent for that use, and after the dialog showed what goes out |
+| A reconciliation request whose answer could not be read, as sent (pseudonymised, digits masked), with Gemini's answer and a report, encrypted to the developers' public key | The developers, by email or as a file, as above | Only through the same sheet, which says that a person reads it |
 | A statement that did not parse, in plain text, with the extracted text, its layout and a report, encrypted to the developers' public key | The developers, by email (cashcaval@cvjd.me) or as a file the user passes on | Only when the user ticks the confirmation in the "Send to the Developers" sheet and taps Send or Save ([../diagnostics.md](../diagnostics.md)) |
 
 Nothing goes to a Cashcaval server, because there is none.
@@ -2574,10 +2597,11 @@ Nothing goes to a Cashcaval server, because there is none.
 ### 11.2 Gemini
 
 - Only with the user's own key, kept in secure storage.
-- The model is `gemini-flash-lite-latest` unless the user picks another in Gemini settings, or for one
-  request on the Ask Gemini sheet (the suggested Flash-Lite and Flash aliases, the models listed for
-  their key, or a typed ID; [gemini-prompts.md](gemini-prompts.md) §3.1). The free tier allows
-  Flash-Lite hundreds of requests a day and Flash about twenty.
+- The text model is `gemini-flash-lite-latest` and the decision model is `gemini-decision-2`, unless the
+  user picks others in Gemini settings, or for one request on the Ask Gemini sheet (the suggested ones,
+  the models listed for their key, or a typed ID; [gemini-prompts.md](gemini-prompts.md) §3.1). The free
+  tier allows Flash-Lite hundreds of requests a day and Flash about twenty. For a decision model the limit
+  that counts is 50,000 tokens a minute.
 - A statement leaves the device only through a sheet that shows what goes out: to Gemini through the Ask
   Gemini sheet, to the developers through the "Send to the Developers" sheet. The second one says
   that the statement goes without its password and without protection of its content, that a person
@@ -2594,10 +2618,11 @@ Nothing goes to a Cashcaval server, because there is none.
   (§7.8), so what the user reviews is what goes out.
 - Send the least: a statement's transaction table without its header block; up to 10 scan rows as
   text, never an image, with digits masked by default (merchant names and status words go as they
-  are, because the template needs them); unmatched rows with pseudonymised names, day offsets
-  instead of dates, masked numbers, and a leak check that refuses to send while a real name remains,
-  unless the user turns the hiding off for that request;
-  from other accounts only the transactions whose amount equals an unmatched bank row's.
+  are, because the template needs them); of the unmatched rows only the texts of those that can belong
+  together by amount and date, without the amounts and the dates themselves, with pseudonymised names,
+  masked numbers, and a leak check that refuses to send while a real name remains, unless the user turns
+  the hiding off for that request; from other accounts only the titles of transactions whose amount equals
+  an unmatched bank row's.
 - Deterministic parsers and templates come first. Gemini drafts a template once; later imports parse
   on the device.
 - Gemini's output is a suggestion. Cashcaval checks totals and sums locally before it uses any of it,

@@ -12,8 +12,8 @@ import 'package:drift/drift.dart';
 // still fit.
 
 // Returns the suggestions whose rows still fit: every bank row and entry exists, no bank row is linked
-// or settled, and no entry is linked to a bank row of any account. An entry of another account must
-// also be able to move into this one.
+// or settled, and no entry is linked to a bank row of any account, except the one that a duplicate names as
+// linked. An entry of another account must also be able to move into this one.
 Future<List<GeminiSuggestion>> applicableSuggestions(
   FinanceDatabase db,
   ExternalAccount account,
@@ -22,7 +22,7 @@ Future<List<GeminiSuggestion>> applicableSuggestions(
   if (suggestions.isEmpty) return [];
   AccountLinkState state = await loadLinkState(db, account);
   Set<String> existing = await existingEntryKeys(db, [
-    for (GeminiSuggestion s in suggestions) ...s.entryKeys,
+    for (GeminiSuggestion s in suggestions) ...[?s.linkedKey, ...s.entryKeys],
     for (GeminiSuggestion s in suggestions) ...s.otherKeys,
   ]);
   Set<String> linked = await linkedEntryKeys(db);
@@ -30,20 +30,28 @@ Future<List<GeminiSuggestion>> applicableSuggestions(
     for (GeminiSuggestion s in suggestions) ...s.otherKeys,
   ]);
   bool free(String key) => existing.contains(key) && !linked.contains(key);
-  bool open(String pk) {
-    ExternalTransaction? x = state.transactions[pk];
-    ExternalMatchDecision? d = state.decisions[pk];
-    return x != null && !state.links.containsKey(pk) && !decisionSettles(d);
-  }
-
   return [
     for (GeminiSuggestion s in suggestions)
-      if (s.externalPks.every(open) &&
+      if (s.externalPks.every((pk) => _isOpen(state, pk)) &&
           s.entryKeys.every(free) &&
+          (s.linkedKey == null || existing.contains(s.linkedKey) && linked.contains(s.linkedKey)) &&
           s.otherKeys.every((k) => free(k) && movable.contains(k)))
         s,
   ];
 }
+
+// Returns how many of the bank rows `pks` still wait for an entry.
+Future<int> countOpenBankRows(FinanceDatabase db, ExternalAccount account, Iterable<String> pks) async {
+  if (pks.isEmpty) return 0;
+  AccountLinkState state = await loadLinkState(db, account);
+  return pks.where((pk) => _isOpen(state, pk)).length;
+}
+
+// Whether the bank row `pk` exists and is neither linked nor settled.
+bool _isOpen(AccountLinkState state, String pk) =>
+    state.transactions.containsKey(pk) &&
+    !state.links.containsKey(pk) &&
+    !decisionSettles(state.decisions[pk]);
 
 // Returns which of `keys` name a transaction that can move into `account`: one in the account's
 // currency, since the move keeps the number, and not an item of a composite, which moves only with it.
@@ -80,24 +88,6 @@ Future<void> confirmLinkSuggestion(FinanceDatabase db, GeminiSuggestion s) async
 // Moves the entry of another account into the bank row's account and links it.
 Future<void> confirmWrongAccountSuggestion(FinanceDatabase db, GeminiSuggestion s) =>
     moveAndLink(db, s.externalPks.single, entryRefOfKey(s.otherKeys.single), note: geminiDecisionNote);
-
-// Adds the missing bank row to Cashcaval. Returns false when no category is known and none was given,
-// and then writes nothing.
-Future<bool> confirmMissingSuggestion(
-  FinanceDatabase db,
-  GeminiSuggestion s, {
-  String? categoryPk,
-  String? subCategoryPk,
-}) async {
-  String? pk = await quickAddExternal(
-    db,
-    s.externalPks.single,
-    categoryPk: categoryPk,
-    subCategoryPk: subCategoryPk,
-    note: geminiDecisionNote,
-  );
-  return pk != null;
-}
 
 // After the user deleted one of a duplicate's two entries: links the bank row that came with the
 // suggestion to the entry that stays.

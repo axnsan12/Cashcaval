@@ -12,10 +12,11 @@ import 'package:budget/struct/external/geminiSuggestionActions.dart';
 import 'package:budget/struct/external/geminiSuggestionStore.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matchRunner.dart';
+import 'package:budget/struct/external/matching.dart' show amountDiffersPass;
+import 'package:budget/struct/external/reconcilePairs.dart';
 import 'package:budget/pages/external/geminiReconcileFlow.dart';
 import 'package:budget/struct/gemini/digitMask.dart';
 import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiPrompts.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -23,19 +24,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'helpers/decision_fixture.dart';
 import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart' show daysAgo;
 import 'helpers/statement_harness.dart' show setUpStatementTests;
 import 'helpers/widget_harness.dart';
 
 // Gemini's suggestions for unmatched rows (EA10, docs/features/external-accounts.md §5.6, §7.8): the
-// request, the pseudonymisation and the leak check, the on-device validation, the device-local store,
-// and what a confirmation writes. Data is invented, and a fake HTTP client stands in for Gemini.
+// pseudonymisation and the leak check, asking and storing, the device-local store, and what a
+// confirmation writes. reconcile_pairs_test.dart covers which rows can belong together. Data is invented,
+// and a fake HTTP client stands in for Gemini.
 
 final DateTime anchor = DateTime(2026, 11, 5);
 
 ReconcileRow bank(String token, int day, double amount, String text, {String? key}) => ReconcileRow(
-      token: token,
       side: ReconcileSide.bank,
       key: key ?? "e-$token",
       date: anchor.add(Duration(days: day)),
@@ -44,7 +46,6 @@ ReconcileRow bank(String token, int day, double amount, String text, {String? ke
     );
 
 ReconcileRow own(String token, int day, double amount, String text, {String? key}) => ReconcileRow(
-      token: token,
       side: ReconcileSide.cashcaval,
       key: key ?? "t:$token",
       date: anchor.add(Duration(days: day)),
@@ -53,7 +54,6 @@ ReconcileRow own(String token, int day, double amount, String text, {String? key
     );
 
 ReconcileRow other(String token, int day, double amount, String text) => ReconcileRow(
-      token: token,
       side: ReconcileSide.other,
       key: "t:$token",
       date: anchor.add(Duration(days: day)),
@@ -65,7 +65,6 @@ ReconcileInput sampleInput({double? difference = -31.80}) => ReconcileInput(
       accountPk: "acc",
       currency: "ron",
       decimals: 2,
-      anchorDay: anchor,
       difference: difference,
       banks: [
         bank("x1", 3, -49.90, "GadgetHub"),
@@ -87,31 +86,30 @@ ReconcileInput sampleInput({double? difference = -31.80}) => ReconcileInput(
       knownNames: ["Tudor Sava"],
     );
 
-Map<String, Object?> answer(List<Map<String, Object?>> suggestions) => {"suggestions": suggestions};
+// What the device makes of the sample rows when Gemini says yes to every question.
+ReconcileOutcome sampleOutcome({DateTime? now}) {
+  ReconcileInput input = sampleInput();
+  List<ReconcileCandidate> candidates = reconcileCandidates(input);
+  return reconcileOutcome(
+    candidates,
+    {for (int i = 0; i < candidates.length; i++) reconcileQuestionId(i): 0.94},
+    input,
+    now: now,
+  );
+}
 
-Map<String, Object?> suggestion(
-  String kind,
-  List<String> rows, {
-  String reason = "Same payment",
-  Object? explains,
-}) =>
-    {"kind": kind, "rows": rows, "reason": reason, "explains": explains};
+GeminiSuggestion sample(ReconcileKind kind, {DateTime? now}) =>
+    sampleOutcome(now: now).suggestions.firstWhere((s) => s.kind == kind);
 
-ReconcileOutcome validate(Object? json, {ReconcileInput? input, Set<String> rejected = const {}}) =>
-    validateReconcileAnswer(json, input ?? sampleInput(), rejected: rejected, now: DateTime(2026, 12, 1));
-
-String geminiBody(Object answer) => jsonEncode({
-      "candidates": [
-        {
-          "content": {
-            "parts": [
-              {"text": jsonEncode(answer)}
-            ]
-          },
-          "finishReason": "STOP",
-        }
-      ]
-    });
+ReconcileRun sampleRun(DateTime at) => ReconcileRun(
+      at: at,
+      bankRows: 6,
+      cashcavalRows: 5,
+      asked: 7,
+      missing: ["e-x4"],
+      breakdown: sampleOutcome().breakdown,
+      difference: -31.80,
+    );
 
 class FakeSecretStore implements SecretStore {
   final Map<String, String> values = {};
@@ -192,10 +190,15 @@ void main() {
 
     test('each request draws its own replacements', () {
       ReconcileInput input() => ReconcileInput(
-            accountPk: "acc", currency: "ron", decimals: 2, anchorDay: anchor, difference: null,
-            banks: [bank("x1", 3, -5.00, "invoice 90314477 ref 7712345678901234")]);
+            accountPk: "acc", currency: "ron", decimals: 2, difference: null,
+            banks: [bank("x1", 3, -5.00, "invoice 90314477 ref 7712345678901234")],
+            cashcaval: [own("c1", 3, -5.00, "Invoice")]);
       ReconcileInput first = input();
-      List<String> sent(ReconcileInput input) => buildReconcileRequest(input, model: "m").data;
+      List<String> sent(ReconcileInput input) => [
+            for (GeminiQuestion q
+                in buildReconcileRequest(reconcileCandidates(input), input, model: "m").questions!)
+              q.text,
+          ];
       expect(sent(first), sent(first), reason: "the sheet and the send path show the same text");
       expect(sent(first), isNot(sent(input())));
     });
@@ -260,13 +263,13 @@ void main() {
         accountPk: "acc",
         currency: "ron",
         decimals: 2,
-        anchorDay: anchor,
         difference: null,
         banks: [bank("x1", 3, -5.00, name), bank("x2", 4, -6.00, "ref 123")],
+        cashcaval: [own("c1", 3, -5.00, "Pizza"), own("c2", 4, -6.00, "Fee")],
         knownNames: [name],
       );
-      GeminiRequest request = buildReconcileRequest(input, model: "m");
-      String all = request.data.join("\n");
+      GeminiRequest request = buildReconcileRequest(reconcileCandidates(input), input, model: "m");
+      String all = request.questions!.map((q) => q.text).join("\n");
       expect(all, contains("Person 1 "));
       expect(all, isNot(contains("0722")));
       expect(all, contains("ref 123"));
@@ -293,7 +296,6 @@ void main() {
         String person = "Person ${i + 1}";
         expect(names.apply("${family[i]} · transfer"), "$person · transfer");
         expect(names.apply("${family[i].split(" ").reversed.join(" ")} pizza"), "$person pizza");
-        expect(names.restore("$person paid."), "${family[i]} paid.");
       }
       // The shared part alone can be either of them.
       expect(names.apply("Munteanu rent"), "Person 1 or Person 2 rent");
@@ -322,20 +324,6 @@ void main() {
       expect(names.apply("Maria Toma gift"), "Person 4 gift");
     });
 
-    test('placeholders in a text are replaced by the names again', () {
-      NamePseudonymiser names = NamePseudonymiser(["Tudor Sava", "Ștefan Țurcanu"]);
-      expect(names.restore("Person 1 and Person 2 paid"), "Tudor Sava and Ștefan Țurcanu paid");
-      expect(names.restore("Person 3 and Person 10"), "Person 3 and Person 10");
-      expect(NamePseudonymiser([]).restore("Person 1"), "Person 1");
-    });
-
-    test('a suggestion\'s reason shows the real names, which stay on the device', () {
-      ReconcileOutcome outcome = validate(answer([
-        suggestion("link", ["x3", "c5"], reason: "Person 1 sent the pizza money."),
-      ]));
-      expect(outcome.suggestions.single.reason, "Tudor Sava sent the pizza money.");
-    });
-
     test('the leak check finds a name that remains, ignoring case and accents', () {
       expect(findNameLeaks(["x1 | 3 | -5.00 | Tudor paid"], ["Tudor Sava"]), ["Tudor Sava"]);
       expect(findNameLeaks(["TURCANU"], ["Ștefan Țurcanu"]), ["Ștefan Țurcanu"]);
@@ -343,262 +331,18 @@ void main() {
       expect(findNameLeaks(["Person 1 paid"], ["Tudor Sava"]), isEmpty);
     });
 
-    test('Cashcaval\'s own words in a request are no leak', () {
-      List<String> people = ["Ron Long", "Bank Rows", "Ana Person"];
-      ReconcileInput input = ReconcileInput(
-        accountPk: "acc", currency: "ron", decimals: 2, anchorDay: anchor, difference: null,
-        banks: [bank("x1", 3, -5.00, "Ron Long · transfer"), bank("x2", 3, -6.00, "Ana Person")],
-        cashcaval: [own("c1", 3, -5.00, "Ron lunch")],
-        knownNames: people,
-      );
-      GeminiRequest request = buildReconcileRequest(input, model: "m");
-      expect(request.data.first, contains("Currency: RON"));
-      expect(request.data.join("\n"), contains("Person 1 · transfer"));
-      expect(reconcileRequestLeaks(request, people), isEmpty);
-      GeminiRequest leaking = request.copyWith(data: [...request.data, "c2 | 9 | -5.00 | for ron"]);
-      expect(reconcileRequestLeaks(leaking, people), ["Ron Long"]);
-    });
-  });
-
-  group('request', () {
-    test('holds tokens, day numbers and amounts, and hides names and long numbers', () {
-      GeminiRequest request = buildReconcileRequest(sampleInput(), model: "gemini-test");
-      expect(request.purpose, GeminiPurpose.reconcile);
-      expect(request.instructions, geminiPrompt(GeminiPurpose.reconcile));
-      String all = request.data.join("\n");
-      expect(request.data.first, startsWith("Difference to explain: -31.80"));
-      expect(request.data.first, contains("Hidden in the texts: names of people and long numbers"));
-      expect(all, contains("x1 | 3 | -49.90 | GadgetHub"));
-      expect(all, contains("c4 | 9 | -11.50 | Interest"));
-      expect(all, contains("o1 | 7 | -84.00 | FreshMart"));
-      // Names become placeholders, in the text and the note alike.
-      expect(all, isNot(contains("Tudor")));
-      expect(all, isNot(contains("Sava")));
-      expect(all, contains("Person 1"));
-      // A number of five digits or more is masked; the rest of the text is kept.
-      expect(all, isNot(contains("31007593840000")));
-      expect(all, contains("Card fee IBAN RO49AAAA"));
-      // No date goes out: day numbers only.
-      expect(all, isNot(contains("2026")));
-      expect(reconcileRequestLeaks(request, sampleInput().knownNames), isEmpty);
-    });
-
-    test('with hiding off, the texts go out as they are and the request says so', () {
-      ReconcileInput input = sampleInput();
-      GeminiRequest request = buildReconcileRequest(input, model: "m", hidden: false);
-      String all = request.data.join("\n");
-      expect(request.data.first, contains("Hidden in the texts: nothing"));
-      expect(all, contains("x3 | 6 | 60.00 | Tudor Sava · pizza friday"));
-      expect(all, contains("Card fee IBAN RO49AAAA1B31007593840000"));
-      expect(all, isNot(contains("Person ")));
-      // The tokens and the day numbers do not depend on the switch.
-      GeminiRequest hidden = buildReconcileRequest(input, model: "m");
-      List<String> starts(GeminiRequest r) => [
-            for (String line in r.data.skip(1).join("\n").split("\n"))
-              line.split(" | ").take(3).join(" | "),
-          ];
-      expect(starts(request), starts(hidden));
-      expect(all, isNot(contains("2026")));
-      expect(request.instructions, hidden.instructions);
-    });
-
-    test('without a difference, the request says so', () {
-      GeminiRequest request = buildReconcileRequest(sampleInput(difference: null), model: "m");
-      expect(request.data.first, startsWith("Difference to explain: none given"));
-    });
-
-    test('the encoded body holds the instructions and the data parts, and nothing else', () {
-      GeminiRequest request = buildReconcileRequest(sampleInput(), model: "m");
-      Map<String, Object?> body = GeminiClient.encodeBody(request);
-      List<String> texts = [
-        for (Map part in (body["systemInstruction"] as Map)["parts"] as List) part["text"] as String,
-        for (Map content in body["contents"] as List)
-          for (Map part in content["parts"] as List) part["text"] as String,
-      ];
-      expect(texts, [request.instructions, ...request.data]);
-      expect((body["generationConfig"] as Map)["responseSchema"], request.responseSchema);
-    });
-
-    test('the response schema lists the kinds and only the request\'s tokens', () {
-      ReconcileInput input = sampleInput();
-      Map schema = reconcileResponseSchema(input.byToken.keys)["properties"] as Map;
-      Map item = (schema["suggestions"] as Map)["items"] as Map;
-      Map properties = item["properties"] as Map;
-      expect((properties["kind"] as Map)["enum"],
-          ["link", "group", "duplicate", "missing", "wrong_account"]);
-      expect(((properties["rows"] as Map)["items"] as Map)["enum"], input.byToken.keys.toList());
-    });
-
-    test('the response schema has a summary that Gemini writes after the suggestions', () {
-      Map schema = reconcileResponseSchema(sampleInput().byToken.keys);
-      expect((schema["properties"] as Map)["summary"], {"type": "STRING"});
-      expect(schema["required"], containsAll(["suggestions", "summary"]));
-      expect(schema["propertyOrdering"], ["suggestions", "summary"]);
-      expect(reconcileInstructions, contains("summary:"));
-    });
-
-    test('the prompt is registered with a title and a description', () {
-      expect(builtInGeminiPrompt(GeminiPurpose.reconcile)?.text, reconcileInstructions);
-    });
-  });
-
-  group('summary', () {
-    Map<String, Object?> withSummary(Object? summary) =>
-        {...answer([suggestion("link", ["x1", "c1"])]), "summary": summary};
-
-    test('is kept, trimmed, and is not a suggestion', () {
-      ReconcileOutcome outcome = validate(withSummary("  The card fee is missing.\n"));
-      expect(outcome.summary, "The card fee is missing.");
-      expect(outcome.suggestions, hasLength(1));
-      expect(outcome.dropped, 0);
-    });
-
-    test('shows the real names in place of the placeholders', () {
-      ReconcileOutcome outcome = validate(withSummary("Person 1 paid for the pizza."));
-      expect(outcome.summary, "Tudor Sava paid for the pizza.");
-    });
-
-    test('is cut at the limit', () {
-      ReconcileOutcome outcome = validate(withSummary("a" * (reconcileSummaryLimit + 50)));
-      expect(outcome.summary!.length, reconcileSummaryLimit);
-    });
-
-    test('is null when it is missing, empty, blank or not text', () {
-      expect(validate(answer([suggestion("link", ["x1", "c1"])])).summary, isNull);
-      expect(validate(withSummary("")).summary, isNull);
-      expect(validate(withSummary("  \n ")).summary, isNull);
-      expect(validate(withSummary(42)).summary, isNull);
-      expect(validate(withSummary(42)).suggestions, hasLength(1));
-    });
-  });
-
-  group('validation', () {
-    test('keeps links, groups, duplicates, missing rows and rows in the wrong account', () {
-      ReconcileOutcome outcome = validate(answer([
-        suggestion("link", ["x1", "c1"]),
-        suggestion("group", ["x5", "x6", "c4"], reason: "Interest and tax"),
-        suggestion("duplicate", ["c2", "c3", "x2"], explains: 19.30),
-        suggestion("missing", ["x4"], explains: -12.50),
-        suggestion("wrong_account", ["x7", "o1"]),
-      ]));
-      expect(outcome.dropped, 0);
-      expect(outcome.suggestions.map((s) => s.kind), ReconcileKind.values);
-    });
-
-    test('a link or a group whose amounts do not add up is dropped', () {
-      ReconcileOutcome outcome = validate(answer([
-        suggestion("link", ["x1", "c2"]),
-        suggestion("group", ["x5", "x6", "c1"]),
-      ]));
-      expect(outcome.suggestions, isEmpty);
-      expect(outcome.dropped, 2);
-    });
-
-    test('a group that adds up within half a minor unit is kept', () {
-      ReconcileOutcome outcome = validate(answer([
-        suggestion("group", ["x5", "x6", "c4"]),
-      ]));
-      expect(outcome.dropped, 0);
-      expect(outcome.suggestions.single.kind, ReconcileKind.group);
-      expect(outcome.suggestions.single.externalPks, ["e-x5", "e-x6"]);
-      expect(outcome.suggestions.single.entryKeys, ["t:c4"]);
-    });
-
-    test('an unknown token is dropped', () {
-      ReconcileOutcome outcome = validate(answer([
-        suggestion("link", ["x1", "c99"]),
-        suggestion("missing", ["x99"]),
-      ]));
-      expect(outcome.suggestions, isEmpty);
-      expect(outcome.dropped, 2);
-    });
-
-    test('a token used in two suggestions counts once: the second suggestion is dropped', () {
-      ReconcileOutcome outcome = validate(answer([
-        suggestion("link", ["x1", "c1"]),
-        suggestion("missing", ["x1"]),
-      ]));
-      expect(outcome.suggestions, hasLength(1));
-      expect(outcome.suggestions.single.kind, ReconcileKind.link);
-      expect(outcome.dropped, 1);
-    });
-
-    test('a token that repeats inside one suggestion is dropped', () {
-      ReconcileOutcome outcome = validate(answer([
-        suggestion("duplicate", ["c2", "c2"]),
-      ]));
-      expect(outcome.dropped, 1);
-    });
-
-    test('a duplicate needs equal amounts and dates at most a day apart', () {
-      ReconcileInput input = ReconcileInput(
-        accountPk: "acc",
-        currency: "ron",
-        decimals: 2,
-        anchorDay: anchor,
-        difference: -19.30,
-        cashcaval: [
-          own("c1", 5, -19.30, "Parking"),
-          own("c2", 6, -19.30, "Parking"),
-          own("c3", 8, -19.30, "Parking"),
-          own("c4", 5, -19.00, "Parking"),
-        ],
-      );
-      expect(validate(answer([suggestion("duplicate", ["c1", "c2"])]), input: input).dropped, 0);
-      expect(validate(answer([suggestion("duplicate", ["c1", "c3"])]), input: input).dropped, 1);
-      expect(validate(answer([suggestion("duplicate", ["c1", "c4"])]), input: input).dropped, 1);
-    });
-
-    test('a claimed explanation of the difference must equal the effect', () {
-      ReconcileOutcome right = validate(answer([suggestion("missing", ["x4"], explains: -12.50)]));
-      expect(right.suggestions.single.explains, -12.50);
-      ReconcileOutcome wrong = validate(answer([suggestion("missing", ["x4"], explains: -12.00)]));
-      expect(wrong.suggestions, isEmpty);
-      expect(wrong.dropped, 1);
-      // A suggestion that claims nothing gets the effect Cashcaval computed.
-      ReconcileOutcome none = validate(answer([suggestion("missing", ["x4"])]));
-      expect(none.suggestions.single.explains, -12.50);
-      // A duplicate removes one entry: its effect is the entry's amount with the sign flipped.
-      ReconcileOutcome duplicate = validate(answer([suggestion("duplicate", ["c2", "c3"])]));
-      expect(duplicate.suggestions.single.explains, 19.30);
-    });
-
-    test('a malformed answer throws, a missing reason drops the suggestion', () {
-      expect(() => validate({"nothing": []}), throwsA(isA<GeminiException>()));
-      expect(() => validate("text"), throwsA(isA<GeminiException>()));
-      ReconcileOutcome outcome = validate(answer([
-        suggestion("link", ["x1", "c1"], reason: "  "),
-        {"kind": "link", "rows": ["x1", "c1"]},
-        {"kind": "teleport", "rows": [], "reason": "x"},
-      ]));
-      expect(outcome.dropped, 3);
-    });
-
-    test('a rejected suggestion is left out and counted apart', () {
-      GeminiSuggestion first = validate(answer([suggestion("link", ["x1", "c1"])])).suggestions.single;
-      ReconcileOutcome again = validate(
-        answer([suggestion("link", ["c1", "x1"])]),
-        rejected: {first.fingerprint},
-      );
-      expect(again.suggestions, isEmpty);
-      expect(again.repeated, 1);
-      expect(again.dropped, 0);
-    });
   });
 
   group('store', () {
-    GeminiSuggestion made(String kind, List<String> rows, DateTime at) =>
-        validateReconcileAnswer(answer([suggestion(kind, rows)]), sampleInput(), now: at).suggestions.single;
-
     test('keeps suggestions for 30 days and drops them after that', () async {
       DateTime now = DateTime(2026, 12, 1);
       MemorySuggestionStorage storage = MemorySuggestionStorage();
       GeminiSuggestionStore store = GeminiSuggestionStore(storage: storage, clock: () => now);
-      ReconcileRun run = ReconcileRun(
-          at: now, bankRows: 6, cashcavalRows: 5, dropped: 0, summary: "The fee is missing.");
-      await store.replacePending("acc", [made("link", ["x1", "c1"], now)], run);
-      expect(await store.pending("acc"), hasLength(1));
-      expect((await store.runOf("acc"))?.summary, "The fee is missing.");
+      await store.replacePending("acc", [sample(ReconcileKind.link, now: now)], sampleRun(now));
+      expect((await store.pending("acc")).single.percent, 94);
+      ReconcileRun run = (await store.runOf("acc"))!;
+      expect(run.toJson(), sampleRun(now).toJson());
+      expect(run.breakdown.missing.amount, -12.50);
       expect(await store.pending("other"), isEmpty);
       GeminiSuggestionStore later = GeminiSuggestionStore(
           storage: storage, clock: () => now.add(const Duration(days: 29)));
@@ -612,14 +356,14 @@ void main() {
       DateTime now = DateTime(2026, 12, 1);
       GeminiSuggestionStore store =
           GeminiSuggestionStore(storage: MemorySuggestionStorage(), clock: () => now);
-      GeminiSuggestion link = made("link", ["x1", "c1"], now);
-      GeminiSuggestion missing = made("missing", ["x4"], now);
-      ReconcileRun run = ReconcileRun(at: now, bankRows: 6, cashcavalRows: 5, dropped: 0);
-      await store.replacePending("acc", [link, missing], run);
+      GeminiSuggestion link = sample(ReconcileKind.link, now: now);
+      GeminiSuggestion group = sample(ReconcileKind.group, now: now);
+      ReconcileRun run = sampleRun(now);
+      await store.replacePending("acc", [link, group], run);
       await store.reject(link);
-      expect((await store.pending("acc")).map((s) => s.kind), [ReconcileKind.missing]);
+      expect((await store.pending("acc")).map((s) => s.kind), [ReconcileKind.group]);
       expect(await store.rejected(), {link.fingerprint});
-      await store.confirm(missing);
+      await store.confirm(group);
       expect(await store.pending("acc"), isEmpty);
       // The rejected fingerprint outlives a new request for the account.
       await store.replacePending("acc", [], run);
@@ -630,14 +374,15 @@ void main() {
       DateTime now = DateTime(2026, 12, 1);
       MemorySuggestionStorage storage = MemorySuggestionStorage();
       GeminiSuggestionStore store = GeminiSuggestionStore(storage: storage, clock: () => now);
-      ReconcileRun run = ReconcileRun(
-          at: now, bankRows: 1, cashcavalRows: 1, dropped: 0, summary: "The fee is missing.");
+      ReconcileRun run = sampleRun(now);
       GeminiSuggestion of(String account, String row) => GeminiSuggestion(
-          kind: ReconcileKind.missing,
+          kind: ReconcileKind.link,
           accountPk: account,
-          reason: "A fee of $account",
+          certainty: 0.9,
+          daysApart: 0,
           createdAt: now,
-          externalPks: [row]);
+          externalPks: [row],
+          entryKeys: ["t:$row"]);
       for (String account in ["acc", "other"]) {
         await store.replacePending(
             account, [of(account, "e-$account-1"), of(account, "e-$account-2")], run);
@@ -658,6 +403,24 @@ void main() {
       expect(storage.json, isNull);
     });
 
+    test('what an earlier version stored is left out, and its rejections stay', () async {
+      MemorySuggestionStorage storage = MemorySuggestionStorage()
+        ..json = jsonEncode({
+          "version": 1,
+          "suggestions": [
+            {"kind": "missing", "account": "acc", "reason": "A fee.", "at": 1796000000000, "external": ["e"]},
+            {"kind": "link", "account": "acc", "reason": "Same.", "at": 1796000000000, "external": ["e"], "entries": ["t"]},
+          ],
+          "rejected": [{"account": "acc", "fingerprint": "link:a,b"}],
+          "runs": {"acc": {"at": 1796000000000, "bank": 1, "cashcaval": 1, "dropped": 0, "summary": "A fee."}},
+        });
+      GeminiSuggestionStore store =
+          GeminiSuggestionStore(storage: storage, clock: () => DateTime(2026, 12, 1));
+      expect(await store.pending("acc"), isEmpty);
+      expect(await store.runOf("acc"), isNull);
+      expect(await store.rejected(), {"link:a,b"});
+    });
+
     test('a damaged file reads as empty', () async {
       MemorySuggestionStorage storage = MemorySuggestionStorage()..json = "{not json";
       GeminiSuggestionStore store = GeminiSuggestionStore(storage: storage);
@@ -667,143 +430,123 @@ void main() {
   });
 
   group('asking', () {
-    late FakeSecretStore secrets;
     late List<http.Request> sent;
     late GeminiSuggestionStore store;
-    late String reply;
+    late double Function(String question) yes;
 
     setUp(() async {
       await loadTestSettings();
-      secrets = FakeSecretStore()..values[geminiApiKeySecret] = "fake-key";
-      secretStore = secrets;
+      secretStore = FakeSecretStore()..values[geminiApiKeySecret] = "fake-key";
       sent = [];
-      reply = geminiBody(answer([]));
+      yes = (_) => 0.94;
       store = GeminiSuggestionStore(storage: MemorySuggestionStorage());
     });
 
     GeminiClient client() => GeminiClient(
         httpClient: () => MockClient((request) async {
               sent.add(request);
-              return http.Response(reply, 200);
+              return decisionResponse(request, yes);
             }));
 
-    test('a request that still holds a name is not sent', () async {
+    test('a request that holds a name is sent only with hiding off', () async {
       ReconcileInput input = sampleInput();
-      GeminiRequest request = buildReconcileRequest(input, model: "m");
-      GeminiRequest leaking = request.copyWith(data: [...request.data, "x7 | 9 | -5.00 | Tudor Sava"]);
+      List<ReconcileCandidate> candidates = reconcileCandidates(input);
+      GeminiRequest shown = buildReconcileRequest(candidates, input, model: "m", hidden: false);
       await expectLater(
-        sendReconcileRequest(leaking, input, client: client(), store: store),
-        throwsA(isA<ReconcileLeakException>()),
-      );
-      expect(sent, isEmpty);
-    });
-
-    test('with hiding off, a request with a name is sent and the reason stays as it is', () async {
-      ReconcileInput input = sampleInput();
-      GeminiRequest request = buildReconcileRequest(input, model: "m", hidden: false);
-      await expectLater(
-        sendReconcileRequest(request, input, client: client(), store: store),
+        sendReconcileRequest(shown, candidates, input, client: client(), store: store),
         throwsA(isA<ReconcileLeakException>()),
         reason: "hiding is on unless the caller turns it off",
       );
       expect(sent, isEmpty);
-      reply = geminiBody({
-        ...answer([suggestion("link", ["x3", "c5"], reason: "Tudor Sava sent it. Person 1 stays.")]),
-        "summary": "Tudor Sava paid.",
-      });
-      ReconcileOutcome outcome =
-          await sendReconcileRequest(request, input, client: client(), store: store, hidden: false);
-      expect(sent, hasLength(1));
-      expect(outcome.suggestions.single.reason, "Tudor Sava sent it. Person 1 stays.");
-      expect(outcome.summary, "Tudor Sava paid.");
+      await sendReconcileRequest(shown, candidates, input, client: client(), store: store, hidden: false);
+      expect(sent.single.body, contains("Tudor Sava"));
+      await sendReconcileRequest(
+          buildReconcileRequest(candidates, input, model: "m"), candidates, input,
+          client: client(), store: store);
+      expect(sent.last.body, isNot(contains("Tudor")));
     });
 
-    test('the answer is validated and stored; a rejected suggestion does not return', () async {
+    test('the suggestions, the difference and the rows left over are stored', () async {
       ReconcileInput input = sampleInput();
-      GeminiRequest request = buildReconcileRequest(input, model: "m");
-      reply = geminiBody(answer([
-        suggestion("link", ["x1", "c1"]),
-        suggestion("link", ["x2", "c1"]),
-      ]));
-      ReconcileOutcome first =
-          await sendReconcileRequest(request, input, client: client(), store: store);
-      expect(sent, hasLength(1));
-      expect(first.suggestions, hasLength(1));
-      expect(first.dropped, 1);
-      expect((await store.pending("acc")).single.fingerprint, first.suggestions.single.fingerprint);
-      expect((await store.runOf("acc"))!.dropped, 1);
+      List<ReconcileCandidate> candidates = reconcileCandidates(input);
+      GeminiRequest request = buildReconcileRequest(candidates, input, model: "m");
+      // Gemini doesn't believe that the interest and its tax belong to the entry.
+      yes = (question) => question.contains("Interest tax") ? 0.2 : 0.94;
+      ReconcileOutcome outcome =
+          await sendReconcileRequest(request, candidates, input, client: client(), store: store);
+      expect(outcome.suggestions.map((s) => s.kind), isNot(contains(ReconcileKind.group)));
+      expect((await store.pending("acc")).map((s) => s.fingerprint).toSet(),
+          outcome.suggestions.map((s) => s.fingerprint).toSet());
+      ReconcileRun run = (await store.runOf("acc"))!;
+      expect([run.asked, run.difference], [candidates.length, -31.80]);
+      expect(run.missing, ["e-x4", "e-x5", "e-x6"]);
 
-      await store.reject(first.suggestions.single);
-      ReconcileOutcome second =
-          await sendReconcileRequest(request, input, client: client(), store: store);
-      expect(second.suggestions, isEmpty);
-      expect(second.repeated, 1);
-      expect(await store.pending("acc"), isEmpty);
+      // A rejected pair is not asked about again.
+      GeminiSuggestion link = outcome.suggestions.firstWhere((s) => s.kind == ReconcileKind.link);
+      await store.reject(link);
+      List<ReconcileCandidate> left = reconcileCandidates(input, rejected: await store.rejected());
+      expect(left, hasLength(candidates.length - 1));
     });
   });
 
   group('a cancelled request', () {
     late GeminiSuggestionStore store;
-    late String reply;
 
     setUp(() async {
       await loadTestSettings();
       secretStore = FakeSecretStore()..values[geminiApiKeySecret] = "fake-key";
       store = GeminiSuggestionStore(storage: MemorySuggestionStorage());
       reconcileAttempts = ReconcileAttempts();
-      reply = geminiBody(answer([suggestion("link", ["x1", "c1"])]));
     });
 
     GeminiClient client() => GeminiClient(
-        httpClient: () => MockClient((request) async => http.Response(reply, 200)));
+        httpClient: () => MockClient((request) async => decisionResponse(request, (_) => 0.94)));
 
     test('keeps the suggestions and the attempt of the earlier one', () async {
       ReconcileInput input = sampleInput();
-      GeminiRequest request = buildReconcileRequest(input, model: "m");
-      await sendReconcileRequest(request, input, client: client(), store: store);
+      List<ReconcileCandidate> candidates = reconcileCandidates(input);
+      GeminiRequest request = buildReconcileRequest(candidates, input, model: "m");
+      await sendReconcileRequest(request, candidates, input, client: client(), store: store);
       ReconcileAttempt attempt = reconcileAttempts.of("acc")!;
+      int kept = (await store.pending("acc")).length;
 
       // Cancelling while the answer is on its way ends the request, whatever the answer holds.
-      for (String late in [
-        geminiBody(answer([suggestion("missing", ["x4"])])),
-        geminiBody({"other": 1}),
-      ]) {
+      for (bool readable in [true, false]) {
         GeminiCancellation cancellation = GeminiCancellation();
         await expectLater(
-          sendReconcileRequest(request, input,
+          sendReconcileRequest(request, candidates, input,
               client: GeminiClient(
                   httpClient: () => MockClient((request) async {
                         cancellation.cancel();
-                        return http.Response(late, 200);
+                        return readable ? decisionResponse(request, (_) => 0.0) : http.Response("{}", 200);
                       })),
               store: store,
               cancellation: cancellation),
           throwsA(isA<GeminiCancelledException>()),
         );
-        expect((await store.pending("acc")).single.kind, ReconcileKind.link);
+        expect(await store.pending("acc"), hasLength(kept));
         expect(reconcileAttempts.of("acc"), same(attempt));
       }
     });
   });
 
   group('diagnostics', () {
-    late List<String> sent;
-    late String reply;
+    late String? unreadable;
     late GeminiSuggestionStore store;
 
     setUp(() async {
       await loadTestSettings();
       secretStore = FakeSecretStore()..values[geminiApiKeySecret] = "fake-key";
-      sent = [];
-      reply = geminiBody(answer([]));
+      unreadable = null;
       store = GeminiSuggestionStore(storage: MemorySuggestionStorage());
       reconcileAttempts = ReconcileAttempts();
     });
 
     GeminiClient client() => GeminiClient(
         httpClient: () => MockClient((request) async {
-              sent.add(request.body);
-              return http.Response(reply, 200);
+              return unreadable == null
+                  ? decisionResponse(request, (_) => 0.94)
+                  : http.Response(unreadable!, 200);
             }));
 
     Map<String, String> unzip(DiagnosticsBundle bundle) => {
@@ -811,40 +554,48 @@ void main() {
             f.name: utf8.decode(f.content as List<int>),
         };
 
-    test('a request whose answer drops suggestions keeps the request and the answer', () async {
-      ReconcileInput input = sampleInput();
-      GeminiRequest request = buildReconcileRequest(input, model: "m");
-      reply = geminiBody(answer([
-        suggestion("link", ["x1", "c1"]),
-        suggestion("link", ["x2", "c1"]),
-      ]));
-      await sendReconcileRequest(request, input, client: client(), store: store);
+    late ReconcileInput input;
+    late List<ReconcileCandidate> candidates;
+    setUp(() {
+      input = sampleInput();
+      candidates = reconcileCandidates(input);
+    });
 
+    Future<ReconcileOutcome> ask({GeminiClient? through, bool hidden = true}) => sendReconcileRequest(
+        buildReconcileRequest(candidates, input, model: "m", hidden: hidden), candidates, input,
+        client: through ?? client(), store: store, hidden: hidden);
+
+    test('an answer that can\'t be read is a problem that can be sent, with the answer', () async {
+      unreadable = jsonEncode({
+        "answers": {
+          "q1": {"type": "noul", "noul": 0.5}
+        }
+      });
+      await expectLater(ask(), throwsA(isA<GeminiException>()));
       ReconcileAttempt attempt = reconcileAttempts.of("acc")!;
       expect(attempt.hasProblem, isTrue);
       DiagnosticsBundle bundle = buildReconcileDiagnostics(attempt);
       Map<String, String> files = unzip(bundle);
       expect(files.keys, containsAll(["report.json", "request.txt", "answer.json"]));
-      expect(files["request.txt"], reconcileRequestText(request));
-      expect(files["answer.json"], contains('"suggestions"'));
+      expect(files["request.txt"], reconcileRequestText(attempt.request));
+      expect(files["request.txt"], contains("q1: The bank printed"));
+      expect(files["answer.json"], contains('"q1"'));
       // The sheet describes the report in the words of this feature, not the statement's.
       expect(bundle.files.first.description, "diagnostics-file-reconcile-report");
       expect(bundle.files.map((f) => f.description), everyElement(startsWith("diagnostics-file-")));
       Map<String, Object?> report = jsonDecode(files["report.json"]!) as Map<String, Object?>;
       expect(report["kind"], "reconcile");
-      List stages = report["stages"] as List;
-      Map checks = stages.firstWhere((s) => s["stage"] == "checks") as Map;
-      expect(checks["data"], {"kept": 1, "dropped": 1, "repeated": 0, "summary": false});
+      expect((report["facts"] as Map)["questions"], candidates.length);
+      Map answerStage = (report["stages"] as List).firstWhere((s) => s["stage"] == "answer") as Map;
+      expect(answerStage["ok"], isFalse);
+      expect(answerStage["detail"], "malformedAnswer");
       expect(bundle.reportHasSecret(["fake-key"]), isFalse);
       expect(bundle.encryptedFileName, startsWith("cashcaval-reconcile-"));
     });
 
     test('the bundle says whether names and numbers were hidden', () async {
-      ReconcileInput input = sampleInput();
       for (bool hidden in [true, false]) {
-        await sendReconcileRequest(
-            buildReconcileRequest(input, model: "m", hidden: hidden), input,
-            client: client(), store: store, hidden: hidden);
+        await ask(hidden: hidden);
         ReconcileAttempt attempt = reconcileAttempts.of("acc")!;
         expect(attempt.hidden, hidden);
         DiagnosticsBundle bundle = buildReconcileDiagnostics(attempt);
@@ -858,37 +609,12 @@ void main() {
       }
     });
 
-    test('an answer without a suggestions list is a problem that can be sent', () async {
-      ReconcileInput input = sampleInput();
-      GeminiRequest request = buildReconcileRequest(input, model: "m");
-      reply = geminiBody({"other": 1});
-      await expectLater(
-        sendReconcileRequest(request, input, client: client(), store: store),
-        throwsA(isA<GeminiException>()),
-      );
-      ReconcileAttempt attempt = reconcileAttempts.of("acc")!;
-      expect(attempt.hasProblem, isTrue);
-      Map<String, String> files = unzip(buildReconcileDiagnostics(attempt));
-      expect(files["answer.json"], contains('"other"'));
-      Map<String, Object?> report = jsonDecode(files["report.json"]!) as Map<String, Object?>;
-      Map answerStage = (report["stages"] as List).firstWhere((s) => s["stage"] == "answer") as Map;
-      expect(answerStage["ok"], isFalse);
-      expect(answerStage["detail"], "malformedAnswer");
-    });
-
-    test('a clean answer and a failed call are not offered for sending', () async {
-      ReconcileInput input = sampleInput();
-      GeminiRequest request = buildReconcileRequest(input, model: "m");
-      reply = geminiBody(answer([suggestion("link", ["x1", "c1"])]));
-      await sendReconcileRequest(request, input, client: client(), store: store);
+    test('a readable answer and a failed call are not offered for sending', () async {
+      await ask();
       expect(reconcileAttempts.of("acc")!.hasProblem, isFalse);
-
       GeminiClient failing = GeminiClient(
           httpClient: () => MockClient((request) async => http.Response("{}", 429)));
-      await expectLater(
-        sendReconcileRequest(request, input, client: failing, store: store),
-        throwsA(isA<GeminiException>()),
-      );
+      await expectLater(ask(through: failing), throwsA(isA<GeminiException>()));
       expect(reconcileAttempts.of("acc")!.hasProblem, isFalse);
     });
   });
@@ -896,26 +622,26 @@ void main() {
   group('with the database', () {
     late MatchingFixture f;
     late GeminiSuggestionStore store;
-    late String reply;
-    late List<http.Request> sent;
 
     setUp(() async {
       f = MatchingFixture();
       await f.setUp(matchFrom: daysAgo(60), autoLink: false);
       await loadTestSettings({"selectedWalletPk": "card"});
       secretStore = FakeSecretStore()..values[geminiApiKeySecret] = "fake-key";
-      sent = [];
-      reply = geminiBody(answer([]));
       store = GeminiSuggestionStore(storage: MemorySuggestionStorage());
     });
 
     tearDown(() => f.db.close());
 
-    GeminiClient client() => GeminiClient(
-        httpClient: () => MockClient((request) async {
-              sent.add(request);
-              return http.Response(reply, 200);
-            }));
+    // Asks a Gemini that says yes to every question about `input`.
+    Future<ReconcileOutcome> ask(ReconcileInput input) {
+      List<ReconcileCandidate> candidates = reconcileCandidates(input);
+      return sendReconcileRequest(buildReconcileRequest(candidates, input, model: "m"), candidates, input,
+          client: GeminiClient(
+              httpClient: () =>
+                  MockClient((request) async => decisionResponse(request, (_) => 0.94))),
+          store: store);
+    }
 
     Future<void> seed() async {
       await f.notify([
@@ -932,7 +658,7 @@ void main() {
 
     Future<List<ExternalMatchDecision>> decisions() => f.db.select(f.db.externalMatchDecisions).get();
 
-    test('the request holds the unmatched rows of both sides and no real date or name', () async {
+    test('the rows of both sides are compared, and only texts that can match go out', () async {
       await seed();
       ExternalAccount account = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
       ReconcileInput input = await loadReconcileInput(f.db, account);
@@ -941,11 +667,13 @@ void main() {
       expect(input.cashcaval.map((r) => r.text), containsAll(["Headphones", "Parking"]));
       expect(input.others.map((r) => r.text), ["FreshMart"]);
       expect(input.knownNames, contains("Tudor Sava"));
-      GeminiRequest request = buildReconcileRequest(input, model: "m");
-      String all = request.data.join("\n");
-      expect(all, isNot(contains("Tudor")));
+      GeminiRequest request = buildReconcileRequest(reconcileCandidates(input), input, model: "m");
+      String all = request.questions!.map((q) => q.text).join("\n");
+      // The pizza has no entry with its amount, so nothing about it goes out.
+      expect(all.toLowerCase(), isNot(contains("pizza")));
       expect(all, isNot(contains("7731204455")));
       expect(all, isNot(contains(DateTime.now().year.toString())));
+      expect(all, isNot(contains("49.90")));
       expect(reconcileRequestLeaks(request, input.knownNames), isEmpty);
     });
 
@@ -955,14 +683,10 @@ void main() {
       ReconcileInput input = await loadReconcileInput(f.db, account);
       ReconcileRow x = input.banks.firstWhere((r) => r.text.toLowerCase().startsWith("gadgethub"));
       ReconcileRow c = input.cashcaval.firstWhere((r) => r.text == "Headphones");
-      reply = geminiBody(answer([suggestion("link", [x.token, c.token])]));
-      GeminiRequest request = buildReconcileRequest(input, model: "m");
-      ReconcileOutcome outcome =
-          await sendReconcileRequest(request, input, client: client(), store: store);
-      expect(outcome.suggestions, hasLength(1));
+      ReconcileOutcome outcome = await ask(input);
       expect(await decisions(), isEmpty, reason: "asking and showing write no decision");
 
-      GeminiSuggestion s = outcome.suggestions.single;
+      GeminiSuggestion s = outcome.suggestions.firstWhere((s) => s.kind == ReconcileKind.link);
       expect(await applicableSuggestions(f.db, account, [s]), [s]);
       await confirmLinkSuggestion(f.db, s);
       ExternalMatchDecision d = (await decisions()).single;
@@ -974,41 +698,104 @@ void main() {
       expect(await applicableSuggestions(f.db, account, [s]), isEmpty);
     });
 
-    test('a confirmed missing row is added with the note, and a row in the wrong account moves', () async {
+    test('a confirmed row in the wrong account moves, and the rows left over are counted while open', () async {
       await seed();
       ExternalAccount account = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
       ReconcileInput input = await loadReconcileInput(f.db, account);
-      ReconcileRow fee = input.banks.firstWhere((r) => r.text.toLowerCase() == "monthly card fee");
       ReconcileRow fresh = input.banks.firstWhere((r) => r.text.toLowerCase() == "freshmart");
-      ReconcileRow freshOther = input.others.single;
-      reply = geminiBody(answer([
-        suggestion("missing", [fee.token]),
-        suggestion("wrong_account", [fresh.token, freshOther.token]),
-      ]));
-      ReconcileOutcome outcome = await sendReconcileRequest(
-          buildReconcileRequest(input, model: "m"), input,
-          client: client(), store: store);
-      expect(outcome.suggestions, hasLength(2));
-      GeminiSuggestion missing =
-          outcome.suggestions.firstWhere((s) => s.kind == ReconcileKind.missing);
-      GeminiSuggestion wrong =
-          outcome.suggestions.firstWhere((s) => s.kind == ReconcileKind.wrongAccount);
-
-      // The fee has no known category yet, so nothing is added and nothing is written.
-      expect(await confirmMissingSuggestion(f.db, missing), isFalse);
-      expect(await decisions(), isEmpty);
-      expect(await confirmMissingSuggestion(f.db, missing, categoryPk: "fees"), isTrue);
-      ExternalMatchDecision added = (await decisions()).single;
-      expect(added.kind, ExternalDecisionKind.created);
-      expect(added.note, "Suggested by Gemini");
-
-      await confirmWrongAccountSuggestion(f.db, wrong);
+      ReconcileOutcome outcome = await ask(input);
+      await confirmWrongAccountSuggestion(
+          f.db, outcome.suggestions.firstWhere((s) => s.kind == ReconcileKind.wrongAccount));
       Transaction moved = (await f.db.tryGetTransactionFromPk("fresh"))!;
       expect(moved.walletFk, "card");
       ExternalMatchDecision linked =
           (await decisions()).firstWhere((d) => d.externalTransactionFk == fresh.key);
       expect(linked.kind, ExternalDecisionKind.confirmed);
       expect(linked.note, "Suggested by Gemini");
+
+      // The fee and the pizza have no entry. Adding one from the queue leaves the other.
+      expect(outcome.missing, hasLength(2));
+      expect(await countOpenBankRows(f.db, account, outcome.missing), 2);
+      await quickAddExternal(f.db, outcome.missing.first, categoryPk: "fees");
+      expect(await countOpenBankRows(f.db, account, outcome.missing), 1);
+      expect(await countOpenBankRows(f.db, account, ["gone"]), 0);
+    });
+
+    // Runs the app's own matcher, as an import does.
+    Future<ExternalAccount> matched({bool autoLink = false}) async {
+      ExternalAccount account = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
+      if (account.autoLink != autoLink) {
+        await f.db.externalAccountsDao.updateAccount(account.copyWith(autoLink: autoLink));
+      }
+      await runMatchingForAccount(f.db, f.accountPk);
+      return (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
+    }
+
+    test('Gemini judges the pairs that the matcher suggests from the amount alone', () async {
+      await f.notify([
+        MatchingFixture.row(daysAgo(6), -45.00, "GYM TITAN"),
+        MatchingFixture.row(daysAgo(5), -30.00, "Robert Hill", kindHint: "transfer"),
+        MatchingFixture.row(daysAgo(4), -30.00, "Elena Marin", kindHint: "transfer"),
+      ]);
+      await f.cashcaval("dentist", "Dentist checkup", -45.00, daysAgo(6));
+      // The days alone pair these with the wrong person.
+      await f.cashcaval("lenuta", "Lenuta pizza", -30.00, daysAgo(5));
+      await f.cashcaval("bob", "Bob cinema", -30.00, daysAgo(4));
+      ExternalAccount account = await matched();
+      List<ExternalMatch> proposals = await f.db.select(f.db.externalMatches).get();
+      expect(proposals.map((m) => m.kind), everyElement(ExternalMatchKind.suggested));
+      expect(proposals, hasLength(3));
+
+      ReconcileInput input = await loadReconcileInput(f.db, account);
+      List<ReconcileCandidate> candidates = reconcileCandidates(input);
+      expect(candidates, hasLength(5));
+      Map<String, double> yes = {
+        for (var (int i, ReconcileCandidate c) in candidates.indexed)
+          reconcileQuestionId(i): {
+                ("robert hill", "Bob cinema"),
+                ("elena marin", "Lenuta pizza"),
+              }.contains((c.rows.first.text.toLowerCase(), c.rows.last.text))
+              ? 0.96
+              : 0.05,
+      };
+      ReconcileOutcome outcome = reconcileOutcome(candidates, yes, input);
+      expect(outcome.suggestions.map((s) => s.entryKeys.single).toSet(), {"t:bob", "t:lenuta"});
+      expect(outcome.missing, hasLength(1), reason: "the gym has no sure match");
+      // Confirming one of them replaces what the matcher suggested.
+      expect(await applicableSuggestions(f.db, account, outcome.suggestions), hasLength(2));
+      GeminiSuggestion bob = outcome.suggestions.firstWhere((s) => s.entryKeys.single == "t:bob");
+      await confirmLinkSuggestion(f.db, bob);
+      ExternalMatchDecision d = (await decisions()).single;
+      expect([d.externalTransactionFk, entryKey(d.entryRef!)], [bob.externalPks.single, "t:bob"]);
+    });
+
+    test('a second entry is a duplicate of the one that the matcher linked by itself', () async {
+      await f.notify([MatchingFixture.row(daysAgo(6), -19.30, "Parking")]);
+      await f.cashcaval("parking-a", "Parking", -19.30, daysAgo(6));
+      await f.cashcaval("parking-b", "Parking", -19.30, daysAgo(6));
+      ExternalAccount account = await matched(autoLink: true);
+      ReconcileInput input = await loadReconcileInput(f.db, account);
+      expect(input.banks, isEmpty);
+      expect([input.cashcaval.length, input.linked.length], [1, 1]);
+
+      GeminiSuggestion s = (await ask(input)).suggestions.single;
+      expect(s.kind, ReconcileKind.duplicate);
+      expect(s.linkedKey, input.linked.single.key);
+      expect(s.entryKeys, [input.cashcaval.single.key]);
+      expect(await applicableSuggestions(f.db, account, [s]), [s]);
+      // Without its link, the first entry is no proof that the second one is spare.
+      await f.db.externalAccountsDao.updateAccount(account.copyWith(autoLink: false));
+      await f.db.delete(f.db.externalMatches).go();
+      expect(await applicableSuggestions(f.db, account, [s]), isEmpty);
+    });
+
+    test('rows that the matcher suggests something else for stay out', () async {
+      await f.notify([MatchingFixture.row(daysAgo(6), -50.50, "RESTAURANT")]);
+      await f.cashcaval("dinner", "Dinner", -50.00, daysAgo(6));
+      ExternalAccount account = await matched();
+      expect((await f.db.select(f.db.externalMatches).get()).single.pass, amountDiffersPass);
+      ReconcileInput input = await loadReconcileInput(f.db, account);
+      expect(input.isEmpty, isTrue);
     });
 
     test('a suggestion goes stale when its row is linked meanwhile', () async {
@@ -1017,12 +804,8 @@ void main() {
       ReconcileInput input = await loadReconcileInput(f.db, account);
       ReconcileRow x = input.banks.firstWhere((r) => r.text.toLowerCase().startsWith("gadgethub"));
       ReconcileRow c = input.cashcaval.firstWhere((r) => r.text == "Headphones");
-      reply = geminiBody(answer([suggestion("link", [x.token, c.token])]));
-      GeminiSuggestion s = (await sendReconcileRequest(
-              buildReconcileRequest(input, model: "m"), input,
-              client: client(), store: store))
-          .suggestions
-          .single;
+      GeminiSuggestion s =
+          (await ask(input)).suggestions.firstWhere((s) => s.kind == ReconcileKind.link);
       await linkExternal(f.db, x.key, entryRefOfKey(c.key));
       expect(await applicableSuggestions(f.db, account, [s]), isEmpty);
     });
@@ -1035,7 +818,8 @@ void main() {
       GeminiSuggestion s = GeminiSuggestion(
         kind: ReconcileKind.wrongAccount,
         accountPk: f.accountPk,
-        reason: "The card paid it.",
+        certainty: 0.9,
+        daysApart: 0,
         createdAt: DateTime.now(),
         externalPks: [input.banks.firstWhere((r) => r.text.toLowerCase() == "freshmart").key],
         otherKeys: [input.others.single.key],
@@ -1105,8 +889,8 @@ void main() {
       await setCurrency("cash", "RON");
       ReconcileInput input = await loadReconcileInput(f.db, account);
       expect(input.others.map((r) => r.key), ["t:fresh"]);
-      GeminiRequest request = buildReconcileRequest(input, model: "m");
-      expect(request.data.join("\n"), isNot(contains("Frischmarkt")));
+      GeminiRequest request = buildReconcileRequest(reconcileCandidates(input), input, model: "m");
+      expect(request.questions!.map((q) => q.text).join("\n"), isNot(contains("Frischmarkt")));
       await setCurrency("cash", "eur");
       expect((await loadReconcileInput(f.db, account)).others, isEmpty);
     });

@@ -513,8 +513,8 @@ Cashcaval devices share one database in the `sync` folder of the Drive appDataFo
   ones, and reads the notes of the transactions it took for people.
 - **Settings.** The upload carries the settings row without secrets (§3). A device restores the
   shared settings on its first sync after signing in (`shouldSyncSettings`), and keeps its own values
-  for device settings such as theme, locale, sign-in state and sync switches. A Gemini model picked on
-  this device stays too, as on a restored backup, because it goes with this device's key; a device
+  for device settings such as theme, locale, sign-in state and sync switches. The Gemini models picked on
+  this device stay too, as on a restored backup, because they go with this device's key; a device
   without a pick takes the other one's (`keepGeminiModel`).
 - **Sync every change.** A change starts a sync after 5 seconds without further changes. Each sync
   downloads the whole shared database.

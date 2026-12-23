@@ -1186,36 +1186,41 @@ Repayment · 13 Dec · +700.00 RON</div>
       <div class="status"><span>9:41</span><span>▮▮▮</span></div>
       <div class="appbar"><div class="icon">←</div><div class="title left">Gemini's suggestions</div><div class="icon">⋮</div></div>
       <div class="content" style="gap:8px">
-        <div class="card tint small">Gemini looked at the 9 scanned rows and 3 Cashcaval transactions of Meridian Card since
-        Nov 5 that Cashcaval couldn't pair. Cashcaval checked the answer: the amounts add up and every row exists.</div>
+        <div class="card tint small">Cashcaval compared the 9 bank rows and 3 transactions of Meridian Card that aren't linked yet
+        by amount and date. Gemini judged the texts of 4 possible matches.</div>
+        <div class="card small"><b>The bank shows 31.80 more than Cashcaval</b>
+          <div class="hstack"><span style="flex:1">1 transaction entered twice</span><b>+19.30</b></div>
+          <div class="hstack"><span style="flex:1">1 transaction without a bank row</span><b>+12.50</b></div>
+          <div>That explains the whole difference.</div>
+        </div>
         <div class="card">
-          <div class="hstack tiny muted"><span class="chip tag gem">Gemini</span><span>Same payment, 2 days apart</span></div>
+          <div class="hstack tiny muted"><span class="chip tag gem">Gemini</span><span>Same payment</span></div>
           <div class="pairs">
             <div class="pair"><span class="chip tag violet">Scan</span><span class="nm">GadgetHub</span><span class="dt">Dec 12</span><span class="amt expense">−49.90</span></div>
             <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Headphones</span><span class="dt">Dec 14</span><span class="amt expense">−49.90</span></div>
           </div>
-          <div class="reason">GadgetHub sells headphones; you entered the purchase 2 days after the app dates it.</div>
+          <div class="reason">Same amount, 2 days apart. Gemini is 94% sure of the match.</div>
           <div class="acts"><div class="btn grow">Link</div><div class="btn secondary grow">Reject</div></div>
         </div>
         <div class="card">
-          <div class="hstack tiny muted"><span class="chip tag gem">Gemini</span><span>Explains 19.30 of the 31.80 difference</span></div>
+          <div class="hstack tiny muted"><span class="chip tag gem">Gemini</span><span>Entered twice in Cashcaval</span></div>
           <div class="pairs">
             <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Parking</span><span class="dt">Dec 2</span><span class="amt expense">−19.30</span></div>
             <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Parking</span><span class="dt">Dec 2</span><span class="amt expense">−19.30</span></div>
             <div class="pair"><span class="chip tag violet">Scan</span><span class="nm">City Parking</span><span class="dt">Dec 2</span><span class="amt expense">−19.30</span></div>
           </div>
-          <div class="reason">Entered twice in Cashcaval; the app lists it once.</div>
+          <div class="reason">Same amount, on the same day. Gemini is 97% sure that both are one payment.</div>
           <div class="acts"><div class="btn danger grow">Delete one…</div><div class="btn secondary grow">Reject</div></div>
         </div>
         <div class="tiny faint">Nothing changes until you confirm each one. Answers you reject stay on this phone, so
-        Gemini isn't asked about them again. <span class="link">See prompt</span></div>
+        Gemini isn't asked about them again.</div>
       </div>
     </div>
     <div class="caption"><b>EA-46 Reconciling with Gemini.</b> From Unmatched (EA-25) or a balance check with no small
-    explanation (EA-32). The prompt holds the unmatched rows on both sides, pseudonymised. Cashcaval validates the answer
-    before showing it; each suggestion needs its own confirmation, and confirmed ones are recorded as the user's
-    decisions. "Delete one…" asks which entry to delete and confirms. A third suggestion below these covers the other
-    12.50: a Café Luna payment the app shows as reversed that Cashcaval still counts.</div>
+    explanation (EA-32). Cashcaval finds the rows whose amounts and dates fit and asks a decision model one yes/no question
+    for each combination, with the texts only, pseudonymised. It explains the difference with its own sums. Each suggestion
+    needs its own confirmation, and confirmed ones are recorded as the user's decisions. "Delete one…" asks which entry to
+    delete and confirms. Bank rows without a match share one card below, which opens the review queue.</div>
   </div>
 
 </div>

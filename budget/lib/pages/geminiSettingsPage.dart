@@ -139,14 +139,15 @@ class _GeminiSettingsState extends State<GeminiSettings> {
     });
   }
 
-  Future<void> chooseModel() async {
+  Future<void> chooseModel(GeminiModelKind kind) async {
     dynamic picked = await openBottomSheet(
       context,
       fullSnap: true,
-      GeminiModelSheet(hasKey: savedKey != null, current: currentGeminiModel()),
+      GeminiModelSheet(
+          hasKey: savedKey != null, current: currentModelOf(kind), kind: kind),
     );
     if (picked is! String) return;
-    await setGeminiModel(picked);
+    await setModelOf(kind, picked);
     if (mounted) setState(() => lastCheck = null);
   }
 
@@ -260,7 +261,14 @@ class _GeminiSettingsState extends State<GeminiSettings> {
           title: "gemini-model".tr(),
           description: currentGeminiModel(),
           icon: _icon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded),
-          onTap: chooseModel,
+          onTap: () => chooseModel(GeminiModelKind.text),
+        ),
+        SettingsContainer(
+          key: ValueKey("gemini-decision-model-row"),
+          title: "gemini-decision-model".tr(),
+          description: currentModelOf(GeminiModelKind.decision),
+          icon: _icon(Icons.rule_outlined, Icons.rule_rounded),
+          onTap: () => chooseModel(GeminiModelKind.decision),
         ),
         SettingsContainerOpenPage(
           key: ValueKey("gemini-prompts-row"),
@@ -457,11 +465,14 @@ class GeminiModelSheet extends StatefulWidget {
   const GeminiModelSheet({
     required this.hasKey,
     required this.current,
+    this.kind = GeminiModelKind.text,
     this.subtitle,
     super.key,
   });
 
   final bool hasKey;
+  // The kind of the models to pick from.
+  final GeminiModelKind kind;
   // The model that is ticked.
   final String current;
   final String? subtitle;
@@ -507,14 +518,24 @@ class _GeminiModelSheetState extends State<GeminiModelSheet> {
 
   @override
   Widget build(BuildContext context) {
-    List<GeminiModelInfo> models = sortGeminiModels(list?.models ??
-        [for (String id in suggestedGeminiModels) GeminiModelInfo(id: id)]);
+    bool decision = widget.kind == GeminiModelKind.decision;
+    // A list that an earlier version of the app kept has no decision models.
+    List<GeminiModelInfo> offered = list?.of(widget.kind) ?? const [];
+    List<GeminiModelInfo> models = sortGeminiModels(
+      offered.isNotEmpty
+          ? offered
+          : [for (String id in suggestedModelsOf(widget.kind)) GeminiModelInfo(id: id)],
+      kind: widget.kind,
+    );
     if (!models.any((model) => model.id == widget.current)) {
       models = [GeminiModelInfo(id: widget.current), ...models];
     }
     return PopupFramework(
-      title: "gemini-model".tr(),
-      subtitle: widget.subtitle ?? "gemini-model-sheet-subtitle".tr(),
+      title: decision ? "gemini-decision-model".tr() : "gemini-model".tr(),
+      subtitle: widget.subtitle ??
+          (decision
+              ? "gemini-decision-model-subtitle".tr()
+              : "gemini-model-sheet-subtitle".tr()),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

@@ -3,22 +3,21 @@ import 'dart:math';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/matching.dart' show amountDiffersPass;
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/reconcilePairs.dart';
 import 'package:budget/struct/gemini/digitMask.dart';
-import 'package:budget/struct/gemini/geminiClient.dart'
-    show GeminiErrorKind, GeminiException;
-import 'package:budget/struct/gemini/geminiPrompts.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/renameRules.dart' show looksLikePerson;
 import 'package:drift/drift.dart';
 
 // Gemini's suggestions for rows that Cashcaval could not pair (docs/features/external-accounts.md
-// §5.6 "Gemini's suggestions", §7.8, §11.2): what the request holds, how names and numbers are
-// hidden, how the answer is checked on the device, and the model of a suggestion. Nothing here calls
-// Gemini or writes a decision; the Ask Gemini sheet starts every request and a confirmation writes
-// every decision.
+// §5.6 "Gemini's suggestions", §7.8, §11.2): the rows, how names and numbers are hidden, the request,
+// and the model of a suggestion. reconcilePairs.dart finds which rows can belong together. Nothing here
+// calls Gemini or writes a decision; the Ask Gemini sheet starts every request and a confirmation
+// writes every decision.
 
-// The most rows of each side a request holds.
+// The most rows of each side that are compared.
 const int reconcileRowLimit = 100;
 
 // The longest text a row sends, after names and digits are hidden.
@@ -44,13 +43,11 @@ enum ReconcileKind {
   group("group"),
   // Two Cashcaval entries for one payment.
   duplicate("duplicate"),
-  // A bank row that Cashcaval lacks.
-  missing("missing"),
   // A bank row whose entry Cashcaval has under another account.
   wrongAccount("wrong_account");
 
   const ReconcileKind(this.wireName);
-  // The name the response schema uses.
+  // The name that the store uses.
   final String wireName;
 
   static ReconcileKind? ofWireName(Object? name) {
@@ -62,22 +59,20 @@ enum ReconcileKind {
 }
 
 enum ReconcileSide {
-  // A bank row, token x1, x2, …
-  bank("x"),
-  // A Cashcaval entry of the account, token c1, c2, …
-  cashcaval("c"),
-  // A Cashcaval transaction of another account, token o1, o2, …
-  other("o");
-
-  const ReconcileSide(this.prefix);
-  final String prefix;
+  // A bank row.
+  bank,
+  // A Cashcaval entry of the account.
+  cashcaval,
+  // A Cashcaval entry of the account that a bank row is linked to. A second entry can be its duplicate.
+  linked,
+  // A Cashcaval transaction of another account.
+  other,
 }
 
-// A row of the request, with the real values the device knows. The request holds only its token,
-// day number, amount and hidden text.
+// A row to find a counterpart for, with the real values the device knows. The request holds only its
+// text.
 class ReconcileRow {
   const ReconcileRow({
-    required this.token,
     required this.side,
     required this.key,
     required this.date,
@@ -85,7 +80,6 @@ class ReconcileRow {
     required this.text,
   });
 
-  final String token;
   final ReconcileSide side;
   // The external transaction's key for a bank row, the stored entry ref for a Cashcaval entry.
   final String key;
@@ -94,48 +88,43 @@ class ReconcileRow {
   final String text;
 }
 
-// What a request is made of.
+// The rows of an account that aren't linked yet.
 class ReconcileInput {
   ReconcileInput({
     required this.accountPk,
     required this.currency,
     required this.decimals,
-    required this.anchorDay,
     required this.difference,
     this.banks = const [],
     this.cashcaval = const [],
+    this.linked = const [],
     this.others = const [],
     this.knownNames = const [],
     int? maskSeed,
-  }) : maskSeed = maskSeed ?? Random.secure().nextInt(0x7fffffff),
-       byToken = {
-          for (ReconcileRow row in [...banks, ...cashcaval, ...others]) row.token: row,
-        };
+  }) : maskSeed = maskSeed ?? Random.secure().nextInt(0x7fffffff);
 
   final String accountPk;
   // The account's ISO code, such as "ron".
   final String currency;
   final int decimals;
-  // The day that day numbers count from: the last day both sides agreed, else Match from.
-  final DateTime anchorDay;
   // The bank's balance minus Cashcaval's, or null when no balance difference is known.
   final double? difference;
-  // The unmatched bank rows, the unlinked Cashcaval entries of the account, and the unlinked
+  // The bank rows and the Cashcaval entries of the account that no link settles, and the unlinked
   // transactions of other accounts whose amount equals a bank row's. Each is nearest first.
   final List<ReconcileRow> banks;
   final List<ReconcileRow> cashcaval;
+  // The linked entries that one of `cashcaval` can be a duplicate of.
+  final List<ReconcileRow> linked;
   final List<ReconcileRow> others;
   // The names of the people in the account's bank rows, as the bank printed them.
   final List<String> knownNames;
   // Seeds the replacements of the long numbers. It is random and stays on the device, so the
   // replacements can't be undone, and every request built from this input shows the same ones.
   final int maskSeed;
-  final Map<String, ReconcileRow> byToken;
 
   // Half a minor unit of the account's currency.
   double get unit => 0.5 / pow(10, decimals);
   bool get isEmpty => banks.isEmpty && cashcaval.isEmpty;
-  int get rowCount => banks.length + cashcaval.length + others.length;
 }
 
 // Names of people.
@@ -191,7 +180,6 @@ class NamePseudonymiser {
       if (words.isEmpty || !seen.add((words.toList()..sort()).join(" "))) continue;
       _people.add(words);
       int person = _people.length;
-      _originals["Person $person"] = name.trim();
       for (String word in words) {
         _owners.putIfAbsent(word, () => {}).add(person);
       }
@@ -202,14 +190,6 @@ class NamePseudonymiser {
   final List<Set<String>> _people = [];
   // The people whose name holds a word.
   final Map<String, Set<int>> _owners = {};
-  final Map<String, String> _originals = {};
-
-  // Puts the names back in place of the placeholders in `text`, for what the user reads on this
-  // device. A placeholder that no name stands behind stays as it is.
-  String restore(String text) => text.replaceAllMapped(
-        RegExp(r"Person \d+(?!\d)"),
-        (m) => _originals[m[0]!] ?? m[0]!,
-      );
 
   // Reads each run of name words that can belong to one person together, so a first name that two
   // people share still names the right one when the surname follows it.
@@ -265,39 +245,17 @@ List<String> findNameLeaks(Iterable<String> texts, Iterable<String> names) {
   return leaks;
 }
 
-// A row of a data part, with its text in group 1.
-final RegExp _rowOfRequest = RegExp(r"^[xco]\d+ \| -?\d+ \| -?[\d.]+ \| (.*)$");
+// A row's text in a question.
+final RegExp _quoted = RegExp(r'"([^"]*)"');
 
-// Returns the names that the row texts of a request still hold. The other lines and the placeholders
-// are Cashcaval's own words, so a person called Ron is no leak in "Currency: RON".
+// Returns the names that the rows' texts in a request still hold. The other words and the placeholders
+// are Cashcaval's own, so a person called Bank is no leak in "The bank printed".
 List<String> reconcileRequestLeaks(GeminiRequest request, Iterable<String> names) => findNameLeaks([
-      for (String part in request.data)
-        for (String line in part.split("\n"))
-          if (_rowOfRequest.firstMatch(line) case Match row) row[1]!.replaceAll(_placeholder, ""),
+      for (GeminiQuestion question in request.questions ?? const [])
+        for (RegExpMatch text in _quoted.allMatches(question.text)) text[1]!.replaceAll(_placeholder, ""),
     ], names);
 
 // The request.
-
-// The names of the request's data parts, for the Ask Gemini sheet and the Prompt Preview.
-class ReconcileLabels {
-  const ReconcileLabels({
-    this.context = "Difference to explain",
-    this.bank = "Bank rows",
-    this.cashcaval = "Cashcaval transactions",
-    this.other = "Other accounts",
-  });
-
-  final String context;
-  final String bank;
-  final String cashcaval;
-  final String other;
-}
-
-// The line that tells Gemini how to read the texts.
-String _hiddenLine(bool hidden) =>
-    "Hidden in the texts: ${hidden ? "names of people and long numbers" : "nothing"}";
-
-String _amountText(double amount, int decimals) => amount.toStringAsFixed(decimals);
 
 // A name's placeholder in a text that NamePseudonymiser.apply returned.
 final RegExp _placeholder = RegExp(r"Person \d{1,4}(?!\d)");
@@ -329,307 +287,158 @@ String reconcileText(String text, ReconcileHiding? hiding) {
   return line;
 }
 
-String _rowLine(ReconcileRow row, ReconcileInput input, ReconcileHiding? hiding) {
-  // Calendar days between two dates, counted in UTC so a clock change doesn't shorten a day.
-  DateTime a = DateTime.utc(row.date.year, row.date.month, row.date.day);
-  DateTime b = DateTime.utc(input.anchorDay.year, input.anchorDay.month, input.anchorDay.day);
-  int day = a.difference(b).inDays;
-  return [
-    row.token,
-    day.toString(),
-    _amountText(row.amount, input.decimals),
-    reconcileText(row.text, hiding),
-  ].join(" | ");
-}
-
-String _table(String title, List<ReconcileRow> rows, ReconcileInput input, ReconcileHiding? hiding) =>
-    ["$title (${rows.length})", for (ReconcileRow row in rows) _rowLine(row, input, hiding)]
-        .join("\n");
-
-// Returns the request that asks Gemini to pair `input`'s rows. Both the Ask Gemini sheet, the Prompt
-// Preview and the send path take this object. The names of people and the long numbers are hidden
-// unless the user turned that off (`hidden` false).
+// Returns the request that asks Gemini about `candidates`, at most reconcileQuestionLimit of them. The Ask
+// Gemini sheet, the Prompt Preview and the send path all take this object. The names of people and the
+// long numbers are hidden unless the user turned that off (`hidden` false).
 GeminiRequest buildReconcileRequest(
+  List<ReconcileCandidate> candidates,
   ReconcileInput input, {
   required String model,
-  ReconcileLabels labels = const ReconcileLabels(),
   bool hidden = true,
 }) {
   ReconcileHiding? hiding =
       hidden ? ReconcileHiding(input.knownNames, seed: input.maskSeed) : null;
-  List<(String, String)> parts = [
-    (
-      labels.context,
-      [
-        input.difference == null
-            ? "Difference to explain: none given"
-            : "Difference to explain: ${_amountText(input.difference!, input.decimals)}",
-        "Currency: ${input.currency.toUpperCase()}",
-        _hiddenLine(hidden),
-      ].join("\n"),
-    ),
-    if (input.banks.isNotEmpty)
-      (labels.bank, _table("Bank rows not in Cashcaval", input.banks, input, hiding)),
-    if (input.cashcaval.isNotEmpty)
-      (
-        labels.cashcaval,
-        _table("Cashcaval transactions not linked to a bank row", input.cashcaval, input, hiding),
-      ),
-    if (input.others.isNotEmpty)
-      (
-        labels.other,
-        _table("Transactions of other accounts with the same amount", input.others, input, hiding),
-      ),
-  ];
   return GeminiRequest(
     purpose: GeminiPurpose.reconcile,
-    instructions: geminiPrompt(GeminiPurpose.reconcile),
-    data: [for ((String, String) part in parts) part.$2],
-    dataLabels: [for ((String, String) part in parts) part.$1],
-    responseSchema: reconcileResponseSchema(input.byToken.keys),
+    instructions: reconcileQuestionContext + (hidden ? reconcileHiddenContext : ""),
+    questions: [
+      for (var (int i, ReconcileCandidate candidate) in candidates.take(reconcileQuestionLimit).indexed)
+        reconcileQuestion(reconcileQuestionId(i), candidate, hiding),
+    ],
     model: model,
   );
 }
 
-// Returns the JSON schema of Gemini's answer: a list of suggestions, each a kind, the tokens it uses,
-// a reason and the amount it explains.
-Map<String, Object?> reconcileResponseSchema(Iterable<String> tokens) => {
-      "type": "OBJECT",
-      "properties": {
-        "summary": {"type": "STRING"},
-        "suggestions": {
-          "type": "ARRAY",
-          "items": {
-            "type": "OBJECT",
-            "properties": {
-              "kind": {
-                "type": "STRING",
-                "enum": [for (ReconcileKind kind in ReconcileKind.values) kind.wireName],
-              },
-              "rows": {
-                "type": "ARRAY",
-                "items": {
-                  "type": "STRING",
-                  if (tokens.isNotEmpty) "enum": tokens.toList(),
-                },
-              },
-              "reason": {"type": "STRING"},
-              "explains": {"type": "NUMBER", "nullable": true},
-            },
-            "required": ["kind", "rows", "reason"],
-          },
-        },
-      },
-      "required": ["suggestions", "summary"],
-      // The summary comes after the suggestions, so it describes the ones Gemini has just written.
-      "propertyOrdering": ["suggestions", "summary"],
-    };
+// The ID of the question about the candidate at `index`.
+String reconcileQuestionId(int index) => "q${index + 1}";
 
 // A suggestion.
 
-// One suggestion that passed the on-device checks. It names real rows, not tokens.
+// Identifies a combination of rows by its kind and their keys.
+String reconcileFingerprint(ReconcileKind kind, Iterable<String> keys) =>
+    "${kind.wireName}:${(keys.toList()..sort()).join(",")}";
+
+// One suggestion: rows that can belong together, and how sure Gemini is that they do.
 class GeminiSuggestion {
   const GeminiSuggestion({
     required this.kind,
     required this.accountPk,
-    required this.reason,
+    required this.certainty,
+    required this.daysApart,
     required this.createdAt,
     this.externalPks = const [],
     this.entryKeys = const [],
     this.otherKeys = const [],
-    this.explains,
+    this.linkedKey,
   });
 
   final ReconcileKind kind;
   final String accountPk;
-  // Gemini's reason, in its own words.
-  final String reason;
+  // How sure Gemini is, from 0 to 1.
+  final double certainty;
+  // The days between the first and the last of the rows.
+  final int daysApart;
   final DateTime createdAt;
   // The bank rows, the Cashcaval entries of the account, and the transactions of other accounts.
   final List<String> externalPks;
   final List<String> entryKeys;
   final List<String> otherKeys;
-  // How much the suggestion moves Cashcaval's balance toward the bank's. Null when it doesn't move it
-  // or no difference was given.
-  final double? explains;
+  // The linked entry that the one in `entryKeys` duplicates. Null for a duplicate of two unlinked entries.
+  final String? linkedKey;
 
   // Identifies the suggestion by its kind and rows, so a rejected one is not shown again.
   String get fingerprint =>
-      "${kind.wireName}:${([...externalPks, ...entryKeys, ...otherKeys]..sort()).join(",")}";
+      reconcileFingerprint(kind, [...externalPks, ?linkedKey, ...entryKeys, ...otherKeys]);
+
+  // How sure Gemini is in percent, rounded down, so it never reads as certain.
+  int get percent => min(99, (certainty * 100).floor());
 
   Map<String, Object?> toJson() => {
         "kind": kind.wireName,
         "account": accountPk,
-        "reason": reason,
+        "certainty": certainty,
+        "daysApart": daysApart,
         "at": createdAt.millisecondsSinceEpoch,
         "external": externalPks,
         "entries": entryKeys,
         "others": otherKeys,
-        if (explains != null) "explains": explains,
+        if (linkedKey != null) "linked": linkedKey,
       };
 
+  // Reads what `toJson` wrote. Returns null for anything else, such as a suggestion that an earlier
+  // version stored with Gemini's own reason.
   static GeminiSuggestion? fromJson(Object? json) {
     if (json is! Map) return null;
     ReconcileKind? kind = ReconcileKind.ofWireName(json["kind"]);
     Object? account = json["account"];
+    Object? certainty = json["certainty"];
     Object? at = json["at"];
-    if (kind == null || account is! String || at is! int) return null;
+    if (kind == null || account is! String || certainty is! num || at is! int) return null;
     List<String> strings(Object? value) =>
         value is List ? [for (Object? e in value) if (e is String) e] : const [];
-    Object? explains = json["explains"];
     return GeminiSuggestion(
       kind: kind,
       accountPk: account,
-      reason: json["reason"] is String ? json["reason"] as String : "",
+      certainty: certainty.toDouble(),
+      daysApart: json["daysApart"] is int ? json["daysApart"] as int : 0,
       createdAt: DateTime.fromMillisecondsSinceEpoch(at),
       externalPks: strings(json["external"]),
       entryKeys: strings(json["entries"]),
       otherKeys: strings(json["others"]),
-      explains: explains is num ? explains.toDouble() : null,
+      linkedKey: json["linked"] is String ? json["linked"] as String : null,
     );
   }
 }
 
-// What the checks kept of an answer.
+// What the device makes of Gemini's answers.
 class ReconcileOutcome {
-  const ReconcileOutcome({
-    required this.suggestions,
-    required this.dropped,
-    required this.repeated,
-    this.summary,
-  });
+  const ReconcileOutcome({required this.suggestions, required this.breakdown, required this.missing});
 
   final List<GeminiSuggestion> suggestions;
-  // Gemini's own words on why the balances differ, with the people's names restored. Cashcaval
-  // doesn't check it, and the page says so. Null when the answer has none.
-  final String? summary;
-  // Suggestions that failed a check ("2 of Gemini's suggestions didn't check out").
-  final int dropped;
-  // Valid suggestions that the user rejected before, which are not shown again.
-  final int repeated;
+  final ReconcileBreakdown breakdown;
+  // The keys of the bank rows that no suggestion finds an entry for.
+  final List<String> missing;
 }
 
-// The longest reason that is kept.
-const int reconcileReasonLimit = 240;
-
-// The longest summary that is kept.
-const int reconcileSummaryLimit = 700;
-
-// Checks Gemini's answer against `input` and returns what passes (§7.8): every token exists, no row
-// is used twice, a link or group adds up within half a minor unit, a duplicate's two entries have
-// the same amount and dates at most a day apart, and a claimed explanation equals the suggestion's
-// own effect on the balance. A suggestion that fails is dropped and counted. A suggestion that the
-// user rejected before, by fingerprint in `rejected`, is left out and counted separately.
-//
-// With `hidden`, the request held placeholders for people, and the kept texts get the names back.
-//
-// Throws a GeminiException when the answer is not a list of suggestions.
-ReconcileOutcome validateReconcileAnswer(
-  Object? json,
+// Returns the suggestions among `candidates`, from how likely a yes to each question is (`yes`, by the
+// question's ID), and what they and the rows left over explain. A candidate that wasn't asked about, or
+// that Gemini isn't sure enough of, gives no suggestion.
+ReconcileOutcome reconcileOutcome(
+  List<ReconcileCandidate> candidates,
+  Map<String, double> yes,
   ReconcileInput input, {
-  Set<String> rejected = const {},
   DateTime? now,
-  bool hidden = true,
 }) {
-  Object? list = json is Map ? json["suggestions"] : null;
-  if (list is! List) {
-    throw const GeminiException(GeminiErrorKind.malformedAnswer, detail: "no suggestions list");
-  }
   now ??= DateTime.now();
-  NamePseudonymiser names = NamePseudonymiser(input.knownNames);
-  String shown(String text) => hidden ? names.restore(text.trim()) : text.trim();
-  double unit = input.unit;
-  bool same(double a, double b) => (a - b).abs() < unit;
-  Set<String> used = {};
-  Set<String> fingerprints = {};
-  List<GeminiSuggestion> kept = [];
-  int dropped = 0;
-  int repeated = 0;
-
-  GeminiSuggestion? check(Object? item) {
-    if (item is! Map) return null;
-    ReconcileKind? kind = ReconcileKind.ofWireName(item["kind"]);
-    Object? reason = item["reason"];
-    Object? rows = item["rows"];
-    if (kind == null || reason is! String || reason.trim().isEmpty || rows is! List) return null;
-    List<String> tokens = [for (Object? t in rows) if (t is String) t.trim()];
-    if (tokens.length != rows.length || tokens.toSet().length != tokens.length) return null;
-    if (tokens.any((t) => !input.byToken.containsKey(t) || used.contains(t))) return null;
-    List<ReconcileRow> xs = [], cs = [], os = [];
-    for (String t in tokens) {
-      ReconcileRow row = input.byToken[t]!;
-      (switch (row.side) {
-        ReconcileSide.bank => xs,
-        ReconcileSide.cashcaval => cs,
-        ReconcileSide.other => os,
-      })
-          .add(row);
-    }
-    double effect = 0;
-    switch (kind) {
-      case ReconcileKind.link:
-        if (xs.length != 1 || cs.length != 1 || os.isNotEmpty) return null;
-        if (!same(xs[0].amount, cs[0].amount)) return null;
-      case ReconcileKind.group:
-        if (xs.length < 2 || cs.length != 1 || os.isNotEmpty) return null;
-        if (!same(xs.fold(0.0, (sum, r) => sum + r.amount), cs[0].amount)) return null;
-      case ReconcileKind.duplicate:
-        if (cs.length != 2 || xs.length > 1 || os.isNotEmpty) return null;
-        if (!same(cs[0].amount, cs[1].amount)) return null;
-        DateTime a = DateTime.utc(cs[0].date.year, cs[0].date.month, cs[0].date.day);
-        DateTime b = DateTime.utc(cs[1].date.year, cs[1].date.month, cs[1].date.day);
-        if (a.difference(b).inDays.abs() > 1) return null;
-        if (xs.isNotEmpty && !same(xs[0].amount, cs[0].amount)) return null;
-        effect = -cs[0].amount;
-      case ReconcileKind.missing:
-        if (xs.length != 1 || cs.isNotEmpty || os.isNotEmpty) return null;
-        effect = xs[0].amount;
-      case ReconcileKind.wrongAccount:
-        if (xs.length != 1 || os.length != 1 || cs.isNotEmpty) return null;
-        if (!same(xs[0].amount, os[0].amount)) return null;
-        effect = os[0].amount;
-    }
-    Object? claimed = item["explains"];
-    if (claimed != null && claimed is! num) return null;
-    if (claimed is num && input.difference != null && effect != 0 && !same(claimed.toDouble(), effect)) {
-      return null;
-    }
-    used.addAll(tokens);
-    String text = shown(reason);
-    if (text.length > reconcileReasonLimit) text = text.substring(0, reconcileReasonLimit).trimRight();
-    return GeminiSuggestion(
-      kind: kind,
-      accountPk: input.accountPk,
-      reason: text,
-      createdAt: now!,
-      externalPks: [for (ReconcileRow r in xs) r.key],
-      entryKeys: [for (ReconcileRow r in cs) r.key],
-      otherKeys: [for (ReconcileRow r in os) r.key],
-      explains: input.difference == null || effect == 0 ? null : effect,
-    );
-  }
-
-  for (Object? item in list) {
-    GeminiSuggestion? suggestion = check(item);
-    if (suggestion == null) {
-      dropped++;
-    } else if (rejected.contains(suggestion.fingerprint) ||
-        !fingerprints.add(suggestion.fingerprint)) {
-      repeated++;
-    } else {
-      kept.add(suggestion);
-    }
-  }
-  Object? rawSummary = json is Map ? json["summary"] : null;
-  String summary = rawSummary is String ? shown(rawSummary) : "";
-  if (summary.length > reconcileSummaryLimit) {
-    summary = summary.substring(0, reconcileSummaryLimit).trimRight();
-  }
+  List<JudgedCandidate> picked = pickReconcileCandidates([
+    for (var (int i, ReconcileCandidate candidate) in candidates.indexed)
+      if (yes[reconcileQuestionId(i)] case double certainty) (candidate: candidate, certainty: certainty),
+  ]);
+  List<String> keys(ReconcileCandidate candidate, ReconcileSide side) => [
+        for (ReconcileRow row in candidate.rows)
+          if (row.side == side) row.key,
+      ];
+  Set<ReconcileRow> used = {for (JudgedCandidate p in picked) ...p.candidate.rows};
   return ReconcileOutcome(
-    suggestions: kept,
-    dropped: dropped,
-    repeated: repeated,
-    summary: summary.isEmpty ? null : summary,
+    suggestions: [
+      for (JudgedCandidate p in picked)
+        GeminiSuggestion(
+          kind: p.candidate.kind,
+          accountPk: input.accountPk,
+          certainty: p.certainty,
+          daysApart: p.candidate.daysApart,
+          createdAt: now,
+          externalPks: keys(p.candidate, ReconcileSide.bank),
+          entryKeys: keys(p.candidate, ReconcileSide.cashcaval),
+          otherKeys: keys(p.candidate, ReconcileSide.other),
+          linkedKey: keys(p.candidate, ReconcileSide.linked).firstOrNull,
+        ),
+    ],
+    breakdown: reconcileBreakdown(input, [for (JudgedCandidate p in picked) p.candidate]),
+    missing: [
+      for (ReconcileRow x in input.banks)
+        if (!used.contains(x)) x.key,
+    ],
   );
 }
 
@@ -643,9 +452,9 @@ String _bankText(ExternalTransaction x) {
   return [if (name.isNotEmpty) name, if (note.isNotEmpty && note != name) note].join(" · ");
 }
 
-// Reads the rows of `account` that a request holds: the bank rows nothing links, the Cashcaval
-// entries of the account that no bank row links or proposes, and the unlinked transactions of other accounts
-// whose amount equals an unmatched bank row's, all after the balance anchor. Each side holds at most
+// Reads the rows of `account` that Gemini can help to pair: the bank rows and the Cashcaval entries that no
+// link settles, the linked entries that one of them can duplicate, and the unlinked transactions of other
+// accounts whose amount equals such a bank row's, all after the balance anchor. Each side holds at most
 // `limit` rows, nearest to now first. `focusPk` puts one bank row first.
 Future<ReconcileInput> loadReconcileInput(
   FinanceDatabase db,
@@ -660,7 +469,6 @@ Future<ReconcileInput> loadReconcileInput(
   AccountLinkState state = data.linkState;
   DateTime firstDay = _day(account.matchFrom);
   DateTime? anchor = check.anchor;
-  DateTime anchorDay = _day(anchor ?? account.matchFrom);
   bool inWindow(DateTime d) =>
       !d.isBefore(firstDay) && !d.isAfter(now!) && (anchor == null || d.isAfter(anchor));
   double? difference = check.kind == BalanceCheckKind.difference ? check.difference : null;
@@ -681,13 +489,22 @@ Future<ReconcileInput> loadReconcileInput(
     }
   }
 
-  // The review queue's Suggested segment already proposes an entry for these rows. Asking Gemini
-  // about them too could claim the same entry twice.
-  bool suggestedMatch(ExternalMatch? m) =>
-      m != null && m.kind != ExternalMatchKind.none && m.kind != ExternalMatchKind.autoLinked;
+  // The matcher proposes an entry of the same amount whatever the texts say, so Gemini judges those rows
+  // too. A question about texts can't judge its other proposals: an entry with another amount, a transfer,
+  // an unpaid bill, a split or a refund. Their rows stay out.
+  bool staysOut(ExternalMatch? m) => switch (m?.kind) {
+        null ||
+        ExternalMatchKind.none ||
+        ExternalMatchKind.autoLinked ||
+        ExternalMatchKind.groupSuggested ||
+        ExternalMatchKind.otherAccountSuggested =>
+          false,
+        ExternalMatchKind.suggested => m!.pass == amountDiffersPass,
+        _ => true,
+      };
   Set<String> proposed = {
     for (ExternalMatch m in state.matches.values)
-      if (suggestedMatch(m)) ...[
+      if (staysOut(m)) ...[
         if (m.entryRef != null) entryKey(m.entryRef!),
         ...?m.entryRefs,
       ],
@@ -696,7 +513,7 @@ Future<ReconcileInput> loadReconcileInput(
   List<ExternalTransaction> unmatched = [
     for (ExternalTransaction x in state.transactions.values)
       if (x.amount != null &&
-          !suggestedMatch(state.matches[x.externalTransactionPk]) &&
+          !staysOut(state.matches[x.externalTransactionPk]) &&
           x.status != ExternalRowStatus.voided &&
           !state.links.containsKey(x.externalTransactionPk) &&
           state.decisions[x.externalTransactionPk]?.kind != ExternalDecisionKind.ignored &&
@@ -711,11 +528,9 @@ Future<ReconcileInput> loadReconcileInput(
       return byDate != 0 ? byDate : a.externalTransactionPk.compareTo(b.externalTransactionPk);
     });
   unmatched = unmatched.take(limit).toList();
-  int n = 0;
   List<ReconcileRow> banks = [
     for (ExternalTransaction x in unmatched)
       ReconcileRow(
-        token: "${ReconcileSide.bank.prefix}${++n}",
         side: ReconcileSide.bank,
         key: x.externalTransactionPk,
         date: x.eventDate,
@@ -724,38 +539,33 @@ Future<ReconcileInput> loadReconcileInput(
       ),
   ];
 
-  // The account's Cashcaval entries that no bank row links, as one entry each.
+  // The account's Cashcaval entries, as one entry each.
   Map<String, List<CashcavalRowInput>> byEntry = {};
   for (CashcavalRowInput k in data.input.cashcaval) {
-    if (!k.paid || state.externalsByEntry.containsKey(k.entryKey) || proposed.contains(k.entryKey)) {
-      continue;
-    }
-    if (!inWindow(k.date)) continue;
+    if (!k.paid || proposed.contains(k.entryKey) || !inWindow(k.date)) continue;
     byEntry.putIfAbsent(k.entryKey, () => []).add(k);
   }
-  List<(String, DateTime, double)> entries = [
-    for (MapEntry<String, List<CashcavalRowInput>> e in byEntry.entries)
-      (
-        e.key,
-        e.value.map((k) => k.date).reduce((a, b) => a.isAfter(b) ? a : b),
-        e.value.fold(0.0, (sum, k) => sum + k.amount),
-      ),
-  ]..removeWhere((e) => e.$3.abs() < 0.5 / pow(10, data.input.decimals))
-    ..sort((a, b) {
-      int byDate = b.$2.compareTo(a.$2);
-      return byDate != 0 ? byDate : a.$1.compareTo(b.$1);
-    });
-  n = 0;
-  List<ReconcileRow> cashcaval = [
-    for ((String, DateTime, double) e in entries.take(limit))
-      ReconcileRow(
-        token: "${ReconcileSide.cashcaval.prefix}${++n}",
-        side: ReconcileSide.cashcaval,
-        key: e.$1,
-        date: e.$2,
-        amount: e.$3,
-        text: data.entryNames[e.$1] ?? "",
-      ),
+  double unit = 0.5 / pow(10, data.input.decimals);
+  List<ReconcileRow> entriesOf(ReconcileSide side) => [
+        for (MapEntry<String, List<CashcavalRowInput>> e in byEntry.entries)
+          if (state.externalsByEntry.containsKey(e.key) == (side == ReconcileSide.linked))
+            ReconcileRow(
+              side: side,
+              key: e.key,
+              date: e.value.map((k) => k.date).reduce((a, b) => a.isAfter(b) ? a : b),
+              amount: e.value.fold(0.0, (sum, k) => sum + k.amount),
+              text: data.entryNames[e.key] ?? "",
+            ),
+      ]
+        ..removeWhere((row) => row.amount.abs() < unit)
+        ..sort((a, b) {
+          int byDate = b.date.compareTo(a.date);
+          return byDate != 0 ? byDate : a.key.compareTo(b.key);
+        });
+  List<ReconcileRow> cashcaval = entriesOf(ReconcileSide.cashcaval).take(limit).toList();
+  List<ReconcileRow> linked = [
+    for (ReconcileRow row in entriesOf(ReconcileSide.linked))
+      if (cashcaval.any((c) => (c.amount - row.amount).abs() < unit)) row,
   ];
 
   List<ReconcileRow> others = await _otherAccountRows(
@@ -765,10 +575,10 @@ Future<ReconcileInput> loadReconcileInput(
     accountPk: account.externalAccountPk,
     currency: account.currency,
     decimals: data.input.decimals,
-    anchorDay: anchorDay,
     difference: difference,
     banks: banks,
     cashcaval: cashcaval,
+    linked: linked.take(limit).toList(),
     others: others,
     knownNames: people,
   );
@@ -805,11 +615,9 @@ Future<List<ReconcileRow>> _otherAccountRows(
       int byDate = b.dateCreated.compareTo(a.dateCreated);
       return byDate != 0 ? byDate : a.transactionPk.compareTo(b.transactionPk);
     });
-  int n = 0;
   return [
     for (Transaction t in found.take(limit))
       ReconcileRow(
-        token: "${ReconcileSide.other.prefix}${++n}",
         side: ReconcileSide.other,
         key: "t:${t.transactionPk}",
         date: t.dateCreated,

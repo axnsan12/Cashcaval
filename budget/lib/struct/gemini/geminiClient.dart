@@ -17,6 +17,8 @@ enum GeminiErrorKind {
   billing,
   // HTTP 429: the key's rate limit or quota is used up.
   quota,
+  // HTTP 429 of a limit per minute, which is free again by itself soon.
+  minuteLimit,
   // HTTP 404: the model ID doesn't name a model the key can use.
   modelNotFound,
   // HTTP 5xx: Gemini failed or is overloaded.
@@ -32,12 +34,14 @@ enum GeminiErrorKind {
 }
 
 class GeminiException implements Exception {
-  const GeminiException(this.kind, {this.statusCode, this.detail});
+  const GeminiException(this.kind, {this.statusCode, this.detail, this.answer});
 
   final GeminiErrorKind kind;
   final int? statusCode;
   // Gemini's own message for a refusal, or what was wrong with an answer. Never holds the key.
   final String? detail;
+  // What Gemini returned, when it is an answer that can't be read.
+  final String? answer;
 
   // Whether the fix is in the Gemini settings, so the error can offer to open them.
   bool get fixInSettings =>
@@ -58,6 +62,8 @@ class GeminiException implements Exception {
         return "gemini-error-billing".tr();
       case GeminiErrorKind.quota:
         return "gemini-error-quota".tr();
+      case GeminiErrorKind.minuteLimit:
+        return "gemini-error-minute-limit".tr();
       case GeminiErrorKind.modelNotFound:
         return "gemini-error-model-not-found".tr(args: [model ?? ""]);
       case GeminiErrorKind.unavailable:
@@ -116,10 +122,25 @@ class GeminiResponse {
 
 // A model the key can use, as Gemini's model list describes it.
 class GeminiModelInfo {
-  const GeminiModelInfo({required this.id, this.displayName});
+  const GeminiModelInfo({
+    required this.id,
+    this.displayName,
+    this.kind = GeminiModelKind.text,
+  });
 
   final String id;
   final String? displayName;
+  final GeminiModelKind kind;
+}
+
+// A decision model's answers.
+class GeminiDecisions {
+  const GeminiDecisions({required this.text, required this.yes});
+
+  // The answer as Gemini returned it.
+  final String text;
+  // How likely a yes is, from 0 to 1, by the question's ID.
+  final Map<String, double> yes;
 }
 
 // Finish reasons that mean Gemini withheld the answer.
@@ -130,6 +151,15 @@ const Set<String> _blockedFinishReasons = {
   "PROHIBITED_CONTENT",
   "SPII",
   "IMAGE_SAFETY",
+};
+
+// Error codes of the decision models that mean the same.
+const Set<String> _blockedCodes = {
+  "safety",
+  "prohibited_content",
+  "blocklist",
+  "image_safety",
+  "content_blocked",
 };
 
 // Sends Gemini requests with the user's own key. GeminiClient.encodeBody is the only code that turns
@@ -158,9 +188,30 @@ class GeminiClient {
   static Uri generateContentUri(String model) => Uri.parse(
       geminiApiBase + "/models/" + modelId(model) + ":generateContent");
 
-  // Returns the JSON body of a generateContent call for `request`: the instructions as the system
-  // instruction, then each data part and each attachment as one part of the user turn, in order.
+  static final Uri decisionsUri = Uri.parse(geminiApiBase + "/decisions");
+
+  // Returns the JSON body of the call for `request`. For a text model: the instructions as the system
+  // instruction, then each data part and each attachment as one part of the user turn, in order. For a
+  // decision model: the instructions as the input, and the questions.
   static Map<String, Object?> encodeBody(GeminiRequest request) {
+    List<GeminiQuestion>? questions = request.questions;
+    if (questions != null) {
+      return {
+        "model": modelId(request.model),
+        "input": request.instructions,
+        "questions": {
+          for (GeminiQuestion question in questions)
+            question.id: {
+              "type": "noul",
+              "instructions": question.text,
+              "criteria": {
+                "true_description": question.yes,
+                "false_description": question.no,
+              },
+            },
+        },
+      };
+    }
     return {
       "systemInstruction": {
         "parts": [
@@ -256,6 +307,27 @@ class GeminiClient {
         expectJson: request.responseSchema != null);
   }
 
+  // Asks a decision model the questions of `request` and returns its answers. Throws as `send` does. An
+  // answer that leaves out a question is malformed.
+  Future<GeminiDecisions> decide(GeminiRequest request,
+      {GeminiCancellation? cancellation}) async {
+    List<GeminiQuestion> questions = request.questions ?? const [];
+    if (questions.isEmpty) {
+      throw ArgumentError("A decision request needs a question");
+    }
+    String key = await _key();
+    http.Response response = await _call(
+      (client) => client.post(
+        decisionsUri,
+        headers: _headers(key),
+        body: jsonEncode(encodeBody(request)),
+      ),
+      cancellation: cancellation,
+    );
+    if (response.statusCode != 200) throw errorFor(response);
+    return parseDecisions(response.body, questions);
+  }
+
   // Checks the saved key, or `key`, against `model` without generating anything. Returns the model's
   // description.
   Future<GeminiModelInfo> checkKey({required String model, String? key}) async {
@@ -277,7 +349,34 @@ class GeminiClient {
     }
   }
 
-  // Lists the models the saved key can use to generate content.
+  // Reads the answers to `questions`.
+  static GeminiDecisions parseDecisions(
+      String body, List<GeminiQuestion> questions) {
+    Object? decoded;
+    try {
+      decoded = jsonDecode(body);
+    } catch (e) {
+      throw GeminiException(GeminiErrorKind.malformedAnswer,
+          detail: "not JSON", answer: body);
+    }
+    if (decoded case {"prompt_feedback": {"block_reason": String reason}}) {
+      throw GeminiException(GeminiErrorKind.blocked, detail: reason);
+    }
+    Object? answers = decoded is Map ? decoded["answers"] : null;
+    Map<String, double> yes = {};
+    for (GeminiQuestion question in questions) {
+      Object? answer = answers is Map ? answers[question.id] : null;
+      Object? value = answer is Map ? answer["noul"] : null;
+      if (value is! num || value < 0 || value > 1) {
+        throw GeminiException(GeminiErrorKind.malformedAnswer,
+            detail: "no answer to question " + question.id, answer: body);
+      }
+      yes[question.id] = value.toDouble();
+    }
+    return GeminiDecisions(text: body, yes: yes);
+  }
+
+  // Lists the models the saved key can use to generate content or to answer questions.
   Future<List<GeminiModelInfo>> listModels() async {
     String key = await _key();
     http.Response response = await _call((client) => client.get(
@@ -290,11 +389,11 @@ class GeminiClient {
       List<dynamic> models = body["models"] as List<dynamic>? ?? [];
       return [
         for (Map<String, dynamic> model in models.cast<Map<String, dynamic>>())
-          if ((model["supportedGenerationMethods"] as List<dynamic>? ?? [])
-              .contains("generateContent"))
+          if (_kindOf(model) case GeminiModelKind kind)
             GeminiModelInfo(
               id: modelId(model["name"] as String),
               displayName: model["displayName"] as String?,
+              kind: kind,
             ),
       ];
     } catch (e) {
@@ -302,14 +401,25 @@ class GeminiClient {
     }
   }
 
+  // Returns the kind of a model in Gemini's list, or null for one that Cashcaval can't use.
+  static GeminiModelKind? _kindOf(Map<String, dynamic> model) {
+    List<dynamic> methods =
+        model["supportedGenerationMethods"] as List<dynamic>? ?? [];
+    if (methods.contains("generateContent")) return GeminiModelKind.text;
+    if (methods.contains("createDecision")) return GeminiModelKind.decision;
+    return null;
+  }
+
   // Returns the error for a response other than HTTP 200.
   static GeminiException errorFor(http.Response response) {
     int status = response.statusCode;
     String? message;
     String? reason;
+    Object? code;
     try {
       Map<String, dynamic> error = jsonDecode(response.body)["error"];
       message = error["message"] as String?;
+      code = error["code"];
       for (dynamic detail in error["details"] as List<dynamic>? ?? []) {
         if (detail is Map && detail["reason"] is String) {
           reason ??= detail["reason"] as String;
@@ -328,7 +438,15 @@ class GeminiClient {
           statusCode: status, detail: message);
     }
     if (status == 429) {
-      return GeminiException(GeminiErrorKind.quota,
+      return GeminiException(
+          message?.contains("per minute") == true
+              ? GeminiErrorKind.minuteLimit
+              : GeminiErrorKind.quota,
+          statusCode: status,
+          detail: message);
+    }
+    if (_blockedCodes.contains(code)) {
+      return GeminiException(GeminiErrorKind.blocked,
           statusCode: status, detail: message);
     }
     if (status == 404) {

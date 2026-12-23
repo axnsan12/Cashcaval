@@ -34,6 +34,27 @@ class GeminiAttachment {
 // is cut off, which a long pattern invites.
 const double geminiDefaultTemperature = 1;
 
+// The two kinds of model. A text model writes an answer. A decision model answers yes/no questions with
+// a probability, and writes nothing.
+enum GeminiModelKind { text, decision }
+
+// A yes/no question for a decision model. The model sees everything but the ID.
+class GeminiQuestion {
+  const GeminiQuestion({
+    required this.id,
+    required this.text,
+    required this.yes,
+    required this.no,
+  });
+
+  // Names the answer. Letters, digits, "_" and "-".
+  final String id;
+  final String text;
+  // What a yes and a no mean.
+  final String yes;
+  final String no;
+}
+
 // Everything a Gemini call sends. The Ask Gemini sheet, the Prompt Preview page and the send path
 // all take this object, so what the user reviews is what goes out. Only GeminiClient turns it into
 // an HTTP body.
@@ -47,10 +68,11 @@ class GeminiRequest {
     required this.model,
     this.temperature = 0,
     this.dataLabels = const [],
+    this.questions,
   });
 
   final GeminiPurpose purpose;
-  // The system instruction.
+  // The system instruction. For a decision model, what the questions are about.
   final String instructions;
   // The text parts, each sent as it is: sample rows, rows to pair, context lines.
   final List<String> data;
@@ -61,6 +83,12 @@ class GeminiRequest {
   final double temperature;
   // Names of the data parts for the sheet and the preview, matched by index. Never sent.
   final List<String> dataLabels;
+  // The questions for a decision model, which gets them and the instructions alone. Null for a text
+  // model.
+  final List<GeminiQuestion>? questions;
+
+  GeminiModelKind get modelKind =>
+      questions == null ? GeminiModelKind.text : GeminiModelKind.decision;
 
   String? dataLabel(int index) =>
       index < dataLabels.length ? dataLabels[index] : null;
@@ -80,6 +108,7 @@ class GeminiRequest {
       model: model ?? this.model,
       temperature: temperature,
       dataLabels: dataLabels ?? this.dataLabels,
+      questions: questions,
     );
   }
 }
