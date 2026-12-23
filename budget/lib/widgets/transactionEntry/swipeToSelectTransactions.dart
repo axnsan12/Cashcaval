@@ -66,6 +66,9 @@ class _SwipeToSelectTransactionsState extends State<SwipeToSelectTransactions> {
       onPointerUp: (_) {
         selectingTransactionsActive = 0;
       },
+      onPointerCancel: (_) {
+        selectingTransactionsActive = 0;
+      },
       child: SizedBox(
         key: key,
         child: widget.child,

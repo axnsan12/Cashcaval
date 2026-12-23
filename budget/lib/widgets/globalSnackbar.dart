@@ -113,16 +113,30 @@ class GlobalSnackbarState extends State<GlobalSnackbar>
       // it is swiped up
       animateOut();
     } else {
-      _animationControllerY.animateTo(0.5,
-          curve: Curves.elasticOut,
-          duration: Duration(
-              milliseconds:
-                  ((_animationControllerY.value - 0.5).abs() * 800 + 700)
-                      .toInt()));
-
-      currentTimeout!.start();
+      _moveBack();
     }
+    _endDrag();
+  }
 
+  // The touch ended without the finger lifting, such as when Android takes it to
+  // open the notifications. A drag paused the timeout, which now runs on.
+  _onPointerCancel(PointerCancelEvent event) {
+    if (currentTimeout!.isPaused == false) return;
+    _moveBack();
+    _endDrag();
+  }
+
+  _moveBack() {
+    _animationControllerY.animateTo(0.5,
+        curve: Curves.elasticOut,
+        duration: Duration(
+            milliseconds:
+                ((_animationControllerY.value - 0.5).abs() * 800 + 700)
+                    .toInt()));
+    currentTimeout!.start();
+  }
+
+  _endDrag() {
     _animationControllerX.animateTo(0.5,
         curve: Curves.elasticOut,
         duration: Duration(
@@ -154,6 +168,7 @@ class GlobalSnackbarState extends State<GlobalSnackbar>
         child: Listener(
           onPointerMove: (ptr) => {_onPointerMove(ptr)},
           onPointerUp: (ptr) => {_onPointerUp(ptr)},
+          onPointerCancel: (ptr) => {_onPointerCancel(ptr)},
           child: Center(
             child: Align(
               alignment: AlignmentDirectional.topCenter,

@@ -116,6 +116,16 @@ class _PullDownToRefreshSyncState extends State<PullDownToRefreshSync>
     } else {
       _animationController.reverse();
     }
+    _endDrag();
+  }
+
+  // Android took the touch for a gesture of its own, so it doesn't refresh.
+  _onPointerCancel(PointerCancelEvent event) {
+    _animationController.reverse();
+    _endDrag();
+  }
+
+  _endDrag() {
     thresholdReached = false;
     totalDragY = 0;
     totalDragX = 0;
@@ -162,6 +172,7 @@ class _PullDownToRefreshSyncState extends State<PullDownToRefreshSync>
                 onPointerMove: (ptr) => {_onPointerMove(ptr)},
                 onPointerUp: (ptr) => {_onPointerUp(ptr)},
                 onPointerDown: (ptr) => {_onPointerDown(ptr)},
+                onPointerCancel: (ptr) => {_onPointerCancel(ptr)},
                 behavior: HitTestBehavior.opaque,
                 child: widget.child,
               ),
