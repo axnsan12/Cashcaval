@@ -170,7 +170,7 @@ of a statement, a period or a balance.
 
 - **Home page**: the Review Queue section, on by default in place of Pinned Transactions (which stays in
   Customize home). It shows "N to review in M accounts" with the counts per segment and Review All, and under
-  them the newest suggestion card, with the same Link and Not this actions as the queue. While nothing needs
+  them the newest suggestion card, with the same actions as in the queue. While nothing needs
   review, it reads "Balances match" over "in N external accounts" (or "Nothing to review" when no balance
   matches yet) and opens the External Accounts list. While no account is linked, it invites the user to link
   one and opens the same, empty, list. It takes no space only while it loads. A home layout that was
@@ -337,7 +337,7 @@ the next statement. Cashcaval handles this as follows (§7.7 has the rules):
   the period are replaced (§7.3).
 - An external transaction that only notifications or scans saw, dated within the statement's
   posting delay before the period's end, and not on the statement, is
-  **awaiting** the next statement: "◷ by Dec 5" in EA-42 and the "Awaiting" filter of EA-22. It
+  **awaiting** the next statement: "◷ by Dec 5" in EA-42 and "◷ Awaiting statement" in EA-22. It
   keeps its links and decisions.
 - The statement's balance checkpoint leaves those payments out of Cashcaval's balance on the closing
   day, since the closing balance doesn't include them yet (EA-42: −1,332.20 less 3 payments of
@@ -709,9 +709,11 @@ A list per external account, grouped by day like the transactions list:
   a payment that only notifications reported carries no status.
 - **Right side**: the amount, and the match state: ✓ Linked, ✓ Added, ? Suggested, • Unmatched,
   ◷ Awaiting statement, ⚠ Conflict, – Ignored. Rows before Match from are faint and carry no state.
-- **Filters**: All, Awaiting, Pending while the bank lists any payment as pending, and one chip per
-  source. Search by merchant or amount.
+- **Filters**: All, Pending while the bank lists any payment as pending, and one chip per source.
+  Search by merchant or amount.
   Rows to review are the review queue's (§5.6), so the list has no filter for them.
+- **Opened at a row**: "Go to Transaction" of the review queue (§5.6) opens the list scrolled to one row,
+  which flashes. Without the row in the list, the list stops around its date.
 
 **Detail** (EA-23):
 
@@ -743,25 +745,26 @@ Matched.
 
 **Suggested** (EA-24, EA-28): cards that pair an external transaction with a Cashcaval proposal, and say
 why in words ("same amount · 1 day apart · names agree", "amount differs by 0.60 · same day").
-Actions: Link; Not this (rejects the candidate, and the engine tries the next one); ⋮ for other
-candidates, Add instead, or Ignore. Kinds:
+A card has two buttons: the action of its kind in the table, and Others, which links the card's rows to
+another entry from the picker of Link to existing. A transfer has Link to existing instead. ⋮ has Add
+instead, Go to Transaction, Go to Candidate and Ignore. A wrong suggestion goes away once the user links
+the row to another entry, adds it or ignores it. Kinds:
 
 | Kind | Example | Action |
 |---|---|---|
 | One to one | "−23.40 ZipRide ↔ ZipRide −23.40, same day" | Link |
 | Several bank rows, one Cashcaval entry | "Interest +10.00 and Interest tax −1.50 make 'Interest' +8.50" | Link all |
-| Other account | "FreshMart −84.00 is in Cashcaval under Cash on the same day" | Move to Card and link |
+| Other account | "FreshMart −84.00 is in Cashcaval under Cash on the same day" | Move and link. The button doesn't name the account, whose name can be long; the reason above it does |
 | Transfer between linked accounts | "−500.00 from Current and +500.00 into Savings on Dec 1" | Create transfer (both legs linked), or link to an existing one |
 | Mark paid | "'Phone bill', due Dec 3, is unpaid in Cashcaval. The bank paid −52.10 on Dec 3" | Mark paid with the bank's amount and date |
 | Transfer with the pending reimbursements account | "+60.00 from Tudor Sava, 'pizza friday' ↔ the transfer +60.00 from Pending reimbursements into Card on Dec 8" | Link |
 | Split (needs composite transactions, §9) | "−90.00 Pizzeria = 'Pizza' −30.00 + friends' share −60.00, a transfer to Pending reimbursements" | Combine: one composite with an expense item and a transfer item, whose paired leg stays in Pending reimbursements |
 | Refund or cashback (needs linked transactions, §9) | "+49.00 GadgetHub looks like a refund of −249.00 on Nov 20" | Add as refund (Add as cashback when the row's kind hint says cashback) |
 
-**Unmatched** (EA-25): external transactions with no candidate. Multi-select is available. The row
-actions sheet offers:
+**Unmatched** (EA-25): external transactions with no candidate. A tap opens the row actions sheet, which
+offers:
 
-- Add: quick add with the renamed merchant and its category; asks for a category when none is known.
-- Add and edit (EA-26).
+- Add: opens the prefilled add page (EA-26).
 - Link to existing…: Cashcaval entries (transactions and composites) of this account within 30 days,
   closest amount first.
 - Transfer to or from another account….
@@ -770,7 +773,37 @@ actions sheet offers:
   linked plan's picker and creates the linked row. Reimbursement is for a third party such as an
   employer or an insurer; a friend's payment is a settle-up instead (below).
 - Ask Gemini: about this row and the other unmatched ones (EA-46, below).
+- Go to Transaction (below).
 - Ignore, with an optional reason. "Ignore everything before this date" moves Match from.
+
+**Selecting several rows** works as in a list of transactions: a long press selects the first one, and
+taps add or remove others while any is selected. The selected rows are tinted, without check boxes. A bar
+slides over the top of the page, on one row like the bar over a list of transactions: an arrow, the count,
+the total, + for Add, and ⋮ with Link to existing and Ignore. Rows in several currencies add up in the
+primary one. The arrow, Back and another tab clear the selection.
+
+- **Add** takes the rows whose category is known at once. It asks about the others in the sheet of EA-47,
+  one after another ("1 of 2"): a category adds the row, Edit opens the add page, and Review Later or
+  closing the sheet leaves the row under Unmatched.
+- **Link to existing** links all of them to one Cashcaval entry, as the picker of the transaction page's
+  faded chip does from the other side (§5.5). The entries within 30 days of any of the rows come ranked by
+  how close they are to the rows' sum. An entry belongs to one account, so rows of several accounts don't
+  link together; a snackbar says so. When the sum differs from the entry, the group shows under Conflicts.
+- **Ignore** takes one optional reason for all of them. "Ignore everything before this date" is for a single
+  row.
+
+**Going to the transaction.** Every tab can open the list that holds a row, so the user sees what is
+around it. The option is in the sheet of the row, or under ⋮ on a card:
+
+- **Go to Transaction** opens the external account's list (EA-22) at the bank row.
+- **Go to Candidate**, under Suggested and Conflicts, opens Search with all time and the Cashcaval entry's
+  account as its filters, at the entry. For possible duplicates and for the parts of a split, it goes to
+  the newest one. The candidate of a transfer between linked accounts is the other account's bank row, so
+  it opens that account's list. A conflict without a Cashcaval entry has no such option.
+- **Go to Linked Transaction**, under Matched, opens Search at the entry the row is linked to.
+
+Both lists build their rows only near the screen, so the page moves down by the dates of the day dividers
+until the row is built (`scrollToRow.dart`), puts it in the upper third of the screen and flashes it.
 
 **Rows from people.** Balances with friends live in the pending reimbursements account (§4), so a
 row whose counterparty looks like a person offers, before a plain Add:
@@ -780,7 +813,8 @@ row whose counterparty looks like a person offers, before a plain Add:
   paid a friend goes the other way. The bank row links to the transfer's leg in this account.
 - **Shared expense**: Split… with the user's share as an expense item and the others' share as a
   transfer item to the pending reimbursements account (§9).
-- **Income or expense**: a plain Add, for money that isn't between friends.
+
+A plain Add follows, for money that isn't between friends.
 
 The pending reimbursements account is one setting for all accounts, asked the first time it is
 needed. Cashcaval never records a friend's payment as a reimbursement link. When the user already
@@ -797,15 +831,16 @@ the transfer's title and note.
 | Sources disagree | Two source rows of one external transaction differ beyond rounding. Booked data wins | Dismiss; Split sources |
 | Cashcaval transaction deleted | The linked entry is gone: a deleted transaction or composite | Add again; Link to another; Ignore |
 | Group doesn't add up | Several external transactions link to one Cashcaval entry, and their sum differs from its total | Edit the amount; Unlink one |
-| Possible duplicate in Cashcaval | More Cashcaval entries with one name fit exactly on a day than there are bank rows for them. Only the entries left over count, each on the bank row closest in time. As many equal entries as bank rows are no conflict | Delete one; Link one and keep both |
+| Possible duplicate in Cashcaval | More Cashcaval entries with one name fit exactly on a day than there are bank rows for them. Only the entries left over count, each on the bank row closest in time. As many equal entries as bank rows are no conflict. The card lists the bank row and the entries as a suggestion does | Delete one; Link one and keep both |
 
 **Matched** (EA-29): links the engine made in the last 14 days, newest first, each with "Undo". This
-is where the user spot-checks automatic links.
+is where the user spot-checks automatic links. A tap says why the two were linked and offers to go to
+either one.
 
 **What the actions store.** Every action writes the external transaction's decision row and then
-runs the engine for the account. Link, Link all and Move… write `confirmed`; Add, Add and edit,
-Settle-up, Transfer…, Split… and the refund actions write `created` with the new entry. Not this,
-Undo and Unlink add the entry to `rejectedEntryRefs`; when it was the link, the kind becomes
+runs the engine for the account. Link, Link all and Move… write `confirmed`; Add,
+Settle-up, Transfer…, Split… and the refund actions write `created` with the new entry. Undo, Change
+and Unlink add the entry to `rejectedEntryRefs`; when it was the link, the kind becomes
 `rejected` and the row returns to the queue. Ignore writes `ignored` with the optional reason, and
 Mark void writes `ignored` with the note "void". Keep mine sets `acceptedDifference`; Keep and
 Dismiss set the conflict's bit in `dismissedConflicts`; keeping an automatic link's conflict turns
@@ -846,15 +881,12 @@ small set explains (EA-32), the user can ask Gemini to pair what the engine coul
 - Unlinking the external account removes its suggestions, its rejected fingerprints and what its last
   request asked about.
 
-**Add and edit** (EA-26): `AddTransactionPage` opens with the values and a banner above the form:
+**Add** (EA-26): `AddTransactionPage` opens with the values and a banner above the form:
 "From Northbank card · Nov 3 · −23.40". The account is the linked one and cannot change. The date is
 the event date, with the notification's time when known and 12:00 otherwise. The title is the
 renamed merchant, the category comes from the rename rule or associated titles, and the note is
 empty. Saving records the decision `created`. The rename prompt (rename plan §4.2) appears when the
 user changes the title.
-
-"Add 5" in Unmatched quick-adds the rows whose category is known. The others go through a category
-picker one by one.
 
 ### 5.7 Balance check, offset and readings (EA-31, EA-32, EA-38 to EA-40)
 
@@ -2118,7 +2150,7 @@ statement row and no booked PSD2 row, with event day `e`:
 
 | State | Test | Shown as |
 |---|---|---|
-| Awaiting statement | A complete statement import has `e` inside its period, and its period ends before `e + D` | "◷ by <next statement's expected end>" in EA-42 and the "Awaiting" filter |
+| Awaiting statement | A complete statement import has `e` inside its period, and its period ends before `e + D` | "◷ by <next statement's expected end>" in EA-42 and "◷ Awaiting statement" in EA-22 |
 | Not confirmed (conflict bit 1) | Complete imports, one after another without a gap, cover every day from `e` to `e + D`, and none has a row that fits `x` | "Not on the statements" (or "Not confirmed by the bank" when PSD2 covers it) in Conflicts |
 | Neither | No complete source covers `e` yet | Nothing |
 
@@ -2395,7 +2427,7 @@ external accounts use from them.
    - `implausible` shows as a note on the match's card in the review queue and under In Cashcaval in
      EA-23: "The bank's rate is more than 10 % from the day's rate, so Cashcaval didn't store it." Both
      compute it on read with the same check, so nothing is stored for it.
-   - `clearStatementRate(transactionPk)` runs when a mapping is removed (Undo, Not this, Unlink,
+   - `clearStatementRate(transactionPk)` runs when a mapping is removed (Undo, Change, Unlink,
      unlinking the account or the source); it leaves a rate the user set.
 6. **Transfers** between two linked accounts map leg by leg: each external transaction maps to the leg
    in its own wallet. `paired_transaction_fk` stays as it is.

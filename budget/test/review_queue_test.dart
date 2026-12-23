@@ -5,6 +5,7 @@ import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/notificationRuntime.dart' show newRowNotifier;
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/categoryIcon.dart';
@@ -19,13 +20,14 @@ import 'helpers/statement_harness.dart' show setUpStatementTests;
 import 'helpers/widget_harness.dart' show dismissSnackbars;
 
 // The review queue (EA-24 to EA-29) on invented rows of "Northbank card", linked to the Card
-// account: Link, Not This, Add with a category, Ignore before a date, Undo under Matched, and a
+// account: Link, Add on the prefilled page, Ignore before a date, Undo under Matched, and a
 // friend's payment that settles up with the pending reimbursements account.
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
   setUpAll(setUpStatementTests);
+  setUp(() => newRowNotifier = SilentNewRowNotifier());
 
   Finder segment(ReviewSegment s) => find.byKey(ValueKey("review-segment-" + s.name));
 
@@ -36,17 +38,16 @@ void main() {
       ))
       .data!;
 
-  testWidgets('Link takes the suggestion, Not This turns it down for good', (tester) async {
+  testWidgets('Link takes one suggestion and leaves the other', (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
     String taxiPk = "";
-    String coffeePk = "";
     await dbWork(tester, () async {
       await f.notify([
         MatchingFixture.row(daysAgo(5), -23.40, "ZIPRIDE TRIP"),
         MatchingFixture.row(daysAgo(4), -9.50, "CAFE LUNA"),
       ]);
       taxiPk = await f.cashcaval("taxi", "Taxi home", -23.40, daysAgo(4));
-      coffeePk = await f.cashcaval("coffee", "Breakfast", -9.50, daysAgo(4));
+      await f.cashcaval("coffee", "Breakfast", -9.50, daysAgo(4));
       await f.run();
     });
     await pumpAndPush(tester, ReviewQueuePage(externalAccountPk: f.accountPk));
@@ -77,22 +78,16 @@ void main() {
     expect(zipCard, findsNothing);
     expect(countOf(tester, ReviewSegment.suggested), "1");
 
-    Finder cafeCard = find.byKey(ValueKey("review-suggestion-" + cafe.externalTransactionPk));
-    await tester.tap(find.descendant(
-      of: cafeCard,
-      matching: find.byKey(const ValueKey("review-card-not-this")),
-    ));
-    await settleLong(tester);
-    ExternalMatchDecision? rejected = await dbWork(tester, () => f.decisionOf("CAFE LUNA"));
-    expect(rejected?.kind, ExternalDecisionKind.rejected);
-    expect(rejected?.rejectedEntryRefs, contains("t:" + coffeePk));
-    expect(countOf(tester, ReviewSegment.suggested), "0");
-    expect(countOf(tester, ReviewSegment.unmatched), "1");
+    expect(
+      find.byKey(ValueKey("review-suggestion-" + cafe.externalTransactionPk)),
+      findsOneWidget,
+    );
+    expect(await dbWork(tester, () => f.decisionOf("CAFE LUNA")), isNull);
     expect(tester.takeException(), isNull);
     await dismissSnackbars(tester);
   });
 
-  testWidgets('Add asks for a category when none is known and adds the row', (tester) async {
+  testWidgets('Add in a selection asks for a category when none is known and adds the row', (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
     await dbWork(tester, () async {
       await f.statement(
@@ -107,10 +102,14 @@ void main() {
     ExternalTransaction fee = await dbWork(tester, () => f.external("MONTHLY CARD FEE"));
     await tapKey(tester, "review-unmatched-" + fee.externalTransactionPk);
     expect(find.byKey(const ValueKey("review-action-add")), findsOneWidget);
-    expect(find.text("Asks for a category"), findsOneWidget);
     // A row that isn't from a person offers no settle-up.
     expect(find.byKey(const ValueKey("review-action-settle-up")), findsNothing);
-    await tapKey(tester, "review-action-add");
+    await tester.tapAt(const Offset(200, 40));
+    await settleLong(tester);
+    await tester.longPress(find.byKey(ValueKey("review-unmatched-" + fee.externalTransactionPk)));
+    await settleLong(tester, rounds: 4);
+    await tester.tap(find.byTooltip("Add"));
+    await settleLong(tester);
     expect(find.text("Select Category"), findsOneWidget);
     // The category's name sits under its icon; the icon takes the tap.
     await tester.tap(find
@@ -241,7 +240,6 @@ void main() {
     double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
     expect(top("review-action-settle-up"), lessThan(top("review-action-shared-expense")));
     expect(top("review-action-shared-expense"), lessThan(top("review-action-add")));
-    expect(find.text("Income or Expense"), findsOneWidget);
     // Money from a friend is never a refund.
     expect(find.byKey(const ValueKey("review-action-refund")), findsNothing);
 

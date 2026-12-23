@@ -8,7 +8,7 @@ import 'package:budget/struct/transactionLinks.dart' show addAsRefund;
 import 'package:drift/drift.dart';
 
 // The user's decisions on external transactions (docs/features/external-accounts.md §5.6, §6.2):
-// link, Not this, ignore, add, and the actions of the review queue's other cards. Decisions are
+// link, ignore, add, undo, and the actions of the review queue's other cards. Decisions are
 // user rows; each action writes them and then runs the engine for the account, so the queue shows
 // the next candidate at once. Actions that create Cashcaval transactions write them first and record
 // the decision `created` with the new entry.
@@ -78,7 +78,8 @@ Future<void> linkExternal(FinanceDatabase db, String externalTransactionPk, Cash
   await _rerun(db, x.externalAccountFk);
 }
 
-// Links several external transactions to one entry: a group suggestion's "Link all".
+// Links several external transactions of one account to one entry: a group suggestion's "Link all",
+// and Link to Existing on selected rows.
 Future<void> linkGroup(FinanceDatabase db, List<String> externalTransactionPks, CashcavalEntryRef ref,
     {String? note}) async {
   String? accountPk;
@@ -95,8 +96,8 @@ Future<void> linkGroup(FinanceDatabase db, List<String> externalTransactionPks, 
   if (accountPk != null) await _rerun(db, accountPk);
 }
 
-// Records that the user created a Cashcaval entry from an external transaction: Add, Add and edit,
-// Settle-up, Split… and the refund actions.
+// Records that the user created a Cashcaval entry from an external transaction: Add, Settle-up,
+// Split… and the refund actions.
 Future<void> recordCreated(FinanceDatabase db, String externalTransactionPk, CashcavalEntryRef ref,
     {bool rerun = true, String? note}) async {
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);
@@ -108,7 +109,7 @@ Future<void> recordCreated(FinanceDatabase db, String externalTransactionPk, Cas
   if (rerun) await _rerun(db, x.externalAccountFk);
 }
 
-// Turns a candidate down for good (Not this, Undo under Matched, Unlink). When it was the link, the
+// Turns a candidate down for good (Undo under Matched, Change, Unlink). When it was the link, the
 // external transaction goes back to the queue and the entry loses the bank's rate.
 Future<void> rejectCandidate(
     FinanceDatabase db, String externalTransactionPk, CashcavalEntryRef ref) async {
@@ -139,24 +140,44 @@ Future<void> unlinkExternal(FinanceDatabase db, String externalTransactionPk) as
 
 // Ignores an external transaction, with an optional reason. "Mark void" ignores it with the note
 // "void".
-Future<void> ignoreExternal(FinanceDatabase db, String externalTransactionPk, {String? note}) async {
-  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
-  EffectiveLink? link = await linkOf(db, externalTransactionPk);
-  await _writeDecision(db, x,
-      kind: ExternalDecisionKind.ignored,
-      entryRef: const Value(null),
-      note: Value(note));
-  if (link != null) await clearStatementRateOf(db, link.ref);
-  await _rerun(db, x.externalAccountFk);
+Future<void> ignoreExternal(FinanceDatabase db, String externalTransactionPk, {String? note}) =>
+    ignoreSeveral(db, [externalTransactionPk], note: note);
+
+// Ignores several external transactions with one reason, then runs the engine once for each account.
+Future<void> ignoreSeveral(FinanceDatabase db, List<String> externalTransactionPks,
+    {String? note}) async {
+  Set<String> accountPks = {};
+  for (String pk in externalTransactionPks) {
+    ExternalTransaction x = await _externalOf(db, pk);
+    EffectiveLink? link = await linkOf(db, pk);
+    await _writeDecision(db, x,
+        kind: ExternalDecisionKind.ignored,
+        entryRef: const Value(null),
+        note: Value(note));
+    if (link != null) await clearStatementRateOf(db, link.ref);
+    accountPks.add(x.externalAccountFk);
+  }
+  for (String accountPk in accountPks) {
+    await _rerun(db, accountPk);
+  }
 }
 
 const String voidDecisionNote = "void";
 
 // Takes an ignored external transaction back into the queue.
-Future<void> unignoreExternal(FinanceDatabase db, String externalTransactionPk) async {
-  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
-  await _writeDecision(db, x, kind: ExternalDecisionKind.rejected, note: const Value(null));
-  await _rerun(db, x.externalAccountFk);
+Future<void> unignoreExternal(FinanceDatabase db, String externalTransactionPk) =>
+    unignoreSeveral(db, [externalTransactionPk]);
+
+Future<void> unignoreSeveral(FinanceDatabase db, List<String> externalTransactionPks) async {
+  Set<String> accountPks = {};
+  for (String pk in externalTransactionPks) {
+    ExternalTransaction x = await _externalOf(db, pk);
+    await _writeDecision(db, x, kind: ExternalDecisionKind.rejected, note: const Value(null));
+    accountPks.add(x.externalAccountFk);
+  }
+  for (String accountPk in accountPks) {
+    await _rerun(db, accountPk);
+  }
 }
 
 // Ignores everything before a day by moving the account's Match from.
@@ -243,7 +264,7 @@ Future<String?> categoryForTitle(FinanceDatabase db, String title) async {
   return match?.categoryFk;
 }
 
-// What Add and Add and edit start from: the renamed merchant, its category from the rename rule or
+// What Add starts from: the renamed merchant, its category from the rename rule or
 // associated titles, and the event date (12:00 when the time is unknown).
 class ExternalDraft {
   const ExternalDraft({

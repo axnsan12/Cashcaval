@@ -671,7 +671,7 @@ What external accounts do with it:
 - Passes only amounts from a statement, a booked bank row or an API row. Pending rows, notifications
   and scans can still change, so they do not set rates.
 - For a composite entry (`c:<pk>`), passes any one of its items.
-- Calls `clearStatementRate` when the mapping is removed (Undo, Not this, unlinking).
+- Calls `clearStatementRate` when the mapping is removed (Undo, Change, unlinking).
 
 ## Interfaces with other features
 

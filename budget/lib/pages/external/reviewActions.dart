@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -17,12 +19,16 @@ import 'package:budget/pages/external/externalTransactionsPage.dart'
     show externalTransactionName;
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/geminiReconcileFlow.dart';
+import 'package:budget/pages/external/goToTransaction.dart';
+import 'package:budget/pages/external/newRowPrompt.dart';
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/merge.dart' show dayGap;
+import 'package:budget/struct/external/newRowAsks.dart' show NewRowAsk;
+import 'package:budget/struct/external/notificationRuntime.dart' show newRowAsks;
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionLinks.dart' show refundItemsDraft;
@@ -61,6 +67,27 @@ String reviewRowTitle(
   externalTransactionName(x),
   if (x.amount != null) externalAmountText(context, x.amount!, account: account),
 ].join(" · ");
+
+// "3 bank rows · −277.80": several bank rows of one account and their sum. Of several accounts, the
+// count alone.
+String reviewRowsTitle(
+  BuildContext context,
+  List<(ExternalTransaction, ExternalAccount)> rows,
+) {
+  if (rows.length == 1) return reviewRowTitle(context, rows.single.$1, rows.single.$2);
+  return [
+    "external-chip-bank-rows".tr(args: [rows.length.toString()]),
+    if (rows.every((r) => r.$2.externalAccountPk == rows.first.$2.externalAccountPk))
+      externalAmountText(
+        context,
+        sumOfRows([for ((ExternalTransaction, ExternalAccount) r in rows) r.$1]),
+        account: rows.first.$2,
+      ),
+  ].join(" · ");
+}
+
+double sumOfRows(List<ExternalTransaction> rows) =>
+    rows.fold(0, (sum, x) => sum + (x.amount ?? 0));
 
 // Shows the snackbar of a review action. With `undo`, it says "Tap to undo", stays longer, and a tap
 // runs `undo`.
@@ -196,20 +223,19 @@ String? pendingReimbursementsWalletName(BuildContext context) {
 // Add.
 
 // Adds a bank row to Cashcaval with its renamed merchant and category, asking for a category when none
-// is known or when `pickCategory` is set. Returns whether it added the row.
+// is known. Returns whether it added the row.
 Future<bool> reviewAdd(
   BuildContext context,
   ExternalTransaction x,
-  ExternalAccount account, {
-  bool pickCategory = false,
-}) async {
+  ExternalAccount account,
+) async {
   ExternalDraft? draft = await draftFromExternal(
     database,
     x.externalTransactionPk,
   );
   if (draft == null || !context.mounted) return false;
-  String? categoryPk = pickCategory ? null : draft.categoryPk;
-  String? subCategoryPk = pickCategory ? null : draft.subCategoryPk;
+  String? categoryPk = draft.categoryPk;
+  String? subCategoryPk = draft.subCategoryPk;
   TransactionCategory? picked;
   if (categoryPk == null) {
     MainAndSubcategory choice = await pickReviewCategory(context, x, account);
@@ -261,14 +287,15 @@ Future<bool> addRowInCategory(
   return true;
 }
 
-// Adds several bank rows ("Add 5"): those whose category is known at once, then the others through
-// a category picker one by one. Returns how many it added.
+// Adds several bank rows: those whose category is known at once, then the others through the sheet of
+// EA-47, one by one, with its "1 of 2". A row the user skips stays under Unmatched. Returns how many
+// it added; a row that went to the add page isn't among them.
 Future<int> reviewAddSeveral(
   BuildContext context,
   List<(ExternalTransaction, ExternalAccount)> rows,
 ) async {
   int added = 0;
-  List<(ExternalTransaction, ExternalAccount)> unknown = [];
+  List<NewRowAsk> unknown = [];
   for ((ExternalTransaction, ExternalAccount) row in rows) {
     ExternalDraft? draft = await draftFromExternal(
       database,
@@ -276,31 +303,43 @@ Future<int> reviewAddSeveral(
     );
     if (draft == null) continue;
     if (draft.categoryPk == null) {
-      unknown.add(row);
+      unknown.add(NewRowAsk(account: row.$2, row: row.$1, draft: draft));
       continue;
     }
     if (await quickAddExternal(database, row.$1.externalTransactionPk) != null) {
       added++;
     }
   }
-  for ((ExternalTransaction, ExternalAccount) row in unknown) {
+  for (int i = 0; i < unknown.length; i++) {
+    // Another page is in front when the sheet closed for it, such as Edit Categories from its menu.
+    if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) break;
+    NewRowAsk ask = unknown[i];
+    if (await settledRowOf(database, ask.pk) != null) continue;
     if (!context.mounted) break;
-    MainAndSubcategory choice = await pickReviewCategory(
+    NewRowChoice choice = await openNewRowSheet(
       context,
-      row.$1,
-      row.$2,
+      ask,
+      position: i + 1,
+      count: unknown.length,
     );
-    if (choice.main == null) continue;
+    // Whatever the answer, the home screen doesn't ask about the row again.
+    await newRowAsks.answered(ask.pk);
+    if (await settledRowOf(database, ask.pk) != null) continue;
+    if (choice.tapped == NewRowAnswer.editing) {
+      if (context.mounted) await openAddFromExternal(context, ask.pk);
+      continue;
+    }
+    TransactionCategory? category = choice.category.main;
+    if (category == null) continue;
     String? pk = await quickAddExternal(
       database,
-      row.$1.externalTransactionPk,
-      categoryPk: choice.main!.categoryPk,
-      subCategoryPk: choice.sub?.categoryPk,
+      ask.pk,
+      categoryPk: category.categoryPk,
+      subCategoryPk: choice.category.sub?.categoryPk,
     );
     if (pk == null) continue;
     added++;
-    String title = externalTransactionName(row.$1);
-    await addAssociatedTitles(title, choice.main!);
+    await addAssociatedTitles(externalTransactionName(ask.row), category);
   }
   if (added > 0) {
     reviewSnackbar(
@@ -321,31 +360,32 @@ class ReviewEntryChoice {
   final Transaction? transaction;
 }
 
-// Returns the Cashcaval entries of the account's wallet within `days` of the bank row, closest amount
-// first, then nearest date. `except` holds entry keys to leave out.
+// Returns the Cashcaval entries of the account's wallet within `days` of the bank rows, closest to
+// their summed amount first, then nearest to one of their dates. `except` holds entry keys to leave
+// out.
 Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
   FinanceDatabase db,
   ExternalAccount account,
-  ExternalTransaction x, {
+  List<ExternalTransaction> rows, {
   int days = reviewLinkWindowDays,
   Set<String> except = const {},
 }) async {
-  DateTime day = DateTime(x.eventDate.year, x.eventDate.month, x.eventDate.day);
-  List<Transaction> rows =
+  List<DateTime> dates = [for (ExternalTransaction x in rows) x.eventDate.justDay()]..sort();
+  List<Transaction> transactions =
       await (db.select(db.transactions)..where(
             (t) =>
                 t.walletFk.equals(account.walletFk) &
                 t.paid.equals(true) &
                 t.dateCreated.isBiggerOrEqualValue(
-                  day.subtract(Duration(days: days)),
+                  dates.first.subtract(Duration(days: days)),
                 ) &
                 t.dateCreated.isSmallerThanValue(
-                  day.add(Duration(days: days + 1)),
+                  dates.last.add(Duration(days: days + 1)),
                 ),
           ))
           .get();
   Map<String, ReviewEntryChoice> found = {};
-  for (Transaction t in rows) {
+  for (Transaction t in transactions) {
     CashcavalEntryRef ref = entryRefOf(t);
     String key = entryKey(ref);
     if (found.containsKey(key) || except.contains(key)) continue;
@@ -368,9 +408,10 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
       );
     }
   }
-  double amount = x.amount ?? 0;
-  int gapOf(ReviewEntryChoice c) =>
-      dayGap(x.eventDate, c.entry.resolved.date).abs();
+  double amount = sumOfRows(rows);
+  int gapOf(ReviewEntryChoice c) => [
+    for (ExternalTransaction x in rows) dayGap(x.eventDate, c.entry.resolved.date).abs(),
+  ].reduce(min);
   return found.values.toList()..sort((a, b) {
     int byAmount = (a.entry.resolved.total - amount).abs().compareTo(
       (b.entry.resolved.total - amount).abs(),
@@ -381,17 +422,18 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
   });
 }
 
-// Opens the picker of Cashcaval entries near a bank row and returns the chosen one, or null.
+// Opens the picker of Cashcaval entries near bank rows of one account and returns the chosen one, or
+// null.
 Future<ReviewEntry?> pickCashcavalEntry(
   BuildContext context,
-  ExternalTransaction x,
+  List<ExternalTransaction> rows,
   ExternalAccount account, {
   Set<String> except = const {},
 }) async {
   List<ReviewEntryChoice> choices = await cashcavalEntriesNear(
     database,
     account,
-    x,
+    rows,
     except: except,
   );
   Map<String, TransactionCategory> categories = {
@@ -404,7 +446,7 @@ Future<ReviewEntry?> pickCashcavalEntry(
   dynamic picked = await openBottomSheet(
     context,
     _EntryPickerSheet(
-      x: x,
+      rows: rows,
       account: account,
       choices: choices,
       categories: categories,
@@ -414,8 +456,8 @@ Future<ReviewEntry?> pickCashcavalEntry(
   return picked is ReviewEntry ? picked : null;
 }
 
-// Links a bank row to an entry the user picks (Link to Existing…, Other Candidates…, Link to
-// Another, Change). `replacing` is the entry it is linked to now, which it turns down first.
+// Links a bank row to an entry the user picks (Link to Existing…, Link to Another, Change).
+// `replacing` is the entry it is linked to now, which it turns down first.
 Future<bool> reviewLinkToExisting(
   BuildContext context,
   ExternalTransaction x,
@@ -424,7 +466,7 @@ Future<bool> reviewLinkToExisting(
 }) async {
   ReviewEntry? entry = await pickCashcavalEntry(
     context,
-    x,
+    [x],
     account,
     except: {if (replacing != null) entryKey(replacing)},
   );
@@ -437,15 +479,63 @@ Future<bool> reviewLinkToExisting(
   return true;
 }
 
+// Links bank rows to one entry the user picks: Others on a suggestion, and Link to Existing on
+// selected rows. Several rows link as a group, whose sum the picker compares with each entry. An
+// entry belongs to one account, so rows of several accounts can't share one. `except` holds entry
+// keys to leave out. The snackbar offers Undo.
+Future<bool> reviewLinkSeveral(
+  BuildContext context,
+  List<(ExternalTransaction, ExternalAccount)> rows, {
+  Set<String> except = const {},
+}) async {
+  ExternalAccount account = rows.first.$2;
+  if (rows.any((r) => r.$2.externalAccountPk != account.externalAccountPk)) {
+    reviewSnackbar(
+      "review-link-one-account".tr(),
+      description: "review-link-one-account-description".tr(),
+      icon: externalIcon(Icons.info_outlined, Icons.info_rounded),
+    );
+    return false;
+  }
+  ReviewEntry? entry = await pickCashcavalEntry(
+    context,
+    [for ((ExternalTransaction, ExternalAccount) r in rows) r.$1],
+    account,
+    except: except,
+  );
+  if (entry == null) return false;
+  List<String> pks = [
+    for ((ExternalTransaction, ExternalAccount) r in rows) r.$1.externalTransactionPk,
+  ];
+  Map<String, ExternalMatchDecision?> before = {
+    for (String pk in pks) pk: await database.externalAccountsDao.decisionOf(pk),
+  };
+  if (pks.length == 1) {
+    await linkExternal(database, pks.single, entry.ref);
+  } else {
+    await linkGroup(database, pks, entry.ref);
+  }
+  reviewSnackbar(
+    "review-linked".tr(),
+    description: entry.resolved.name,
+    undo: () => runReviewAction(() async {
+      for (MapEntry<String, ExternalMatchDecision?> d in before.entries) {
+        await restoreDecision(database, d.key, d.value);
+      }
+    }),
+  );
+  return true;
+}
+
 class _EntryPickerSheet extends StatelessWidget {
   const _EntryPickerSheet({
-    required this.x,
+    required this.rows,
     required this.account,
     required this.choices,
     required this.categories,
   });
 
-  final ExternalTransaction x;
+  final List<ExternalTransaction> rows;
   final ExternalAccount account;
   final List<ReviewEntryChoice> choices;
   final Map<String, TransactionCategory> categories;
@@ -458,7 +548,7 @@ class _EntryPickerSheet extends StatelessWidget {
     return PopupFramework(
       title: "review-link-title".tr(),
       subtitle:
-          reviewRowTitle(context, x, account) +
+          reviewRowsTitle(context, [for (ExternalTransaction x in rows) (x, account)]) +
           "\n" +
           "review-link-subtitle".tr(args: [walletName ?? account.name]),
       child: Column(
@@ -485,8 +575,8 @@ class _EntryPickerSheet extends StatelessWidget {
               transaction: choice.transaction,
               category: categories[choice.transaction?.categoryFk],
               sameAmount:
-                  x.amount != null &&
-                  (choice.entry.resolved.total - x.amount!).abs() < 0.005,
+                  rows.any((x) => x.amount != null) &&
+                  (choice.entry.resolved.total - sumOfRows(rows)).abs() < 0.005,
               onTap: () => popRoute(context, choice.entry),
             ),
           SizedBox(height: 10),
@@ -906,6 +996,8 @@ class ReviewIgnoreChoice {
   const ReviewIgnoreChoice({required this.reason, required this.before});
   final String reason;
   final bool before;
+
+  String? get note => reason.trim().isEmpty ? null : reason.trim();
 }
 
 // Ignores a bank row, with an optional reason, or the row and everything before its day ("Ignore
@@ -918,12 +1010,14 @@ Future<bool> reviewIgnore(
   dynamic choice = await openBottomSheet(
     context,
     popupWithKeyboard: true,
-    _IgnoreSheet(x: x, account: account),
+    _IgnoreSheet(
+      subtitle: reviewRowTitle(context, x, account),
+      before: x.eventDate.isAfter(account.matchFrom) ? x.eventDate : null,
+    ),
   );
   if (choice is! ReviewIgnoreChoice) return false;
   String pk = x.externalTransactionPk;
-  String? reason = choice.reason.trim().isEmpty ? null : choice.reason.trim();
-  await ignoreExternal(database, pk, note: reason);
+  await ignoreExternal(database, pk, note: choice.note);
   IconData icon = externalIcon(
     Icons.visibility_off_outlined,
     Icons.visibility_off_rounded,
@@ -950,11 +1044,36 @@ Future<bool> reviewIgnore(
   return true;
 }
 
-class _IgnoreSheet extends StatefulWidget {
-  const _IgnoreSheet({required this.x, required this.account});
+// Ignores the selected bank rows, with one optional reason for all of them. The snackbar offers Undo.
+Future<bool> reviewIgnoreSeveral(
+  BuildContext context,
+  List<(ExternalTransaction, ExternalAccount)> rows,
+) async {
+  if (rows.length == 1) return reviewIgnore(context, rows.single.$1, rows.single.$2);
+  dynamic choice = await openBottomSheet(
+    context,
+    popupWithKeyboard: true,
+    _IgnoreSheet(subtitle: reviewRowsTitle(context, rows)),
+  );
+  if (choice is! ReviewIgnoreChoice) return false;
+  List<String> pks = [
+    for ((ExternalTransaction, ExternalAccount) r in rows) r.$1.externalTransactionPk,
+  ];
+  await ignoreSeveral(database, pks, note: choice.note);
+  reviewSnackbar(
+    "review-ignored-several".tr(args: [pks.length.toString()]),
+    icon: externalIcon(Icons.visibility_off_outlined, Icons.visibility_off_rounded),
+    undo: () => runReviewAction(() => unignoreSeveral(database, pks)),
+  );
+  return true;
+}
 
-  final ExternalTransaction x;
-  final ExternalAccount account;
+class _IgnoreSheet extends StatefulWidget {
+  const _IgnoreSheet({required this.subtitle, this.before});
+
+  final String subtitle;
+  // The day of "Ignore everything before", or null to leave that option out.
+  final DateTime? before;
 
   @override
   State<_IgnoreSheet> createState() => _IgnoreSheetState();
@@ -976,10 +1095,10 @@ class _IgnoreSheetState extends State<_IgnoreSheet> {
 
   @override
   Widget build(BuildContext context) {
-    bool canMoveMatchFrom = widget.x.eventDate.isAfter(widget.account.matchFrom);
+    DateTime? before = widget.before;
     return PopupFramework(
       title: "review-ignore".tr(),
-      subtitle: reviewRowTitle(context, widget.x, widget.account),
+      subtitle: widget.subtitle,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -997,12 +1116,12 @@ class _IgnoreSheetState extends State<_IgnoreSheet> {
             expandedLayout: true,
             onTap: () => done(false),
           ),
-          if (canMoveMatchFrom) ...[
+          if (before != null) ...[
             SizedBox(height: 8),
             Button(
               key: const ValueKey("review-ignore-before"),
               label: "review-ignore-before".tr(
-                args: [externalDateText(widget.x.eventDate)],
+                args: [externalDateText(before)],
               ),
               expandedLayout: true,
               color: Theme.of(context).colorScheme.tertiaryContainer,
@@ -1092,39 +1211,31 @@ enum ReviewRowAction {
   settleUp,
   sharedExpense,
   add,
-  addOtherCategory,
-  addAndEdit,
   link,
   transfer,
   split,
   refund,
   askGemini,
+  goTo,
   ignore,
 }
 
-// Opens the actions of an unmatched bank row and runs the one the user picks.
+// Opens the actions of an unmatched bank row and runs the one the user picks. `offerGoTo` leaves out
+// Go to Transaction on the row's own detail page.
 Future<void> openReviewRowActions(
   BuildContext context,
   ExternalTransaction x,
   ExternalAccount account, {
   bool fromPerson = false,
+  bool offerGoTo = true,
 }) async {
-  ExternalDraft? draft = await draftFromExternal(
-    database,
-    x.externalTransactionPk,
-  );
-  TransactionCategory? category = draft?.categoryPk == null
-      ? null
-      : await database.getCategoryInstanceOrNull(draft!.categoryPk!);
-  if (!context.mounted) return;
   dynamic picked = await openBottomSheet(
     context,
     ReviewRowActionsSheet(
       x: x,
       account: account,
-      draft: draft,
-      category: category,
       fromPerson: fromPerson,
+      offerGoTo: offerGoTo,
     ),
   );
   if (picked is! ReviewRowAction || !context.mounted) return;
@@ -1145,10 +1256,6 @@ Future<void> runReviewRowAction(
     case ReviewRowAction.sharedExpense:
       await reviewSplit(context, x, account, shared: true);
     case ReviewRowAction.add:
-      await reviewAdd(context, x, account);
-    case ReviewRowAction.addOtherCategory:
-      await reviewAdd(context, x, account, pickCategory: true);
-    case ReviewRowAction.addAndEdit:
       await openAddFromExternal(context, x.externalTransactionPk);
     case ReviewRowAction.link:
       await reviewLinkToExisting(context, x, account);
@@ -1160,6 +1267,8 @@ Future<void> runReviewRowAction(
       await reviewRefund(context, x, account);
     case ReviewRowAction.askGemini:
       await askGeminiToReconcile(context, account, focusPk: x.externalTransactionPk);
+    case ReviewRowAction.goTo:
+      await goToBankRow(context, x);
     case ReviewRowAction.ignore:
       await reviewIgnore(context, x, account);
   }
@@ -1169,17 +1278,15 @@ class ReviewRowActionsSheet extends StatelessWidget {
   const ReviewRowActionsSheet({
     required this.x,
     required this.account,
-    required this.draft,
-    required this.category,
     this.fromPerson = false,
+    this.offerGoTo = true,
     super.key,
   });
 
   final ExternalTransaction x;
   final ExternalAccount account;
-  final ExternalDraft? draft;
-  final TransactionCategory? category;
   final bool fromPerson;
+  final bool offerGoTo;
 
   @override
   Widget build(BuildContext context) {
@@ -1187,32 +1294,12 @@ class ReviewRowActionsSheet extends StatelessWidget {
     String walletName = wallets.indexedByPk[account.walletFk]?.name ?? "";
     String? pending = pendingReimbursementsWalletName(context);
     bool credit = (x.amount ?? 0) > 0;
-    String title = draft?.title ?? externalTransactionName(x);
     void pick(ReviewRowAction action) => popRoute(context, action);
     String settleUpDescription = pending == null
         ? "review-settle-up-description".tr()
         : credit
         ? "review-settle-up-in".tr(namedArgs: {"pending": pending, "account": walletName})
         : "review-settle-up-out".tr(namedArgs: {"pending": pending, "account": walletName});
-    ReviewOption add = ReviewOption(
-      key: const ValueKey("review-action-add"),
-      icon: externalIcon(Icons.add_circle_outline, Icons.add_circle_rounded),
-      title: fromPerson
-          ? "review-action-income-or-expense".tr()
-          : "review-action-add".tr(),
-      description: category == null
-          ? "review-action-add-pick-category".tr()
-          : "review-action-add-description".tr(
-              namedArgs: {"title": title, "category": category!.name},
-            ),
-      trailing: category == null
-          ? null
-          : _CategoryChip(
-              name: category!.name,
-              onTap: () => pick(ReviewRowAction.addOtherCategory),
-            ),
-      onTap: () => pick(ReviewRowAction.add),
-    );
     return PopupFramework(
       title: reviewRowTitle(context, x, account),
       subtitle: "review-row-subtitle".tr(
@@ -1240,12 +1327,12 @@ class ReviewRowActionsSheet extends StatelessWidget {
               onTap: () => pick(ReviewRowAction.sharedExpense),
             ),
           ],
-          add,
           ReviewOption(
-            key: const ValueKey("review-action-add-and-edit"),
-            icon: externalIcon(Icons.edit_outlined, Icons.edit_rounded),
-            title: "review-action-add-and-edit".tr(),
-            onTap: () => pick(ReviewRowAction.addAndEdit),
+            key: const ValueKey("review-action-add"),
+            icon: externalIcon(Icons.add_circle_outline, Icons.add_circle_rounded),
+            title: "review-action-add".tr(),
+            description: "review-action-add-description".tr(),
+            onTap: () => pick(ReviewRowAction.add),
           ),
           ReviewOption(
             key: const ValueKey("review-action-link"),
@@ -1286,6 +1373,7 @@ class ReviewRowActionsSheet extends StatelessWidget {
             description: "review-action-ask-gemini-description".tr(),
             onTap: () => pick(ReviewRowAction.askGemini),
           ),
+          if (offerGoTo) goToBankRowOption(() => pick(ReviewRowAction.goTo)),
           ReviewOption(
             key: const ValueKey("review-action-ignore"),
             icon: externalIcon(
@@ -1302,54 +1390,6 @@ class ReviewRowActionsSheet extends StatelessWidget {
           ),
           SizedBox(height: 6),
         ],
-      ),
-    );
-  }
-}
-
-// The chip after Add that shows the category and picks another one.
-class _CategoryChip extends StatelessWidget {
-  const _CategoryChip({required this.name, required this.onTap});
-
-  final String name;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tappable(
-      key: const ValueKey("review-action-add-category"),
-      color: Theme.of(context).colorScheme.secondaryContainer,
-      borderRadius: 12,
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(
-          start: 10,
-          end: 4,
-          top: 5,
-          bottom: 5,
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 120),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: TextFont(
-                  text: name,
-                  fontSize: 13,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textColor: Theme.of(context).colorScheme.onSecondaryContainer,
-                ),
-              ),
-              Icon(
-                Icons.arrow_drop_down_rounded,
-                size: 20,
-                color: Theme.of(context).colorScheme.onSecondaryContainer,
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

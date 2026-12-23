@@ -10,8 +10,8 @@ import 'package:budget/pages/external/externalTransactionPage.dart'
     show externalDateText;
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/goToTransaction.dart';
 import 'package:budget/pages/external/reviewActions.dart';
-import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/linkState.dart' show confirmedByCompleteSource;
@@ -168,6 +168,55 @@ class ReviewPairLine extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// The pair line of a bank row: the badge of its source, its name, date and amount.
+Widget _bankLine(ExternalTransaction row, String? statementExtension, {String? name}) =>
+    ReviewPairLine(
+      badge: _sourceBadge(row, statementExtension),
+      name: name ?? externalTransactionName(row),
+      date: externalDateText(row.eventDate),
+      amount: row.amount ?? 0,
+    );
+
+// The pair line of a Cashcaval entry. `walletName` replaces the "Cashcaval" tag for an entry of another
+// account; `due` marks an upcoming one.
+Widget _entryLine(
+  BuildContext context,
+  ReviewEntry entry, {
+  String? walletName,
+  bool due = false,
+}) => ReviewPairLine(
+  badge: reviewCashcavalTag(context, walletName: walletName),
+  name: entry.resolved.name.trim() == "" ? "receipt".tr() : entry.resolved.name,
+  date: due
+      ? "review-due".tr(args: [externalDateText(entry.resolved.date)])
+      : externalDateText(entry.resolved.date),
+  amount: entry.resolved.total,
+  faintAmount: due,
+);
+
+// The box around the pair lines of a card.
+class _PairsBox extends StatelessWidget {
+  const _PairsBox({required this.pairs});
+
+  final List<Widget> pairs;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsetsDirectional.only(top: 6, bottom: 4),
+      padding: const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: getColor(context, "white").withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: pairs,
       ),
     );
   }
@@ -425,21 +474,7 @@ class ReviewCardFrame extends StatelessWidget {
                 textColor: faint,
               ),
             ),
-            Container(
-              margin: const EdgeInsetsDirectional.only(top: 6, bottom: 4),
-              padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 10,
-                vertical: 5,
-              ),
-              decoration: BoxDecoration(
-                color: getColor(context, "white").withValues(alpha: 0.55),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: pairs,
-              ),
-            ),
+            _PairsBox(pairs: pairs),
             if (reason != null)
               TextFont(
                 key: const ValueKey("review-card-reason"),
@@ -508,23 +543,27 @@ class ReviewCardButtons extends StatelessWidget {
         ),
       );
     }
-    if (onMore != null) {
-      children.add(
-        IconButton(
-          key: const ValueKey("review-card-more"),
-          tooltip: "review-more".tr(),
-          onPressed: busy ? null : onMore,
-          icon: Icon(
-            externalIcon(Icons.more_vert_outlined, Icons.more_vert_rounded),
-          ),
-        ),
-      );
-    }
+    if (onMore != null) children.add(ReviewMoreButton(onTap: busy ? null : onMore));
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: children,
     );
   }
+}
+
+// The ⋮ button of a review card.
+class ReviewMoreButton extends StatelessWidget {
+  const ReviewMoreButton({required this.onTap, super.key});
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    key: const ValueKey("review-card-more"),
+    tooltip: "review-more".tr(),
+    onPressed: onTap,
+    icon: Icon(externalIcon(Icons.more_vert_outlined, Icons.more_vert_rounded)),
+  );
 }
 
 // Suggestions.
@@ -601,23 +640,6 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
     reviewSnackbar("review-linked".tr(), description: entry.resolved.name, undo: undo);
   }
 
-  Future<void> notThis() async {
-    List<CashcavalEntryRef> refs = card.kind == ExternalMatchKind.splitSuggested
-        ? [for (ReviewEntry e in card.entries) e.ref]
-        : [if (card.entry != null) card.entry!.ref];
-    VoidCallback undo = undoFor();
-    for (ReviewRow row in card.rows) {
-      for (CashcavalEntryRef ref in refs) {
-        await rejectCandidate(database, row.pk, ref);
-      }
-    }
-    reviewSnackbar(
-      "review-rejected".tr(),
-      icon: externalIcon(Icons.close_outlined, Icons.close_rounded),
-      undo: undo,
-    );
-  }
-
   Future<void> moveAndLinkEntry() async {
     await moveAndLink(database, pk, card.entry!.ref);
     reviewSnackbar("review-moved".tr(), description: card.entry!.resolved.name);
@@ -647,8 +669,27 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
     );
   }
 
-  // The ⋮ sheet: Other Candidates…, Add Instead and Ignore. A group's rows each have their own, so
-  // its sheet lists the rows and opens the actions of the one the user picks.
+  // Opens the list that holds the proposed entry, or the other account's row of a transfer. Of the
+  // parts of a split, it goes to the newest.
+  Future<void> goToCandidate() async {
+    ReviewEntry? entry = card.entry ?? newestEntry(card.entries);
+    if (entry != null) {
+      await goToEntry(context, entry);
+    } else if (card.otherExternal != null) {
+      await goToBankRow(context, card.otherExternal!);
+    }
+  }
+
+  // Others: links the card's rows to an entry the user picks instead of the proposed one.
+  Future<void> linkOther() => reviewLinkSeveral(
+    context,
+    [for (ReviewRow r in card.rows) (r.x, account)],
+    except: {if (card.entry != null) card.entry!.key, for (ReviewEntry e in card.entries) e.key},
+  );
+
+  // The ⋮ sheet: Add Instead, Go to Transaction, Go to Candidate and Ignore. A group's rows each have
+  // their own actions, so its sheet lists the rows, opens the actions of the one the user picks, and
+  // has Go to Candidate itself.
   Future<void> more() async {
     if (card.rows.length > 1) {
       dynamic picked = await openBottomSheet(
@@ -668,13 +709,20 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
                     onTap: () => popRoute(sheetContext, row),
                   ),
                 ),
+              Builder(
+                builder: (sheetContext) =>
+                    goToEntryOption(() => popRoute(sheetContext, ReviewGoTo.entry)),
+              ),
               SizedBox(height: 10),
             ],
           ),
         ),
       );
-      if (picked is ReviewRow && mounted) {
+      if (!mounted) return;
+      if (picked is ReviewRow) {
         await openReviewRowActions(context, picked.x, account, fromPerson: picked.fromPerson);
+      } else if (picked == ReviewGoTo.entry) {
+        await goToCandidate();
       }
       return;
     }
@@ -687,16 +735,15 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ReviewOption(
-                key: const ValueKey("review-more-candidates"),
-                icon: externalLinkIcon(),
-                title: "review-other-candidates".tr(),
-                onTap: () => popRoute(sheetContext, ReviewRowAction.link),
-              ),
-              ReviewOption(
                 key: const ValueKey("review-more-add"),
                 icon: externalIcon(Icons.add_circle_outline, Icons.add_circle_rounded),
                 title: "review-add-instead".tr(),
                 onTap: () => popRoute(sheetContext, ReviewRowAction.add),
+              ),
+              goToBankRowOption(() => popRoute(sheetContext, ReviewRowAction.goTo)),
+              goToEntryOption(
+                () => popRoute(sheetContext, ReviewGoTo.entry),
+                bankRow: card.otherExternal != null,
               ),
               ReviewOption(
                 key: const ValueKey("review-more-ignore"),
@@ -713,30 +760,19 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
         ),
       ),
     );
-    if (picked is ReviewRowAction && mounted) {
+    if (!mounted) return;
+    if (picked is ReviewRowAction) {
       await act(() => runReviewRowAction(context, picked, x, account));
+    } else if (picked == ReviewGoTo.entry) {
+      await goToCandidate();
     }
   }
 
-  Widget bankLine(ExternalTransaction row, {String? name}) => ReviewPairLine(
-    badge: _sourceBadge(row, widget.statementExtension),
-    name: name ?? externalTransactionName(row),
-    date: externalDateText(row.eventDate),
-    amount: row.amount ?? 0,
-  );
+  Widget bankLine(ExternalTransaction row, {String? name}) =>
+      _bankLine(row, widget.statementExtension, name: name);
 
   Widget entryLine(ReviewEntry entry, {String? walletName, bool due = false}) =>
-      ReviewPairLine(
-        badge: reviewCashcavalTag(context, walletName: walletName),
-        name: entry.resolved.name.trim() == ""
-            ? "receipt".tr()
-            : entry.resolved.name,
-        date: due
-            ? "review-due".tr(args: [externalDateText(entry.resolved.date)])
-            : externalDateText(entry.resolved.date),
-        amount: entry.resolved.total,
-        faintAmount: due,
-      );
+      _entryLine(context, entry, walletName: walletName, due: due);
 
   @override
   Widget build(BuildContext context) {
@@ -748,8 +784,11 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
     List<Widget> pairs = [];
     List<(Key, String, VoidCallback)> buttons = [];
     Key primary = const ValueKey("review-card-primary");
-    Key secondary = const ValueKey("review-card-not-this");
-    VoidCallback notThisTap = () => act(notThis);
+    (Key, String, VoidCallback) others = (
+      const ValueKey("review-card-others"),
+      "review-others".tr(),
+      () => act(linkOther),
+    );
     List<DateTime> dates = [
       for (ReviewRow r in card.rows) r.x.eventDate,
       if (entry != null) entry.resolved.date,
@@ -767,7 +806,7 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
         ];
         buttons = [
           (primary, "review-link-all".tr(), () => act(link)),
-          (secondary, "review-not-this".tr(), notThisTap),
+          others,
         ];
       case ExternalMatchKind.otherAccountSuggested:
         String other = walletName(entry!.resolved.walletPk);
@@ -776,12 +815,8 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
           namedArgs: {"other": other, "account": accountWallet},
         );
         buttons = [
-          (
-            primary,
-            "review-move-and-link".tr(args: [accountWallet]),
-            () => act(moveAndLinkEntry),
-          ),
-          (secondary, "review-not-this".tr(), notThisTap),
+          (primary, "review-move-and-link".tr(), () => act(moveAndLinkEntry)),
+          others,
         ];
       case ExternalMatchKind.transferSuggested:
         ExternalTransaction other = card.otherExternal!;
@@ -826,14 +861,14 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
             "review-mark-paid-with".tr(args: [externalAmountText(context, x.amount ?? 0, account: account)]),
             () => act(() => reviewMarkPaid(x, entry.ref)),
           ),
-          (secondary, "review-not-this".tr(), notThisTap),
+          others,
         ];
       case ExternalMatchKind.splitSuggested:
         header += " · " + "review-split-header".tr();
         pairs = [bankLine(x), for (ReviewEntry e in card.entries) entryLine(e)];
         buttons = [
           (primary, "review-combine".tr(), () => act(combine)),
-          (secondary, "review-not-this".tr(), notThisTap),
+          others,
         ];
       case ExternalMatchKind.refundSuggested:
         bool cashback = refundType == TransactionLinkType.cashback;
@@ -851,14 +886,14 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
             (cashback ? "review-add-as-cashback" : "review-add-as-refund").tr(),
             () => act(() => reviewRefundOf(context, x, account, entry.ref, refundType)),
           ),
-          (secondary, "review-not-this".tr(), notThisTap),
+          others,
         ];
       default:
         pairs = [bankLine(x), entryLine(entry!)];
         reasonText = matchReasonWords(reason, money: money);
         buttons = [
           (primary, "link".tr(), () => act(link)),
-          (secondary, "review-not-this".tr(), notThisTap),
+          others,
         ];
     }
     return KeyedSubtree(
@@ -895,12 +930,15 @@ class ExternalConflictCard extends StatefulWidget {
   const ExternalConflictCard({
     required this.card,
     required this.account,
+    this.statementExtension,
     this.postingDelay = defaultPostingDelay,
     super.key,
   });
 
   final ConflictCard card;
   final ExternalAccount account;
+  // The file type of the account's statements, for the statement badge.
+  final String? statementExtension;
   // The account's posting delay in days, for the posting window of "Not on the statements".
   final int postingDelay;
 
@@ -1117,6 +1155,33 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
     reviewSnackbar("review-linked".tr(), description: entry.resolved.name);
   }
 
+  // The Cashcaval entry "Go to Candidate" opens: the linked one, or the newest of possible duplicates.
+  ReviewEntry? get candidate => card.entry ?? newestEntry(card.duplicates);
+
+  // The ⋮ sheet: Go to Transaction and Go to Candidate.
+  Future<void> more() async {
+    dynamic picked = await openBottomSheet(
+      context,
+      Builder(
+        builder: (sheetContext) => PopupFramework(
+          title: reviewRowTitle(context, x, account),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              goToBankRowOption(() => popRoute(sheetContext, ReviewGoTo.bankRow)),
+              if (candidate != null)
+                goToEntryOption(() => popRoute(sheetContext, ReviewGoTo.entry)),
+              SizedBox(height: 6),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (picked == ReviewGoTo.bankRow) await goToBankRow(context, x);
+    if (picked == ReviewGoTo.entry && candidate != null) await goToEntry(context, candidate!);
+  }
+
   String description() {
     ReviewEntry? entry = card.entry;
     switch (card.kind) {
@@ -1213,10 +1278,10 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
       externalTransactionName(x),
       if (x.amount != null) amount(x.amount!),
     ].join(" ");
-    return Container(
+    Widget body = Container(
       key: ValueKey("review-conflict-${card.kind.name}-" + pk),
       margin: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
-      padding: const EdgeInsetsDirectional.only(start: 15, end: 15, top: 12, bottom: 12),
+      padding: const EdgeInsetsDirectional.only(start: 15, end: 15, bottom: 12),
       decoration: BoxDecoration(
         color: appStateSettings["materialYou"] == true
             ? Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.5)
@@ -1227,17 +1292,35 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextFont(
-            text: reviewConflictTitle(card.kind, card.row.posting) +
-                " · " +
-                subject +
-                ", " +
-                externalDateText(x.eventDate),
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-            maxLines: 4,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(top: 12),
+                  child: TextFont(
+                    text: reviewConflictTitle(card.kind, card.row.posting) +
+                        " · " +
+                        subject +
+                        ", " +
+                        externalDateText(x.eventDate),
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    maxLines: 4,
+                  ),
+                ),
+              ),
+              ReviewMoreButton(onTap: busy ? null : more),
+            ],
           ),
           SizedBox(height: 3),
+          if (card.kind == ExternalConflict.duplicateInCashcaval)
+            _PairsBox(
+              pairs: [
+                _bankLine(x, widget.statementExtension),
+                for (ReviewEntry e in card.duplicates) _entryLine(context, e),
+              ],
+            ),
           TextFont(
             text: description(),
             fontSize: 13,
@@ -1256,6 +1339,8 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
         ],
       ),
     );
+    Widget scoped = _ReviewCardScope(account: account, child: body);
+    return ReviewColumns.of(context) == null ? ReviewColumns(child: scoped) : scoped;
   }
 
   Widget _conflictButton(

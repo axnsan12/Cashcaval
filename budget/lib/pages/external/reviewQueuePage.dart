@@ -9,25 +9,29 @@ import 'package:budget/pages/external/externalTransactionPage.dart'
 import 'package:budget/pages/external/externalTransactionsPage.dart'
     show externalTransactionName;
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/goToTransaction.dart';
 import 'package:budget/pages/external/reviewActions.dart';
+import 'package:budget/pages/external/reviewSelectionBar.dart';
 import 'package:budget/pages/renameRules/historySuggestionsPage.dart' show HistorySuggestionsCard;
+import 'package:budget/struct/currencyFunctions.dart' show amountRatioToPrimaryCurrency;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason;
 import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/struct/settings.dart' show appStateSettings;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/externalMatchCard.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/noResults.dart';
-import 'package:budget/widgets/openBottomSheet.dart'
-    show getHorizontalPaddingConstrained;
-import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:drift/drift.dart' show TableInfo, TableUpdateQuery;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 // The review queue (docs/features/external-accounts.md §5.6): Suggested, Unmatched, Conflicts and
 // Matched, with counts (EA-24, EA-25, EA-27, EA-28, EA-29). One account's queue opens from its page;
@@ -180,26 +184,18 @@ enum ExternalMatchState {
   ignored,
 }
 
-// The match state of each external transaction of an account, and which rows wait for the next
-// statement. Rows before Match from have no state.
+// The match state of each external transaction of an account. Rows before Match from have no state.
 class ExternalMatchStates {
-  const ExternalMatchStates({
-    required this.states,
-    required this.awaiting,
-    required this.linked,
-  });
+  const ExternalMatchStates({required this.states, required this.linked});
 
   final Map<String, ExternalMatchState> states;
-  final Set<String> awaiting;
   // The rows that are linked to a Cashcaval entry, awaiting ones included.
   final Set<String> linked;
 
   static const ExternalMatchStates empty = ExternalMatchStates(
     states: {},
-    awaiting: {},
     linked: {},
   );
-
 }
 
 // Returns the match states of a queue's account. A conflict wins over everything; then ignored;
@@ -243,7 +239,7 @@ ExternalMatchStates matchStatesOf(ReviewQueue queue) {
       states[row.pk] = ExternalMatchState.conflict;
     }
   }
-  return ExternalMatchStates(states: states, awaiting: awaiting, linked: linked);
+  return ExternalMatchStates(states: states, linked: linked);
 }
 
 String externalMatchStateLabel(ExternalMatchState state) => switch (state) {
@@ -284,9 +280,10 @@ class ReviewQueuePage extends StatefulWidget {
 class _ReviewQueuePageState extends State<ReviewQueuePage> {
   ReviewQueues? data;
   late ReviewSegment? segment = widget.initialSegment;
-  // The unmatched rows picked for "Add N", by key.
+  // The selected unmatched rows, by key.
   Set<String> selected = {};
-  bool adding = false;
+  // Whether an action on the selected rows is running.
+  bool busy = false;
 
   late final ExternalReviewWatch<ReviewQueues> watch = ExternalReviewWatch(
     load: () => loadReviewQueues(database, accountPk: widget.externalAccountPk),
@@ -332,10 +329,22 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
   }
 
   Widget buildPage(BuildContext context, ReviewQueues? loaded) {
+    // Back clears the selection first, as in a list of transactions.
+    return PopScope(
+      canPop: selected.isEmpty,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) setState(() => selected = {});
+      },
+      child: queuePage(context, loaded),
+    );
+  }
+
+  Widget queuePage(BuildContext context, ReviewQueues? loaded) {
     return PageFramework(
       title: "review-title".tr(),
       dragDownToDismiss: true,
       horizontalPaddingConstrained: true,
+      selectedTransactionsAppBar: selectionBar(loaded),
       listWidgets: [
         ReviewSegmentTabs(
           counts: {
@@ -343,7 +352,10 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
               s: loaded?.countOf(s) ?? 0,
           },
           selected: current,
-          onSelected: (s) => setState(() => segment = s),
+          onSelected: (s) => setState(() {
+            segment = s;
+            selected = {};
+          }),
         ),
         SizedBox(height: 6),
         if (loaded != null) ...switch (current) {
@@ -391,79 +403,84 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
       for (ReviewRow r in q.queue.unmatched) (q, r),
   ]..sort((a, b) => b.$2.x.eventDate.compareTo(a.$2.x.eventDate));
 
-  Future<void> addSelected(ReviewQueues loaded) async {
-    if (adding) return;
+  Widget selectionBar(ReviewQueues? loaded) {
     List<(ExternalTransaction, ExternalAccount)> rows = [
-      for ((ReviewAccountQueue, ReviewRow) r in unmatchedRows(loaded))
-        if (selected.contains(r.$2.pk)) (r.$2.x, r.$1.account),
+      if (loaded != null)
+        for ((ReviewAccountQueue, ReviewRow) r in unmatchedRows(loaded))
+          if (selected.contains(r.$2.pk)) (r.$2.x, r.$1.account),
     ];
-    setState(() => adding = true);
-    await runReviewAction(() => reviewAddSeveral(context, rows));
-    if (mounted) {
+    // Runs an action on the selected rows. The selection stays when the user backs out of it.
+    Future<void> run(Future<bool> Function() action) async {
+      if (busy) return;
+      bool done = false;
+      setState(() => busy = true);
+      await runReviewAction(() async => done = await action());
+      if (!mounted) return;
       setState(() {
-        adding = false;
-        selected = {};
+        busy = false;
+        if (done) selected = {};
       });
     }
+
+    // One currency shows as it is. Several add up in the primary currency, as in a list of
+    // transactions.
+    AllWallets wallets = Provider.of<AllWallets>(context);
+    bool oneCurrency = {
+      for ((ExternalTransaction, ExternalAccount) r in rows) r.$2.currency,
+    }.length == 1;
+    return ReviewSelectionBar(
+      count: rows.length,
+      total: rows.fold(
+        0,
+        (sum, r) =>
+            sum +
+            (r.$1.amount ?? 0) *
+                (oneCurrency ? 1 : amountRatioToPrimaryCurrency(wallets, r.$2.currency)),
+      ),
+      formatTotal: (total) => oneCurrency
+          ? externalAmountText(context, total, account: rows.first.$2, plus: false)
+          : convertToMoney(wallets, total),
+      busy: busy,
+      onClear: () => setState(() => selected = {}),
+      onAdd: () => run(() async {
+        await reviewAddSeveral(context, rows);
+        return true;
+      }),
+      onLink: () => run(() => reviewLinkSeveral(context, rows)),
+      onIgnore: () => run(() => reviewIgnoreSeveral(context, rows)),
+    );
   }
+
+  void toggle(String pk) => setState(() {
+    if (!selected.remove(pk)) selected.add(pk);
+  });
 
   List<Widget> unmatchedList(ReviewQueues loaded) {
     List<(ReviewAccountQueue, ReviewRow)> rows = unmatchedRows(loaded);
     if (rows.isEmpty) return [empty("review-empty-unmatched")];
+    bool selectedAt(int i) =>
+        i >= 0 && i < rows.length && selected.contains(rows[i].$2.pk);
     return [
-      if (selected.isNotEmpty)
-        Padding(
-          key: const ValueKey("review-selection-bar"),
-          padding: const EdgeInsetsDirectional.only(
-            start: 18,
-            end: 8,
-            top: 2,
-            bottom: 6,
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextFont(
-                  text: "review-selected".tr(args: [selected.length.toString()]),
-                  fontSize: 15,
-                  maxLines: 2,
-                ),
-              ),
-              Button(
-                key: const ValueKey("review-add-selected"),
-                label: "review-add-n".tr(args: [selected.length.toString()]),
-                fontSize: 14,
-                disabled: adding,
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 16,
-                  vertical: 10,
-                ),
-                onTap: () => addSelected(loaded),
-              ),
-              IconButton(
-                tooltip: "cancel".tr(),
-                onPressed: () => setState(() => selected = {}),
-                icon: Icon(externalIcon(Icons.close_outlined, Icons.close_rounded)),
-              ),
-            ],
-          ),
-        ),
-      for ((ReviewAccountQueue, ReviewRow) r in rows)
+      for (int i = 0; i < rows.length; i++)
         ReviewUnmatchedRow(
-          key: ValueKey("review-unmatched-" + r.$2.pk),
-          row: r.$2,
-          account: r.$1.account,
-          statementExtension: r.$1.statementExtension,
-          selected: selected.contains(r.$2.pk),
-          onToggle: () => setState(() {
-            if (!selected.remove(r.$2.pk)) selected.add(r.$2.pk);
-          }),
-          onTap: () => openReviewRowActions(
-            context,
-            r.$2.x,
-            r.$1.account,
-            fromPerson: r.$2.fromPerson,
-          ),
+          key: ValueKey("review-unmatched-" + rows[i].$2.pk),
+          row: rows[i].$2,
+          account: rows[i].$1.account,
+          statementExtension: rows[i].$1.statementExtension,
+          selected: selectedAt(i),
+          selectedAbove: selectedAt(i - 1),
+          selectedBelow: selectedAt(i + 1),
+          onToggle: () => toggle(rows[i].$2.pk),
+          // While rows are selected, a tap adds or removes the row, so only the first one needs a
+          // long press.
+          onTap: () => selected.isNotEmpty
+              ? toggle(rows[i].$2.pk)
+              : openReviewRowActions(
+                  context,
+                  rows[i].$2.x,
+                  rows[i].$1.account,
+                  fromPerson: rows[i].$2.fromPerson,
+                ),
         ),
     ];
   }
@@ -480,6 +497,7 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
           key: ValueKey("review-conflict-card-${c.$2.kind.name}-" + c.$2.row.pk),
           card: c.$2,
           account: c.$1.account,
+          statementExtension: c.$1.statementExtension,
           postingDelay: c.$1.queue.state.postingDelay,
         ),
     ];
@@ -595,8 +613,9 @@ class ReviewSegmentTabs extends StatelessWidget {
   }
 }
 
-// An unmatched bank row: a check box for "Add N", the name, the source badges and the date and
-// account, and the amount. A tap opens its actions (EA-25).
+// An unmatched bank row (EA-25): the name, the source badges and the date and account, and the
+// amount. A selected row is tinted, and one tint covers selected rows that follow each other. In a
+// sheet that picks rows, `checkbox` puts a check box before the name.
 class ReviewUnmatchedRow extends StatelessWidget {
   const ReviewUnmatchedRow({
     required this.row,
@@ -605,12 +624,18 @@ class ReviewUnmatchedRow extends StatelessWidget {
     required this.onToggle,
     required this.onTap,
     this.statementExtension,
+    this.selectedAbove = false,
+    this.selectedBelow = false,
+    this.checkbox = false,
     super.key,
   });
 
   final ReviewRow row;
   final ExternalAccount account;
   final bool selected;
+  final bool selectedAbove;
+  final bool selectedBelow;
+  final bool checkbox;
   final VoidCallback onToggle;
   final VoidCallback onTap;
   final String? statementExtension;
@@ -625,19 +650,14 @@ class ReviewUnmatchedRow extends StatelessWidget {
       if (row.fromPerson && note.isNotEmpty) "“" + note + "”" else account.name,
     ].join(" · ");
     double amount = x.amount ?? 0;
-    return Tappable(
-      color: Colors.transparent,
-      onTap: onTap,
-      onLongPress: onToggle,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(
-          start: 6,
-          end: 18,
-          top: 4,
-          bottom: 4,
-        ),
-        child: Row(
-          children: [
+    bool tinted = selected && !checkbox;
+    Widget content = Padding(
+      padding: checkbox
+          ? const EdgeInsetsDirectional.only(start: 6, end: 18, top: 4, bottom: 4)
+          : const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 8),
+      child: Row(
+        children: [
+          if (checkbox)
             IconButton(
               key: ValueKey("review-select-" + row.pk),
               tooltip: "review-select".tr(),
@@ -649,69 +669,97 @@ class ReviewUnmatchedRow extends StatelessWidget {
                 color: selected ? Theme.of(context).colorScheme.primary : faint,
               ),
             ),
-            Expanded(
-              child: ExternalAmountRow(
-                leading: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+          Expanded(
+            child: ExternalAmountRow(
+              leading: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      if (row.fromPerson)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(end: 4),
+                          child: Icon(
+                            externalIcon(Icons.person_outline, Icons.person_rounded),
+                            key: const ValueKey("review-person"),
+                            size: 17,
+                            color: faint,
+                          ),
+                        ),
+                      Expanded(
+                        child: TextFont(
+                          text: externalTransactionName(x),
+                          fontSize: 15,
+                          maxLines: 2,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 2),
+                    child: Wrap(
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (row.fromPerson)
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(end: 4),
-                            child: Icon(
-                              externalIcon(Icons.person_outline, Icons.person_rounded),
-                              key: const ValueKey("review-person"),
-                              size: 17,
-                              color: faint,
-                            ),
+                        for (ExternalSourceKind kind in externalSourceKindsOf(
+                          x.sourceKinds,
+                        ))
+                          ExternalSourceBadge(
+                            kind: kind,
+                            statementExtension: statementExtension,
                           ),
-                        Expanded(
-                          child: TextFont(
-                            text: externalTransactionName(x),
-                            fontSize: 15,
-                            maxLines: 2,
-                          ),
+                        TextFont(
+                          text: meta,
+                          fontSize: 12,
+                          maxLines: 2,
+                          textColor: faint,
                         ),
                       ],
                     ),
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(top: 2),
-                      child: Wrap(
-                        runSpacing: 2,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          for (ExternalSourceKind kind in externalSourceKindsOf(
-                            x.sourceKinds,
-                          ))
-                            ExternalSourceBadge(
-                              kind: kind,
-                              statementExtension: statementExtension,
-                            ),
-                          TextFont(
-                            text: meta,
-                            fontSize: 12,
-                            maxLines: 2,
-                            textColor: faint,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                trailing: TextFont(
-                  text: externalAmountText(context, amount, account: account),
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  textAlign: TextAlign.end,
-                  maxLines: 2,
-                  textColor: amount < 0
-                      ? getColor(context, "expenseAmount")
-                      : getColor(context, "incomeAmount"),
-                ),
+                  ),
+                ],
+              ),
+              trailing: TextFont(
+                text: externalAmountText(context, amount, account: account),
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+                textAlign: TextAlign.end,
+                maxLines: 2,
+                textColor: amount < 0
+                    ? getColor(context, "expenseAmount")
+                    : getColor(context, "incomeAmount"),
               ),
             ),
-          ],
+          ),
+        ],
+      ),
+    );
+    return Padding(
+      padding: EdgeInsetsDirectional.symmetric(horizontal: checkbox ? 0 : 8),
+      child: Tappable(
+        color: Colors.transparent,
+        borderRadius: checkbox ? 0 : 12,
+        onTap: onTap,
+        onLongPress: onToggle,
+        child: Semantics(
+          selected: selected,
+          child: AnimatedContainer(
+            key: ValueKey("review-row-tint-" + row.pk),
+            duration: const Duration(milliseconds: 300),
+            decoration: BoxDecoration(
+              // The tint of a selected transaction in a list.
+              color: !tinted
+                  ? Colors.transparent
+                  : appStateSettings["materialYou"] == true
+                  ? Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.8)
+                  : getColor(context, "black").withValues(alpha: 0.1),
+              borderRadius: BorderRadius.vertical(
+                top: Radius.circular(selectedAbove ? 0 : 12),
+                bottom: Radius.circular(selectedBelow ? 0 : 12),
+              ),
+            ),
+            child: content,
+          ),
         ),
       ),
     );
@@ -719,7 +767,7 @@ class ReviewUnmatchedRow extends StatelessWidget {
 }
 
 // An automatic link of the last 14 days (EA-29): the Cashcaval title, the bank's text and date, the
-// amount and Undo. A tap says why they were linked.
+// amount and Undo. A tap says why they were linked and offers to go to either one.
 class ReviewMatchedRow extends StatefulWidget {
   const ReviewMatchedRow({
     required this.row,
@@ -752,24 +800,40 @@ class _ReviewMatchedRowState extends State<ReviewMatchedRow> {
     if (mounted) setState(() => busy = false);
   }
 
-  void why() {
+  Future<void> openActions() async {
     MatchReason reason = MatchReason.decode(widget.row.match?.reason);
-    openPopup(
+    String why = matchReasonWords(
+      reason,
+      money: (amount) => externalAmountText(
+        context,
+        amount,
+        account: widget.account,
+        plus: false,
+      ),
+    );
+    dynamic picked = await openBottomSheet(
       context,
-      icon: externalLinkIcon(),
-      title: "review-why-linked".tr(),
-      description: matchReasonWords(
-        reason,
-        money: (amount) => externalAmountText(
-          context,
-          amount,
-          account: widget.account,
-          plus: false,
+      Builder(
+        builder: (sheetContext) => PopupFramework(
+          title: "review-why-linked".tr(),
+          subtitle: [
+            reviewRowTitle(context, widget.row.x, widget.account),
+            if (why.isNotEmpty) why,
+          ].join("\n"),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              goToBankRowOption(() => popRoute(sheetContext, ReviewGoTo.bankRow)),
+              goToEntryOption(() => popRoute(sheetContext, ReviewGoTo.entry), linked: true),
+              SizedBox(height: 6),
+            ],
+          ),
         ),
       ),
-      onSubmitLabel: "ok".tr(),
-      onSubmit: () => popRoute(context),
     );
+    if (!mounted) return;
+    if (picked == ReviewGoTo.bankRow) await goToBankRow(context, widget.row.x);
+    if (picked == ReviewGoTo.entry) await goToEntry(context, widget.entry);
   }
 
   @override
@@ -780,7 +844,7 @@ class _ReviewMatchedRowState extends State<ReviewMatchedRow> {
     String raw = (x.counterparty ?? "").trim();
     return Tappable(
       color: Colors.transparent,
-      onTap: why,
+      onTap: openActions,
       child: Padding(
         padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 7),
         child: ExternalAmountRow(

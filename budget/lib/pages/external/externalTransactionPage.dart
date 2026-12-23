@@ -897,6 +897,7 @@ class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection>
                 x,
                 account,
                 fromPerson: data.fromPerson,
+                offerGoTo: false,
               ),
             ),
           ),

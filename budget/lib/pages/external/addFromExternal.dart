@@ -15,7 +15,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-// Add and Edit (EA-26): the add page opened on a bank row, prefilled from it, with the row's banner
+// Add (EA-26): the add page opened on a bank row, prefilled from it, with the row's banner
 // and the account locked to the linked one. Saving records the decision `created`.
 
 // What the add page needs to add a bank row: the row, its external account, and the draft that
@@ -69,7 +69,7 @@ Future<ExternalAddSource?> loadExternalAddSource(
   return ExternalAddSource(transaction: x, account: account, draft: draft);
 }
 
-// Opens the add page on a bank row (Add and Edit).
+// Opens the add page on a bank row.
 Future<void> openAddFromExternal(
   BuildContext context,
   String externalTransactionPk,
@@ -135,7 +135,7 @@ Future<void> afterAddFromExternal(
   }
 }
 
-// Offers a rename rule (rename plan R4, RR-02) after Add and edit saved a transaction whose title
+// Offers a rename rule (rename plan R4, RR-02) after the add page saved a transaction whose title
 // differs from the bank row's display name. It waits for the add page's route to close first.
 Future<void> offerRenameForExternalTitle(
   BuildContext context,

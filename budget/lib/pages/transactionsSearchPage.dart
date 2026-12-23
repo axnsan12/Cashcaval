@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
@@ -19,6 +21,7 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntries.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/util/debouncer.dart';
+import 'package:budget/widgets/util/scrollToRow.dart';
 import 'package:budget/widgets/util/showDatePicker.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -29,14 +32,32 @@ int roundToNearestNextFifthYear(int year) {
   return (((year + 5) / 5).ceil()) * 5;
 }
 
+// A transaction that the search page opens at.
+class SearchPageTarget {
+  const SearchPageTarget({
+    required this.date,
+    required this.transactionPks,
+    required this.newerRows,
+  });
+
+  final DateTime date;
+  // The transaction, or the items of a composite, which the list shows as one row.
+  final List<String> transactionPks;
+  // How many rows the list has above it.
+  final int newerRows;
+}
+
 class TransactionsSearchPage extends StatefulWidget {
   const TransactionsSearchPage(
-      {this.initialFilters, this.initialSearchQuery, Key? key})
+      {this.initialFilters, this.initialSearchQuery, this.scrollTo, Key? key})
       : super(key: key);
 
   final SearchFilters? initialFilters;
   // Text to search for when the page opens, from an app link.
   final String? initialSearchQuery;
+  // The row the page opens at and highlights. Without it, the page opens at the newest row with the
+  // keyboard up.
+  final SearchPageTarget? scrollTo;
 
   @override
   State<TransactionsSearchPage> createState() => TransactionsSearchPageState();
@@ -52,6 +73,21 @@ class TransactionsSearchPageState extends State<TransactionsSearchPage>
   final _debouncer = Debouncer(milliseconds: 500);
   late SearchFilters searchFilters;
   TextEditingController searchInputController = new TextEditingController();
+  // PageFramework disposes it.
+  final ScrollController _scrollController = ScrollController();
+
+  // Scrolls to the row the page opens at, then flashes it.
+  Future<void> _goToTarget(SearchPageTarget target) async {
+    bool found = await scrollToRow(
+      page: context,
+      controller: _scrollController,
+      date: target.date,
+      isRow: (key) =>
+          key is ValueKey<String> && target.transactionPks.contains(key.value),
+    );
+    if (found && mounted)
+      flashTransaction(target.transactionPks.first, flashCount: 3);
+  }
 
   @override
   void initState() {
@@ -73,6 +109,7 @@ class TransactionsSearchPageState extends State<TransactionsSearchPage>
 
     _animationControllerSearch = AnimationController(vsync: this, value: 1);
     super.initState();
+    if (widget.scrollTo != null) _goToTarget(widget.scrollTo!);
   }
 
   @override
@@ -182,6 +219,7 @@ class TransactionsSearchPageState extends State<TransactionsSearchPage>
         scrollToTopButton: true,
         scrollToBottomButton: true,
         listID: "TransactionsSearch",
+        scrollController: _scrollController,
         dragDownToDismiss: true,
         onScroll: _scrollListener,
         title: "search".tr(),
@@ -213,7 +251,7 @@ class TransactionsSearchPageState extends State<TransactionsSearchPage>
                     Expanded(
                       child: TextInput(
                         controller: searchInputController,
-                        autoFocus: true,
+                        autoFocus: widget.scrollTo == null,
                         labelText: "search-placeholder".tr(),
                         icon: appStateSettings["outlinedIcons"]
                             ? Icons.search_outlined
@@ -355,7 +393,10 @@ class TransactionsSearchPageState extends State<TransactionsSearchPage>
               noResultsMessage: "no-transactions-found".tr(),
               noSearchResultsVariation: true,
               searchFilters: searchFilters,
-              // limit: 250,
+              // Lists the target however far back it is, and keeps upcoming
+              // rows open, because it may be one of them.
+              limit: max(2500, (widget.scrollTo?.newerRows ?? 0) + 100),
+              enableFutureTransactionsCollapse: widget.scrollTo == null,
               noResultsExtraWidget: dateRangeWidget,
               totalCashFlowExtraWidget: Transform.translate(
                   offset: Offset(0, -15), child: dateRangeWidget),

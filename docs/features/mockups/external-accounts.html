@@ -912,7 +912,7 @@ Repayment · 13 Dec · +700.00 RON</div>
       <div class="status"><span>9:41</span><span>▮▮▮</span></div>
       <div class="appbar"><div class="icon">←</div><div class="title left">Northbank card</div><div class="icon">⌕</div></div>
       <div class="content fixed" style="gap:6px">
-        <div class="chips"><span class="chip on">✓ All</span><span class="chip">Review 7</span><span class="chip">Unmatched</span><span class="chip">Awaiting</span></div>
+        <div class="chips"><span class="chip on">✓ All</span><span class="chip">Review 7</span><span class="chip">Unmatched</span></div>
         <div class="day-banner"><span>Today, Dec 14</span></div>
         <div class="tx"><div class="cat">☕</div><div class="body"><div class="name">Café Luna</div><div class="meta"><span class="chip tag">Notif</span><span class="tiny faint mono">CAFE LUNA SRL</span></div></div><div><div class="amount expense">−9.50</div><div class="state link">? Suggested</div></div></div>
         <div class="day-banner"><span>Dec 13</span></div>
@@ -928,8 +928,8 @@ Repayment · 13 Dec · +700.00 RON</div>
       </div>
     </div>
     <div class="caption"><b>EA-22 External transactions.</b> Renamed merchant, raw text in faint monospace, source badges,
-    and the match state. A payment that the bank lists as pending has a "pending" tag; rows before Match from are faint and carry no state. "Awaiting"
-    lists rows waiting for the next statement (EA-42).</div>
+    and the match state. A payment that the bank lists as pending has a "pending" tag; rows before Match from are faint and carry no state. "Go to
+    Transaction" of the review queue opens the list scrolled to one row, which flashes.</div>
   </div>
 
   <!-- EA-23 -->
@@ -975,7 +975,7 @@ Repayment · 13 Dec · +700.00 RON</div>
             <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Rent Ilinca</span><span class="dt">Nov 1</span><span class="amt expense">−1,500.00</span></div>
           </div>
           <div class="reason">Same amount · 1 day apart · names partly agree</div>
-          <div class="acts"><div class="btn grow">Link</div><div class="btn secondary grow">Not this</div><div class="iconbtn">⋮</div></div>
+          <div class="acts"><div class="btn grow">Link</div><div class="btn secondary grow">Others</div><div class="iconbtn">⋮</div></div>
         </div>
         <div class="card">
           <div class="hstack tiny muted"><span>Northbank card</span><span class="right">Dec 14</span></div>
@@ -984,7 +984,7 @@ Repayment · 13 Dec · +700.00 RON</div>
             <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Coffee</span><span class="dt">Dec 14</span><span class="amt expense">−9.50</span></div>
           </div>
           <div class="reason">Same amount · same day · names differ</div>
-          <div class="acts"><div class="btn grow">Link</div><div class="btn secondary grow">Not this</div><div class="iconbtn">⋮</div></div>
+          <div class="acts"><div class="btn grow">Link</div><div class="btn secondary grow">Others</div><div class="iconbtn">⋮</div></div>
         </div>
         <div class="card">
           <div class="hstack tiny muted"><span>Northbank card</span><span class="right">Dec 9</span></div>
@@ -993,13 +993,13 @@ Repayment · 13 Dec · +700.00 RON</div>
             <div class="pair"><span class="chip tag grey">Cash</span><span class="nm">FreshMart</span><span class="dt">Dec 9</span><span class="amt expense">−84.00</span></div>
           </div>
           <div class="reason">In Cashcaval under Cash, not Card. Wrong account?</div>
-          <div class="acts"><div class="btn grow">Move to Card and link</div><div class="btn secondary">Not this</div><div class="iconbtn">⋮</div></div>
+          <div class="acts"><div class="btn grow">Move and link</div><div class="btn secondary grow">Others</div><div class="iconbtn">⋮</div></div>
         </div>
       </div>
     </div>
     <div class="caption"><b>EA-24 Suggested.</b> Each card pairs what the source saw with Cashcaval's candidate, in the same
-    columns, and says why in words. Not this rejects the candidate for good, and the engine tries the next one. ⋮
-    shows other candidates, Add instead, or Ignore.</div>
+    columns, and says why in words. Others links the row to another transaction. ⋮ shows Add instead,
+    Go to Transaction (the row in EA-22), Go to Candidate (the Cashcaval transaction in Search) and Ignore.</div>
   </div>
 
   <!-- EA-28 -->
@@ -1015,7 +1015,7 @@ Repayment · 13 Dec · +700.00 RON</div>
             <div class="pair"><span class="chip tag blue">Bank</span><span class="nm">Interest tax</span><span class="dt">Nov 30</span><span class="amt expense">−1.50</span></div>
             <div class="pair sum"><span class="chip tag grey">Cashcaval</span><span class="nm">Interest</span><span class="dt">Nov 30</span><span class="amt income">+8.50</span></div>
           </div>
-          <div class="acts"><div class="btn grow">Link all</div><div class="btn secondary grow">Not this</div><div class="iconbtn">⋮</div></div>
+          <div class="acts"><div class="btn grow">Link all</div><div class="btn secondary grow">Others</div><div class="iconbtn">⋮</div></div>
         </div>
         <div class="card">
           <div class="hstack tiny muted"><span>Current → Savings · looks like a transfer</span><span class="right">Dec 1</span></div>
@@ -1023,7 +1023,7 @@ Repayment · 13 Dec · +700.00 RON</div>
             <div class="pair"><span class="chip tag blue">Bank</span><span class="nm">Out of Current</span><span class="dt">Dec 1</span><span class="amt expense">−500.00</span></div>
             <div class="pair"><span class="chip tag blue">Bank</span><span class="nm">Into Savings</span><span class="dt">Dec 1</span><span class="amt income">+500.00</span></div>
           </div>
-          <div class="acts"><div class="btn grow">Create transfer</div><div class="btn secondary grow">Link to existing</div></div>
+          <div class="acts"><div class="btn grow">Create transfer</div><div class="btn secondary grow">Link to existing</div><div class="iconbtn">⋮</div></div>
         </div>
         <div class="card">
           <div class="hstack tiny muted"><span>Northbank current · unpaid bill</span><span class="right">Dec 3</span></div>
@@ -1031,7 +1031,7 @@ Repayment · 13 Dec · +700.00 RON</div>
             <div class="pair"><span class="chip tag blue">Bank</span><span class="nm">TELCO PLUS</span><span class="dt">Dec 3</span><span class="amt expense">−52.10</span></div>
             <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Phone bill</span><span class="dt">due Dec 3</span><span class="amt faint">−50.00</span></div>
           </div>
-          <div class="acts"><div class="btn grow">Mark paid with −52.10</div><div class="btn secondary">Not this</div></div>
+          <div class="acts"><div class="btn grow">Mark paid with −52.10</div><div class="btn secondary">Others</div><div class="iconbtn">⋮</div></div>
         </div>
         <div class="card outline">
           <div class="hstack tiny muted"><span>Northbank card · a split, needs composite transactions</span><div class="btn secondary sm right">Combine</div></div>
@@ -1056,25 +1056,27 @@ Repayment · 13 Dec · +700.00 RON</div>
       <div class="appbar"><div class="icon">←</div><div class="title left">Review</div><div class="icon">⋮</div></div>
       <div class="content fixed" style="gap:6px">
         <div class="qtabs"><div>Suggested<b>7</b></div><div class="on">Unmatched<b>2</b></div><div>Conflicts<b>3</b></div><div>Matched<b>12</b></div></div>
-        <div class="tx"><div class="cat">☑</div><div class="body"><div class="name">Monthly card fee</div><div class="meta"><span class="chip tag blue">Bank</span><span class="chip tag green">PDF</span><span class="tiny faint">Dec 1 · Northbank card</span></div></div><div class="amount expense">−12.50</div></div>
+        <div class="tx"><div class="cat">🏦</div><div class="body"><div class="name">Monthly card fee</div><div class="meta"><span class="chip tag blue">Bank</span><span class="chip tag green">PDF</span><span class="tiny faint">Dec 1 · Northbank card</span></div></div><div class="amount expense">−12.50</div></div>
         <div class="tx"><div class="cat">👤</div><div class="body"><div class="name">Tudor Sava</div><div class="meta"><span class="chip tag blue">Bank</span><span class="tiny faint">Dec 8 · "pizza friday"</span></div></div><div class="amount income">+60.00</div></div>
       </div>
       <div class="scrim"></div>
       <div class="sheet" style="gap:4px">
         <div class="sheet-title" style="font-size:20px">Monthly card fee · −12.50</div>
         <div class="sheet-sub" style="margin-top:0">Dec 1 · Northbank card · not in Cashcaval</div>
-        <div class="setting" style="padding:7px 4px"><div class="ic">＋</div><div class="text"><div class="t">Add</div><div class="d">"Card fee" in Fees</div></div><span class="chip">Fees ▾</span></div>
-        <div class="setting" style="padding:7px 4px"><div class="ic">✎</div><div class="text"><div class="t">Add and edit</div></div></div>
+        <div class="setting" style="padding:7px 4px"><div class="ic">＋</div><div class="text"><div class="t">Add</div><div class="d">Opens a new transaction with the bank's details</div></div></div>
         <div class="setting" style="padding:7px 4px"><div class="ic">⛓</div><div class="text"><div class="t">Link to existing…</div><div class="d">Card, within 30 days, closest amount first</div></div></div>
         <div class="setting" style="padding:7px 4px"><div class="ic">⇄</div><div class="text"><div class="t">Transfer to or from another account…</div></div></div>
         <div class="setting" style="padding:7px 4px"><div class="ic">✂</div><div class="text"><div class="t">Split…</div><div class="d">Your share and others' shares</div></div></div>
         <div class="setting" style="padding:7px 4px"><div class="ic">✦</div><div class="text"><div class="t">Ask Gemini</div><div class="d">About this row and the other unmatched ones</div></div></div>
+        <div class="setting" style="padding:7px 4px"><div class="ic">🧾</div><div class="text"><div class="t">Go to Transaction</div><div class="d">Opens External Transactions</div></div></div>
         <div class="setting" style="padding:7px 4px"><div class="ic">–</div><div class="text"><div class="t">Ignore</div><div class="d">Or ignore everything before Dec 1</div></div></div>
       </div>
     </div>
-    <div class="caption"><b>EA-25 Unmatched.</b> Multi-select allows "Add 5". A row whose counterparty looks like a person,
+    <div class="caption"><b>EA-25 Unmatched.</b> A long press selects a row, and taps then add others. A bar on top shows
+    the count, the total, + to add them, and ⋮ to link them to one transaction or ignore them, as over a list of
+    transactions. A row whose counterparty looks like a person,
     such as Tudor Sava's +60.00, offers Settle-up first: a transfer from the pending reimbursements account
-    into Card, never a reimbursement link. Shared expense and a plain income follow. "Ask Gemini" opens EA-46.</div>
+    into Card, never a reimbursement link. Shared expense and a plain Add follow. "Ask Gemini" opens EA-46.</div>
   </div>
 
   <!-- EA-26 -->
@@ -1094,7 +1096,7 @@ Repayment · 13 Dec · +700.00 RON</div>
         <div class="btn block">Add Transaction</div>
       </div>
     </div>
-    <div class="caption"><b>EA-26 Add and edit.</b> The add page, prefilled: title from the rename rule, category from the rule
+    <div class="caption"><b>EA-26 Add.</b> The add page, prefilled: title from the rename rule, category from the rule
     or associated titles, account locked to the linked one, date from the event (12:00 when the time is unknown).
     Saving records the decision "created"; a changed title triggers the rename prompt (RR-02).</div>
   </div>
@@ -1122,13 +1124,22 @@ Repayment · 13 Dec · +700.00 RON</div>
           <div class="small muted">The bank row was linked to a transaction that no longer exists.</div>
           <div class="acts"><div class="btn secondary">Add again</div><div class="btn secondary">Link to another</div><div class="btn secondary">Ignore</div></div>
         </div>
-        <div class="tiny faint">Also shown here: sources that disagree, groups that don't add up, possible duplicates in
-        Cashcaval or from the bank.</div>
+        <div class="card" style="border-left:3px solid var(--expense)">
+          <div class="small bold">Possible duplicate in Cashcaval · Bistro Verde −48.00, Nov 18</div>
+          <div class="pairs">
+            <div class="pair"><span class="chip tag blue">Bank</span><span class="nm">Bistro Verde</span><span class="dt">Nov 18</span><span class="amt expense">−48.00</span></div>
+            <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Bistro Verde</span><span class="dt">Nov 18</span><span class="amt expense">−48.00</span></div>
+            <div class="pair"><span class="chip tag grey">Cashcaval</span><span class="nm">Bistro Verde</span><span class="dt">Nov 18</span><span class="amt expense">−48.00</span></div>
+          </div>
+          <div class="acts"><div class="btn">Delete one</div><div class="btn secondary">Link one, keep both</div></div>
+        </div>
+        <div class="tiny faint">Also shown here: sources that disagree and groups that don't add up.</div>
       </div>
     </div>
     <div class="caption"><b>EA-27 Conflicts.</b> Computed on read. "Keep mine" stores an accepted difference. "Not on the
     statements" appears only after a complete statement covers the payment day plus the posting delay; "Mark void"
-    offers to delete the Cashcaval transaction created from the notification.</div>
+    offers to delete the Cashcaval transaction created from the notification. ⋮ on each card has Go to Transaction and
+    Go to Candidate.</div>
   </div>
 
   <!-- EA-29 -->
@@ -1147,7 +1158,7 @@ Repayment · 13 Dec · +700.00 RON</div>
       </div>
     </div>
     <div class="caption"><b>EA-29 Matched.</b> Automatic links for spot checks: the Cashcaval title, and the bank's text and date
-    below it. A tap shows why they were linked. Undo rejects the candidate, and the row goes back to Suggested or Unmatched.</div>
+    below it. A tap shows why they were linked, with Go to Transaction and Go to Linked Transaction. Undo rejects the candidate, and the row goes back to Suggested or Unmatched.</div>
   </div>
 
   <!-- EA-30 -->

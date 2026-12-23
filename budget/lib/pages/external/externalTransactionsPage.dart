@@ -14,27 +14,20 @@ import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntry.dart' show FlashingContainer;
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
+import 'package:budget/widgets/util/scrollToRow.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-// The filter chips of the list: every row, those awaiting the next statement, those the bank lists as
-// pending when there are any, or those that a source of one kind saw. Rows to review are the review
-// queue's.
+// The filter chips of the list: every row, those the bank lists as pending when there are any, or
+// those that a source of one kind saw. Rows to review are the review queue's.
 const String _allFilter = "all";
-const String _awaitingFilter = "awaiting";
 const String _pendingFilter = "pending";
 
-// Returns whether `transaction` passes the filter chip `filter`. `states` holds the match states the
-// awaiting filter reads.
-bool externalFilterMatches(
-  ExternalTransaction transaction,
-  String filter, {
-  ExternalMatchStates states = ExternalMatchStates.empty,
-}) {
-  String pk = transaction.externalTransactionPk;
+// Returns whether `transaction` passes the filter chip `filter`.
+bool externalFilterMatches(ExternalTransaction transaction, String filter) {
   if (filter == _allFilter) return true;
-  if (filter == _awaitingFilter) return states.awaiting.contains(pk);
   if (filter == _pendingFilter) return pendingAtBank(transaction);
   return externalSourceKindsOf(transaction.sourceKinds)
       .any((kind) => kind.name == filter);
@@ -80,9 +73,11 @@ bool externalSearchMatches(ExternalTransaction transaction, String query) {
 // pending, voided rows struck through, and the amount with the match state below it. Rows before Match from are faint and carry no state. Filter chips and a
 // search narrow the list; a tap opens the detail.
 class ExternalTransactionsPage extends StatefulWidget {
-  const ExternalTransactionsPage({required this.account, super.key});
+  const ExternalTransactionsPage({required this.account, this.scrollTo, super.key});
 
   final ExternalAccount account;
+  // The row the page opens at and highlights. Without it, the page opens at the newest row.
+  final ExternalTransaction? scrollTo;
 
   @override
   State<ExternalTransactionsPage> createState() =>
@@ -93,6 +88,9 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
   String search = "";
   String filter = _allFilter;
   ExternalMatchStates states = ExternalMatchStates.empty;
+  // PageFramework disposes it.
+  final ScrollController scroll = ScrollController();
+  bool flashTarget = false;
 
   ExternalAccount get account => widget.account;
 
@@ -116,7 +114,26 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
   void initState() {
     super.initState();
     watchStates.start();
+    if (widget.scrollTo != null) goToTarget(widget.scrollTo!);
   }
+
+  // Scrolls to the row the page opens at, then flashes it.
+  Future<void> goToTarget(ExternalTransaction target) async {
+    Key key = rowKey(target.externalTransactionPk);
+    bool found = await scrollToRow(
+      page: context,
+      controller: scroll,
+      date: target.eventDate,
+      isRow: (k) => k == key,
+    );
+    if (!found || !mounted) return;
+    setState(() => flashTarget = true);
+    // The flash runs on once started. A rebuild while it is set would start it again.
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) setState(() => flashTarget = false);
+  }
+
+  Key rowKey(String externalTransactionPk) => ValueKey("external-row-" + externalTransactionPk);
 
   @override
   void dispose() {
@@ -152,20 +169,19 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
     );
     List<String> filters = [
       _allFilter,
-      _awaitingFilter,
       if ((all ?? const []).any(pendingAtBank)) _pendingFilter,
       for (ExternalSourceKind k in kinds) k.name,
     ];
     if (!filters.contains(filter)) filter = _allFilter;
     List<ExternalTransaction> shown = [
       for (ExternalTransaction t in all ?? const [])
-        if (externalFilterMatches(t, filter, states: states) &&
-            externalSearchMatches(t, search))
+        if (externalFilterMatches(t, filter) && externalSearchMatches(t, search))
           t,
     ];
     return PageFramework(
       title: account.name,
       capitalizeTitle: false,
+      scrollController: scroll,
       dragDownToDismiss: true,
       horizontalPaddingConstrained: true,
       slivers: [
@@ -208,7 +224,6 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
       onSelected: (item) => setState(() => filter = item),
       getLabel: (item) => switch (item) {
         _allFilter => "all".tr(),
-        _awaitingFilter => "external-transactions-filter-awaiting".tr(),
         _pendingFilter => "external-transactions-filter-pending".tr(),
         _ => externalSourceKindName(ExternalSourceKind.values.byName(item)),
       },
@@ -247,8 +262,8 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
           );
         }
         ExternalTransaction t = item as ExternalTransaction;
-        return ExternalTransactionRow(
-          key: ValueKey("external-row-${t.externalTransactionPk}"),
+        Widget row = ExternalTransactionRow(
+          key: rowKey(t.externalTransactionPk),
           transaction: t,
           account: account,
           statementExtension: statementExtension,
@@ -264,6 +279,13 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
               externalTransactionPk: t.externalTransactionPk,
             ),
           ),
+        );
+        if (t.externalTransactionPk != widget.scrollTo?.externalTransactionPk) return row;
+        return FlashingContainer(
+          isAnimating: flashTarget,
+          loopCount: 3,
+          backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+          child: row,
         );
       },
     );

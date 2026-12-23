@@ -457,6 +457,7 @@ class _PickBankRowsSheetState extends State<_PickBankRowsSheet> {
               row: r,
               account: account,
               selected: picked.contains(r.pk),
+              checkbox: true,
               onToggle: () => toggle(r.pk),
               onTap: () => toggle(r.pk),
             ),

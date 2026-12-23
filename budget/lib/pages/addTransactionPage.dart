@@ -19,7 +19,7 @@ import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/struct/compositeSelection.dart';
 import 'package:budget/struct/compositeTransactions.dart'
     show CompositeDraft, CashcavalEntryRef, canSplit;
-// Cashcaval: Add and Edit on a bank row (EA-26) and the chip of linked bank rows (EA-30).
+// Cashcaval: Add on a bank row (EA-26) and the chip of linked bank rows (EA-30).
 import 'package:budget/pages/external/addFromExternal.dart';
 import 'package:budget/widgets/renameRulePrompt.dart'
     show offerRenameRuleForTransaction;

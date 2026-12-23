@@ -39,6 +39,44 @@ String _askSubtitle(NewRowAsk ask, int position, int count) => [
   if (count > 1) "external-ask-position".tr(args: [position.toString(), count.toString()]),
 ].join(" · ");
 
+// What the user did in the sheet of one row: the button they tapped, or the category they picked.
+// Both are empty when they closed the sheet.
+class NewRowChoice {
+  const NewRowChoice({required this.tapped, required this.category});
+  final NewRowAnswer? tapped;
+  final MainAndSubcategory category;
+}
+
+// Opens the sheet for one row and returns what the user chose. `position` and `count` number the
+// rows that wait. The review queue opens it too, for the rows without a known category that the
+// user adds together (EA-25).
+Future<NewRowChoice> openNewRowSheet(
+  BuildContext context,
+  NewRowAsk ask, {
+  int position = 1,
+  int count = 1,
+}) async {
+  NewRowAnswer? tapped;
+  MainAndSubcategory category = await selectCategorySequence(
+    context,
+    selectedCategory: ask.category,
+    setSelectedCategory: (_) {},
+    selectedSubCategory: ask.subCategory,
+    setSelectedSubCategory: (_) {},
+    selectedIncomeInitial: ask.draft.amount > 0,
+    allowReorder: false,
+    subtitle: _askSubtitle(ask, position, count),
+    extraWidgetBefore: _NewRowDetails(
+      ask: ask,
+      onAnswer: (sheetContext, answer) {
+        tapped = answer;
+        popRoute(sheetContext);
+      },
+    ),
+  );
+  return NewRowChoice(tapped: tapped, category: category);
+}
+
 bool _suggests(ReviewQueues queues, NewRowAsk ask) => queues.queues.any(
   (q) => q.queue.suggested.any((card) => card.rows.any((r) => r.pk == ask.pk)),
 );
@@ -52,9 +90,9 @@ Future<ReviewQueues?> candidateOf(NewRowAsk ask) async {
   return _suggests(queues, ask) ? queues : null;
 }
 
-// Opens the sheet for one row and acts on the answer. With a `candidate`, it shows the suggestion
-// first. `position` and `count` number the rows that wait. Returns `unanswered` when the sheet closed
-// for another reason, such as opening Edit Categories from its menu.
+// Asks about one row and acts on the answer. With a `candidate`, it shows the suggestion first.
+// Returns `unanswered` when the sheet closed for another reason, such as opening Edit Categories
+// from its menu.
 Future<NewRowAnswer> askAboutNewRow(
   BuildContext context,
   NewRowAsk ask, {
@@ -75,24 +113,9 @@ Future<NewRowAnswer> askAboutNewRow(
     if (addAsNew != true) return _skip(ask, ReviewSegment.suggested);
     if (!context.mounted) return NewRowAnswer.unanswered;
   }
-  NewRowAnswer? tapped;
-  MainAndSubcategory choice = await selectCategorySequence(
-    context,
-    selectedCategory: ask.category,
-    setSelectedCategory: (_) {},
-    selectedSubCategory: ask.subCategory,
-    setSelectedSubCategory: (_) {},
-    selectedIncomeInitial: ask.draft.amount > 0,
-    allowReorder: false,
-    subtitle: _askSubtitle(ask, position, count),
-    extraWidgetBefore: _NewRowDetails(
-      ask: ask,
-      onAnswer: (sheetContext, answer) {
-        tapped = answer;
-        popRoute(sheetContext);
-      },
-    ),
-  );
+  NewRowChoice chosen = await openNewRowSheet(context, ask, position: position, count: count);
+  NewRowAnswer? tapped = chosen.tapped;
+  MainAndSubcategory choice = chosen.category;
   // The user may have added the row from its notification while the sheet was open.
   if (!await newRowAsks.isOpen(database, ask.pk)) return NewRowAnswer.unanswered;
   if (tapped == NewRowAnswer.editing) {
