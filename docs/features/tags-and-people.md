@@ -241,6 +241,8 @@ default; off, a tap changes the selection only.
 chips under the notes. The text of an unselected chip sits 10 dp from the left and right border and 5.5 dp from the top
 and bottom border. A selected chip has the same distance to the right, a check mark that starts 10 dp from the
 left border, and 8 dp between the check mark and the text. The dashed, outlined and archived chips align at the left of the notes box.
+The highlight of a hovered or held chip has the chip's rounded shape and casts no shadow. This holds for
+every row of chips in the app.
 
 **Case.** Matching ignores case. The tag editor can change the case of a name, and nothing else in the app
 inserts, rewrites or normalises the case of the text the user typed. The suggestion bar inserts the tag
@@ -898,7 +900,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | TP1 Parser, matcher, search and draft | `struct/hashtags.dart` | `test/hashtags_test.dart` |
 | TP2 Tables, migration, sync, export | `database/tables.dart`, `struct/sharedSync.dart`, `struct/cashewExport.dart` | `test/migration_test.dart`, `test/people_sync_test.dart`, `test/copied_labels_test.dart`, `test/cashew_export_test.dart` |
 | TP3 Shared label layer, the tags and people pages | `struct/labels.dart`, `pages/editLabelsPage.dart`, `pages/editTagsPage.dart`, `pages/editPeoplePage.dart` | `test/labels_pages_test.dart`, `test/tags_test.dart` |
-| TP4 Browsable lists | `widgets/browsableChips.dart`, `widgets/itemPickerSheet.dart`, `widgets/accountPicker.dart`, `widgets/selectCategory.dart` | `test/browsable_chips_test.dart`, `test/account_picker_test.dart` |
+| TP4 Browsable lists | `widgets/browsableChips.dart`, `widgets/itemPickerSheet.dart`, `widgets/accountPicker.dart`, `widgets/selectCategory.dart`, `widgets/selectChips.dart` | `test/browsable_chips_test.dart`, `test/account_picker_test.dart`, `test/chip_highlight_test.dart` |
 | TP5 Transaction page | `struct/noteLabels.dart`, `widgets/noteLabelWidgets.dart`, `pages/addTransactionPage.dart`, `pages/compositeTransactionPage.dart` | `test/note_labels_test.dart`, `test/note_labels_pages_test.dart` |
 | TP6 Old notes, the CSV switch | `struct/tagsFromNotes.dart`, `pages/tagsFromNotesPage.dart`, `struct/csvNoteLabels.dart`, `widgets/importCSVNoteLabels.dart` | `test/tags_from_notes_test.dart`, `test/tags_from_notes_pages_test.dart` |
 | TP7 Filters, chips in lists | `pages/transactionFilters.dart`, `widgets/transactionEntry/transactionEntryTag.dart` | `test/people_filters_test.dart` |

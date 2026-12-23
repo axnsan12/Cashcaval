@@ -4,6 +4,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/linearGradientFadedEdges.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:budget/colors.dart';
@@ -159,11 +160,10 @@ class SelectChipsState<T> extends State<SelectChips<T>> {
                   horizontal: _chipMargin),
               child: Material(
                 color: Colors.transparent,
-                child: Tappable(
+                child: _ChipLongPress(
                   onLongPress: () {
                     if (widget.onLongPress != null) widget.onLongPress!(item);
                   },
-                  color: Colors.transparent,
                   child: Theme(
                     data: Theme.of(context)
                         .copyWith(canvasColor: Colors.transparent),
@@ -198,6 +198,8 @@ class SelectChipsState<T> extends State<SelectChips<T>> {
                       showCheckmark: widget.allowMultipleSelected == true &&
                           avatar == null,
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      // The row clips at the height of its chips, so a shadow would be cut off.
+                      pressElevation: 0,
                       visualDensity: widget.compact
                           ? const VisualDensity(horizontal: 0, vertical: -3)
                           : null,
@@ -387,6 +389,38 @@ class SelectChipsState<T> extends State<SelectChips<T>> {
 
 // The space on each side of a chip, half of the gap between two chips.
 const double _chipMargin = 5;
+
+// Adds a long press to a chip, and a right click with a mouse. It draws no ink of its own: the chip
+// draws its highlight in its rounded shape, and a second one behind it would show at the corners.
+class _ChipLongPress extends StatelessWidget {
+  const _ChipLongPress({required this.onLongPress, required this.child});
+  final VoidCallback onLongPress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    // On iOS a pressed chip fades, like every other button.
+    if (getPlatform() == PlatformOS.isIOS) {
+      return Tappable(
+        onLongPress: onLongPress,
+        color: Colors.transparent,
+        child: child,
+      );
+    }
+    return Listener(
+      onPointerDown: (event) {
+        if (event.kind == PointerDeviceKind.mouse &&
+            event.buttons == kSecondaryMouseButton) {
+          onLongPress();
+        }
+      },
+      child: GestureDetector(
+        onLongPress: Feedback.wrapForLongPress(onLongPress, context),
+        child: child,
+      ),
+    );
+  }
+}
 
 class SelectChipsAddButtonExtraWidget extends StatelessWidget {
   const SelectChipsAddButtonExtraWidget({
