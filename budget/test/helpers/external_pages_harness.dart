@@ -37,9 +37,15 @@ final AllWallets testAllWallets = AllWallets(
   indexedByPk: {for (TransactionWallet w in testWallets) w.walletPk: w},
 );
 
-// Opens an in-memory database as the app's database, with the two accounts and a category.
-Future<FinanceDatabase> openTestDatabase(WidgetTester tester) async {
-  FinanceDatabase db = FinanceDatabase(NativeDatabase.memory());
+// Opens an in-memory database as the app's database, with the two accounts and a category. An
+// `interceptor` sees every query.
+Future<FinanceDatabase> openTestDatabase(
+  WidgetTester tester, {
+  QueryInterceptor? interceptor,
+}) async {
+  QueryExecutor executor = NativeDatabase.memory();
+  if (interceptor != null) executor = executor.interceptWith(interceptor);
+  FinanceDatabase db = FinanceDatabase(executor);
   global.database = db;
   await tester.runAsync(() async {
     for (TransactionWallet w in testWallets) {

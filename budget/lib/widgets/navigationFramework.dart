@@ -505,14 +505,8 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       }
 
       // Cashcaval: after the upgrade that adds people, tells the user about the people read from the
-      // notes and offers the tags. The offer waits for a startup that shows no other dialog.
-      offerNotesAfterUpgrade(
-        context,
-        allowDialog: isRatingPopupShown == false &&
-            isChangelogShown == false &&
-            isCashewSupportShown == false &&
-            isCashewAttachmentsOfferShown == false,
-      );
+      // notes and offers the tags, once the dialogs above are closed.
+      offerNotesAfterUpgrade(context);
 
       // Mark subscriptions as paid AFTER syncing with cloud
       // Maybe another device already marked them as paid

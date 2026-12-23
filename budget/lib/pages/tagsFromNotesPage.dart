@@ -822,13 +822,24 @@ Future<void> undoLastTagRun() async {
   );
 }
 
-// Offers the tags that the notes name, once after the upgrade that adds people (TP-27). It does
-// nothing without the flag, and clears the flag whichever button is tapped. It also tells the user
-// about the people that the upgrade added (TP-39). Returns whether a dialog was shown.
-Future<bool> offerNotesAfterUpgrade(
-  BuildContext context, {
-  bool allowDialog = true,
-}) async {
+// Returns once the page of `context` has been in front for a second, with no dialog, sheet or page
+// over it, or false when it is gone.
+Future<bool> untilInFront(BuildContext context) async {
+  const Duration step = Duration(milliseconds: 250);
+  int inFront = 0;
+  while (inFront < 4) {
+    await Future.delayed(step);
+    if (!context.mounted) return false;
+    inFront = ModalRoute.of(context)?.isCurrent == false ? 0 : inFront + 1;
+  }
+  return true;
+}
+
+// Offers the tags that the notes name, after the upgrade that adds people (TP-27). It does nothing
+// without the flag, and waits for the other dialogs of a start to close. A button clears the flag;
+// closing the offer any other way, or closing the app, leaves it for the next start. It also tells
+// the user about the people that the upgrade added (TP-39). Returns whether a dialog was shown.
+Future<bool> offerNotesAfterUpgrade(BuildContext context) async {
   if (peopleAddedFromNotes > 0) {
     int added = peopleAddedFromNotes;
     peopleAddedFromNotes = 0;
@@ -842,16 +853,17 @@ Future<bool> offerNotesAfterUpgrade(
       ),
     );
   }
-  if (!allowDialog || !tagsFromNotesOfferPending || peopleFromNotesPending) {
-    return false;
-  }
+  if (!tagsFromNotesOfferPending || peopleFromNotesPending) return false;
   NoteScan scan = await scanNotes(database, LabelKind.tag);
   if (scan.existing.isEmpty && scan.offered.isEmpty) {
     await sharedPreferences.setBool(tagsFromNotesOfferPendingKey, false);
     return false;
   }
-  if (!context.mounted) return false;
+  // Waits last, because a dialog or a page can open while the scan runs. The review reads the notes
+  // again.
+  if (!context.mounted || !await untilInFront(context)) return false;
   bool review = false;
+  bool answered = false;
   await openPopup(
     context,
     title: "notes-offer-title".tr(),
@@ -866,13 +878,18 @@ Future<bool> offerNotesAfterUpgrade(
     ),
     onSubmitLabel: "notes-offer-review".tr(),
     onSubmit: () {
-      review = true;
+      review = answered = true;
       popRoute(context);
     },
     onCancelLabel: "not-now".tr(),
-    onCancel: () => popRoute(context),
+    onCancel: () {
+      answered = true;
+      popRoute(context);
+    },
   );
-  await sharedPreferences.setBool(tagsFromNotesOfferPendingKey, false);
+  if (answered) {
+    await sharedPreferences.setBool(tagsFromNotesOfferPendingKey, false);
+  }
   if (review && context.mounted) await openTagsFromNotes(context);
   return true;
 }
