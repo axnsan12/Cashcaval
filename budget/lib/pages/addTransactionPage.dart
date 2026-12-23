@@ -5370,6 +5370,11 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
     if (noteUpdated == originalText) {
       noteUpdated = widget.noteInputController.text.replaceAll(link + "\n", "");
     }
+    // Nothing follows the last link of a note, or text that was typed right after it.
+    if (noteUpdated == originalText) {
+      noteUpdated = originalText.replaceAll(link, "");
+      if (originalText.endsWith(link)) noteUpdated = noteUpdated.trimRight();
+    }
     widget.setSelectedNoteController(noteUpdated);
     updateExtractedLinks(noteUpdated);
   }

@@ -1025,9 +1025,20 @@ Future<String> getDeviceInfo() async {
   }
 }
 
+// The link to a Drive file as Google Drive writes it, up to its last character. Text can follow it directly.
+// Leaves out links with a longer `usp` or more parameters, such as those of Google's share mails.
+const String driveFileLinkPattern =
+    r'https?:\/\/drive\.google\.com\/file\/d\/[\w-]+\/view'
+    r'\?usp=(?:drivesdk|drive_link|sharing|share_link)(?![&_])';
+
+// Matches the links in a note. A link counts once whitespace follows it, so one that is being typed
+// doesn't. A link to a Drive file ends where Drive ends it, so it also counts at the end of the note, where
+// a receipt scan leaves the last photo's link, and doesn't take in a word typed right after it.
+final RegExp noteLinkPattern = RegExp(
+    driveFileLinkPattern + r'|https?:\/\/(?:www\.)?\S+(?=\s)');
+
 List<String> extractLinks(String text) {
-  RegExp regExp = RegExp(r'https?:\/\/(?:www\.)?\S+(?=\s)');
-  Iterable<RegExpMatch> matches = regExp.allMatches(text);
+  Iterable<RegExpMatch> matches = noteLinkPattern.allMatches(text);
   List<String> links = [];
   for (RegExpMatch match in matches) {
     links.add(match.group(0)!);

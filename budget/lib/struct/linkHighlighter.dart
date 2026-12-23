@@ -17,8 +17,6 @@ String addInvisibleSpace(String original, String newString) {
 }
 
 class LinkHighlighter extends TextEditingController {
-  final Pattern pattern;
-
   // The spans of the text that name a selected tag or person. They show in the accent colour.
   List<TextRange> _accents = const [];
 
@@ -35,8 +33,7 @@ class LinkHighlighter extends TextEditingController {
     notifyListeners();
   }
 
-  LinkHighlighter({String? initialText})
-      : pattern = RegExp(r'https?:\/\/(?:www\.)?\S+(?=\s)') {
+  LinkHighlighter({String? initialText}) {
     this.text = initialText ?? '';
   }
   @override
@@ -77,7 +74,7 @@ class LinkHighlighter extends TextEditingController {
     List<InlineSpan> children,
   ) {
     text.splitMapJoin(
-      pattern,
+      noteLinkPattern,
       onMatch: (Match match) {
         String websiteNameClean = getDomainNameFromURL(match[0] ?? "");
         children.add(
