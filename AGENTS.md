@@ -318,7 +318,8 @@ repository.
 The in-app changelog compares Cashcaval with Cashew 6.8.4, so it grows with each release and doesn't
 say what changed since the last one. The release page does: GitHub generates its notes from the
 titles of the pull requests merged since the previous tag, which is why a pull request's title says
-what it delivers (§7).
+what it delivers (§7). The workflow leaves the repository owner's name off those lines and keeps the
+names of other contributors.
 
 The Deploy site workflow then builds the web app and the APK, checks the signing certificate,
 publishes the GitHub release and pushes the images. The release's APK is named

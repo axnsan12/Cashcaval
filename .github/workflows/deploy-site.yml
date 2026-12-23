@@ -358,13 +358,19 @@ jobs:
             echo "The release $TAG already holds this APK."
             exit 0
           fi
+          # GitHub lists the pull requests merged since the previous release, each with its author.
+          # The lines leave out the repository owner and keep every other author.
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body \
+            > "$RUNNER_TEMP/changes.md"
           {
             echo "Cashcaval $version for Android phones with 64-bit ARM processors."
             echo
             echo "SHA-256 of \`$file\`: \`$sha256\`"
+            echo
+            sed "s| by @$GITHUB_REPOSITORY_OWNER in | in |" "$RUNNER_TEMP/changes.md"
           } > "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" "$dir/$file" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --draft --title "Cashcaval $version" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
+            --draft --title "Cashcaval $version" --notes-file "$RUNNER_TEMP/notes.md"
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
           echo "Published $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
 
