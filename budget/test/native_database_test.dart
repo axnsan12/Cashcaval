@@ -1,0 +1,107 @@
+@Timeout(Duration(minutes: 2))
+library;
+
+import 'dart:io';
+
+import 'package:budget/database/tables.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart' as sqlite;
+
+// The database as the app opens it on Android (database/platform/native.dart).
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const MethodChannel paths = MethodChannel('plugins.flutter.io/path_provider');
+  TestDefaultBinaryMessenger messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  late Directory folder;
+  setUp(() {
+    folder = Directory.systemTemp.createTempSync('cashcaval-native');
+    messenger.setMockMethodCallHandler(paths, (call) async => folder.path);
+  });
+  tearDown(() => messenger.setMockMethodCallHandler(paths, null));
+
+  test('a read and a write wait for another connection\'s lock, off the UI thread', () async {
+    FinanceDatabase db = await constructDb("locked");
+    await db.into(db.wallets).insert(WalletsCompanion.insert(name: "Account", order: 0));
+    await db.select(db.wallets).get();
+    // Stands in for a background job that writes to the same file.
+    sqlite.Database other = sqlite.sqlite3.open('${folder.path}/locked.sqlite');
+    for (Future<Object?> Function() query in [
+      () => db.select(db.wallets).get(),
+      () => db.into(db.wallets).insert(WalletsCompanion.insert(name: "Later", order: 1)),
+    ]) {
+      other.execute("BEGIN EXCLUSIVE");
+      bool answered = false;
+      Future<Object?> result = query().whenComplete(() => answered = true);
+      // This delay only ends while the UI thread is free, and the lock is only released after it.
+      await Future.delayed(const Duration(seconds: 1));
+      expect(answered, isFalse);
+      other.execute("COMMIT");
+      await result;
+    }
+    other.close();
+    expect(await db.select(db.wallets).get(), hasLength(2));
+    await db.close();
+  });
+
+  test('reads go on during a long write, and none fails on a lock', () async {
+    FinanceDatabase db = await constructDb("busy");
+    await db.into(db.wallets).insert(WalletsCompanion.insert(name: "Account", order: 0));
+    // Reads and writes are two connections on a rollback journal, without write-ahead logging: a read
+    // waits only while a write commits.
+    expect((await db.customSelect("PRAGMA journal_mode").getSingle()).data.values.single, "delete");
+    bool writing = true;
+    Future<void> write = () async {
+      for (int round = 0; round < 10; round++) {
+        await db.batch((batch) {
+          for (int i = 0; i < 3000; i++) {
+            batch.insert(
+                db.exchangeRates,
+                ExchangeRatesCompanion.insert(
+                    currency: "c$round",
+                    day: "2026-${i.toString().padLeft(5, '0')}",
+                    unitsPerUsd: 1.5,
+                    source: ExchangeRateSource.snapshot));
+          }
+        });
+      }
+    }()
+        .whenComplete(() => writing = false);
+    int reads = 0;
+    while (writing) {
+      expect(await db.select(db.wallets).get(), hasLength(1));
+      reads++;
+    }
+    await write;
+    expect(reads, greaterThan(0));
+    expect(await db.select(db.exchangeRates).get(), hasLength(30000));
+    await db.close();
+  });
+
+  test('closing ends both isolates and lets go of the file', () async {
+    FinanceDatabase db = await constructDb("closed");
+    await db.into(db.wallets).insert(WalletsCompanion.insert(name: "Account", order: 0));
+    await db.select(db.wallets).get();
+    await db.executor.close();
+    await expectLater(db.select(db.wallets).get(), throwsA(anything));
+    await expectLater(
+        db.into(db.wallets).insert(WalletsCompanion.insert(name: "Late", order: 1)),
+        throwsA(anything));
+    // Windows refuses to delete a file that is still open.
+    File file = File('${folder.path}/closed.sqlite');
+    file.deleteSync();
+    expect(file.existsSync(), isFalse);
+  });
+
+  test('a read sees the write before it', () async {
+    FinanceDatabase db = await constructDb("order");
+    for (int i = 0; i < 20; i++) {
+      await db.into(db.wallets).insert(WalletsCompanion.insert(name: "Account $i", order: i));
+      expect(await db.select(db.wallets).get(), hasLength(i + 1));
+    }
+    await db.close();
+  });
+}

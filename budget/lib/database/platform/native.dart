@@ -11,8 +11,22 @@ import 'package:sqlite3/common.dart' show CommonDatabase;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 // Makes a connection wait up to 5 seconds for another connection's lock instead of failing at once.
-// Reads and writes use separate connections, and a background job may open a third.
-void _waitForLocks(sqlite.Database db) => db.execute('PRAGMA busy_timeout = 5000');
+// Reads and writes use separate connections, and a background job may open a third. This handler goes
+// by the clock. SQLite's own busy_timeout adds up the sleeps it asked for, and gives up far too early
+// in `flutter test` on Linux.
+void _waitForLocks(sqlite.Database db) {
+  Stopwatch waiting = Stopwatch();
+  db.busyHandler = (int attempt) {
+    if (attempt == 0) {
+      waiting
+        ..reset()
+        ..start();
+    }
+    if (waiting.elapsed >= const Duration(seconds: 5)) return false;
+    sleep(Duration(milliseconds: attempt < 10 ? 1 : 10));
+    return true;
+  };
+}
 
 Future<FinanceDatabase> constructDb(String dbName,
     {Uint8List? initialDataWeb}) async {
@@ -29,12 +43,9 @@ Future<FinanceDatabase> constructDb(String dbName,
         print("Error copying the database before its upgrade: " + e.toString());
       }
     }
-    // return NativeDatabase(file);
-    QueryExecutor foregroundExecutor =
-        NativeDatabase(file, setup: _waitForLocks);
-    QueryExecutor backgroundExecutor =
-        NativeDatabase.createInBackground(file, setup: _waitForLocks);
-    return MultiExecutor(read: foregroundExecutor, write: backgroundExecutor);
+    // Reads and writes each have an isolate, so no query blocks the UI thread.
+    return NativeDatabase.createInBackground(file,
+        setup: _waitForLocks, readPool: 1);
   });
   return FinanceDatabase(db, isMainDatabase: dbName == 'db');
 }
