@@ -339,10 +339,12 @@ page. A database with no `@` in its notes shows nothing.
 **Tags are offered.** A `#word` may be a heading or a number sign as often as a tag, so the user decides
 (§12, question 2). The offer appears in two places and runs the same code:
 
-1. **A popup on the first start after the migration that adds the People and dismissed-hashtag tables** (§5.4), once
+1. **A popup after the migration that adds the People and dismissed-hashtag tables** (§5.4), once
    per device (TP-27): "Add tags from your notes?" It runs only when the scan finds at least one
    candidate, and says how many. Buttons: *Review*, *Not now*. *Not now* does not ask again;
-   the action stays in the menu.
+   the action stays in the menu. When a start shows other dialogs first, such as the ones after a
+   Cashew import, the popup opens a second after they are closed. Until a button is tapped, it comes back
+   on each start.
 2. **More actions › Add tags from notes…** of the tags page (TP-25).
 
 **Preview** (TP-28), computed before anything is written:
@@ -553,7 +555,8 @@ again at the next launch and adds only what is missing. The `pre-upgrade-…` sa
 upgrade ([backup-and-sync.md](backup-and-sync.md) §4.5) is the way back.
 
 **The tag popup** shows on the first home screen after that, when `tagsFromNotesOfferPending` is set and
-the scan finds candidates, and clears the flag whichever button is tapped. A device that syncs later runs
+the scan finds candidates. It waits for the start's other dialogs to close, and either button clears the
+flag. A device that syncs later runs
 its own migration, its own pass and its own check.
 
 ---

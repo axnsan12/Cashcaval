@@ -1,10 +1,12 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart' show popRoute;
 import 'package:budget/pages/tagsFromNotesPage.dart';
 import 'package:budget/struct/csvNoteLabels.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/hashtags.dart';
 import 'package:budget/struct/tagsFromNotes.dart';
 import 'package:budget/widgets/importCSVNoteLabels.dart';
+import 'package:budget/widgets/openPopup.dart' show openPopup;
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -16,6 +18,22 @@ import 'helpers/widget_harness.dart';
 
 // The pages that add tags from old notes (TP-27 … TP-31, TP-39), and the CSV import switch. Data is
 // invented.
+// Calls `callback` once, at the first query that reads the notes.
+class _OnNotesRead extends QueryInterceptor {
+  void Function()? callback;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+      QueryExecutor executor, String statement, List<Object?> args) {
+    if (statement.contains("note")) {
+      void Function()? call = callback;
+      callback = null;
+      call?.call();
+    }
+    return super.runSelect(executor, statement, args);
+  }
+}
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
@@ -330,24 +348,102 @@ void main() {
     await drainSnackbars(tester);
   });
 
+  // Lets the offer see that nothing is over the page, scan the notes and open.
+  Future<void> waitForOffer(WidgetTester tester) async {
+    for (int i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    await settle(tester);
+  }
+
+  Future<void> setOfferPending(WidgetTester tester) => dbRun(tester, () async {
+        await global.sharedPreferences.setBool(tagsFromNotesOfferPendingKey, true);
+        await global.sharedPreferences.setBool(peopleFromNotesPendingKey, false);
+      });
+
   testWidgets('the upgrade offer shows once, and Not Now clears it', (tester) async {
     FinanceDatabase db = await openTestDatabase(tester);
     await seed(db, tester);
-    await dbRun(tester, () async {
-      await global.sharedPreferences.setBool(tagsFromNotesOfferPendingKey, true);
-      await global.sharedPreferences.setBool(peopleFromNotesPendingKey, false);
-    });
+    await setOfferPending(tester);
     late bool shown;
     phoneScreen(tester, width: 360, height: 1800);
     await pumpAndOpen(tester, (context) async {
       shown = await offerNotesAfterUpgrade(context);
     });
-    await settle(tester);
+    await waitForOffer(tester);
     expect(find.text("Add tags from your notes?"), findsOneWidget);
     await tester.tap(find.text("Not Now"));
     await settle(tester);
     expect(find.text("Add tags from your notes?"), findsNothing);
     expect(shown, isTrue);
+    expect(tagsFromNotesOfferPending, isFalse);
+  });
+
+  testWidgets('the upgrade offer waits for the dialog before it to close', (tester) async {
+    FinanceDatabase db = await openTestDatabase(tester);
+    await seed(db, tester);
+    await setOfferPending(tester);
+    phoneScreen(tester, width: 360, height: 1800);
+    await pumpAndOpen(tester, (context) async {
+      openPopup(context, title: "Another dialog", onSubmitLabel: "Close it",
+          onSubmit: () => popRoute(context));
+      offerNotesAfterUpgrade(context);
+    });
+    await waitForOffer(tester);
+    await waitForOffer(tester);
+    expect(find.text("Another dialog"), findsOneWidget);
+    expect(find.text("Add tags from your notes?"), findsNothing);
+    await tester.tap(find.text("Close it"));
+    await waitForOffer(tester);
+    expect(find.text("Another dialog"), findsNothing);
+    expect(find.text("Add tags from your notes?"), findsOneWidget);
+    await tester.tap(find.text("Not Now"));
+    await settle(tester);
+    expect(tagsFromNotesOfferPending, isFalse);
+  });
+
+  testWidgets('a dialog that opens while the notes are read comes before the offer', (tester) async {
+    _OnNotesRead reads = _OnNotesRead();
+    FinanceDatabase db = await openTestDatabase(tester, interceptor: reads);
+    await seed(db, tester);
+    await setOfferPending(tester);
+    phoneScreen(tester, width: 360, height: 1800);
+    await pumpAndOpen(tester, (context) async {
+      reads.callback = () => openPopup(context, title: "Another dialog",
+          onSubmitLabel: "Close it", onSubmit: () => popRoute(context));
+      offerNotesAfterUpgrade(context);
+    });
+    await waitForOffer(tester);
+    await waitForOffer(tester);
+    expect(reads.callback, isNull);
+    expect(find.text("Another dialog"), findsOneWidget);
+    expect(find.text("Add tags from your notes?"), findsNothing);
+    await tester.tap(find.text("Close it"));
+    await waitForOffer(tester);
+    expect(find.text("Add tags from your notes?"), findsOneWidget);
+    await tester.tap(find.text("Not Now"));
+    await settle(tester);
+  });
+
+  testWidgets('the upgrade offer comes back until a button answers it', (tester) async {
+    FinanceDatabase db = await openTestDatabase(tester);
+    await seed(db, tester);
+    await setOfferPending(tester);
+    phoneScreen(tester, width: 360, height: 1800);
+    await pumpAndOpen(tester, (context) async {
+      await offerNotesAfterUpgrade(context);
+      // The next start.
+      await offerNotesAfterUpgrade(context);
+    });
+    await waitForOffer(tester);
+    expect(find.text("Add tags from your notes?"), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(tagsFromNotesOfferPending, isTrue);
+    await waitForOffer(tester);
+    expect(find.text("Add tags from your notes?"), findsOneWidget);
+    await tester.tap(find.text("Not Now"));
+    await settle(tester);
     expect(tagsFromNotesOfferPending, isFalse);
   });
 
@@ -372,7 +468,7 @@ void main() {
     await pumpAndOpen(tester, (context) async {
       shown = await offerNotesAfterUpgrade(context);
     });
-    await settle(tester);
+    await waitForOffer(tester);
     expect(shown, isFalse);
     expect(find.text("Add tags from your notes?"), findsNothing);
     expect(tagsFromNotesOfferPending, isFalse);
@@ -381,7 +477,7 @@ void main() {
   testWidgets('the people the upgrade added are announced once', (tester) async {
     await openTestDatabase(tester);
     peopleAddedFromNotes = 3;
-    await pumpAndOpen(tester, (context) => offerNotesAfterUpgrade(context, allowDialog: false));
+    await pumpAndOpen(tester, (context) => offerNotesAfterUpgrade(context));
     await settle(tester);
     expect(find.text("Added 3 people from your notes"), findsOneWidget);
     expect(peopleAddedFromNotes, 0);
