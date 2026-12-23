@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:budget/colors.dart';
@@ -21,6 +22,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sliding_sheet/sliding_sheet.dart';
 
 import 'helpers/widget_harness.dart';
 
@@ -362,9 +364,28 @@ void main() {
   });
 
   group('Ask Gemini sheet', () {
+    // The requests the sheet sent, and what answers them.
+    late List<GeminiRequest> asked;
+    late GeminiSend<Object?> answer;
+
+    setUp(() {
+      asked = [];
+      answer = (_, __) async => "answer";
+    });
+
+    Future<Object?> send(
+        GeminiRequest request, GeminiCancellation cancellation) {
+      asked.add(request);
+      return answer(request, cancellation);
+    }
+
     AskGeminiSheet sheet({bool offerDontAskAgain = false}) => AskGeminiSheet(
           buildRequest: (options) =>
               receiptRequest(categories: options["categories"] ?? true),
+          send: send,
+          askingTitle: "Reading receipt",
+          askingDescription: "Nothing is saved yet.",
+          failedTitle: "Couldn't scan the receipt",
           subtitle: "Read the receipt with your Gemini key",
           instructionsSummary: "How to read lines, discounts and deposits",
           attachmentsNote: "Resized to 1600 px, no location data",
@@ -396,16 +417,16 @@ void main() {
         expect(find.text(
             "Asked once for receipts on this device. Change it in Gemini settings."), findsOneWidget);
         expect(find.text("Send"), findsNothing);
-        // The sheet sends nothing by itself.
-        expect(gemini.requests, isEmpty);
+        // The sheet sends nothing before Send.
+        expect(asked, isEmpty);
         await tester.tap(find.text("Agree and Send"));
       });
-      expect(result, isA<GeminiRequest>());
+      expect((result as GeminiAnswer).value, "answer");
+      expect(asked.single, same(result.request));
       expect(hasGeminiConsent(GeminiPurpose.receipt), isTrue);
       expect(hasGeminiConsent(GeminiPurpose.scanTemplate), isFalse);
-      expect(gemini.requests, isEmpty);
 
-      // The caller sends exactly the request the sheet showed.
+      // The client sends exactly the request the sheet showed.
       gemini.respond = (_) => http.Response(
           jsonEncode({
             "candidates": [
@@ -420,7 +441,7 @@ void main() {
             ]
           }),
           200);
-      await tester.runAsync(() => geminiClient.send(result as GeminiRequest));
+      await tester.runAsync(() => geminiClient.send(asked.single));
       expect(gemini.requests, hasLength(1));
       expect(jsonDecode(gemini.requests.single.body),
           jsonDecode(jsonEncode(GeminiClient.encodeBody(receiptRequest()))));
@@ -437,7 +458,7 @@ void main() {
         expect(find.text("Agree and Send"), findsNothing);
         await tester.tap(find.text("Send"));
       });
-      expect(result, isA<GeminiRequest>());
+      expect(result, isA<GeminiAnswer>());
     });
 
     testWidgets('Cancel sends nothing and records no consent', (tester) async {
@@ -448,7 +469,7 @@ void main() {
       });
       expect(result, isNull);
       expect(hasGeminiConsent(GeminiPurpose.receipt), isFalse);
-      expect(gemini.requests, isEmpty);
+      expect(asked, isEmpty);
     });
 
     testWidgets('an option rebuilds the request that is listed and sent',
@@ -462,7 +483,7 @@ void main() {
         expect(find.text("Category names"), findsNothing);
         await tester.tap(find.text("Agree and Send"));
       });
-      expect((result as GeminiRequest).data, isEmpty);
+      expect((result as GeminiAnswer).request.data, isEmpty);
     });
 
     testWidgets('See prompt shows the same request, and Send there sends it',
@@ -480,7 +501,7 @@ void main() {
         await tester.tap(find.text("Agree and Send").last);
         await tester.pumpAndSettle();
       });
-      expect((result as GeminiRequest).data, isEmpty);
+      expect((result as GeminiAnswer).request.data, isEmpty);
       expect(hasGeminiConsent(GeminiPurpose.receipt), isTrue);
     });
 
@@ -517,8 +538,421 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.tap(find.text("Agree and Send"));
       });
-      expect(result, isA<GeminiRequest>());
+      expect(result, isA<GeminiAnswer>());
     });
+
+    testWidgets(
+        'after a failure the sheet is as it was before Send, with the error, and Send works again',
+        (tester) async {
+      phone(tester);
+      store.values[geminiApiKeySecret] = testKey;
+      answer = (_, __) async =>
+          throw const GeminiException(GeminiErrorKind.unavailable);
+      Object? result = await runSheet(tester, sheet(offerDontAskAgain: true),
+          act: () async {
+        await tester.tap(find.text("Share category names"));
+        await tester.tap(find.text("Don't ask again for receipts"));
+        await tester.pump();
+        await tester.tap(find.text("Agree and Send"));
+        await tester.pumpAndSettle();
+
+        expect(asked, hasLength(1));
+        expect(find.text("Ask Gemini"), findsOneWidget);
+        expect(find.text("Couldn't scan the receipt"), findsOneWidget);
+        expect(find.text("Gemini didn't answer. Try again later."), findsOneWidget);
+        expect(find.text("2 images"), findsOneWidget);
+        expect(find.text("Category names"), findsNothing);
+        expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+        expect(isGeminiSheetSkipped(GeminiPurpose.receipt), isFalse,
+            reason: "the box counts once a request succeeds");
+
+        answer = (_, __) async => "second";
+        await tester.tap(find.text("Send"));
+        await tester.pump();
+        expect(find.byKey(const ValueKey("gemini-error")), findsNothing);
+      });
+      expect((result as GeminiAnswer).value, "second");
+      expect(asked, hasLength(2));
+      expect(asked.last, same(asked.first));
+      expect(isGeminiSheetSkipped(GeminiPurpose.receipt), isTrue);
+    });
+
+    testWidgets('an error that the settings fix opens them, and the sheet takes up the changes',
+        (tester) async {
+      phone(tester);
+      store.values[geminiApiKeySecret] = testKey;
+      answer = (_, __) async =>
+          throw const GeminiException(GeminiErrorKind.keyRejected);
+      Object? result = await runSheet(tester, sheet(), act: () async {
+        await tester.tap(find.text("Agree and Send"));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text("Open Gemini Settings"));
+        await tester.pumpAndSettle();
+        expect(find.byType(GeminiSettingsPage), findsOneWidget);
+        store.values.remove(geminiApiKeySecret);
+        Navigator.of(tester.element(find.byType(GeminiSettingsPage))).pop();
+        await tester.pumpAndSettle();
+        expect(find.text("Add Key"), findsOneWidget);
+        await tester.tap(find.text("Cancel"));
+      });
+      expect(result, isNull);
+    });
+
+    testWidgets('a key that is gone by the time of Send shows the Add Key state',
+        (tester) async {
+      phone(tester);
+      store.values[geminiApiKeySecret] = testKey;
+      answer = (_, __) async {
+        store.values.remove(geminiApiKeySecret);
+        throw const GeminiException(GeminiErrorKind.noKey);
+      };
+      await runSheet(tester, sheet(), act: () async {
+        await tester.tap(find.text("Agree and Send"));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey("gemini-error")), findsNothing);
+        expect(find.byKey(const ValueKey("gemini-no-key")), findsOneWidget);
+        expect(find.text("Add Key"), findsOneWidget);
+        await tester.tap(find.text("Cancel"));
+      });
+    });
+
+    testWidgets('while a request runs, the sheet says so, then that it is slow, and Cancel stops it',
+        (tester) async {
+      phone(tester);
+      store.values[geminiApiKeySecret] = testKey;
+      late GeminiCancellation cancellation;
+      Completer<Object?> late = Completer();
+      answer = (_, c) {
+        cancellation = c;
+        return late.future;
+      };
+      Object? result = await runSheet(tester, sheet(), act: () async {
+        await tester.tap(find.text("Agree and Send"));
+        await tester.pump();
+        expect(find.text("Reading Receipt"), findsOneWidget);
+        expect(find.byType(LinearProgressIndicator), findsOneWidget);
+        Finder first = find.text("Nothing is saved yet.").hitTestable();
+        Finder slow = find.textContaining("taking longer than usual").hitTestable();
+        expect(first, findsOneWidget);
+        expect(slow, findsNothing);
+        expect(find.text("Agree and Send"), findsNothing);
+        double height = tester.getSize(find.byType(AskGeminiSheet)).height;
+        Finder elapsed = find.byKey(const ValueKey("gemini-elapsed"));
+        await tester.pump(const Duration(milliseconds: 2900));
+        expect(elapsed, findsNothing);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump();
+        expect(find.descendant(of: elapsed, matching: find.text("3\u00A0s")),
+            findsOneWidget);
+        expect(first, findsOneWidget);
+        await tester.pump(const Duration(seconds: 12));
+        await tester.pump();
+        expect(find.text("15\u00A0s"), findsOneWidget);
+        expect(first, findsNothing);
+        expect(slow, findsOneWidget);
+        expect(tester.getSize(find.byType(AskGeminiSheet)).height, height);
+
+        await tester.tap(find.byKey(const ValueKey("gemini-cancel-asking")));
+        await tester.pump();
+        await tester.pump();
+        expect(cancellation.isCancelled, isTrue);
+        expect(find.text("Ask Gemini"), findsOneWidget);
+        expect(find.text("2 images"), findsOneWidget);
+        expect(find.byKey(const ValueKey("gemini-error")), findsNothing);
+
+        // The answer that arrives later doesn't close the sheet.
+        late.complete("late");
+        await tester.pumpAndSettle();
+        expect(find.text("Ask Gemini"), findsOneWidget);
+
+        // The next request counts from the start.
+        Completer<Object?> second = Completer();
+        answer = (_, __) => second.future;
+        await tester.tap(find.text("Send"));
+        await tester.pump(const Duration(seconds: 1));
+        expect(elapsed, findsNothing);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pump();
+        expect(find.text("4\u00A0s"), findsOneWidget);
+        second.complete("second");
+      });
+      expect((result as GeminiAnswer).value, "second");
+    });
+
+    for (double scale in [1.0, 1.5]) {
+      testWidgets('the elapsed seconds fit beside the title at text scale $scale',
+          (tester) async {
+        phone(tester);
+        store.values[geminiApiKeySecret] = testKey;
+        Completer<Object?> pending = Completer();
+        answer = (_, __) => pending.future;
+        await runSheet(tester, sheet(), textScale: scale, act: () async {
+          await tester.tap(find.text("Agree and Send"));
+          await tester.pump(const Duration(seconds: 119));
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          Rect title = tester.getRect(find.text("Reading Receipt"));
+          Rect elapsed = tester.getRect(find.text("119\u00A0s"));
+          expect(elapsed.left, greaterThanOrEqualTo(title.right));
+          // Its right edge is the progress bar's.
+          expect(elapsed.right,
+              closeTo(tester.getRect(find.byType(LinearProgressIndicator)).right, 1));
+          expect(elapsed.top, greaterThanOrEqualTo(title.top));
+          expect(elapsed.bottom, lessThanOrEqualTo(title.bottom));
+          pending.complete("answer");
+        });
+      });
+    }
+
+    group('opened as a sheet', () {
+      Object? result;
+      late bool closed;
+
+      Future<void> open(WidgetTester tester,
+          {Size size = const Size(360, 1200)}) async {
+        phone(tester);
+        tester.view.physicalSize = size;
+        store.values[geminiApiKeySecret] = testKey;
+        closed = false;
+        await pumpApp(
+          tester,
+          Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async {
+                  result = await askGemini<Object?>(
+                    context,
+                    buildRequest: (_) => receiptRequest(),
+                    send: send,
+                    askingTitle: "Reading receipt",
+                    askingDescription: "Nothing is saved yet.",
+                    offerDontAskAgain: true,
+                  );
+                  closed = true;
+                },
+                child: Text("open"),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text("open"));
+        await tester.pumpAndSettle();
+      }
+
+      // Pumps frames without waiting for the progress bar, which never settles.
+      Future<void> frames(WidgetTester tester) async {
+        for (int i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      testWidgets('a tap outside leaves a running request alone, and Back cancels it',
+          (tester) async {
+        Completer<Object?> pending = Completer();
+        late GeminiCancellation cancellation;
+        answer = (_, c) {
+          cancellation = c;
+          return pending.future;
+        };
+        await open(tester);
+        await tester.tap(find.text("Agree and Send"));
+        await frames(tester);
+        expect(find.text("Reading Receipt"), findsOneWidget);
+
+        await tester.tapAt(const Offset(180, 40));
+        await frames(tester);
+        expect(closed, isFalse);
+        expect(find.text("Reading Receipt"), findsOneWidget);
+        await tester.drag(find.text("Reading Receipt"), const Offset(0, 300));
+        await frames(tester);
+        expect(closed, isFalse);
+        expect(find.text("Reading Receipt"), findsOneWidget);
+        expect(cancellation.isCancelled, isFalse);
+
+        await tester.binding.handlePopRoute();
+        await frames(tester);
+        expect(cancellation.isCancelled, isTrue);
+        expect(closed, isFalse);
+        expect(find.text("Ask Gemini"), findsOneWidget);
+        expect(find.text("2 images"), findsOneWidget);
+        // The sheet grew back to its full height, with its buttons on the screen.
+        await tester.pumpAndSettle();
+        expect(tester.getRect(find.text("Send")).bottom, lessThan(1200));
+
+        // Without a request on its way, a tap outside closes the sheet as before.
+        await tester.tapAt(const Offset(180, 40));
+        await tester.pumpAndSettle();
+        expect(closed, isTrue);
+        expect(result, isNull);
+      });
+
+      // Whether the whole sheet, down to its buttons, is on the screen.
+      void expectButtonsShown(WidgetTester tester, String label) {
+        double height = tester.view.physicalSize.height;
+        expect(tester.getRect(find.text(label)).bottom, lessThan(height));
+      }
+
+      testWidgets('a sheet that ends at the wrong height after an error corrects itself',
+          (tester) async {
+        answer = (_, __) async =>
+            throw const GeminiException(GeminiErrorKind.quota);
+        await open(tester, size: const Size(322, 700));
+        await tester.drag(find.text("Ask Gemini"), const Offset(0, -400));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text("Agree and Send"));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        SheetController sheet =
+            SheetController.of(tester.element(find.text("Ask Gemini")))!;
+        sheet.snapToExtent(0.6);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(sheet.state!.isExpanded, isFalse);
+        await frames(tester);
+        await tester.pumpAndSettle();
+        expect(sheet.state!.isExpanded, isTrue);
+        expectButtonsShown(tester, "Send");
+        await tester.tap(find.text("Cancel"));
+        await tester.pumpAndSettle();
+        expect(closed, isTrue);
+      });
+
+      for (String end in ["Cancel", "Cancel once it is slow", "an error"]) {
+        testWidgets('after $end the buttons are on the screen of a tall phone', (tester) async {
+          Completer<Object?> pending = Completer();
+          answer = (_, __) => pending.future;
+          await open(tester, size: const Size(390, 844));
+          await tester.drag(find.text("Ask Gemini"), const Offset(0, -400));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text("Agree and Send"));
+          await frames(tester);
+          expectButtonsShown(tester, "Cancel");
+          if (end != "Cancel") {
+            await tester.pump(geminiSlowAfter);
+            await frames(tester);
+            expectButtonsShown(tester, "Cancel");
+          }
+
+          if (end == "an error") {
+            pending.completeError(const GeminiException(GeminiErrorKind.quota));
+          } else {
+            await tester.tap(find.text("Cancel"));
+          }
+          await tester.pump();
+          await tester.pumpAndSettle();
+          expectButtonsShown(tester, "Send");
+          expect(tester.getRect(find.text("Ask Gemini")).top, greaterThan(0));
+          await tester.tap(find.text("Cancel"));
+          await tester.pumpAndSettle();
+          expect(closed, isTrue);
+        });
+      }
+
+      // Opens a page with a text field over the sheet, as a tap on a notification does, and types in it.
+      Future<void> cover(WidgetTester tester) async {
+        navigatorKey.currentState!.push(MaterialPageRoute(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: Text("On top")),
+            body: TextField(),
+          ),
+        ));
+        await frames(tester);
+        await tester.enterText(find.byType(TextField), "typed");
+        await tester.pump();
+      }
+
+      testWidgets('an answer that comes while another page covers the sheet waits for it',
+          (tester) async {
+        Completer<Object?> pending = Completer();
+        answer = (_, __) => pending.future;
+        await open(tester);
+        await tester.tap(find.text("Agree and Send"));
+        await frames(tester);
+        await cover(tester);
+
+        pending.complete("answer");
+        await frames(tester);
+        expect(find.text("On top"), findsOneWidget);
+        expect(find.text("typed"), findsOneWidget);
+        expect(closed, isFalse, reason: "what follows would open over the page");
+
+        navigatorKey.currentState!.pop();
+        await tester.pumpAndSettle();
+        expect(find.text("On top"), findsNothing);
+        expect(find.text("Reading Receipt"), findsNothing);
+        expect(closed, isTrue);
+        expect((result as GeminiAnswer).value, "answer");
+      });
+
+      testWidgets('a failure while another page covers the sheet leaves the page alone',
+          (tester) async {
+        Completer<Object?> pending = Completer();
+        answer = (_, __) => pending.future;
+        await open(tester);
+        await tester.tap(find.text("Agree and Send"));
+        await frames(tester);
+        await cover(tester);
+
+        pending.completeError(const GeminiException(GeminiErrorKind.network));
+        await frames(tester);
+        expect(find.text("typed"), findsOneWidget);
+        expect(closed, isFalse);
+
+        navigatorKey.currentState!.pop();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey("gemini-error")), findsOneWidget);
+        expectButtonsShown(tester, "Send");
+        await tester.tap(find.text("Cancel"));
+        await tester.pumpAndSettle();
+        expect(closed, isTrue);
+        expect(result, isNull);
+      });
+
+      testWidgets('with Don\'t ask again, the request goes out at once, and a failure shows the sheet',
+          (tester) async {
+        await tester.runAsync(() async {
+          await setGeminiConsent(GeminiPurpose.receipt, true);
+          await setGeminiSheetSkipped(GeminiPurpose.receipt, true);
+        });
+        answer = (_, __) async =>
+            throw const GeminiException(GeminiErrorKind.network);
+        await open(tester);
+        expect(asked, hasLength(1));
+        expect(closed, isFalse);
+        expect(find.byKey(const ValueKey("gemini-error")), findsOneWidget);
+        expect(find.text("2 images"), findsOneWidget);
+        expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+
+        answer = (_, __) async => "second";
+        await tester.tap(find.text("Send"));
+        await tester.pumpAndSettle();
+        expect(closed, isTrue);
+        expect((result as GeminiAnswer).value, "second");
+        expect(isGeminiSheetSkipped(GeminiPurpose.receipt), isTrue);
+      });
+    });
+
+    for (double scale in [1.0, 1.5]) {
+      testWidgets('the error fits a 360 dp screen at text scale $scale', (tester) async {
+        phone(tester, height: 2400);
+        store.values[geminiApiKeySecret] = testKey;
+        answer = (_, __) async =>
+            throw const GeminiException(GeminiErrorKind.quota);
+        await runSheet(tester, sheet(), textScale: scale, act: () async {
+          await tester.tap(find.text("Agree and Send"));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          Rect card = tester.getRect(find.byKey(const ValueKey("gemini-error")));
+          Rect action =
+              tester.getRect(find.byKey(const ValueKey("gemini-error-action")));
+          expect(card.left, greaterThanOrEqualTo(0));
+          expect(card.right, lessThanOrEqualTo(360));
+          expect(action.right, lessThanOrEqualTo(card.right));
+          expect(card.bottom, lessThan(tester.getRect(find.text("2 images")).top));
+          await tester.tap(find.text("Cancel"));
+        });
+      });
+    }
   });
 
   group('Gemini settings', () {

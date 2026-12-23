@@ -244,6 +244,44 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a failed request stays on the Ask Gemini sheet, and Send tries again',
+    (tester) async {
+      picks = [auroraFile()];
+      answers = [auroraAnswer()];
+      int status = 429;
+      geminiClient = GeminiClient(
+        httpClient: () => MockClient((request) async {
+          sent.add(request);
+          return status == 200
+              ? http.Response(geminiBody(answers.removeAt(0)), 200)
+              : http.Response("{}", status);
+        }),
+      );
+      await upload(tester);
+      await tester.tap(find.byKey(const ValueKey("statement-ask-gemini")));
+      await settle(tester);
+      await tester.tap(find.text("Mask Digits"));
+      await settle(tester);
+      await tester.tap(find.text("Agree and Send"));
+      await settle(tester);
+
+      expect(sent, hasLength(1));
+      expect(find.text("Couldn't ask Gemini"), findsOneWidget);
+      expect(find.textContaining("too many requests"), findsOneWidget);
+      expect(find.text("Mask Digits"), findsOneWidget);
+
+      status = 200;
+      await tester.tap(find.text("Send"));
+      await settle(tester);
+      expect(sent, hasLength(2));
+      // The user's choice held: the digits still go out as they are.
+      expect(sent.last.body, sent.first.body);
+      expect(sent.last.body, contains("45.20"));
+      expect(find.text("Statement Preview"), findsOneWidget);
+    },
+  );
+
   // Stores a layout that reads only money out, so the money in is missing from its rows, and opens
   // the upload. Returns the stored template's key.
   Future<String> uploadWithOutdatedLayout(

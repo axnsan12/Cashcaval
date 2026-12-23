@@ -338,17 +338,49 @@ void main() {
     await settleLong(tester);
     expect(sent, hasLength(1));
 
-    // The answer arrives while the sheet still slides out.
+    // Cancel goes back to the Ask Gemini sheet, and the answer that arrives later is dropped.
     await tester.tap(find.byKey(const ValueKey("gemini-cancel-asking")));
     await tester.pump();
     late.complete(http.Response(reply, 200));
-    await tester.pump(const Duration(milliseconds: 20));
-    expect(find.byKey(const ValueKey("gemini-cancel-asking")), findsOneWidget);
     await settleLong(tester);
     expect(find.byKey(const ValueKey("gemini-cancel-asking")), findsNothing);
+    expect(find.text("Ask Gemini"), findsOneWidget);
+    expect(find.text("Bank rows"), findsOneWidget);
+    await tester.tap(find.text("Cancel"));
+    await settleLong(tester);
+    expect(find.text("Ask Gemini"), findsNothing);
     expect(find.byType(GeminiSuggestionsPage), findsOneWidget);
     expect(await store.pending(f.accountPk), hasLength(5));
     expect(tester.takeException(), isNull);
+    await dismissSnackbars(tester);
+  });
+
+  testWidgets('a failed request stays on the sheet and can be sent again', (tester) async {
+    MatchingFixture f = await seeded(tester);
+    await storeAnswer(tester, f);
+    int status = 503;
+    geminiClient = GeminiClient(
+      httpClient: () => MockClient((request) async {
+        sent.add(request);
+        return http.Response(status == 200 ? reply : "{}", status);
+      }),
+    );
+    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+        size: const Size(400, 3200));
+    await tapKey(tester, "gemini-ask-again");
+    await tester.tap(find.text("Agree and Send"));
+    await settleLong(tester);
+    expect(find.byKey(const ValueKey("gemini-error")), findsOneWidget);
+    expect(find.text("Couldn't ask Gemini"), findsOneWidget);
+    expect(find.text("Bank rows"), findsOneWidget);
+    expect(await store.pending(f.accountPk), hasLength(5));
+
+    status = 200;
+    await tester.tap(find.text("Send"));
+    await settleLong(tester);
+    expect(find.text("Ask Gemini"), findsNothing);
+    expect(sent, hasLength(2));
+    expect(sent.last.body, sent.first.body);
     await dismissSnackbars(tester);
   });
 

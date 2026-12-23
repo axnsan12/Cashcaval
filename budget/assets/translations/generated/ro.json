@@ -3209,5 +3209,16 @@
   "show-people": "Arată persoanele",
   "show-people-description": "Arată @persoanele unei tranzacții după etichetele ei",
   "changelog-next-version": "Versiunea următoare",
-  "changelog-version-and-earlier": "{version} și mai vechi"
+  "changelog-version-and-earlier": "{version} și mai vechi",
+  "gemini-asking-slow": "Gemini răspunde mai greu decât de obicei. Mai așteaptă sau anulează ca să te întorci: nu pierzi nimic din ce ai ales.",
+  "scan-template-asking": "Se întreabă Gemini…",
+  "scan-template-asking-description": "Gemini schițează un șablon. Cashcaval îl verifică după rândurile de probă înainte să-l folosească.",
+  "receipt-other-photo": "Alege altă fotografie",
+  "receipt-use-last-photo": "Folosește ultima fotografie",
+  "receipt-use-last-photos": "Folosește ultimele fotografii",
+  "receipt-photo-kept": "Fotografia bonului s-a păstrat",
+  "receipt-photo-kept-description": "Apasă ca să continui scanarea",
+  "gemini-elapsed-seconds": "{} s",
+  "changelog-scan-retry": "Reîncercarea scanării",
+  "changelog-scan-retry-description": "O scanare care eșuează, durează prea mult sau este anulată păstrează fotografia și alegerile tale, ca să o poți trimite din nou"
 }

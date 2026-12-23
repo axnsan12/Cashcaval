@@ -3209,5 +3209,16 @@
   "show-people": "Show people",
   "show-people-description": "Shows the @people of a transaction after its tags",
   "changelog-next-version": "Next Version",
-  "changelog-version-and-earlier": "{version} and Earlier"
+  "changelog-version-and-earlier": "{version} and Earlier",
+  "gemini-asking-slow": "Gemini is taking longer than usual. Keep waiting, or cancel to go back: nothing you picked is lost.",
+  "scan-template-asking": "Asking Gemini…",
+  "scan-template-asking-description": "Gemini is drafting a template. Cashcaval checks it against the sample rows before using it.",
+  "receipt-other-photo": "Pick Another Photo",
+  "receipt-use-last-photo": "Use the Last Photo",
+  "receipt-use-last-photos": "Use the Last Photos",
+  "receipt-photo-kept": "Your receipt photo is still here",
+  "receipt-photo-kept-description": "Tap to go on with the scan",
+  "gemini-elapsed-seconds": "{} s",
+  "changelog-scan-retry": "Receipt Scan Retry",
+  "changelog-scan-retry-description": "A scan that fails, takes too long or is cancelled keeps the photo and your choices, so you can send it again"
 }

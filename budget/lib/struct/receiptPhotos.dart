@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:budget/struct/attachmentCompression.dart';
+import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -53,12 +54,44 @@ class ReceiptPhotoException implements Exception {
   String toString() => "ReceiptPhotoException($name)";
 }
 
+// The photos of one receipt: as the user picked them, and as they are sent, in the same order.
+class ReceiptPhotoSet {
+  const ReceiptPhotoSet({required this.files, required this.photos});
+
+  final List<PickedReceiptFile> files;
+  final List<GeminiAttachment> photos;
+}
+
+// The photos of the last scan, until a receipt uses them or the transaction that the scan was started
+// in is saved. A scan that the user closes or stops leaves them here, and the next scan offers them
+// again. They stay in memory only.
+ReceiptPhotoSet? keptReceiptPhotos;
+
 enum ReceiptPhotoSource { camera, gallery, file }
+
+// SharedPreferences flag, outside the settings: the camera or the gallery is open for a receipt. It is
+// still set at startup when Android ended the app meanwhile.
+const String receiptPickerOpenPreference = "receiptPickerOpen";
 
 // Opens the camera, the gallery or the file picker. Returns the picked files, at most
 // receiptPhotoLimit, or an empty list when the user picks nothing.
 Future<List<PickedReceiptFile>> pickReceiptFiles(
     ReceiptPhotoSource source) async {
+  // The camera and the gallery run in other apps, and Android can end this one meanwhile.
+  bool lostPossible = source != ReceiptPhotoSource.file;
+  if (lostPossible) {
+    await sharedPreferences.setBool(receiptPickerOpenPreference, true);
+  }
+  try {
+    return await _openPicker(source);
+  } finally {
+    if (lostPossible) {
+      await sharedPreferences.remove(receiptPickerOpenPreference);
+    }
+  }
+}
+
+Future<List<PickedReceiptFile>> _openPicker(ReceiptPhotoSource source) async {
   ImagePicker picker = ImagePicker();
   switch (source) {
     case ReceiptPhotoSource.camera:
@@ -94,6 +127,25 @@ Future<List<PickedReceiptFile>> pickReceiptFiles(
       ];
   }
 }
+
+// Returns the photos of a receipt that the camera or the gallery delivered after Android had ended the
+// app to free memory, or an empty list. Android hands them over once.
+Future<List<PickedReceiptFile>> readLostReceiptFiles() async {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return [];
+  // Without the flag, a lost photo belongs to another picker, such as Add Attachment.
+  if (sharedPreferences.getBool(receiptPickerOpenPreference) != true) return [];
+  await sharedPreferences.remove(receiptPickerOpenPreference);
+  LostDataResponse lost = await ImagePicker().retrieveLostData();
+  List<XFile> photos = lost.files ?? [if (lost.file != null) lost.file!];
+  return [
+    for (XFile photo in photos.take(receiptPhotoLimit))
+      PickedReceiptFile(name: photo.name, bytes: await photo.readAsBytes())
+  ];
+}
+
+// The reader the app calls at startup. Tests replace it.
+Future<List<PickedReceiptFile>> Function() lostReceiptFilesReader =
+    readLostReceiptFiles;
 
 // The picker the receipt scan calls. Tests replace it with one that returns files they made.
 Future<List<PickedReceiptFile>> Function(ReceiptPhotoSource source)

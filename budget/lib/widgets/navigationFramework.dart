@@ -55,6 +55,7 @@ import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
 import 'package:budget/widgets/pinnedTransactionsList.dart';
 import 'package:budget/widgets/ratingPopup.dart';
+import 'package:budget/widgets/receiptScanFlow.dart' show offerLostReceiptPhotos;
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/showChangelog.dart';
 import 'package:budget/struct/initializeNotifications.dart';
@@ -484,6 +485,8 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       await initializeDefaultDatabase();
       runNotificationPayLoads(context);
       runQuickActionsPayLoads(context);
+      // Cashcaval: offers a receipt photo that came in after Android had ended the app.
+      offerLostReceiptPhotos();
       initializeLocalizedMonthNames();
 
       if (entireAppLoaded == false) {

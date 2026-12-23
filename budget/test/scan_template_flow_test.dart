@@ -101,6 +101,8 @@ void main() {
   late _Secrets secrets;
   late List<http.Request> sent;
   late Map<String, Object?> Function(String body) answer;
+  // The HTTP status Gemini answers with.
+  late int status;
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -124,9 +126,11 @@ void main() {
     secretStore = secrets;
     sent = [];
     answer = answerFromRequest;
+    status = 200;
     geminiClient = GeminiClient(
       httpClient: () => MockClient((request) async {
         sent.add(request);
+        if (status != 200) return http.Response("{}", status);
         return http.Response(
           jsonEncode({
             "candidates": [
@@ -276,6 +280,32 @@ void main() {
     expect(find.byKey(const ValueKey("scan-preview-candidate")), findsNothing);
     Map<String, Object?>? session = await dbRun(tester, () => store.read("s1"));
     expect((session!["events"] as List).where((e) => (e as Map)["type"] == "gemini"), hasLength(1));
+  });
+
+  testWidgets('a failed request stays on the sheet, is noted for the diagnostics, and Send tries again',
+      (tester) async {
+    status = 503;
+    await openPreview(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-ask-gemini")));
+    await tester.tap(find.byKey(const ValueKey("scan-preview-ask-gemini")));
+    await settleIo(tester, until: appears(sheetShown()));
+    await tester.tap(find.text("Agree and Send"));
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("gemini-error"))));
+    expect(find.text("Couldn't get a template"), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-template-sample-rows")), findsOneWidget);
+    expect(find.text("Mask digits"), findsOneWidget);
+
+    status = 200;
+    // The sheet slides back up to its full height.
+    await settleIo(tester, rounds: 5);
+    await tester.tap(find.text("Send"));
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-candidate"))));
+    expect(sent, hasLength(2));
+    expect(sent.last.body, sent.first.body);
+    Map<String, Object?>? session = await dbRun(tester, () => store.read("s1"));
+    List<Map> events =
+        (session!["events"] as List).cast<Map>().where((e) => e["type"] == "gemini").toList();
+    expect(events.map((e) => (e["data"] as Map)["passed"]), [false, true]);
   });
 
   testWidgets('a template that fails the check is offered a repair, and a second failure is final', (tester) async {

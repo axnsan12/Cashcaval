@@ -94,6 +94,27 @@ Future<GeminiException> sendExpectingError(GeminiClient client) async {
   fail("send did not throw");
 }
 
+// A connection that never answers. Closing it fails the request, as a real one does.
+class _ClosingClient extends http.BaseClient {
+  int sent = 0;
+  bool closed = false;
+  final Completer<http.StreamedResponse> _answer = Completer();
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    sent++;
+    return _answer.future;
+  }
+
+  @override
+  void close() {
+    closed = true;
+    if (!_answer.isCompleted) {
+      _answer.completeError(http.ClientException("Connection closed"));
+    }
+  }
+}
+
 void main() {
   group('send', () {
     test('posts the encoded body to the model, with the key in a header',
@@ -185,6 +206,35 @@ void main() {
         throwsArgumentError,
       );
       expect(recorder.requests, isEmpty);
+    });
+  });
+
+  group('cancelling', () {
+    test('ends a request on its way and closes the connection', () async {
+      GeminiCancellation cancellation = GeminiCancellation();
+      _ClosingClient connection = _ClosingClient();
+      GeminiClient client = GeminiClient(
+          httpClient: () => connection, readKey: () async => testKey);
+      Future<GeminiResponse> answer =
+          client.send(receiptRequest(), cancellation: cancellation);
+      await pumpEventQueue();
+      expect(connection.sent, 1);
+      expect(connection.closed, isFalse);
+      cancellation.cancel();
+      await expectLater(answer, throwsA(isA<GeminiCancelledException>()));
+      expect(connection.closed, isTrue);
+    });
+
+    test('before the request goes out, nothing is sent', () async {
+      _ClosingClient connection = _ClosingClient();
+      GeminiClient client = GeminiClient(
+          httpClient: () => connection, readKey: () async => testKey);
+      await expectLater(
+        client.send(receiptRequest(),
+            cancellation: GeminiCancellation()..cancel()),
+        throwsA(isA<GeminiCancelledException>()),
+      );
+      expect(connection.sent, 0);
     });
   });
 

@@ -88,6 +88,10 @@ Future openBottomSheet(
   // Builds a footer that stays at the bottom of the sheet while its content scrolls, such as the
   // sheet's buttons under a long list.
   Widget Function(BuildContext context)? footer,
+  // Tells whether Back, a swipe or a tap outside may close the sheet now. While it returns false, they
+  // call onDismissPrevented instead. Call updateBottomSheet when its answer changes.
+  bool Function()? canDismiss,
+  void Function({required bool backButton})? onDismissPrevented,
 }) async {
   //minimize keyboard when open
   minimizeKeyboard(context);
@@ -125,7 +129,9 @@ Future openBottomSheet(
           getPopupBackgroundColor(themeContext ?? context);
 
       return SlidingSheetDialog(
-        isDismissable: isDismissable,
+        isDismissable: isDismissable && (canDismiss?.call() ?? true),
+        onDismissPrevented: (backButton, backDrop) =>
+            onDismissPrevented?.call(backButton: backButton),
         maxWidth: getWidthBottomSheet(context),
         scrollSpec: ScrollSpec(
           overscroll: false,
@@ -233,6 +239,21 @@ Future openBottomSheet(
       );
     },
   );
+}
+
+// Lets the sheet around `context` take up the new height of its content and whether it can close. A sheet
+// keeps its old height otherwise, which leaves the end of longer content below the screen.
+void updateBottomSheet(BuildContext context) {
+  SheetController? sheet = SheetController.of(context);
+  if (sheet == null) return;
+  sheet.rebuild();
+  // The sheet measures the content after the first frame that shows it.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted) sheet.expand();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  });
 }
 
 bool isContextValidForTheme(context) {

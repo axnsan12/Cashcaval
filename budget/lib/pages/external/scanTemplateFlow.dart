@@ -1,4 +1,3 @@
-import 'package:budget/pages/geminiSettingsPage.dart';
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/external/scan/scanSnapshot.dart';
@@ -30,7 +29,7 @@ class ScanTemplateResult {
   final ScanTemplate? template;
   // The user closed a sheet or a prompt on the way.
   final bool cancelled;
-  // The error that stopped the asking, for the diagnostics.
+  // The error of the last request, when the user closed the sheet after it.
   final String? error;
 
   bool get failed => template == null && !cancelled;
@@ -66,9 +65,13 @@ Future<ScanTemplateResult?> askGeminiForScanTemplate(
           );
     bool chosenMask = mask;
     bool chosenStructure = withStructure;
-    GeminiRequest? request = await confirmGeminiRequest(
+    Object? failure;
+    GeminiAnswer<GeminiResponse>? answer = await askGemini(
       context,
       subtitle: repairing ? "scan-template-repair".tr() : "scan-template-ask".tr(),
+      askingTitle: "scan-template-asking".tr(),
+      askingDescription: "scan-template-asking-description".tr(),
+      failedTitle: "scan-template-error".tr(),
       instructionsSummary: "scan-template-instructions-summary".tr(),
       options: repairing
           ? const []
@@ -99,29 +102,31 @@ Future<ScanTemplateResult?> askGeminiForScanTemplate(
           ],
         );
       },
+      send: (request, cancellation) async {
+        ScanTemplateSession asked = build(chosenMask, chosenStructure);
+        try {
+          return await geminiClient.send(request, cancellation: cancellation);
+        } catch (error) {
+          if (!cancellation.isCancelled) {
+            failure = error;
+            await _record(store, sessionId, asked, error: error);
+          }
+          rethrow;
+        }
+      },
     );
-    if (request == null) {
-      return session == null
-          ? null
-          : ScanTemplateResult(session: session, cancelled: true);
-    }
     mask = chosenMask;
     withStructure = chosenStructure;
-    session = build(mask, withStructure);
-    if (!context.mounted) return ScanTemplateResult(session: session, cancelled: true);
-
-    Object? failure;
-    dynamic answered = await openLoadingPopupTryCatch(
-      () async => (await geminiClient.send(request)).json,
-      context: context,
-      onError: (e) => failure = e,
-    );
-    if (failure != null) {
-      await _record(store, sessionId, session, error: failure);
-      if (context.mounted) await _showError(context, failure!, request);
-      return ScanTemplateResult(session: session, error: failure.toString());
+    if (answer == null || !context.mounted) {
+      if (session == null && failure == null) return null;
+      return ScanTemplateResult(
+        session: session ?? build(mask, withStructure),
+        cancelled: true,
+        error: failure?.toString(),
+      );
     }
-    ScanTemplateAttempt attempt = session.evaluate(answered);
+    session = build(mask, withStructure);
+    ScanTemplateAttempt attempt = session.evaluate(answer.value.json);
     await _record(store, sessionId, session, attempt: attempt);
     if (attempt.accepted) return ScanTemplateResult(session: session, template: attempt.template);
     if (!session.canRepair || !context.mounted) return ScanTemplateResult(session: session);
@@ -182,23 +187,6 @@ Future<bool> _askToRepair(BuildContext context, ScanTemplateAttempt attempt) asy
     onCancel: () => popRoute(context),
   );
   return again;
-}
-
-Future<void> _showError(BuildContext context, Object error, GeminiRequest request) {
-  bool settings = error is GeminiException && error.fixInSettings;
-  return openPopup(
-    context,
-    icon: Icons.error_outline,
-    title: "scan-template-error".tr(),
-    description: error is GeminiException ? error.message(model: request.model) : error.toString(),
-    onSubmitLabel: settings ? "open-gemini-settings".tr() : "ok".tr(),
-    onSubmit: () {
-      popRoute(context);
-      if (settings) pushRoute(context, GeminiSettingsPage());
-    },
-    onCancelLabel: settings ? "cancel".tr() : null,
-    onCancel: settings ? () => popRoute(context) : null,
-  );
 }
 
 // The sample rows of a request as text, one per line, as they are sent.
