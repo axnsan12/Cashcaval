@@ -89,14 +89,17 @@ request in one, or merging one.
 
 ### Changelog
 
-The About page's changelog (`lib/widgets/cashcavalChangelog.dart`) lists what Cashcaval adds and
-changes compared with Cashew 6.8.4, then what it leaves out. It is edited by hand, one card per
-feature.
+The About page's changelog (`lib/widgets/cashcavalChangelog.dart`) has one section per version, newest
+first, with one card per feature. It is edited by hand. Its last section lists what Cashcaval up to 7.1.0
+adds and changes compared with Cashew 6.8.4, then what it leaves out.
 
-- A pull request that adds a feature a user can see adds a card in the same pull request. Put it
-  before the `changelog-left-out` card.
-- A pull request that changes or removes a listed feature updates that card instead. A feature that
-  Cashcaval stops leaving out moves from the `changelog-left-out` description to its own card.
+- A pull request that adds or changes a feature in a way a user can see adds a card to
+  `nextVersionChanges` in the same pull request. The release moves those cards to a section of their
+  own (§8).
+- A pull request that changes something whose card is still in `nextVersionChanges` updates that card
+  instead of adding one. The cards of released versions stay as they are.
+- `changelog-left-out` is the exception, because it describes the app as it stands. When Cashcaval stops
+  leaving a feature out, take the feature off that description and add a card to `nextVersionChanges`.
 - A card is an icon, a title key and a one-line description key, written for a user rather than a
   developer. Add both keys to `translations.csv` with English and Romanian (see Translations).
 - Fixes, refactors and wording changes get no card.
@@ -307,26 +310,28 @@ repository.
 
 ## 8. Releases
 
-1. Check that the changelog covers every user-visible change since the last release (see Changelog
-   in §2), and that the English and Romanian texts read well. Open About › Changelog in the app to
-   see it as a user does.
+1. Check that `nextVersionChanges` covers every user-visible change since the last release (see
+   Changelog in §2), and that the English and Romanian texts read well. Open About › Changelog in the
+   app to see it as a user does.
 2. Bump `version:` in `budget/pubspec.yaml`. The build number after the `+` is
-   major × 10000 + minor × 100 + patch, so 7.0.1 is `7.0.1+70001`.
+   major × 10000 + minor × 100 + patch, so 7.0.1 is `7.0.1+70001`. In the same commit, move the cards of
+   `nextVersionChanges` to a new `CashcavalRelease` with that version, first in `cashcavalReleases`, and
+   leave `nextVersionChanges` as `[]`. A release without cards gets no section.
 3. Merge to `main`.
 4. Push the tag `v<version>` on that commit.
 
-The in-app changelog compares Cashcaval with Cashew 6.8.4, so it grows with each release and doesn't
-say what changed since the last one. The release page does: GitHub generates its notes from the
-titles of the pull requests merged since the previous tag, which is why a pull request's title says
-what it delivers (§7). The workflow leaves the repository owner's name off those lines and keeps the
-names of other contributors.
+The in-app changelog lists the features of each version for users. The release page lists every pull
+request: GitHub generates its notes from the titles of the pull requests merged since the previous tag,
+which is why a pull request's title says what it delivers (§7). The workflow leaves the repository
+owner's name off those lines and keeps the names of other contributors.
 
 The Deploy site workflow then builds the web app and the APK, checks the signing certificate,
 publishes the GitHub release and pushes the images. The release's APK is named
 `cashcaval-<version>.apk`, such as `cashcaval-7.0.1.apk`, after the version in `pubspec.yaml`
 without its build number. A local `flutter build apk --release` keeps Flutter's own file name,
 `app-release.apk`. It runs only for the repository owner, and it
-refuses a tag that doesn't match the version or isn't on `main`. Agents start it only when asked.
+refuses a tag that doesn't match the version, isn't on `main` or still has cards in
+`nextVersionChanges`. Agents start it only when asked.
 
 ## 9. What never goes in the repository
 

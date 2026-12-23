@@ -3207,5 +3207,7 @@
   "changelog-tags-from-notes": "Etichete din notițe",
   "changelog-tags-from-notes-description": "#Etichetele vechi din notițe pot fi legate de etichetele tale sau transformate în etichete noi, după o previzualizare pe care o poți revizui. @Numele devin persoane la actualizare, iar importul CSV leagă etichetele și persoanele pe care le cunoaște deja.",
   "show-people": "Arată persoanele",
-  "show-people-description": "Arată @persoanele unei tranzacții după etichetele ei"
+  "show-people-description": "Arată @persoanele unei tranzacții după etichetele ei",
+  "changelog-next-version": "Versiunea următoare",
+  "changelog-version-and-earlier": "{version} și mai vechi"
 }

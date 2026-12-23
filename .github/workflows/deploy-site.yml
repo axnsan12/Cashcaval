@@ -48,9 +48,9 @@ jobs:
     uses: ./.github/workflows/server.yml
 
   # Ends a run before any job reads a secret, unless the repository owner started it and this
-  # attempt, and it either deploys a tag v<version> that names the version in budget/pubspec.yaml and
-  # points to a commit of main, or only checks the signing key on main or such a tag. The jobs after it
-  # run only when it succeeds.
+  # attempt, and it either deploys a tag v<version> that names the version in budget/pubspec.yaml,
+  # points to a commit of main and has no changelog cards left for the next version, or only checks the
+  # signing key on main or such a tag. The jobs after it run only when it succeeds.
   authorize:
     if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
@@ -103,6 +103,12 @@ jobs:
           fi
           if ! git merge-base --is-ancestor "$commit" origin/main; then
             echo "::error::$tag points to $commit, which isn't on main."
+            exit 1
+          fi
+          # A released app shows its changes under their version, not as the next version.
+          if ! grep -qx 'const List<CashcavalChange> nextVersionChanges = \[\];' \
+              budget/lib/widgets/cashcavalChangelog.dart; then
+            echo "::error::The changelog still lists changes for the next version. Move them to a section for ${tag#v} (AGENTS.md §8)."
             exit 1
           fi
           echo "Deploying $tag, version $version, from $commit."

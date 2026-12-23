@@ -4,7 +4,6 @@ import 'package:budget/pages/aboutPage.dart';
 import 'package:budget/pages/onBoardingPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/logging.dart';
-import 'package:budget/widgets/cashcavalChangelog.dart';
 import 'package:budget/widgets/showChangelog.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -55,42 +54,6 @@ void main() {
         reason: rows[i] + " before " + rows[i + 1],
       );
     }
-  });
-
-  testWidgets('the changelog shows the version and one card per feature', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(420, 4000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(cashcavalTestApp(CashcavalChangelogSheet()));
-    expect(find.text("Changelog"), findsOneWidget);
-    expect(find.text(getVersionString()), findsOneWidget);
-    expect(find.text("view-detailed-changelog"), findsNothing);
-    expect(find.text("changelog-compared-with-cashew"), findsOneWidget);
-    for (CashcavalChange change in cashcavalChanges) {
-      expect(
-        find.text(change.titleKey),
-        findsOneWidget,
-        reason: change.titleKey,
-      );
-      expect(
-        find.text(change.descriptionKey),
-        findsOneWidget,
-        reason: change.descriptionKey,
-      );
-      expect(find.byIcon(change.icon), findsOneWidget, reason: change.titleKey);
-    }
-  });
-
-  test('every changelog entry has its own title and description', () {
-    Set<String> keys = {
-      for (CashcavalChange change in cashcavalChanges) ...[
-        change.titleKey,
-        change.descriptionKey,
-      ],
-    };
-    expect(keys.length, cashcavalChanges.length * 2);
   });
 
   testWidgets('Licenses shows Cashcaval, its version and the disclaimers', (

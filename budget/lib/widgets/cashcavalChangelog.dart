@@ -17,7 +17,26 @@ class CashcavalChange {
   final IconData icon;
 }
 
-/// Cashcaval compared with Cashew 6.8.4: what it adds and changes, then what it leaves out.
+/// The changes of one Cashcaval release, shown as a section of the changelog.
+class CashcavalRelease {
+  const CashcavalRelease(this.version, this.changes);
+  final String version;
+  final List<CashcavalChange> changes;
+}
+
+/// The changes that are on their way to the next release. A pull request adds its card at the
+/// end. The commit that bumps the version moves the cards to a new [CashcavalRelease] and
+/// leaves this list empty, as `[]` on one line: the Deploy site workflow checks for that line.
+const List<CashcavalChange> nextVersionChanges = [];
+
+/// The releases after [cashewComparisonVersion] that have cards, newest first.
+const List<CashcavalRelease> cashcavalReleases = [];
+
+/// The release that [cashcavalChanges] goes up to.
+const String cashewComparisonVersion = "7.1.0";
+
+/// Cashcaval up to [cashewComparisonVersion] compared with Cashew 6.8.4: what it adds and
+/// changes, then what Cashcaval leaves out.
 const List<CashcavalChange> cashcavalChanges = [
   CashcavalChange(
     "changelog-receipts",
@@ -151,10 +170,18 @@ Future openCashcavalChangelog(BuildContext context) {
   return openBottomSheet(context, CashcavalChangelogSheet(), showScrollbar: true);
 }
 
-/// The changelog sheet: Cashcaval's version line, a line that names Cashew 6.8.4 as the
-/// comparison, then one card per entry in [changes].
+/// The changelog sheet: Cashcaval's version line, then one section per version, newest first.
+/// The changes of the next version come first, when there are any. The last section compares
+/// Cashcaval up to [cashewComparisonVersion] with Cashew 6.8.4.
 class CashcavalChangelogSheet extends StatelessWidget {
-  const CashcavalChangelogSheet({this.changes = cashcavalChanges, super.key});
+  const CashcavalChangelogSheet({
+    this.nextChanges = nextVersionChanges,
+    this.releases = cashcavalReleases,
+    this.changes = cashcavalChanges,
+    super.key,
+  });
+  final List<CashcavalChange> nextChanges;
+  final List<CashcavalRelease> releases;
   final List<CashcavalChange> changes;
 
   @override
@@ -164,43 +191,89 @@ class CashcavalChangelogSheet extends StatelessWidget {
       subtitle: getVersionString(),
       showCloseButton: true,
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (nextChanges.isNotEmpty)
+            _ChangelogSection(
+              title: "changelog-next-version".tr(),
+              changes: nextChanges,
+            ),
+          for (CashcavalRelease release in releases)
+            _ChangelogSection(title: release.version, changes: release.changes),
+          _ChangelogSection(
+            title: "changelog-version-and-earlier".tr(
+              namedArgs: {"version": cashewComparisonVersion},
+            ),
+            subtitle: "changelog-compared-with-cashew".tr(),
+            changes: changes,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One version of the changelog: its title, an optional line under it, then one card per
+/// entry in [changes].
+class _ChangelogSection extends StatelessWidget {
+  const _ChangelogSection({
+    required this.title,
+    required this.changes,
+    this.subtitle,
+  });
+  final String title;
+  final String? subtitle;
+  final List<CashcavalChange> changes;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(top: 10, bottom: 5),
+          child: TextFont(
+            text: title,
+            fontSize: 25,
+            maxLines: 3,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        if (subtitle != null)
           Padding(
-            padding: const EdgeInsetsDirectional.only(bottom: 10),
+            padding: const EdgeInsetsDirectional.only(bottom: 5),
             child: TextFont(
-              text: "changelog-compared-with-cashew".tr(),
+              text: subtitle!,
               fontSize: 16,
               maxLines: 3,
-              textAlign: TextAlign.center,
               textColor: getColor(context, "textLight"),
             ),
           ),
-          for (CashcavalChange change in changes)
-            Padding(
-              padding: const EdgeInsetsDirectional.symmetric(vertical: 5),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButtonStacked(
-                      filled: false,
-                      alignStart: true,
-                      alignBeside: true,
-                      padding: EdgeInsetsDirectional.symmetric(
-                        horizontal: 20,
-                        vertical: 20,
-                      ),
-                      text: change.titleKey.tr(),
-                      iconData: change.icon,
-                      onTap: null,
-                      afterWidget: ListItem(change.descriptionKey.tr()),
+        for (CashcavalChange change in changes)
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(vertical: 5),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButtonStacked(
+                    filled: false,
+                    alignStart: true,
+                    alignBeside: true,
+                    padding: EdgeInsetsDirectional.symmetric(
+                      horizontal: 20,
+                      vertical: 20,
                     ),
+                    text: change.titleKey.tr(),
+                    iconData: change.icon,
+                    onTap: null,
+                    afterWidget: ListItem(change.descriptionKey.tr()),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          SizedBox(height: 10),
-        ],
-      ),
+          ),
+        SizedBox(height: 10),
+      ],
     );
   }
 }

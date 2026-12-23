@@ -3207,5 +3207,7 @@
   "changelog-tags-from-notes": "Tags from Your Notes",
   "changelog-tags-from-notes-description": "Old #tags in your notes can be linked to your tags and turned into new ones, after a preview you can review. @names become people when you update, and a CSV import links the tags and people it already knows.",
   "show-people": "Show people",
-  "show-people-description": "Shows the @people of a transaction after its tags"
+  "show-people-description": "Shows the @people of a transaction after its tags",
+  "changelog-next-version": "Next Version",
+  "changelog-version-and-earlier": "{version} and Earlier"
 }
