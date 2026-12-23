@@ -296,6 +296,12 @@ version migrates from the one before; a Cashew file migrates through v47–v49 f
 | 1006 | Repeat day: column `repeat_day` on `transactions`, the day of the month (1–31) that a monthly or yearly repeat falls on. A shorter month uses its last day, so 31 is the last day of every month. It counts only while `date_created` falls on it, because a new date moves the series. A series on March 30 that is moved to February 28 goes on from the 28th, and one on March 31 stays on the last day. 0 means the day of `date_created`. Null means the same, on a row that does not repeat by the month or that a version without the column wrote, which is what existing transactions keep. The rules are in `struct/repeatDay.dart` |
 | 1007 | Columns `category_fk` and `sub_category_fk` on `composite_transactions`: the category chosen for a composite as a whole. Null, also for every composite that existed before, means that it follows its items. See [features/composite-transactions.md](features/composite-transactions.md#the-category-of-the-whole-receipt) |
 
+**The key "-1".** The add page gives a transaction this key until it is saved, and no stored row may have
+it. Cashcaval up to 7.1.0 could store one item of a new refund receipt there. `rekeyPlaceholderTransaction`
+(`database/placeholderTransaction.dart`) runs whenever a database opens, the shared sync database and a
+restored backup included. It gives such a row a key derived from its receipt, so every device comes to
+the same key, moves everything that names the row, and leaves a delete log for "-1".
+
 The documents in [features/](features/README.md) describe each table. A new version takes the next number
 and adds a row here. The migrations are in
 `tables.dart` (`from49To1000` onwards).

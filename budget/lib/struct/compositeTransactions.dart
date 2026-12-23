@@ -1,3 +1,4 @@
+import 'package:budget/database/placeholderTransaction.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
@@ -332,7 +333,7 @@ bool canSplit(Transaction t) =>
 
 // The draft that "Split into Items" opens: the transaction's total and category kept, no items, and
 // a Not itemized line that follows the category. On save the transaction becomes the rest and keeps
-// its key.
+// its key. A transaction that is not saved yet has no key to keep.
 CompositeDraft draftFromTransaction(Transaction t,
     {List<String>? tagPks, List<String>? personPks}) {
   return CompositeDraft(
@@ -349,7 +350,7 @@ CompositeDraft draftFromTransaction(Transaction t,
     subCategoryPk: t.subCategoryFk,
     restLinkedTransactionFk: t.linkedTransactionFk,
     restLinkType: t.linkType,
-    adoptPk: t.transactionPk,
+    adoptPk: t.transactionPk == unsavedTransactionPk ? null : t.transactionPk,
     exchangeRate: t.exchangeRate,
     exchangeRateCurrency: t.exchangeRateCurrency,
     exchangeRateOrigin: t.exchangeRateOrigin,

@@ -1,3 +1,4 @@
+import 'package:budget/database/placeholderTransaction.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
@@ -106,6 +107,32 @@ void main() {
     expect(await spent("shoes", mar, endMar), closeTo(0, 1e-9));
     expect(await spent("home", mar, endMar), closeTo(-40, 1e-9));
     expect(await spent("clothing", DateTime(2026, 4, 1), DateTime(2026, 4, 30)), 0);
+  });
+
+  test('a second new refund of several items leaves the first one whole', () async {
+    Map<String, Transaction> items = await order();
+    List<String> refunds = [
+      for (List<String> names in [["Shirt", "Jeans"], ["Boots", "Lamp"]])
+        (await saveComposite(
+            db,
+            await refundItemsDraft(db, [for (String name in names) items[name]!],
+                // What the add page makes for a new transaction.
+                refund: Transaction(
+                  transactionPk: unsavedTransactionPk,
+                  name: "Return",
+                  amount: 0,
+                  note: "",
+                  categoryFk: "clothing",
+                  walletFk: "card",
+                  dateCreated: DateTime(2026, 4, 2),
+                  income: true,
+                  paid: true,
+                  skipPaid: false,
+                ))))!,
+    ];
+    expect((await itemsOf(db, refunds[0])).map((t) => t.name), ["Shirt", "Jeans"]);
+    expect((await itemsOf(db, refunds[1])).map((t) => t.name), ["Boots", "Lamp"]);
+    expect(await db.tryGetTransactionFromPk(unsavedTransactionPk), isNull);
   });
 
   // Moves purchases to another category and their refunds after them, as a bulk edit does.

@@ -7,6 +7,7 @@ import 'package:budget/struct/calendarGrid.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/database/externalAccountsDao.dart';
 import 'package:budget/database/externalTables.dart';
+import 'package:budget/database/placeholderTransaction.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/depositsCategory.dart' show depositsCategoryPk;
@@ -1698,6 +1699,14 @@ class FinanceDatabase extends _$FinanceDatabase {
           await createLocalIndexes();
         } catch (e) {
           print("Error creating local indexes: " + e.toString());
+        }
+
+        // Cashcaval: frees the key of unsaved transactions when a stored row has it.
+        try {
+          await rekeyPlaceholderTransaction(this);
+        } catch (e) {
+          print("Error moving the transaction with the placeholder key: " +
+              e.toString());
         }
 
         // This code exists because migration 42to43 may have not run correctly...
@@ -5358,7 +5367,8 @@ class FinanceDatabase extends _$FinanceDatabase {
       ..limit(limit ?? DEFAULT_LIMIT)
       ..orderBy([(t) => OrderingTerm.desc(deleteLogs.dateTimeModified)]);
 
-    return query.watch().map((rows) => rows.map((DeleteLog row) {
+    return query.watch().map((rows) => rows
+        .map((DeleteLog row) {
           Transaction? transaction =
               getTransactionFromRecentlyDeleted(row.entryPk);
           return TransactionActivityLog(
@@ -5366,7 +5376,13 @@ class FinanceDatabase extends _$FinanceDatabase {
             deleteLog: row,
             transaction: transaction,
           );
-        }).toList());
+        })
+        // Cashcaval: a transaction that moved off the placeholder key leaves a log there, but the user
+        // deleted nothing.
+        .where((TransactionActivityLog log) =>
+            log.transaction != null ||
+            log.deleteLog?.entryPk != unsavedTransactionPk)
+        .toList());
   }
 
   Future deleteDeleteLog(String deleteLogPk) async {

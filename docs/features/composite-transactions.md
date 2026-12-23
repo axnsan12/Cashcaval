@@ -691,6 +691,9 @@ Kept by `struct/compositeTransactions.dart`, which is the only code that writes 
    least 0. `quantity_unit` is null when `quantity` is null.
 10. The header's `category_fk` names a main category that exists, or is null. `sub_category_fk` names a
     subcategory of it, or is null.
+11. No item has the key "-1", which the add page gives a transaction before it is saved. An item that
+    comes from an unsaved transaction gets a new key
+    ([storage-format.md](../storage-format.md#25-cashcavals-schema-versions)).
 
 The composite logic writes rows itself. It does the category bookkeeping of `createOrUpdateTransaction`
 for each row, but not that function's rule that moves category "0" rows to second :30 or :31 (which
