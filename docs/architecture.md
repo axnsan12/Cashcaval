@@ -47,6 +47,8 @@ services that run for the app's lifetime: external-account matching, the exchang
 which fetch on start and resume when due.
 After an import, a restore or Delete All Data, the app closes its database and starts again from
 `main()`, in a new process on Android and by reloading the page on the web (`lib/struct/appRestart.dart`).
+On Android the database works in two background isolates, one for reads and one for writes, so a slow
+query doesn't hold up the UI. The web app runs its queries on the page's only thread.
 Android also starts a separate entry point, `cashcavalBackgroundMain`, in an engine without a UI for
 background jobs while Cashcaval is closed: reading queued notifications and fetching banks.
 
