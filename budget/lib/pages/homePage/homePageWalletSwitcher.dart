@@ -1,5 +1,4 @@
 import 'package:budget/colors.dart';
-import 'package:budget/database/initializeDefaultDatabase.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
@@ -8,6 +7,7 @@ import 'package:budget/pages/editBudgetPage.dart';
 import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/accountCard.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/util/keepAliveClientMixin.dart';
@@ -35,65 +35,30 @@ class HomePageWalletSwitcher extends StatelessWidget {
               hideArchived: true),
           builder: (context, snapshot) {
             if (snapshot.hasData) {
-              return SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (WalletWithDetails walletDetails in snapshot.data!)
-                      WalletEntry(
-                        selected: Provider.of<SelectedWalletPk>(context)
-                                .selectedWalletPk ==
-                            walletDetails.wallet.walletPk,
-                        walletWithDetails: walletDetails,
-                      ),
-                    Stack(
-                      children: [
-                        SizedBox(
-                          width: 130,
-                          child: IgnorePointer(
-                            child: Visibility(
-                              maintainSize: true,
-                              maintainAnimation: true,
-                              maintainState: true,
-                              child: Opacity(
-                                opacity: 0,
-                                child: WalletEntry(
-                                  selected: false,
-                                  walletWithDetails: WalletWithDetails(
-                                    wallet: defaultWallet(),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned.fill(
-                          child: Padding(
-                            padding: const EdgeInsetsDirectional.only(
-                                start: 6, end: 6),
-                            child: AddButton(
-                              onTap: () {
-                                openBottomSheet(
-                                  context,
-                                  EditHomePagePinnedWalletsPopup(
-                                    homePageWidgetDisplay:
-                                        HomePageWidgetDisplay.WalletSwitcher,
-                                  ),
-                                  useCustomController: true,
-                                );
-                              },
-                              labelUnder: "account".tr(),
-                              icon: Icons.format_list_bulleted_add,
-                            ),
-                          ),
-                        ),
-                      ],
+              return AccountCardRow(
+                children: [
+                  for (WalletWithDetails walletDetails in snapshot.data!)
+                    WalletEntry(
+                      selected: Provider.of<SelectedWalletPk>(context)
+                              .selectedWalletPk ==
+                          walletDetails.wallet.walletPk,
+                      walletWithDetails: walletDetails,
                     ),
-                  ],
-                ),
-                clipBehavior: Clip.none,
-                padding: EdgeInsetsDirectional.symmetric(horizontal: 7),
+                  AccountAddCard(
+                    onTap: () {
+                      openBottomSheet(
+                        context,
+                        EditHomePagePinnedWalletsPopup(
+                          homePageWidgetDisplay:
+                              HomePageWidgetDisplay.WalletSwitcher,
+                        ),
+                        useCustomController: true,
+                      );
+                    },
+                    label: "account".tr(),
+                    icon: Icons.format_list_bulleted_add,
+                  ),
+                ],
               );
             }
             return Container();

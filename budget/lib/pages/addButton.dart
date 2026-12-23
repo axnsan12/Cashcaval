@@ -19,6 +19,7 @@ class AddButton extends StatelessWidget {
     this.afterOpenPage,
     this.onOpenPage,
     this.labelUnder,
+    this.labelMaxLines,
   }) : super(key: key);
 
   final VoidCallback onTap;
@@ -32,6 +33,8 @@ class AddButton extends StatelessWidget {
   final Function? afterOpenPage;
   final Function? onOpenPage;
   final String? labelUnder;
+  // Null keeps the label on one line.
+  final int? labelMaxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -73,6 +76,8 @@ class AddButton extends StatelessWidget {
                   child: TextFont(
                     text: labelUnder ?? "",
                     fontSize: 14,
+                    maxLines: labelMaxLines,
+                    textAlign: TextAlign.center,
                     textColor: getColor(context, "textLight"),
                   ),
                 ),

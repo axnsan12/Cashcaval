@@ -8,6 +8,7 @@ import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/struct/exchangeRateUpdates.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/styleSettings.dart';
+import 'package:budget/widgets/accountCard.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/balanceCheckCard.dart' show BalanceMismatchMark;
 import 'package:budget/widgets/fadeIn.dart';
@@ -63,123 +64,51 @@ class WalletEntry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsetsDirectional.only(start: 6, end: 6),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadiusDirectional.circular(15),
-        boxShadow: boxShadowCheck(boxShadowGeneral(context)),
-      ),
-      child: OpenContainerNavigation(
-        borderRadius: 15,
-        openPage: WatchedWalletDetailsPage(
-            walletPk: walletWithDetails.wallet.walletPk),
-        button: (openContainer) {
-          return Tappable(
-            color: getColor(context, "lightDarkAccentHeavyLight"),
-            borderRadius: 14,
-            child: AnimatedContainer(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadiusDirectional.circular(15),
-                border: Border.all(
-                  width: 2,
-                  color: selected
-                      ? HexColor(walletWithDetails.wallet.colour,
-                              defaultColor:
-                                  Theme.of(context).colorScheme.primary)
-                          .withOpacity(0.7)
-                      : Colors.transparent,
-                ),
-              ),
-              duration: Duration(milliseconds: 450),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 18, vertical: 13),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    PositionedDirectional(
-                      end: -11,
-                      top: -5,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadiusDirectional.circular(100),
-                          color: HexColor(walletWithDetails.wallet.colour,
-                                  defaultColor:
-                                      Theme.of(context).colorScheme.primary)
-                              .withOpacity(0.7),
-                        ),
-                        width: 20,
-                        height: 20,
-                      ),
-                    ),
-                    Container(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(end: 17),
-                            child: TextFont(
-                              text: walletWithDetails.wallet.name,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: AmountAccount(
-                                  walletWithDetails: walletWithDetails,
-                                  textAlign: TextAlign.start,
-                                  fontSize: 17,
-                                ),
-                              ),
-                              Padding(
-                                padding:
-                                    const EdgeInsetsDirectional.only(start: 4),
-                                child: BalanceMismatchMark(
-                                  walletPk: walletWithDetails.wallet.walletPk,
-                                ),
-                              ),
-                            ],
-                          ),
-                          TextFont(
-                            textAlign: TextAlign.start,
-                            text: walletWithDetails.numberTransactions
-                                    .toString() +
-                                " " +
-                                (walletWithDetails.numberTransactions == 1
-                                    ? "transaction".tr().toLowerCase()
-                                    : "transactions".tr().toLowerCase()),
-                            fontSize: 14,
-                            textColor:
-                                getColor(context, "black").withOpacity(0.65),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+    return AccountCard(
+      name: walletWithDetails.wallet.name,
+      color: HexColor(walletWithDetails.wallet.colour,
+          defaultColor: Theme.of(context).colorScheme.primary),
+      selected: selected,
+      amount: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: AmountAccount(
+              walletWithDetails: walletWithDetails,
+              textAlign: TextAlign.start,
+              fontSize: 17,
             ),
-            onTap: () => AccountTaps.tap(
-              walletWithDetails.wallet.walletPk,
-              single: openContainer,
-              double: () => setPrimaryWallet(walletWithDetails.wallet.walletPk,
-                  allWallets: Provider.of<AllWallets>(context, listen: false)),
+          ),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 4),
+            child: BalanceMismatchMark(
+              walletPk: walletWithDetails.wallet.walletPk,
             ),
-            onLongPress: () {
-              pushRoute(
-                context,
-                AddWalletPage(
-                  wallet: walletWithDetails.wallet,
-                  routesToPopAfterDelete: RoutesToPopAfterDelete.All,
-                ),
-              );
-            },
-          );
-        },
+          ),
+        ],
       ),
+      line: walletWithDetails.numberTransactions.toString() +
+          " " +
+          (walletWithDetails.numberTransactions == 1
+              ? "transaction".tr().toLowerCase()
+              : "transactions".tr().toLowerCase()),
+      openPage: WatchedWalletDetailsPage(
+          walletPk: walletWithDetails.wallet.walletPk),
+      onTap: (openContainer) => AccountTaps.tap(
+        walletWithDetails.wallet.walletPk,
+        single: openContainer,
+        double: () => setPrimaryWallet(walletWithDetails.wallet.walletPk,
+            allWallets: Provider.of<AllWallets>(context, listen: false)),
+      ),
+      onLongPress: () {
+        pushRoute(
+          context,
+          AddWalletPage(
+            wallet: walletWithDetails.wallet,
+            routesToPopAfterDelete: RoutesToPopAfterDelete.All,
+          ),
+        );
+      },
     );
   }
 }
