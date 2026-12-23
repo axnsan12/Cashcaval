@@ -673,9 +673,10 @@ Kept by `struct/compositeTransactions.dart`, which is the only code that writes 
    exchange rates plan).
 2. Items have `type`, `reoccurrence`, `period_length`, `end_date` and `objective_loan_fk` null (no
    loans or repeating items).
-3. An expense or income item has a category other than "0" and `paired_transaction_fk` null. A
-   transfer item has category "0", no subcategory, no quantity, and `paired_transaction_fk` naming its
-   paired leg.
+3. An expense or income item has a main category other than "0" and `paired_transaction_fk` null. When
+   it is saved with a subcategory as its category, that one goes to `sub_category_fk`, under its main
+   category. A transfer item has category "0", no subcategory, no quantity, and `paired_transaction_fk`
+   naming its paired leg.
 4. A paired leg is a row in another account with category "0", the opposite sign, the same
    `date_created` and `paid` as its item, and `composite_fk`, `paired_transaction_fk` and the quantity
    columns null. When both accounts use one currency, the leg's amount is the item's amount negated;
@@ -715,6 +716,9 @@ outside the composite logic, can break them (one device moves the date while ano
 - takes a category that is gone off the header, and moves a header whose category became a subcategory
   under its new main category;
 - returns whether it changed anything, so sync knows to upload.
+
+Every start puts rows right that break 3: `deleteWanderingTransactions` moves a row out of a subcategory
+instead of deleting it.
 
 A leg whose transfer item was deleted holds no link, so it stays as a plain Balance Correction row, as
 a transfer leg whose partner was deleted does today. Both devices run the same repair on the same

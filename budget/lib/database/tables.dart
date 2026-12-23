@@ -8796,8 +8796,35 @@ class FinanceDatabase extends _$FinanceDatabase {
     return streamGroup.stream;
   }
 
+  // Cashcaval: moves the rows whose main category is a subcategory under that category's own main
+  // category, as createOrUpdateTransaction does when it saves one. deleteWanderingTransactions would
+  // delete them.
+  Future<void> _moveRowsOutOfSubcategories() async {
+    Map<String, String> mainPks = {
+      for (TransactionCategory category
+          in await getAllCategories(includeSubCategories: true))
+        if (category.mainCategoryPk != null)
+          category.categoryPk: category.mainCategoryPk!
+    };
+    if (mainPks.isEmpty) return;
+    List<Transaction> rows = await (select(transactions)
+          ..where((t) => t.categoryFk.isIn(mainPks.keys)))
+        .get();
+    if (rows.isEmpty) return;
+    DateTime now = DateTime.now();
+    await updateBatchTransactionsOnly([
+      for (Transaction row in rows)
+        row.copyWith(
+          categoryFk: mainPks[row.categoryFk],
+          subCategoryFk: Value(row.categoryFk),
+          dateTimeModified: Value(now),
+        ),
+    ]);
+  }
+
   // transactions not belonging to a category should be deleted
   Future<bool> deleteWanderingTransactions() async {
+    await _moveRowsOutOfSubcategories();
     List<TransactionCategory> allCategories = await getAllCategories();
     List<String> categoryPks =
         allCategories.map((category) => category.categoryPk).toList();

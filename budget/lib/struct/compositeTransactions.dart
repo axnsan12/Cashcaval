@@ -700,6 +700,20 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
       }
     }
 
+    // A category can be a subcategory by now, or come from a title that belongs to one.
+    Map<(String, String?), (String, String?)?> known = {};
+    for (CompositeItemDraft item in items) {
+      if (item.isTransfer) continue;
+      (String, String?) given = (item.categoryPk!, item.subCategoryPk);
+      if (!known.containsKey(given)) {
+        known[given] = await existingCategory(db, given.$1, given.$2);
+      }
+      (String, String?)? category = known[given];
+      if (category == null) throw CompositeError("category-no-longer-exists");
+      item.categoryPk = category.$1;
+      item.subCategoryPk = category.$2;
+    }
+
     // A link holds only while its target is there with the opposite sign of the item.
     Map<String, Transaction> targets = {
       for (Transaction t in await (db.select(db.transactions)

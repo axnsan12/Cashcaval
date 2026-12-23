@@ -383,6 +383,38 @@ void main() {
       expect(await stored(following), isNull);
     });
 
+    test('a subcategory given as the main category is saved under its main one', () async {
+      String pk = (await saveComposite(
+          db,
+          CompositeDraft(name: "Market", walletPk: "card", date: march3, items: [
+            item("Cheese", -10, "dairy"),
+            item("Apples", -3, "groceries", sub: "fruit"),
+            item("Towels", -18, "household"),
+          ])..setRootCategory(choice("flights"))))!;
+      List<(String, String?)> expected = [
+        ("groceries", "dairy"),
+        ("groceries", "fruit"),
+        ("household", null),
+      ];
+      expect((await itemsOf(db, pk)).map((t) => (t.categoryFk, t.subCategoryFk)), expected);
+      expect(await stored(pk), choice("travel", "flights"));
+      // The clean-up at the start deletes rows without a main category.
+      await db.deleteWanderingTransactions();
+      expect((await itemsOf(db, pk)).map((t) => (t.categoryFk, t.subCategoryFk)), expected);
+    });
+
+    test('the clean-up at the start keeps a row whose main category is a subcategory', () async {
+      String pk = (await saveComposite(db, market()))!;
+      Future<void> put(String name, String categoryPk) =>
+          (db.update(db.transactions)..where((t) => t.name.equals(name)))
+              .write(TransactionsCompanion(categoryFk: Value(categoryPk)));
+      await put("Cheese", "dairy");
+      await put("Bread", "gone");
+      await db.deleteWanderingTransactions();
+      expect((await itemsOf(db, pk)).map((t) => (t.name, t.categoryFk, t.subCategoryFk)),
+          [("Cheese", "groceries", "dairy"), ("Towels", "household", null)]);
+    });
+
     test('the repair drops a category that is gone and moves one that became a subcategory',
         () async {
       String gone = (await saveComposite(db, market(category: choice("travel", "flights"))))!;
