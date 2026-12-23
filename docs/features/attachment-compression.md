@@ -1,11 +1,9 @@
 # Attachment compression
 
-Status: built. A small feature outside the build order in [README.md](README.md#build-order): it
-needs only the attachment flows Cashcaval inherits and the receipt scan (C8). It has no mockup
-gallery; its three screens are described below and shown in the screenshot set of its pull request.
+Status: built. It has no mockup gallery; its three screens are described below.
 
-Paths are relative to `budget/lib/` unless they start with `docs/` or `test/`. This plan adds no
-tables, schema versions or log types.
+Paths are relative to `budget/lib/` unless they start with `docs/` or `test/`. The feature adds no tables,
+schema versions or log types.
 
 ## Goal
 
@@ -201,12 +199,12 @@ stored. Cashew ignores the keys in an exported file.
 
 The compressed files themselves live in Drive like any attachment; backups keep only their links.
 
-## Milestones
+## Code
 
-- **AC1** Compression: `struct/attachmentCompression.dart`, the three settings, the quality values,
-  AVIF on Android 12 and later, JPEG elsewhere and whenever the AVIF encoder fails.
-- **AC2** The Compress box: the Add attachment sheet (AC-1), the receipt review (AC-2) and the settings
-  row and sheet (AC-3), with English and Romanian strings.
+- `struct/attachmentCompression.dart`: compression, the three settings and the quality values. AVIF on
+  Android 12 and later, JPEG elsewhere and whenever the AVIF encoder fails.
+- `widgets/attachmentCompressionWidgets.dart`: the Compress box and the settings row and sheet (AC-3), used
+  by the Add attachment sheet (AC-1, `widgets/addAttachmentSheet.dart`) and the receipt review (AC-2).
 
 ## Tests
 

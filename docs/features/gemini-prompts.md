@@ -1,9 +1,8 @@
 # Gemini prompts
 
-Plan for the page that lets a user edit the system prompt of each kind of Gemini request. Status:
-built (milestone GP1). It extends build step 5, the Gemini foundation
-([README.md](README.md#build-order)), and needs no mockups: its screens are a settings row, a list of
-settings rows and a text editor built from the app's own page, settings-row and popup widgets.
+The page that lets a user edit the system prompt of each kind of Gemini request. Status: built. It has no
+mockups: its screens are a settings row, a list of settings rows and a text editor built from the app's
+own page, settings-row and popup widgets.
 
 - Gemini background: the Ask Gemini sheet and Prompt Preview are in the composite plan's receipt scan
   (screens 12 and 13) and the external-accounts plan (§7.8, §11.2).
@@ -28,11 +27,12 @@ settings rows and a text editor built from the app's own page, settings-row and 
 Every Gemini request has one system prompt (`GeminiRequest.instructions`). The page lists each kind
 of request that Cashcaval sends, in the order of `builtInGeminiPrompts`:
 
-| Kind (`GeminiPurpose`) | Name on the page | Built-in prompt | Since |
-|---|---|---|---|
-| `receipt` | Receipt Scan | `receiptInstructions` | C8 |
-| `statementTemplate`, `statementRows`, `scanTemplate` | — | Added with their feature | EA9 |
-| `reconcile` | — | Added with its feature | EA10 |
+| Kind (`GeminiPurpose`) | Name on the page | Built-in prompt |
+|---|---|---|
+| `receipt` | Receipt Scan | `receiptInstructions` |
+| `statementTemplate` | Statement Template | `statementTemplateInstructions` |
+| `scanTemplate` | Scan template | `scanTemplateInstructions` |
+| `reconcile` | Reconcile Rows | `reconcileInstructions` |
 
 A kind joins `builtInGeminiPrompts` in `struct/gemini/geminiPrompts.dart` when its feature starts
 sending requests. The page then lists it with no further change. Each entry carries the built-in text,
@@ -95,24 +95,16 @@ The default is `{}`.
 Lookup, in `struct/gemini/geminiPrompts.dart`:
 
 - `geminiPrompt(purpose)` returns the user's prompt when there is one, otherwise the built-in
-  prompt. Every request builder takes its `instructions` from it; `buildReceiptRequest` is the first.
+  prompt. Every request builder takes its `instructions` from it.
 - `setGeminiPrompt(purpose, text)` and `resetGeminiPrompt(purpose)` write the setting.
 - `isGeminiPromptCustom(purpose)` tells the page and the Ask Gemini sheet which prompt applies.
 
-## 5. Milestone GP1
+## 5. Code and tests
 
-- New: `struct/gemini/geminiPrompts.dart` (the built-in prompts, with the receipt prompt moved there
-  from `struct/receiptScan.dart`, and the lookup), `pages/geminiPromptsPage.dart` (GP-2, GP-3, GP-4).
-- Changed: the Gemini settings row (GP-1), the Ask Gemini sheet's instructions row,
-  `buildReceiptRequest`, the default settings, a Gemini Prompts card in the About page's changelog,
-  and the translations (English and Romanian).
-- Tests (`test/gemini_prompts_test.dart`): the lookup returns the built-in prompt, then the user's
-  own once saved, and reads a given settings map; a blank value counts as none; reset, an empty
-  prompt and the built-in text all remove the user's prompt; the receipt request's body carries the
-  prompt that the lookup returns; the setting is not a device setting and survives a restore; the
-  page lists each prompt with its source; the editor saves, resets after asking, and asks before
-  discarding; the list and the editor fit a 360 dp screen at text scale 1.0 and 1.3; Gemini settings
-  names the changed prompts; the Ask Gemini sheet names a prompt of the user's own.
+- `struct/gemini/geminiPrompts.dart`: the built-in prompts and the lookup.
+- `pages/geminiPromptsPage.dart`: GP-2, GP-3 and GP-4. GP-1 is a row of `pages/geminiSettingsPage.dart`.
+- `widgets/askGeminiSheet.dart`: the instructions row of the Ask Gemini sheet.
+- Tests: `test/gemini_prompts_test.dart`.
 
 ## 6. Risks
 

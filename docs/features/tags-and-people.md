@@ -1,19 +1,18 @@
 # Tags and People
 
-Implementation plan for polishing Cashcaval's tags and adding People (milestones TP1–TP7). Status:
-design, not started. Docs and mockups only.
+How Cashcaval's tags and people work: picking them from long lists, and reading them from the notes. Status:
+built. Not built: a setting that hides People (§12, question 8), and subcategories nested under their
+category in the category sheet (TP-36, §4.8).
 
 - Mockups: [mockups/tags-and-people.html](mockups/tags-and-people.html). Screens are cited as
   **TP-nn**.
-- Related plans: [composite-transactions.md](composite-transactions.md) (items carry tags),
+- Related documents: [composite-transactions.md](composite-transactions.md) (items carry tags),
   [backup-and-sync.md](backup-and-sync.md) (safety snapshots), [external-accounts.md](external-accounts.md)
   (bank rows never parse hashtags), [merchant-rename-rules.md](merchant-rename-rules.md) (the CSV switch
   of RR-10 is the model for TP-31).
 - Storage background: [../storage-format.md](../storage-format.md) (§2 tables, §2.3 schema history, §2.4
   log types, §5.3 sync).
-- Decisions: [README.md](README.md#decisions). The decisions on this plan's open questions are in
-  §12.
-- Build order: [README.md](README.md#build-order). The plan is outside the build order (§9).
+- The decisions are in §12.
 
 Sample data is invented: "Pebble Burger", "Harbor Grocer", "Ana", "Dan" and "Maria" do not exist.
 
@@ -21,11 +20,10 @@ Sample data is invented: "Pebble Burger", "Harbor Grocer", "Ana", "Dan" and "Mar
 
 ## 1. Goal
 
-Tags work today but only for a handful of them. The picker is one horizontal row of chips; with
-a hundred tags the user scrolls sideways to find one. The tags page has no search, and a tag can
-only be linked by tapping.
+A single horizontal row of chips works for a handful of tags. With a hundred, the user scrolls sideways to
+find one, and tapping is the only way to link a tag.
 
-This plan:
+The feature:
 
 1. Makes the tag picker of a transaction work with tens to hundreds of tags: a searchable, browsable
    list, recent and frequent tags, a clear selection and creation from the search text.
@@ -63,7 +61,9 @@ This plan:
 11. After the update, a user who wrote "@dan" in old notes finds Dan on the People page, linked to those
     transactions, without doing anything.
 
-## 3. What exists today
+## 3. How tags worked before
+
+The starting point of the design in §4. File and widget names are those of that time.
 
 - **Tables** (`database/tables.dart`): `Tags` (`tagPk`, `name`, `colour`, `iconName`, `emojiIconName`,
   `order`, `archived`, `dateCreated`, `dateTimeModified`) and `TransactionToTagLinks` (`transactionPk`,
@@ -105,7 +105,7 @@ This plan:
 Every `SelectChips` in the app, grouped by whether its set can grow without bound (§4.8 takes the first
 two groups):
 
-| Place | Set | Select | Today |
+| Place | Set | Select | Before |
 |---|---|---|---|
 | Filter sheet | Accounts | multi | chips |
 | Filter sheet | Tags | multi | chips |
@@ -141,8 +141,7 @@ Both rows are the same widget, `BrowsableChips` (§4.8), with a different `Label
 labels the rows: the icon in the box says which is which, and the chips of a person show an `@`.
 
 - **Empty** (TP-06): with no tags, the tags row is one outlined line, "Add a tag", that opens the list
-  with an empty state. People is the same. A user who does not use people can switch the row off in
-  Settings › More › People visibility; the data stays (§12, question 8).
+  with an empty state. People is the same.
 - **A few** (TP-04, TP-05): selected chips first, then up to 8 suggestions, then the add chip. The box is
   always shown for tags and people, so that the search and creation are one tap away.
 - **Text scale 1.3** (TP-12): chips keep one line with an ellipsis past 60 % of the row's width, so a long
@@ -321,7 +320,7 @@ People behave as tags do, with `@`:
 | Filter sheet and Transactions search | row (TP-32) | row (TP-32) |
 | Transactions list header | none | none |
 | Summary and totals | the filter sheet's tags (`searchFilters.tagPks`) | `personPks` the same way |
-| Settings › Transactions list layout | "show tag icons" (today's switch) | "show people" (`transactionEntryShowPeople`, on by default) |
+| Settings › Transactions list layout | "show tag icons" | "show people" (`transactionEntryShowPeople`, on by default) |
 
 "Summary" means the filter sheet that Transactions search, Calendar, account details and the all-transactions
 summary page open (§12, question 15).
@@ -432,47 +431,19 @@ checkbox mode: nothing, it stays a single-select list.
 unselected ones, as `SelectChips` does. "All" and "None"-type first chips (the budget row has a null item)
 stay in the list as the first row.
 
-**Categories** (TP-36): the category strip gets the box from 8 categories. In the build, the sheet lists the strip's categories flat, with the strip's selection (the nesting of subcategories is not built). The sheet lists categories with
-their subcategories nested and ticks both levels with the semantics the strip has today (`selectedCategories`,
-`subcategoryPks`, "no subcategory").
+**Categories** (TP-36): the category strip gets the box from 8 categories. The sheet lists the strip's
+categories flat, with the strip's selection. The mockup nests the subcategories under their categories and
+ticks both levels (`selectedCategories`, `subcategoryPks`, "no subcategory"); that is not built.
 
-**Shared widget** (`lib/widgets/browsableChips.dart`), a thin shell over `SelectChips`, which keeps its
-behaviour for everything else:
+**Shared widgets.** `BrowsableChips` (`widgets/browsableChips.dart`) is a thin shell over `SelectChips`,
+which keeps its behaviour for everything else. It takes the arguments of `SelectChips`, and those of the sheet:
+the suggested items, the text at the end of a row, extra search text, groups, archived items, and how to
+create an item from the search text. `openItemPickerSheet` (`widgets/itemPickerSheet.dart`) opens the list
+from an `ItemPickerConfig`. A single-select list returns the picked item. A multi-select list applies each tap
+at once, so the row and the sheet read one state.
 
-```dart
-class BrowsableChips<T> extends StatelessWidget {
-  const BrowsableChips({
-    required this.items,
-    required this.getKey,        // stable key of an item, for search state and the sheet
-    required this.getLabel,
-    required this.getSelected,
-    required this.onToggle,      // multi-select: called for each tap in the row or the sheet
-    this.multiSelect = true,
-    this.title,                  // sheet title
-    this.browseFrom = browseChipsFrom,
-    this.alwaysBrowse = false,   // tags, people
-    this.selectedFirst = false,  // tags, people
-    this.suggested = const [],   // the most recently used, shown first in the sheet when not searching
-    this.getAvatar,
-    this.getEndInfo,             // right column of a sheet row: total, usage count
-    this.getSearchText,          // extra text to match (defaults to the label)
-    this.getSearchGroup,         // letter headers, archived sections
-    this.onLongPress,
-    this.onCreate,               // creates an item from search text; null hides the create row
-    this.createLabel,
-    this.autofocusSearch = false,
-    this.leadingIcon,            // the kind's icon in the box
-    this.extraWidgetAfter,
-    super.key,
-  });
-}
-
-// Opens the searchable list. Returns the selected keys after Done, or the chosen key for a single-select list.
-Future<R?> openItemPickerSheet<T, R>(BuildContext context, ItemPickerConfig<T> config);
-```
-
-`TagPicker` becomes `LabelPicker(kind: LabelKind.tag)` built on it. `selectWalletPopup` keeps its signature
-and builds `ItemPickerSheet<TransactionWallet>`.
+`TagPicker` and the rows of the transaction page (`NoteLabelRow`) are built on `BrowsableChips`, and
+`selectWalletPopup` on `ItemPickerSheet<TransactionWallet>`.
 
 ---
 
@@ -481,8 +452,7 @@ and builds `ItemPickerSheet<TransactionWallet>`.
 ### 5.1 Tables
 
 Tags keep their table. People and the two new tables follow the pattern of `Tags` and
-`TransactionToTagLinks`. Schema versions and log type values are assigned in build order when each
-step merges; the numbers here are placeholders.
+`TransactionToTagLinks`. They came with schema version 1005.
 
 ```dart
 // Cashcaval: a person, such as "Dan", tied to transactions with "@dan". Same shape as a tag.
@@ -537,8 +507,8 @@ class TransactionDismissedHashtags extends Table {
   `createLocalIndexes`, never exported ([storage-format.md](../storage-format.md) §2.3).
 - **No hit counters** and no stored usage counts: the counts are computed when a list opens (§6.5), which
   keeps machine writes out of rows the user edits.
-- `DeleteLogType` and `UpdateLogType`: `Person`, appended after the last value of the earlier
-  plans. People use the generic sync path (no `updateLogType`); only `DeleteLogType.Person` is needed.
+- `DeleteLogType` and `UpdateLogType`: `Person`, 26. People use the generic sync path (no
+  `updateLogType`); only `DeleteLogType.Person` is needed.
 
 ### 5.2 Delete rules
 
@@ -552,18 +522,17 @@ class TransactionDismissedHashtags extends Table {
 
 - `AllPeople`, like `AllTags` (`list`, `byTransactionPk`, `forTransaction`, `activeWith`), provided by
   `WatchAllPeople` after `WatchAllTags` in the startup chain ([architecture.md](../architecture.md)).
-- DAO methods per kind through the interface of §8: `watchAll`, `createOrUpdate`, `delete`,
-  `getPksOfTransactions`, `setTransactionLinks`, and for both kinds `getDismissed(transactionPks)`,
-  `setDismissed(transactionPk, kind, tokens)`.
+- The methods of each kind go through the interface of §8. For both kinds, `getDismissedTokens` and
+  `setDismissedHashtags` read and write the dismissals of a transaction.
 - `copyTransactionLabels` gives a copy the tags, people and dismissals of its original. Duplicating one or
   several transactions uses it, and so does the next instance of a repeating transaction. A split keeps the
   tags and people on the transaction it splits.
 - `setTransactionTags` and its person twin run in the same database transaction as the transaction's
-  save, together with `setDismissed`.
+  save, together with `setDismissedHashtags`.
 
 ### 5.4 The migration
 
-The next Cashcaval schema version (here 10xx) creates `people`, `transaction_to_person_links` and
+Schema version 1005 creates `people`, `transaction_to_person_links` and
 `transaction_dismissed_hashtags`, creates the local indexes, and writes two device-local flags in
 SharedPreferences, outside `userSettings`: `peopleFromNotesPending` and `tagsFromNotesOfferPending`. The
 schema step itself reads no notes. The offer for tags belongs to this migration, the one that adds the
@@ -584,8 +553,6 @@ upgrade ([backup-and-sync.md](backup-and-sync.md) §4.5) is the way back.
 **The tag popup** shows on the first home screen after that, when `tagsFromNotesOfferPending` is set and
 the scan finds candidates, and clears the flag whichever button is tapped. A device that syncs later runs
 its own migration, its own pass and its own check.
-
-The version table of [storage-format.md](../storage-format.md) §2.5 gains a row when the step merges.
 
 ---
 
@@ -702,7 +669,7 @@ One scanner serves two callers: the tag offer and the people pass of the migrati
 4. Return the groups.
 
 **The tag offer** (`kind = tag`) offers a candidate for creation when it appears in at least 2 transactions
-(§12, question 2). Tokens that match nothing and appear once are counted as ignored. `applyScan(selection)`
+(§12, question 2). Tokens that match nothing and appear once are counted as ignored. `applyTagScan`
 creates the ticked tags (name as first seen, no colour, `order` after the last), then writes the ticked
 links in chunks of 500 (`insertOrIgnore`), bumping each transaction's `date_time_modified` once, and
 records the run's journal (links added, tags created) in memory. Cancel stops after the current chunk.
@@ -867,30 +834,26 @@ abstract class Label {
   int get order;
 }
 
-class LabelKindSpec {
-  final LabelKind kind;
-  final String sigil;                  // '#', '@'
-  final String titleKey;               // "tags", "people"
-  final IconData icon;
-  // The store of the kind: watch, create, edit, delete, links of transactions, usage counts.
-  final LabelStore store;
-}
+// What differs between the kinds: the sigil ('#', '@'), the icons and the translation keys.
+class LabelKindSpec { … }
 
+// The store of one kind. TagStore and PersonStore implement it over their tables.
 abstract class LabelStore {
   Stream<List<Label>> watchAll();
+  Future<List<Label>> getAll();
   Future<Label> create(String name);
-  Future<void> update(Label label, {String? name, String? colour, String? icon, String? emoji, bool? archived});
+  Future<void> update(Label label, LabelChanges changes);
   Future<void> delete(String pk);
   Future<Map<String, List<String>>> pksOfTransactions(Iterable<String> transactionPks);
   Future<void> setTransactionLinks(String transactionPk, Iterable<String> pks);
   Future<Map<String, int>> usageCounts();
+  Future<List<String>> suggestedPks();
 }
 ```
 
-`TagStore` and `PersonStore` implement it over their tables. The widgets take a `LabelKind`:
-`LabelPicker`, `LabelChip` (the entry chip: `UserTagChip` for tags, the same drawing with `@` for people),
-`EditLabelsPage` (today's tags page, generalised), `EditLabelPopup`, `LabelFilterRow`. The parser
-(§6) and the bulk scan (§6.4) take a sigil and a list of labels.
+The code is in `struct/labels.dart`. The widgets take a `LabelKind`: `NoteLabelRow`, `LabelFilterRow`,
+`EditLabelsPage`, `EditLabelPopup`, and the entry chips (`UserTagChip` for tags, the same drawing with `@`
+for people). The parser (§6) and the bulk scan (§6.4) take a sigil and a list of labels.
 
 A person later becoming different (a phone number, an avatar photo, a default account, what is owed to them)
 adds columns to `People` and widgets that read `Person`; `Label` and `LabelStore` stay what they are, so
@@ -899,94 +862,19 @@ nothing for tags moves. Where a kind does not use the shared widget, it replaces
 
 ---
 
-## 9. Code plan
+## 9. Code and tests
 
-The feature is outside the build order. It needs only the shared plumbing (K0: the registry, Cashcaval's
-backup, the Export to Cashew hooks) and composite transactions, both built. It edits files other plans also
-touch (`addTransactionPage.dart`, `transactionFilters.dart`, `editWalletsPage.dart`, the filters of the
-list pages), so each milestone merges small and rebases on whatever has landed.
+Code paths are relative to `budget/lib/` and tests to `budget/`.
 
-| # | Milestone | Size | Needs |
-|---|---|---|---|
-| TP1 | Parser, matcher, search and draft (pure Dart) | M | |
-| TP2 | Tables, migration, DAO, sync, delete rules, local indexes, Export to Cashew step | M | TP1 for the token key |
-| TP3 | Shared label layer, People page, tags page search and menu, entries, More tile | M | TP2 |
-| TP4 | `BrowsableChips`, `ItemPickerSheet`, Select account search, the chevron on the inventoried lists | L | |
-| TP5 | Transaction page: tags and people rows, notes parsing UX, composite editor | L | TP1, TP3, TP4 |
-| TP6 | Old notes: the people pass, the tag offer (scan, preview, review, apply, undo, popup), CSV switch | M | TP1, TP2, TP3 |
-| TP7 | People in the filters, summary and list layout settings; text scale checks | S | TP3, TP4 |
-
-### TP1 Parser, matcher, search and draft
-
-- New: `lib/struct/hashtags.dart` (`foldKey`, `findHashtags`, `HashtagMatcher`, `searchItems`,
-  `HashtagDraft` with `reconcile`, `select`, `unselect`, `createFromToken`).
-- Tests (`test/hashtags_test.dart`): every row of the §4.3 table; `isValidLabelName` for letters of several scripts, digits, `_`, `-`, emoji, a sigil and an empty or blank name; the examples of §6.7; the caret's token
-  is not applied; names with spaces and `_`; Unicode (Romanian, CJK); the diacritics pass with one and with
-  two candidates; ties; archived; the 20-tag cap; dismissal: unselect, edit elsewhere, delete the text,
-  re-select; manual beats text; links and fragments ignored; `search` ordering and highlights.
-
-### TP2 Tables, migration, DAO, sync, export
-
-- `People`, `TransactionToPersonLinks`, `TransactionDismissedHashtags` in `database/tables.dart`, the
-  migration (§5.4), the regenerated schema files and migration test, `createLocalIndexes` entries.
-- DAOs; `AllPeople`; `syncedTables` entry; `SyncLog` and `sharedSync.dart` carry person links and
-  dismissals; delete cascades; `deleteOrphanTagLinks`.
-- `labelsExportStep` in the Cashew export steps.
-- Tests: the migration test from 1004 and from a Cashew v49 file; sync of two devices with a person, a
-  link and a dismissal, including a newer remote row replacing them and a delete; the backup round trip
-  lists the tables; the Export to Cashew test finds no people tables and no `@name` tags, keeps the notes
-  and the tag links, and shows the `lostKey` line; deleting a transaction removes its person links and dismissals.
-
-### TP3 Shared label layer, pages
-
-- `lib/struct/labels.dart` (§8), `LabelPicker`, `LabelChip`, `EditLabelsPage` with the search field, the count
-  and the menu, `EditLabelPopup` with colour, icon and the duplicate check, the People page and More
-  tile, entries with people chips, `WatchAllPeople`.
-- Tests: widget tests for the search field and the count; the menu; the duplicate refusal; the refusal of a name that starts with a symbol; a case-only edit
-  saved; the empty state; people chips after tag chips; text scale 1.3 at 360 dp.
-
-### TP4 Browsable lists
-
-- `lib/widgets/browsableChips.dart`, `lib/widgets/itemPickerSheet.dart`; `selectWalletPopup` rebuilt on it
-  with the search field; the chevron box on the lists of §4.8; `AccountFilterChips`; `SelectCategory`'s strip.
-- Tests: the box shows from 4 items and not below; the sheet searches, ticks and closes; a single-select
-  tap closes; a multi-select tap keeps it open and the row behind updates; "Select all shown" ticks
-  only the matches; the row scrolls to the first selected after Done; Select account has the search field from 6
-  accounts; layout tests at 360 dp, text scale 1.3 and 1.5 (no overflow, the box stays visible).
-
-### TP5 Transaction page
-
-- Rows, the notes box with the suggestion bar and the chips under it, the draft wired to the page's save
-  (`setTransactionTags`, the person twin, `setDismissed` in one transaction), the composite editor's
-  shared rows and the item sheet.
-- Tests: typing `#pebble burger ` selects the tag; unselecting keeps the text and saving stores the
-  dismissal; reopening keeps it off; editing the note elsewhere does not re-select it; deleting the text
-  drops the dismissal; a create chip creates only on tap; the suggestion bar inserts the name and a space; people
-  work alike; composite shared tags and per-item notes; a tap appends the name and the next tap takes it out
-  unless the note was edited, several taps come out from the end, a label the note names adds nothing, and
-  the setting turns it off; the unselected tags come most recently used first; the chips are 28 dp tall.
-
-### TP6 Old notes
-
-- `lib/struct/tagsFromNotes.dart` (§6.4), the people pass after the migration and its snackbar, the popup, the preview and review pages, the apply with chunks,
-  cancel, the in-session undo journal, the safety snapshot call, the menu entries, the CSV switch of
-  `importCSV.dart`.
-- Tests: the people pass on a database with `@` in notes (creates each name once with the most used spelling,
-  skips `@5pm`, links, never matches tags, is repeatable after an interruption, makes the same keys on two
-  databases, leaves `date_time_modified` alone, shows nothing without `@`); a database with 3,000 notes (some with each edge case) gives the counts of the preview; apply
-  writes the links and bumps `date_time_modified` of only those rows; unticking leaves a transaction alone;
-  Cancel keeps the finished chunks; Undo removes the links and the created entities (and keeps a created
-  tag the user has edited since); the popup shows once and only with candidates; the CSV switch links only
-  existing tags, never creates one and skips archived ones.
-
-### TP7 Filters and the rest
-
-- `personPks` in `SearchFilters` (the filter string, `clearSearchFilters`, the query at
-  `database/tables.dart` that selects by tag links), the Tags and People rows (`LabelFilterRow`: the
-  compact chips of the transaction page, the last rows above the text fields), the applied chips
-  (`@name`), the "Show people" switch of the list layout sheet.
-- Tests: the filter by person, by tag and by both; the filter's string round trip; the chip rows at text
-  scale 1.3.
+| Part | Code | Tests |
+|---|---|---|
+| TP1 Parser, matcher, search and draft | `struct/hashtags.dart` | `test/hashtags_test.dart` |
+| TP2 Tables, migration, sync, export | `database/tables.dart`, `struct/sharedSync.dart`, `struct/cashewExport.dart` | `test/migration_test.dart`, `test/people_sync_test.dart`, `test/copied_labels_test.dart`, `test/cashew_export_test.dart` |
+| TP3 Shared label layer, the tags and people pages | `struct/labels.dart`, `pages/editLabelsPage.dart`, `pages/editTagsPage.dart`, `pages/editPeoplePage.dart` | `test/labels_pages_test.dart`, `test/tags_test.dart` |
+| TP4 Browsable lists | `widgets/browsableChips.dart`, `widgets/itemPickerSheet.dart`, `widgets/selectCategory.dart` | `test/browsable_chips_test.dart` |
+| TP5 Transaction page | `struct/noteLabels.dart`, `widgets/noteLabelWidgets.dart`, `pages/addTransactionPage.dart`, `pages/compositeTransactionPage.dart` | `test/note_labels_test.dart`, `test/note_labels_pages_test.dart` |
+| TP6 Old notes, the CSV switch | `struct/tagsFromNotes.dart`, `pages/tagsFromNotesPage.dart`, `struct/csvNoteLabels.dart`, `widgets/importCSVNoteLabels.dart` | `test/tags_from_notes_test.dart`, `test/tags_from_notes_pages_test.dart` |
+| TP7 Filters, chips in lists | `pages/transactionFilters.dart`, `widgets/transactionEntry/transactionEntryTag.dart` | `test/people_filters_test.dart` |
 
 ---
 
@@ -1012,10 +900,9 @@ backups, in the export only as text in the notes, and nowhere else. Nothing here
 | A `@word` in an old note that is no name (`@home`) | An unwanted person, created without an offer | Only a word with a letter that starts a word outside links counts; deleting a person is one tap on the People page; the `pre-upgrade-…` snapshot is the way back |
 | The people pass on a very large database | A slow first start | The SQL filter reads only notes with `@`, in chunks of 500; the loading screen stays up, and an interrupted pass resumes |
 
-## 12. Open questions
+## 12. Questions and decisions
 
-> The user has decided every question; the decision is recorded under each one, with the changes the user
-> asked for. The milestone in brackets is the first one that depends on the answer.
+> The part in brackets is the first one that depends on the decision.
 
 1. **People in Export to Cashew [TP2].** **Decision:** people are not exported, and neither are tags
    made from them. The notes keep their `#` and `@` text, and the export popup lists the loss (§7.1). Cashew
@@ -1034,8 +921,8 @@ backups, in the export only as text in the notes, and nowhere else. Nothing here
    no new log type is needed and a newer remote row replaces them as one unit.
 7. **Tags row order [TP5].** **Decision:** selected first, then the most recently used, then the rest; the
    other lists keep their order and scroll to the selection.
-8. **Hiding People [TP3].** **Decision:** a setting, on by default, in More › People. Off hides the row, the
-   page's tile and the `@` parsing, and keeps the data.
+8. **Hiding People [TP3].** **Decision** (not built)**:** a setting, on by default, in More › People. Off
+   hides the row, the page's tile and the `@` parsing, and keeps the data.
 9. **Undo after a restart [TP6].** **Decision:** Undo covers the session; the `pre-tags-…` safety snapshot is the way back
    afterwards. A persistent journal would store up to a link per row.
 10. **Duplicate names [TP3].** **Decision:** the editor refuses a name equal to another's ignoring case;
@@ -1049,14 +936,14 @@ backups, in the export only as text in the notes, and nowhere else. Nothing here
 14. **Archived tags in notes [TP1].** **Decision:** a chip offers them; they are never selected without a tap.
 15. **"Summary" filters [TP7].** **Decision:** the filter sheet of Transactions search, Calendar and account
     details. It is the filter UI of the all-transactions summary page too, so one change covers them.
-16. **Categories strip [TP4].** **Decision:** gets the box from 8 categories; its sheet nests subcategories.
+16. **Categories strip [TP4].** **Decision:** gets the box from 8 categories; its sheet nests subcategories
+    (the nesting is not built).
 17. **Composite items [TP5].** **Decision:** the composite note's hashtags become shared tags and people of
     every item; an item's note affects that item only.
 18. **Existing `@names` [TP6].** **Decision:** `@` people and `#` tags do not mix. The first migration or
     upgrade reads the `@names` of existing notes and adds them as people automatically (§4.7, §6.4). Tags
     that happen to be named "@name" stay tags; nothing converts them.
-19. **Numbering [TP2].** **Decision:** schema version and log type are assigned in build order when
-    the step merges; the numbers in this plan are placeholders.
+19. **Numbering [TP2].** **Decision:** schema version 1005 and log type 26.
 20. **First character of a name [TP1].** **Decision:** a tag or person name starts with a letter or a number,
     in any script, and nothing else. The editors refuse other starts, the list offers no create row for them,
     and the parser reads no token that starts with a symbol (§6.1). Old names that start with a symbol keep

@@ -3,7 +3,7 @@
 Cashcaval is built from Cashew's last public source (**5.4.3+416**, the `upstream` remote's `main` at
 `9cfbe50c`) plus its own changes. This document describes how the app is put together and, where
 Cashcaval changed it, how it differs from the 5.4.3 source. Storage, sync and backups are in
-[storage-format.md](storage-format.md). Cashcaval's own features have their plans in
+[storage-format.md](storage-format.md). Cashcaval's own features are described in
 [features/README.md](features/README.md).
 
 Paths are relative to `budget/`.
@@ -15,10 +15,10 @@ Paths are relative to `budget/`.
 | | 5.4.3 (source) | Cashcaval |
 |---|---|---|
 | Language / UI | Dart + Flutter, Material, single codebase for Android, iOS and web | Same, on Flutter 3.50 |
-| Persistence | drift 2.14 on SQLite; SharedPreferences | drift 2.36 on SQLite, schema 1004 ([storage-format.md §2.5](storage-format.md#25-cashcavals-schema-versions)); sqlite3 WASM in the browser; SharedPreferences; `flutter_secure_storage` for secrets |
-| State | Global `appStateSettings` map, global `database`, GlobalKeys, two `StreamProvider`s, drift streams in `StreamBuilder`s | Same, with more app-wide watchers (tags, dated exchange rates, composites, links) |
+| Persistence | drift 2.14 on SQLite; SharedPreferences | drift 2.36 on SQLite, schema 1005 ([storage-format.md §2.5](storage-format.md#25-cashcavals-schema-versions)); sqlite3 WASM in the browser; SharedPreferences; `flutter_secure_storage` for secrets |
+| State | Global `appStateSettings` map, global `database`, GlobalKeys, two `StreamProvider`s, drift streams in `StreamBuilder`s | Same, with more app-wide watchers (tags, people, dated exchange rates, composites, links) |
 | Cloud | google_sign_in + googleapis (Drive, Gmail); Firebase core/auth/firestore | google_sign_in 7 + googleapis with Drive scopes only (`drive.appdata`, `drive.file`), the Google Picker, and Cashcaval's own server for the web app's sign-in ([google-cloud-setup.md §6](google-cloud-setup.md#cashcavals-server)). No Firebase |
-| Native Android | Empty `MainActivity` (Kotlin); 4 home_widget providers; `notification_listener_service` plugin | Kotlin in `me.cvjd.cashcaval`: its own notification listener service, an exported broadcast receiver for automation apps (`UriReceiver`), a background worker, **10 home-screen widget providers** with a configure screen for the budget widget, the Google Picker, and a Keystore signer for Enable Banking |
+| Native Android | Empty `MainActivity` (Kotlin); 4 home_widget providers; `notification_listener_service` plugin | Kotlin in `me.cvjd.cashcaval`: its own notification listener service, an accessibility service that scans bank apps, an exported broadcast receiver for automation apps (`UriReceiver`), a background worker, **10 home-screen widget providers** with a configure screen for the budget widget, the Google Picker, and a Keystore signer for Enable Banking |
 | Platforms in repo | `android/`, `ios/`, `web/` (no desktop folders) | Android and web are built and released. `ios/` is kept but not set up ([google-cloud-setup.md §9](google-cloud-setup.md#9-later-ios)) |
 
 ---
@@ -49,8 +49,8 @@ background jobs while Cashcaval is closed: reading queued notifications and fetc
 
 `MaterialApp.builder` wraps the app in: `OnAppResume → InitializeBiometrics → InitializeAppLinks →
 WatchForDayChange → WatchSelectedWalletPk → WatchAllWallets`. 5.4.3 also has
-`InitializeNotificationService`. Cashcaval adds `WatchAllTags → WatchDatedRates → WatchAllComposites →
-WatchAllLinks`.
+`InitializeNotificationService`. Cashcaval adds `WatchAllTags → WatchAllPeople → WatchDatedRates →
+WatchAllComposites → WatchAllLinks`.
 
 Work after the first frame happens in `PageNavigationFrameworkState.initState`
 (`lib/widgets/navigationFramework.dart`):
@@ -133,9 +133,10 @@ serves the same links under `/app/`.
 | `lib/colors.dart` | Themes, `AppColors` extension, `HexColor` |
 | `lib/functions.dart` | Money/date formatting, routing helpers, `getPlatform()`, `openUrl`, clipboard |
 | `lib/database/` | drift `tables.dart` (+ `.g.dart`), `externalTables.dart` and its DAO, `schema_versions.dart`, `cashewSchemaV49.dart` (Cashew's v49 tables for Export to Cashew), `platform/{native,web,shared}.dart`, default data, demo data |
-| `lib/struct/` | Non-UI logic: settings, defaults, currency/exchange rates (with dated rates), languages, notifications, biometrics, quick actions, Drive sync and backups, attachment upload, recurrence, icons, logging, app links and the automation receiver, composites, links, rename rules, secrets |
-| `lib/struct/external/` | External accounts: statement import (CSV, XLSX, PDF), notification sources and templates, Enable Banking (`enableBanking/`), per-bank statement parsers (`issuers/`), the merge and matching engine, the review queue |
+| `lib/struct/` | Non-UI logic: settings, defaults, currency/exchange rates (with dated rates), languages, notifications, biometrics, quick actions, Drive sync and backups, attachment upload, recurrence, icons, logging, app links and the automation receiver, composites, links, rename rules, tags and people, secrets |
+| `lib/struct/external/` | External accounts: statement import (CSV, XLSX, PDF), notification sources and templates, Enable Banking (`enableBanking/`), the app scan (`scan/`), per-bank statement parsers (`issuers/`), the merge and matching engine, the review queue |
 | `lib/struct/gemini/` | The Gemini client, requests, settings and prompts (the built-in system prompts and the user's own), used only on request with the user's own key |
+| `lib/struct/diagnostics/` | The encrypted files a user can send to the developers ([diagnostics.md](diagnostics.md)) |
 | `lib/widgets/` | Reusable UI: page/popup frameworks, transaction rows, CSV and DB import/export, Export to Cashew, account and backup UI, app links, widget launch, notification settings, rating popup |
 | `lib/pages/` | Screens (below); `pages/external/` and `pages/renameRules/` hold the external-account and rename-rule screens |
 | `lib/modified/` | Forked Flutter widgets |
@@ -151,10 +152,10 @@ Notifications; Edit Home; Accounts & Backup; Exchange Rates; About; Debug; Activ
 Bill Splitter. 5.4.3 also has Premium, Auto-transactions (e-mail and notification, debug-only) and the
 scanner-template editor; Cashcaval edits notification templates in its external-account screens.
 
-Cashcaval adds, among others: Tags, Calendar, Pinned Transactions, Transfer Balance and Correct Balance
+Cashcaval adds, among others: Tags, People, Calendar, Pinned Transactions, Transfer Balance and Correct Balance
 pages, Add Transaction Steps (input prompts), composite transactions with receipt review, external
-accounts with their review queue, merchant rename rules, Gemini settings with editable prompts, and Prompt Preview. The
-plans for Cashcaval's own features are in [features/README.md](features/README.md).
+accounts with their review queue, merchant rename rules, Gemini settings with editable prompts, and Prompt
+Preview. [features/README.md](features/README.md) lists the documents of these features.
 
 ---
 
@@ -166,6 +167,7 @@ plans for Cashcaval's own features are in [features/README.md](features/README.m
 | Biometric lock | `local_auth`, whole-app gate, `requireAuth` | `requireAuth` turns the lock on and `authType` picks when it asks: on launch, or also after one or five minutes away |
 | Purchases | `in_app_purchase`. Pro = `purchaseID != null`. Unlocks multiple budgets, multiple goals/loans, past budget periods | None. Cashcaval has no Pro tier |
 | Notification listener | Plugin `notification_listener_service`, debug-only | Cashcaval's own `NotificationListenerService`. It keeps the notifications of the apps the user allows, which feed external accounts through notification templates. Cashew's scanner templates are converted to them |
+| App scan | — | An accessibility service (`CashcavalScanService`) reads the transaction list of the bank app the user picks, only while the user runs a scan |
 | E-mail parsing | Gmail API, debug-only | Removed. Cashcaval requests no Gmail scope |
 | Shared budgets | Firestore, debug-only | Removed with Firebase (the columns remain in the schema) |
 | Background work | — | A worker runs queued notifications and bank fetches while Cashcaval is closed |

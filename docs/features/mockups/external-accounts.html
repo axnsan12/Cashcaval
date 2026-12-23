@@ -95,9 +95,9 @@ h2.section { font-size: 17px; margin: 36px 0 14px; color: var(--text); }
 <body>
 <h1 class="gallery">External accounts</h1>
 <p class="gallery-note">Mockups for <a class="link" href="../external-accounts.md">external-accounts.md</a>. Each screen has an
-id (EA-nn) that the plan cites. Banks, merchants, people and amounts are invented; Splitwise, Trading 212, XTB and
-Tradeville are real services, named as examples of API sources. API sources come in the last milestone; until a
-service's adapter ships, EA-43 lists it as "Coming later". Source badges:
+id (EA-nn) that the document cites. Banks, merchants, people and amounts are invented; Splitwise, Trading 212,
+XTB and Tradeville are real services, named as examples of API sources. No API source is built yet; until a
+service's adapter ships, it shows as "Coming later". Source badges:
 <span class="chip tag blue">Bank</span> Enable Banking, <span class="chip tag">Notif</span> notification,
 <span class="chip tag green">PDF</span> statement (<span class="chip tag green">CSV</span> or
 <span class="chip tag green">XLSX</span> for spreadsheet statements), <span class="chip tag violet">Scan</span> app scan, <span class="chip tag teal">API</span> another
@@ -220,7 +220,7 @@ statement</span>, <span class="expense">⚠ Conflict</span>, <span class="faint"
     </div>
     <div class="caption"><b>EA-04 External accounts.</b> Settings → Tools and extras. Every external account, the Cashcaval
     account it mirrors, its sources and health. "Review all" opens the combined queue (EA-24). The Splitwise RON and
-    Trading 212 rows show how API accounts look once their adapters ship, in the last milestone.</div>
+    Trading 212 rows show how API accounts look once their adapters ship.</div>
   </div>
 
   <!-- EA-05 -->
@@ -836,7 +836,7 @@ Repayment · 13 Dec · +700.00 RON</div>
       </div>
     </div>
     <div class="caption"><b>EA-43 Other API.</b> One adapter per service, all behind the same source kind and the
-    <span class="chip tag teal">API</span> badge. API sources are the last milestone: every service, Splitwise
+    <span class="chip tag teal">API</span> badge. No API source is built yet: every service, Splitwise
     included, reads "Coming later" and can't be chosen until its terms are checked and its adapter ships (EA-20 shows
     the setup then). Each adapter says what it reads, whether its history is complete, and which balance it
     reports.</div>
@@ -867,8 +867,8 @@ Repayment · 13 Dec · +700.00 RON</div>
     </div>
     <div class="caption"><b>EA-20 API setup, Splitwise.</b> Rows are each expense's net share for the user, and
     settle-ups. The balance check compares with the net Splitwise balance. A 401 later asks for a new key. Other
-    providers have the same shape: key, what it found, which Cashcaval account it mirrors. This screen comes with the API
-    milestone, once Splitwise's API terms are checked; its API appears to need a paid Splitwise plan.</div>
+    providers have the same shape: key, what it found, which Cashcaval account it mirrors. This screen comes
+    once Splitwise's API terms are checked; its API appears to need a paid Splitwise plan.</div>
   </div>
 
 </div>

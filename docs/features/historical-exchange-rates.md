@@ -1,13 +1,10 @@
 # Historical exchange rates
 
-Status: plan. Milestone M4 (Cashcaval's own features), build step 2 in
-[README.md](README.md#build-order). Mockups:
+Status: built. Mockups:
 [mockups/historical-exchange-rates.html](mockups/historical-exchange-rates.html), screens 1–9.
 
 Paths are relative to `budget/lib/` unless they start with `docs/` or `test/`. Exchange rates and
-amounts in this file are invented, chosen to be easy to check by hand. Schema version numbers in this
-plan are placeholders: versions are assigned in build order when each step merges
-([README.md](README.md#build-order)). This plan adds no log types.
+amounts in this file are invented, chosen to be easy to check by hand.
 
 ## Goal
 
@@ -234,8 +231,7 @@ A tap opens the **Exchange Rate** sheet (screens 4 and 8):
   amount in the rate's currency: "In EUR budgets −20.00 EUR".
 - Buttons "Use Rate of the Day" and "Set". Set stores the rate with origin `user`. Use Rate of the Day
   clears the rate and stores origin `user` with no rate, so a later statement does not write one.
-- A composite transaction shows the line once, under its total; its items share the rate (composite
-  plan, step 3).
+- A composite transaction shows the line once, under its total; its items share the rate.
 
 ### Budgets in their own currency (screens 5, 6)
 
@@ -338,9 +334,8 @@ On `Transactions`:
 enum FixedRateOrigin { user, statement }
 ```
 
-`setFixedRate` in `struct/exchangeRateHistory.dart` is the one writer of the three columns. The three
-columns are shared fields of a composite once composites exist; the composite step extends
-`setFixedRate` so that a write to an item covers every item (composite plan, invariant 1).
+`setFixedRate` in `struct/exchangeRateHistory.dart` is the one writer of the three columns. They are
+shared fields of a composite, so a write to an item covers every item (composite plan, invariant 1).
 
 Settings keys:
 
@@ -349,19 +344,18 @@ Settings keys:
 
 The primary key index on (`currency`, `day`) serves the lookups below; no other index is needed.
 
-Custom rates and their history live in K0's synced `custom_rates` table
+Custom rates and their history live in the synced `custom_rates` table
 ([backup-and-sync.md §4.1](backup-and-sync.md#41-synced-tables-for-data-settings)): one row per
-currency and day a value applies from, with `unitsPerUsd` (`null` marks a removal). K0 moves Cashew's
-`customCurrencyAmounts` into it, dated the day of the move, on upgrade and after an import.
+currency and day a value applies from, with `unitsPerUsd` (`null` marks a removal). Cashew's
+`customCurrencyAmounts` move into it, dated the day of the move, on upgrade and after an import.
 
 ### Schema version and migration
 
-- This plan uses **1000**, the first Cashcaval version, because the build order puts it first. The number
-  is a placeholder (see the top of this file).
+- Dated rates came with schema version 1001.
 - Step:
 
   ```dart
-  from49To1000: (m, schema) async {
+  from1000To1001: (m, schema) async {
     await m.createTable(schema.exchangeRates);
     await m.addColumn(schema.transactions, schema.transactions.exchangeRate);
     await m.addColumn(schema.transactions, schema.transactions.exchangeRateCurrency);
@@ -387,7 +381,7 @@ separate "Export to Cashew" action. Nothing else has to stay Cashew-compatible.
 - **Cashcaval's CSV export** adds `exchange rate`, `exchange rate currency` and `exchange rate origin` at
   the end, filled only where set. Cashcaval's CSV import reads them back. The cache is not in the CSV, and
   neither is the amount in the primary currency, which depends on the primary currency.
-- **Export to Cashew** (the transform of shared step K0) drops `exchange_rates` and the three columns.
+- **Export to Cashew** drops `exchange_rates` and the three columns.
   A fixed rate is folded into the note: a line "Fixed rate: 1 EUR = 4.9730 RON" or "Statement rate:
   1 EUR = 5.0900 RON" is appended, written as the sheet shows it, and the note is cut to 500
   characters. A row with origin `user` and no rate adds nothing. Budgets keep their account, so Cashew
@@ -427,81 +421,27 @@ stays; each flow query takes the currency of its total, `to`, which is the prima
 budget queries. For an account in currency `C`, the sum is `SUM(amount)` when `C` is `to`, and
 otherwise:
 
-```dart
-// Returns units of `currency` per US dollar on `day`. A custom value in force on that day wins;
-// else that day's snapshot, else the nearest earlier day's, else the nearest later day's, else
-// today's rate.
-Expression<double> unitsPerUsdOn(String currency, Expression<String> day) {
-  Expression<double> nearest({required bool earlier}) =>
-      subqueryExpression<double>(selectOnly(exchangeRates)
-        ..addColumns([exchangeRates.unitsPerUsd])
-        ..where(exchangeRates.currency.equals(currency) &
-            (earlier
-                ? exchangeRates.day.isSmallerOrEqual(day)
-                : exchangeRates.day.isBiggerThan(day)))
-        ..orderBy([
-          OrderingTerm(
-              expression: exchangeRates.day,
-              mode: earlier ? OrderingMode.desc : OrderingMode.asc)
-        ])
-        ..limit(1));
-  Expression<double> dated = coalesce([
-    nearest(earlier: true),
-    nearest(earlier: false),
-    Constant(getCurrencyExchangeRate(currency)),
-  ]);
-  // Newest first. A null value is a removal: dated rates from that day.
-  List<CustomRateChange> changes = customRateChanges(currency);
-  if (changes.isEmpty) return dated;
-  return CaseWhenExpression(
-    cases: [
-      for (CustomRateChange change in changes)
-        CaseWhen(day.isBiggerOrEqualValue(change.from),
-            then: change.unitsPerUsd == null
-                ? dated
-                : Constant(change.unitsPerUsd!)),
-    ],
-    orElse: hasSnapshots(currency) ? dated : Constant(changes.last.unitsPerUsd ?? 1.0),
-  );
-}
+- `unitsPerUsdSql(currency, day)`: units of a currency per US dollar on a day. A custom value in force on
+  that day wins. Otherwise it takes that day's snapshot, else the nearest earlier one, else the nearest
+  later one, else today's rate. A removed custom value returns to the dated rates from its day on. A
+  currency that has custom values and no snapshots uses its earliest value before that value's day.
+- `rateSql(from, to, day)`: the rate between two currencies, `1.0` when they are the same.
+- `convertedAmountSql(table, accountCurrency, to)`: the amount of each row in `to`, on the day it counts
+  on. A fixed rate wins: straight to `to` when it is in `to`, else onward at the day's rate from its
+  currency.
+- `localDaySql` is `date(<seconds>, 'unixepoch', 'localtime')`, the date the user sees. With
+  `attributeLinked`, `countsOnDaySql` takes the date of the transaction a linked row is linked to.
+- `flowAmount` wraps these for a query over one account: the amount expression, and the factor for the
+  summed total when dated rates are off. `anyAccountAmountIn` does the same for rows of any account.
 
-// Returns the rate from `from` to `to` on `day`.
-Expression<double> rateExpr(String from, String to, Expression<String> day) =>
-    from == to
-        ? const Constant(1.0)
-        : unitsPerUsdOn(to, day) / unitsPerUsdOn(from, day);
+The builders are in `database/datedRatesSql.dart`. `struct/datedRates.dart` implements the same rules in
+memory, and `test/dated_rates_sql_test.dart` checks that the two agree.
 
-// Returns the amount of each row converted to `to` on the day it counts on. Callers skip accounts
-// whose currency is `to`: their sum is SUM(amount), and a fixed rate on them is not used.
-Expression<double> convertedAmount(
-    $TransactionsTable tbl, String accountCurrency, String to) {
-  Expression<String> day = localDayOf(countsOnDate(tbl));
-  return tbl.amount *
-      CaseWhenExpression(
-        cases: [
-          CaseWhen(tbl.exchangeRate.isNotNull(),
-              then: tbl.exchangeRate * fixedRateOnward(tbl, to, day)),
-        ],
-        orElse: rateExpr(accountCurrency, to, day),
-      );
-}
-```
-
-- `localDayOf` is `date(<seconds>, 'unixepoch', 'localtime')`, the date the user sees.
-- `countsOnDate` comes from linked transactions (build step 4); until that step it is
-  `tbl.dateCreated`.
-- `fixedRateOnward` is 1 when `exchange_rate_currency` is `to`; otherwise a `CASE` over the currencies
-  in use picks `rateExpr(that currency, to, day)`. The common cases, a fixed rate to the primary
-  currency in a primary-currency total and a statement rate to a budget's currency in that budget,
-  need no subquery.
-- `customRateChanges` reads `custom_rates`; `hasSnapshots` is false for a currency the API does not
-  know. A change to `custom_rates` rebuilds the streams, since drift watches the table.
-- The query sums `convertedAmount(...)` instead of `amount`, and the `× amountRatioToPrimaryCurrency`
-  in `.map` goes away for those queries. With `exchangeRatesByDate` off, the sum stays `SUM(amount)`
-  and `.map` multiplies by today's ratio from `C` to `to` (`amountRatioFromToCurrency`).
+- With `exchangeRatesByDate` off, the sum is `SUM(amount)`, and the total takes today's ratio from `C` to
+  `to`.
 - Balance queries keep `SUM(amount) × today's ratio`.
-- Drift adds a subquery's tables to the tables a stream watches, so a stream re-runs when rates are
-  inserted. FX4 checks this with a test; if it does not hold, the queries pass `readsFrom` explicitly.
+- The expressions name the rate tables in `watchedTables`, so a stream re-runs when rates are inserted or a
+  custom rate changes.
 
 ### Budgets in their own currency
 
@@ -682,7 +622,7 @@ Future<bool> clearStatementRate(String transactionPk);
   call writes nothing and returns `implausible`.
 - One database transaction, with a fresh `date_time_modified`, so the rate syncs like any edit.
 
-What the external accounts plan does with it (its EA5 milestone):
+What external accounts do with it:
 
 - Calls `applyStatementRate` when a mapping is confirmed, created or made automatically, and when the
   merged amounts of a mapped external transaction change, such as a booked row replacing a pending
@@ -696,111 +636,26 @@ What the external accounts plan does with it (its EA5 milestone):
 
 - **External accounts.** `applyStatementRate` and `clearStatementRate` above. Soft currency matches
   (external plan §7.2.1) use `DatedRates.rateOn(day, from, to)`.
-- **Composite transactions** (build step 3, after this one). The three rate columns are shared fields
-  of a composite. The composite step extends `setFixedRate` so a write to an item covers every item,
-  and shows the rate line once under a composite's total. A paired leg in another currency keeps its
-  own amount, as a transfer's legs do.
-- **Linked transactions** (build step 4). A linked row converts at the rate of `countsOnDate`, its
+- **Composite transactions.** The three rate columns are shared fields of a composite: `setFixedRate` on an
+  item covers every item, and the rate line shows once under a composite's total. A paired leg in another
+  currency keeps its own amount, as a transfer's legs do.
+- **Linked transactions.** A linked row converts at the rate of `countsOnDate`, its
   purchase's date when it counts with the purchase.
 
-## Code plan
+## Code and tests
 
-### FX1 — Schema
+Code paths are relative to `budget/lib/` and tests to `budget/`.
 
-- `ExchangeRates`, `ExchangeRateSource`, the three columns, `FixedRateOrigin`; settings keys
-  `exchangeRatesByDate`, `exchangeRatesByDateExplained`. Custom rates come from K0's `custom_rates`.
-- Migration, dumps, regenerated schema code; seeding today's row after the migration.
-- The Export to Cashew transform (K0 hook): drop the table and columns, fold fixed rates into the note.
-- Tests: `test/migration_test.dart` 49 → 1000 (placeholder) with data kept; the seeded row; a Cashcaval
-  backup keeps the table and the three columns; Export to Cashew holds neither, and a fixed-rate row's
-  note ends with its rate line; a Cashew v49 fixture imports with null columns and dated custom
-  values.
-
-### FX2 — Fetching
-
-New `struct/exchangeRateHistory.dart`:
-
-- `currenciesInUse(db)`, `daysNeeded(db, primary)`, `missingDays(db)`.
-- `fetchSnapshot(day, {http.Client client})` with the fallback URL; `storeSnapshot(day, rates,
-  currencies)`.
-- `backfill({int maxDays = 60, onProgress, shouldCancel})`, four at a time, newest first.
-- `getExchangeRates` also writes today's row.
-- Tests, with a fake `http.Client`: primary URL, fallback after a failure, a 404 for a day before the
-  first snapshot (stored as nothing, no retry loop), the cap, cancel, only currencies in use stored.
-  `daysNeeded` includes the RON days inside a EUR budget's periods and one day per month for the
-  graph.
-
-### FX3 — Rates in memory and fixed-rate writes
-
-- `DatedRates` with `unitsPerUsdOn`, `rateOn(day, from, to)`, `isExact(currency, day)` and the custom
-  history; the stream provider; optional `on:` date and `to:` currency in
-  `amountRatioToPrimaryCurrency` and `amountRatioToPrimaryCurrencyGivenPk`, used only when the setting
-  is on.
-- `setFixedRate(transactionPk, rate, currency, origin)`, `applyStatementRate`, `clearStatementRate`.
-- Tests: exact day, earlier, later, none; a custom value before and after its day, a removal, a
-  currency the API does not know; primary currency; fixed rate to the total's currency and onward.
-  Statement rates: written, unchanged, replaced by a newer statement rate, `keptUserRate` for a user
-  rate and for origin `user` with no rate, `notApplicable`, `implausible`; `clearStatementRate`
-  leaves a user rate.
-
-### FX4 — Totals in SQL and budgets in their own currency
-
-- `unitsPerUsdOn`, `rateExpr`, `convertedAmount`, `fixedRateOnward`, `localDayOf` in
-  `database/tables.dart`.
-- Change the flow queries and give them `to`: `watchTotalOfBudget`,
-  `watchTotalSpentInEachCategoryInTimeRangeFromCategories`, `watchTotalWithCountOfWallet` (flow uses),
-  the category limit totals, the Summary's income and expense totals, past budget periods. Balance
-  queries keep `SUM(amount) × today's ratio`.
-- Budget screens in the budget's currency: `pages/budgetPage.dart`, `widgets/budgetContainer.dart`,
-  `pages/pastBudgetsPage.dart`, `pages/editBudgetLimitsPage.dart`, `widgets/categoryLimits.dart`,
-  `widgets/categoryEntry.dart`, `struct/homeScreenWidgets.dart`. Category limits in another currency
-  at the period's last day.
-- Tests, in-memory database: examples 1, 2, 3 (with and without the statement rate) and 6 as
-  fixtures; the stream re-runs after rates are inserted and after a custom value changes; setting off
-  gives today's numbers, with budgets still in their own currency; an account in the primary currency
-  is unaffected; a budget in the primary currency gives the same total as the Summary over its period.
-- Performance check: 50,000 transactions in two foreign accounts, a yearly category breakdown under
-  200 ms on the emulator. If it is slower, group by day in SQL and multiply in Dart with `DatedRates`
-  instead, which keeps the same results.
-
-### FX5 — Conversions in widgets and the net worth graph
-
-- `transactionEntries.dart` day totals, `TransactionEntryAmount`, the selection total
-  (`selectedTransactionsAppBar.dart`), the add page's converted line, `homePageLineGraph.dart`'s
-  `calculatePoints` (with `DatedRates` and the target currency in `CalculatePointsParams`).
-- The net worth mode: the per-currency starting balances query and the running balances in
-  `calculatePoints`.
-- Tests: `calculatePoints` with two days at different rates; the net worth mode on example 5 (the Dec
-  31 point is 13,064.00, the last point 17,100.00, equal to net worth); with past amounts ignored it
-  accumulates flows; a budget graph in EUR; a widget test for a row's converted amount.
-
-### FX6 — UI
-
-- The "Rates by Date" card and download flow on the Exchange Rates page; the custom value's start day
-  and its dialog line.
-- The rate line and the Exchange Rate sheet on the add page: rate of the day, user and statement
-  rates, the primary-currency variant.
-- The ⓘ and "How This Total Is Converted" sheet on the budget page and the Summary page
-  (`pages/budgetPage.dart`, `pages/walletDetailsPage.dart`), fed by a query that returns per-currency
-  sums, rate ranges, fixed-rate counts and an approximate count; the amber ⓘ.
-- The one-time card on the home page.
-- Translations (en, ro).
-- Tests: widget tests for the sheet's two fields (rate ↔ amount), the "from statement" tag, an edit
-  that turns a statement rate into a user rate, Use Rate of the Day storing origin `user`; the card's
-  states; the explanation sheet for a EUR budget with RON spending and for a RON Summary; the home card
-  shows once, and again after a Cashew import.
-
-### FX7 — Sync of the cache
-
-- Copy missing `exchange_rates` rows after the merge in `SharedSync.run`.
-- Test in `test/shared_sync_test.dart`: device A downloads, device B receives the rows without an
-  upload of its own.
-
-### FX8 — CSV
-
-- The three columns in `widgets/exportCSV.dart` and `widgets/importCSV.dart`.
-- Tests: a Cashcaval CSV export → import round trip keeps user and statement rates; a Cashew CSV imports
-  with null columns.
+| Part | Code | Tests |
+|---|---|---|
+| FX1 Schema 1001 | `database/tables.dart` | `test/migration_test.dart` |
+| FX2 Fetching and the cache; writing fixed and statement rates | `struct/exchangeRateHistory.dart` | `test/exchange_rate_history_test.dart` |
+| FX3 Rates in memory | `struct/datedRates.dart` | `test/dated_rates_test.dart` |
+| FX4 Totals in SQL, budgets in their own currency | `database/datedRatesSql.dart`, `database/tables.dart` | `test/dated_rates_sql_test.dart`, `test/dated_totals_test.dart` |
+| FX5 The net worth graph | `pages/homePage/homePageLineGraph.dart` | `test/dated_line_graph_test.dart` |
+| FX6 "Rates by Date", the rate line and sheet, "How This Total Is Converted", the home card | `widgets/ratesByDateCard.dart`, `pages/exchangeRatesPage.dart`, `widgets/transactionExchangeRate.dart`, `widgets/totalConversionSheet.dart`, `pages/homePage/homePageRatesByDateCard.dart` | `test/rates_by_date_ui_test.dart` |
+| FX7 Sync of the cache | `struct/sharedSync.dart` | `test/shared_sync_test.dart` |
+| FX8 CSV | `widgets/exportCSV.dart`, `widgets/importCSV.dart` | None of its own |
 
 ## Risks
 
@@ -808,8 +663,8 @@ New `struct/exchangeRateHistory.dart`:
   download, and budgets in another currency switch to that currency. The one-time card on the home
   page says why; balances do not change.
 - **Query cost.** Each foreign-currency row runs up to four indexed subqueries; a budget in another
-  currency adds them for its primary-currency rows. Fine for thousands of rows; FX4 measures 50,000
-  and has a fallback.
+  currency adds them for its primary-currency rows. Fine for thousands of rows. If it becomes slow, a query can
+  group by day in SQL and convert in Dart with `DatedRates`, with the same results.
 - **History before March 2024** is approximate (rule 5). With no second source, these totals stay
   marked.
 - **The API is a free third-party service** with no service level. The fallback host helps; the cache
@@ -827,9 +682,7 @@ New `struct/exchangeRateHistory.dart`:
 - **Time zones.** The day is the transaction's local date; the snapshots are dated by the API's day.
   At most one day off around midnight, which moves a rate by a fraction of a percent.
 
-## Open questions
-
-All nine are decided.
+## Questions and decisions
 
 1. **Default.** **Decided:** on for everyone, including data imported from Cashew. A one-time card on
    the home page explains the change; balances do not change.
@@ -849,8 +702,7 @@ All nine are decided.
    ([Rates from statements](#rates-from-statements)).
 7. **Cache rows in sync.** **Decided:** cache rows travel in the shared sync database and merge as
    "insert missing", outside the table registry.
-8. **Numbering.** **Decided:** schema versions and log types are assigned in build order when each
-   step merges; the numbers in this plan are placeholders.
+8. **Numbering.** **Decided:** schema version 1001, and no log types.
 9. **Exports.** **Decided:** Cashcaval reads Cashew exports; Cashcaval's own backup and CSV round-trip the
    fixed-rate columns, and the backup also the cache. "Export to Cashew" drops both and folds each
    fixed rate into the note. Nothing else has to stay Cashew-compatible.

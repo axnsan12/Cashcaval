@@ -1,10 +1,11 @@
 # Linked transactions and deposits
 
-Status: built, steps L1–L8, schema 1003. Not built: the budget and Summary category lists still list
-a linked row on its own date; a refund nests under its purchase only when both fall on the same day. Milestone M4 (Cashcaval's own features). Mockups:
-[mockups/linked-transactions.html](mockups/linked-transactions.html), screens 1–8. Builds on
-[composite-transactions.md](composite-transactions.md) for discount, voucher and deposit lines inside
-a receipt, and for transfer items.
+Status: built. Not built: the budget and Summary category lists show a linked row on its own date, and a
+refund nests under its purchase only when both fall on the same day.
+
+Mockups: [mockups/linked-transactions.html](mockups/linked-transactions.html), screens 1–8. The feature
+builds on [composite-transactions.md](composite-transactions.md) for discount, voucher and deposit lines
+inside a receipt, and for transfer items.
 
 Paths are relative to `budget/lib/` unless they start with `docs/` or `test/`. Amounts in this file are
 invented.
@@ -12,7 +13,7 @@ invented.
 ## Goal
 
 Some money comes back because of an earlier payment: a refund for returned shoes, cashback on a
-purchase, an employer paying back a work train ticket. Today Cashcaval records these as plain income. The
+purchase, an employer paying back a work train ticket. Cashew records these as plain income. The
 purchase still counts in full in the month it was made, the refund shows up as income in a later
 month, and nothing connects the two.
 
@@ -101,7 +102,7 @@ Why columns and not a link table:
   the plain income or expense Cashew would have had.
 
 A link table would allow one refund row for several purchases. Splitting the refund into items, each
-linked to one purchase, covers that case (open question 10). "Refund Several Items" (step L8) builds
+linked to one purchase, covers that case (question 10). "Refund Several Items" (L8) builds
 such a refund for items of one receipt.
 
 ## UX
@@ -160,7 +161,7 @@ same row the composite plan's item sheet shows. A tap opens the **link picker** 
   - Each row ends with its selection mark, after the amount, so amounts line up in one column.
   - Composites show as their header with a chevron in place of the mark; expanding lists the items,
     and one item is chosen. The header itself is not selectable (a link names one row).
-  - For income, an expanded receipt with two or more items ends with "Refund Several Items" (step L8).
+  - For income, an expanded receipt with two or more items ends with "Refund Several Items" (L8).
     It turns the receipt's items, in both groups, into check boxes, and "Link" becomes "Refund 2
     Items". The row being edited then becomes a receipt of its own, with one item per chosen item,
     each linked to it (see below).
@@ -170,7 +171,7 @@ Choosing a target copies its category, subcategory and budget exclusions to the 
 with a snackbar "Category set to Clothing, as the purchase" and Undo. The user can change them
 afterwards.
 
-### Money back for several items of one receipt (step L8)
+### Money back for several items of one receipt (L8)
 
 A link names one row, so money back for several items of one receipt is a receipt itself: one income
 item per returned item, each linked to the item it pays back. Two ways lead there:
@@ -193,9 +194,9 @@ now matches it. "Merge Items" leaves linked items as they are, and merging a pur
 one row moves its items' refunds to that row.
 
 Saving an income transaction in an expense category without a link shows, when there is a good
-candidate, a snackbar "Refund for Running shoes, Mar 28?" with a "Link" action (step L6). It stays
+candidate, a snackbar "Refund for Running shoes, Mar 28?" with a "Link" action (L6). It stays
 quiet in the Deposits category, where income is deposit money coming back. Candidates and suggestions
-are local queries; nothing in this plan calls Gemini.
+are local queries; nothing here calls Gemini.
 
 ### Lists: both days (screens 3, 4)
 
@@ -384,9 +385,7 @@ changed anything.
 
 ### Schema version and migration
 
-Schema versions and log types are assigned in build order when each step merges (the order in
-[README.md](README.md#build-order)). Linked transactions take schema 1003, after composite
-transactions (1002). This feature adds no log types.
+Linked transactions came with schema version 1003. They add no log types.
 
 - Step:
 
@@ -401,9 +400,6 @@ transactions (1002). This feature adds no log types.
   A database at 49 runs the earlier steps first, then this one. The partial index
   `transactions_linked` (`WHERE linked_transaction_fk IS NOT NULL`) keeps the counting queries below
   fast: without it SQLite scans a full index for `linked_transaction_fk IS NULL`.
-- The across-days part (L1–L5) does not need composites and can merge before them; it then takes the
-  lower number. The receipt part (L6) waits for composites. The Deposits category (L7) needs
-  composites only for its receipt-scan parts.
 
 ### Import and export
 
@@ -414,7 +410,7 @@ transactions (1002). This feature adds no log types.
   restores each link to the row of the same file whose `id` it names, then runs `repairLinks`. A
   Cashcaval export read back into Cashcaval keeps its links. Cashcaval's own CSV does not need to stay readable by
   Cashew.
-- **Export to Cashew** (the separate action of shared step K0) writes a file Cashew can read and drops
+- **Export to Cashew** (a separate action under Import & Export) writes a file Cashew can read and drops
   the two columns. Each linked row becomes a plain transaction with its own date, sign and category,
   which is what Cashew would have had. A line naming the target ("Refund for Running shoes, Mar 28")
   is appended to its note, cut to 500 characters, so the link stays readable. In Cashew a refund then
@@ -444,50 +440,19 @@ repair clears the link on both devices.
 A linked row's category is its own, copied from the target when linked. With `linkedCountWithOriginal`
 off, linked rows use their own date and side everywhere, as in Cashew; receipt items keep counting on
 their category's side, and so do rows in the Deposits category. Every other row, transfers included,
-counts on its own date and side, and transfers stay out of budgets and the Summary as today.
+counts on its own date and side, and transfers stay out of budgets and the Summary.
 
 ### Two expressions
 
-Added next to the other filter helpers in `database/tables.dart`, and used by the budget and Summary
-queries in place of `tbl.dateCreated` and `tbl.income`:
+The budget and Summary queries use two helpers of `database/tables.dart` in place of `tbl.dateCreated` and
+`tbl.income`:
 
-```dart
-// Returns the date a transaction counts on in budgets and the Summary: the date of the transaction
-// it is linked to, or its own date.
-Expression<DateTime> countsOnDate($TransactionsTable tbl) {
-  final $TransactionsTable target = alias(transactions, 'link_target');
-  return coalesce([
-    subqueryExpression<DateTime>(selectOnly(target)
-      ..addColumns([target.dateCreated])
-      ..where(target.transactionPk.equalsExp(tbl.linkedTransactionFk))),
-    tbl.dateCreated,
-  ]);
-}
-
-// Returns whether a transaction counts as income in budgets and the Summary. With attributeLinked,
-// a linked row counts on the side of what it is linked to, which is the side opposite its own sign.
-// An unlinked item of a composite counts on the side of its category, so a discount or a voucher
-// line lowers spending in its category. So does an unlinked row in the Deposits category. Every
-// other row counts on its own side.
-Expression<bool> countsAsIncome($TransactionsTable tbl,
-    {required bool attributeLinked, bool itemsOnCategorySide = false}) {
-  final Expression<bool> linked = tbl.linkedTransactionFk.isNotNull();
-  final Expression<bool> categoryIsIncome = subqueryExpression<bool>(selectOnly(categories)
-    ..addColumns([categories.income])
-    ..where(categories.categoryPk.equalsExp(tbl.categoryFk)));
-  return CaseWhenExpression<bool>(
-    cases: [
-      if (attributeLinked) CaseWhen(linked, then: tbl.income.not()),
-      if (itemsOnCategorySide)
-        CaseWhen(
-            linked.not() &
-                (tbl.compositeFk.isNotNull() | tbl.categoryFk.equals(depositsCategoryPk)),
-            then: categoryIsIncome),
-    ],
-    orElse: tbl.income,
-  );
-}
-```
+- `countsOnDate(tbl)`: the date of the transaction a row is linked to, or the row's own date.
+- `countsAsIncome(tbl, {attributeLinked, itemsOnCategorySide})`: the side a row counts on. With
+  `attributeLinked`, a linked row counts on the side of what it is linked to, which is the side opposite
+  its own sign. With `itemsOnCategorySide`, an unlinked item of a composite counts on the side of its
+  category, so a discount or a voucher line lowers spending in its category, and so does an unlinked row in
+  the Deposits category. Every other row, transfers included, counts on its own side.
 
 They reach the queries through two flags on the shared helpers, `attributeLinked` and
 `itemsOnCategorySide`. With `attributeLinked`, `onlyShowBasedOnTimeRange` and
@@ -583,127 +548,37 @@ of `countsOnDate`, not of the row's own date.
 - **Composite transactions.** Receipt items count on their category's side (`composite_fk` and the
   category's `income` flag). Friends' shares need the composite plan's transfer items. A refund for
   several orders is split into items ("Split into Items"), each linked to its order; a composite
-  refund (step L8) mirrors the items of one receipt. The receipt scan's `deposit` and `deposit_refund`
+  refund (L8) mirrors the items of one receipt. The receipt scan's `deposit` and `deposit_refund`
   lines become items in the Deposits category (L7).
-- **External accounts** (other plan). Bank refunds and cashback arrive as separate credit rows.
+- **External accounts.** Bank refunds and cashback arrive as separate credit rows.
   When the matching engine offers to create a Cashcaval transaction for one, it calls
-  `linkCandidates(draft)` and `addAsRefund(...)` from this plan and offers the best match as "Refund
+  `linkCandidates(draft)` and `addAsRefund(...)` and offers the best match as "Refund
   for …?". A payment from an employer or an insurer can be offered the same way as a Reimbursement.
   Settlements with friends are never links: a friend's share of a card payment matches a transfer
   item to the pending-reimbursements account, and a friend's payback (a bank transfer, a Splitwise
   settle-up) matches a transfer from that account. The matching engine's rule for settling a shared
   outing therefore proposes transfers, not Reimbursement links. A bank row for a deposit or a
   deposit refund (a festival bar's card refund of a cup deposit) maps to an ordinary transaction in
-  the Deposits category; this plan adds nothing for it.
+  the Deposits category.
 - **Historical exchange rates** convert a linked row at the rate of the date it counts on.
 
-## Code plan
+## Code and tests
 
-### L1 — Schema 1003
+Code paths are relative to `budget/lib/` and tests to `budget/`.
 
-- The two columns, `TransactionLinkType`, the local index, `linkedCountWithOriginal` in
-  `struct/defaultPreferences.dart`.
-- Migration, dumps, regenerated schema code; Export to Cashew drops the columns and appends the
-  target line to each linked row's note (K0 transform).
-- Tests: `test/migration_test.dart` 1002 → 1003 and 49 → 1003; the K0 export drops the columns, keeps
-  the rows and writes the note line.
+| Part | Code | Tests |
+|---|---|---|
+| L1 Schema 1003 | `database/tables.dart` | `test/migration_test.dart` |
+| L2 Link logic: the checks, linking, the candidates, `addAsRefund`, `repairLinks`, `AllLinks` | `struct/transactionLinks.dart` | `test/transaction_links_test.dart` |
+| L3 Totals: `countsOnDate`, `countsAsIncome` | `database/tables.dart`, `database/datedRatesSql.dart` | `test/linked_totals_test.dart` |
+| L4 Picker, edit page, list chips, CSV columns | `widgets/linkPickerSheet.dart`, `widgets/transactionLinksSection.dart`, `pages/addTransactionPage.dart`, `widgets/transactionEntry/transactionEntryTag.dart` | `test/linked_transactions_ui_test.dart` |
+| L5 Bulk edit, delete, category changes | `struct/bulkEdit.dart`, `struct/transactionLinks.dart` | `test/bulk_edit_test.dart`, `test/transaction_links_test.dart` |
+| L6 Receipt items, "Refund for …?" | `database/tables.dart`, `widgets/compositeItemSheet.dart` | `test/linked_totals_test.dart`, `test/linked_transactions_ui_test.dart` |
+| L7 Deposits category | `struct/depositsCategory.dart`, `struct/depositWords.dart` | `test/deposits_category_test.dart` |
+| L8 Refund of several items of one receipt | `struct/compositeTransactions.dart`, `struct/transactionLinks.dart`, `widgets/linkPickerSheet.dart` | `test/refund_items_test.dart` |
 
-### L2 — Link logic
-
-New `struct/transactionLinks.dart`:
-
-- `canLink(row, target)`, `canBeTarget(t)` (the invariants as pure checks);
-- `linkTransaction(row, target, type)`, `unlinkTransaction(row)`, `linkedRowsOf(targetPk)`,
-  `amountBack(targetPk)` (in the target's currency);
-- `addAsRefund(targetPk, {amount, date, walletPk, type})`: creates the linked row, for "Add Refund"
-  and for the external-accounts plan;
-- `linkCandidates(row, {search, olderThanDays})` (the picker's query and ranking);
-- `repairLinks()`;
-- `moveLinkedRows`, `linkedRowsOutOfStep` and `moveToTargetsCategory` for category changes. Every
-  delete path (one row, a selection, a category, an account) ends with `clearDanglingLinks()`, so a
-  refund whose purchase is gone stays as plain income.
-- `watchAllLinks()`: what came back for each target, in the target's currency, the counts, and the
-  targets of linked rows, provided as `AllLinks` (`WatchAllLinks`) for the list chips.
-- Tests, `test/transaction_links_test.dart`: invariants accept and refuse the right pairs, including
-  a transfer on either side; candidates ranking (exact amount first, same category, window, composite
-  items); repair clears a missing target, a chain and a same-sign pair; target deletion with keep and
-  with delete.
-
-### L3 — Totals for linked rows
-
-- `countsOnDate`, the linked part of `countsAsIncome`, `TotalsMode` through the helpers, and the call
-  sites listed in [Two expressions](#two-expressions).
-- Tests, in-memory database: worked examples 1, 4 and 5 as fixtures, checking `watchTotalOfBudget`
-  and `watchTotalSpentInEachCategoryInTimeRangeFromCategories` with the setting on and off; balance
-  queries and the Transactions header unchanged; a period boundary (refund on the first day of the
-  next month).
-
-### L4 — UI: picker, edit page, list chips
-
-- `widgets/linkPickerSheet.dart` (new); "Linked To" row and "Refunds and Returns" card in
-  `pages/addTransactionPage.dart`; "Add Refund" in the long-press menu.
-- Chips in `widgets/transactionEntry/transactionEntryTag.dart` from `AllLinks`; nesting of a
-  linked row under its target in `struct/listGrouping.dart` (composite plan C4) when both share a
-  group.
-- Budget progress line "− 40.00 back" (`widgets/budgetContainer.dart`, `pages/budgetPage.dart`).
-- The "Refunds" settings group in the transactions settings page; translations (en, ro).
-- Cashcaval's CSV export and import of `id`, `linked to id` and `link type` (`widgets/exportCSV.dart`,
-  `widgets/importCSV.dart`).
-- Tests: widget tests for the picker (three kinds, best match, composite expansion, trailing marks),
-  the refunds card summary and its amber state, the chips; a test that "Add Refund" prefills the right
-  values; a CSV export and import round trip that keeps the links.
-
-### L5 — Bulk edit, delete, category changes
-
-- `struct/bulkEdit.dart`: refuse Income/Expense on linked rows and targets; the category questions.
-- Delete popups (`deleteTransactionPopup`, the selection bar).
-- Tests in `test/bulk_edit_test.dart` and the links test.
-
-### L6 — Receipt items and suggestions
-
-The receipt part needs composites (C2, C5).
-
-- The composite part of `countsAsIncome`: unlinked items on their category's side, whatever the
-  setting.
-- The "Counts against the receipt" line in the item sheet.
-- The "Refund for …?" snackbar after saving an unlinked income in an expense category, quiet in the
-  Deposits category.
-- Tests: worked example 2 with the setting on and off; a payslip composite keeps its taxes as
-  expenses; a linked item of a composite refund follows the setting; the suggestion picks the right
-  candidate, and stays quiet without one and in the Deposits category.
-
-### L7 — Deposits category
-
-- `struct/depositsCategory.dart` (new): the fixed keys, `createDepositsCategory()` on the pattern of
-  `createDefaultCategories`, `createDepositsCategoryOnce()` from `initializeDefaultDatabase`, and
-  `depositsCategoryCreated` in `struct/defaultPreferences.dart`.
-- `struct/depositWords.dart` (new): the deposit words of each country with a deposit return scheme.
-  A typed title or item name with one puts the row in Deposits; the receipt scan reads a product line
-  with one as a deposit line.
-- Rows in the Deposits category count on its side in `countsAsIncome`.
-- Receipt scan mapping of `deposit` and `deposit_refund` lines to the Deposits category, with the
-  merchant's last subcategory.
-- Tests, `test/deposits_category_test.dart`: creating twice leaves one category; two databases that
-  each create it merge into one; it is created once, not again after a delete, and not next to the
-  user's own Deposits category; the deposit words of each country, and words they must not match; the
-  scan reads deposit words; the scan maps deposit lines to the merchant's last subcategory; worked
-  example 3. `test/linked_transactions_ui_test.dart`: a deposit word in the add page's title picks
-  Deposits.
-
-### L8 — Refund of several items of one receipt
-
-- `struct/compositeTransactions.dart`: items carry `linkedTransactionFk` and `linkType` through load,
-  save, combine and fold; the "Not itemized" line keeps the split row's link; merging a receipt moves
-  its items' refunds to the surviving row.
-- `struct/transactionLinks.dart`: `refundItemsDraft()`, the receipt with one linked item per purchase
-  item, new or splitting a refund row; `refundableItemsOf()` for the sheet.
-- `widgets/linkPickerSheet.dart`: "Refund Several Items" in the picker, and the "Refund Items" sheet.
-  The add page hands a several-item pick to the receipt editor; the receipt editor's menu opens the
-  sheet; linked items show their purchase in the editor and the item sheet.
-- Tests, `test/refund_items_test.dart`: the new receipt and its counting with the purchase, the split
-  with a rest that keeps the row's key, a refund without an amount, links surviving an edit and
-  dropping on a sign change, fold and merge. `test/linked_transactions_ui_test.dart`: the picker's
-  several items across both groups, the add page's hand-off and save, and Refund Items on a receipt.
+Every delete path (one row, a selection, a category, an account) ends with `clearDanglingLinks()`, so a
+refund whose purchase is gone stays as plain income.
 
 ## Risks
 
@@ -714,10 +589,9 @@ The receipt part needs composites (C2, C5).
   Summary for April shows no income, and a receipt's discount line is income in the header but less
   spending in the Summary. The table above is the rule; the info popup explains it.
 - **Query cost.** `countsOnDate` adds a correlated subquery per row in budget and Summary queries, and
-  `countsAsIncome` a category lookup for composite items. Both look up a primary key, but the
-  time-range condition cannot use the `transactions_date_*` indexes for linked rows. Measure on
-  50,000 rows (step L3); if it is slow, split the condition into "unlinked rows by `date_created`" OR
-  "linked rows by the subquery", which lets SQLite use the index for most rows.
+  `countsAsIncome` a category lookup for composite items. Both look up a primary key. The time-range
+  condition is split into "unlinked rows by their own date" OR "linked rows by their target's date", so
+  that each side can use an index.
 - **Copied categories drift.** A linked row keeps the category copied at link time. The question on
   change covers the edit page and bulk edit; another device's change is not followed. The refunds
   card shows a hint when the categories differ.
@@ -729,9 +603,7 @@ The receipt part needs composites (C2, C5).
   until they link them. Friends' paybacks recorded as income keep counting as income until the user
   turns them into transfers.
 
-## Open questions
-
-All ten are decided.
+## Questions and decisions
 
 1. **Default of `linkedCountWithOriginal`.** **Decided:** on. A linked refund counts with the
    purchase, in its period and category, in budgets and the Summary.

@@ -1,62 +1,52 @@
 # Backup and sync
 
-Implementation plan for what Cashcaval keeps in its backups and what it syncs through Google Drive. Status:
-design, not started. It is part of build step 1 (K0, [README.md](README.md#build-order)) and needs no
-mockups: the screens it touches gain a status line, a banner and a different description of the
-backup schedule.
+What Cashcaval keeps in its backups, and what it syncs through Google Drive. Status: built. The web build has
+no local backups, and it can't yet open the attachments of a Cashew import (§4.7).
 
 - Storage background: [../storage-format.md](../storage-format.md). §4 covers backup files and §5.3
   Cashcaval's sync.
-- The other plans state what their own tables do: exchange rates (§Sync), composites (registry entry),
-  links (columns on the transaction row), external accounts (§6.2 and §6.6, the latter for data kept
-  on the device only), rename rules (§Sync).
+- The other feature documents state what their own tables do: exchange rates ("Sync"), composites and
+  links ("Sync"), external accounts (§6.5, and §6.6 for data kept on the device only), rename rules (§5),
+  tags and people (§7).
 
 ---
 
 ## 1. What Cashcaval keeps where
 
-The state of Cashcaval before this plan:
-
 | Data | On the device | In backups (Drive and local) | Synced | Notes |
 |---|---|---|---|---|
-| Wallets, categories, budgets, category limits, transactions, associated titles, objectives, tags | Database | Yes | Yes, through `syncedTables` | A transaction's tag links travel with it |
-| `scanner_templates` (notification parsing) | Database | Yes | **No** | The v47+ delete-log numbering has no scanner template type (§4.2) |
+| Cashew's data: wallets, categories, budgets, category limits, transactions, associated titles, objectives, tags | Database | Yes | Yes, through `syncedTables` | A transaction's tag links travel with it |
+| Cashcaval's data: people, composites, external accounts, rename rules | Database | Yes | Yes, through `syncedTables` | Person links and dismissed hashtags travel with the transaction |
+| Custom currencies, custom rates, pinned transactions | Database (§4.1) | Yes | Yes, through `syncedTables` | |
+| `scanner_templates` (Cashew's notification parsing) | Database | Yes | Yes (§4.2) | |
+| `exchange_rates` (the cache of daily rates) | Database | Yes | Rows that a device lacks are copied to it | |
 | `delete_logs` | Database | Yes | Merged from both sides | |
 | Settings JSON | SharedPreferences, copied into `app_settings` before each backup or upload | Yes, without secrets | **Only on a device's first sync after sign-in** | Device keys keep their local values (`deviceSettingsKeys`) |
-| Secrets: the Gemini key now, statement passwords and Enable Banking keys later | `apiKey` in settings until EA0 moves it to secure storage | No | No | By design. External plan §6.6 shows "Set up on this device" after a restore |
+| Secrets: the Gemini key, saved statement passwords, the Enable Banking application and sessions | Secure storage | No | No | By design. External plan §6.6 shows "Set up on this device" after a restore |
 | Attachments, receipt photos, statement files | The user's Drive (`Cashcaval` folder) | Links only | Links travel with their rows | |
 | Home-screen widget data, `clientID`, other SharedPreferences | Device | No | No | Device state |
-| Local backups | App-private folder: daily, the newest 7 kept | — | — | Not on the web |
-| Cloud backups | Drive app-data folder (hidden): every 3 days on app start, the newest 20 kept | — | — | |
+| Local backups | App-private folder: daily, the newest 7 kept, and up to 5 safety snapshots (§4.5) | — | — | Not on the web |
+| Cloud backups | My Drive › Cashcaval › Backups: daily, kept in tiers (§4.4) | — | — | |
 
-The feature plans already sync every new table and keep it in backups, except what external plan
-§6.6 lists as device-only.
+## 2. The problems it solves
 
-## 2. Gaps
+In Cashew's way of keeping backups and syncing:
 
 1. **Settings that hold user data sync only once.** A device takes the shared settings on its first
-   sync after sign-in, then never again. A change on one phone never reaches the others. The keys
-   that carry data:
-   - `customCurrencies` (currencies the user added) and `customCurrencyAmounts` (custom rates).
-     The exchange rates plan adds `customCurrencyAmountsHistory`. With these out of step, two devices
-     convert the same transactions to different totals.
-   - `pinnedTransactionPks` (the shortcuts on the home page and the Pinned Transactions page).
-
-   Layout keys (home and More page order, the primary account, the widget's budget) also sync only on
-   the first sync. They stay that way: after the first sync they are each device's own preference.
+   sync after sign-in, then never again, so a custom currency, a custom rate or a pinned transaction
+   changed on one phone never reaches the others. With rates out of step, two devices convert the same
+   transactions to different totals. Layout keys (home and More page order, the primary account, the
+   widget's budget) stay that way on purpose: after the first sync they are each device's own preference.
 2. **Scanner templates don't sync**, so notification parsing set up on one phone is missing on the
    others.
-3. **Cloud backups are hidden.** Only Cashcaval's Cloud project can read the app-data folder. The user
-   cannot download a backup from drive.google.com, and every backup disappears if the user deletes
-   Cashcaval's hidden app data in Drive's settings or the project goes away.
+3. **Cloud backups are hidden** in Drive's app-data folder, which only the app's own Cloud project can
+   read. The user cannot download a backup from drive.google.com, and every backup disappears if the user
+   deletes the app's hidden data in Drive's settings or the project goes away.
 4. **History is short.** 20 backups three days apart cover about two months. Sync deletes rows on
    every device at once, so a backup is the only way back from a mistake found later.
-5. **No snapshot before risky steps.** Only CSV import takes a local backup first. A schema upgrade
-   (the build order adds five), a restore and a bulk delete take none.
-6. **Backups can stop without notice.** The automatic backup runs on app start, only when signed in.
-   While the OAuth app is in Testing, the Drive grant expires seven days after consent
-   ([../google-cloud-setup.md](../google-cloud-setup.md#testing-and-production)), and from then on
-   every automatic backup fails. Nothing tells the user.
+5. **There is no snapshot before risky steps**, such as a schema upgrade, a restore or a bulk delete.
+6. **Backups can stop without notice.** The automatic backup runs only when signed in, and nothing tells
+   the user when it fails.
 
 ## 3. Decisions
 
@@ -111,14 +101,13 @@ class PinnedTransactions extends Table {
 }
 ```
 
-- **Custom rates.** A currency's current custom rate comes from its row with the latest day. Until
-  the exchange rates plan lands, conversions use that value alone, as they do now. That plan's
-  `customRateChanges` then reads the whole table in place of `customCurrencyAmountsHistory`. The
+- **Custom rates.** A currency's current custom rate comes from its row with the latest day. Conversions of
+  past days read the whole table ([historical-exchange-rates.md](historical-exchange-rates.md)). The
   primary key comes from the currency and the day. Two devices that set a rate for the same currency
   on the same day write the same row, and the newer one wins.
 - **Pinned transactions.** One row per pin. Unpinning writes a delete log. Deleting the transaction
-  deletes its pin through K0's parent tombstones.
-- **Moving the keys.** After the upgrade to K0's schema, a one-time step copies `customCurrencies`,
+  deletes its pin through the parent tombstones of the sync registry (external plan §6.5).
+- **Moving the keys.** After the upgrade to schema 1000, a one-time step copies `customCurrencies`,
   `customCurrencyAmounts` and `pinnedTransactionPks` from the live settings into the tables. Rates
   are dated on the day of the upgrade. From then on the app reads only the tables. The same step runs
   after a Cashew backup or an older Cashcaval backup is restored, from the settings it brought. When
@@ -131,7 +120,7 @@ class PinnedTransactions extends Table {
 
 ### 4.2 Scanner templates
 
-- `scanner_templates` joins `syncedTables` with a new log type, `ScannerTemplate` (12). Cashew 5.x had
+- `scanner_templates` is in `syncedTables` with a log type of its own, `ScannerTemplate` (12). Cashew 5.x had
   a scanner template type, but the v47 migration deletes those logs, as the v47+ numbering has no
   such type.
 - Export to Cashew keeps the table and drops every delete log of Cashcaval's own types (above 8).
@@ -156,7 +145,7 @@ class PinnedTransactions extends Table {
   there.
 - **Files Cashcaval didn't write.** `drive.file` hides a backup that another app or the user put into the
   folder. The user restores such a file through Import (the file picker), or picks it in the Google
-  Picker through K0's Picker bridge, which grants Cashcaval access to it.
+  Picker (§4.7), which grants Cashcaval access to it.
 
 ### 4.4 Tiered retention
 
@@ -201,63 +190,48 @@ backups, so it takes no snapshots.
 - When automatic backups are on and the last successful cloud backup is more than 3 days old, the home
   page shows a banner: "Cloud backups stopped 4 days ago", with "Sign in" when the Drive grant has
   expired and "Back up now" otherwise.
-- While the OAuth app is in Testing, the seven-day grant expiry is the usual cause. Publishing the app
-  removes the expiry (google-cloud-setup §8).
+- When Google needs the user, the home page asks for a sign-in right away
+  ([../google-cloud-setup.md](../google-cloud-setup.md#testing-and-production)).
 
 The thresholds (20 rows, 3 days, 5 snapshots) are starting values.
 
-## 5. Code plan (part of K0)
+### 4.7 Attachments imported from Cashew
 
-### B1 — Synced tables for data settings
+Cashew uploads each attachment with `drive.file` into a My Drive folder named "Cashew" and appends its
+`webViewLink` to the note. Cashcaval's Cloud project did not create those files, so Drive answers 404 for
+them: the link still opens in a browser, but the photo button next to it fails. A file the user picks in
+the Google Picker joins the files `drive.file` covers, so Cashcaval needs no broader Drive scope.
 
-- `CustomCurrencies`, `CustomRates`, `PinnedTransactions` in `database/tables.dart`, with their log
-  types and `syncedTables` entries. The schema bump is K0's, with dumps and regenerated schema code.
-- `struct/customCurrencies.dart` (new): reads and writes for the Exchange Rates page and the currency
-  picker. `struct/pinnedTransactions.dart` moves from the settings key to the table.
-- The one-time move from settings (§4.1), after the upgrade and after a restore.
-- The Export to Cashew transform writes the three keys back.
-- Tests:
-  - `test/migration_test.dart`: 49 → K0's version keeps data; a fresh database equals the dump.
-  - `test/custom_settings_tables_test.dart`: the move from live settings; a restored Cashew backup's
-    settings moved the same way; the current rate is the row with the latest day.
-  - `test/shared_sync_test.dart`: two devices pin, unpin and reorder; both set a rate for the same
-    currency on the same day, and the newer one wins; a deleted transaction takes its pin along.
-  - `test/cashew_export_test.dart`: the three keys come back into the settings JSON.
+- **Finding them.** `driveFileIdsInNotes` lists the file IDs of the Drive links in all notes, each once.
+  `unreadableDriveFiles` checks each with `files.get`; a 404 means not granted.
+- **Android.** `DrivePicker.kt`, on the method channel `me.cvjd.cashcaval/drive_picker`, asks for
+  `drive.file` with the Picker's own parameters, filtered to the unreadable IDs in batches of 50.
+  `google_sign_in` does not pass these parameters. The result lists the files granted.
+- **Web: not built.** It needs the JavaScript Picker, a browser API key and the project number. The web
+  build hides the action.
+- **Entry points.** "Cashew attachments" under Import & Export; the photo button of a link that returns
+  404, which opens the picker for that one file; and an offer at the first startup after a Cashew import.
+- **The offer.** Importing a data file sets the device setting `cashewAttachmentsOfferPending` to whether
+  the file is Cashew's (schema version below 1000). Restores keep the device's value. The first startup
+  after the restart clears it, and on Android shows a popup when notes link Drive files. That startup
+  leaves the changelog, the rating popup, the Cashew support dialog and the backup reminder for the next
+  one.
+- The files stay where they are, and notes keep their links. Cashcaval's own uploads go to its "Cashcaval"
+  folder.
 
-### B2 — Scanner templates in sync
+Not known: whether picking the "Cashew" folder grants the files in it, how many IDs one picker accepts,
+and whether a grant made through the web client also covers the Android client.
 
-- The `syncedTables` entry with log type 12; deleting a template writes its delete log. Export to
-  Cashew drops delete logs of Cashcaval's types.
-- Tests: `test/shared_sync_test.dart` merges template edits and deletions; `test/cashew_export_test.dart`
-  keeps no delete log above type 8.
+## 5. Code and tests
 
-### B3 — Visible backup folder and tiers
+Code paths are relative to `budget/lib/` and tests to `budget/`.
 
-- `widgets/accountAndBackup.dart`: `createBackup` writes to the Backups folder with the new names.
-  `createBackupInBackground` runs daily, on start and on resume, and records success or failure.
-  `deleteRecentBackups` gives way to `backupsToDelete`. `chooseBackup` lists both places.
-- `struct/backupRetention.dart` (new): `backupsToDelete(files, now)`, a pure function.
-- The Backups settings: the tier description in place of frequency and limit.
-- Tests:
-  - `test/backup_retention_test.dart`: generated dates over two years and several devices. It checks
-    that the newest backup in each bucket is kept, that manual backups are never deleted, and that
-    backups younger than a day are left alone.
-  - A fake Drive client: the folder is created once and found again by ID or name; a missing folder
-    is recreated.
-
-### B4 — Safety snapshots
-
-- `struct/localBackups.dart`: `createSafetySnapshot(reason)` with its own limit.
-- `database/platform/native.dart`: the file copy before the database opens, when `user_version` is
-  below the schema version.
-- Calls before a restore, a Cashew import, a selection delete of 20 or more transactions, and a sync
-  merge that deletes 20 or more local rows.
-- Tests: a v49 file gets a pre-upgrade snapshot before it opens, and a current file gets none. Safety
-  snapshots never remove daily backups. A sync merge with 20 deletions takes a snapshot first.
-
-### B5 — Backup status
-
-- The last-success and last-error lines in the Backups section. The home banner, from a pure function
-  `backupWarning(lastSuccess, lastError, now, autoBackups)`.
-- Tests: the banner shows only past the threshold with automatic backups on, and offers "Sign in" for
-  an expired grant.
+| Part | Code | Tests |
+|---|---|---|
+| Sync registry and merge | `struct/syncRegistry.dart`, `struct/sharedSync.dart`, `struct/driveSyncRemote.dart`, `struct/syncClient.dart` | `test/sync_registry_test.dart`, `test/shared_sync_test.dart` |
+| Synced tables for data settings (§4.1) | `struct/settingsTables.dart`, `struct/pinnedTransactions.dart` | `test/settings_tables_test.dart`, `test/pinned_transactions_test.dart` |
+| Cloud backups and tiers (§4.3, §4.4) | `struct/cloudBackups.dart`, `struct/backupRetention.dart`, `struct/driveFolders.dart`, `widgets/accountAndBackup.dart` | `test/cloud_backups_test.dart`, `test/backup_retention_test.dart` |
+| Local backups and safety snapshots (§4.5) | `struct/localBackups.dart`, `widgets/localBackupsSettings.dart`, `database/platform/native.dart` | `test/safety_snapshots_test.dart` |
+| Backup status (§4.6) | `struct/backupRetention.dart` (`backupWarning`), `pages/homePage/homePageBackupBanner.dart` | `test/backup_retention_test.dart`, `test/google_sign_in_test.dart` |
+| Cashew attachments (§4.7) | `struct/cashewAttachments.dart`, `widgets/cashewAttachmentsAccess.dart` | `test/cashew_attachments_test.dart`, `test/cashew_attachments_offer_test.dart` |
+| Backup files, restore, Export to Cashew | `struct/cashewExport.dart`, `widgets/exportToCashew.dart`, `database/cashewSchemaV49.dart` | `test/round_trip_test.dart`, `test/backup_compatibility_test.dart`, `test/settings_restore_test.dart`, `test/cashew_export_test.dart` |

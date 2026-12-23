@@ -2,13 +2,13 @@
 
 Some files Cashcaval cannot read: a PDF statement in a layout no parser knows and no Gemini template
 fits, or one that does not open at all. The user can send such a file to the developers, who read it
-and add support for it. The module is shared. EA9a uses it for statements; EA9b (the app scan) and
-EA10 (reconciliation) reuse it with their own files and report.
+and add support for it. PDF statements, the app scan and the reconciliation with Gemini share the module,
+each with its own files and report.
 
 Code: `budget/lib/struct/diagnostics/` (key, envelope, bundle, delivery),
 `budget/lib/widgets/diagnosticsSheet.dart` (the confirmation sheet), and
-`budget/lib/struct/external/statementDiagnostics.dart` (the statement's bundle). The plan is in
-[features/external-accounts.md](features/external-accounts.md) (§5.4, §11).
+`budget/lib/struct/external/statementDiagnostics.dart` (the statement's bundle). Where each kind is
+offered is in [features/external-accounts.md](features/external-accounts.md) (§5.4, §5.6, §11).
 
 ## 1. What the user sees
 
@@ -37,6 +37,10 @@ A bundle is a kind (such as `statement`), the app version, the build number and 
 | `statement.pdf` | The statement without its password (the decrypted copy), or the file as it is when it could not be opened |
 | `text.txt` | The extracted text, one row per line |
 | `layout.json` | The pages, rows and cell positions of the extracted text |
+
+The `scan` kind adds `scan-session.json`, one recorded scan: the raw accessibility snapshots, what the
+classifier and the aligner decided, the template results and the Gemini attempts. The snapshots hold
+what the bank's app showed. `struct/external/scan/scanDiagnosticsBundle.dart` builds it.
 
 The `reconcile` kind (EA10) adds `request.txt`, the reconciliation request exactly as it was sent to
 Gemini (names replaced, long numbers masked), and `answer.json`, Gemini's answer as it came. Its

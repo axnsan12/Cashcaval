@@ -1,19 +1,22 @@
 # External accounts
 
-Implementation plan for Cashcaval's external accounts (milestone M4). Status: EA1–EA6 built (data model,
-merge engine, CSV, XLSX and PDF statements with saved passwords, statement files in Drive, the
-external account screens, matching and the review queue, balance checks with offsets and readings),
-EA7 (notifications), EA8 (bank connection through Enable Banking), EA9a (Gemini templates for PDF
-statements and sending a statement to the developers) and EA9b (the accessibility scan with its Gemini
-templates and diagnostics); EA10 and EA11 planned.
+How Cashcaval mirrors a real account from statements, balance readings, notifications, Enable Banking and app
+scans, and matches it with the user's own transactions. Status: parts EA1–EA10 are built (§10). Not built:
+
+- API sources, such as Splitwise and brokers (EA11, §5.4). Add Source lists them as "Coming later".
+- The renewal banner on the account card, and the notice that rows may be missing after a lapse (§5.4).
+- Fetches from Enable Banking are not marked as complete imports. "Not confirmed by the bank" (§7.7) therefore
+  never shows, and the balance check doesn't rely on the days they cover.
+
+Where to look:
 
 - Mockups: [mockups/external-accounts.html](mockups/external-accounts.html). Screens are cited as
   **EA-nn**.
 - Merchant names come from the rename rules in [merchant-rename-rules.md](merchant-rename-rules.md)
   (cited as "rename plan §n").
-- The plan follows the project decisions listed in [README.md](README.md#decisions); the ones it
-  relies on are stated where they apply.
-- Composite transactions, linked transactions and historical exchange rates have their own plan. §9
+- The decisions that shape the feature are in §13; the ones the text relies on are stated where they
+  apply.
+- Composite transactions, linked transactions and historical exchange rates have their own documents. §9
   describes the interface from this side only.
 
 Sample data in this document and in the mockups is invented: "Northbank", "Meridian Card",
@@ -58,7 +61,7 @@ Cashcaval's accounts and transactions stay as they are.
 5. A user's card has no API and no CSV export. The user scrolls its list in the issuer's app while
    Cashcaval reads it.
 6. A user splits bills in Splitwise and invests with a broker that has an API. Cashcaval's accounts for
-   them follow those services' balances and transactions. (The last milestone, one service at a time.)
+   them follow those services' balances and transactions. (Not built yet.)
 7. Cashcaval tells the user when their account's balance differs from the bank's, by how much, since when,
    and which row most likely explains it.
 8. The user reviews what Cashcaval could not decide on its own: suggested links, rows without a match, and
@@ -140,7 +143,7 @@ of a statement, a period or a balance.
 |---|---|
 | External account | Mirror of one real account. Linked to exactly one Cashcaval account (wallet) with the same currency |
 | Source | One feed into an external account: `psd2` (Enable Banking), `notification`, `statement`, `scan`, `api` (another service's API). An external account has at most one source of each kind |
-| API provider | The adapter for one service behind an `api` source, such as Splitwise or a broker. Each one ships in the last milestone, after its service's terms are checked (§5.4, Other APIs) |
+| API provider | The adapter for one service behind an `api` source, such as Splitwise or a broker. None is built yet: each comes after its service's terms are checked (§5.4, Other APIs) |
 | Import | One run of a source that covers a period: a statement upload, a stretch of PSD2 fetches, a scan session |
 | Source row | One transaction as one source saw it, with its origin and raw payload |
 | External transaction | One real transaction: the merge of the source rows that describe it, with at most one row per source |
@@ -264,8 +267,7 @@ Works on every platform and needs no external service. It is the first source to
      what to do instead (§5.9).
 5. **Preview** (EA-08): the period (taken from the statement, editable), the parser, the totals check
    (opening, debits, credits, closing, each ✓ or ✗), and the rows with a match preview: ✓ already
-   in Cashcaval, + new, ? to check (the match preview arrives with matching in EA5; before that the
-   preview lists the rows alone). When rows that other sources saw near the end of the period are
+   in Cashcaval, + new, ? to check. When rows that other sources saw near the end of the period are
    missing, a row says so: "3 payments from Nov 3–5 (−71.50) aren't on this statement yet. They
    stay, and wait for the next one." (EA-42, below). A note above Import: "Replaces 31 statement rows
    from Oct 6 – Nov 5. Rows from other sources stay."
@@ -324,8 +326,7 @@ first upload (in EA-07 for a protected PDF, on the preview otherwise) and change
 - The upload runs after the import and never blocks it. A failed upload shows "The statement was
   imported, but Cashcaval couldn't save the file to Drive." with "Try again".
 - The decrypted copy is written by PDFium without the security handler (`FPDF_SaveAsCopy` with
-  `FPDF_REMOVE_SECURITY`), so text and layout stay as they were. If pdfrx doesn't expose that call,
-  EA4 adds a small FFI binding to PDFium for it.
+  `FPDF_REMOVE_SECURITY`, through pdfrx), so text and layout stay as they were.
 
 **Transactions that post after the statement (EA-42).** A statement lists the payments posted in
 its period. A payment made in the last days often posts after the period ends and appears only on
@@ -487,7 +488,7 @@ out of the accessibility tree gives the scan nothing to read (see Blockers below
   Cashcaval data.
 
 Buttons: "Turn on in Settings" (Android's accessibility settings) and "Not now". On Android 13 and
-later, an app installed from outside an app store, as every beta install is, also needs "Allow
+later, an app installed from outside an app store, as the APK from GitHub is, also needs "Allow
 restricted settings" before the switch works; the screen explains where it is. The notification
 setup shows the same hint, because the same Android rule applies to notification access. Then the
 user picks the app. The app list shows each app's icon. Android draws the icons off the main thread
@@ -608,8 +609,8 @@ back sensitive or empty.
 
 #### Other APIs (EA-43, EA-20)
 
-One source kind, `api`, covers every service that has an API. API sources are the last milestone
-(EA11), after every other source. Each service gets its adapter only after its API and terms are
+One source kind, `api`, covers every service that has an API. No API source is built yet (EA11). Each
+service gets its adapter only after its API and terms are
 checked: personal keys, rate limits, which accounts it covers, and whether it needs a paid plan.
 Splitwise's API appears to need a paid plan, which is still to be confirmed. Until its adapter ships,
 a service shows "Coming later" in EA-43, Splitwise included, and cannot be chosen.
@@ -1401,11 +1402,10 @@ every upload.
 
 ### 6.3 Delete and update log types
 
-New `DeleteLogType` and `UpdateLogType` values go after `Tag` (8), the last value Cashew's files use,
-in this order: `ExternalAccount`, `ExternalSource`, `ExternalSourceState`, `ExternalImport`,
-`ExternalSourceRow`, `ExternalTransaction`, `ExternalMatch`, `ExternalMatchDecision`,
-`ExternalBalance`, `ExternalBalanceOffset`, `ExternalParseTemplate`, then `MerchantRenameRule`
-(rename plan). Their index values are assigned when EA1 merges, as §6.4 says.
+The tables have the `DeleteLogType` and `UpdateLogType` values 14 to 24, in this order:
+`ExternalAccount`, `ExternalSource`, `ExternalSourceState`, `ExternalImport`, `ExternalSourceRow`,
+`ExternalTransaction`, `ExternalMatch`, `ExternalMatchDecision`, `ExternalBalance`,
+`ExternalBalanceOffset`, `ExternalParseTemplate`. `MerchantRenameRule` (rename plan) is 25.
 
 Which deletions write logs:
 
@@ -1419,17 +1419,12 @@ Which deletions write logs:
 
 ### 6.4 Schema version and migration
 
-Schema versions and log type values are assigned in build order when each step merges, in the
-order of [README.md](README.md#build-order); any such number in this plan is a placeholder. EA1
-takes the next free Cashcaval schema version, 1000 + n, written here as v100N, and the
-next free log type values (§6.3). If no Cashcaval schema has landed yet, EA1 also sets
-`PRAGMA application_id`.
+External accounts came with schema version 1004, together with the rename rules.
 
 The migration creates the tables and converts Cashew's notification configurations:
 
 ```dart
-// In migrationSteps(...), generated by drift_dev from drift_schemas/drift_schema_v100N.json.
-fromPreviousTo100N: (m, schema) async {
+from1003To1004: (m, schema) async {
   for (TableInfo table in [
     schema.externalAccounts,
     schema.externalSources,
@@ -1446,26 +1441,22 @@ fromPreviousTo100N: (m, schema) async {
   ]) {
     await m.createTable(table);
   }
-  await convertCashewScannerTemplates();
+  await createLocalIndexes(schema.entities.whereType<Index>());
+  await externalAccountsDao.convertCashewScannerTemplates(removeCopies: false);
 },
 ```
 
 - The new `@TableIndex`es join `localIndexes`. Exports leave them out and `createLocalIndexes()`
-  creates them on open, as it does for Cashew's indexes today (`tables.dart`).
-- drift_dev writes `drift_schemas/drift_schema_v100N.json`,
-  `test/generated_migrations/schema_v100N.dart` and the steps in `schema_versions.dart`.
-- `databaseFileProblem` already accepts Cashcaval files up to `schemaVersionGlobal` and refuses Cashew
-  files above 49.
+  creates them on open, as it does for Cashew's indexes (`tables.dart`).
 
 ### 6.5 Sync
 
-- Every table above gets an entry in `syncedTables` (`struct/sharedSync.dart`).
-- **Prerequisite: generic sync through a table registry.** `processSyncLogs` (`tables.dart`) handles each table by hand. EA0
-  adds a generic path for registry tables: an upsert writes `table.map(row)` with
+- Every table above has an entry in `syncedTables` (`struct/syncRegistry.dart`).
+- **Generic sync through the table registry.** `processSyncLogs` (`tables.dart`) handles Cashew's tables by
+  hand and every other table in the registry through a generic path: an upsert writes `table.map(row)` with
   `InsertMode.insertOrReplace` when the local row is older or missing, and a delete removes the row
-  by primary key when its `date_time_modified` is older than the delete log. Cashew's tables can move
-  to it later; the Cashcaval tables use only the generic path.
-- **Parent tombstones.** `SyncedTable` gains `parents`, a list of (table, foreign key column). The
+  by primary key when its `date_time_modified` is older than the delete log.
+- **Parent tombstones.** `SyncedTable` has `parents`, a list of (table, foreign key column). The
   merge treats a row as deleted when one of its parents has a delete log at least as new as the row:
   - a remote row under a locally deleted parent is skipped;
   - a local row under a parent the remote deleted counts as deleted, not as a local change;
@@ -1518,9 +1509,8 @@ separate "Export to Cashew" action. Nothing else has to stay Cashew-compatible.
   part of `db.sqlite`; restoring one brings back every external account with its rows, matches,
   decisions, readings, offsets and templates. Device-local state (§6.6) is not in them, and neither
   are the statement files kept in Drive: those are the user's files in My Drive.
-- **Export to Cashew** (the per-feature transform of EA0, K0 in the composite plan)
-  leaves external-account data out: it drops `external_*` and `merchant_rename_rules`. The only
-  exception is `scanner_templates`, whose rows it writes back as they were imported (below).
+- **Export to Cashew** (`struct/external/externalExport.dart`) leaves external-account data out: it drops
+  `external_*` and `merchant_rename_rules`. The only exception is `scanner_templates`, whose rows it writes back as they were imported (below).
   Transactions created from external rows are plain transactions, and no Cashew table refers to a
   Cashcaval table.
 - **Importing a Cashew file** (v ≤ 49) runs the migration of §6.4, which creates empty tables and
@@ -1534,14 +1524,13 @@ separate "Export to Cashew" action. Nothing else has to stay Cashew-compatible.
    "defaultCategoryFk": "…", "walletFk": "…"}
   ```
 
-  The conversion runs on the migration, on every Cashew import, and once on the first start of the
-  EA7 build, which picks up configurations that the debug page added in between. It skips scanner
-  templates it already converted. The notification setup offers these templates ("Use a
-  configuration imported from Cashew"), routed to the external account linked to their wallet.
-- **`scanner_templates` stays, read-only.** Cashcaval stops reading it once EA7 ships, never writes to
-  it, and keeps its rows for one purpose: Export to Cashew writes them back. Edits the user makes go
-  to the converted Cashcaval templates, which Cashcaval's own backups carry. The table stays for good (§13,
-  question 3).
+  The conversion runs on the migration, on every Cashew import, and once when the notification source
+  first starts. It skips scanner templates it already converted. The notification setup offers these
+  templates ("Use a configuration imported from Cashew"), routed to the external account linked to their
+  wallet.
+- **`scanner_templates` stays, read-only.** Cashcaval never writes to it, and keeps its rows for one
+  purpose: Export to Cashew writes them back. Edits the user makes go to the converted Cashcaval
+  templates, which Cashcaval's own backups carry. The table stays for good (§13, question 3).
 
 ---
 
@@ -2102,7 +2091,7 @@ class GeminiRequest {
 - **Prompt Preview** (EA-45) renders the same object in three sections: Instructions, Data (each
   text part as it will be sent) and Attachments (name, type, size and, for images, pixel size; "None"
   when empty). The page scrolls; Copy copies all of it as plain text. The composite plan's receipt
-  scan (its step C8) uses the same object, sheet and page; whichever step lands first builds them.
+  scan uses the same object, sheet and page.
 - A test builds each kind of request, serialises it through the client's body encoder, and checks
   that every text part and attachment in the body appears in the preview, and nothing else.
 
@@ -2252,17 +2241,17 @@ the app reads and writes through separate connections.
 - The listener is event-driven and filters in native code. Nothing polls.
 - A normal day costs at most 3 PSD2 runs per bank, 2 runs per API service and a few short
   notification jobs.
-- New dependency: `androidx.work`. Cashcaval's own worker starts the engine without a UI, so no Flutter
-  plugin is needed for it.
-- iOS and web do no background fetching in this plan.
+- Cashcaval's own worker (`androidx.work`) starts the engine without a UI, so no Flutter plugin is needed
+  for it.
+- iOS and web do no background fetching.
 
 ---
 
 ## 9. Interface with composite and linked transactions
 
-The other plans own composite transactions (one purchase split into items) and linked transactions
+Other documents cover composite transactions (one purchase split into items) and linked transactions
 (refunds, cashback, reimbursements, deposits and deposit refunds). This section states only what
-external accounts need from them.
+external accounts use from them.
 
 1. **The mapping.** An external transaction maps to at most one Cashcaval entry, named by the composite
    plan's `CashcavalEntryRef`: a plain transaction (`transactionPk`) or a composite (`compositePk`).
@@ -2274,7 +2263,7 @@ external accounts need from them.
      locked total; it is what the account moved, so the engine compares it with the bank amount.
    - `entryRefOf(Transaction t)`: the composite when `t.compositeFk` is set, else the transaction.
      Candidates go through it, so items are never candidates on their own (§7.4.1).
-   - The mapping-store callbacks, which EA5 registers: `onSplit(transactionPk, compositePk)` rewrites
+   - The mapping-store callbacks (`entryCallbacks.dart`): `onSplit(transactionPk, compositePk)` rewrites
      every decision and match that names `t:<transactionPk>` to `c:<compositePk>`, rejected refs
      included; `onMerge(compositePk, transactionPk)` does the reverse; `onDeleted(ref)` runs the
      engine, and a decision that named the ref shows "Cashcaval transaction deleted" (§7.4.6). The
@@ -2306,8 +2295,7 @@ external accounts need from them.
      (§5.6). Deposits need nothing: a deposit is a normal expense in a "Deposits" category and a
      deposit refund is income in it, so a bank row for either, such as a festival bar's card refund
      of a cup deposit, maps one to one to its own Cashcaval transaction.
-5. **From historical exchange rates** (`struct/exchangeRateHistory.dart`, built in that plan's
-   FX1–FX8):
+5. **From historical exchange rates** (`struct/exchangeRateHistory.dart`):
    - `DatedRates.rateOn(day, from, to)` for soft FX merges (§7.2.1). Without it, the latest rate is
      used.
    - `applyStatementRate(transactionPk, StatementAmounts amounts)` stores the rate the bank applied
@@ -2327,392 +2315,42 @@ external accounts need from them.
      compute it on read with the same check, so nothing is stored for it.
    - `clearStatementRate(transactionPk)` runs when a mapping is removed (Undo, Not this, Unlink,
      unlinking the account or the source); it leaves a rate the user set.
-6. **Until those features ship**, every entry is a plain transaction (`t:<pk>`), pass 4 is off,
-   "Split…" and the refund actions are hidden, and the queue offers Link to one, Add, or Ignore.
-   Refs written before composites ship stay valid, and the callbacks move them when the user splits.
-7. **Transfers** between two linked accounts map leg by leg: each external transaction maps to the leg
+6. **Transfers** between two linked accounts map leg by leg: each external transaction maps to the leg
    in its own wallet. `paired_transaction_fk` stays as it is.
 
 ---
 
-## 10. Code plan
+## 10. Code and tests
 
-Milestones in order. Each is one reviewable series that ends with `flutter analyze`, the tests below,
-and a manual run on the emulator with invented data. Sizes: S days, M one to two weeks, L several
-weeks.
+Code paths are relative to `budget/lib/` and tests to `budget/`. A file named without
+a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in the Android app's package.
 
-| # | Milestone | Size | Needs |
-|---|---|---|---|
-| EA0 | Shared prerequisites | M | — |
-| EA1 | Data model | M | EA0 |
-| EA2 | Merge engine | M | EA1, rename plan R1 |
-| EA3 | Statement upload (CSV and XLSX), statement files in Drive, and the external account screens | L | EA2 |
-| EA4 | PDF statements, saved passwords and decrypted copies | M | EA3 |
-| EA5 | Matching and the review queue | L | EA3; rates plan FX3 for statement rates |
-| EA6 | Balance check, offsets and readings | M | EA5 |
-| EA7 | Notification source | L | EA5 |
-| EA8 | Enable Banking | L | EA5; the callback page and IP echo on cashcaval.cvjd.me |
-| EA9 | App scan, and Gemini templates for scans and PDF statements | L | EA4, EA5, the Gemini key in secure storage |
-| EA10 | Gemini reconciliation | M | EA6, EA9 |
-| EA11 | Other APIs, one service at a time | S–M per service | EA5; that service's terms checked |
+| Part | Code | Tests |
+|---|---|---|
+| EA1 Data model | `database/externalTables.dart`, `database/externalEnums.dart`, `database/externalAccountsDao.dart`, `externalExport.dart` | `test/external_dao_test.dart`, `test/external_backup_test.dart`, `test/migration_test.dart`, `test/cashew_export_test.dart` |
+| EA2 Merge engine | `struct/merchantNames.dart`, `parsedRow.dart`, `merge.dart`, `replacement.dart`, `externalImporter.dart` | `test/external_merge_test.dart`, `test/external_consolidation_test.dart` |
+| EA3 Statement upload (CSV and XLSX), files in Drive | `struct/csvParsing.dart`, `statementTableParser.dart`, `xlsxRows.dart`, `statementTotals.dart`, `statementImport.dart`, `statementFiles.dart`; `statementUploadPage.dart`, `statementColumnsPage.dart`, `statementPreviewPage.dart`, `statementSourcePage.dart` | `test/statement_table_test.dart`, `test/statement_files_test.dart`, `test/statement_upload_test.dart`, `test/statement_preview_test.dart` |
+| EA3 The external account screens | `externalAccountsPage.dart`, `externalAccountPage.dart`, `externalAccountCards.dart`, `linkExternalAccountSheet.dart`, `addSourceSheet.dart`, `externalTransactionsPage.dart`, `externalTransactionPage.dart`, `unlinkSheets.dart` | `test/external_accounts_pages_test.dart`, `test/external_link_flow_test.dart`, `test/external_transactions_page_test.dart`, `test/external_unlink_test.dart` |
+| EA4 PDF statements and saved passwords | `pdfText.dart`, `pdfiumText.dart`, `issuers/`, `statementPasswords.dart`; `statementPasswordSheet.dart` | `test/statement_pdf_parsers_test.dart`, `test/statement_pdf_import_test.dart`, `test/statement_pdfium_test.dart`, `test/statement_passwords_test.dart`, `test/statement_password_sheet_test.dart` |
+| EA5 Matching | `matching.dart`, `matchRunner.dart`, `links.dart`, `linkState.dart`, `decisions.dart`, `entryCallbacks.dart`, `postingDelay.dart`, `previewMatches.dart`, `statementRates.dart` | `test/external_matching_test.dart`, `test/external_match_runner_test.dart`, `test/posting_delay_test.dart`, `test/statement_rates_test.dart` |
+| EA5 The review queue | `reviewQueue.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart`, `widgets/externalTransactionChip.dart` | `test/review_queue_test.dart`, `test/add_from_external_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/home_review_queue_test.dart` |
+| EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart` |
+| EA7 Notifications | `notificationTemplate.dart`, `notificationSource.dart`, `notificationRuntime.dart`, `notificationDiagnostics.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationTemplatePage.dart`, `notificationSourcePage.dart`; `CashcavalNotificationListener.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_template_test.dart`, `test/notification_source_test.dart`, `test/notification_pages_test.dart` |
+| EA8 Enable Banking | `enableBanking/`; `enableBankingSetupPage.dart`, `bankConsentPage.dart`, `bankAccountsMappingPage.dart`, `bankAccountPicker.dart`, `bankSourcePage.dart`; `KeystoreSigner.kt`; the callback page and the IP echo in `server/cashcaval-site/` | `test/enable_banking_client_test.dart`, `test/enable_banking_fetch_test.dart`, `test/psd2_rows_test.dart`, `test/bank_pages_test.dart` |
+| EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `patternSafety.dart`, `struct/gemini/digitMask.dart`, `struct/gemini/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/pattern_safety_test.dart` |
+| EA9a Sending a file to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/diagnostics/`, `widgets/diagnosticsSheet.dart`, `statementDiagnostics.dart` | `test/diagnostics_envelope_test.dart`, `test/diagnostics_sheet_test.dart` |
+| EA9b App scan | `scan/`; `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanDiagnosticsPage.dart`; `CashcavalScanService.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart` |
+| EA10 Gemini reconciliation | `geminiReconcile.dart`, `geminiSuggestionStore.dart`, `geminiSuggestionActions.dart`, `geminiReconcileDiagnostics.dart`; `geminiReconcileFlow.dart`, `geminiSuggestionsPage.dart` | `test/gemini_reconcile_test.dart`, `test/gemini_suggestions_page_test.dart` |
+| EA11 Other APIs | Not built. §5.4 describes the adapter; the first service also needs the pages of EA-43 and EA-20 and the API fetch of §8.1 | — |
 
-Statement import comes first: it needs no external service, works on every platform, and exercises
-the whole model (imports, periods, replacement and merge). EA3 and EA4 cover every statement file
-type; EA5 adds matching and EA6 the balance check, so statements alone are useful before any other
-source exists. Then come the sources that need a phone or an outside service: notifications,
-Enable Banking and the app scan. Gemini arrives with the scan, the first place that needs it, and
-reconciliation follows. API sources come last, each after its service's terms are checked (§5.4).
-
-### EA0 Shared prerequisites
-
-- `struct/sharedSync.dart`, `database/tables.dart`: the generic registry path in `processSyncLogs`
-  and parent tombstones (§6.5).
-- `struct/secureSecrets.dart`: a small wrapper over `flutter_secure_storage` (new dependency). Move
-  the Gemini key into it.
-- The first Cashcaval schema bump with `PRAGMA application_id`, and Export to Cashew with
-  one transform per feature (§6.7), if the composite plan's K0 has not done them.
-- Tests:
-  - `test/shared_sync_test.dart`: a test-only parent and child table in the registry. Deleting the
-    parent writes one log; the child disappears on both sides and is not re-uploaded.
-  - `test/secure_secrets_test.dart`: the wrapper against a fake store; secrets never appear in the
-    settings JSON.
-
-### EA1 Data model
-
-- New: `lib/database/externalTables.dart` (§6.2, with `CashcavalEntryRefConverter` for the stored
-  `t:`/`c:` refs; until composites ship it writes `t:` refs only),
-  `lib/database/externalAccountsDao.dart` (watch accounts, sources with states, rows and external
-  transactions with their match and decision; insert and update helpers that write delete logs;
-  unlink).
-- `database/tables.dart`: the tables in `@DriftDatabase`, `schemaVersionGlobal = 100N`, the migration
-  step and `convertCashewScannerTemplates()`, the new log types, and `deleteWallet` unlinking first.
-- `struct/sharedSync.dart`: registry entries with parents.
-- The external accounts transform for Export to Cashew: drop `external_*` and
-  `merchant_rename_rules`, keep `scanner_templates` rows as imported (§6.7).
-- Generated: `drift_schemas/drift_schema_v100N.json`, `test/generated_migrations/schema_v100N.dart`,
-  `database/schema_versions.dart`.
-- Tests:
-  - `test/migration_test.dart`: from 49 to 100N the tables exist, the indexes are created on open,
-    and scanner templates convert once (running the conversion again adds nothing).
-  - `test/external_dao_test.dart` (in-memory database): add an account, a source and rows; unlink
-    writes one delete log and removes the children.
-  - `test/shared_sync_test.dart`: two in-memory databases exchange accounts, rows and decisions; an
-    account deleted on one side disappears on both.
-  - `test/round_trip_test.dart` and `test/backup_compatibility_test.dart` still pass: a Cashew v49
-    file opens, with empty external tables. A Cashcaval backup with rows in every external table
-    restores them unchanged.
-  - `test/cashew_export_test.dart`: Export to Cashew holds no external table and no rename rule, and
-    its `scanner_templates` rows equal the imported ones, also after the converted templates were
-    edited.
-
-### EA2 Merge engine
-
-- New: `lib/struct/merchantNames.dart` (`normalizeMerchant`, `textSimilarity`; shared with rename
-  plan R1), `lib/struct/external/parsedRow.dart`, `merge.dart` (`fits`, batch assignment,
-  consolidation, merged values), `replacement.dart` (statement periods, pending rows, scan days),
-  `externalImporter.dart` (applies one import in one database transaction: upserts, deletions,
-  merge, consolidation).
-- Tests:
-  - `test/external_merge_test.dart`: examples 1–4, soft FX, merge-locked transactions, sources that
-    disagree.
-  - `test/external_consolidation_test.dart`: two in-memory databases import different sources of the
-    same purchases in different orders and sync. Both end with the same external transactions, the
-    same keys and values, and decisions moved to the survivor.
-
-### EA3 Statement upload (CSV and XLSX), files in Drive, and the external account screens
-
-- New pages under `lib/pages/external/`:
-  - `externalAccountsPage.dart` (EA-04), `externalAccountPage.dart` (EA-05),
-    `linkExternalAccountSheet.dart` (EA-03), `addSourceSheet.dart` (EA-06);
-  - `statementUploadPage.dart` (file, parser choice), `statementColumnsPage.dart` (EA-11, with the
-    Sheet field for XLSX), `statementPreviewPage.dart` (EA-08, EA-09; rows without match states
-    until EA5), `statementSourcePage.dart` (EA-41: imports, remove one, which copy to keep);
-  - `externalTransactionsPage.dart` (EA-22), `externalTransactionPage.dart` (EA-23),
-    `unlinkSheets.dart` (EA-36, EA-37).
-- New logic: `lib/struct/external/statementTableParser.dart` (CSV and XLSX rows to `ParsedRow`s,
-  with one table template kind for both), `xlsxRows.dart` (sheets, rows and typed cells from a
-  workbook; Excel serial dates; refuses encrypted workbooks and `.xls`), `statementTotals.dart`,
-  `statementFiles.dart` (the upload to `Cashcaval/Statements/<account>` after an import, the file name,
-  the retry). Header detection and date parsing move from `widgets/importCSV.dart` into
-  `lib/struct/csvParsing.dart`, used by both.
-- New dependency: a pure-Dart XLSX reader, such as `excel`, so the web build reads XLSX too.
-- `struct/uploadAttachment.dart`: `uploadFileToDrive` takes a folder path (default `["Cashcaval"]`) and
-  returns the file ID with the link, so attachments and statements share one upload.
-- Changes: `pages/addWalletPage.dart` (EA-02 row), `pages/settingsPage.dart` (Tools and extras
-  entry), `pages/walletDetailsPage.dart` (EA-01 card, without review counts yet).
-- Tests:
-  - `test/statement_table_test.dart`: CSV mapping, sign conventions, `1.234,56`, date formats,
-    period detection, the totals check; XLSX with several sheets, a header row below a title block,
-    numeric and date cells, text cells that hold `1.234,56`; an encrypted workbook and an `.xls`
-    file are refused with their messages. Fixtures are invented and built in the test.
-  - Widget `test/external_link_flow_test.dart`: link sheet → upload a fixture CSV → preview → import →
-    the list shows the rows; the same with a fixture XLSX.
-  - Widget `test/statement_preview_test.dart`: the totals-failed state and "Import anyway".
-  - Widget `test/external_unlink_test.dart`: the counts, and the result in the database.
-  - `test/statement_files_test.dart` (fake Drive API): the folder path is created once, the file name
-    with its extension, the stored file ID, a failed upload leaves the import in place and retries.
-
-### EA4 PDF statements, saved passwords and decrypted copies
-
-- New dependency: `pdfrx`. New: `lib/struct/external/pdfText.dart` (open with a password, text
-  fragments with positions, rows by vertical overlap, columns by x; text drawn several times over
-  itself counts once, and a glyph taller than two lines joins one row without merging them; save a
-  copy without the security
-  handler, through a small FFI binding to PDFium if pdfrx doesn't expose it),
-  `lib/struct/external/issuers/` with one parser per issuer, starting with BT Direct credit card
-  statements and UniCredit current account statements, `statementPasswords.dart` (saved passwords
-  over `secureSecrets.dart`; a no-op on the web),
-  and `pages/external/statementPasswordSheet.dart` (EA-07: Remember, hidden on the web; the copy to
-  keep). The chained-statement check. `statementSourcePage.dart` gains the saved password and the
-  decrypted-copy choice with its warning.
-- An unknown PDF layout shows the sheet of §5.4 (EA9a).
-- Tests: each parser on fragment fixtures in its issuer's layout with invented rows. No real statement
-  enters the repository. A fixture with a dropped row that the totals check catches. The saved
-  password is tried first, saved only after it opened a file, and replaced after a failure; it never
-  appears in the settings JSON or the database; on the web nothing is saved and the prompt has no
-  Remember switch. A decrypted copy of an invented protected fixture opens without a password and
-  has the same text. The kept copy defaults to the original.
-
-### EA5 Matching and the review queue
-
-- New: `lib/struct/external/matching.dart` (passes over Cashcaval entries through `entryRefOf` and
-  `resolveEntry`, the automatic rule, effective links, conflicts), `entryCallbacks.dart` (registers
-  the composite plan's `onSplit`, `onMerge` and `onDeleted`, §9),
-  `postingDelay.dart` (D, the awaiting and not-confirmed states of §7.7),
-  `matchRunner.dart` (triggers, debounce, writes on change, isolate for large runs),
-  `pages/external/reviewQueuePage.dart` (EA-24, EA-25, EA-27, EA-28, EA-29),
-  `pages/homePage/homePageReviewQueue.dart` (the home section, §5.1), `struct/homeLayoutDefaults.dart` (its
-  default for settings stored before it existed),
-  `widgets/externalMatchCard.dart`, `widgets/externalTransactionChip.dart` (EA-30).
-- The statement preview gains its match states and the awaiting line (EA-08, EA-42);
-  `statementSourcePage.dart` gains the posting delay.
-- `statementRates.dart`: calls `applyStatementRate` and `clearStatementRate` from the rates plan
-  (§9, item 5) when mappings appear, change amounts or go away, and the `implausible` note for the
-  match cards and EA-23.
-- Rows from people (§5.6): Settle-up as a transfer with the pending reimbursements account, Shared
-  expense through Split…, and the pending reimbursements account setting, asked the first time it is
-  needed.
-- `pages/addTransactionPage.dart`: an optional `fromExternalTransaction` parameter: prefill, the
-  banner, the locked account, the `created` decision on save, the rename prompt hook.
-- `pages/walletDetailsPage.dart`: review count on the card.
-- Tests:
-  - `test/external_matching_test.dart`: examples 5 and 6; windows; the automatic rule's margins;
-    stickiness when new transactions arrive; rejected candidates; decisions over matches;
-    other-account, transfer and mark-paid suggestions; a friend's payment matches a settle-up
-    transfer the user entered earlier, and never becomes a refund suggestion; a composite is one
-    candidate with its total, transfer items included, and its items never match alone; a paired
-    leg in a mirrored pending reimbursements account matches as a plain transaction; a refund
-    suggestion calls `addAsRefund` with `refund` or `cashback`, and an item of a composite as the
-    target.
-  - `test/statement_rates_test.dart` (in-memory): a confirmed, a created and an automatic link to a
-    booked EUR row write the rate (`written`); the same amounts again give `unchanged`; a user-set
-    rate gives `keptUserRate` and stays; a same-currency row gives `notApplicable`; a rate 12 % off
-    the day's gives `implausible`, writes nothing and shows the note; a booked row replacing a
-    pending one calls it again; notification and scan amounts never call it; a composite entry
-    passes one item and every item gets the rate; Undo, Not this and Unlink clear a statement rate
-    and leave a user rate.
-  - `test/external_entry_callbacks_test.dart` (in-memory, once composites exist): splitting a linked
-    transaction moves its decision and rejected refs to the composite; merging moves them back;
-    deleting the composite raises "Cashcaval transaction deleted"; "Combine" stores the ref that
-    `combineIntoComposite` returns.
-  - Widget `test/review_queue_test.dart`: Link, Not this, Add with a category, Ignore before a date,
-    Undo under Matched; a row from a person offers Settle-up first, which writes a transfer with
-    the pending reimbursements account and links the bank row to its leg in this account.
-  - `test/external_decisions_test.dart` (in-memory): deleting a Cashcaval transaction raises "Cashcaval
-    transaction deleted"; editing its amount raises "Amounts differ".
-  - `test/posting_delay_test.dart`: D learned, clamped and overridden; example 9 (awaiting, joined by
-    the next statement, "Not on the statements" for the one that never posts); a statement import
-    never deletes notification or scan rows.
-  - As built, `test/external_matching_test.dart` holds the passes on plain inputs, and
-    `test/external_match_runner_test.dart` the database side: candidates, writes on change, decisions,
-    conflicts, settle-ups, Undo, Merge with… and Split sources, and the composite callbacks. Widget
-    tests: `review_queue_test.dart`, `add_from_external_test.dart`,
-    `external_transaction_chip_test.dart`.
-
-### EA6 Balance check, offsets and readings
-
-- New: `lib/struct/external/reconcile.dart` (shown values and offsets, carrying a balance forward,
-  anchor, candidates, smallest explanation), `widgets/balanceCheckCard.dart` (EA-31, EA-32), the
-  statement checkpoint on each import with awaiting payments left out (§7.5.3).
-- Pages: `pages/external/shownBalancePage.dart` (EA-38: mode, limit history, "Use it for", pending),
-  `recordBalanceSheet.dart` (EA-39), `balanceHistoryPage.dart` (EA-40: edit and delete readings).
-- Tests: `test/reconcile_test.dart`: examples 7 and 8, timing, no explanation, two explanations of the
-  same size, card signs, statement checkpoints with awaiting payments, a limit change between two
-  readings, `shownIncludesPending` on and off, a reading carried forward with rows since, 150
-  candidates in under 200 ms. Widget `test/record_balance_test.dart`: the conversion and the
-  comparison before saving, the wrong-sign question, edit and delete in the history.
-
-### EA7 Notification source
-
-- Android: `CashcavalNotificationListener.kt` (allow-list, recent list, capture during a setup, queue
-  and samples in `CashcavalNotificationQueue`), `NotificationDiagnostics.kt` (the listener's log), `CashcavalNotifications.kt` (the method channel `me.cvjd.cashcaval/notifications`
-  and the event channel that passes each queued notification to the open app),
-  `CashcavalBackgroundWorker.kt` (the WorkManager job, the engine without a UI, the channel
-  `me.cvjd.cashcaval/background` and the flag of §8.4), and the manifest service in place of the
-  plugin's. `notification_listener_service` leaves `pubspec.yaml`.
-- Dart: `lib/struct/external/notificationTemplate.dart` (marked and delimiter templates, the
-  template builder's pattern, amount parsing, the row and its reference),
-  `notificationSource.dart` (the bridge to the listener, drain, route by number, parse failures, the
-  hand-off to "Ask me" and "Add at once", a message given by hand), `notificationRuntime.dart` (the
-  drain on start, on resume and per notification; local notifications with Add, Edit and Undo; the
-  background task), `lib/struct/backgroundJobs.dart` (the job's side of `cashcavalBackgroundMain`). The
-  native database connections wait for each other's locks (§8.4).
-- Pages: `pages/external/notificationSetupPage.dart` (EA-15), `notificationTemplatePage.dart`
-  (EA-16), `notificationSourcePage.dart` (EA-35, with the account's setting for new rows); the link
-  sheet and Add Source offer Notifications on Android.
-- Removed: `pages/autoTransactionsPageEmail.dart`, `pages/addEmailTemplate.dart` and the debug
-  setting `notificationScanningDebug`. `widgets/util/appLinks.dart` sends `messageToParse` (refused
-  from automation apps) to the notification templates; its rows always wait for review. Cashew's
-  configurations are converted on the first start (§6.7) and offered in the setup.
-- Tests:
-  - `test/notification_template_test.dart`: number formats and currencies, marked templates (a
-    merchant before the amount, a sentence after the merchant), credit words and a plus sign,
-    converted Cashew configurations, the contains filter, the reference of a repost, rows in another
-    currency.
-  - `test/notification_source_test.dart`: drain a fake queue → rows → merge with a later PSD2 row;
-    the same text twice within 10 minutes makes one row; routing by card number, ignored
-    notifications and parse failures; with the default "Review later" a new row posts no
-    notification and appears under Unmatched, while "Ask me" and "Add at once" post theirs; a drain
-    told to stop leaves its rows queued; the drain's diagnostics events and the report; earlier
-    notifications the template reads, imported without posting anything.
-  - Widget `test/notification_pages_test.dart`: the setup lists the apps seen since it started; the
-    template builder reads the other samples live and saves the source; the source page lists the
-    notifications it couldn't read, at text scale 1.3, and the earlier notifications its template
-    reads, which Keep All keeps.
-
-### EA8 Enable Banking
-
-- Outside the app: `server/cashcaval-site`, the Compose project of cashcaval.cvjd.me, with the callback page
-  at `/eb/callback` and the IP echo at `/eb/ip`, deployed by
-  `.github/workflows/deploy-site.yml` (docs/google-cloud-setup.md §6). Nothing waits on Enable
-  Banking: each user registers their own application, and Cashcaval ships no key.
-- Android: `KeystoreSigner.kt` on channel `me.cvjd.cashcaval/keystore`: RSA keys with a self-signed
-  certificate (`CN=Cashcaval`): the setup asks for 4096 bits, which go into the TEE, and the channel
-  puts a 2048-bit key into StrongBox where the phone has it; SHA256withRSA with a Keystore key or with an imported PEM. The
-  `me.cvjd.cashcaval/backgroundSchedule` channel runs a background task as unique periodic WorkManager
-  work. The `/eb/callback` App Link in the manifest.
-- Dart, under `lib/struct/external/enableBanking/`: `jwt.dart` (RS256 JWTs valid for one hour,
-  cached), `client.dart` (ASPSPs, auth, sessions, accounts, balances, paged transactions, error
-  codes, PSU headers all or none), `remittanceParsers.dart` (one parser per bank format, with a
-  generic one for other banks), `psd2Rows.dart` (transactions to rows, balance types), `ebApp.dart` (the
-  application, the key channel, the signers), `ebSources.dart` (the source config, the session
-  secret, the per-bank budget, the IP echo), `ebConsent.dart` (state, the login, linking the
-  session's accounts), `ebFetch.dart` (fetches, the budget, backoff, the periodic schedule) and
-  `ebRuntime.dart` (start, resume, Update Now and the background task `bank`). The importer deletes
-  pending bank rows that a fetch over their dates no longer returns (§7.3).
-- Pages: `enableBankingSetupPage.dart` (EA-12), `bankConsentPage.dart` (EA-13 and the callback),
-  `bankAccountsMappingPage.dart` (EA-14), `bankSourcePage.dart` (EA-21 with the banners of EA-33
-  and EA-34). Each bank account goes to a Cashcaval account picked in Cashew's account picker (colored
-  radio buttons, balances, search; accounts in the bank account's currency first), or nowhere; a
-  Cashcaval account without an external account gets one when the bank account is linked.
-- Renewal: `ebReminders.dart` schedules local notifications at 10:00, 14, 7 and 1 days before access
-  ends, on the fetching device; a tap opens the source page. The external account page shows the
-  renewal banner (`BankAccessBanner`). Not built yet: the banner on the account card, and the "rows
-  may be missing" notice after a lapse.
-- Tests: `test/enable_banking_client_test.dart` (the JWT with a fake signer; the client against a
-  fake HTTP client in Enable Banking's shapes: paging, an empty page with a key,
-  `EXPIRED_SESSION`, 429, `WRONG_TRANSACTIONS_PERIOD`), `test/psd2_rows_test.dart` (each bank's
-  format on invented lines), `test/enable_banking_fetch_test.dart` (a login linked by state and
-  identification hash; the longest history first, then from 10 days before the newest booked row;
-  a vanished pending row deleted; balances kept; three background runs a day, 6 hours apart, while a
-  fetch with PSU headers doesn't count; an ended session, a rate limit and a missing session).
-
-### EA9 App scan, and Gemini templates for scans and PDF statements
-
-EA9 is built in two parts. **EA9a** (built) holds the Gemini template flow for PDF statements and
-the send-to-the-developers module. **EA9b** holds the app scan, the scan templates and the scan
-preview.
-
-**EA9a.**
-
-- `lib/struct/gemini/digitMask.dart` and `schemaValidator.dart`. The built-in
-  `GeminiPurpose.statementTemplate` prompt in `geminiPrompts.dart`.
-- `lib/struct/external/statementTextTemplate.dart` (the template and its parser),
-  `statementTemplateSession.dart` (the request, the checks and the repair round),
-  `statementDiagnostics.dart` (the statement's diagnostics bundle),
-  `patternSafety.dart` (the nested-repeat check, which EA9b's scan templates share),
-  `lib/pages/external/statementTemplateFlow.dart` (the sheet, the Ask Gemini loop, also opened from
-  the preview when a stored template's totals fail).
-- The send-to-the-developers module in `lib/struct/diagnostics/` and
-  `lib/widgets/diagnosticsSheet.dart`, which EA9b and EA10 reuse; see
-  [../diagnostics.md](../diagnostics.md).
-- Tests: `statement_template_test.dart`, `statement_template_flow_test.dart`,
-  `pattern_safety_test.dart`,
-  `diagnostics_envelope_test.dart`, `diagnostics_sheet_test.dart`.
-
-**EA9b and the rest of EA9.**
-
-- Needs Gemini settings and the key in secure storage.
-- Android: `CashcavalScanService.kt` (accessibility service with a package filter set at runtime, the
-  overlay pill), `res/xml/cashcaval_scan_service.xml`. In every build.
-- Dart: `lib/struct/external/scan/classifier.dart` (the generic rules of §5.4: rows by
-  structure, fields by shape, sticky headings carried across snapshots, the per-screen
-  transaction-list test, the account header as an `appScreen` balance), `snapshotAligner.dart`,
-  `templateInterpreter.dart` (runs a stored scan template), `pages/external/scanSourcePage.dart`
-  (EA-18), the scan preview.
-- Gemini plumbing, built here unless the composite plan's C8 built it first:
-  `lib/struct/gemini/geminiRequest.dart` (`GeminiRequest`, `GeminiAttachment`), `geminiClient.dart`
-  (the only body encoder; 402, 429 and key errors as §5.9 words them), the Ask Gemini sheet and
-  `pages/promptPreviewPage.dart` (EA-45).
-- Scan runs and diagnostics: `scanRun.dart` (snapshots in, replayed in the service's order into a
-  recorded session), `scanDiagnostics.dart` (the ring buffer and its store),
-  `scanDiagnosticsBundle.dart`, and `pages/external/scanDiagnosticsPage.dart`.
-- Scan templates with masked samples (using `digitMask.dart`), the self-check and one repair
-  round, user confirmation, storage per package and version, and the re-ask after an app update
-  (EA-44). Statement templates for unknown PDF layouts, checked against the statement's totals
-  (EA-10), are built in EA9a.
-- Tests: the classifier on invented label sets in the shapes banking apps use; non-transaction
-  screens yield no rows; the aligner with identical rows, scrolling back, and gaps after a fast
-  fling; the interpreter on invented templates and samples. The preview shows exactly the parts the
-  encoded body holds, for the scan and statement template requests; masking keeps separators,
-  signs, lengths and date shapes and changes every digit; responses validated against the JSON
-  schema; a template that disagrees with Gemini's own parse after the repair is rejected; a
-  statement template that doesn't reproduce the totals is rejected; no code path calls the client
-  without a user action.
-
-### EA10 Gemini reconciliation
-
-- New: `pages/external/geminiSuggestionsPage.dart` (EA-46) with its device-local store
-  `struct/external/geminiSuggestionStore.dart` (§6.6), the reconcile request builder
-  `struct/external/geminiReconcile.dart` (pseudonymisation, day offsets, masked numbers, the leak
-  check, the response schema), on-device validation, `geminiSuggestionActions.dart` (what a
-  confirmation writes), `pages/external/geminiReconcileFlow.dart` (the Ask Gemini sheet, the call and
-  the errors), and the "Ask Gemini" entries in EA-25 and EA-32. The built-in prompt joins the Gemini
-  Prompts page. `geminiReconcile.dart` masks each run of 5 digits or more, and
-  digit groups of 9 digits or more together, with `maskDigits` (`struct/gemini/digitMask.dart`).
-  `struct/external/geminiReconcileDiagnostics.dart` builds the diagnostics bundle of a request.
-- Departures from the mockup: the footer of EA-46 has no "See prompt" link, because the request is not
-  kept after the sheet and the preview open before it is sent; the page offers "Ask Gemini again"
-  instead. EA-46's cards for a duplicate, a missing row and a row in the wrong account use the same
-  layout as the link card.
-- "Send to the Developers" uses the shared encrypted diagnostics flow (`docs/diagnostics.md`). It is
-  offered on EA-46 when the checks dropped suggestions, and in the error dialog when the answer was
-  not readable. The bundle holds `report.json` (counts and the outcome of each check), `request.txt`
-  (the request as sent: pseudonymised, digits masked) and `answer.json` (Gemini's answer as it came).
-  The latest request of each account is kept in memory only, so the offer ends with the app session.
-- Tests: the preview shows exactly the parts the encoded body holds for the reconcile request;
-  suggestion validation rejects wrong sums and unknown or reused tokens; the leak check blocks a
-  prompt that still holds a real name; nothing is written before a confirmation; a confirmed card
-  writes the queue's own decision with the note "Suggested by Gemini"; rejected suggestions do not
-  come back.
-
-### EA11 Other APIs, one service at a time
-
-- Each service is its own small series, started only after its API and terms are checked: a
-  personal key, rate limits, which accounts it covers, and whether it needs a paid plan (Splitwise's
-  appears to). Until then EA-43 lists it as "Coming later".
-- The first series also builds the shared parts: `lib/struct/external/api/provider.dart`
-  (`ExternalApiProvider`: what the user enters, accounts, rows, balance, completeness, fetch
-  schedule), `apiSource.dart` (fetch, upsert, delete), `pages/external/apiProvidersPage.dart`
-  (EA-43), `apiSourcePage.dart` (EA-20, shared by services), and the API fetch in the background
-  jobs of §8.1.
-- Per service: `lib/struct/external/api/<service>.dart`. Splitwise: expenses as net-share rows,
-  settle-ups, balances per currency. A broker: cash movements as rows (instrument and quantity in
-  the note) and its free cash as the balance.
-- Tests: a fake HTTP client per service, with invented values in the service's shapes. Splitwise:
-  expenses to net-share rows, settle-ups, deleted expenses, balances per currency. A shared contract
-  test that every provider's rows have stable references and signed amounts. A 401 marks the source
-  "The key no longer works".
+- **PDF text.** Text that a PDF draws several times over itself counts once, and a glyph taller than two
+  lines joins one row without merging them.
+- **EA-46 departs from its mockup.** Its footer has no "See prompt" link, because the request is not kept
+  after the sheet and the preview open before it is sent; the page offers "Ask Gemini again" instead. The
+  cards for a duplicate, a missing row and a row in the wrong account use the layout of the link card.
+- **"Send to the Developers" after a reconciliation** is offered on EA-46 when the checks dropped
+  suggestions, and in the error dialog when the answer was not readable. The latest request of each account
+  is kept in memory only, so the offer ends with the app session.
 
 ---
 
@@ -2789,13 +2427,13 @@ sync like other Cashcaval data. The user grants notification access in Android's
 
 ### 11.5 The accessibility scan and distribution
 
-- Cashcaval is distributed as a closed beta to a small group of testers, outside Google Play. The scan
-  ships in every build; nothing in this plan waits on a store review.
+- Cashcaval is distributed as an APK from GitHub Releases, outside Google Play. The scan ships in every
+  build, and nothing here waits on a store review.
 - EA-18's disclosure and consent stay in every build, because the user should know what the scan
   reads before turning it on.
 - Cashcaval is not an accessibility tool and declares `isAccessibilityTool="false"`. Claiming otherwise
   is blocked by Play Protect, on sideloaded installs too.
-- Beta installs come from outside an app store, so on Android 13 and later the user first allows
+- The APK comes from outside an app store, so on Android 13 and later the user first allows
   restricted settings for Cashcaval (EA-18 explains where).
 - **For a possible Play release later.** Play asks apps that use the Accessibility API for other
   purposes for a declaration in Play Console, a prominent in-app disclosure before the service is
@@ -2816,34 +2454,30 @@ sync like other Cashcaval data. The user grants notification access in Android's
 | Sync size | The whole database uploads on every sync; external data, raw payloads included, adds about 3 MB a year and is kept for good | Parent tombstones for unlinking; writes only on change |
 | Races on rows that both machine and user write (`mergeLocked`, splits) | A split made on one device might be undone by consolidation on another before they sync | The split sets `mergeLocked` in the same transaction as the move; consolidation skips locked rows once synced. Rare |
 | Vendors that stop background work | Late notifications and fetches | Battery settings hint; fetch on app start; queued notifications are processed later, not lost |
-| Restricted settings on beta installs | The scan's switch stays greyed out on Android 13 and later | EA-18 says where "Allow restricted settings" is; the beta's install notes repeat it |
+| Restricted settings on an APK install | The scan's switch stays greyed out on Android 13 and later | EA-18 says where "Allow restricted settings" is |
 | Two devices act as fetching device after a restore | Double fetches, wasted bank reads | Fetch only where `device_id` equals this device's `clientID`; others show "Set up here" |
 | Notification transactions plus hand-typed ones | Duplicates in Cashcaval | "Review later" is the default, so nothing is added unasked; with "Add at once", the engine links a typed one when it exists, otherwise "Possible duplicate in Cashcaval" |
-| PSD3 and the Payment Services Regulation | The 4-a-day and 180-day figures may change | Keep them as constants in `fetchScheduler.dart` |
+| PSD3 and the Payment Services Regulation | The 4-a-day and 180-day figures may change | They are constants in `enableBanking/ebSources.dart` and `ebConsent.dart` |
 | A service closes or changes its API, or needs a paid plan (a broker, Splitwise) | That source stops updating, or never ships | One adapter per service, each after its terms are checked; "Coming later" until then; the source shows the error and keeps its rows |
 | The offset is out of date (a limit change not recorded) | Every reading differs by the same amount | When readings since a date all differ by one round amount, the card asks "Did the limit change?" and opens EA-38 |
 | Gemini returns a wrong template | Scan rows parsed wrong | The self-check against Gemini's own parse, one repair round, the user's confirmation on the preview, and the re-ask when unparsed rows rise |
 | Masked digits change what Gemini infers | A template that misses a format | Masking keeps every separator, sign and length; the self-check runs on the user's real rows on-device before the template is used |
-| Effort | Roughly 6–8 months for one developer for all milestones | Ship in order; EA3–EA6 (statements, matching, balance) already give value without any external service |
 
 ---
 
-## 13. Open questions
+## 13. Questions and decisions
 
-> Every question is decided. The milestone in brackets is the first one that depends on the
-> decision.
+> The part in brackets is the first one that depends on the decision.
 
-1. **Numbering [EA1].** **Decided:** schema versions and log type values are assigned in build order
-   when each step merges, in the order of [README.md](README.md#build-order). The numbers in this
-   plan are placeholders (§6.4).
+1. **Numbering [EA1].** **Decided:** schema version 1004 (§6.4) and log types 14 to 24 (§6.3).
 2. **Consent end in the database [EA1].** **Decided:** the consent's end date and the source status
    (never a session ID, token or key) live in the synced `external_source_states`, so every device
    shows the renewal banner. Secrets and session data still stay on the device (§6.6).
 3. **`scanner_templates` [EA1].** **Decided:** Cashew's templates are converted on import into
    Cashcaval's notification templates. The original rows stay read-only, kept only so that Export to
    Cashew can write them back; Cashcaval's own backups and exports carry Cashcaval's templates (§6.7).
-4. **Distribution and the app scan [EA9].** **Decided:** a closed beta for a small group of
-   testers, not on Google Play for now. The scan ships in every build. §11.5 keeps Play's constraints
+4. **Distribution and the app scan [EA9].** **Decided:** not on Google Play for now. The scan ships in
+   every build. §11.5 keeps Play's constraints
    as a short note for a possible future Play release; nothing is blocked by them.
 5. **Raw payload retention [EA1].** **Decided:** raw payloads are kept for good.
 6. **API authentication [EA11].** **Decided:** the user pastes a personal API key per service. Cashcaval
@@ -2860,14 +2494,12 @@ sync like other Cashcaval data. The user grants notification access in Android's
     Banking. The key is 4096-bit RSA in the TEE (§5.4, §6.6).
 11. **One external account per Cashcaval account [EA1].** **Decided:** agreed. One bank account that
     feeds two Cashcaval accounts (pockets, for example) is out of scope.
-12. **Excel statements [EA3].** **Decided:** XLSX is supported from the start, in the same milestone
-    as CSV statement import.
-13. **API services [EA11].** **Decided:** later. All API sources move to the last milestone, after
-    the core sources, each after checking its terms; until then EA-43 shows them as "Coming later",
-    Splitwise included. Splitwise's API appears to need a paid plan (to confirm). To check per broker
-    before its adapter: Trading 212 (a public API with personal keys; which account types it
-    covers), XTB (its public API was reported closed in 2025), Tradeville (whether clients get an API
-    at all).
+12. **Excel statements [EA3].** **Decided:** XLSX is supported, as CSV is.
+13. **API services [EA11].** **Decided:** later, one service at a time, each after checking its terms.
+    Until then they show as "Coming later", Splitwise included. Splitwise's API appears to
+    need a paid plan (to confirm). To check per broker before its adapter: Trading 212 (a public API with
+    personal keys; which account types it covers), XTB (its public API was reported closed in 2025),
+    Tradeville (whether clients get an API at all).
 14. **Decrypted statement copies [EA4].** **Decided:** offered, off by default, with the warning
     (§5.4, EA-41).
 15. **Saved statement passwords on the web [EA4].** **Decided:** never saved on the web; asked every
@@ -2901,4 +2533,5 @@ sync like other Cashcaval data. The user grants notification access in Android's
   account only.
 - Sharing external accounts between family members.
 - Automatic balance corrections.
-- Composite and linked transactions themselves, and historical exchange rates (the other plans).
+- Composite and linked transactions themselves, and historical exchange rates, which have their own
+  documents.

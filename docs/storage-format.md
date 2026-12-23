@@ -48,12 +48,12 @@ points:
 | Data | Cashcaval |
 |---|---|
 | Cloud backups | My Drive › Cashcaval › Backups, visible to the user, named `cashcaval-<yyyy-MM-dd-HHmmss>-<device>-v<schema>.sqlite` with `-manual` before the extension for a backup the user started (`struct/cloudBackups.dart`). Automatic backups are kept in tiers: the newest of each of the last 7 days, 8 ISO weeks and 12 months. Manual backups are never deleted automatically (`struct/backupRetention.dart`). Backups from Cashcaval builds that wrote to appDataFolder are listed as older backups |
-| Local backups | "Data Recovery" snapshots in the app's private storage (`cashcaval-recovery-…`), removed on uninstall. Safety snapshots (`cashcaval-safety-…`, at most 5) before deleting 20 or more transactions at once, before a sync merge that deletes 20 or more local rows, and before a schema upgrade (`struct/localBackups.dart`). The web build has none |
+| Local backups | "Data Recovery" snapshots in the app's private storage (`cashcaval-recovery-…`), removed on uninstall. Safety snapshots (`cashcaval-safety-…`, at most 5) before a schema upgrade, a restore or an import of a data file, deleting 20 or more transactions at once, a sync merge that deletes 20 or more local rows, and adding tags from notes to 20 or more transactions (`struct/localBackups.dart`). The web build has none |
 | Cloud sync | One shared database in the `sync` folder of appDataFolder (§5.3) |
 | Android OS backup | As in Cashew, without the diagnostics folders `scan_diagnostics/` and `diagnostics/` and Gemini's suggestions `externalGeminiSuggestions.json` of the app support directory, which stay on the phone (`res/xml/data_extraction_rules.xml`, `res/xml/backup_rules.xml`) |
 | Attachments | Folder `Cashcaval` in My Drive |
 | Manual export | `cashcaval-<timestamp>.sql`, Cashcaval's own format (§4). **Export to Cashew** writes `cashew-<timestamp>.sql` at schema v49 |
-| Secrets | The Gemini API key lives in secure storage: Keystore-backed on Android, browser storage encrypted with WebCrypto on the web (`struct/secureSecrets.dart`). It never enters the settings JSON, the database, backups, exports or sync |
+| Secrets | The Gemini API key, the saved statement passwords and the Enable Banking application and sessions live in secure storage: Keystore-backed on Android, browser storage encrypted with WebCrypto on the web (`struct/secureSecrets.dart`). They never enter the settings JSON, the database, backups, exports or sync |
 | Web build | sqlite3 WASM over IndexedDB (§5.2) |
 
 ### Is there a server?
@@ -80,8 +80,8 @@ Consequences for Cashcaval:
    attachment files are out of reach at first too, because `drive.file` only covers files the app
    itself created or the user opened with it. The attachment links stored in notes still open in a
    browser. Files the user picks in the Google Picker join what `drive.file` covers, so Cashcaval gets
-   access to them that way (step K0 of the
-   [composite transactions plan](features/composite-transactions.md#k0--cashcaval-schema-plumbing-shared)).
+   access to them that way
+   ([features/backup-and-sync.md §4.7](features/backup-and-sync.md#47-attachments-imported-from-cashew)).
 2. The feedback endpoint and the App Links domain belong to the original author. Cashcaval has no
    feedback endpoint, no Firebase and no Pro tier, and uses its own domain, `cashcaval.cvjd.me`, with its
    own `assetlinks.json` ([google-cloud-setup.md §5](google-cloud-setup.md#5-app-links-assetlinksjson)).
@@ -272,9 +272,9 @@ Cashcaval uses the v47+ numbering. Its v47 migration, which runs on a file with 
 deletes rows of type 6 and moves types 7 and 8 down by one. Tombstones only matter for sync, so this is
 a safety measure rather than a compatibility requirement. Cashcaval's own types follow `Tag`: 9
 `CustomCurrency`, 10 `CustomRate`, 11 `PinnedTransaction`, 12 `ScannerTemplate` (Cashcaval syncs scanner
-templates again), 13 `CompositeTransaction`, then the external-account tables and 25
-`MerchantRenameRule`, then `Person` (`DeleteLogType` in `tables.dart`). Export to Cashew removes delete logs of
-these types.
+templates again), 13 `CompositeTransaction`, 14–24 the external-account tables, 25 `MerchantRenameRule`
+and 26 `Person` (`DeleteLogType` in `tables.dart`). A new type goes at the end. Export to Cashew removes
+delete logs of these types.
 
 Biweekly and quarterly repeats are 2 × weekly and 3 × monthly through `period_length`, not separate
 enum values. [inf]
@@ -293,7 +293,8 @@ version migrates from the one before; a Cashew file migrates through v47–v49 f
 | 1004 | External accounts and merchant rename rules: tables `external_accounts`, `external_sources`, `external_source_states`, `external_imports`, `external_source_rows`, `external_transactions`, `external_matches`, `external_match_decisions`, `external_balances`, `external_balance_offsets`, `external_parse_templates` and `merchant_rename_rules`. Cashew's `scanner_templates` rows are converted into notification templates |
 | 1005 | Tags and people: tables `people`, `transaction_to_person_links` and `transaction_dismissed_hashtags` (the hashtags a transaction's note holds that the user declined, by kind and folded token), and the local index `transaction_to_tag_links_tag`. See [features/tags-and-people.md](features/tags-and-people.md) |
 
-The feature plans in [features/](features/README.md) describe each table. The migrations are in
+The documents in [features/](features/README.md) describe each table. A new version takes the next number
+and adds a row here. The migrations are in
 `tables.dart` (`from49To1000` onwards).
 
 **Import.** `databaseFileProblem` in `tables.dart` reads `user_version` from the SQLite header. A

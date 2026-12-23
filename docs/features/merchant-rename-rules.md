@@ -1,18 +1,15 @@
 # Merchant rename rules
 
-Implementation plan for Cashcaval's merchant rename rules (milestone M4). Status: R1–R6 built (the
-engine, the table, the rule list and editor, renaming past transactions, the CSV import switch,
-learning rules from edits and suggestions from history).
+How Cashcaval turns the merchant text of banks and notifications into the user's own names. Status: built.
 
 - Mockups: [mockups/merchant-rename-rules.html](mockups/merchant-rename-rules.html). Screens are cited
   as **RR-nn**.
 - Rules feed the external accounts in [external-accounts.md](external-accounts.md) (cited as
   "external plan §n", its screens as EA-nn).
-- Decisions: [README.md](README.md#decisions). The answers to this plan's open questions are in §10.
-- Build order: [README.md](README.md#build-order), cited as "build step n".
+- The decisions are in §10.
 
 Sample data is invented: "ZipRide", "FreshMart", "GadgetHub", "Café Luna" and "Northbank" do not
-exist. The brief's own example, `UBER*APP*…` becoming "Uber", follows the same rules.
+exist. `UBER*APP*…` becoming "Uber" follows the same rules.
 
 ---
 
@@ -275,9 +272,7 @@ Titles the user wrote are never touched.
 ## 5. Data model
 
 The table lives with the external account tables in `lib/database/externalTables.dart` (external plan
-§6.2) and lands in the same migration (external plan §6.4). Schema versions and log type values are
-assigned in build order when each step merges, in the order of [README.md](README.md#build-order); any
-such number in this plan is a placeholder.
+§6.2) and came with the same migration, to schema version 1004 (external plan §6.4).
 
 ```dart
 enum RenameRuleOrigin { manual, learned, fromHistory, declined }
@@ -321,7 +316,7 @@ class MerchantRenameRules extends Table {
   could then drop the user's edit (external plan §6.1, principle 2). "Matches N" is computed when the
   list or the editor opens.
 - **Log type**: `MerchantRenameRule`, after the external account values (external plan §6.3). Its
-  value is assigned when the migration merges.
+  value is 25.
 - **Sync**: an entry in `syncedTables` without parents. Rules are user-written only.
 - **Unlinking an account** (external plan §5.8, EA-36): its account-limited rules become global. The
   unlink sheet says so and lists them, one line per rule as pattern → name: "3 rename rules for this
@@ -414,55 +409,9 @@ unlink refunds. Nothing is migrated.
 - A `?` in the key matches any one character of a segment.
 - **Specificity** is the number of literal characters.
 
-```dart
-// Returns whether a normalised merchant key matches a glob pattern. A '?' in the key matches any
-// character, because some banks write '?' for characters they cannot encode.
-bool patternMatches(String pattern, String key) {
-  List<String> segments = pattern.split('*');
-  bool anchoredStart = !pattern.startsWith('*');
-  bool anchoredEnd = !pattern.endsWith('*');
-  int position = 0;
-  for (int i = 0; i < segments.length; i++) {
-    String segment = segments[i];
-    if (segment.isEmpty) continue;
-    bool isFirst = i == 0;
-    bool isLast = i == segments.length - 1;
-    int found;
-    if (isLast && anchoredEnd) {
-      found = key.length - segment.length;
-      if (found < position || !_segmentAt(key, segment, found)) return false;
-    } else if (isFirst && anchoredStart) {
-      found = 0;
-      if (!_segmentAt(key, segment, 0)) return false;
-    } else {
-      found = _indexOfSegment(key, segment, position);
-      if (found < 0) return false;
-    }
-    position = found + segment.length;
-  }
-  return true;
-}
+`patternMatches` in `struct/renameRules.dart` implements this.
 
-// Returns whether the segment occurs in the key at the index.
-bool _segmentAt(String key, String segment, int index) {
-  if (index < 0 || index + segment.length > key.length) return false;
-  for (int j = 0; j < segment.length; j++) {
-    String c = key[index + j];
-    if (c != '?' && c != segment[j]) return false;
-  }
-  return true;
-}
-
-// Returns the first index at or after start where the segment occurs, or -1.
-int _indexOfSegment(String key, String segment, int start) {
-  for (int i = start; i + segment.length <= key.length; i++) {
-    if (_segmentAt(key, segment, i)) return i;
-  }
-  return -1;
-}
-```
-
-The brief's `UBER*APP*` has two segments: the key must start with `UBER`, and `APP` must follow
+`UBER*APP*` has two segments: the key must start with `UBER`, and `APP` must follow
 somewhere after it.
 
 ### 6.3 Which rule wins
@@ -653,87 +602,18 @@ wherever both match.
 
 ---
 
-## 7. Code plan
+## 7. Code and tests
 
-| # | Milestone | Size | Needs |
-|---|---|---|---|
-| R1 | Normaliser and rule engine | M | — |
-| R2 | Table and sync | S | Part of external plan EA1 |
-| R3 | Rule list, editor, test, conflicts, renaming past transactions | M | R1, R2 |
-| R4 | Learning from edits | M | R3; external plan EA5 (create from an external transaction, and links) |
-| R5 | CSV import and display names | S | R3; external plan EA2 for display names |
-| R6 | Suggestions from history | S | R3; external plan EA5 (links) |
+Code paths are relative to `budget/lib/` and tests to `budget/`.
 
-R1 comes before external plan EA2, which uses the merchant keys and fallback names, and R2's table
-lands in external plan EA1's migration. R3 and R5 follow external plan EA3, once raw statement rows
-exist (build step 8). R4 and R6 need the links of external plan EA5 and come with it (build step 9).
-
-### R1 Normaliser and rule engine
-
-- New: `lib/struct/merchantNames.dart` (`normalizeMerchant`, `fallbackMerchantName`, `textSimilarity`,
-  location tokens from a list of keys), `lib/struct/renameRules.dart` (`patternMatches`,
-  specificity, `narrows`, `winningRule(key, accountPk, target, rules)`, `proposePattern`,
-  `looksLikePerson`, `conflicts(rules, keys)`, `historySuggestions(links)`,
-  `rawLookingTitles(rule, transactions, names)` for §6.4 step 7).
-- Tests:
-  - `test/merchant_names_test.dart`: the table of §6.1, diacritics, `?`, location tokens (3 merchants
-    needed, never a first token), fallback names.
-  - `test/rename_rules_test.dart`: glob matching with anchors and `?`, the order of §6.3, narrowing,
-    examples 1–6, guards (too short, too broad, declined). Raw-looking titles: "Zipride*trip"
-    qualifies with and without a linked external transaction, "ZipRide to the airport" does not, and
-    an account rule sees only its account.
-
-### R2 Table and sync
-
-- `MerchantRenameRules` in `lib/database/externalTables.dart`, the log type, the registry entry, DAO
-  methods in `ExternalAccountsDao` (watch rules, save, delete with a delete log, list an account's
-  rules for the unlink sheet, make them global on unlink).
-- Tests: the migration and sync tests of external plan EA1 include the table, and its Export to Cashew
-  test finds no rule; `test/rename_rules_dao_test.dart` (in-memory): save, decline, unlink turns rules
-  global.
-
-### R3 Rule list, editor, test, conflicts, renaming past transactions
-
-- New: `pages/renameRulesPage.dart` (RR-01, with the snackbar after a save),
-  `pages/editRenameRulePage.dart` (RR-05, with the "Apply to past transactions" row),
-  `pages/renamePastTransactionsPage.dart` (RR-12: ticks, one bulk update, one Undo),
-  `widgets/renameRuleTester.dart` (RR-06), `pages/renameRuleConflictPage.dart` (RR-07); the guard
-  messages (RR-11).
-  The name field's suggestions are `pages/renameRules/renameNameField.dart` and the pure
-  `struct/titleSuggestions.dart`.
-- `pages/settingsPage.dart`: the entry under Tools and extras.
-- Tests: widget tests for saving a rule, the too-short refusal, the too-broad warning, the tester
-  output, and picking a conflict winner (priority written). Renaming past transactions: the preview
-  lists only raw-looking titles; only ticked rows change; the rule's category is set when it has one
-  and left alone when it has none; Undo restores every title and category;
-  "Save and rename" saves the edited rule first; a save that changes nothing still shows the snackbar
-  when titles qualify, and no snackbar shows when none do. Name suggestions: the ranking, folding,
-  case variants, the exact match, the cap and the empty field, the field at 360 dp with the keyboard
-  up and text scale 1.3 and 1.5, and the editor's suggestions for a merchant.
-
-### R4 Learning from edits
-
-- New: `widgets/renameRulePrompt.dart` (RR-02, RR-04), the "Rename all" snackbar (RR-03), the
-  device-local store of keys answered "Just this one".
-- Hooks: `pages/addTransactionPage.dart` after save (the `fromExternalTransaction` parameter of
-  external plan EA5, and edits of linked transactions), `pages/external/externalTransactionPage.dart`
-  ("Rename merchant"). RR-02's switch uses the list and the bulk rename of R3.
-- Tests: widget tests for create-from-external → prompt with the switch off → rule, and no past
-  transaction renamed; with the switch on, the ticked past transactions renamed; "Just this one" waits
-  30 days; "Never for this merchant" stores a declined rule; no prompt for a person, a typed title, or
-  a raw-looking title on a transaction without an external transaction.
-
-### R5 CSV import and display names
-
-- `widgets/importCSV.dart`: the switch and preview (RR-10).
-- External plan `merge.dart`: recompute display names after rule changes (§6.7).
-- Tests: CSV import with and without the switch; a rule edit updates matching external transactions
-  and nothing else.
-
-### R6 Suggestions from history
-
-- `pages/renameRulesPage.dart` section and RR-08 page; the one-time card in the review queue.
-- Tests: example 5; nothing proposed for people, for covered keys, or below 3 links.
+| Part | Code | Tests |
+|---|---|---|
+| R1 Normaliser and rule engine | `struct/merchantNames.dart`, `struct/renameRules.dart` | `test/merchant_names_test.dart`, `test/rename_rules_test.dart` |
+| R2 Table and sync | `database/externalTables.dart`, `database/externalAccountsDao.dart` | `test/external_dao_test.dart`, `test/shared_sync_test.dart` |
+| R3 Rule list, editor, tester, conflicts, renaming past transactions | `pages/renameRules/`, `struct/renameRuleService.dart`, `struct/renameRuleTester.dart`, `struct/titleSuggestions.dart` | `test/rename_rules_pages_test.dart`, `test/rename_rule_screens_test.dart`, `test/rename_rule_service_test.dart`, `test/rename_name_suggestions_test.dart` |
+| R4 Learning from edits | `widgets/renameRulePrompt.dart`, `struct/renameRulePromptStore.dart` | `test/rename_rule_prompt_test.dart` |
+| R5 CSV import and display names | `struct/csvRenameRules.dart`, `widgets/importCSVRenameRules.dart`, `struct/external/merge.dart` | `test/csv_rename_rules_test.dart`, `test/rename_rule_service_test.dart` |
+| R6 Suggestions from history | `pages/renameRules/historySuggestionsPage.dart`, `struct/renameRules.dart` | `test/rename_history_test.dart` |
 
 ---
 
@@ -755,10 +635,9 @@ Gemini, which Cashcaval calls only when the user asks (external plan §7.8), pla
 | Renaming past transactions by mistake | Lost titles | Off by default; only raw-looking titles qualify; the preview lists them with a tick each before anything changes; one Undo |
 | People's names learned as rules | Wrong names for shared bills | The person check of §6.4 |
 
-## 10. Open questions
+## 10. Questions and decisions
 
-> Every question is decided. The milestone in brackets is the first one that depends on the
-> decision.
+> The part in brackets is the first one that depends on the decision.
 
 1. **Categories on rules [R2].** **Decided:** a rule may set an optional category, which wins over
    associated titles; when the rule has none, associated titles still pick it (§6.7).
@@ -772,9 +651,7 @@ Gemini, which Cashcaval calls only when the user asks (external plan §7.8), pla
 4. **Associated titles for Cashew compatibility [R2].** **Decided:** no copying of rules into
    `associated_titles`. Cashcaval reads Cashew exports and round-trips rules in its own backups and
    exports; the separate Export to Cashew leaves rules out (§5).
-5. **Numbering [R2].** **Decided:** schema versions and log type values are assigned in build order
-   when each step merges, in the order of [README.md](README.md#build-order). The numbers in this plan
-   are placeholders (§5).
+5. **Numbering [R2].** **Decided:** schema version 1004 and log type 25, with the external accounts.
 6. **Account rules on unlink [R2].** **Decided:** they become global. The unlink sheet says so and
    lists them (§5, EA-36).
 

@@ -37,8 +37,7 @@ Console: <https://console.cloud.google.com/auth/overview>, with the project sele
 | Page | Setting | Value |
 |---|---|---|
 | Audience | User type | **External**. Not "Personal", which can never be changed to External |
-| Audience | Publishing status | **Testing** |
-| Audience | Test users | The owner's Gmail address |
+| Audience | Publishing status | **In production** |
 | Branding | App name | Cashcaval |
 | Branding | User support e-mail | The owner's Gmail address |
 | Branding | App logo | None. A logo on an External app in production triggers verification |
@@ -530,7 +529,9 @@ google_sign_in 7.x (7.2.0 on 2026-12-13) notes that affect these values:
   and the server's code exchange list the granted scopes. Either way Cashcaval refuses the sign-in and
   asks the user to tick every box.
 
-## 8. Before production
+## 8. Publishing the OAuth app
+
+The app is published. These are the steps, for a new project or when the branding changes:
 
 1. Confirm that `cvjd.me` is a verified **Domain** property in Google Search Console for the account
    that owns the project. A `google-site-verification` TXT record already exists on the apex. If it

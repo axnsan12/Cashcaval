@@ -1,22 +1,16 @@
 # Composite transactions
 
-Status: built, steps C1–C9. The Deposits offer and the merchant's last Deposits subcategory come with
-linked transactions (L7). Milestone M4 (Cashcaval's own features). Mockups:
-[mockups/composite-transactions.html](mockups/composite-transactions.html), screens 1–17.
+Status: built. Mockups: [mockups/composite-transactions.html](mockups/composite-transactions.html), screens
+1–17.
 
 Paths are relative to `budget/lib/` unless they start with `docs/` or `test/`. Names and amounts in this
 file are invented.
-
-Composites use schema 1002 and log type 13, the next free numbers in the build order kept in
-[README.md](README.md#build-order). That order puts historical exchange rates (step 2, milestones
-FX1–FX8 of [historical-exchange-rates.md](historical-exchange-rates.md)) before this plan (step 3),
-so the rate columns on `transactions` exist when composites land.
 
 ## Goal
 
 One purchase can hold things of several kinds. A supermarket receipt has food, cleaning products and a
 shampoo; a pharmacy bill has medicine and cosmetics; a payslip has the gross pay, the tax and the
-pension contribution; a dinner paid by card has the payer's share and the friends' share. Today the
+pension contribution; a dinner paid by card has the payer's share and the friends' share. In Cashew the
 user picks one category for the whole amount, or enters several transactions by hand and loses the fact
 that they were one payment.
 
@@ -50,9 +44,9 @@ other account and counts in neither.
    friends owe the user. When a friend pays the user back, the user records a transfer from Pending
    reimbursements into their current account.
 
-### What the app does without this plan
+### What the app does without composites
 
-- There are no split transactions. One transaction has one category and one subcategory.
+- Cashew has no split transactions. One transaction has one category and one subcategory.
 - Attachments: a photo or file goes to the user's Drive and its link is appended to the note.
 - A transfer is two Balance Correction rows (category "0") in two accounts, with opposite signs. One
   leg names the other in `paired_transaction_fk` (`struct/balanceTransfer.dart`, `saveBalanceTransfer`);
@@ -135,8 +129,7 @@ mockups pixel by pixel. For composites in particular:
 - Main and destructive actions are buttons, rows or menu items. A minor, ancillary action (such as
   "See prompt", or editing a transfer's converted amount) may be a blue text link at the end of the
   text it belongs to; never a lone text link floating under the buttons.
-- Each screen is checked on a phone at 360 dp width and at text scale 1.3 before the step is marked
-  done, with screenshots in the step's validation notes.
+- Each screen is checked on a phone at 360 dp width and at text scale 1.3.
 
 ### Lists: Home, Transactions, account pages, budget pages, search (screens 1, 2, 14, 16, 17)
 
@@ -207,7 +200,7 @@ Top to bottom:
    1 EUR = 4.9500 RON on Mar 3, 2025" converts the total. A tap opens that plan's Exchange Rate sheet;
    Set and Use Rate of the Day write the rate to every item, because the rate is a shared field.
 3. Title field (the composite's name, for example the merchant), with the same title suggestions as
-   the add page. Merchant rename rules (other plan) apply here.
+   the add page. Merchant rename rules apply here.
 4. Date and time chips, the account chips, and the "Include Amount" switch, shared by all items.
 5. **Items** card:
    - A header line: "Items", the counts under it ("7 items · 3 categories", plus "· 1 transfer" when
@@ -331,8 +324,7 @@ Depends on the Intelligence settings: the Gemini key in platform secure storage,
 settings JSON or backups ([storage-format.md §1](../storage-format.md#1-where-everything-lives)),
 the model choice, and the "share category names" switch. Gemini runs only on the user's request: a scan
 starts when the user taps a scan button, nothing is sent in the background, and a failed request is
-not retried on its own. Cashcaval is distributed as a closed beta to a small group of testers, not on
-Google Play for now; each user brings their own Gemini key.
+not retried on its own. Each user brings their own Gemini key.
 
 Entry points: "Scan Receipt" in the composite editor's Items card, on the add page (a scan icon at the
 end of the "Add attachment" row), and in the (+) sheet (a scan icon in the Transaction row's header,
@@ -395,8 +387,7 @@ Flow:
    - Deposit and deposit refund lines (bottles, cups, crates) are ordinary items in the Deposits
      category: a deposit is an expense item, a deposit refund voucher used on the bill an income item,
      with the subcategory linked transactions picks (Bottles, Cups, Rentals). Without a Deposits
-     category they take the category the scan suggests, and the review page makes linked transactions'
-     one-time offer to create it (`depositsCategoryOffered`).
+     category they take the category the scan suggests.
    - VAT summary lines and payment lines are left out by the prompt; they repeat amounts already
      counted.
    - Switch "Attach the photo": uploads the photos through the existing attachment flow and puts
@@ -570,7 +561,7 @@ enum DeleteLogType { …, Tag, CompositeTransaction }
 enum UpdateLogType { …, Tag, CompositeTransaction }
 ```
 
-`CompositeTransaction` is index 13, the next free one after K0's types.
+`CompositeTransaction` is index 13.
 
 Settings keys (`struct/defaultPreferences.dart`):
 
@@ -582,8 +573,6 @@ Settings keys (`struct/defaultPreferences.dart`):
 | `receiptScanAttachPhoto` | `true` | How the review step's "Attach the photo" switch starts; "Attach Receipt Photos" in Gemini settings |
 | `receiptScanShareCategories` | `true` | The Ask Gemini sheet's "Share Category Names" switch; holds the last choice |
 | `receiptScanReceiptDiscounts` | `"lines"` | A discount on the whole receipt: spread over the lines (`"lines"`) or one item per category (`"categories"`) |
-
-The Deposits offer's key, `depositsCategoryOffered`, belongs to linked transactions.
 
 ### Invariants
 
@@ -637,9 +626,7 @@ merged data, so they converge.
 
 ### Schema version and migration
 
-- Composites are Cashcaval version 1002, after K0 (1000) and historical exchange rates (1001).
-- `schemaVersionGlobal = 1002`. `newestCashewSchemaVersion` stays 49, so `databaseFileProblem`
-  accepts Cashew files up to 49 and Cashcaval files up to 1002, and refuses 50–999.
+- Composites came with schema version 1002.
 - Migration step, through drift's step-by-step API (dumps `drift_schemas/drift_schema_v1002.json`,
   regenerated `database/schema_versions.dart` and `test/generated_migrations/`):
 
@@ -654,10 +641,8 @@ merged data, so they converge.
   },
   ```
 
-  A Cashew file at 49 runs the rates step's 49 → 1000 first, then this step.
-- The first Cashcaval schema also sets `PRAGMA application_id` on every open, so Cashcaval's files are told
-  apart from Cashew's ([storage-format.md §2.5](../storage-format.md#25-cashcavals-schema-versions)). That belongs
-  to the shared step K0 below.
+  A Cashew file at 49 runs the steps to 1000 and 1001 first
+  ([storage-format.md §2.5](../storage-format.md#25-cashcavals-schema-versions)).
 
 ### Import and export
 
@@ -674,7 +659,7 @@ merged data, so they converge.
   `quantity`, `unit`, `unit price`. A leg row carries its item's `composite id` and `item order`.
   Cashcaval's CSV import rebuilds composites, transfer items and their pairing from these columns, so
   composites round-trip through CSV. The format only has to suit Cashcaval.
-- **Export to Cashew** (shared step K0, a separate action under Import & Export, not the backup): on a
+- **Export to Cashew** (a separate action under Import & Export, not the backup): on a
   snapshot, the composite transform runs before the Cashcaval columns are dropped:
   - each item's name becomes "<composite name>: <item name>", or the composite name for an unnamed
     item; a quantity, when set, is appended ("Supermarket: Milk 2 × 3.20"); cut to 250 characters;
@@ -689,19 +674,11 @@ merged data, so they converge.
 
 ### Sync
 
-- Register the table in `syncedTables` (`struct/sharedSync.dart`):
-
-  ```dart
-  SyncedTable("composite_transactions", "composite_pk",
-      UpdateLogType.CompositeTransaction, DeleteLogType.CompositeTransaction),
-  ```
-
+- The table is in `syncedTables` (`struct/syncRegistry.dart`) and syncs through the generic path of
+  `processSyncLogs`.
 - Items and paired legs sync as transaction rows, with their tags, as today. `composite_fk`,
   `composite_order`, the quantity columns and `paired_transaction_fk` travel with the row because the
   merge maps whole rows (`table.map(row)`).
-- `processSyncLogs` still has one hand-written branch per log type. New tables need a generic
-  merge; step K0 makes `processSyncLogs` handle any registered table through its `TableInfo` and
-  primary key column, so this table and the other plans' tables need no new branches.
 - After `mergeSharedDatabase`, `SharedSync.run` calls `repairComposites`. If it changed anything,
   `localHasChanges` becomes true and the device uploads.
 - Deleting a composite writes one `CompositeTransaction` delete log and one `Transaction` delete log
@@ -778,15 +755,15 @@ transfer edited with its earlier amount.
 
 ## Interfaces with other features
 
-- **External accounts** (other plan). A mapping names a Cashcaval entry through `CashcavalEntryRef`: a plain
-  transaction or a composite. This plan provides, in `struct/compositeTransactions.dart`:
+- **External accounts.** A mapping names a Cashcaval entry through `CashcavalEntryRef`: a plain
+  transaction or a composite. `struct/compositeTransactions.dart` provides:
   - `class CashcavalEntryRef { String? transactionPk; String? compositePk; }`, with `resolveEntry(db, ref)`
     returning the entry's date, account, total and display name;
   - `entryRefOf(Transaction t)`: the composite when `t.compositeFk` is set, else the transaction, so
     items are never candidates on their own;
   - callbacks for the mapping store: `onSplit(transactionPk, compositePk)` after a split,
-    `onMerge(compositePk, transactionPk)` after a merge, `onDeleted(ref)` after a deletion. The
-    external plan moves its mappings in them;
+    `onMerge(compositePk, transactionPk)` after a merge, `onDeleted(ref)` after a deletion. External
+    accounts move their mappings in them;
   - `combineIntoComposite(List<String> transactionPks)`: turns 2–4 transactions of one account into a
     composite and returns its ref; a transfer leg among them becomes a transfer item with its pair;
   - `openCompositeEditor(total, walletPk, date, title)`: for "Split…" on an unmatched row; it returns
@@ -800,257 +777,36 @@ transfer edited with its earlier amount.
   payer's share plus the friends' share, becomes an expense item plus a transfer item to the pending reimbursements account.
   A paired leg is a plain transaction, so an external account that mirrors that account can map to it
   directly.
-- **Merchant rename rules** (other plan) apply to the composite's name, the same way they apply to a
+- **Merchant rename rules** apply to the composite's name, the same way they apply to a
   plain transaction's title. Receipt scan passes the merchant through them.
-- **Linked transactions** (other plan). An expense or income item can be the target of a link (refund,
+- **Linked transactions.** An expense or income item can be the target of a link (refund,
   cashback, reimbursement) or carry one. Unlinked income items inside an expense receipt (discounts,
   vouchers) count against the receipt in their category. Transfer items and paired legs carry no link. Deposits use
   no link: deposit and deposit refund lines are expense and income items in the Deposits category,
   with no pools, allocations or write-offs.
-- **Historical exchange rates** (milestones FX1–FX8, before this plan). `exchange_rate`,
+- **Historical exchange rates.** `exchange_rate`,
   `exchange_rate_currency` and `exchange_rate_origin` are shared fields of a composite (invariant 1).
-  C2 extends that plan's writers so a write to one item covers every item: `setFixedRate` (the one
+  A write to one item covers every item: `setFixedRate` (the one
   writer of the three columns) and `applyStatementRate` and `clearStatementRate` (the statement path
   that external accounts call). For a composite, `applyStatementRate` checks the booked amount against
-  the composite's total and writes the one rate to every item. The rate line in the composite editor is
-  this plan's (C5); the rates plan's FX6 covers the add page only. A paired leg is not an item: it
+  the composite's total and writes the one rate to every item. A paired leg is not an item: it
   keeps its own amount and rate columns, as a transfer's legs do.
 
-## Code plan
+## Code and tests
 
-Each milestone is one reviewable change with its tests. Test helpers: the in-memory
-`FinanceDatabase(NativeDatabase.memory())` pattern of `test/shared_sync_test.dart` and
-`test/balance_transfer_test.dart`, and `test/helpers/widget_harness.dart` for widgets.
+Code paths are relative to `budget/lib/` and tests to `budget/`.
 
-### K0 — Cashcaval schema plumbing (shared)
-
-Shared with the other Cashcaval features; whichever lands first does it.
-
-- `database/tables.dart`: `PRAGMA application_id` in `beforeOpen`; `databaseFileProblem` unchanged in
-  shape, tested at 49, 50, 999, 1000 and current+1.
-- `struct/sharedSync.dart` and `processSyncLogs`: a generic branch that deletes and upserts any
-  registered table by name and primary key column. The existing per-type branches stay for
-  transactions (tags) and tags (no modified time); the others can move to the generic branch.
-- `widgets/exportToCashew.dart` (new): takes a snapshot (`getCurrentDBFileInfo`), opens it with
-  `sqlite3`, runs the registered per-feature transforms, rebuilds the Cashew tables that gained Cashcaval
-  columns from v49 DDL constants, drops Cashcaval tables, sets `user_version = 49`, clears
-  `application_id`, and saves the file as `cashew-<date>.sql`. An "Export to Cashew" entry under
-  Import & Export, with a popup that names what is lost.
-- Backup and sync: milestones B1–B5 of [backup-and-sync.md](backup-and-sync.md#5-code-plan-part-of-k0).
-  Custom currencies, custom rates and pinned transactions move into synced tables, and scanner
-  templates join sync. Cloud backups move to a visible folder with tiered retention. Safety snapshots
-  come before risky steps, and a banner warns when cloud backups stop. Its tables take K0's schema
-  version.
-- `struct/cashewAttachments.dart` (new) and an Android bridge: access to the Drive files of
-  attachments imported from Cashew. Cashew uploads each attachment with `drive.file` into a My Drive
-  folder named "Cashew" and appends its `webViewLink` to the note. Cashcaval's Cloud project did not create
-  those files, so Drive answers 404 for them: the link still opens in a browser, but the photo button
-  next to it fails. A file the user picks in the Google Picker joins the files `drive.file` covers, so
-  Cashcaval needs no broader Drive scope.
-  - `driveFileIdsInNotes(notes)`: the file IDs of the Drive links in all transaction notes, each
-    once. `unreadableDriveFiles(ids, canRead)` with `driveReadCheck`: `files.get(id, $fields: "id")`
-    for each ID; a 404 means not granted.
-  - Android: `DrivePicker.kt` on the method channel `me.cvjd.cashcaval/drive_picker`. It builds an
-    `AuthorizationRequest` for `drive.file` with `addResourceParameter` for `PICKER_OAUTH_TRIGGER`,
-    `PICKER_ALLOW_MULTIPLE` and `PICKER_FILE_IDS` (the unreadable IDs), opts out of the other granted
-    scopes and asks for consent. `google_sign_in` does not pass these parameters. The result's
-    `picked_file_ids` lists the files granted. The IDs go in batches of 50 per picker.
-  - Web: the JavaScript Picker with a `DocsView` filtered to the same IDs and multi-select on. It
-    takes the user's access token, a browser API key and the project number as app ID. It follows once
-    the key exists; until then the web build hides the action.
-  - Entry points: "Cashew attachments" under Import & Export, which finds the unreadable links and
-    opens the picker; the photo button of a link that returns 404, which opens the picker for that
-    one file; and an offer at the first startup after a Cashew import.
-  - The offer: importing a data file sets the device setting `cashewAttachmentsOfferPending` to
-    whether the file is Cashew's (schema version below 1000). Restores keep the device's value. The
-    first startup after the restart clears it, and on Android shows a popup when notes link Drive files.
-    The popup names how many files are linked and that the same action stays under Import & Export.
-    Give Access runs the "Cashew attachments" flow; Not Now closes it, and it does not come back. That
-    startup leaves the changelog, the rating popup, the Cashew support dialog and the backup reminder
-    for the next one.
-  - The files stay where they are, and notes keep their links. Cashcaval's own uploads keep going to its
-    "Cashcaval" folder.
-  - Tried on Android with two attachments that Cashew uploaded: the picker opens filtered to exactly
-    the given IDs, shows its own consent for "the files you're about to pick", returns both IDs, and
-    Cashcaval then downloads the files. Still open: whether picking the "Cashew" folder grants the files
-    in it, how many IDs one picker accepts (the batches of 50 are a guess), and whether a grant made
-    through the web client also covers the Android client.
-- Tests: `test/cashew_export_test.dart`: the rebuilt tables match `drift_schema_v49.json` with the
-  `describeSchema` helper of `test/migration_test.dart`; a Cashew v49 fixture survives import → Export
-  to Cashew with equal rows (extends `test/round_trip_test.dart`). `shared_sync_test`: a dummy
-  registered table merges and applies delete logs through the generic branch.
-  `test/cashew_attachments_test.dart`: IDs from Cashew's `webViewLink` form
-  (`/file/d/<id>/view?usp=drivesdk`), duplicates and links that are not Drive's; the access check
-  against a fake Drive client (200 kept, 404 listed, other errors reported and not counted as
-  missing). `test/cashew_attachments_offer_test.dart`: Cashew files told apart by schema version, the
-  offer setting kept through a restore, the offer shown once with the count of linked files, Give
-  Access and Not Now, no offer without links or without the picker, and the popup at text scale 1.0
-  and 1.3 on a 360 dp screen.
-
-### C1 — Schema 1002
-
-- `CompositeTransactions`, `CompositeSource`, the five columns, the index, the log types.
-- Migration `from1001To1002`, dumps and regenerated schema code.
-- Tests: `test/migration_test.dart` gains 1001 → 1002 and 49 → 1002 (and every older version → 1002)
-  with data kept; a fresh 1002 database equals the dump. `round_trip_test`: a v49 file imports and its rows are
-  unchanged.
-
-### C2 — Composite logic, no UI
-
-New `struct/compositeTransactions.dart`:
-
-- `CompositeDraft` and `CompositeItemDraft` (plain classes the editor edits). An item draft has a
-  kind (expense, income, transfer), and for a transfer the target account, the direction and the leg's
-  amount; for expense and income, the optional quantity, unit and unit price.
-- Pure functions: `restAmount(total, items)`, `applyKeepTotal(draft, changedIndex)`,
-  `applyQuantity(item, {quantity, unitPrice, amount, decimals})`, `draftFromTransaction(t)` (split),
-  `foldByCategory(lines)`, `sharedTags(items)`, `canSplit(t)`, `legAmount(item, rate, decimals)`.
-- Database functions, each in one `database.transaction`: `saveComposite(draft)` (creates or updates
-  the header, the items and the paired legs, deletes removed items and their legs with delete logs,
-  stamps one modified time, runs the category bookkeeping of `createOrUpdateTransaction` per row),
-  `mergeComposite(pk, categoryPk)`, `deleteComposite(pk)`, `deleteItems(pks, {moveToRest})` (a leg's
-  pk deletes its item), `repairComposites()`, and the external-accounts interface above.
-- `struct/exchangeRateHistory.dart`: `setFixedRate`, `applyStatementRate` and `clearStatementRate`
-  write the three rate columns to every item when the row they get is an item; the statement path
-  compares the booked amount with the composite's total.
-- `watchAllCompositesIndexed()` in `tables.dart`: one query of headers plus
-  `SELECT composite_fk, SUM(amount), COUNT(*) … GROUP BY composite_fk`, and the legs of transfer items
-  by leg pk, as `AllComposites` (name, total, item count, category pks by composite, item by leg),
-  provided like `AllTags` (`WatchAllComposites` in `widgets/watchAllWallets.dart`).
-- Tests, `test/composite_transactions_test.dart`:
-  - unit: rest amounts with locked and unlocked totals; split keeps the original pk as the rest;
-    folding by category; income items; quantity × unit price with rounding, an amount typed over a
-    quantity, Keep Total after a quantity change; leg amounts in one and two currencies.
-  - in-memory database: save, edit and delete; the invariants after each; merge keeps tags and the
-    surviving pk; deleting down to one item dissolves the composite; budget and category totals of the
-    supermarket example through `watchTotalOfBudget` and
-    `watchTotalSpentInEachCategoryInTimeRangeFromCategories`.
-  - rates: `setFixedRate` on one item sets the three columns on every item; `applyStatementRate` on a
-    composite of a EUR account compares the booked amount with the total, writes one rate to every
-    item, and returns `keptUserRate` when any item carries a user rate; a new item takes the
-    composite's rate; `repairComposites` copies a rate that diverged after a sync.
-  - transfer items: saving the dinner example creates a leg of +135.00 in Pending reimbursements with
-    the composite's date; Restaurants totals 45.00 and the transfer counts in no category or budget;
-    both account balances move; editing the item's amount updates the leg, and a cross-currency leg
-    scales by the same factor; moving the composite's date moves the leg; deleting the item, the
-    composite or the leg deletes both rows; merging leaves the transfer item and its leg as a
-    stand-alone transfer; dissolving down to a transfer item leaves a plain transfer; a transfer item to
-    the composite's own account is refused.
-  - `repairComposites` fixes a diverged date, a missing header, a gap in the order, a leg with a
-    drifted date or sign, and leaves a transfer item with a missing leg in place.
-
-### C3 — Sync
-
-- Register the table; call `repairComposites` after the merge in `SharedSync.run`.
-- Tests in `test/shared_sync_test.dart`: two devices, one splits, the other syncs and sees the
-  composite; one moves the date while the other adds an item, both converge after two syncs; a deleted
-  composite deletes its items and paired legs on the other device; a transfer item added on one device
-  arrives with its leg on the other.
-
-### C4 — Lists
-
-- `struct/transferPairs.dart` grows into `struct/listGrouping.dart`: `groupListEntries` returns, per
-  entry, a role (`single`, `transferFirst`, `transferSecond`, `compositeHeader`, `compositeItem`,
-  `compositeLeg`) and the group it belongs to. A transfer item and its leg are never grouped as a
-  transfer pair; the leg follows its composite's group when both are listed. Transfer behaviour and its
-  tests stay unchanged.
-- `widgets/transactionEntry/compositeHeader.dart` (new): the header row, built like
-  `TransferPairHeader`, with the chevron and the "N of M items" variant.
-- `widgets/transactionEntries.dart`: run each day group through `groupListEntries`; keep keys stable
-  (a header is keyed by its composite pk, items by their own pk); collapsed items are not built.
-  `TransactionEntry.transferLegRow` becomes `nestedRow`. A tap on a leg opens the composite editor with
-  its item's sheet.
-- The receipt chip in `TransactionEntry`'s meta line, for a lone item and for a leg ("🧾 Bistro · Card");
-  the "→ account" chip on transfer item rows.
-- The swipe action: `widgets/transactionEntry/swipeToSplit.dart` (new), wrapping rows that `canSplit`
-  accepts, with a horizontal-drag threshold that leaves vertical scrolling, the edge back gesture and
-  `SwipeToSelectTransactions` alone.
-- "Split into Items" in the selection bar's menu (`widgets/selectedTransactionsAppBar.dart`) when one
-  splittable transaction is selected.
-- `compositeItemsExpanded` in the List Layout sheet (`widgets/transactionsListLayoutSheet.dart`).
-- Search: `onlyShowTransactionBasedOnSearchQuery` adds
-  `tbl.compositeFk.isInQuery(<composites whose name matches>)` and the total-amount match.
-- Tests: `test/list_grouping_test.dart` (grouping with filters that leave one, two or all items;
-  order stays at the first item; a leg after its composite in an all-accounts list and alone in its
-  account's list; transfers unchanged); widget tests for the header (collapsed, expanded, partial), a
-  transfer item row, the swipe (reveals Split on a plain row, does not move on a transfer, an item or a
-  header, leaves a vertical drag to the list), and the selection menu entry; in-memory search test for
-  name and total matches.
-
-### C5 — Composite editor and item sheet
-
-- `pages/compositeTransactionPage.dart` (new) and `widgets/compositeItemSheet.dart` (new), with the
-  kind control, the quantity row and the transfer account picker.
-- "Split into Items" in `pages/addTransactionPage.dart` (More Options), pushing the editor with
-  `draftFromTransaction`; the swipe action and the selection menu entry of C4 push the same editor.
-- Taps on headers, item rows and legs open the editor (`TransactionEntries.createTransactionEntry`).
-- The rate line under the composite's total and the Exchange Rate sheet from the rates plan (FX6
-  builds them for the add page), acting on the whole composite.
-- Translations (en, ro) for the new labels.
-- Tests: widget tests for the editor with a fake draft: the Not itemized line and its amber state,
-  Keep Total on and off, save disabled with each reason, reorder; the item sheet: switching to
-  Transfer hides categories and quantity and asks for an account, the account chips leave out the
-  composite's own account, editing quantity or unit price recalculates the amount, editing the amount
-  recalculates the unit price; the rate line shows once under the total of a EUR composite and its
-  sheet writes to every item; the split path from a plain transaction through to `saveComposite`
-  against an in-memory database, from each of the three entry points.
-
-### C6 — Selection, bulk edit, duplicate, delete, categories
-
-- `widgets/selectedTransactionsAppBar.dart` and `struct/bulkEdit.dart`: expand shared-field edits to
-  whole composites and their legs, the notice line, Keep Total for amount edits, the transfer item and
-  leg rules, duplicate rules, the partial delete popup. `deleteTransactionsPopup` and the add page's
-  `checkToDeleteCloselyRelatedBalanceCorrectionTransaction` route items and legs through
-  `deleteItems`.
-- Delete-category popup line (`pages/addCategoryPage.dart`).
-- Tests: `test/bulk_edit_test.dart` cases for partial selections, a date change that moves a leg, an
-  account change refused for a transfer item, a category change that skips a transfer item; duplicate
-  of a whole composite with a transfer item (a new leg), of two items (a new composite) and of one item;
-  delete down to one item; deleting a leg deletes its item.
-
-### C7 — CSV and Export to Cashew
-
-- `widgets/exportCSV.dart` and `widgets/importCSV.dart`: the composite columns, leg rows, and the
-  rebuild on import. The composite transform for K0's Export to Cashew.
-- Tests: CSV rows and columns for a composite with a transfer item and quantities; a Cashcaval CSV
-  export → import round trip rebuilds the same composites, items, quantities and pairs; a Cashew CSV
-  still imports unchanged. Export to Cashew: names "<composite name>: <item name>" with quantities, the
-  note on order 0, transfer pairs kept; Cashew's totals by category on the exported file equal Cashcaval's.
-
-### C8 — Receipt scan
-
-Needs the Intelligence settings and the Gemini client (build step 5 in [README.md](README.md#build-order)).
-
-- `struct/receiptScan.dart` (new): the JSON response schema,
-  `buildReceiptRequest(photos, {categories})` → `GeminiRequest` (instructions, data parts,
-  attachments, schema), with the instructions from `geminiPrompt` (the built-in receipt prompt, or the
-  user's own from Gemini settings › Prompts, [gemini-prompts.md](gemini-prompts.md)), `parseReceipt(json)` → `ReceiptScanResult` (merchant, date, time, currency,
-  total, lines with kind, text, quantity, unit, unit price, amount, category key, confidence), and
-  `draftFromReceipt(result, {existing, detail, mergeDiscounts, scaleTo, depositsCategory})`.
-- Response schema sent as Gemini's `responseSchema`, with `kind` one of `item`, `discount`,
-  `deposit`, `deposit_refund`, `fee`, `rounding`. Amounts as printed; discounts and deposit refunds
-  negative. `deposit` and `deposit_refund` lines become expense and income items in the Deposits
-  category.
-- `widgets/askGeminiSheet.dart` and `pages/promptPreviewPage.dart` (new, shared with external
-  accounts): the sheet lists a `GeminiRequest`'s parts; the preview renders the same object that the
-  client serializes.
-- `pages/receiptReviewPage.dart` (new), the scan buttons, the photo picker reuse from attachments,
-  the "Attach the photo" switch that starts from `receiptScanAttachPhoto`, and the upload on
-  save through `struct/uploadAttachment.dart`.
-- Tests: unit tests on recorded, invented responses (a clean receipt, a mismatch, a discount, lines
-  with quantities and a quantity that disagrees with its amount, a deposit and a deposit refund, EUR on
-  a RON account); `draftFromReceipt` folding, scaling and the Deposits mapping with and without that
-  category; widget test for the review page states and the remembered photo switch; a test that the
-  preview's text equals the serialized request's text parts; a fake Gemini client that records calls
-  shows none before Send. No network in tests.
-
-### C9 — Category lists and Summary polish
-
-- The "N of M items" header in category and budget transaction lists, the receipt total in its meta
-  line. Mostly covered by C4; this step checks every page that lists transactions (Summary category,
-  budget page, account page, search, calendar later), and that transfer items never appear in a
-  category's list.
-- Tests: widget test of a category list with a partial composite.
+| Part | Code | Tests |
+|---|---|---|
+| C1 Schema 1002 | `database/tables.dart` | `test/migration_test.dart`, `test/round_trip_test.dart` |
+| C2 Drafts, saving, merging, deleting, `repairComposites`, the interface for external accounts | `struct/compositeTransactions.dart`; `struct/exchangeRateHistory.dart` writes a rate to every item | `test/composite_transactions_test.dart` |
+| C3 Sync | `struct/syncRegistry.dart`, `struct/sharedSync.dart` | `test/shared_sync_test.dart` |
+| C4, C9 Lists: the header, item and leg rows, the swipe | `struct/listGrouping.dart`, `widgets/transactionEntries.dart`, `widgets/transactionEntry/compositeRows.dart`, `widgets/transactionEntry/swipeToSplit.dart` | `test/list_grouping_test.dart`, `test/composite_list_test.dart` |
+| C5 Editor and item sheet | `pages/compositeTransactionPage.dart`, `widgets/compositeItemSheet.dart` | `test/composite_editor_test.dart` |
+| C6 Selection, bulk edit, duplicate, delete | `struct/compositeSelection.dart`, `struct/bulkEdit.dart`, `widgets/selectedTransactionsAppBar.dart` | `test/composite_selection_test.dart`, `test/bulk_edit_test.dart` |
+| C7 CSV and Export to Cashew | `struct/compositeExport.dart`, `widgets/exportCSV.dart`, `widgets/importCSV.dart` | `test/composite_export_test.dart` |
+| C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptPhotos.dart`, `widgets/receiptScanFlow.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_scan_flow_test.dart` |
+| C8 Gemini requests, shared with external accounts | `struct/gemini/`, `widgets/askGeminiSheet.dart`, `pages/promptPreviewPage.dart`, `pages/geminiSettingsPage.dart` | `test/gemini_client_test.dart`, `test/gemini_ui_test.dart` |
 
 ## Risks
 
@@ -1083,19 +839,17 @@ Needs the Intelligence settings and the Gemini client (build step 5 in [README.m
 - **Sync of the repair.** Two devices repairing the same composite write different modified times; the
   values agree, so the next sync settles without a further change.
 
-## Open questions
+## Questions and decisions
 
-1. **Log enum index.** **Decided:** log type values are assigned in build order when each step merges,
-   following [README.md](README.md#build-order); `CompositeTransaction` = 13.
-2. **Schema numbers.** **Decided:** schema versions are assigned the same way, in build order when each
-   step merges; composites are 1002.
+1. **Log enum index.** **Decided:** `CompositeTransaction` is 13.
+2. **Schema number.** **Decided:** 1002.
 3. **Interface with external accounts.** **Decided:** a mapping names a transaction or a composite
    through `CashcavalEntryRef`, with split, merge and delete callbacks.
-4. **Transfer items.** **Decided:** wanted in this plan. An item can be a transfer to or from another
+4. **Transfer items.** **Decided:** part of the feature. An item can be a transfer to or from another
    Cashcaval account, paired with a leg there; friends' shares go to a pending reimbursements account, and
    loans stay for explicit, longer-term debts.
 5. **Repeating composites.** **Decided:** out of scope.
-6. **Counts.** **Decided:** transaction counts count items, as now.
+6. **Counts.** **Decided:** transaction counts count items.
 7. **Cashew-compatible names.** **Decided:** only Export to Cashew flattens composites and writes
    "<composite name>: <item name>". Cashcaval's backup and CSV keep composites and bare item names.
 8. **Quantity and unit price.** **Decided:** items get nullable `quantity`, `quantity_unit` and
@@ -1107,7 +861,6 @@ Needs the Intelligence settings and the Gemini client (build step 5 in [README.m
 
 ## Out of scope
 
-- External accounts, the matching engine and its view (other plan); only the interface above is here.
 - A scan button in the bill splitter.
 - Natural-language entry (dropped for Cashcaval).
 - Transfers, loans, credit/debt and repeating transactions as composites; repeating composites, such
