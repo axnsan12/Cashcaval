@@ -2,6 +2,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
@@ -200,13 +201,7 @@ class _LinkedRow extends StatelessWidget {
       key: ValueKey("refund-row-" + row.transactionPk),
       color: Colors.transparent,
       borderRadius: 10,
-      onTap: () => pushRoute(
-        context,
-        AddTransactionPage(
-          transaction: row,
-          routesToPopAfterDelete: RoutesToPopAfterDelete.One,
-        ),
-      ),
+      onTap: () => openStoredTransaction(context, row),
       child: Padding(
         padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
         child: Row(

@@ -205,9 +205,9 @@ moved. The Transactions page header and the day totals use real dates and own si
 meta line show the link:
 
 - **On the refund's day** (screen 3): the refund row shows a green chip "↩ Running shoes, Mar 28", or
-  "↩ Mar 28" when the refund has the purchase's title. A tap on the chip opens the purchase. With
-  "Count with the Purchase" on and the target in another month, the refund's "Linked To" row adds
-  "counts in March"; a third chip in the row would not fit next to the account chip.
+  "↩ Mar 28" when the refund has the purchase's title. A tap on the chip opens the purchase, or
+  its receipt when it is an item. With "Count with the Purchase" on and the target in another month, the
+  refund's "Linked To" row adds "counts in March"; a third chip in the row would not fit next to the account chip.
 - **On the purchase's day** (screen 4): the purchase row shows a chip "↩ 40.00 back". The net is on the
   purchase's "Refunds and Returns" card.
 - When both rows are in the same day group (a same-day refund), the linked row nests under its target

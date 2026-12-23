@@ -56,6 +56,29 @@ Future<void> openCompositeEditor(BuildContext context, String compositePk,
       context, CompositeTransactionPage(draft: draft, openItemPk: itemPk));
 }
 
+// Opens the page of a stored transaction: for an item of a composite, and for the other side of a transfer
+// item, the composite's editor with the item's sheet, and for any other row the add page. The add page
+// knows nothing of composites, so saving an item there would take it out of its composite.
+Future<void> openStoredTransaction(BuildContext context, Transaction t) async {
+  Transaction? item = t.compositeFk != null
+      ? t
+      : t.categoryFk == balanceCorrectionCategoryPk
+          ? await itemOfLeg(database, t.transactionPk)
+          : null;
+  if (!context.mounted) return;
+  if (item != null) {
+    await openCompositeEditor(context, item.compositeFk!, itemPk: item.transactionPk);
+    return;
+  }
+  await pushRoute(
+    context,
+    AddTransactionPage(
+      transaction: t,
+      routesToPopAfterDelete: RoutesToPopAfterDelete.One,
+    ),
+  );
+}
+
 // Opens the editor on a transaction to split it into items. Nothing is saved until the user saves.
 // Without a context the page opens on the app's navigator. With `scan`, the editor starts a receipt
 // scan as it opens.

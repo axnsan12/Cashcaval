@@ -9,9 +9,8 @@ import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart' show ExternalRowSuggestion;
 import 'package:budget/pages/external/reviewActions.dart';
-import 'package:budget/pages/addTransactionPage.dart' show AddTransactionPage;
 import 'package:budget/pages/compositeTransactionPage.dart'
-    show openCompositeEditor;
+    show openCompositeEditor, openStoredTransaction;
 import 'package:budget/pages/renameRules/editRenameRulePage.dart';
 import 'package:budget/pages/renameRules/renameRuleLabels.dart';
 import 'package:budget/struct/compositeTransactions.dart'
@@ -31,7 +30,6 @@ import 'package:budget/widgets/externalTransactionChip.dart'
     show watchExternalLinks;
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/noResults.dart';
-import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/renameRulePrompt.dart' show renameMerchant;
@@ -813,13 +811,7 @@ class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection>
     if (data.link!.ref.compositePk != null) {
       await openCompositeEditor(context, data.link!.ref.compositePk!, itemPk: itemPk);
     } else if (data.transaction != null) {
-      await pushRoute(
-        context,
-        AddTransactionPage(
-          transaction: data.transaction!,
-          routesToPopAfterDelete: RoutesToPopAfterDelete.One,
-        ),
-      );
+      await openStoredTransaction(context, data.transaction!);
     }
   }
 

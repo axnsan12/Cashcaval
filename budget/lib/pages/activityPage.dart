@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart' hide AppSettings;
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/struct/compositeTransactions.dart' show restoreDeletedTransaction;
+import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
+import 'package:budget/struct/compositeTransactions.dart' 
+    show balanceCorrectionCategoryPk, restoreDeletedTransaction;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/dateDivider.dart';
@@ -319,6 +321,12 @@ class ActivityPageState extends State<ActivityPage> {
                                           routesToPopAfterDelete:
                                               RoutesToPopAfterDelete.One,
                                         ),
+                                        onOpen: transaction.compositeFk == null &&
+                                                transaction.categoryFk !=
+                                                    balanceCorrectionCategoryPk
+                                            ? null
+                                            : () => openStoredTransaction(
+                                                context, transaction),
                                         transaction: transaction,
                                         category: category,
                                         subCategory: subCategory,

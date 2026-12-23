@@ -1,11 +1,16 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/activityPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/pages/external/addFromExternal.dart' show openSettledRow;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/depositsCategory.dart';
+import 'package:budget/struct/external/decisions.dart' show SettledRow;
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/functions.dart' show pushRoute;
+import 'package:budget/widgets/balanceCheckCard.dart' show openCashcavalEntry;
+import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/incomeExpenseTabSelector.dart';
 import 'package:budget/widgets/linkPickerSheet.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
@@ -13,6 +18,7 @@ import 'package:budget/widgets/navigationFramework.dart'
     show navigatorKey, snackbarKey;
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/transactionEntries.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntry.dart' show TransactionEntry;
 import 'package:budget/widgets/transactionLinksSection.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
@@ -489,6 +495,133 @@ void main() {
     await settle(tester);
     expect(find.text("Deposits"), findsWidgets);
     expect(tester.takeException(), isNull);
+  });
+
+  group('an item opens in its receipt', () {
+    Future<Transaction> itemNamed(WidgetTester tester, String name) async =>
+        (await tester.runAsync(() => (db.select(db.transactions)
+              ..where((t) => t.name.equals(name) & t.compositeFk.isNotNull()))
+            .getSingle()))!;
+
+    void expectReceipt(String item) {
+      expect(find.byType(CompositeTransactionPage), findsOneWidget);
+      expect(find.byType(AddTransactionPage), findsNothing);
+      expect(
+          find.descendant(of: find.byType(CompositeItemSheet), matching: find.text(item)),
+          findsOneWidget);
+    }
+
+    testWidgets('from the chip of its refund', (tester) async {
+      await seed(tester);
+      closeOnTearDown(tester);
+      await loadTestSettings({"selectedWalletPk": "card"});
+      Transaction jacket = await itemNamed(tester, "Jacket");
+      await tester.runAsync(() => insert("back", "Return", 80, daysAgo(1),
+          linkedTo: jacket.transactionPk, type: TransactionLinkType.refund));
+      Transaction back =
+          (await tester.runAsync<Transaction?>(() => db.tryGetTransactionFromPk("back")))!;
+      AllLinks links = (await tester.runAsync(() => loadAllLinks(db)))!;
+      tester.view.physicalSize = const Size(500, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(app(
+        Scaffold(
+          body: TransactionEntry(
+            transaction: back,
+            openPage: const SizedBox(),
+            listID: "links",
+          ),
+        ),
+        links: links,
+      ));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey("link-chip")));
+      await settle(tester);
+      expectReceipt("Jacket");
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('from the refunds of its purchase', (tester) async {
+      await seed(tester);
+      Transaction shoes =
+          (await tester.runAsync<Transaction?>(() => db.tryGetTransactionFromPk("shoes")))!;
+      await tester.runAsync(() async {
+        CompositeDraft draft = await refundItemsDraft(
+            db, [shoes, (await db.tryGetTransactionFromPk("socks"))!], name: "Return");
+        await saveComposite(db, draft);
+      });
+      List<Transaction> linked = (await tester.runAsync(() => linkedRowsOf(db, "shoes")))!;
+      await pumpAndOpen(
+          tester,
+          (context) => pushRoute(
+              context, Scaffold(body: RefundsCard(target: shoes, linked: linked))));
+      await tester.tap(find.byKey(ValueKey("refund-row-${linked.single.transactionPk}")));
+      await settle(tester);
+      expectReceipt("Running shoes");
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('from the activity log', (tester) async {
+      await seed(tester);
+      await pumpAndOpen(tester, (context) => pushRoute(context, const ActivityPage()));
+      await tester.tap(find.text("Jacket"));
+      await settle(tester);
+      expectReceipt("Jacket");
+      expect(tester.takeException(), isNull);
+    });
+
+    // A bank row can name a transaction that has become an item since.
+    for ((String, Future<void> Function(BuildContext, String)) open in [
+      (
+        "a bank row that needs no answer",
+        (context, pk) => openSettledRow(
+            context, "e1", SettledRow(CashcavalEntryRef(transactionPk: pk)))
+      ),
+      ("the balance card", (context, pk) => openCashcavalEntry(context, "t:$pk")),
+    ]) {
+      testWidgets('from ${open.$1}', (tester) async {
+        await seed(tester);
+        Transaction jacket = await itemNamed(tester, "Jacket");
+        await pumpAndOpen(tester, (context) => open.$2(context, jacket.transactionPk));
+        expectReceipt("Jacket");
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('from the other side of a transfer item, and a plain row on its own page',
+        (tester) async {
+      await seed(tester);
+      late Transaction leg, plain;
+      await tester.runAsync(() async {
+        CompositeDraft draft = CompositeDraft(
+          name: "Bistro",
+          walletPk: "card",
+          date: daysAgo(2),
+          items: [
+            CompositeItemDraft(
+                name: "My share",
+                amount: -45,
+                kind: CompositeItemKind.expense,
+                categoryPk: "food"),
+            CompositeItemDraft(
+                name: "Friends",
+                amount: -135,
+                kind: CompositeItemKind.transfer,
+                transferWalletPk: "savings"),
+          ],
+        );
+        await saveComposite(db, draft);
+        leg = (await db.tryGetTransactionFromPk(draft.items.last.legPk!))!;
+        plain = (await db.tryGetTransactionFromPk("shoes"))!;
+      });
+      await pumpAndOpen(tester, (context) => openStoredTransaction(context, leg));
+      expectReceipt("Friends");
+      await tester.pumpWidget(Container());
+      await pumpAndOpen(tester, (context) => openStoredTransaction(context, plain));
+      expect(find.byType(AddTransactionPage), findsOneWidget);
+      expect(find.byType(CompositeTransactionPage), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('refund several items', () {

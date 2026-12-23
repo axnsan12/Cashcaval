@@ -734,6 +734,11 @@ Kept by `struct/compositeTransactions.dart`, which is the only code that writes 
     ([storage-format.md](../storage-format.md#25-cashcavals-schema-versions)).
 12. A row that is not an item has no quantity.
 
+The add page writes a row without its composite, so an item never opens there. Everything outside the
+lists that opens a stored transaction does it with `openStoredTransaction`, which opens the editor of the
+composite with the item's sheet: the chip of a refund, the refunds of a purchase, the activity log, app
+links, notifications, and bank rows, which can name a transaction that has become an item since.
+
 The composite logic writes rows itself. It does the category bookkeeping of `createOrUpdateTransaction`
 for each row, but not that function's rule that moves category "0" rows to second :30 or :31 (which
 orders a stand-alone transfer's legs): a transfer item keeps the composite's date, and its leg gets the

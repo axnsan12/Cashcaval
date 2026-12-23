@@ -1,6 +1,7 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
 import 'package:budget/pages/external/addFromExternal.dart';
 import 'package:budget/pages/external/bankSourcePage.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
@@ -108,13 +109,7 @@ Future<bool> runNotificationPayLoads(context) async {
         notificationPayloadUri.queryParameters["transactionPk"] ?? "";
     Transaction? transaction =
         await database.getTransactionFromPk(transactionPk);
-    pushRoute(
-      context,
-      AddTransactionPage(
-        transaction: transaction,
-        routesToPopAfterDelete: RoutesToPopAfterDelete.One,
-      ),
-    );
+    openStoredTransaction(context, transaction);
     return true;
   }
   notificationPayload = "";

@@ -4,6 +4,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
 import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/pages/budgetPage.dart';
 import 'package:budget/pages/budgetsListPage.dart';
@@ -372,13 +373,7 @@ Future<AppLinkOutcome> runAppLink(
         return AppLinkOutcome.failed;
       }
       if (!context.mounted) return AppLinkOutcome.failed;
-      pushRoute(
-        context,
-        AddTransactionPage(
-          transaction: transaction,
-          routesToPopAfterDelete: RoutesToPopAfterDelete.One,
-        ),
-      );
+      openStoredTransaction(context, transaction);
       return AppLinkOutcome.done;
     case AppLinkRoute.upcomingOverdueTransactionsPage:
       String? transactionPk = link.name(["transactionpk"]);

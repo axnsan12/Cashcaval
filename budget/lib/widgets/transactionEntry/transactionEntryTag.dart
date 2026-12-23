@@ -1,11 +1,10 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
 import 'package:budget/pages/objectivesListPage.dart';
 import 'package:budget/struct/hashtags.dart' show tagSigil, personSigil;
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/transactionLinks.dart';
-import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
@@ -302,13 +301,7 @@ extension on TransactionEntryTag {
           ? SizedBox.shrink()
           : GestureDetector(
               key: const ValueKey("link-chip"),
-              onTap: () => pushRoute(
-                context,
-                AddTransactionPage(
-                  transaction: target,
-                  routesToPopAfterDelete: RoutesToPopAfterDelete.One,
-                ),
-              ),
+              onTap: () => openStoredTransaction(context, target),
               child: TransactionTag(
                 color: green,
                 name: linkChipName(target, transaction.name),

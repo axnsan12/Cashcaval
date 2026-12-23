@@ -1,8 +1,8 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/compositeTransactionPage.dart' show openCompositeEditor;
+import 'package:budget/pages/compositeTransactionPage.dart'
+    show openCompositeEditor, openStoredTransaction;
 import 'package:budget/pages/correctBalancePage.dart';
 import 'package:budget/pages/external/addSourceSheet.dart' show uploadStatementTo;
 import 'package:budget/pages/external/awaitingStatementPage.dart';
@@ -24,7 +24,6 @@ import 'package:budget/struct/external/reviewQueue.dart' show ReviewSegment;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
-import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -57,13 +56,7 @@ Future<void> openCashcavalEntry(BuildContext context, String entryKey) async {
   }
   Transaction? transaction = await database.tryGetTransactionFromPk(ref.transactionPk!);
   if (transaction == null || !context.mounted) return;
-  await pushRoute(
-    context,
-    AddTransactionPage(
-      transaction: transaction,
-      routesToPopAfterDelete: RoutesToPopAfterDelete.One,
-    ),
-  );
+  await openStoredTransaction(context, transaction);
 }
 
 // Opens the account's external transactions, the rows a difference may come from.

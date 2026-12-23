@@ -3,8 +3,8 @@ import 'dart:math';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/compositeTransactionPage.dart' show openCompositeEditor;
+import 'package:budget/pages/compositeTransactionPage.dart'
+    show openCompositeEditor, openStoredTransaction;
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart'
     show externalDateText;
@@ -23,7 +23,6 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
-import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:drift/drift.dart' show OrderingTerm;
@@ -995,13 +994,7 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
     }
     Transaction? t = await database.tryGetTransactionFromPk(entry.ref.transactionPk!);
     if (t == null || !mounted) return;
-    await pushRoute(
-      context,
-      AddTransactionPage(
-        transaction: t,
-        routesToPopAfterDelete: RoutesToPopAfterDelete.One,
-      ),
-    );
+    await openStoredTransaction(context, t);
   }
 
   // Lets the user pick one of `items` in a sheet titled `title`.
