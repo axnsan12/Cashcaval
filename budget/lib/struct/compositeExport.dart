@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/cashewExport.dart';
+import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
 import 'package:drift/drift.dart';
@@ -16,10 +17,15 @@ const String csvItemOrder = "item order";
 const String csvQuantity = "quantity";
 const String csvUnit = "unit";
 const String csvUnitPrice = "unit price";
+// The category chosen for the whole composite, by name. Empty when it follows its items.
+const String csvCompositeCategory = "composite category";
+const String csvCompositeSubcategory = "composite subcategory";
 
 // Returns a row's composite columns for Cashcaval's CSV export, empty for a plain transaction.
+// `categoryNames` holds the names of all categories by key.
 Map<String, String> compositeCsvValues(
-    Transaction transaction, AllComposites composites) {
+    Transaction transaction, AllComposites composites,
+    {Map<String, String> categoryNames = const {}}) {
   Transaction? item = transaction.compositeFk != null
       ? transaction
       : composites.itemByLegPk[transaction.transactionPk];
@@ -37,6 +43,8 @@ Map<String, String> compositeCsvValues(
         csvQuantity,
         csvUnit,
         csvUnitPrice,
+        csvCompositeCategory,
+        csvCompositeSubcategory,
       ])
         column: "",
     };
@@ -51,6 +59,9 @@ Map<String, String> compositeCsvValues(
     csvQuantity: isItem ? transaction.quantity?.toString() ?? "" : "",
     csvUnit: isItem ? transaction.quantityUnit ?? "" : "",
     csvUnitPrice: isItem ? transaction.unitPrice?.toString() ?? "" : "",
+    csvCompositeCategory: isItem ? categoryNames[header.categoryFk] ?? "" : "",
+    csvCompositeSubcategory:
+        isItem ? categoryNames[header.subCategoryFk] ?? "" : "",
   };
 }
 
@@ -66,6 +77,8 @@ class CompositeCsvCells {
     this.quantity,
     this.unit,
     this.unitPrice,
+    this.category,
+    this.subcategory,
   });
   final String compositeId;
   final bool isLeg;
@@ -76,6 +89,8 @@ class CompositeCsvCells {
   final double? quantity;
   final String? unit;
   final double? unitPrice;
+  final String? category;
+  final String? subcategory;
 }
 
 // Reads a row's composite columns, found by their header names, or null for a plain row or a file
@@ -101,6 +116,41 @@ CompositeCsvCells? compositeFromCsv(List<String> headers, List<String> row) {
     quantity: double.tryParse(cell(csvQuantity) ?? ""),
     unit: cell(csvUnit),
     unitPrice: double.tryParse(cell(csvUnitPrice) ?? ""),
+    category: cell(csvCompositeCategory),
+    subcategory: cell(csvCompositeSubcategory),
+  );
+}
+
+// Returns the category that a CSV row names for its whole composite. A main category that is missing
+// is created, as the import does for the categories of its rows. A subcategory has to exist.
+Future<CategoryChoice?> _categoryFromCsv(
+    FinanceDatabase db, CompositeCsvCells cells, bool income) async {
+  if (cells.category == null) return null;
+  List<TransactionCategory> all = await db.select(db.categories).get();
+  TransactionCategory? named(String? name, String? mainPk) => name == null
+      ? null
+      : all
+          .where((c) =>
+              c.mainCategoryPk == mainPk &&
+              c.name.trim().toLowerCase() == name.toLowerCase())
+          .firstOrNull;
+  TransactionCategory? main = named(cells.category, null);
+  if (main == null) {
+    String pk = uuid.v4();
+    await db.into(db.categories).insert(CategoriesCompanion.insert(
+          categoryPk: Value(pk),
+          name: cells.category!,
+          order: all.where((c) => c.mainCategoryPk == null).length,
+          income: Value(income),
+          iconName: Value("image.png"),
+          methodAdded: Value(MethodAdded.csv),
+          dateTimeModified: Value(DateTime.now()),
+        ));
+    return (categoryPk: pk, subCategoryPk: null);
+  }
+  return (
+    categoryPk: main.categoryPk,
+    subCategoryPk: named(cells.subcategory, main.categoryPk)?.categoryPk,
   );
 }
 
@@ -137,6 +187,8 @@ Future<void> rebuildCompositesFromCsv(
       if (kept.length < 2) continue;
       CompositeCsvCells first = kept.first.$2;
       String compositePk = uuid.v4();
+      CategoryChoice? category = await _categoryFromCsv(
+          db, first, sumOf(kept.map((member) => member.$1.amount)) > 0);
       await db.into(db.compositeTransactions).insert(
             CompositeTransactionsCompanion.insert(
               compositePk: Value(compositePk),
@@ -146,6 +198,8 @@ Future<void> rebuildCompositesFromCsv(
               source: Value(CompositeSource.external),
               dateCreated: Value(now),
               dateTimeModified: Value(now),
+              categoryFk: Value(category?.categoryPk),
+              subCategoryFk: Value(category?.subCategoryPk),
             ),
           );
       for (int i = 0; i < kept.length; i++) {

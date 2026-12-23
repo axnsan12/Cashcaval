@@ -71,6 +71,16 @@ final SyncChoice _repeatDayChoice = SyncChoice(
   },
 );
 
+// The category chosen for a composite as a whole. The app never takes one off to follow the items again,
+// so a null that is newer than a choice comes from a version without the column, or from a device where
+// the category was deleted. In that case repairComposites, which runs after every merge, takes the
+// category off again.
+final SyncChoice _compositeCategoryChoice = SyncChoice(
+  const ["category_fk", "sub_category_fk"],
+  isMade: (row) => row["category_fk"] != null,
+  appliesTo: (newer) => newer["category_fk"] == null,
+);
+
 final List<SyncedTable> syncedTables = [
   SyncedTable(
     "wallets",
@@ -154,6 +164,7 @@ final List<SyncedTable> syncedTables = [
     "composite_transactions",
     "composite_pk",
     DeleteLogType.CompositeTransaction.index,
+    choice: _compositeCategoryChoice,
   ),
   // External accounts. Unlinking an account or removing a source writes one delete log; the rows below
   // go with it through their parents.

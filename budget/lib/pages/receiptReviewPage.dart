@@ -4,15 +4,17 @@ import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/compositeTransactionPage.dart' show mainCategoryOf;
+import 'package:budget/pages/addTransactionPage.dart' show selectCategorySequence;
 import 'package:budget/pages/promptPreviewPage.dart';
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
+import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
@@ -42,7 +44,7 @@ class ReceiptReviewResult {
     required this.attachPhotos,
     required this.learned,
     this.compressPhotos = false,
-    this.restCategory,
+    this.category,
   }) : rescan = false;
 
   const ReceiptReviewResult.rescan()
@@ -52,7 +54,7 @@ class ReceiptReviewResult {
         attachPhotos = false,
         compressPhotos = false,
         learned = const {},
-        restCategory = null;
+        category = null;
 
   final bool rescan;
   final List<CompositeItemDraft>? items;
@@ -62,8 +64,9 @@ class ReceiptReviewResult {
   final bool compressPhotos;
   // The categories the user corrected, by the line text as printed. Each becomes an associated title.
   final Map<String, ReceiptCategoryChoice> learned;
-  // The category for the Not itemized difference.
-  final ReceiptCategoryChoice? restCategory;
+  // The category the user picked for the whole receipt, or null to take the one that holds most of
+  // the items' value.
+  final CategoryChoice? category;
 }
 
 // Shows what Gemini read from a receipt before anything reaches the editor: the merchant, the date,
@@ -116,6 +119,8 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   final Map<int, ReceiptCategoryChoice> categoryOverrides = {};
   final Set<int> removed = {};
   final Map<int, CompositeItemDraft> edited = {};
+  // The category the user picked for the whole receipt. Without it, the receipt follows its lines.
+  CategoryChoice? pickedCategory;
 
   bool get existing =>
       widget.draft.compositePk != null || widget.draft.adoptPk != null;
@@ -216,7 +221,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
       walletPk: widget.draft.walletPk,
       date: date,
       items: [for (ReceiptItemLine r in lineRows(wallets)) r.item],
-    );
+    )..setRootCategory(pickedCategory);
     CompositeItemSheetResult? result = await openCompositeItemSheet(
       context,
       item: row.item,
@@ -284,11 +289,6 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
             widget.result.lines[entry.key].text.trim().isNotEmpty)
           widget.result.lines[entry.key].text.trim(): entry.value,
     };
-    String? restPk = mainCategoryOf(CompositeDraft(
-        walletPk: widget.draft.walletPk, date: date, items: items));
-    ReceiptCategoryChoice? rest = restPk != null
-        ? ReceiptCategoryChoice(restPk)
-        : widget.fallback;
     popRoute(
       context,
       ReceiptReviewResult.useItems(
@@ -297,7 +297,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
         attachPhotos: attachPhoto,
         compressPhotos: attachPhoto && compressPhoto,
         learned: learned,
-        restCategory: rest,
+        category: pickedCategory,
       ),
     );
   }
@@ -384,7 +384,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
             ),
           ),
           listWidgets: [
-            headerCard(wallets, items),
+            headerCard(wallets, items, categories),
             ...stateCards(wallets, items),
             if (mergeDiscounts && receiptDiscountTotal() != 0)
               receiptDiscountCard(wallets),
@@ -486,7 +486,34 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   double itemsAmount(List<CompositeItemDraft> items) =>
       sumOf(items.map((item) => -item.amount));
 
-  Widget headerCard(AllWallets wallets, List<CompositeItemDraft> items) {
+  // Asks for the category of the whole receipt. The lines keep theirs.
+  Future<void> pickCategory(CategoryChoice? shown,
+      Map<String, TransactionCategory> categories) async {
+    TransactionCategory? main = categories[shown?.categoryPk];
+    await selectCategorySequence(
+      context,
+      selectedCategory: main,
+      setSelectedCategory: (c) => setState(() => pickedCategory = (
+            categoryPk: c.categoryPk,
+            subCategoryPk:
+                c.categoryPk == shown?.categoryPk ? shown?.subCategoryPk : null,
+          )),
+      selectedSubCategory: categories[shown?.subCategoryPk],
+      setSelectedSubCategory: (c) => setState(() {
+        String? mainPk = pickedCategory?.categoryPk ?? shown?.categoryPk;
+        if (mainPk == null) return;
+        pickedCategory = (categoryPk: mainPk, subCategoryPk: c?.categoryPk);
+      }),
+      skipIfSet: false,
+      selectedIncomeInitial: main?.income ?? false,
+      hideCategoryFks: const [balanceCorrectionCategoryPk],
+    );
+  }
+
+  Widget headerCard(AllWallets wallets, List<CompositeItemDraft> items,
+      Map<String, TransactionCategory> categories) {
+    CategoryChoice? shown =
+        pickedCategory ?? receiptCategory(widget.draft, items);
     double? goal = target(wallets);
     double sum = itemsAmount(items);
     bool adds = goal != null && (goal - sum).abs() < 0.005;
@@ -510,28 +537,62 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
         children: [
           Row(
             children: [
-              Expanded(
-                child: TextFont(
-                  text: widget.result.merchant ?? "receipt".tr(),
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  maxLines: 2,
-                ),
+              CategoryIcon(
+                key: const ValueKey("receipt-category"),
+                category:
+                    categories[shown?.categoryPk] ?? receiptWithoutCategory(),
+                size: 24,
+                sizePadding: 14,
+                margin: EdgeInsetsDirectional.zero,
+                borderRadius: 100,
+                canEditByLongPress: false,
+                onTap: () => pickCategory(shown, categories),
               ),
-              SizedBox(width: 8),
-              Tappable(
-                key: const ValueKey("receipt-date"),
-                color: Colors.transparent,
-                borderRadius: 8,
-                onTap: pickDate,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 4, vertical: 2),
-                  child: TextFont(
-                    text: timeText,
-                    fontSize: 14,
-                    textColor: getColor(context, "textLight"),
-                  ),
+              SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFont(
+                            text: widget.result.merchant ?? "receipt".tr(),
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            maxLines: 2,
+                          ),
+                        ),
+                        SizedBox(width: 8),
+                        Tappable(
+                          key: const ValueKey("receipt-date"),
+                          color: Colors.transparent,
+                          borderRadius: 8,
+                          onTap: pickDate,
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.symmetric(
+                                horizontal: 4, vertical: 2),
+                            child: TextFont(
+                              text: timeText,
+                              fontSize: 14,
+                              textColor: getColor(context, "textLight"),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Tappable(
+                      key: const ValueKey("receipt-category-name"),
+                      color: Colors.transparent,
+                      borderRadius: 8,
+                      onTap: () => pickCategory(shown, categories),
+                      child: CategoryPickerLabel(
+                        text: categories[shown?.categoryPk]?.name ??
+                            "select-category".tr(),
+                        fontSize: 14,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

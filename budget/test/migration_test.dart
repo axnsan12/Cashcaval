@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeTransactions.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:drift_dev/api/migrations_native.dart';
@@ -9,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'generated_migrations/schema.dart';
+import 'helpers/old_database.dart';
 import 'helpers/schema_helpers.dart';
 
 // The columns Cashcaval adds to Cashew's tables.
@@ -418,6 +420,46 @@ void main() {
         }
       });
     }
+  });
+
+  test('a v1005 file keeps its composites, which follow their items', () async {
+    Directory folder = Directory.systemTemp.createTempSync('cashcaval-migration');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    File file = await databaseBeforeCompositeCategories('${folder.path}/old.sqlite',
+        compositePk: "r", name: "Market", modified: DateTime(2026, 1, 2));
+    FinanceDatabase db = FinanceDatabase(NativeDatabase(file));
+    CompositeTransaction header = await db.select(db.compositeTransactions).getSingle();
+    expect([header.name, header.categoryFk, header.subCategoryFk], ["Market", null, null]);
+    // The migration is no edit, so the row does not win over another device's version.
+    expect(header.dateTimeModified, DateTime(2026, 1, 2));
+    expect((await itemsOf(db, "r")).map((t) => (t.amount, t.categoryFk)),
+        [(-10, "groceries"), (-20, "household")]);
+    expect((await loadAllComposites(db)).categoryByComposite["r"]?.categoryPk, "household");
+    await db.close();
+  });
+
+  test('a v1006 file keeps its repeat days and its composites', () async {
+    final schema = await verifier.schemaAt(1006);
+    schema.rawDatabase.execute(
+        "INSERT INTO composite_transactions (composite_pk, name, total, date_created) "
+        "VALUES ('r', 'Market', -12, 0)");
+    for (final (String pk, String? composite, int? day) in [
+      ('rent', null, 31),
+      ('bread', 'r', null),
+      ('soap', 'r', null),
+    ]) {
+      schema.rawDatabase.execute(
+          "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, date_created, "
+          "repeat_day, composite_fk) VALUES (?, ?, -6, '', '0', 0, ?, ?)",
+          [pk, pk, day, composite]);
+    }
+    FinanceDatabase db = FinanceDatabase(schema.newConnection());
+    expect((await db.tryGetTransactionFromPk('rent'))!.repeatDay, 31);
+    CompositeTransaction header = await db.select(db.compositeTransactions).getSingle();
+    expect([header.name, header.total, header.categoryFk, header.subCategoryFk],
+        ['Market', -12, null, null]);
+    expect(await itemsOf(db, 'r'), hasLength(2));
+    await db.close();
   });
 
   test('recreates indexes that an imported file lacks', () async {

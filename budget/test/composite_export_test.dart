@@ -46,8 +46,11 @@ void main() {
     return db;
   }
 
-  // A market receipt with quantities and a note, and a dinner with a transfer item.
+  // A market receipt with quantities, a note and a category that none of its items has, and a dinner
+  // with a transfer item.
   Future<void> addComposites(FinanceDatabase db) async {
+    await db.into(db.categories).insert(CategoriesCompanion.insert(
+        categoryPk: Value("travel"), name: "Travel", order: 3));
     await saveComposite(
         db,
         CompositeDraft(
@@ -56,6 +59,7 @@ void main() {
           walletPk: "card",
           date: march3,
           total: -30,
+          categoryPk: "travel",
           items: [
             CompositeItemDraft(
                 name: "Milk",
@@ -94,10 +98,19 @@ void main() {
     await addComposites(source);
     AllComposites composites = await loadAllComposites(source);
     List<Transaction> all = await source.select(source.transactions).get();
+    Map<String, String> categoryNames = {
+      for (TransactionCategory c in await source.select(source.categories).get())
+        c.categoryPk: c.name,
+    };
     List<String> headers = compositeCsvValues(all.first, composites).keys.toList();
     List<(Transaction, List<String>)> csvRows = [
       for (Transaction t in all)
-        (t, compositeCsvValues(t, composites).values.toList()),
+        (
+          t,
+          compositeCsvValues(t, composites, categoryNames: categoryNames)
+              .values
+              .toList()
+        ),
     ];
     expect(csvRows.where((r) => r.$2[headers.indexOf(csvCompositeRole)] == "leg"),
         hasLength(1));
@@ -123,6 +136,7 @@ void main() {
       CompositeCsvCells? cells = compositeFromCsv(headers, row.$2);
       if (cells != null) rebuilt.add((pk, cells));
     }
+    // The target has no Travel category, which only the receipt itself has.
     await rebuildCompositesFromCsv(target, rebuilt);
 
     List<CompositeTransaction> headersAfter =
@@ -131,11 +145,15 @@ void main() {
     CompositeTransaction market = headersAfter.firstWhere((h) => h.name == "Market");
     expect(market.note, "weekly shop");
     expect(market.total, -30);
+    TransactionCategory travel = (await target.select(target.categories).get())
+        .singleWhere((c) => c.categoryPk == market.categoryFk);
+    expect([travel.name, travel.income, travel.mainCategoryPk], ["Travel", false, null]);
     List<Transaction> marketItems = await itemsOf(target, market.compositePk);
     expect(marketItems.map((t) => t.name).toList(), ["Milk", "Soap", ""]);
     expect(marketItems.first.quantity, 2);
     expect(marketItems.first.unitPrice, 3.2);
     CompositeTransaction bistro = headersAfter.firstWhere((h) => h.name == "Bistro");
+    expect(bistro.categoryFk, isNull, reason: "it follows its items");
     Transaction share = (await itemsOf(target, bistro.compositePk))
         .firstWhere((t) => t.name == "Friends' share");
     Transaction leg = (await target.tryGetTransactionFromPk(share.pairedTransactionFk!))!;

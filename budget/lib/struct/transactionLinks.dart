@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/cashewExport.dart';
+import 'package:budget/struct/compositeSelection.dart' show moveWholeCompositesWithItems;
 import 'package:budget/struct/compositeTransactions.dart'
     show
         balanceCorrectionCategoryPk,
@@ -390,17 +391,23 @@ Future<List<Transaction>> linkedRowsOutOfStep(
   ];
 }
 
-// Moves each of `rows` to the category and subcategory of the transaction it is linked to.
-Future<void> moveToTargetsCategory(FinanceDatabase db, List<Transaction> rows) async {
+// Moves each of `rows` to the category and subcategory of the transaction it is linked to. A refund
+// receipt whose items all moved gets their category too. `movedAlready` are the rows that changed
+// category along with the targets, which may be items of the same receipt.
+Future<void> moveToTargetsCategory(FinanceDatabase db, List<Transaction> rows,
+    {Iterable<Transaction> movedAlready = const []}) async {
+  List<Transaction> moved = [...movedAlready];
   for (String targetPk in {
     for (Transaction t in rows)
       if (t.linkedTransactionFk != null) t.linkedTransactionFk!
   }) {
     Transaction? target = await db.tryGetTransactionFromPk(targetPk);
     if (target == null) continue;
+    moved.addAll(await linkedRowsOf(db, targetPk));
     await moveLinkedRows(db, targetPk,
         categoryPk: target.categoryFk, subCategoryPk: target.subCategoryFk);
   }
+  await moveWholeCompositesWithItems(db, moved);
 }
 
 // Restores rules 1–5 after a sync merge or an import, where another device or a file may have

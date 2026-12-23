@@ -7,6 +7,7 @@ import 'package:budget/struct/calendarGrid.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/database/externalAccountsDao.dart';
 import 'package:budget/database/externalTables.dart';
+import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/depositsCategory.dart' show depositsCategoryPk;
 import 'package:budget/struct/settings.dart';
@@ -33,7 +34,7 @@ import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 1006;
+int schemaVersionGlobal = 1007;
 
 // Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
 // is linked to: on that transaction's date and side ("Count with the Purchase").
@@ -522,6 +523,13 @@ class CompositeTransactions extends Table {
   // Set in code on every write. It has no table default, because a constant default would hold the
   // time the table was created.
   DateTimeColumn get dateTimeModified => dateTime().nullable()();
+  // Schema 1007: the category and subcategory chosen for the whole payment. Null means that nobody
+  // chose one, and the payment shows the category that holds most of its items' value. Totals,
+  // budgets and filters read the items' categories only.
+  TextColumn get categoryFk =>
+      text().nullable().references(Categories, #categoryPk)();
+  TextColumn get subCategoryFk =>
+      text().nullable().references(Categories, #categoryPk)();
 
   @override
   Set<Column> get primaryKey => {compositePk};
@@ -1672,6 +1680,14 @@ class FinanceDatabase extends _$FinanceDatabase {
             from1005To1006: (m, schema) async {
               await _addColumnOnce(
                   m, schema.transactions, schema.transactions.repeatDay);
+            },
+            // The category of a composite transaction as a whole. Existing ones stay null, which
+            // follows their items: a filled-in value would look like the user's choice in a sync.
+            from1006To1007: (m, schema) async {
+              await _addColumnOnce(m, schema.compositeTransactions,
+                  schema.compositeTransactions.categoryFk);
+              await _addColumnOnce(m, schema.compositeTransactions,
+                  schema.compositeTransactions.subCategoryFk);
             },
           ),
         );
@@ -5959,6 +5975,7 @@ class FinanceDatabase extends _$FinanceDatabase {
 
   //delete category given key
   Future deleteCategory(String categoryPk, int order) async {
+    await clearCompositeCategory(this, categoryPk);
     await deleteCategoryTitles(categoryPk);
     await deleteCategoryTransactions(categoryPk);
     await unAssignSubCategoryFromTransactions(categoryPk);
@@ -6323,6 +6340,8 @@ class FinanceDatabase extends _$FinanceDatabase {
           dateTimeModified: Value(DateTime.now())));
     }
     await updateBatchTransactionsOnly(transactionsEdited);
+    await moveCompositeSubCategory(this, subCategoryFrom.categoryPk,
+        subCategoryPk: subCategoryTo.categoryPk);
 
     // Delete the old subcategory
     await database.deleteCategory(
@@ -6343,6 +6362,9 @@ class FinanceDatabase extends _$FinanceDatabase {
           dateTimeModified: Value(DateTime.now())));
     }
     await updateBatchTransactionsOnly(transactionsEdited);
+    await moveCompositeCategory(this, categoryFrom.categoryPk,
+        categoryPk: categoryTo.categoryPk,
+        subCategoryPk: Value(categoryFrom.categoryPk));
 
     await shiftCategories(-1, categoryFrom.order);
 
@@ -6369,6 +6391,8 @@ class FinanceDatabase extends _$FinanceDatabase {
       );
     }
     await updateBatchTransactionsOnly(transactionsEdited);
+    await moveCompositeSubCategory(this, categoryFrom.categoryPk,
+        categoryPk: categoryFrom.categoryPk, subCategoryPk: null);
 
     await shiftCategories(-1, categoryFrom.order,
         mainCategoryPk: categoryFrom.mainCategoryPk);
@@ -6399,6 +6423,9 @@ class FinanceDatabase extends _$FinanceDatabase {
           dateTimeModified: Value(DateTime.now())));
     }
     await updateBatchTransactionsOnly(transactionsEdited);
+    // The subcategories move along below, so a composite keeps the one it has.
+    await moveCompositeCategory(this, categoryFrom.categoryPk,
+        categoryPk: categoryTo.categoryPk);
 
     List<TransactionAssociatedTitle> associatedTitlesToUpdate =
         await getAllAssociatedTitlesInCategory(categoryFrom.categoryPk);

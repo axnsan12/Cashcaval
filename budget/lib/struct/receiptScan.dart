@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
+import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/depositWords.dart';
 import 'package:budget/struct/gemini/geminiPrompts.dart';
@@ -929,19 +930,55 @@ String _plain(double value) => value == value.roundToDouble()
     ? value.toInt().toString()
     : value.toString();
 
+// Whether a scan fills a composite that is saved already or a transaction that is being split.
+bool _scansIntoExisting(CompositeDraft draft) =>
+    draft.compositePk != null || draft.adoptPk != null;
+
+// The category that an entry's money has before a scan: the one picked for its Not itemized line, or
+// else the one chosen for the whole entry.
+CategoryChoice? _categoryBeforeScan(CompositeDraft draft) {
+  if (draft.restCategoryPk != null) return draft.restCategory;
+  return draft.categoryPk == null ? null : draft.rootCategory;
+}
+
+// Returns the category that a receipt gets from its scanned items: the one that holds most of their
+// value. In an entry that exists, the part of its total that the items leave out counts in the
+// category it has, so a scan that reads a third of a payment doesn't move the whole of it.
+CategoryChoice? receiptCategory(
+    CompositeDraft draft, List<CompositeItemDraft> items) {
+  CategoryChoice? before =
+      _scansIntoExisting(draft) ? _categoryBeforeScan(draft) : null;
+  double total = draft.keepTotal ? draft.total! : draft.itemsSum;
+  return largestCategory([
+    ...categoryParts(items),
+    if (before != null)
+      (before, total - sumOf(items.map((item) => item.amount))),
+  ]);
+}
+
 // Fills `draft` with the review's items. A new composite takes the receipt's merchant, its date and
 // time, and its total as the kept total, so a mismatch shows as Not itemized. A composite that
 // exists, or a transaction being split, keeps its date and its total: the bank's charge is the total
-// the items must make up. The Not itemized difference goes to `restCategory` unless the draft has a
-// category for it already.
+// the items must make up. The composite gets the `category` the user picked in the review, or else
+// receiptCategory, or else `fallback`. The Not itemized difference follows it, except that money of
+// an existing entry stays in the category it had.
 void applyReceiptToDraft(
   CompositeDraft draft,
   List<CompositeItemDraft> items, {
   required ReceiptScanResult result,
   DateTime? date,
-  ReceiptCategoryChoice? restCategory,
+  CategoryChoice? category,
+  ReceiptCategoryChoice? fallback,
 }) {
-  bool existing = draft.compositePk != null || draft.adoptPk != null;
+  bool existing = _scansIntoExisting(draft);
+  CategoryChoice? before = existing ? _categoryBeforeScan(draft) : null;
+  CategoryChoice? chosen = category ?? receiptCategory(draft, items);
+  if (chosen == null && fallback != null) {
+    chosen = (
+      categoryPk: fallback.categoryPk,
+      subCategoryPk: fallback.subCategoryPk
+    );
+  }
   double previousTotal = draft.keepTotal ? draft.total! : draft.itemsSum;
   List<String> sharedTagPks = [
     ...sharedTags(draft.items),
@@ -965,8 +1002,9 @@ void applyReceiptToDraft(
         ? null
         : (draft.itemsSum > 0 ? result.total!.abs() : -result.total!.abs());
   }
-  if (draft.restCategoryPk == null && restCategory != null) {
-    draft.restCategoryPk = restCategory.categoryPk;
-    draft.restSubCategoryPk = restCategory.subCategoryPk;
+  if (before != null) {
+    draft.restCategoryPk = before.categoryPk;
+    draft.restSubCategoryPk = before.subCategoryPk;
   }
+  if (chosen != null) draft.setRootCategory(chosen);
 }

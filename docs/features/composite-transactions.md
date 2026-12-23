@@ -61,11 +61,13 @@ scan button is out of scope here.
 ## The model in one paragraph
 
 **Each item is an ordinary row in `transactions`.** A new Cashcaval table, `composite_transactions`,
-holds the payment's header: name, note, and optionally the total it must add up to. Each item row
+holds the payment's header: name, note, and optionally the total it must add up to and a category of
+its own. Each item row
 points to its header through a new nullable column `composite_fk`. The items of one composite share
 the account, date, paid state and exchange rate; everything else (name, amount, income flag,
 category, subcategory, note, tags, goal, budget exclusions, quantity and unit price) is per item. There
-is no row that holds the total: the total is the sum of the items. A **transfer item** is a Balance
+is no row that holds the total: the total is the sum of the items. The header's category sets how the
+payment looks and what new items start with; nothing counts it. A **transfer item** is a Balance
 Correction row inside the composite, paired through `paired_transaction_fk` with a *paired leg* in the
 other account, exactly as Cashcaval stores the two legs of a transfer.
 
@@ -109,6 +111,65 @@ transfer item's paired leg must follow its item (see [Invariants](#invariants)).
 - *Rest*: the item that takes up the difference when the total is kept fixed. It is the first expense
   or income item without a name and without a quantity, or a "Not itemized" line until it is saved.
 - The list row of a composite is its *header*; the items are *item rows* under it.
+- The *receipt's category* is the category of the composite as a whole, next to the ones of its items.
+
+### The category of the whole receipt
+
+A composite has a category of its own, with an optional subcategory. It is a label: **no total, budget,
+category page, chart or filter reads it.** Those count the items, each in its own category, so an
+amount can never count twice.
+
+**Where it comes from.** Until a category is chosen, the composite *follows its items*: it shows the
+category that holds most of their value. The rule (`largestCategory`):
+
+- The expense and income items of one main category add up with their signs, so a discount lowers its
+  category. Transfer items don't take part.
+- Categories compare in the direction of the total. On a bill, a category that only gives money back,
+  such as returned bottles, never wins; on a refund receipt, the category that gives the most back does.
+- A tie goes to the category that comes first in the receipt.
+- The subcategory comes along only when all the items of the category share it.
+
+| Receipt | Sums | Category |
+|---|---|---|
+| Cheese −10, Towels −18, Bread −4 | Groceries −14, Household −18 | Household |
+| Bread −5, Soap −5 | Groceries −5, Household −5 | Groceries, the first |
+| Food −20, Soap −15, Food discount +8 | Groceries −12, Household −15 | Household |
+| Food −30, Soap −25, Bottles returned +40 | Groceries −30, Household −25, Deposits +40 | Groceries |
+| Refund: Bread +5, Soap +12 | Groceries +5, Household +12 | Household |
+
+A category is chosen, and then stays whatever happens to the items, when:
+
+- the user picks one in the editor's header or in Review Receipt;
+- a transaction is split: the composite gets its category and subcategory;
+- a receipt is scanned: the composite gets the category that holds most of the value of the scanned
+  items, by the same rule. When the scan goes to an entry that has a chosen category, the part of its
+  total that no item covers counts in that category. A scan replaces a category chosen before it, and
+  the user can change it after.
+
+**What it does.**
+
+- The header row in lists shows its icon, and an item row carries a category chip when its category
+  differs from it.
+- The editor's header takes its icon and colour.
+- A new item starts in it, subcategory included, and so does an item that stops being a transfer.
+- The Not itemized line follows it, until the user picks a category for that line. After a scan of an
+  entry with a chosen category, the money that the scan leaves out stays in that category.
+- Merge Items starts from it.
+
+Choosing another category changes none of the items. An item always has a category of its own, which it
+got when it was made. A bulk change of category that covers every expense and income item of a composite
+moves the composite's chosen category with them. So does moving refunds after their purchases, for a
+refund receipt whose items all move.
+
+**Search and filters** look at the items' categories only. A category filter decides which amounts a list
+and its total hold, and a receipt filed under Travel whose items are all food has nothing to add to
+Travel.
+
+**Editing categories.** Deleting a category takes it off the composites that chose it, and they follow
+their items again; deleting a subcategory leaves them its main category. Merging a category, or turning
+it into a subcategory or back, moves the composites as it moves transactions. A category that only a
+composite has holds no transaction, so deleting it asks no second question. An editor that is open
+meanwhile follows the items again too.
 
 ### UI quality bar
 
@@ -135,8 +196,8 @@ mockups pixel by pixel. For composites in particular:
 
 `TransactionEntries` renders a composite as one entry:
 
-- **Header row.** A receipt icon in the colour of the largest expense or income item's category. The
-  composite's name. Under it, the account chip and an "N items" chip, then the category line: up to
+- **Header row.** The icon of the receipt's category, or a receipt icon when it has none, as with only
+  transfer items. The composite's name. Under it, the account chip and an "N items" chip, then the category line: up to
   three category dots in a fixed column, then the item categories, largest first, then "+N"
   ("Groceries, Household, +1"). Transfer items add their count to that line ("Restaurants, 1 transfer"),
   with the Balance Correction category's dot. The total at the right,
@@ -146,7 +207,7 @@ mockups pixel by pixel. For composites in particular:
 - **Expanded** (screen 2): the header, then one item row per item in receipt order, drawn as nested rows
   (the `.tx.child` connector in the mockups). An expense or income item row shows the category icon,
   the item name (or the category name when the name is empty), a category chip when its category
-  differs from the header's main one, tag chips, and the amount. An income item shows green with the
+  differs from the receipt's, tag chips, and the amount. An income item shows green with the
   up arrow.
 - **Transfer item rows** (screen 14) show the Balance Correction icon, the item name (or "To <account>"
   when unnamed), a chip "→ Pending reimbursements" ("← Savings" for money coming in), and the amount.
@@ -194,7 +255,10 @@ Top to bottom:
 
 1. App bar: back, title "Edit Transaction" (or "Add Transaction" for a new one), ⋮ with "Merge
    Items", "Duplicate", "Exclude All Items from Budget…" and "Delete".
-2. **Total**, large, coloured by sign. A tap on the total opens Enter Amount and switches Keep Total on.
+2. The header, laid out as on the add page and in the colour of the receipt's category: the category's
+   icon at the start, the **total** at the end with the category's name under it, and the chips of its
+   subcategories below. A tap on the icon opens the category picker of the add page. A tap on the total
+   opens Enter Amount and switches Keep Total on. The mockup has a receipt icon and no category here.
    Under it, the rate line of the historical exchange rates plan, shown once for the whole composite
    and only where that plan shows it (an account in another currency, or a fixed rate): "≈ 495.00 RON ·
    1 EUR = 4.9500 RON on Mar 3, 2025" converts the total. A tap opens that plan's Exchange Rate sheet;
@@ -208,11 +272,11 @@ Top to bottom:
      [Data model](#data-model)). When on, editing an item changes the Rest; when off, the total follows
      the items.
    - One row per item: drag handle, icon, name (or category name in grey when unnamed), then a meta
-     line with the category chip when it differs from the main one, the quantity ("2 × 3.20") when
+     line with the category chip when it differs from the receipt's, the quantity ("2 × 3.20") when
      set, and tag chips; the amount at the right. A transfer item's meta line shows
      "→ Pending reimbursements".
    - The Rest item carries a small "rest" chip. When Keep Total is on and the items do not add up, a
-     "Not itemized" line shows the difference with the Rest category; amber when negative ("Items are
+     "Not itemized" line shows the difference with its category; a tap picks another one. Amber when negative ("Items are
      0.50 more than the total").
    - Under the rows: "+ Add Item", "Scan Receipt".
 6. Tags (shared): adding a tag here adds it to every item; removing removes it from every item. An
@@ -279,7 +343,8 @@ transfer item's heading reads "Transfer" and has no picker.
 - Split saves nothing yet. It opens the composite editor with:
   - total = the transaction's amount, Keep Total on;
   - title, note, date, account, include-amount and tags taken from the transaction;
-  - no items, and a "Not itemized" line for the full amount in the transaction's category (screen 6).
+  - the transaction's category as the receipt's;
+  - no items, and a "Not itemized" line for the full amount, which follows that category (screen 6).
 - Adding "Dish soap −6.90 Household" leaves "Not itemized −77.30 Groceries".
 - On save, the original transaction row becomes the Rest item: it keeps its primary key (so tag
   links, pins, external mappings and links from refunds stay valid), its name moves to the composite,
@@ -292,8 +357,8 @@ transfer item's heading reads "Transfer" and has no picker.
 
 ### Merging items back
 
-⋮ → "Merge Items" asks "Merge 6 items into one transaction?" with the resulting category picker
-preset to the largest item's category. The Rest item, or else the first expense or income item,
+⋮ → "Merge Items" asks "Merge 6 items into one transaction?" with a row that names the resulting
+category, preset to the receipt's category and subcategory; a tap on it opens the category picker. The Rest item, or else the first expense or income item,
 survives: it takes the sum of the expense and income items, the composite's name and note, and the
 chosen category; its quantity and unit price are cleared. The other expense and income items and the
 composite row are deleted with delete logs. Tags of all items are kept on the surviving row.
@@ -316,7 +381,7 @@ transfer items has no Merge Items.
   too, after a popup that shows both rows: "This is the other side of an item of Bistro. Delete both?"
   with "Delete Both" and "Cancel". A leg is never deleted alone, so no transfer item points to nothing.
 - When a deletion leaves one item, the composite dissolves: the last item takes the composite's name
-  and note and loses `composite_fk`. A last transfer item becomes a plain transfer leg with its pair.
+  and note, keeps its own category, and loses `composite_fk`. A last transfer item becomes a plain transfer leg with its pair.
   When a deletion leaves none, the composite row goes too.
 - Deleting a category that items use goes through the existing delete-category flow. Its popup gains
   a line "Includes 3 items of receipts; their receipts' totals will change", so the user can move them
@@ -361,7 +426,8 @@ Flow:
    sheet back as it was. A swipe or a tap outside does nothing while the request runs.
 4. **Review Receipt** page (screen 7):
    - App bar: back, title, ⋮ with "Keep Discounts as Separate Lines" and "Show Prompt".
-   - Header card: merchant (becomes the title), date and time read from the receipt (editable;
+   - Header card: the icon and the name of the receipt's category, which follows the lines until a tap
+     picks another one; merchant (becomes the title), date and time read from the receipt (editable;
      default to the existing transaction's date when scanning into one), the account, and the check
      line: "Items 84.20 = receipt total 84.20 ✓".
    - A segmented control: "Every line" / "By category" (`receiptScanDetail`). "By category" folds the
@@ -407,7 +473,7 @@ Flow:
 States (screen 8):
 
 - **Total mismatch.** The lines add up to 83.70 and the receipt says 84.20: "0.50 not itemized" in
-  amber, kept as a Not itemized line in the Rest category. When scanning into an existing transaction,
+  amber, kept as a Not itemized line. When scanning into an existing transaction,
   that transaction's amount is the locked total and the difference to it shows the same way.
 - **Currency mismatch.** The receipt is in EUR, the account in RON (paid abroad by card): "Receipt in
   EUR, account in RON." Option "Scale items to the charged total" multiplies every line by charged ÷
@@ -498,8 +564,8 @@ The selection bar works on rows, so it selects items. Rules:
 
 - Cashcaval's backup keeps everything: composites stay composites, with their transfer items, legs and
   quantities.
-- Cashcaval's CSV export writes one row per item and per paired leg, with the item's own name in `title`,
-  and composite columns at the end. Cashcaval's CSV import rebuilds composites from them. Neither has to
+- Cashcaval's CSV export writes one row per item and per paired leg, with the item's own name and category,
+  and composite columns at the end, the chosen category of the composite among them. Cashcaval's CSV import rebuilds composites from them. Neither has to
   stay Cashew-compatible.
 - "Export to Cashew", a separate action under Import & Export, writes a file that Cashew opens. Only
   there do composites flatten and items become "<composite name>: <item name>".
@@ -531,6 +597,12 @@ class CompositeTransactions extends Table {
   // Set in code on every write. No table default: a Constant(DateTime.now()) default would freeze
   // the time the table was created.
   DateTimeColumn get dateTimeModified => dateTime().nullable()();
+  // Cashcaval, schema 1007: the category and subcategory chosen for the whole payment. Null means that
+  // nobody chose one, and the payment follows its items.
+  TextColumn get categoryFk =>
+      text().nullable().references(Categories, #categoryPk)();
+  TextColumn get subCategoryFk =>
+      text().nullable().references(Categories, #categoryPk)();
 
   @override
   Set<Column> get primaryKey => {compositePk};
@@ -617,13 +689,15 @@ Kept by `struct/compositeTransactions.dart`, which is the only code that writes 
    difference, which blocks saving.
 9. `quantity` and `unit_price` are both null or both set, with quantity above 0 and unit price at
    least 0. `quantity_unit` is null when `quantity` is null.
+10. The header's `category_fk` names a main category that exists, or is null. `sub_category_fk` names a
+    subcategory of it, or is null.
 
 The composite logic writes rows itself. It does the category bookkeeping of `createOrUpdateTransaction`
 for each row, but not that function's rule that moves category "0" rows to second :30 or :31 (which
 orders a stand-alone transfer's legs): a transfer item keeps the composite's date, and its leg gets the
 same date.
 
-`repairComposites(db)` restores 1–6 after a sync merge or an import, because another device, or code
+`repairComposites(db)` restores 1–6 and 10 after a sync merge or an import, because another device, or code
 outside the composite logic, can break them (one device moves the date while another adds an item). It:
 
 - takes the shared fields from the most recently modified item of each composite and copies them to
@@ -635,6 +709,8 @@ outside the composite logic, can break them (one device moves the date while ano
   missing", with a "Choose Account" row that creates the leg again;
 - dissolves composites with one item and deletes composites with none;
 - renumbers `composite_order`;
+- takes a category that is gone off the header, and moves a header whose category became a subcategory
+  under its new main category;
 - returns whether it changed anything, so sync knows to upload.
 
 A leg whose transfer item was deleted holds no link, so it stays as a plain Balance Correction row, as
@@ -660,6 +736,12 @@ merged data, so they converge.
 
   A Cashew file at 49 runs the steps to 1000 and 1001 first
   ([storage-format.md §2.5](../storage-format.md#25-cashcavals-schema-versions)).
+- Version 1007 adds `category_fk` and `sub_category_fk` to `composite_transactions`. **The migration
+  fills in nothing**: composites that exist keep null, and the app works out their category when it
+  reads them. A filled-in value would be wrong as soon as an item changes. In a sync it would also look
+  like a choice: a device that isn't upgraded yet uploads rows without the columns, each device
+  migrates such a file for itself, and a computed value on a newer row would overwrite the category
+  that a user chose on another device.
 
 ### Import and export
 
@@ -673,7 +755,9 @@ merged data, so they converge.
   spreadsheets sum correctly, plus one row per paired leg in its own account. The `title` column holds
   the item's own name. Columns added at the end: `composite id`, `composite title`, `composite note`,
   `composite total` (empty with Keep Total off), `composite role` (`item` or `leg`), `item order`,
-  `quantity`, `unit`, `unit price`. A leg row carries its item's `composite id` and `item order`.
+  `quantity`, `unit`, `unit price`, `composite category` and `composite subcategory` (names, empty for a
+  composite that follows its items). The import creates a main category that is missing, as it does for
+  the rows' own. A leg row carries its item's `composite id` and `item order`.
   Cashcaval's CSV import rebuilds composites, transfer items and their pairing from these columns, so
   composites round-trip through CSV. The format only has to suit Cashcaval.
 - **Export to Cashew** (a separate action under Import & Export, not the backup): on a
@@ -687,7 +771,7 @@ merged data, so they converge.
     columns.
 
   Cashew then shows each item as its own transaction at the same time, with correct categories and
-  totals. The grouping and quantities are lost; this is why the export is a separate action.
+  totals. The grouping, the quantities and the receipt's own category are lost; this is why the export is a separate action.
 
 ### Sync
 
@@ -696,6 +780,15 @@ merged data, so they converge.
 - Items and paired legs sync as transaction rows, with their tags, as today. `composite_fk`,
   `composite_order`, the quantity columns and `paired_transaction_fk` travel with the row because the
   merge maps whole rows (`table.map(row)`).
+- **The chosen category.** The newer version of a header wins, as for every row, with one exception: a
+  null category never replaces a chosen one (`SyncChoice` in `struct/syncRegistry.dart`). The header
+  then keeps the choice and gets a fresh modification time, so every device receives it. Null means
+  that no choice reached the row, not that the user removed one: the app has no way to go back to
+  following the items, except by deleting the category. A choice whose category was deleted ends in
+  `repairComposites`, which also takes a deleted subcategory off.
+  This covers a device that isn't upgraded yet. It can't read a shared file of version 1007 and stops
+  syncing until it is updated, but it may have uploaded an older file, or renamed a receipt before its
+  own upgrade.
 - After `mergeSharedDatabase`, `SharedSync.run` calls `repairComposites`. If it changed anything,
   `localHasChanges` becomes true and the device uploads.
 - Deleting a composite writes one `CompositeTransaction` delete log and one `Transaction` delete log
@@ -824,6 +917,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | C7 CSV and Export to Cashew | `struct/compositeExport.dart`, `widgets/exportCSV.dart`, `widgets/importCSV.dart` | `test/composite_export_test.dart` |
 | C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptPhotos.dart`, `widgets/receiptScanFlow.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_scan_flow_test.dart` |
 | C8 Gemini requests, shared with external accounts | `struct/gemini/`, `widgets/askGeminiSheet.dart`, `pages/promptPreviewPage.dart`, `pages/geminiSettingsPage.dart` | `test/gemini_client_test.dart`, `test/gemini_ui_test.dart` |
+| C10 The receipt's category: the rule, editing categories, sync | `struct/compositeCategory.dart`, `struct/syncRegistry.dart`, `struct/sharedSync.dart` | `test/composite_category_test.dart`, `test/shared_sync_test.dart` |
 
 ## Risks
 
@@ -875,6 +969,9 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
    in the note); "Attach the photo" defaults to on and remembers the last choice.
 10. **Where Split lives.** **Decided:** in the add page's More Options, the selection menu after a
     long-press, and a swipe action on a transaction row.
+11. **A category on the header.** **Decided:** the header has a category for display and defaults, and the
+    items stay the only rows that count. Existing composites follow their items until a category is
+    chosen, and nothing is filled in by the migration.
 
 ## Out of scope
 

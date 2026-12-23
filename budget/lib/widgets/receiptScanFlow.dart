@@ -4,6 +4,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart' show addAssociatedTitles;
 import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/pages/receiptReviewPage.dart';
+import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/gemini/geminiClient.dart';
@@ -151,7 +152,8 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
       review.items!,
       result: result,
       date: review.date,
-      restCategory: review.restCategory,
+      category: review.category,
+      fallback: fallback,
     );
     await _learnTitles(review.learned, categories);
     keptReceiptPhotos = null;
@@ -402,17 +404,12 @@ Future<ReceiptCategoryChoice?> _depositsChoice(
   return sub == null ? choice : ReceiptCategoryChoice(depositsCategoryPk, sub);
 }
 
-// The category for lines that nothing else places: the Not itemized category of the draft, its
-// first item's, or the category of the newest expense.
+// The category for lines that nothing else places: the draft's Not itemized category, which follows
+// the draft's own one, or else the category of the newest expense.
 Future<ReceiptCategoryChoice?> _fallbackCategory(CompositeDraft draft) async {
-  if (draft.restCategoryPk != null) {
-    return ReceiptCategoryChoice(
-        draft.restCategoryPk!, draft.restSubCategoryPk);
-  }
-  CompositeItemDraft? first =
-      draft.items.where((i) => !i.isTransfer && i.categoryPk != null).firstOrNull;
-  if (first != null) {
-    return ReceiptCategoryChoice(first.categoryPk!, first.subCategoryPk);
+  CategoryChoice? own = draft.restCategory;
+  if (own != null) {
+    return ReceiptCategoryChoice(own.categoryPk, own.subCategoryPk);
   }
   Transaction? newest = await (database.select(database.transactions)
         ..where((t) =>

@@ -17,6 +17,7 @@ import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
@@ -640,7 +641,8 @@ void main() {
           await tester.tap(find.text("By Category"));
           await settle(tester);
           expect(appStateSettings["receiptScanDetail"], "categories");
-          expect(find.text("Groceries"), findsOneWidget);
+          // The folded item, and the receipt's own category in the header card.
+          expect(find.text("Groceries"), findsNWidgets(2));
           expect(find.text("4 lines"), findsOneWidget);
           expect(find.text("Household"), findsOneWidget);
 
@@ -660,7 +662,7 @@ void main() {
       expect(result.items!.map((i) => i.amount), [-77.30, -6.90]);
       expect(result.items!.first.note,
           "MILK 1.5% 1L\nCHEESE 250G (14.90 USD, discount −2.00 USD)\nPAPER TWL 2R\nBREAD AND BUTTER");
-      expect(result.restCategory, const ReceiptCategoryChoice("food"));
+      expect(result.category, isNull, reason: "the user picked none for the receipt");
     });
 
     testWidgets('a corrected category is learned and survives keeping discounts apart',
@@ -700,6 +702,67 @@ void main() {
       CompositeItemDraft discount = items.firstWhere((i) => i.name == "DISCOUNT CHEESE");
       expect(discount.kind, CompositeItemKind.income);
       expect(discount.categoryPk, "food");
+    });
+
+    testWidgets('the header card shows the category that holds the most and can change it',
+        (tester) async {
+      await seed(tester);
+      ReceiptReviewResult? result = await review(
+        tester,
+        CompositeDraft(walletPk: "card", date: when),
+        receiptAnswer(),
+        settings: {"receiptScanDetail": "lines"},
+        act: () async {
+          TransactionCategory? shown() => tester
+              .widget<CategoryIcon>(find.byKey(const ValueKey("receipt-category")))
+              .category;
+          expect(shown()?.categoryPk, "food");
+          // The name beside the icon opens the picker too.
+          await tester.tap(find.byKey(const ValueKey("receipt-category-name")));
+          await settle(tester);
+          await tester.tap(categoryInPicker("home"));
+          await settle(tester);
+          expect(shown()?.categoryPk, "home");
+          await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+          await settle(tester);
+        },
+      );
+      expect(result!.category, (categoryPk: "home", subCategoryPk: null));
+      // The lines keep their categories, and none is learned from the receipt's own.
+      expect(result.items!.where((i) => i.categoryPk == "food"), isNotEmpty);
+      expect(result.learned, isEmpty);
+    });
+
+    testWidgets('a line that was a transfer for a moment gets the category picked for the receipt',
+        (tester) async {
+      await seed(tester);
+      ReceiptReviewResult? result = await review(
+        tester,
+        CompositeDraft(walletPk: "card", date: when),
+        receiptAnswer(),
+        settings: {"receiptScanDetail": "lines"},
+        act: () async {
+          await tester.tap(find.byKey(const ValueKey("receipt-category-name")));
+          await settle(tester);
+          await tester.tap(categoryInPicker("home"));
+          await settle(tester);
+
+          await tester.tap(find.text("BREAD AND BUTTER"));
+          await settle(tester);
+          Finder inSheet(String text) => find.descendant(
+              of: find.byType(CompositeItemSheet), matching: find.text(text));
+          await tester.tap(inSheet("Transfer").last);
+          await settle(tester);
+          await tester.tap(inSheet("Expense"));
+          await settle(tester);
+          await tester.tap(inSheet("Done"));
+          await settle(tester);
+          await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+          await settle(tester);
+        },
+      );
+      expect(result!.items!.firstWhere((i) => i.name == "BREAD AND BUTTER").categoryPk, "home");
+      expect(result.items!.firstWhere((i) => i.name == "MILK 1.5% 1L").categoryPk, "food");
     });
 
     testWidgets('a receipt in euros on a dollar charge can scale to the charge',

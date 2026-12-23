@@ -1,4 +1,5 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeCategory.dart' show existingCategory;
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, combineIntoComposite;
 import 'package:budget/struct/external/externalImporter.dart' show ExternalImporter;
 import 'package:budget/struct/external/links.dart';
@@ -281,26 +282,6 @@ class ExternalDraft {
   final String walletPk;
   final String? categoryPk;
   final String? subCategoryPk;
-}
-
-// Returns a category that still exists and its subcategory, or null. A subcategory in `categoryPk`,
-// which an associated title or a rename rule can hold, comes back under its main category. A
-// subcategory of another category is left out.
-Future<(String, String?)?> existingCategory(
-    FinanceDatabase db, String? categoryPk, String? subCategoryPk) async {
-  Future<TransactionCategory?> find(String? pk) async =>
-      pk == null ? null : await db.getCategoryInstanceOrNull(pk);
-  TransactionCategory? category = await find(categoryPk);
-  if (category == null) return null;
-  if (category.mainCategoryPk != null) {
-    TransactionCategory? main = await find(category.mainCategoryPk);
-    return main == null ? null : (main.categoryPk, category.categoryPk);
-  }
-  TransactionCategory? sub = await find(subCategoryPk);
-  return (
-    category.categoryPk,
-    sub?.mainCategoryPk == category.categoryPk ? sub!.categoryPk : null,
-  );
 }
 
 Future<ExternalDraft?> draftFromExternal(FinanceDatabase db, String externalTransactionPk) async {

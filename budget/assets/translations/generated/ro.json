@@ -3260,5 +3260,7 @@
   "repeat-day-last": "Ultima zi a lunii",
   "changelog-repeat-day": "Repetare în ultima zi a lunii",
   "changelog-repeat-day-description": "O tranzacție lunară poate cădea în ultima zi a fiecărei luni, iar una din 29 sau 30 își păstrează ziua după o lună mai scurtă",
-  "export-to-cashew-lost-repeat-day": "Repetările în ultima zi a lunii. Cashew repetă din ziua următoarei date."
+  "export-to-cashew-lost-repeat-day": "Repetările în ultima zi a lunii. Cashew repetă din ziua următoarei date.",
+  "changelog-item-categories": "Categorii pentru tranzacțiile cu articole",
+  "changelog-item-categories-description": "O tranzacție cu articole are propria categorie, care îi dă pictograma și culoarea și de la care pornesc articolele noi. Un bon scanat primește categoria cu cea mai mare parte din valoare. Articolele folosesc același selector de categorii ca celelalte tranzacții."
 }

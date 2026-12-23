@@ -1,4 +1,5 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:drift/drift.dart';
 
@@ -135,6 +136,63 @@ Future<(List<Transaction>, String?)> rowsForAccountChange(FinanceDatabase db,
   return (rows, null);
 }
 
+// Gives `category` to each composite that has a chosen category and whose expense and income items are
+// all among `items`, the rows that just got `category`. A composite that keeps another item keeps its
+// category, and one without a chosen category follows its items anyway.
+Future<void> setCategoryOfWholeComposites(FinanceDatabase db,
+    Iterable<Transaction> items, CategoryChoice category) async {
+  for (String compositePk in (await _wholeComposites(db, items)).keys) {
+    await _replaceChosenCategory(db, compositePk, category);
+  }
+}
+
+// Does the same after `items` each got a category of its own, such as refunds that followed their
+// purchases: the composite takes the category that holds the most of its items' value now.
+Future<void> moveWholeCompositesWithItems(
+    FinanceDatabase db, Iterable<Transaction> items) async {
+  for (MapEntry<String, List<Transaction>> entry
+      in (await _wholeComposites(db, items)).entries) {
+    CategoryChoice? largest = largestCategory([
+      for (Transaction t in entry.value)
+        ((categoryPk: t.categoryFk, subCategoryPk: t.subCategoryFk), t.amount),
+    ]);
+    if (largest != null) await _replaceChosenCategory(db, entry.key, largest);
+  }
+}
+
+// The composites whose expense and income items are all among `items`, with those items as stored.
+Future<Map<String, List<Transaction>>> _wholeComposites(
+    FinanceDatabase db, Iterable<Transaction> items) async {
+  Map<String, Set<String>> changed = {};
+  for (Transaction t in items) {
+    if (t.compositeFk == null) continue;
+    changed.putIfAbsent(t.compositeFk!, () => {}).add(t.transactionPk);
+  }
+  Map<String, List<Transaction>> whole = {};
+  for (MapEntry<String, Set<String>> entry in changed.entries) {
+    List<Transaction> flows = [
+      for (Transaction t in await itemsOf(db, entry.key))
+        if (t.categoryFk != balanceCorrectionCategoryPk) t,
+    ];
+    if (flows.every((t) => entry.value.contains(t.transactionPk))) {
+      whole[entry.key] = flows;
+    }
+  }
+  return whole;
+}
+
+Future<void> _replaceChosenCategory(
+    FinanceDatabase db, String compositePk, CategoryChoice category) async {
+  await (db.update(db.compositeTransactions)
+        ..where(
+            (c) => c.compositePk.equals(compositePk) & c.categoryFk.isNotNull()))
+      .write(CompositeTransactionsCompanion(
+    categoryFk: Value(category.categoryPk),
+    subCategoryFk: Value(category.subCategoryPk),
+    dateTimeModified: Value(DateTime.now()),
+  ));
+}
+
 // Gives the selected rows an amount the size of `amount`. Plain rows change as a bulk edit does.
 // Items change through their composite: with Keep Total on, the rest absorbs the change unless the
 // rest itself is selected, which changes the total. A transfer item's leg follows it. A selected
@@ -218,6 +276,8 @@ Future<List<String>> duplicateCompositesOfSelection(
       total: whole ? draft.total : null,
       source: draft.source,
       items: items,
+      categoryPk: draft.categoryPk,
+      subCategoryPk: draft.subCategoryPk,
       exchangeRate: draft.exchangeRate,
       exchangeRateCurrency: draft.exchangeRateCurrency,
       exchangeRateOrigin: draft.exchangeRateOrigin,

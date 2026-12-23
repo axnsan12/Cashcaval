@@ -7,6 +7,7 @@ import 'package:budget/struct/listenableSelector.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionLinks.dart' show AllLinks;
 import 'package:budget/widgets/animatedExpanded.dart';
+import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -207,7 +208,7 @@ class CompositeListEntry extends StatelessWidget {
                 item: item.transaction,
                 category: item.category,
                 mainCategoryPk:
-                    composites.categoryPksByComposite[compositePk]?.firstOrNull,
+                    composites.categoryByComposite[compositePk]?.categoryPk,
                 lastItem: entry.lastItem,
                 transferAccountName: Provider.of<AllWallets>(context)
                     .indexedByPk[composites.legAccountByItemPk[item
@@ -237,6 +238,7 @@ class CompositeListEntry extends StatelessWidget {
               (selected) => CompositeHeaderRow(
                 compositePk: compositePk,
                 name: composites.byPk[compositePk]?.name ?? "",
+                category: composites.categoryByComposite[compositePk],
                 listedItems: entry.listedItems,
                 itemCount: composites.itemCounts[compositePk] ?? listed.length,
                 fullTotal: composites.totalOf(compositePk),
@@ -370,15 +372,16 @@ class _RowFrame extends StatelessWidget {
   }
 }
 
-// The list row that heads a composite: a receipt icon in the colour of its largest category, the
-// composite's name, its account and item count, the category line, and the total of the listed
-// items, which lines up with the amounts of plain rows. The item count chip carries a chevron and
-// expands or collapses the items. When the list shows only some items, the count reads "2 of 7 items"
-// and a chip adds the receipt's full total.
+// The list row that heads a composite: the icon of its category, the composite's name, its account
+// and item count, the categories of its items, and the total of the listed items, which lines up with
+// the amounts of plain rows. The item count chip carries a chevron and expands or collapses the
+// items. When the list shows only some items, the count reads "2 of 7 items" and a chip adds the
+// receipt's full total.
 class CompositeHeaderRow extends StatelessWidget {
   const CompositeHeaderRow({
     required this.compositePk,
     required this.name,
+    required this.category,
     required this.listedItems,
     required this.itemCount,
     required this.fullTotal,
@@ -393,6 +396,8 @@ class CompositeHeaderRow extends StatelessWidget {
 
   final String compositePk;
   final String name;
+  // The category of the whole composite. Without one, a receipt icon stands in.
+  final TransactionCategory? category;
   final List<TransactionWithCategory> listedItems;
   // How many items the composite has in all.
   final int itemCount;
@@ -421,17 +426,7 @@ class CompositeHeaderRow extends StatelessWidget {
       income: listedTotal > 0,
       categoryFk: categories.firstOrNull?.categoryPk ?? first.categoryFk,
     );
-    TransactionCategory icon = TransactionCategory(
-      categoryPk: "-1",
-      name: name,
-      colour: categories.firstOrNull?.colour,
-      iconName: "bill.png",
-      dateCreated: first.dateCreated,
-      dateTimeModified: null,
-      order: 0,
-      income: listedTotal > 0,
-      archived: false,
-    );
+    TransactionCategory icon = category ?? receiptWithoutCategory();
     double fontSize = getIsFullScreen(context) == false ? 15.5 : 16.5;
     Color light = getColor(context, "textLight");
     // The count chip is the toggle. Its padding makes the tap target taller than the chip, and the
@@ -566,7 +561,7 @@ class CompositeHeaderRow extends StatelessWidget {
                   child: CategoryIcon(
                     cacheImage: true,
                     category: icon,
-                    categoryPk: "-1",
+                    categoryPk: icon.categoryPk,
                     size: 27,
                     sizePadding: 20,
                     margin: EdgeInsetsDirectional.zero,

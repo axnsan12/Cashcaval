@@ -294,6 +294,7 @@ version migrates from the one before; a Cashew file migrates through v47–v49 f
 | 1004 | External accounts and merchant rename rules: tables `external_accounts`, `external_sources`, `external_source_states`, `external_imports`, `external_source_rows`, `external_transactions`, `external_matches`, `external_match_decisions`, `external_balances`, `external_balance_offsets`, `external_parse_templates` and `merchant_rename_rules`. Cashew's `scanner_templates` rows are converted into notification templates |
 | 1005 | Tags and people: tables `people`, `transaction_to_person_links` and `transaction_dismissed_hashtags` (the hashtags a transaction's note holds that the user declined, by kind and folded token), and the local index `transaction_to_tag_links_tag`. See [features/tags-and-people.md](features/tags-and-people.md) |
 | 1006 | Repeat day: column `repeat_day` on `transactions`, the day of the month (1–31) that a monthly or yearly repeat falls on. A shorter month uses its last day, so 31 is the last day of every month. It counts only while `date_created` falls on it, because a new date moves the series. A series on March 30 that is moved to February 28 goes on from the 28th, and one on March 31 stays on the last day. 0 means the day of `date_created`. Null means the same, on a row that does not repeat by the month or that a version without the column wrote, which is what existing transactions keep. The rules are in `struct/repeatDay.dart` |
+| 1007 | Columns `category_fk` and `sub_category_fk` on `composite_transactions`: the category chosen for a composite as a whole. Null, also for every composite that existed before, means that it follows its items. See [features/composite-transactions.md](features/composite-transactions.md#the-category-of-the-whole-receipt) |
 
 The documents in [features/](features/README.md) describe each table. A new version takes the next number
 and adds a row here. The migrations are in
@@ -492,9 +493,9 @@ Cashcaval devices share one database in the `sync` folder of the Drive appDataFo
   one when its `date_time_modified` is newer, or when the local row is missing and no local delete
   log is at least as new. When only the older version of a row holds a choice that a later schema version
   added, the merged row keeps it and becomes a version of its own (`SyncChoice` in `syncRegistry.dart`).
-  This is how a repeat day survives a change made on a device without the column. Remote delete logs are
-  applied and copied into the local database, so the next upload carries them on. No last-sync time is
-  kept per device.
+  This is how a repeat day, or the category chosen for a composite, survives a change made on a device
+  without the column. Remote delete logs are applied and copied into the local database, so the next
+  upload carries them on. No last-sync time is kept per device.
 - **Upload.** A device uploads only when its database holds a row or delete log that the shared one
   lacks, or when there is no shared database yet. It uploads the merged database as a pending file,
   deletes the old `syncdb.sqlite`, renames the pending file and deletes its lock.

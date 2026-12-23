@@ -1,0 +1,408 @@
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeCategory.dart';
+import 'package:budget/struct/compositeSelection.dart';
+import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers/widget_harness.dart';
+
+// The category of a composite as a whole: which one it follows, what it is used for, and that it
+// never counts an amount.
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  late FinanceDatabase db;
+  final DateTime march3 = DateTime(2026, 3, 3, 18, 20);
+
+  CategoryChoice choice(String categoryPk, [String? subCategoryPk]) =>
+      (categoryPk: categoryPk, subCategoryPk: subCategoryPk);
+
+  CompositeItemDraft item(String name, double amount, String category, {String? sub}) =>
+      CompositeItemDraft(
+        name: name,
+        amount: amount,
+        kind: amount > 0 ? CompositeItemKind.income : CompositeItemKind.expense,
+        categoryPk: category,
+        subCategoryPk: sub,
+      );
+
+  // −10.00 of groceries, −18.00 of household and −4.00 of groceries: household holds the most.
+  CompositeDraft market({CategoryChoice? category, double? total}) => CompositeDraft(
+        name: "Market",
+        walletPk: "card",
+        date: march3,
+        total: total,
+        items: [
+          item("Cheese", -10, "groceries"),
+          item("Towels", -18, "household"),
+          item("Bread", -4, "groceries"),
+        ],
+      )..setRootCategory(category);
+
+  Future<CompositeTransaction> header(String pk) => (db.select(db.compositeTransactions)
+        ..where((c) => c.compositePk.equals(pk)))
+      .getSingle();
+
+  Future<CategoryChoice?> stored(String pk) async {
+    CompositeTransaction c = await header(pk);
+    return c.categoryFk == null ? null : choice(c.categoryFk!, c.subCategoryFk);
+  }
+
+  Future<TransactionCategory> category(String pk) => db.getCategoryInstance(pk);
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    global.sharedPreferences = await SharedPreferences.getInstance();
+  });
+
+  setUp(() async {
+    await loadTestSettings({"selectedWalletPk": "card", "exchangeRatesByDate": false});
+    db = FinanceDatabase(NativeDatabase.memory());
+    global.database = db;
+    for (String wallet in ["card", "pending"]) {
+      await db.into(db.wallets).insert(WalletsCompanion.insert(
+          walletPk: Value(wallet), name: wallet, order: 0, currency: Value("ron")));
+    }
+    int order = 0;
+    for (String c in ["0", "groceries", "household", "travel", "salary"]) {
+      await db.into(db.categories).insert(CategoriesCompanion.insert(
+          categoryPk: Value(c), name: c, order: order++, income: Value(c == "salary")));
+    }
+    for ((String, String) sub in [
+      ("dairy", "groceries"),
+      ("fruit", "groceries"),
+      ("flights", "travel"),
+    ]) {
+      await db.into(db.categories).insert(CategoriesCompanion.insert(
+          categoryPk: Value(sub.$1),
+          name: sub.$1,
+          order: 0,
+          mainCategoryPk: Value(sub.$2)));
+    }
+  });
+  tearDown(() => db.close());
+
+  group('largestCategory', () {
+    test('adds up the amounts of each category', () {
+      expect(largestCategory(categoryParts(market().items)), choice("household"));
+      expect(
+          largestCategory(categoryParts([
+            item("Cheese", -10, "groceries"),
+            item("Towels", -18, "household"),
+            item("Bread", -9, "groceries"),
+          ])),
+          choice("groceries"));
+      expect(largestCategory([]), isNull);
+    });
+
+    test('a tie goes to the category that comes first in the receipt', () {
+      expect(
+          largestCategory([(choice("household"), -5), (choice("groceries"), -5)]),
+          choice("household"));
+      expect(
+          largestCategory([(choice("groceries"), -5), (choice("household"), -5)]),
+          choice("groceries"));
+      // 0.1 + 0.2 and 0.3 are a tie too.
+      expect(
+          largestCategory([
+            (choice("household"), -0.3),
+            (choice("groceries"), -0.1),
+            (choice("groceries"), -0.2),
+          ]),
+          choice("household"));
+    });
+
+    test('a discount lowers its category', () {
+      expect(
+          largestCategory([
+            (choice("groceries"), -20),
+            (choice("household"), -15),
+            (choice("groceries"), 8),
+          ]),
+          choice("household"));
+    });
+
+    test('a category that only gives money back never wins on a bill', () {
+      // Returned bottles are worth more than any one category, and the receipt is still a purchase.
+      expect(
+          largestCategory([
+            (choice("groceries"), -30),
+            (choice("household"), -25),
+            (choice("deposits"), 40),
+          ]),
+          choice("groceries"));
+    });
+
+    test('a refund receipt takes the category that gives the most back', () {
+      expect(
+          largestCategory([(choice("groceries"), 5), (choice("household"), 12)]),
+          choice("household"));
+      expect(
+          largestCategory([(choice("groceries"), 5), (choice("household"), -5)]),
+          choice("groceries"),
+          reason: "a total of zero compares the sizes");
+    });
+
+    test('the subcategory comes along only when all parts share it', () {
+      expect(
+          largestCategory([
+            (choice("groceries", "dairy"), -5),
+            (choice("groceries", "dairy"), -7),
+            (choice("household"), -3),
+          ]),
+          choice("groceries", "dairy"));
+      expect(
+          largestCategory([
+            (choice("groceries", "dairy"), -5),
+            (choice("groceries", "fruit"), -1),
+          ]),
+          choice("groceries"));
+      expect(
+          largestCategory(
+              [(choice("groceries", "dairy"), -5), (choice("groceries"), -1)]),
+          choice("groceries"));
+    });
+  });
+
+  group('the draft', () {
+    test('follows its items until a category is chosen, and transfers do not count', () {
+      CompositeDraft draft = market();
+      draft.items.add(CompositeItemDraft(
+          amount: -200, kind: CompositeItemKind.transfer, transferWalletPk: "pending"));
+      expect(draft.rootCategory, choice("household"));
+      draft.items.add(item("Wine", -30, "groceries"));
+      expect(draft.rootCategory, choice("groceries"));
+      draft.setRootCategory(choice("travel", "flights"));
+      expect(draft.rootCategory, choice("travel", "flights"));
+      expect(draft.items.map((i) => i.categoryPk),
+          ["groceries", "household", "groceries", null, "groceries"]);
+    });
+
+    test('the Not itemized line follows the category until one is picked for it', () {
+      CompositeDraft draft = market(total: -40);
+      expect(draft.restCategory, choice("household"));
+      draft.setRootCategory(choice("travel"));
+      expect(draft.restCategory, choice("travel"));
+      draft.restCategoryPk = "groceries";
+      draft.setRootCategory(choice("household"));
+      expect(draft.restCategory, choice("groceries"));
+    });
+
+    test('a picked Not itemized category counts in the category it follows', () {
+      CompositeDraft draft = market(total: -60)..restCategoryPk = "groceries";
+      expect(draft.rootCategory, choice("groceries"));
+    });
+
+    test('splitting a transaction gives its category to the composite', () async {
+      await db.into(db.transactions).insert(TransactionsCompanion.insert(
+          transactionPk: Value("shop"),
+          name: "Shop",
+          amount: -50,
+          note: "",
+          categoryFk: "groceries",
+          subCategoryFk: Value("dairy"),
+          walletFk: Value("card"),
+          dateCreated: Value(march3)));
+      CompositeDraft draft = draftFromTransaction(
+          (await db.tryGetTransactionFromPk("shop"))!);
+      expect(draft.rootCategory, choice("groceries", "dairy"));
+      expect(draft.restCategory, choice("groceries", "dairy"));
+      draft.items.add(item("Towels", -45, "household"));
+      String pk = (await saveComposite(db, draft))!;
+      // The larger item does not take the category away.
+      expect(await stored(pk), choice("groceries", "dairy"));
+      Transaction rest = (await db.tryGetTransactionFromPk("shop"))!;
+      expect([rest.amount, rest.categoryFk, rest.subCategoryFk], [-5, "groceries", "dairy"]);
+    });
+  });
+
+  group('saving', () {
+    test('keeps the chosen category, and stores none for one that follows its items', () async {
+      String chosen = (await saveComposite(db, market(category: choice("travel", "flights"))))!;
+      String following = (await saveComposite(db, market()))!;
+      expect(await stored(chosen), choice("travel", "flights"));
+      expect(await stored(following), isNull);
+      CompositeDraft loaded = (await loadCompositeDraft(db, chosen))!;
+      expect(loaded.rootCategory, choice("travel", "flights"));
+      loaded.setRootCategory(choice("groceries"));
+      await saveComposite(db, loaded);
+      expect(await stored(chosen), choice("groceries"));
+      expect((await itemsOf(db, chosen)).map((t) => t.categoryFk),
+          ["groceries", "household", "groceries"]);
+    });
+
+    test('a chosen category that is gone does not stop the save', () async {
+      CompositeDraft draft = market(category: choice("deleted", "gone"));
+      String pk = (await saveComposite(db, draft))!;
+      expect(await stored(pk), isNull);
+    });
+
+    test('the list index shows the chosen category, or else the largest', () async {
+      String chosen = (await saveComposite(db, market(category: choice("travel"))))!;
+      String following = (await saveComposite(db, market()))!;
+      AllComposites all = await loadAllComposites(db);
+      expect(all.categoryByComposite[chosen]?.categoryPk, "travel");
+      expect(all.categoryByComposite[following]?.categoryPk, "household");
+    });
+
+    test('merging takes the subcategory it is given', () async {
+      String pk = (await saveComposite(db, market(category: choice("travel"))))!;
+      String survivor = (await mergeComposite(db, pk, "groceries",
+          subCategoryPk: Value("dairy")))!;
+      Transaction merged = (await db.tryGetTransactionFromPk(survivor))!;
+      expect([merged.categoryFk, merged.subCategoryFk, merged.amount], ["groceries", "dairy", -32]);
+    });
+
+    test('a copy keeps the category', () async {
+      String pk = (await saveComposite(db, market(category: choice("travel", "flights"))))!;
+      await duplicateCompositesOfSelection(
+          db, await readSelection(db, await itemsOf(db, pk)));
+      List<CompositeTransaction> all = await db.select(db.compositeTransactions).get();
+      expect(all, hasLength(2));
+      expect(all.map((c) => (c.categoryFk, c.subCategoryFk)).toSet(), {("travel", "flights")});
+    });
+  });
+
+  group('totals, budgets and filters count the items only', () {
+    Future<Map<String, double>> categoryTotals() async => {
+          for (CategoryWithTotal c in await db
+              .watchTotalSpentInEachCategoryInTimeRangeFromCategories(
+                allWallets: await allWalletsOf(db),
+                start: DateTime(2026, 3, 1),
+                end: DateTime(2026, 3, 31),
+                categoryFks: null,
+                categoryFksExclude: null,
+                budgetTransactionFilters: null,
+                memberTransactionFilters: null,
+              )
+              .first)
+            if (c.total != 0) c.category.categoryPk: c.total.abs()
+        };
+
+    Future<double> budget(String categoryPk) async => (await db
+                .watchTotalOfBudget(
+                  allWallets: await allWalletsOf(db),
+                  start: DateTime(2026, 3, 1),
+                  end: DateTime(2026, 3, 31),
+                  categoryFks: [categoryPk],
+                  categoryFksExclude: null,
+                  budgetTransactionFilters: null,
+                  memberTransactionFilters: null,
+                )
+                .first ??
+            0)
+        .abs();
+
+    Future<Set<String>> listed({List<String>? categoryFks, String search = ""}) async =>
+        (await db
+                .getTransactionCategoryWithDay(null, null,
+                    categoryFks: categoryFks,
+                    search: search,
+                    budgetTransactionFilters: null,
+                    memberTransactionFilters: null)
+                .first)
+            .map((t) => t.transaction.name)
+            .toSet();
+
+    test('choosing a category changes no total', () async {
+      String pk = (await saveComposite(db, market()))!;
+      Map<String, double> before = await categoryTotals();
+      expect(before, {"groceries": 14, "household": 18});
+      for (CategoryChoice c in [choice("travel", "flights"), choice("groceries", "dairy")]) {
+        CompositeDraft draft = (await loadCompositeDraft(db, pk))!..setRootCategory(c);
+        await saveComposite(db, draft);
+        expect(await categoryTotals(), before);
+        expect(await budget("travel"), 0);
+        expect(await budget("groceries"), 14);
+      }
+    });
+
+    test('a category that only the composite has lists nothing', () async {
+      await saveComposite(db, market(category: choice("travel")));
+      expect(await listed(categoryFks: ["travel"]), isEmpty);
+      expect(await listed(search: "travel"), isEmpty);
+      expect(await listed(categoryFks: ["household"]), {"Towels"});
+      expect(await listed(search: "household"), {"Towels"});
+      expect(await listed(search: "market"), {"Cheese", "Towels", "Bread"});
+    });
+  });
+
+  group('editing categories', () {
+    test('deleting a category that only a composite has keeps the composite', () async {
+      String pk = (await saveComposite(db, market(category: choice("travel", "flights"))))!;
+      TransactionCategory travel = await category("travel");
+      await db.deleteCategory(travel.categoryPk, travel.order);
+      expect(await stored(pk), isNull);
+      expect(await itemsOf(db, pk), hasLength(3));
+      expect((await loadAllComposites(db)).categoryByComposite[pk]?.categoryPk, "household");
+    });
+
+    test('deleting a subcategory keeps the main category', () async {
+      String pk = (await saveComposite(db, market(category: choice("travel", "flights"))))!;
+      TransactionCategory flights = await category("flights");
+      await db.deleteCategory(flights.categoryPk, flights.order);
+      expect(await stored(pk), choice("travel"));
+    });
+
+    test('merging a category moves the composite, with its subcategory', () async {
+      String pk = (await saveComposite(db, market(category: choice("travel", "flights"))))!;
+      await db.mergeAndDeleteCategory(await category("travel"), await category("household"));
+      expect(await stored(pk), choice("household", "flights"));
+      expect((await category("flights")).mainCategoryPk, "household");
+    });
+
+    test('merging a subcategory moves the composite', () async {
+      String pk = (await saveComposite(db, market(category: choice("groceries", "dairy"))))!;
+      await db.mergeAndDeleteSubCategory(await category("dairy"), await category("fruit"));
+      expect(await stored(pk), choice("groceries", "fruit"));
+    });
+
+    test('a category that becomes a subcategory, and one that stops being one', () async {
+      String pk = (await saveComposite(db, market(category: choice("travel"))))!;
+      await db.makeMainCategoryIntoSubcategory(
+          await category("travel"), await category("household"));
+      expect(await stored(pk), choice("household", "travel"));
+      await db.makeSubcategoryIntoMainCategory(await category("travel"));
+      expect(await stored(pk), choice("travel"));
+    });
+
+    test('a bulk change of every item moves a chosen category, and part of them does not',
+        () async {
+      String chosen = (await saveComposite(db, market(category: choice("groceries"))))!;
+      String following = (await saveComposite(db, market()))!;
+      List<Transaction> items = await itemsOf(db, chosen);
+      await setCategoryOfWholeComposites(db, items.take(2).toList(), choice("travel"));
+      expect(await stored(chosen), choice("groceries"));
+      await setCategoryOfWholeComposites(
+          db, [...items, ...await itemsOf(db, following)], choice("travel", "flights"));
+      expect(await stored(chosen), choice("travel", "flights"));
+      expect(await stored(following), isNull);
+    });
+
+    test('the repair drops a category that is gone and moves one that became a subcategory',
+        () async {
+      String gone = (await saveComposite(db, market(category: choice("travel", "flights"))))!;
+      String moved = (await saveComposite(db, market(category: choice("groceries", "dairy"))))!;
+      String fine = (await saveComposite(db, market(category: choice("household"))))!;
+      expect(await repairComposites(db), isFalse);
+      await (db.delete(db.categories)..where((c) => c.categoryPk.isIn(["travel", "flights"]))).go();
+      await (db.update(db.categories)..where((c) => c.categoryPk.equals("groceries")))
+          .write(const CategoriesCompanion(mainCategoryPk: Value("household")));
+      expect(await repairComposites(db), isTrue);
+      expect(await stored(gone), isNull);
+      expect(await stored(moved), choice("household", "groceries"));
+      expect(await stored(fine), choice("household"));
+      expect(await repairComposites(db), isFalse);
+    });
+  });
+}
+
+Future<AllWallets> allWalletsOf(FinanceDatabase db) async {
+  List<TransactionWallet> wallets = await db.select(db.wallets).get();
+  return AllWallets(
+      list: wallets, indexedByPk: {for (var w in wallets) w.walletPk: w});
+}

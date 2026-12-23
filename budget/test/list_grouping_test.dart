@@ -44,9 +44,7 @@ void main() {
     byPk: const {},
     totals: const {"r": -3},
     itemCounts: const {"r": 3},
-    categoryPksByComposite: const {
-      "r": ["food"]
-    },
+    categoryByComposite: const {},
     itemByLegPk: {"leg": friends},
   );
 

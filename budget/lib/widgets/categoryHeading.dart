@@ -25,6 +25,18 @@ Color categoryHeaderColor(BuildContext context, TransactionCategory? category) =
       amount: 0.35,
     );
 
+// Stands in for the category of a receipt that has none, such as one with only transfer items: a
+// receipt icon without a colour of its own.
+TransactionCategory receiptWithoutCategory() => TransactionCategory(
+      categoryPk: "-1",
+      name: "",
+      iconName: "bill.png",
+      dateCreated: DateTime(0),
+      order: 0,
+      income: false,
+      archived: false,
+    );
+
 // The heading of a sheet that edits something with a category: the title at the start, the name of
 // the category under it, and the category's icon at the end, on the category's colour. A tap runs
 // `onTap`, which opens the category picker. `bottom` goes under them, on the same colour.

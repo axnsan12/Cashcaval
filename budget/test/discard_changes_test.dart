@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/category_picker.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/widget_harness.dart';
 
@@ -254,14 +255,19 @@ void main() {
           personPks: ["p-dan"],
         );
 
-    Future<void> openEditor(WidgetTester tester,
-        {bool withItems = true}) async {
+    Future<FinanceDatabase> openEditor(WidgetTester tester,
+        {bool withItems = true, String? categoryPk}) async {
       FinanceDatabase db = await seed(tester);
+      await dbRun(
+          tester,
+          () => db.into(db.categories).insert(CategoriesCompanion.insert(
+              categoryPk: Value("home"), name: "Home", order: 1)));
       CompositeDraft draft = CompositeDraft(
         name: "Mall ",
         walletPk: "card",
         date: DateTime(2026, 3, 2, 12),
         items: withItems ? [item("Jacket"), item("Snack")] : [],
+        categoryPk: categoryPk,
       );
       if (withItems) {
         draft = await dbRun(tester, () async {
@@ -270,6 +276,27 @@ void main() {
         });
       }
       await open(tester, CompositeTransactionPage(draft: draft));
+      return db;
+    }
+
+    // Picks a category for the whole receipt, in the editor's header.
+    Future<void> pickCategory(WidgetTester tester, String categoryPk) async {
+      await tester.tap(find.byKey(const ValueKey("composite-category")));
+      await settle(tester);
+      await tester.tap(categoryInPicker(categoryPk));
+      await settle(tester);
+    }
+
+    // Deletes the category "home" while the editor is open. The deletion isn't awaited, because the
+    // page's own queries need the test's clock to go on.
+    Future<void> deleteWhileOpen(WidgetTester tester, FinanceDatabase db) async {
+      bool deleted = false;
+      db.deleteCategory("home", 1).then((_) => deleted = true);
+      for (int i = 0; i < 10 && !deleted; i++) {
+        await settle(tester);
+      }
+      expect(deleted, isTrue);
+      await settle(tester);
     }
 
     for (final (String name, bool withItems) in [
@@ -308,6 +335,33 @@ void main() {
     testWidgets('a tag for the items to come asks', (tester) async {
       await openEditor(tester, withItems: false);
       await tapAll(tester, [labelChip(LabelKind.tag, "#fuel")]);
+      await expectLeaving(tester, CompositeTransactionPage, asks: true);
+    });
+
+    testWidgets('a category for the receipt asks', (tester) async {
+      await openEditor(tester);
+      await pickCategory(tester, "home");
+      await expectLeaving(tester, CompositeTransactionPage, asks: true);
+    });
+
+    testWidgets('picking the category that the receipt has closes', (tester) async {
+      await openEditor(tester, categoryPk: "home");
+      await pickCategory(tester, "food");
+      await pickCategory(tester, "home");
+      await expectLeaving(tester, CompositeTransactionPage, asks: false);
+    });
+
+    testWidgets('deleting the category of the receipt meanwhile closes', (tester) async {
+      FinanceDatabase db = await openEditor(tester, categoryPk: "home");
+      // The page takes the deleted category off the receipt by itself.
+      await deleteWhileOpen(tester, db);
+      await expectLeaving(tester, CompositeTransactionPage, asks: false);
+    });
+
+    testWidgets('a change before the category is deleted still asks', (tester) async {
+      FinanceDatabase db = await openEditor(tester, categoryPk: "home");
+      await tapAll(tester, [labelChip(LabelKind.tag, "#work")]);
+      await deleteWhileOpen(tester, db);
       await expectLeaving(tester, CompositeTransactionPage, asks: true);
     });
 

@@ -3260,5 +3260,7 @@
   "repeat-day-last": "Last Day of the Month",
   "changelog-repeat-day": "Repeat on the Last Day of the Month",
   "changelog-repeat-day-description": "A monthly transaction can fall on the last day of every month, and one on the 29th or 30th keeps its day after a shorter month",
-  "export-to-cashew-lost-repeat-day": "Repeats on the last day of the month. Cashew repeats from the day of the next date."
+  "export-to-cashew-lost-repeat-day": "Repeats on the last day of the month. Cashew repeats from the day of the next date.",
+  "changelog-item-categories": "Categories for Itemized Transactions",
+  "changelog-item-categories-description": "An itemized transaction has a category of its own, which sets its icon and color and is where new items start. A scanned receipt gets the category that holds most of its value. Items use the same category picker as other transactions."
 }

@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'generated_migrations/schema.dart';
+import 'helpers/old_database.dart';
 import 'helpers/sync_harness.dart';
 
 void main() {
@@ -712,6 +713,201 @@ void main() {
       await a.sync(remote, clock: clock);
       expect(await a.db.select(a.db.transactions).get(), isEmpty);
       expect(await a.db.select(a.db.compositeTransactions).get(), isEmpty);
+      await a.db.close();
+      await b.db.close();
+    });
+
+    // The name and the chosen category of each composite of a device.
+    Future<List<(String, String?, String?)>> headers(Device d) async => [
+          for (CompositeTransaction c in await d.db.select(d.db.compositeTransactions).get())
+            (c.name, c.categoryFk, c.subCategoryFk)
+        ];
+
+    // Adds the main category "travel" and its subcategory "flights".
+    Future<void> addTravel(Device d) async {
+      for ((String, String?) c in [("travel", null), ("flights", "travel")]) {
+        await d.db.into(d.db.categories).insert(CategoriesCompanion.insert(
+            categoryPk: Value(c.$1), name: c.$1, order: 9,
+            mainCategoryPk: Value(c.$2), dateTimeModified: Value(at(1))));
+      }
+    }
+
+    // Chooses "travel" › "flights" for the composite "r" on a device at minute 2.
+    Future<void> chooseTravel(Device d) async {
+      global.database = d.db;
+      CompositeDraft draft = (await loadCompositeDraft(d.db, "r"))!
+        ..categoryPk = "travel"
+        ..subCategoryPk = "flights";
+      await saveComposite(d.db, draft, modifiedAt: at(2));
+    }
+
+    Future<void> settle(List<Device> devices) async {
+      for (Device d in devices) {
+        expect((await d.sync(remote, clock: clock)).uploaded, isFalse, reason: d.name);
+      }
+    }
+
+    test('a chosen category survives a newer version of the receipt from an older app', () async {
+      await databaseBeforeCompositeCategories('${folder.path}/a.sqlite',
+          compositePk: "r", name: "Market", modified: at(1));
+      Device a = Device("a", folder);
+      await addTravel(a);
+      await chooseTravel(a);
+      // A device that is not upgraded renamed the receipt later and uploaded its file.
+      File old = await databaseBeforeCompositeCategories('${folder.path}/old.sqlite',
+          compositePk: "r", name: "Market renamed", modified: at(5));
+      await remote.upload(syncDatabaseName, "application/x-sqlite3", old.readAsBytesSync());
+
+      expect((await a.sync(remote, clock: clock)).uploaded, isTrue);
+      expect(await headers(a), [("Market renamed", "travel", "flights")]);
+
+      // The old device upgrades: its own version has no category either.
+      Device b = Device("old", folder);
+      expect(await headers(b), [("Market renamed", null, null)]);
+      await b.sync(remote, clock: clock);
+      expect(await headers(b), [("Market renamed", "travel", "flights")]);
+      await settle([a, b]);
+      await a.db.close();
+      await b.db.close();
+    });
+
+    test('an edit made before the upgrade keeps the category that another device chose', () async {
+      await databaseBeforeCompositeCategories('${folder.path}/a.sqlite',
+          compositePk: "r", name: "Market", modified: at(1));
+      await databaseBeforeCompositeCategories('${folder.path}/b.sqlite',
+          compositePk: "r", name: "Market renamed", modified: at(5));
+      Device a = Device("a", folder);
+      await addTravel(a);
+      await chooseTravel(a);
+      await a.sync(remote, clock: clock);
+
+      Device b = Device("b", folder);
+      expect((await b.sync(remote, clock: clock)).uploaded, isTrue);
+      expect(await headers(b), [("Market renamed", "travel", "flights")]);
+      await a.sync(remote, clock: clock);
+      expect(await headers(a), [("Market renamed", "travel", "flights")]);
+      await settle([b, a]);
+      await a.db.close();
+      await b.db.close();
+    });
+
+    test('a newer choice replaces an older one', () async {
+      await databaseBeforeCompositeCategories('${folder.path}/a.sqlite',
+          compositePk: "r", name: "Market", modified: at(1));
+      Device a = Device("a", folder);
+      await addTravel(a);
+      await chooseTravel(a);
+      Device b = Device("b", folder);
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+      global.database = b.db;
+      CompositeDraft draft = (await loadCompositeDraft(b.db, "r"))!
+        ..categoryPk = "household"
+        ..subCategoryPk = null;
+      await saveComposite(b.db, draft, modifiedAt: at(6));
+      await b.sync(remote, clock: clock);
+      await a.sync(remote, clock: clock);
+      expect(await headers(a), [("Market", "household", null)]);
+      await a.db.close();
+      await b.db.close();
+    });
+
+    test('a chosen category and a repeat day both survive one file from an older app', () async {
+      const String repeatingRent =
+          "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, wallet_fk, "
+          "date_created, date_time_modified, type, reoccurrence, period_length) "
+          "VALUES ('rent', ?, -900, '', 'household', 'card', 0, ?, ?, ?, 1)";
+      List<Object?> rent(String name, DateTime modified) => [
+            name,
+            modified.millisecondsSinceEpoch ~/ 1000,
+            TransactionSpecialType.repetitive.index,
+            BudgetReoccurence.monthly.index,
+          ];
+      await databaseBeforeCompositeCategories('${folder.path}/a.sqlite',
+          compositePk: "r", name: "Market", modified: at(1));
+      Device a = Device("a", folder);
+      await addTravel(a);
+      await chooseTravel(a);
+      await a.db.customStatement(repeatingRent, rent("Rent", at(1)));
+      await (a.db.update(a.db.transactions)..where((t) => t.transactionPk.equals("rent")))
+          .write(const TransactionsCompanion(repeatDay: Value(31)));
+
+      // The older app changed both rows later.
+      File old = await databaseBeforeCompositeCategories('${folder.path}/old.sqlite',
+          compositePk: "r", name: "Market renamed", modified: at(5));
+      Database raw = sqlite3.open(old.path);
+      raw.execute(repeatingRent, rent("Flat", at(5)));
+      raw.close();
+      await remote.upload(syncDatabaseName, "application/x-sqlite3", old.readAsBytesSync());
+
+      expect((await a.sync(remote, clock: clock)).uploaded, isTrue);
+      Device c = Device("c", folder);
+      await c.sync(remote, clock: clock);
+      for (Device device in [a, c]) {
+        expect(await headers(device), [("Market renamed", "travel", "flights")],
+            reason: device.name);
+        Transaction flat = await device.db.getTransactionFromPk("rent");
+        expect([flat.name, flat.repeatDay], ["Flat", 31], reason: device.name);
+      }
+      await settle([a, c]);
+      await a.db.close();
+      await c.db.close();
+    });
+
+    for (final (String deleted, (String?, String?) left) in [
+      ("travel", (null, null)),
+      ("flights", ("travel", null)),
+    ]) {
+      test('a kept category ends when another device deleted "$deleted"', () async {
+        await databaseBeforeCompositeCategories('${folder.path}/a.sqlite',
+            compositePk: "r", name: "Market", modified: at(1));
+        await databaseBeforeCompositeCategories('${folder.path}/b.sqlite',
+            compositePk: "r", name: "Market renamed", modified: at(5));
+        Device a = Device("a", folder);
+        await addTravel(a);
+        await chooseTravel(a);
+        // The choice comes before the deletion.
+        await (a.db.update(a.db.categories))
+            .write(CategoriesCompanion(dateTimeModified: Value(at(2))));
+        Device b = Device("b", folder);
+        await addTravel(b);
+        global.database = b.db;
+        await b.db.deleteCategory(deleted, 9);
+        await b.sync(remote, clock: clock);
+        await a.sync(remote, clock: clock);
+        await b.sync(remote, clock: clock);
+        for (Device device in [a, b]) {
+          expect(await headers(device), [("Market renamed", left.$1, left.$2)],
+              reason: device.name);
+        }
+        await settle([a, b]);
+        await a.db.close();
+        await b.db.close();
+      });
+    }
+
+    test('a category deleted on one device leaves the receipts of every device', () async {
+      await databaseBeforeCompositeCategories('${folder.path}/a.sqlite',
+          compositePk: "r", name: "Market", modified: at(1));
+      Device a = Device("a", folder);
+      await addTravel(a);
+      await chooseTravel(a);
+      // Using the category stamps it with the real time. Only a deletion after that second syncs.
+      await (a.db.update(a.db.categories))
+          .write(CategoriesCompanion(dateTimeModified: Value(at(2))));
+      Device b = Device("b", folder);
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+      expect(await headers(b), [("Market", "travel", "flights")]);
+
+      global.database = a.db;
+      await a.db.deleteCategory("travel", 9);
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+      expect(await headers(a), [("Market", null, null)]);
+      expect(await headers(b), [("Market", null, null)]);
+      expect(await itemsOf(b.db, "r"), hasLength(2));
+      await settle([a, b]);
       await a.db.close();
       await b.db.close();
     });

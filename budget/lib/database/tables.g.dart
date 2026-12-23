@@ -2533,6 +2533,34 @@ class $CompositeTransactionsTable extends CompositeTransactions
         type: DriftSqlType.dateTime,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _categoryFkMeta = const VerificationMeta(
+    'categoryFk',
+  );
+  @override
+  late final GeneratedColumn<String> categoryFk = GeneratedColumn<String>(
+    'category_fk',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES categories (category_pk)',
+    ),
+  );
+  static const VerificationMeta _subCategoryFkMeta = const VerificationMeta(
+    'subCategoryFk',
+  );
+  @override
+  late final GeneratedColumn<String> subCategoryFk = GeneratedColumn<String>(
+    'sub_category_fk',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES categories (category_pk)',
+    ),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     compositePk,
@@ -2542,6 +2570,8 @@ class $CompositeTransactionsTable extends CompositeTransactions
     source,
     dateCreated,
     dateTimeModified,
+    categoryFk,
+    subCategoryFk,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2602,6 +2632,21 @@ class $CompositeTransactionsTable extends CompositeTransactions
         ),
       );
     }
+    if (data.containsKey('category_fk')) {
+      context.handle(
+        _categoryFkMeta,
+        categoryFk.isAcceptableOrUnknown(data['category_fk']!, _categoryFkMeta),
+      );
+    }
+    if (data.containsKey('sub_category_fk')) {
+      context.handle(
+        _subCategoryFkMeta,
+        subCategoryFk.isAcceptableOrUnknown(
+          data['sub_category_fk']!,
+          _subCategoryFkMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -2641,6 +2686,14 @@ class $CompositeTransactionsTable extends CompositeTransactions
         DriftSqlType.dateTime,
         data['${effectivePrefix}date_time_modified'],
       ),
+      categoryFk: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category_fk'],
+      ),
+      subCategoryFk: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sub_category_fk'],
+      ),
     );
   }
 
@@ -2664,6 +2717,8 @@ class CompositeTransaction extends DataClass
   final CompositeSource? source;
   final DateTime dateCreated;
   final DateTime? dateTimeModified;
+  final String? categoryFk;
+  final String? subCategoryFk;
   const CompositeTransaction({
     required this.compositePk,
     required this.name,
@@ -2672,6 +2727,8 @@ class CompositeTransaction extends DataClass
     this.source,
     required this.dateCreated,
     this.dateTimeModified,
+    this.categoryFk,
+    this.subCategoryFk,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2691,6 +2748,12 @@ class CompositeTransaction extends DataClass
     if (!nullToAbsent || dateTimeModified != null) {
       map['date_time_modified'] = Variable<DateTime>(dateTimeModified);
     }
+    if (!nullToAbsent || categoryFk != null) {
+      map['category_fk'] = Variable<String>(categoryFk);
+    }
+    if (!nullToAbsent || subCategoryFk != null) {
+      map['sub_category_fk'] = Variable<String>(subCategoryFk);
+    }
     return map;
   }
 
@@ -2709,6 +2772,12 @@ class CompositeTransaction extends DataClass
       dateTimeModified: dateTimeModified == null && nullToAbsent
           ? const Value.absent()
           : Value(dateTimeModified),
+      categoryFk: categoryFk == null && nullToAbsent
+          ? const Value.absent()
+          : Value(categoryFk),
+      subCategoryFk: subCategoryFk == null && nullToAbsent
+          ? const Value.absent()
+          : Value(subCategoryFk),
     );
   }
 
@@ -2729,6 +2798,8 @@ class CompositeTransaction extends DataClass
       dateTimeModified: serializer.fromJson<DateTime?>(
         json['dateTimeModified'],
       ),
+      categoryFk: serializer.fromJson<String?>(json['categoryFk']),
+      subCategoryFk: serializer.fromJson<String?>(json['subCategoryFk']),
     );
   }
   @override
@@ -2744,6 +2815,8 @@ class CompositeTransaction extends DataClass
       ),
       'dateCreated': serializer.toJson<DateTime>(dateCreated),
       'dateTimeModified': serializer.toJson<DateTime?>(dateTimeModified),
+      'categoryFk': serializer.toJson<String?>(categoryFk),
+      'subCategoryFk': serializer.toJson<String?>(subCategoryFk),
     };
   }
 
@@ -2755,6 +2828,8 @@ class CompositeTransaction extends DataClass
     Value<CompositeSource?> source = const Value.absent(),
     DateTime? dateCreated,
     Value<DateTime?> dateTimeModified = const Value.absent(),
+    Value<String?> categoryFk = const Value.absent(),
+    Value<String?> subCategoryFk = const Value.absent(),
   }) => CompositeTransaction(
     compositePk: compositePk ?? this.compositePk,
     name: name ?? this.name,
@@ -2765,6 +2840,10 @@ class CompositeTransaction extends DataClass
     dateTimeModified: dateTimeModified.present
         ? dateTimeModified.value
         : this.dateTimeModified,
+    categoryFk: categoryFk.present ? categoryFk.value : this.categoryFk,
+    subCategoryFk: subCategoryFk.present
+        ? subCategoryFk.value
+        : this.subCategoryFk,
   );
   CompositeTransaction copyWithCompanion(CompositeTransactionsCompanion data) {
     return CompositeTransaction(
@@ -2781,6 +2860,12 @@ class CompositeTransaction extends DataClass
       dateTimeModified: data.dateTimeModified.present
           ? data.dateTimeModified.value
           : this.dateTimeModified,
+      categoryFk: data.categoryFk.present
+          ? data.categoryFk.value
+          : this.categoryFk,
+      subCategoryFk: data.subCategoryFk.present
+          ? data.subCategoryFk.value
+          : this.subCategoryFk,
     );
   }
 
@@ -2793,7 +2878,9 @@ class CompositeTransaction extends DataClass
           ..write('total: $total, ')
           ..write('source: $source, ')
           ..write('dateCreated: $dateCreated, ')
-          ..write('dateTimeModified: $dateTimeModified')
+          ..write('dateTimeModified: $dateTimeModified, ')
+          ..write('categoryFk: $categoryFk, ')
+          ..write('subCategoryFk: $subCategoryFk')
           ..write(')'))
         .toString();
   }
@@ -2807,6 +2894,8 @@ class CompositeTransaction extends DataClass
     source,
     dateCreated,
     dateTimeModified,
+    categoryFk,
+    subCategoryFk,
   );
   @override
   bool operator ==(Object other) =>
@@ -2818,7 +2907,9 @@ class CompositeTransaction extends DataClass
           other.total == this.total &&
           other.source == this.source &&
           other.dateCreated == this.dateCreated &&
-          other.dateTimeModified == this.dateTimeModified);
+          other.dateTimeModified == this.dateTimeModified &&
+          other.categoryFk == this.categoryFk &&
+          other.subCategoryFk == this.subCategoryFk);
 }
 
 class CompositeTransactionsCompanion
@@ -2830,6 +2921,8 @@ class CompositeTransactionsCompanion
   final Value<CompositeSource?> source;
   final Value<DateTime> dateCreated;
   final Value<DateTime?> dateTimeModified;
+  final Value<String?> categoryFk;
+  final Value<String?> subCategoryFk;
   final Value<int> rowid;
   const CompositeTransactionsCompanion({
     this.compositePk = const Value.absent(),
@@ -2839,6 +2932,8 @@ class CompositeTransactionsCompanion
     this.source = const Value.absent(),
     this.dateCreated = const Value.absent(),
     this.dateTimeModified = const Value.absent(),
+    this.categoryFk = const Value.absent(),
+    this.subCategoryFk = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   CompositeTransactionsCompanion.insert({
@@ -2849,6 +2944,8 @@ class CompositeTransactionsCompanion
     this.source = const Value.absent(),
     this.dateCreated = const Value.absent(),
     this.dateTimeModified = const Value.absent(),
+    this.categoryFk = const Value.absent(),
+    this.subCategoryFk = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : name = Value(name);
   static Insertable<CompositeTransaction> custom({
@@ -2859,6 +2956,8 @@ class CompositeTransactionsCompanion
     Expression<int>? source,
     Expression<DateTime>? dateCreated,
     Expression<DateTime>? dateTimeModified,
+    Expression<String>? categoryFk,
+    Expression<String>? subCategoryFk,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2869,6 +2968,8 @@ class CompositeTransactionsCompanion
       if (source != null) 'source': source,
       if (dateCreated != null) 'date_created': dateCreated,
       if (dateTimeModified != null) 'date_time_modified': dateTimeModified,
+      if (categoryFk != null) 'category_fk': categoryFk,
+      if (subCategoryFk != null) 'sub_category_fk': subCategoryFk,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2881,6 +2982,8 @@ class CompositeTransactionsCompanion
     Value<CompositeSource?>? source,
     Value<DateTime>? dateCreated,
     Value<DateTime?>? dateTimeModified,
+    Value<String?>? categoryFk,
+    Value<String?>? subCategoryFk,
     Value<int>? rowid,
   }) {
     return CompositeTransactionsCompanion(
@@ -2891,6 +2994,8 @@ class CompositeTransactionsCompanion
       source: source ?? this.source,
       dateCreated: dateCreated ?? this.dateCreated,
       dateTimeModified: dateTimeModified ?? this.dateTimeModified,
+      categoryFk: categoryFk ?? this.categoryFk,
+      subCategoryFk: subCategoryFk ?? this.subCategoryFk,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2921,6 +3026,12 @@ class CompositeTransactionsCompanion
     if (dateTimeModified.present) {
       map['date_time_modified'] = Variable<DateTime>(dateTimeModified.value);
     }
+    if (categoryFk.present) {
+      map['category_fk'] = Variable<String>(categoryFk.value);
+    }
+    if (subCategoryFk.present) {
+      map['sub_category_fk'] = Variable<String>(subCategoryFk.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2937,6 +3048,8 @@ class CompositeTransactionsCompanion
           ..write('source: $source, ')
           ..write('dateCreated: $dateCreated, ')
           ..write('dateTimeModified: $dateTimeModified, ')
+          ..write('categoryFk: $categoryFk, ')
+          ..write('subCategoryFk: $subCategoryFk, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -25389,6 +25502,8 @@ typedef $$CompositeTransactionsTableCreateCompanionBuilder =
       Value<CompositeSource?> source,
       Value<DateTime> dateCreated,
       Value<DateTime?> dateTimeModified,
+      Value<String?> categoryFk,
+      Value<String?> subCategoryFk,
       Value<int> rowid,
     });
 typedef $$CompositeTransactionsTableUpdateCompanionBuilder =
@@ -25400,6 +25515,8 @@ typedef $$CompositeTransactionsTableUpdateCompanionBuilder =
       Value<CompositeSource?> source,
       Value<DateTime> dateCreated,
       Value<DateTime?> dateTimeModified,
+      Value<String?> categoryFk,
+      Value<String?> subCategoryFk,
       Value<int> rowid,
     });
 
@@ -25415,6 +25532,44 @@ final class $$CompositeTransactionsTableReferences
     super.$_table,
     super.$_typedResult,
   );
+
+  static $CategoriesTable _categoryFkTable(_$FinanceDatabase db) =>
+      db.categories.createAlias(
+        'composite_transactions__category_fk__categories__category_pk',
+      );
+
+  $$CategoriesTableProcessedTableManager? get categoryFk {
+    final $_column = $_itemColumn<String>('category_fk');
+    if ($_column == null) return null;
+    final manager = $$CategoriesTableTableManager(
+      $_db,
+      $_db.categories,
+    ).filter((f) => f.categoryPk.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_categoryFkTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $CategoriesTable _subCategoryFkTable(_$FinanceDatabase db) =>
+      db.categories.createAlias(
+        'composite_transactions__sub_category_fk__categories__category_pk',
+      );
+
+  $$CategoriesTableProcessedTableManager? get subCategoryFk {
+    final $_column = $_itemColumn<String>('sub_category_fk');
+    if ($_column == null) return null;
+    final manager = $$CategoriesTableTableManager(
+      $_db,
+      $_db.categories,
+    ).filter((f) => f.categoryPk.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_subCategoryFkTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
 
   static MultiTypedResultKey<$TransactionsTable, List<Transaction>>
   _transactionsRefsTable(_$FinanceDatabase db) => MultiTypedResultKey.fromTable(
@@ -25482,6 +25637,52 @@ class $$CompositeTransactionsTableFilterComposer
     column: $table.dateTimeModified,
     builder: (column) => ColumnFilters(column),
   );
+
+  $$CategoriesTableFilterComposer get categoryFk {
+    final $$CategoriesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.categoryFk,
+      referencedTable: $db.categories,
+      getReferencedColumn: (t) => t.categoryPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CategoriesTableFilterComposer(
+            $db: $db,
+            $table: $db.categories,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$CategoriesTableFilterComposer get subCategoryFk {
+    final $$CategoriesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.subCategoryFk,
+      referencedTable: $db.categories,
+      getReferencedColumn: (t) => t.categoryPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CategoriesTableFilterComposer(
+            $db: $db,
+            $table: $db.categories,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 
   Expression<bool> transactionsRefs(
     Expression<bool> Function($$TransactionsTableFilterComposer f) f,
@@ -25552,6 +25753,52 @@ class $$CompositeTransactionsTableOrderingComposer
     column: $table.dateTimeModified,
     builder: (column) => ColumnOrderings(column),
   );
+
+  $$CategoriesTableOrderingComposer get categoryFk {
+    final $$CategoriesTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.categoryFk,
+      referencedTable: $db.categories,
+      getReferencedColumn: (t) => t.categoryPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CategoriesTableOrderingComposer(
+            $db: $db,
+            $table: $db.categories,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$CategoriesTableOrderingComposer get subCategoryFk {
+    final $$CategoriesTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.subCategoryFk,
+      referencedTable: $db.categories,
+      getReferencedColumn: (t) => t.categoryPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CategoriesTableOrderingComposer(
+            $db: $db,
+            $table: $db.categories,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$CompositeTransactionsTableAnnotationComposer
@@ -25589,6 +25836,52 @@ class $$CompositeTransactionsTableAnnotationComposer
     column: $table.dateTimeModified,
     builder: (column) => column,
   );
+
+  $$CategoriesTableAnnotationComposer get categoryFk {
+    final $$CategoriesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.categoryFk,
+      referencedTable: $db.categories,
+      getReferencedColumn: (t) => t.categoryPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CategoriesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.categories,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$CategoriesTableAnnotationComposer get subCategoryFk {
+    final $$CategoriesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.subCategoryFk,
+      referencedTable: $db.categories,
+      getReferencedColumn: (t) => t.categoryPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CategoriesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.categories,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 
   Expression<T> transactionsRefs<T extends Object>(
     Expression<T> Function($$TransactionsTableAnnotationComposer a) f,
@@ -25629,7 +25922,11 @@ class $$CompositeTransactionsTableTableManager
           $$CompositeTransactionsTableUpdateCompanionBuilder,
           (CompositeTransaction, $$CompositeTransactionsTableReferences),
           CompositeTransaction,
-          PrefetchHooks Function({bool transactionsRefs})
+          PrefetchHooks Function({
+            bool categoryFk,
+            bool subCategoryFk,
+            bool transactionsRefs,
+          })
         > {
   $$CompositeTransactionsTableTableManager(
     _$FinanceDatabase db,
@@ -25662,6 +25959,8 @@ class $$CompositeTransactionsTableTableManager
                 Value<CompositeSource?> source = const Value.absent(),
                 Value<DateTime> dateCreated = const Value.absent(),
                 Value<DateTime?> dateTimeModified = const Value.absent(),
+                Value<String?> categoryFk = const Value.absent(),
+                Value<String?> subCategoryFk = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CompositeTransactionsCompanion(
                 compositePk: compositePk,
@@ -25671,6 +25970,8 @@ class $$CompositeTransactionsTableTableManager
                 source: source,
                 dateCreated: dateCreated,
                 dateTimeModified: dateTimeModified,
+                categoryFk: categoryFk,
+                subCategoryFk: subCategoryFk,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -25682,6 +25983,8 @@ class $$CompositeTransactionsTableTableManager
                 Value<CompositeSource?> source = const Value.absent(),
                 Value<DateTime> dateCreated = const Value.absent(),
                 Value<DateTime?> dateTimeModified = const Value.absent(),
+                Value<String?> categoryFk = const Value.absent(),
+                Value<String?> subCategoryFk = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CompositeTransactionsCompanion.insert(
                 compositePk: compositePk,
@@ -25691,6 +25994,8 @@ class $$CompositeTransactionsTableTableManager
                 source: source,
                 dateCreated: dateCreated,
                 dateTimeModified: dateTimeModified,
+                categoryFk: categoryFk,
+                subCategoryFk: subCategoryFk,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -25704,37 +26009,89 @@ class $$CompositeTransactionsTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({transactionsRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [if (transactionsRefs) db.transactions],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (transactionsRefs)
-                    await $_getPrefetchedDataByColumns<
-                      CompositeTransaction,
-                      $CompositeTransactionsTable,
-                      Transaction,
-                      $TransactionsTable
-                    >(
-                      currentTable: table,
-                      referencedTable: $$CompositeTransactionsTableReferences
-                          ._transactionsRefsTable(db),
-                      managerFromTypedResult: (p0) =>
-                          $$CompositeTransactionsTableReferences(
-                            db,
-                            table,
-                            p0,
-                          ).transactionsRefs,
-                      currentColumn: 'composite_pk',
-                      referencedColumn: 'composite_fk',
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({
+                categoryFk = false,
+                subCategoryFk = false,
+                transactionsRefs = false,
+              }) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (transactionsRefs) db.transactions,
+                  ],
+                  addJoins:
+                      <
+                        T extends TableManagerState<
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic
+                        >
+                      >(state) {
+                        if (categoryFk) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.categoryFk,
+                            referencedTable:
+                                $$CompositeTransactionsTableReferences
+                                    ._categoryFkTable(db),
+                            referencedColumn:
+                                $$CompositeTransactionsTableReferences
+                                    ._categoryFkTable(db)
+                                    .categoryPk,
+                          ) as T;
+                        }
+                        if (subCategoryFk) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.subCategoryFk,
+                            referencedTable:
+                                $$CompositeTransactionsTableReferences
+                                    ._subCategoryFkTable(db),
+                            referencedColumn:
+                                $$CompositeTransactionsTableReferences
+                                    ._subCategoryFkTable(db)
+                                    .categoryPk,
+                          ) as T;
+                        }
+
+                        return state;
+                      },
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (transactionsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          CompositeTransaction,
+                          $CompositeTransactionsTable,
+                          Transaction,
+                          $TransactionsTable
+                        >(
+                          currentTable: table,
+                          referencedTable:
+                              $$CompositeTransactionsTableReferences
+                                  ._transactionsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$CompositeTransactionsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).transactionsRefs,
+                          currentColumn: 'composite_pk',
+                          referencedColumn: 'composite_fk',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -25751,7 +26108,11 @@ typedef $$CompositeTransactionsTableProcessedTableManager =
       $$CompositeTransactionsTableUpdateCompanionBuilder,
       (CompositeTransaction, $$CompositeTransactionsTableReferences),
       CompositeTransaction,
-      PrefetchHooks Function({bool transactionsRefs})
+      PrefetchHooks Function({
+        bool categoryFk,
+        bool subCategoryFk,
+        bool transactionsRefs,
+      })
     >;
 typedef $$TransactionsTableCreateCompanionBuilder =
     TransactionsCompanion Function({

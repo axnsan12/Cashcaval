@@ -545,7 +545,7 @@ void main() {
     expect(all.totalOf(marketPk), -84.20);
     expect(all.totalOf(bistroPk), -180);
     expect(all.itemCounts[marketPk], 7);
-    expect(all.categoryPksByComposite[marketPk], ["groceries", "household", "personal"]);
+    expect(all.categoryByComposite[marketPk]?.categoryPk, "groceries");
     expect(all.itemByLegPk[draft.items[1].legPk]?.transactionPk,
         draft.items[1].transactionPk);
     expect(await resolveEntry(db, CashcavalEntryRef(compositePk: marketPk)),

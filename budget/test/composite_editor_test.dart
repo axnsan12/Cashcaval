@@ -9,6 +9,8 @@ import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/selectAmount.dart';
+import 'package:budget/widgets/selectCategory.dart';
+import 'package:budget/widgets/textWidgets.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -208,7 +210,8 @@ void main() {
     await keypad(tester, "6.9");
     await tester.tap(find.text("Set Amount"));
     await settle(tester);
-    expect(headingText("Select Category"), findsOneWidget);
+    // The item starts in the transaction's category.
+    expect(headingText("Food"), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey("category-heading")));
     await settle(tester);
     expect(categoryInPicker("0"), findsNothing);
@@ -239,12 +242,13 @@ void main() {
         (db.select(db.compositeTransactions)).getSingle()))!;
     expect(header.name, "Supermarket");
     expect(header.total, closeTo(-84.2, 1e-9));
+    expect(header.categoryFk, "food");
   });
 
-  // Opens the sheet of `item`.
+  // Opens the sheet of `item`, of a receipt with the category Food.
   Future<void> openItem(WidgetTester tester, CompositeItemDraft item) async {
     CompositeDraft draft = CompositeDraft(
-        name: "Supermarket", walletPk: "card", date: when, items: []);
+        name: "Supermarket", walletPk: "card", date: when, categoryPk: "food", items: []);
     await pumpAndOpen(
         tester,
         (context) =>
@@ -302,6 +306,27 @@ void main() {
         ["home", 5, CompositeItemKind.income]);
   });
 
+  testWidgets('a transfer item has no category, and gets the receipt\'s when it stops being one',
+      (tester) async {
+    await seed(tester);
+    await openItem(
+        tester,
+        CompositeItemDraft(
+            name: "Soap", amount: -5, kind: CompositeItemKind.expense, categoryPk: "home"));
+    expect(headingText("Home"), findsOneWidget);
+    await tester.tap(find.text("Transfer"));
+    await settle(tester);
+    expect(headingText("Home"), findsNothing);
+    expect(headingText("Transfer"), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("category-heading")));
+    await settle(tester);
+    expect(find.byType(SelectCategory), findsNothing);
+    await tester.tap(find.text("Expense"));
+    await settle(tester);
+    expect(headingText("Food"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the sheet opens with its buttons in view, below the row of subcategories',
       (tester) async {
     await seed(tester);
@@ -334,6 +359,183 @@ void main() {
     expect(heading.width, sheet.width);
     expect(heading.bottom, lessThanOrEqualTo(name.top));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the receipt\'s category is picked in the header and leaves the items alone',
+      (tester) async {
+    await seed(tester);
+    String compositePk = (await tester.runAsync<String?>(() => saveComposite(
+        db,
+        CompositeDraft(
+          name: "Market",
+          walletPk: "card",
+          date: when,
+          items: [
+            CompositeItemDraft(
+                name: "Bread", amount: -4, kind: CompositeItemKind.expense, categoryPk: "food"),
+            CompositeItemDraft(
+                name: "Soap", amount: -3, kind: CompositeItemKind.expense, categoryPk: "food"),
+          ],
+        ))))!;
+    await pumpAndOpen(tester, (context) => openCompositeEditor(context, compositePk));
+    String shown() => tester
+        .widget<TextFont>(find.byKey(const ValueKey("composite-category-name")))
+        .text;
+    // It follows its items until a category is picked.
+    expect(shown(), "Food");
+    await tester.tap(find.byKey(const ValueKey("composite-category")));
+    await settle(tester);
+    await tester.tap(categoryInPicker("home"));
+    await settle(tester);
+    expect(shown(), "Home");
+    // A new item starts there.
+    await tester.tap(find.byKey(const ValueKey("add-item")));
+    await settle(tester);
+    expect(headingText("Home"), findsOneWidget);
+    await tester.tap(find.text("Cancel"));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey("composite-save")));
+    await settle(tester);
+    CompositeTransaction header = (await tester.runAsync(() =>
+        (db.select(db.compositeTransactions)).getSingle()))!;
+    expect(header.categoryFk, "home");
+    List<Transaction> items = (await tester.runAsync(() => itemsOf(db, compositePk)))!;
+    expect(items.map((t) => t.categoryFk), ["food", "food"]);
+  });
+
+  testWidgets('the category counts as a change only once the user picks one', (tester) async {
+    await seed(tester);
+    // A receipt that follows its items, as every receipt from before categories does.
+    String compositePk = (await tester.runAsync<String?>(() => saveComposite(
+        db,
+        CompositeDraft(
+          name: "Market",
+          walletPk: "card",
+          date: when,
+          items: [
+            CompositeItemDraft(
+                name: "Bread", amount: -4, kind: CompositeItemKind.expense, categoryPk: "food"),
+            CompositeItemDraft(
+                name: "Soap", amount: -3, kind: CompositeItemKind.expense, categoryPk: "home"),
+          ],
+        ))))!;
+    CompositeDraft draft =
+        (await tester.runAsync<CompositeDraft?>(() => loadCompositeDraft(db, compositePk)))!;
+    String opened = draftSignature(draft);
+    await pumpAndOpen(
+        tester,
+        (context) => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => CompositeTransactionPage(draft: draft))));
+    // The page shows the largest category without putting it in the draft.
+    expect(
+        tester.widget<TextFont>(find.byKey(const ValueKey("composite-category-name"))).text,
+        "Food");
+    expect(draft.categoryPk, isNull);
+    expect(draftSignature(draft), opened);
+
+    await tester.tap(find.byKey(const ValueKey("composite-category")));
+    await settle(tester);
+    await tester.tap(categoryInPicker("home"));
+    await settle(tester);
+    expect(draftSignature(draft), isNot(opened));
+    CompositeDraft withSub = CompositeDraft(
+        walletPk: "card", date: when, categoryPk: "food", subCategoryPk: "dairy");
+    CompositeDraft without =
+        CompositeDraft(walletPk: "card", date: when, categoryPk: "food");
+    expect(draftSignature(withSub), isNot(draftSignature(without)));
+  });
+
+  testWidgets('a receipt follows its items again when its category is deleted meanwhile',
+      (tester) async {
+    await seed(tester);
+    CompositeDraft draft = CompositeDraft(
+      name: "Market",
+      walletPk: "card",
+      date: when,
+      total: -20,
+      categoryPk: "home",
+      restCategoryPk: "home",
+      items: [
+        CompositeItemDraft(
+            name: "Bread", amount: -4, kind: CompositeItemKind.expense, categoryPk: "food"),
+      ],
+    );
+    await pumpAndOpen(
+        tester,
+        (context) => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => CompositeTransactionPage(draft: draft))));
+    String shown() => tester
+        .widget<TextFont>(find.byKey(const ValueKey("composite-category-name")))
+        .text;
+    expect(shown(), "Home");
+    expect(find.textContaining("Home · tap to change"), findsOneWidget);
+    // Not awaited: the page's own queries need the test's clock to go on.
+    bool deleted = false;
+    db.deleteCategory("home", 2).then((_) => deleted = true);
+    for (int i = 0; i < 10 && !deleted; i++) {
+      await settle(tester);
+    }
+    expect(deleted, isTrue);
+    await settle(tester);
+    expect(shown(), "Food");
+    expect(find.textContaining("Food · tap to change"), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("add-item")));
+    await settle(tester);
+    expect(headingText("Food"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('leaving a receipt that nobody changed does not ask', (tester) async {
+    await seed(tester);
+    String compositePk = (await tester.runAsync<String?>(() => saveComposite(
+        db,
+        CompositeDraft(
+          name: "Market",
+          walletPk: "card",
+          date: when,
+          items: [
+            CompositeItemDraft(
+                name: "Bread", amount: -4, kind: CompositeItemKind.expense, categoryPk: "food"),
+            CompositeItemDraft(
+                name: "Soap", amount: -3, kind: CompositeItemKind.expense, categoryPk: "home"),
+          ],
+        ))))!;
+    await pumpAndOpen(tester, (context) => openCompositeEditor(context, compositePk));
+    expect(find.byType(CompositeTransactionPage), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await settle(tester);
+    expect(find.text("Discard Changes?"), findsNothing);
+    expect(find.byType(CompositeTransactionPage), findsNothing);
+  });
+
+  testWidgets('merging starts from the receipt\'s category and subcategory', (tester) async {
+    await seed(tester);
+    String compositePk = (await tester.runAsync<String?>(() => saveComposite(
+        db,
+        CompositeDraft(
+          name: "Market",
+          walletPk: "card",
+          date: when,
+          categoryPk: "food",
+          subCategoryPk: "dairy",
+          items: [
+            CompositeItemDraft(
+                name: "Bread", amount: -4, kind: CompositeItemKind.expense, categoryPk: "food"),
+            CompositeItemDraft(
+                name: "Soap", amount: -30, kind: CompositeItemKind.expense, categoryPk: "home"),
+          ],
+        ))))!;
+    await pumpAndOpen(tester, (context) => openCompositeEditor(context, compositePk));
+    await tester.tap(find.byIcon(Icons.more_vert_rounded));
+    await settle(tester);
+    await tester.tap(find.text("Merge Items"));
+    await settle(tester);
+    expect(find.text("Food › Dairy"), findsOneWidget);
+    await tester.tap(find.widgetWithText(Button, "Merge Items"));
+    await settle(tester);
+    Transaction merged = (await tester.runAsync(() => (db.select(db.transactions)
+          ..where((t) => t.name.equals("Market"))).getSingle()))!;
+    expect([merged.categoryFk, merged.subCategoryFk, merged.amount], ["food", "dairy", -34]);
   });
 
   testWidgets('with Keep Total off the total follows the items', (tester) async {

@@ -108,6 +108,44 @@ void main() {
     expect(await spent("clothing", DateTime(2026, 4, 1), DateTime(2026, 4, 30)), 0);
   });
 
+  // Moves purchases to another category and their refunds after them, as a bulk edit does.
+  Future<void> movePurchases(List<Transaction> rows, String categoryPk,
+      {List<Transaction> selectedToo = const []}) async {
+    List<Transaction> moved = [...rows, ...selectedToo];
+    await db.moveTransactionsToCategory(moved, categoryPk, null, true);
+    await moveToTargetsCategory(
+      db,
+      await linkedRowsOutOfStep(db, moved.map((t) => t.transactionPk),
+          except: {for (Transaction t in moved) t.transactionPk}),
+      movedAlready: moved,
+    );
+  }
+
+  test('a refund receipt takes the category that all its items moved to', () async {
+    Map<String, Transaction> items = await order();
+    CompositeDraft draft =
+        await refundItemsDraft(db, [items["Shirt"]!, items["Jeans"]!], name: "Return")
+          ..setRootCategory((categoryPk: "clothing", subCategoryPk: null));
+    String pk = (await saveComposite(db, draft))!;
+    Future<String?> chosen() async => (await (db.select(db.compositeTransactions)
+              ..where((c) => c.compositePk.equals(pk)))
+            .getSingle())
+        .categoryFk;
+
+    await movePurchases([items["Shirt"]!], "home");
+    expect((await itemsOf(db, pk)).map((t) => t.categoryFk), ["home", "clothing"]);
+    expect(await chosen(), "clothing", reason: "an item stayed");
+
+    await movePurchases([items["Shirt"]!, items["Jeans"]!], "shoes");
+    expect((await itemsOf(db, pk)).map((t) => t.categoryFk), ["shoes", "shoes"]);
+    expect(await chosen(), "shoes");
+
+    // One item of the refund was selected with the purchases, the other follows its purchase.
+    await movePurchases([items["Jeans"]!], "home", selectedToo: [(await itemsOf(db, pk)).first]);
+    expect((await itemsOf(db, pk)).map((t) => t.categoryFk), ["home", "home"]);
+    expect(await chosen(), "home");
+  });
+
   test('splitting a refund keeps its amount; the part no item covers keeps the refund\'s key',
       () async {
     Map<String, Transaction> items = await order();

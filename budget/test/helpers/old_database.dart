@@ -27,3 +27,52 @@ Future<File> databaseBeforePeople(String path, List<OldTransaction> rows) async 
   schema.rawDatabase.close();
   return file;
 }
+
+// Writes a database file of schema version 1005, from before composites had a category, to `path`,
+// with a composite `compositePk` named `name`. Its two items are −10 in "groceries" and −20 in
+// "household" on the account "card", all last changed at `modified`.
+Future<File> databaseBeforeCompositeCategories(
+  String path, {
+  required String compositePk,
+  required String name,
+  required DateTime modified,
+}) async {
+  const int version = 1005;
+  final schema = await SchemaVerifier(GeneratedHelper()).schemaAt(version);
+  int seconds = modified.millisecondsSinceEpoch ~/ 1000;
+  int old = DateTime(2026).millisecondsSinceEpoch ~/ 1000;
+  schema.rawDatabase.execute(
+    "INSERT INTO wallets (wallet_pk, name, date_created, date_time_modified, \"order\") "
+    "VALUES ('card', 'card', 0, ?, 0)",
+    [old],
+  );
+  for (var (int order, String pk) in ["groceries", "household"].indexed) {
+    schema.rawDatabase.execute(
+      "INSERT INTO categories (category_pk, name, date_created, date_time_modified, \"order\") "
+      "VALUES (?, ?, 0, ?, ?)",
+      [pk, pk, old, order],
+    );
+  }
+  schema.rawDatabase.execute(
+    "INSERT INTO composite_transactions (composite_pk, name, date_created, date_time_modified) "
+    "VALUES (?, ?, ?, ?)",
+    [compositePk, name, old, seconds],
+  );
+  for (var (int order, (String pk, double amount, String category)) in [
+    ("item-0", -10.0, "groceries"),
+    ("item-1", -20.0, "household"),
+  ].indexed) {
+    schema.rawDatabase.execute(
+      "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, wallet_fk, "
+      "date_created, date_time_modified, paid, composite_fk, composite_order) "
+      "VALUES (?, ?, ?, '', ?, 'card', ?, ?, 1, ?, ?)",
+      [pk, pk, amount, category, old, seconds, compositePk, order],
+    );
+  }
+  schema.rawDatabase.execute('PRAGMA user_version = $version');
+  File file = File(path);
+  if (file.existsSync()) file.deleteSync();
+  schema.rawDatabase.execute('VACUUM INTO ?', [path]);
+  schema.rawDatabase.close();
+  return file;
+}

@@ -930,12 +930,17 @@ Future editSelectedTransactionsCategory(BuildContext context, String pageID,
     subCategory?.categoryPk,
     mainAndSubcategory.ignoredSubcategorySelection == false,
   );
+  await setCategoryOfWholeComposites(
+    database,
+    transactions,
+    (categoryPk: category.categoryPk, subCategoryPk: subCategory?.categoryPk),
+  );
   if (context.mounted) {
     await offerToMoveLinkedRows(
       context,
       targetPks: transactions.map((t) => t.transactionPk),
       category: subCategory ?? category,
-      except: transactionPks.toSet(),
+      movedAlready: transactions,
     );
   }
   finishEditSelectedTransactions(

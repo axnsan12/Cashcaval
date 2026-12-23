@@ -2,6 +2,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
 import 'package:budget/struct/balanceTransfer.dart';
+import 'package:budget/struct/compositeCategory.dart';
 import 'package:drift/drift.dart' hide Column;
 
 // Composite transactions: one payment split into items. Each item is a row in `transactions` whose
@@ -133,6 +134,8 @@ class CompositeDraft {
     this.total,
     this.source = CompositeSource.manual,
     List<CompositeItemDraft>? items,
+    this.categoryPk,
+    this.subCategoryPk,
     this.restCategoryPk,
     this.restSubCategoryPk,
     this.restLinkedTransactionFk,
@@ -159,8 +162,12 @@ class CompositeDraft {
   double? total;
   CompositeSource source;
   List<CompositeItemDraft> items;
-  // The category of the "Not itemized" line, which becomes an item when the composite is saved with
-  // a difference left.
+  // The category chosen for the whole composite, or null when it follows its items (rootCategory).
+  // Changing it leaves the items as they are.
+  String? categoryPk;
+  String? subCategoryPk;
+  // The category picked for the "Not itemized" line, which becomes an item when the composite is
+  // saved with a difference left. Null when the line follows the composite's category.
   String? restCategoryPk;
   String? restSubCategoryPk;
   // The link of the "Not itemized" line: the link of the transaction being split, which it keeps.
@@ -199,6 +206,32 @@ class CompositeDraft {
   bool get itemsExceedTotal =>
       keepTotal && notItemized != 0 && notItemized.isNegative != total!.isNegative;
 
+  // The category the composite shows and gives to new items: the chosen one, or else the one that
+  // holds most of the items' value. The Not itemized amount counts when it has a category picked.
+  CategoryChoice? get rootCategory {
+    if (categoryPk != null) {
+      return (categoryPk: categoryPk!, subCategoryPk: subCategoryPk);
+    }
+    return largestCategory([
+      ...categoryParts(items),
+      if (notItemized != 0 && restCategoryPk != null)
+        (
+          (categoryPk: restCategoryPk!, subCategoryPk: restSubCategoryPk),
+          notItemized
+        ),
+    ]);
+  }
+
+  // The category of the Not itemized line: the one picked for it, or else the composite's.
+  CategoryChoice? get restCategory => restCategoryPk != null
+      ? (categoryPk: restCategoryPk!, subCategoryPk: restSubCategoryPk)
+      : rootCategory;
+
+  void setRootCategory(CategoryChoice? choice) {
+    categoryPk = choice?.categoryPk;
+    subCategoryPk = choice?.subCategoryPk;
+  }
+
   int get transferCount => items.where((item) => item.isTransfer).length;
 
   Set<String> get categoryPks => {
@@ -206,6 +239,16 @@ class CompositeDraft {
           if (!item.isTransfer && item.categoryPk != null) item.categoryPk!,
       };
 }
+
+// The categories and amounts of the expense and income items, for largestCategory.
+List<(CategoryChoice, double)> categoryParts(Iterable<CompositeItemDraft> items) => [
+      for (CompositeItemDraft item in items)
+        if (!item.isTransfer && item.categoryPk != null)
+          (
+            (categoryPk: item.categoryPk!, subCategoryPk: item.subCategoryPk),
+            item.amount
+          ),
+    ];
 
 double sumOf(Iterable<double> amounts) =>
     roundToDecimals(amounts.fold(0.0, (sum, amount) => sum + amount), 9);
@@ -287,8 +330,9 @@ bool canSplit(Transaction t) =>
     t.compositeFk == null &&
     t.sharedKey == null;
 
-// The draft that "Split into Items" opens: the transaction's total kept, no items, and a Not
-// itemized line in its category. On save the transaction becomes the rest and keeps its key.
+// The draft that "Split into Items" opens: the transaction's total and category kept, no items, and
+// a Not itemized line that follows the category. On save the transaction becomes the rest and keeps
+// its key.
 CompositeDraft draftFromTransaction(Transaction t,
     {List<String>? tagPks, List<String>? personPks}) {
   return CompositeDraft(
@@ -301,8 +345,8 @@ CompositeDraft draftFromTransaction(Transaction t,
     methodAdded: t.methodAdded,
     total: t.amount,
     source: CompositeSource.split,
-    restCategoryPk: t.categoryFk,
-    restSubCategoryPk: t.subCategoryFk,
+    categoryPk: t.categoryFk,
+    subCategoryPk: t.subCategoryFk,
     restLinkedTransactionFk: t.linkedTransactionFk,
     restLinkType: t.linkType,
     adoptPk: t.transactionPk,
@@ -559,6 +603,8 @@ Future<CompositeDraft?> loadCompositeDraft(
     total: header.total,
     source: header.source ?? CompositeSource.manual,
     items: drafts,
+    categoryPk: header.categoryFk,
+    subCategoryPk: header.subCategoryFk,
     exchangeRate: first.exchangeRate,
     exchangeRateCurrency: first.exchangeRateCurrency,
     exchangeRateOrigin: first.exchangeRateOrigin,
@@ -602,12 +648,12 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
   List<CompositeItemDraft> items = [...draft.items];
   double difference = draft.notItemized;
   if (difference != 0) {
+    CategoryChoice? rest = draft.restCategory;
     items.add(CompositeItemDraft(
       amount: difference,
       kind: difference > 0 ? CompositeItemKind.income : CompositeItemKind.expense,
-      categoryPk: draft.restCategoryPk ??
-          (items.where((i) => !i.isTransfer).firstOrNull?.categoryPk),
-      subCategoryPk: draft.restCategoryPk != null ? draft.restSubCategoryPk : null,
+      categoryPk: rest?.categoryPk,
+      subCategoryPk: rest?.subCategoryPk,
       tagPks: [...draft.newItemTagPks],
       personPks: [...draft.newItemPersonPks],
       linkedTransactionFk: draft.restLinkedTransactionFk,
@@ -797,6 +843,14 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
       rows.add(row);
     }
 
+    // A chosen category that is gone leaves the composite to follow its items.
+    (String, String?)? chosen = dissolve
+        ? null
+        : await existingCategory(db, draft.categoryPk, draft.subCategoryPk);
+    if (chosen != null) {
+      categoriesUsed.add(chosen.$1);
+      if (chosen.$2 != null) categoriesUsed.add(chosen.$2!);
+    }
     await _touchCategories(db, categoriesUsed, now);
     if (toDelete.isNotEmpty) {
       await db.deleteTransactions(toDelete.toSet().toList());
@@ -831,6 +885,8 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
               source: Value(draft.source),
               dateCreated: Value(draft.date),
               dateTimeModified: Value(now),
+              categoryFk: Value(chosen?.$1),
+              subCategoryFk: Value(chosen?.$2),
             ),
             mode: InsertMode.insertOrReplace,
           );
@@ -898,12 +954,15 @@ Future<void> _deleteHeader(FinanceDatabase db, String compositePk) async {
       .go();
 }
 
-// Turns a composite back into one plain transaction in `categoryPk`. The rest, or else the first
-// expense or income item, survives with the sum of the expense and income items, the composite's
-// name and note, and every item's tags. Transfer items stay as stand-alone transfers with their legs.
-// Returns the surviving transaction's key, or null when the composite has no expense or income item.
+// Turns a composite back into one plain transaction in `categoryPk` and `subCategoryPk`. The rest, or
+// else the first expense or income item, survives with the sum of the expense and income items, the
+// composite's name and note, and every item's tags. Without a `subCategoryPk`, the row keeps its own
+// subcategory when it is in `categoryPk` already. Transfer items stay as stand-alone transfers with
+// their legs. Returns the surviving transaction's key, or null when the composite has no expense or
+// income item.
 Future<String?> mergeComposite(
-    FinanceDatabase db, String compositePk, String categoryPk) async {
+    FinanceDatabase db, String compositePk, String categoryPk,
+    {Value<String?> subCategoryPk = const Value.absent()}) async {
   CompositeTransaction? header = await (db.select(db.compositeTransactions)
         ..where((c) => c.compositePk.equals(compositePk)))
       .getSingleOrNull();
@@ -927,7 +986,14 @@ Future<String?> mergeComposite(
   double total = sumOf(flows.map((t) => t.amount));
   DateTime now = DateTime.now();
   await db.transaction(() async {
-    await _touchCategories(db, {categoryPk}, now);
+    await _touchCategories(
+        db,
+        {
+          categoryPk,
+          if (subCategoryPk.present && subCategoryPk.value != null)
+            subCategoryPk.value!,
+        },
+        now);
     for (Transaction t in items) {
       if (t.categoryFk != balanceCorrectionCategoryPk) continue;
       await db.into(db.transactions).insert(
@@ -962,8 +1028,11 @@ Future<String?> mergeComposite(
               amount: total,
               income: total > 0,
               categoryFk: categoryPk,
-              subCategoryFk: Value(
-                  categoryPk == survivor.categoryFk ? survivor.subCategoryFk : null),
+              subCategoryFk: subCategoryPk.present
+                  ? subCategoryPk
+                  : Value(categoryPk == survivor.categoryFk
+                      ? survivor.subCategoryFk
+                      : null),
               compositeFk: Value(null),
               compositeOrder: Value(null),
               quantity: Value(null),
@@ -1237,9 +1306,21 @@ Future<bool> repairComposites(FinanceDatabase db) async {
         }
       }
     }
+    Map<String, TransactionCategory> categories = {
+      for (TransactionCategory c in await db.select(db.categories).get())
+        c.categoryPk: c
+    };
     for (CompositeTransaction header in headers.values) {
-      if (!byComposite.containsKey(header.compositePk)) {
+      int items = byComposite[header.compositePk]?.length ?? 0;
+      if (items == 0) {
         await _deleteHeader(db, header.compositePk);
+        changed = true;
+      } else if (items > 1) {
+        CompositeTransaction? fixed = repairedCompositeCategory(header, categories);
+        if (fixed == null) continue;
+        await db.into(db.compositeTransactions).insert(
+            fixed.copyWith(dateTimeModified: Value(now)).toCompanion(true),
+            mode: InsertMode.insertOrReplace);
         changed = true;
       }
     }
@@ -1247,14 +1328,15 @@ Future<bool> repairComposites(FinanceDatabase db) async {
   return changed;
 }
 
-// What lists need to know about composites: each header, its items' total and count, the categories
-// of its expense and income items (largest first), and for each leg the item it belongs to.
+// What lists need to know about composites: each header, its items' total and count, its category
+// (the chosen one, or else the one that holds most of its items' value), and for each leg the item it
+// belongs to.
 class AllComposites {
   AllComposites({
     required this.byPk,
     required this.totals,
     required this.itemCounts,
-    required this.categoryPksByComposite,
+    required this.categoryByComposite,
     required this.itemByLegPk,
     this.legAccountByItemPk = const {},
   });
@@ -1262,14 +1344,15 @@ class AllComposites {
       : byPk = const {},
         totals = const {},
         itemCounts = const {},
-        categoryPksByComposite = const {},
+        categoryByComposite = const {},
         itemByLegPk = const {},
         legAccountByItemPk = const {};
 
   final Map<String, CompositeTransaction> byPk;
   final Map<String, double> totals;
   final Map<String, int> itemCounts;
-  final Map<String, List<String>> categoryPksByComposite;
+  // Has no entry for a composite of only transfer items without a chosen category.
+  final Map<String, TransactionCategory> categoryByComposite;
   final Map<String, Transaction> itemByLegPk;
   // The account of each transfer item's leg, by the item's key.
   final Map<String, String> legAccountByItemPk;
@@ -1284,7 +1367,7 @@ Stream<AllComposites> watchAllCompositesIndexed(FinanceDatabase db) {
       .customSelect(
         "SELECT composite_fk, COUNT(*) AS n FROM transactions "
         "WHERE composite_fk IS NOT NULL GROUP BY composite_fk",
-        readsFrom: {db.transactions, db.compositeTransactions},
+        readsFrom: {db.transactions, db.compositeTransactions, db.categories},
       )
       .watch()
       .asyncMap((_) => loadAllComposites(db));
@@ -1296,12 +1379,21 @@ Future<AllComposites> loadAllComposites(FinanceDatabase db) async {
       c.compositePk: c
   };
   List<Transaction> items = await (db.select(db.transactions)
-        ..where((t) => t.compositeFk.isNotNull()))
+        ..where((t) => t.compositeFk.isNotNull())
+        ..orderBy([
+          (t) => OrderingTerm.asc(t.compositeOrder),
+          (t) => OrderingTerm.asc(t.transactionPk),
+        ]))
       .get();
+  Map<String, TransactionCategory> categories = {
+    if (byPk.isNotEmpty)
+      for (TransactionCategory c in await db.select(db.categories).get())
+        c.categoryPk: c
+  };
   Map<String, double> totals = {};
   Map<String, int> counts = {};
   Map<String, String> legAccountByItemPk = {};
-  Map<String, Map<String, double>> byCategory = {};
+  Map<String, List<(CategoryChoice, double)>> parts = {};
   Map<String, Transaction> itemByLegPk = {};
   for (Transaction t in items) {
     String c = t.compositeFk!;
@@ -1310,8 +1402,10 @@ Future<AllComposites> loadAllComposites(FinanceDatabase db) async {
     if (t.categoryFk == balanceCorrectionCategoryPk) {
       if (t.pairedTransactionFk != null) itemByLegPk[t.pairedTransactionFk!] = t;
     } else {
-      Map<String, double> categories = byCategory.putIfAbsent(c, () => {});
-      categories[t.categoryFk] = (categories[t.categoryFk] ?? 0) + t.amount.abs();
+      parts.putIfAbsent(c, () => []).add((
+        (categoryPk: t.categoryFk, subCategoryPk: t.subCategoryFk),
+        t.amount
+      ));
     }
   }
   if (itemByLegPk.isNotEmpty) {
@@ -1326,12 +1420,13 @@ Future<AllComposites> loadAllComposites(FinanceDatabase db) async {
     byPk: byPk,
     totals: totals,
     itemCounts: counts,
-    categoryPksByComposite: {
-      for (MapEntry<String, Map<String, double>> e in byCategory.entries)
-        e.key: (e.value.entries.toList()
-              ..sort((a, b) => b.value.compareTo(a.value)))
-            .map((c) => c.key)
-            .toList(),
+    categoryByComposite: {
+      for (CompositeTransaction header in byPk.values)
+        if ((categories[header.categoryFk] ??
+                categories[largestCategory(parts[header.compositePk] ?? const [])
+                    ?.categoryPk])
+            case TransactionCategory category)
+          header.compositePk: category,
     },
     itemByLegPk: itemByLegPk,
     legAccountByItemPk: legAccountByItemPk,

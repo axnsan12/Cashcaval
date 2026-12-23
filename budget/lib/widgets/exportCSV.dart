@@ -107,6 +107,11 @@ class ExportCSV extends StatelessWidget {
         return;
       }
       AllComposites composites = await loadAllComposites(database);
+      Map<String, String> categoryNames = {
+        for (TransactionCategory category
+            in await database.select(database.categories).get())
+          category.categoryPk: category.name,
+      };
       for (TransactionWithCategory transactionWithCategory in transactions) {
         Map<
             String,
@@ -149,7 +154,8 @@ class ExportCSV extends StatelessWidget {
             rateColumn.key: (_) => rateColumn.value,
           // Cashcaval's composite columns, filled for items and legs.
           for (MapEntry<String, String> compositeColumn in compositeCsvValues(
-                  transactionWithCategory.transaction, composites)
+                  transactionWithCategory.transaction, composites,
+                  categoryNames: categoryNames)
               .entries)
             compositeColumn.key: (_) => compositeColumn.value,
           // Cashcaval's link columns: the row's id, and the id of the row it gives money back for.

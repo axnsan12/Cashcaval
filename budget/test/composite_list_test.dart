@@ -7,6 +7,7 @@ import 'package:budget/widgets/transactionEntries.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
+import 'package:budget/widgets/categoryIcon.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -185,6 +186,32 @@ void main() {
     TransactionEntry coffee = tester.widget<TransactionEntry>(find.byWidgetPredicate(
         (w) => w is TransactionEntry && w.transaction.transactionPk == "coffee"));
     expect(coffee.receiptChip, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the header shows the category of the receipt, chosen or largest', (tester) async {
+    await seed(tester);
+    String? icon() => tester
+        .widget<CategoryIcon>(find
+            .descendant(of: find.byType(CompositeHeaderRow), matching: find.byType(CategoryIcon))
+            .first)
+        .category
+        ?.categoryPk;
+    // Bread and Cheese are Food, Soap is Home.
+    await pumpList(tester);
+    expect(icon(), "food");
+    await tester.runAsync(() async {
+      CompositeDraft draft = (await loadCompositeDraft(db, compositePk))!..categoryPk = "home";
+      await saveComposite(db, draft);
+    });
+    await pumpList(tester);
+    expect(icon(), "home");
+    // The category line still names the categories of the items.
+    expect(find.text("Food, Home, 1 transfer"), findsOneWidget);
+    // Items outside the receipt's category carry a chip with theirs.
+    CompositeItemRow row(String name) => tester.widget<CompositeItemRow>(find.byWidgetPredicate(
+        (w) => w is CompositeItemRow && w.item.name == name));
+    expect(row("Soap").mainCategoryPk, "home");
     expect(tester.takeException(), isNull);
   });
 

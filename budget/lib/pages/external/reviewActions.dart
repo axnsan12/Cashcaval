@@ -825,8 +825,8 @@ Future<bool> reviewSplit(
     date: draft.date,
     total: total,
     source: CompositeSource.external,
-    restCategoryPk: draft.categoryPk,
-    restSubCategoryPk: draft.subCategoryPk,
+    categoryPk: draft.categoryPk,
+    subCategoryPk: draft.subCategoryPk,
     items: pending == null
         ? []
         : [

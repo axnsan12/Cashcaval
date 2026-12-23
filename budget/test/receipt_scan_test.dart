@@ -519,13 +519,16 @@ void main() {
       applyReceiptToDraft(draft, items(),
           result: r,
           date: r.dateTime(draft.date),
-          restCategory: const ReceiptCategoryChoice("food"));
+          fallback: const ReceiptCategoryChoice("household"));
       expect(draft.name, "Supermarket");
       expect(draft.date, DateTime(2026, 3, 3, 18, 12));
       expect(draft.source, CompositeSource.receiptScan);
       expect(draft.total, -84.70);
       expect(draft.notItemized, closeTo(-0.50, 1e-9));
-      expect(draft.restCategoryPk, "food");
+      // The receipt takes the category that holds the most, and the difference follows it.
+      expect(draft.categoryPk, "food");
+      expect(draft.restCategoryPk, isNull);
+      expect(draft.restCategory?.categoryPk, "food");
       expect(draft.items.every((i) => i.tagPks.contains("shared")), isTrue);
       expect(saveBlocker(draft), isNull);
     });
@@ -552,6 +555,73 @@ void main() {
       expect(draft.notItemized, closeTo(-0.80, 1e-9));
       expect(draft.restCategoryPk, "food");
       expect(draft.adoptPk, "shop");
+    });
+
+    CompositeItemDraft line(double amount, String? category, {String? sub}) =>
+        CompositeItemDraft(
+            amount: amount,
+            kind: amount > 0 ? CompositeItemKind.income : CompositeItemKind.expense,
+            categoryPk: category,
+            subCategoryPk: sub);
+
+    Transaction charge(double amount, String category) => Transaction(
+          transactionPk: "shop",
+          name: "Shop",
+          amount: amount,
+          note: "",
+          categoryFk: category,
+          walletFk: "card",
+          dateCreated: DateTime(2026, 3, 4),
+          income: false,
+          paid: true,
+          skipPaid: false,
+        );
+
+    test('the receipt takes the category that holds most of the value', () {
+      CompositeDraft draft = CompositeDraft(walletPk: "card", date: DateTime(2026, 3, 4));
+      applyReceiptToDraft(draft, [line(-30, "food", sub: "dairy"), line(-55, "household")],
+          result: r);
+      expect(draft.rootCategory, (categoryPk: "household", subCategoryPk: null));
+      // A tie goes to the first line, a discount lowers its category.
+      applyReceiptToDraft(draft, [line(-30, "food", sub: "dairy"), line(-30, "household")],
+          result: r);
+      expect(draft.rootCategory, (categoryPk: "food", subCategoryPk: "dairy"));
+      applyReceiptToDraft(
+          draft, [line(-30, "food"), line(-25, "household"), line(10, "food")],
+          result: r);
+      expect(draft.rootCategory, (categoryPk: "household", subCategoryPk: null));
+    });
+
+    test('a refund receipt takes the category that gives the most back', () {
+      CompositeDraft draft = CompositeDraft(walletPk: "card", date: DateTime(2026, 3, 4));
+      applyReceiptToDraft(draft, [line(5, "food"), line(12, "household")], result: r);
+      expect(draft.rootCategory, (categoryPk: "household", subCategoryPk: null));
+    });
+
+    test('a category picked in the review wins, and the fallback stands in for none', () {
+      CompositeDraft draft = CompositeDraft(walletPk: "card", date: DateTime(2026, 3, 4));
+      applyReceiptToDraft(draft, [line(-30, "food")],
+          result: r, category: (categoryPk: "travel", subCategoryPk: "flights"));
+      expect(draft.rootCategory, (categoryPk: "travel", subCategoryPk: "flights"));
+      expect(draft.items.single.categoryPk, "food");
+      CompositeDraft unread = CompositeDraft(walletPk: "card", date: DateTime(2026, 3, 4));
+      applyReceiptToDraft(unread, [line(-30, null)],
+          result: r, fallback: const ReceiptCategoryChoice("household"));
+      expect(unread.rootCategory?.categoryPk, "household");
+    });
+
+    test('a scan of a split transaction leaves the money it did not read where it was', () {
+      // Most of the charge is read as household, so the receipt becomes household. The part that no
+      // line covers stays in food.
+      CompositeDraft draft = draftFromTransaction(charge(-85, "food"));
+      applyReceiptToDraft(draft, [line(-60, "household")], result: r);
+      expect(draft.rootCategory?.categoryPk, "household");
+      expect(draft.notItemized, closeTo(-25, 1e-9));
+      expect(draft.restCategory?.categoryPk, "food");
+      // A scan that read a small part does not take the transaction's category away.
+      CompositeDraft partly = draftFromTransaction(charge(-85, "food"));
+      applyReceiptToDraft(partly, [line(-20, "household")], result: r);
+      expect(partly.rootCategory?.categoryPk, "food");
     });
 
     test('replacing the items of a saved composite drops their rows', () {

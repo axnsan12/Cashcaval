@@ -282,17 +282,17 @@ class LinkedTransactionsSettings extends StatelessWidget {
 }
 
 // Asks, after a category change, whether the rows linked to `targetPks` follow their purchases to
-// `category`, and moves them on Yes. Rows in `except` changed along with the purchases already.
+// `category`, and moves them on Yes. The rows of `movedAlready` changed along with the purchases.
 Future<void> offerToMoveLinkedRows(
   BuildContext context, {
   required Iterable<String> targetPks,
   required TransactionCategory category,
-  Set<String> except = const {},
+  List<Transaction> movedAlready = const [],
 }) async {
   List<Transaction> rows = await linkedRowsOutOfStep(
     database,
     targetPks,
-    except: except,
+    except: {for (Transaction t in movedAlready) t.transactionPk},
   );
   if (rows.isEmpty || !context.mounted) return;
   bool? move = await openPopup<bool>(
@@ -310,7 +310,9 @@ Future<void> offerToMoveLinkedRows(
     onSubmitLabel: "yes".tr(),
     onSubmit: () => popRoute(context, true),
   );
-  if (move == true) await moveToTargetsCategory(database, rows);
+  if (move == true) {
+    await moveToTargetsCategory(database, rows, movedAlready: movedAlready);
+  }
 }
 
 enum TargetDeleteChoice { keepLinked, deleteAll }

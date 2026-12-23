@@ -6,6 +6,7 @@ import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/linkHighlighter.dart';
 import 'package:budget/struct/noteLabels.dart';
 import 'package:budget/widgets/noteLabelWidgets.dart';
+import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/depositWords.dart';
@@ -193,6 +194,11 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         if (old == CompositeItemKind.transfer) {
           item.transferWalletPk = null;
           item.legAmount = null;
+          // The item starts with the receipt's category, as a new one does.
+          CategoryChoice? root = widget.draft.rootCategory;
+          item.categoryPk = root?.categoryPk;
+          item.subCategoryPk = root?.subCategoryPk;
+          loadCategories();
         }
         item.amount = signedForKind(item.amount, kind);
       }

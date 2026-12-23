@@ -9,6 +9,7 @@ import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/linkHighlighter.dart';
 import 'package:budget/struct/noteLabels.dart';
 import 'package:budget/widgets/noteLabelWidgets.dart';
+import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
@@ -16,6 +17,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionLinks.dart' show refundItemsDraft;
 import 'package:budget/struct/uploadAttachment.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
@@ -28,7 +30,6 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/saveBottomButton.dart';
 import 'package:budget/widgets/selectAmount.dart';
-import 'package:budget/widgets/selectCategory.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/receiptScanFlow.dart';
@@ -39,6 +40,7 @@ import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:budget/widgets/transactionExchangeRate.dart';
 import 'package:budget/widgets/transactionLinksSection.dart' show openAddRefund;
 import 'package:budget/widgets/watchAllWallets.dart' show allLinksOf;
+import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -85,6 +87,7 @@ String draftSignature(CompositeDraft d) => jsonEncode({
       "paid": d.paid,
       "total": d.total,
       "rate": [d.exchangeRate, d.exchangeRateCurrency, d.exchangeRateOrigin?.index],
+      "category": [d.categoryPk, d.subCategoryPk],
       "rest": [d.restCategoryPk, d.restSubCategoryPk],
       // Once there are items, these are the tags and people of the items.
       if (d.items.isEmpty)
@@ -142,7 +145,7 @@ class CompositeTransactionPage extends StatefulWidget {
 class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   late CompositeDraft draft = widget.draft;
   // Taken as the page opens, because the page changes the draft itself.
-  late final String savedSignature;
+  late String savedSignature;
   late TextEditingController titleController =
       TextEditingController(text: draft.name);
   late TextEditingController noteController =
@@ -300,14 +303,79 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     });
   }
 
+  // Asks for the category of the whole receipt with the picker of the add page. The items keep theirs.
+  Future<void> pickRootCategory() async {
+    CategoryChoice? root = draft.rootCategory;
+    TransactionCategory? main = root == null
+        ? null
+        : await database.getCategoryInstanceOrNull(root.categoryPk);
+    TransactionCategory? sub = root?.subCategoryPk == null
+        ? null
+        : await database.getCategoryInstanceOrNull(root!.subCategoryPk!);
+    if (!mounted) return;
+    await selectCategorySequence(
+      context,
+      selectedCategory: main,
+      setSelectedCategory: (c) => setState(() => draft.setRootCategory((
+            categoryPk: c.categoryPk,
+            subCategoryPk:
+                c.categoryPk == root?.categoryPk ? root?.subCategoryPk : null,
+          ))),
+      selectedSubCategory: sub,
+      setSelectedSubCategory: setRootSubCategory,
+      skipIfSet: false,
+      selectedIncomeInitial: main?.income ?? shownTotal > 0,
+      hideCategoryFks: const [balanceCorrectionCategoryPk],
+    );
+  }
+
+  // The picker can delete a category while the editor is open. The receipt then follows its items
+  // again, as it does in the database, and so does the Not itemized line. That is no change of the
+  // user's, so leaving doesn't ask about it. `mains` holds every main category.
+  void dropDeletedCategories(Map<String, TransactionCategory> mains) {
+    bool unchanged = draftSignature(draft) == savedSignature;
+    if (draft.categoryPk != null && !mains.containsKey(draft.categoryPk)) {
+      draft.setRootCategory(null);
+    }
+    if (draft.restCategoryPk != null &&
+        !mains.containsKey(draft.restCategoryPk)) {
+      draft.restCategoryPk = null;
+      draft.restSubCategoryPk = null;
+    }
+    if (unchanged) savedSignature = draftSignature(draft);
+  }
+
+  // With `toggle`, selecting the subcategory the receipt has takes it off.
+  void setRootSubCategory(TransactionCategory? sub, {bool toggle = false}) {
+    CategoryChoice? root = draft.rootCategory;
+    if (root == null) return;
+    bool off = toggle && sub?.categoryPk == root.subCategoryPk;
+    setState(() => draft.setRootCategory((
+          categoryPk: root.categoryPk,
+          subCategoryPk: off ? null : sub?.categoryPk,
+        )));
+  }
+
   Future<void> editItem(int? index) async {
     bool isNewItem = index == null;
+    // A new item starts in the receipt's category. It takes its kind from what the total lacks, or
+    // else from the category.
+    CategoryChoice? root = isNewItem ? draft.rootCategory : null;
+    bool income = draft.notItemized > 0;
+    if (root != null && draft.notItemized == 0) {
+      TransactionCategory? category =
+          await database.getCategoryInstanceOrNull(root.categoryPk);
+      if (!mounted) return;
+      income = category?.income == true;
+    }
     CompositeItemDraft item = isNewItem
         ? CompositeItemDraft(
             amount: draft.notItemized != 0 ? draft.notItemized : 0,
-            kind: draft.notItemized > 0
+            kind: income
                 ? CompositeItemKind.income
                 : CompositeItemKind.expense,
+            categoryPk: root?.categoryPk,
+            subCategoryPk: root?.subCategoryPk,
             tagPks: [...sharedTags(draft.items), ...draft.newItemTagPks],
             personPks: [
               ...sharedPeople(draft.items),
@@ -456,12 +524,13 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
         draft.items.where((i) => !i.isTransfer).toList();
     List<CompositeItemDraft> transfers =
         draft.items.where((i) => i.isTransfer).toList();
-    String? largest = (flows.toList()
-          ..sort((a, b) => b.amount.abs().compareTo(a.amount.abs())))
-        .firstOrNull
-        ?.categoryPk;
-    TransactionCategory? selected =
-        largest == null ? null : await database.getCategoryInstanceOrNull(largest);
+    CategoryChoice? root = draft.rootCategory;
+    TransactionCategory? main = root == null
+        ? null
+        : await database.getCategoryInstanceOrNull(root.categoryPk);
+    TransactionCategory? sub = root?.subCategoryPk == null
+        ? null
+        : await database.getCategoryInstanceOrNull(root!.subCategoryPk!);
     if (!mounted) return;
     AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
     await openBottomSheet(
@@ -472,12 +541,22 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
           subtitle: "merge-items-category".tr(),
           child: Column(
             children: [
-              SelectCategory(
-                horizontalList: true,
-                popRoute: false,
-                selectedCategory: selected,
-                hideCategoryFks: const [balanceCorrectionCategoryPk],
-                setSelectedCategory: (c) => setSheetState(() => selected = c),
+              _MergeCategoryRow(
+                category: main,
+                subCategory: sub,
+                onTap: () => selectCategorySequence(
+                  context,
+                  selectedCategory: main,
+                  setSelectedCategory: (c) => setSheetState(() {
+                    if (c.categoryPk != main?.categoryPk) sub = null;
+                    main = c;
+                  }),
+                  selectedSubCategory: sub,
+                  setSelectedSubCategory: (c) => setSheetState(() => sub = c),
+                  skipIfSet: false,
+                  selectedIncomeInitial: main?.income ?? shownTotal > 0,
+                  hideCategoryFks: const [balanceCorrectionCategoryPk],
+                ),
               ),
               for (CompositeItemDraft t in transfers)
                 Padding(
@@ -497,10 +576,11 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
               Button(
                 label: "merge-items".tr(),
                 expandedLayout: true,
-                disabled: selected == null,
+                disabled: main == null,
                 onTap: () async {
                   await mergeComposite(
-                      database, draft.compositePk!, selected!.categoryPk);
+                      database, draft.compositePk!, main!.categoryPk,
+                      subCategoryPk: Value(sub?.categoryPk));
                   popRoute(context);
                   if (mounted) popRoute(this.context);
                 },
@@ -574,7 +654,9 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
           Map<String, TransactionCategory> categories = {
             for (TransactionCategory c in snapshot.data ?? []) c.categoryPk: c
           };
-          String? mainCategoryPk = mainCategoryOf(draft);
+          if (snapshot.hasData) dropDeletedCategories(categories);
+          CategoryChoice? root = draft.rootCategory;
+          String? mainCategoryPk = root?.categoryPk;
           return PageFramework(
             belowAppBarPaddingWhenCenteredTitleSmall: 0,
             resizeToAvoidBottomInset: true,
@@ -643,7 +725,8 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
               ),
             ),
             listWidgets: [
-              totalHeader(wallets, categories[mainCategoryPk]),
+              totalHeader(
+                  wallets, categories[mainCategoryPk], root?.subCategoryPk),
               SizedBox(height: 10),
               TitleInput(
                 titleInputController: titleController,
@@ -729,68 +812,87 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     );
   }
 
-  Widget totalHeader(AllWallets wallets, TransactionCategory? mainCategory) {
-    Color tint = dynamicPastel(
-      context,
-      HexColor(
-        mainCategory?.colour,
-        defaultColor: dynamicPastel(
-          context,
-          Theme.of(context).colorScheme.primary,
-          amount: appStateSettings["materialYou"] ? 0.55 : 0.2,
-        ),
-      ),
-      amount: 0.35,
-    );
+  // The receipt's category icon and total, laid out as on the add page: a tap on the icon picks the
+  // category, and a tap on the total enters the amount to keep.
+  Widget totalHeader(AllWallets wallets, TransactionCategory? mainCategory,
+      String? subCategoryPk) {
     double total = shownTotal;
-    return Container(
-      color: tint,
+    return AnimatedContainer(
+      curve: Curves.easeInOut,
+      duration: const Duration(milliseconds: 300),
+      color: categoryHeaderColor(context, mainCategory),
       child: Column(
         children: [
-          Tappable(
-            key: const ValueKey("composite-total"),
-            color: Colors.transparent,
-            onTap: setTotal,
-            child: Container(
-              height: 110,
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 22),
-              child: Row(
-                children: [
-                  CategoryIcon(
-                    categoryPk: "-1",
-                    category: TransactionCategory(
-                      categoryPk: "-1",
-                      name: "",
-                      colour: mainCategory?.colour,
-                      iconName: "bill.png",
-                      dateCreated: draft.date,
-                      order: 0,
-                      income: total > 0,
-                      archived: false,
-                    ),
-                    size: 50,
-                    noBackground: true,
-                    tintEnabled: false,
-                    canEditByLongPress: false,
-                  ),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: TextFont(
-                      text: (total < 0 ? "−" : total > 0 ? "+" : "") +
-                          convertToMoney(wallets, total.abs(),
-                              currencyKey: account?.currency,
-                              decimals: account?.decimals),
-                      fontSize: 32,
-                      fontWeight: FontWeight.bold,
-                      textAlign: TextAlign.end,
-                      maxLines: 1,
-                      autoSizeText: true,
+          Row(
+            children: [
+              Tappable(
+                key: const ValueKey("composite-category"),
+                color: Colors.transparent,
+                onTap: pickRootCategory,
+                child: Container(
+                  height: 116,
+                  padding: const EdgeInsetsDirectional.only(start: 17, end: 14),
+                  alignment: Alignment.center,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 300),
+                    child: CategoryIcon(
+                      key: ValueKey(mainCategory?.categoryPk ?? ""),
+                      category: mainCategory ?? receiptWithoutCategory(),
+                      size: 60,
+                      noBackground: true,
+                      tintEnabled: false,
+                      canEditByLongPress: false,
+                      onTap: pickRootCategory,
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
+              Expanded(
+                child: Tappable(
+                  key: const ValueKey("composite-total"),
+                  color: Colors.transparent,
+                  onTap: setTotal,
+                  child: Container(
+                    height: 116,
+                    padding: const EdgeInsetsDirectional.only(end: 22),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        TextFont(
+                          text: (total < 0 ? "−" : total > 0 ? "+" : "") +
+                              convertToMoney(wallets, total.abs(),
+                                  currencyKey: account?.currency,
+                                  decimals: account?.decimals),
+                          fontSize: 32,
+                          fontWeight: FontWeight.bold,
+                          textAlign: TextAlign.end,
+                          maxLines: 1,
+                          autoSizeText: true,
+                        ),
+                        if (mainCategory != null)
+                          TextFont(
+                            key: const ValueKey("composite-category-name"),
+                            text: mainCategory.name,
+                            fontSize: 18,
+                            textAlign: TextAlign.end,
+                            maxLines: 1,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
+          if (mainCategory != null)
+            SelectSubcategoryChips(
+              selectedCategoryPk: mainCategory.categoryPk,
+              selectedSubCategoryPk: subCategoryPk,
+              setSelectedSubCategory: (c) =>
+                  setRootSubCategory(c, toggle: true),
+              padding: const EdgeInsetsDirectional.only(bottom: 6),
+            ),
           TransactionRateLine(
             transaction: summaryRow(mainCategory?.categoryPk),
             onChanged: (FixedRateChoice choice) => setState(() {
@@ -895,18 +997,18 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
             _NotItemizedRow(
               amount: notItemized,
               exceeds: draft.itemsExceedTotal,
-              category: categories[draft.restCategoryPk ??
-                  draft.items.where((i) => !i.isTransfer).firstOrNull?.categoryPk],
+              category: categories[draft.restCategory?.categoryPk],
               account: account,
               onTap: () async {
                 MainAndSubcategory selected = await selectCategorySequence(
                   context,
-                  selectedCategory: categories[draft.restCategoryPk],
+                  selectedCategory: categories[draft.restCategory?.categoryPk],
                   setSelectedCategory: (_) {},
                   selectedSubCategory: null,
                   setSelectedSubCategory: (_) {},
                   skipIfSet: false,
                   selectedIncomeInitial: notItemized > 0,
+                  hideCategoryFks: const [balanceCorrectionCategoryPk],
                 );
                 if (selected.main != null) {
                   setState(() {
@@ -968,23 +1070,68 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   }
 }
 
-// The category of a composite's largest expense or income items, summed per category. The Not
-// itemized difference counts in its category.
-String? mainCategoryOf(CompositeDraft draft) {
-  Map<String, double> sizes = {};
-  for (CompositeItemDraft item in draft.items) {
-    if (item.isTransfer || item.categoryPk == null) continue;
-    sizes[item.categoryPk!] = (sizes[item.categoryPk!] ?? 0) + item.amount.abs();
+// The row of the Merge Items sheet with the category that the merged transaction gets. A tap opens the
+// category picker.
+class _MergeCategoryRow extends StatelessWidget {
+  const _MergeCategoryRow({
+    required this.category,
+    required this.subCategory,
+    required this.onTap,
+  });
+  final TransactionCategory? category;
+  final TransactionCategory? subCategory;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tappable(
+      key: const ValueKey("merge-category"),
+      color: categoryHeaderColor(context, category),
+      borderRadius: 15,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(
+            horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            CategoryIcon(
+              category: category,
+              size: 34,
+              sizePadding: 10,
+              margin: EdgeInsetsDirectional.zero,
+              noBackground: true,
+              tintEnabled: false,
+              canEditByLongPress: false,
+              onTap: onTap,
+            ),
+            SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextFont(
+                    text: [
+                      category?.name ?? "select-category".tr(),
+                      if (subCategory != null) subCategory!.name,
+                    ].join(" › "),
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    maxLines: 2,
+                  ),
+                  TextFont(
+                    text: "tap-to-change".tr(),
+                    fontSize: 13,
+                    // On the category's colour, where the light text colour is hard to read.
+                    textColor: getColor(context, "black").withValues(alpha: 0.65),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
-  String? restCategory = draft.restCategoryPk ??
-      draft.items.where((i) => !i.isTransfer).firstOrNull?.categoryPk;
-  if (draft.notItemized != 0 && restCategory != null) {
-    sizes[restCategory] = (sizes[restCategory] ?? 0) + draft.notItemized.abs();
-  }
-  if (sizes.isEmpty) return null;
-  return (sizes.entries.toList()..sort((a, b) => b.value.compareTo(a.value)))
-      .first
-      .key;
 }
 
 // One item in the editor's Items card: drag handle, icon, name and meta line, and amount.
