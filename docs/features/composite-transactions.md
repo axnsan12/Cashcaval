@@ -504,6 +504,13 @@ Flow:
      category: a deposit is an expense item, a deposit refund voucher used on the bill an income item,
      with the subcategory linked transactions picks (Bottles, Cups, Rentals). Without a Deposits
      category they take the category the scan suggests.
+   - A receipt can list a deposit voucher as a payment under its total: total 52.30, voucher 2.50, card
+     49.80. The voucher is still an income item, and the review checks the lines against what was paid,
+     49.80, which also becomes the total of a new transaction. The vouchers come off the printed total
+     when the other lines alone make it up, as read or as the user corrected them. The amount follows
+     the user's changes: without the voucher line it is the printed total again. Any other difference
+     shows as a mismatch. So does a discount read from under the total, because it can repeat discounts
+     that the lines already count.
    - VAT summary lines and payment lines are left out by the prompt; they repeat amounts already
      counted.
    - Switch "Attach the photo": uploads the photos through the existing attachment flow and puts

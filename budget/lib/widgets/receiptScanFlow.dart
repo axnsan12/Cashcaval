@@ -155,6 +155,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
       draft,
       review.items!,
       result: result,
+      paid: review.paid,
       date: review.date,
       category: review.category,
       fallback: fallback,

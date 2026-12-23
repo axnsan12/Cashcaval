@@ -26,6 +26,7 @@ import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/receiptScanFlow.dart';
 import 'package:budget/widgets/receiptUploadPopup.dart';
+import 'package:budget/widgets/textWidgets.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -105,6 +106,14 @@ Map<String, Object?> receiptAnswer(
         line("BREAD AND BUTTER", 46.60, category: "c1"),
       ],
     };
+
+// The invented receipt, with a deposit voucher that paid 2.50 of its total.
+Map<String, Object?> voucherAnswer({String currency = "USD", DateTime? date}) {
+  Map<String, Object?> answer = receiptAnswer(currency: currency, date: date);
+  (answer["lines"] as List)
+      .add(line("DEPOSIT VOUCHER", -2.50, kind: "deposit_refund"));
+  return answer;
+}
 
 String geminiBody(Object answer) => jsonEncode({
       "candidates": [
@@ -605,16 +614,20 @@ void main() {
   group('saving a scanned receipt', () {
     const String link = "https://drive.google.com/file/d/invented/view";
 
-    // Scans a receipt with `date` and takes its items, which leaves the editor open before the save.
-    Future<void> scanDated(WidgetTester tester, DateTime date,
+    // Scans `answer` and takes its items, which leaves the editor open before the save.
+    Future<void> scanAnswer(WidgetTester tester, Map<String, Object?> answer,
         {bool attach = true}) async {
-      answerWith([http.Response(geminiBody(receiptAnswer(date: date)), 200)]);
+      answerWith([http.Response(geminiBody(answer), 200)]);
       await openScan(tester, settings: {"receiptScanAttachPhoto": attach});
       await tester.tap(find.text("Send"));
       await settle(tester);
       await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
       await settle(tester);
     }
+
+    Future<void> scanDated(WidgetTester tester, DateTime date,
+            {bool attach = true}) =>
+        scanAnswer(tester, receiptAnswer(date: date), attach: attach);
 
     Future<void> tapSave(WidgetTester tester) async {
       await tester.tap(find.byKey(const ValueKey("composite-save")));
@@ -787,6 +800,43 @@ void main() {
       await dismissSnackbars(tester);
     });
 
+    // How the upload of the photo ends, or null when no photo is attached.
+    for (String? upload in [null, "succeeds", "is skipped", "is cancelled"]) {
+      testWidgets(
+          'a deposit voucher comes off the saved total when '
+          '${upload == null ? "no photo is attached" : "the upload $upload"}',
+          (tester) async {
+        await seed(tester);
+        if (upload != null) {
+          receiptPhotoUploader = (photo,
+                  {required mayAskForAccess,
+                  required cancellation,
+                  required onSent}) =>
+              switch (upload) {
+                "succeeds" => Future.value(link),
+                "is skipped" => Future.error("invented outage"),
+                _ => Completer<String>().future,
+              };
+        }
+        await scanAnswer(tester, voucherAnswer(date: DateTime.now()),
+            attach: upload != null);
+        expect(find.byKey(const ValueKey("not-itemized")), findsNothing);
+        await tapSave(tester);
+        if (upload == "is skipped") await tester.tap(find.text("Skip"));
+        if (upload == "is cancelled") await tester.tap(find.text("Cancel"));
+        await settle(tester);
+
+        expect(find.byType(CompositeTransactionPage), findsNothing);
+        CompositeTransaction saved = (await composites(tester)).single;
+        expect(saved.note, upload == "succeeds" ? link : "");
+        List<Transaction> items =
+            (await tester.runAsync(() => itemsOf(db, saved.compositePk)))!;
+        expect(items, hasLength(6), reason: "five products and the voucher");
+        expect(sumOf(items.map((t) => t.amount)), -81.70);
+        await dismissSnackbars(tester);
+      });
+    }
+
     testWidgets('an error of the database is shown and logged, and a second save works',
         (tester) async {
       await seed(tester);
@@ -936,6 +986,130 @@ void main() {
       expect(result.items!.first.note,
           "MILK 1.5% 1L\nCHEESE 250G (14.90 USD, discount −2.00 USD)\nPAPER TWL 2R\nBREAD AND BUTTER");
       expect(result.category, isNull, reason: "the user picked none for the receipt");
+    });
+
+    String checkLine(WidgetTester tester) => tester
+        .widget<TextFont>(find.byKey(const ValueKey("receipt-check-line")))
+        .text;
+
+    Finder mismatch() => find.byKey(const ValueKey("receipt-mismatch"));
+
+    Future<void> openRow(WidgetTester tester, String text) async {
+      await tester.ensureVisible(find.text(text));
+      await tester.tap(find.text(text));
+      await settle(tester);
+    }
+
+    Future<void> tapInSheet(WidgetTester tester, Finder finder) async {
+      await tester.tap(find
+          .descendant(of: find.byType(CompositeItemSheet), matching: finder)
+          .last);
+      await settle(tester);
+    }
+
+    Future<void> useItems(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+      await settle(tester);
+    }
+
+    testWidgets('a deposit voucher that paid part of the bill is not a mismatch',
+        (tester) async {
+      await seed(tester);
+      ReceiptReviewResult? result = await review(
+        tester,
+        CompositeDraft(walletPk: "card", date: when),
+        voucherAnswer(),
+        settings: {"receiptScanDetail": "lines"},
+        act: () async {
+          expect(mismatch(), findsNothing);
+          expect(checkLine(tester), "Items 81.70 USD = total 81.70 USD ✓");
+          // The voucher counts in Groceries here, so the fold hides its row.
+          await tester.tap(find.text("By Category"));
+          await settle(tester);
+          expect(checkLine(tester), "Items 81.70 USD = total 81.70 USD ✓");
+          await useItems(tester);
+        },
+      );
+      expect(result!.paid, 81.70);
+    });
+
+    testWidgets('a deposit voucher that the user deletes leaves the printed total',
+        (tester) async {
+      await seed(tester);
+      ReceiptReviewResult? result = await review(
+        tester,
+        CompositeDraft(walletPk: "card", date: when),
+        voucherAnswer(),
+        settings: {"receiptScanDetail": "lines"},
+        act: () async {
+          await openRow(tester, "DEPOSIT VOUCHER");
+          await tapInSheet(tester, find.text("Delete Item"));
+          expect(find.text("DEPOSIT VOUCHER"), findsNothing);
+          expect(mismatch(), findsNothing);
+          expect(checkLine(tester), "Items 84.20 USD = total 84.20 USD ✓");
+          await useItems(tester);
+        },
+      );
+      expect(result!.paid, 84.20);
+    });
+
+    testWidgets('another line that the user deletes stays a gap beside a voucher',
+        (tester) async {
+      await seed(tester);
+      await review(
+        tester,
+        CompositeDraft(walletPk: "card", date: when),
+        voucherAnswer(),
+        settings: {"receiptScanDetail": "lines"},
+        act: () async {
+          await openRow(tester, "BREAD AND BUTTER");
+          await tapInSheet(tester, find.text("Delete Item"));
+          expect(find.text("46.60 USD not itemized"), findsOneWidget);
+          expect(checkLine(tester), "Items 35.10 USD of 81.70 USD");
+        },
+      );
+    });
+
+    testWidgets('scaling to the charge counts what was paid after the voucher',
+        (tester) async {
+      await seed(tester, charge: -163.40);
+      Transaction shop = (await tester.runAsync<Transaction?>(() => row("shop")))!;
+      ReceiptReviewResult? result = await review(
+        tester,
+        draftFromTransaction(shop),
+        voucherAnswer(currency: "EUR"),
+        settings: {"receiptScanDetail": "lines"},
+        act: () async {
+          await tester.tap(find.byKey(const ValueKey("receipt-scale")));
+          await settle(tester);
+          expect(mismatch(), findsNothing);
+          await useItems(tester);
+        },
+      );
+      // 163.40 was charged for the 81.70 paid by card.
+      expect(result!.items!.first.amount, -12.80);
+      expect(sumOf(result.items!.map((i) => i.amount)), -163.40);
+    });
+
+    testWidgets('a voucher on a charge that exists makes up the charge', (tester) async {
+      await seed(tester, charge: -81.70);
+      Transaction shop = (await tester.runAsync<Transaction?>(() => row("shop")))!;
+      CompositeDraft draft = draftFromTransaction(shop);
+      ReceiptReviewResult? result = await review(
+        tester,
+        draft,
+        voucherAnswer(),
+        settings: {"receiptScanDetail": "lines"},
+        act: () async {
+          expect(mismatch(), findsNothing);
+          expect(checkLine(tester), "Items 81.70 USD = total 81.70 USD ✓");
+          await useItems(tester);
+        },
+      );
+      applyReceiptToDraft(draft, result!.items!,
+          result: parseReceipt(voucherAnswer()), paid: result.paid);
+      expect(draft.total, -81.70);
+      expect(draft.notItemized, 0);
     });
 
     testWidgets('a corrected category is learned and survives keeping discounts apart',

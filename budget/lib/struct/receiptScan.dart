@@ -265,7 +265,7 @@ class ReceiptScanResult {
   final int? minute;
   // An upper-case ISO 4217 code.
   final String? currency;
-  // As printed, positive.
+  // As printed, positive. receiptAmountPaid takes the deposit vouchers used as payment off it.
   final double? total;
   final List<ReceiptLine> lines;
 
@@ -587,6 +587,38 @@ class ReceiptItemLine {
   final double? grossAmount;
   // A weak category guess, a hard-to-read amount, or a quantity that disagrees with the amount.
   final bool flagged;
+}
+
+// Returns what was paid for the receipt that `rows` hold, positive, or null without a printed total.
+//
+// A shop can take a deposit voucher as a payment, under a total that doesn't count it: 52.30, of
+// which 2.50 by voucher and 49.80 by card. The rows hold the voucher as money back, so they add up to
+// the 49.80. The vouchers come off the printed total when the other lines alone make it up, either as
+// they were read or as the user corrected them. The amount follows the user's changes to the
+// vouchers. Any other difference stays for the review to show.
+//
+// When the total counts the vouchers already and the scan missed a line worth exactly as much, the
+// vouchers come off twice, because the lines look the same in both cases.
+double? receiptAmountPaid(ReceiptScanResult result, List<ReceiptItemLine> rows) {
+  double? total = result.total;
+  if (total == null) return null;
+  bool isTotal(double sum) => (sum - total).abs() < 0.005;
+  // The total counts the vouchers already.
+  if (isTotal(result.linesSum)) return total;
+  // A voucher that the user turned into an expense is a voucher no more.
+  bool isVoucher(ReceiptItemLine row) =>
+      row.item.amount > 0 &&
+      row.sourceIndex >= 0 &&
+      result.lines[row.sourceIndex].kind == ReceiptLineKind.depositRefund;
+  double vouchers = sumOf(rows.where(isVoucher).map((row) => row.item.amount));
+  double others =
+      -sumOf(rows.where((row) => !isVoucher(row)).map((row) => row.item.amount));
+  double othersAsRead = sumOf(result.lines
+      .where((line) => line.kind != ReceiptLineKind.depositRefund)
+      .map((line) => line.amount));
+  if (!isTotal(othersAsRead) && !isTotal(others)) return total;
+  double paid = roundToDecimals(total - vouchers, 9);
+  return paid > 0 ? paid : total;
 }
 
 // Returns `row` with `discount` (as printed, negative) taken off its amount. The unit price follows
@@ -957,15 +989,16 @@ CategoryChoice? receiptCategory(
 }
 
 // Fills `draft` with the review's items. A new composite takes the receipt's merchant, its date and
-// time, and its total as the kept total, so a mismatch shows as Not itemized. A composite that
-// exists, or a transaction being split, keeps its date and its total: the bank's charge is the total
-// the items must make up. The composite gets the `category` the user picked in the review, or else
-// receiptCategory, or else `fallback`. The Not itemized difference follows it, except that money of
-// an existing entry stays in the category it had.
+// time, and as the kept total the amount `paid` in the review, or else the receipt's printed total, so
+// a mismatch shows as Not itemized. A composite that exists, or a transaction being split, keeps its
+// date and its total: the bank's charge is the total the items must make up. The composite gets the
+// `category` the user picked in the review, or else receiptCategory, or else `fallback`. The Not
+// itemized difference follows it, except that money of an existing entry stays in the category it had.
 void applyReceiptToDraft(
   CompositeDraft draft,
   List<CompositeItemDraft> items, {
   required ReceiptScanResult result,
+  double? paid,
   DateTime? date,
   CategoryChoice? category,
   ReceiptCategoryChoice? fallback,
@@ -998,9 +1031,8 @@ void applyReceiptToDraft(
   } else {
     draft.source = CompositeSource.receiptScan;
     if (date != null) draft.date = date;
-    draft.total = result.total == null
-        ? null
-        : (draft.itemsSum > 0 ? result.total!.abs() : -result.total!.abs());
+    double? total = (paid ?? result.total)?.abs();
+    draft.total = total == null || draft.itemsSum > 0 ? total : -total;
   }
   if (before != null) {
     draft.restCategoryPk = before.categoryPk;

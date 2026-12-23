@@ -31,6 +31,7 @@ How receipts print their lines:
 - When a product's name is cut off or unreadable, use what is readable, or "", with confidence "low". A line with its own amount but no name of its own has "" as text. Never make up a name and never use a product code or a barcode as one.
 - A correction that cancels an earlier line (a negative quantity, STORNO, ANULARE) is a line of its own, of kind "correction", with the product's text and a negative amount. Keep the line it cancels.
 - Leave out subtotals, VAT summaries, payment lines (card, cash, change), loyalty points, item counts, savings summaries and any line that repeats an amount already counted. Count each discount once, even when its description is printed twice, and keep a discount that makes an item free.
+- A deposit voucher is a line even when it is printed under the total as a payment. Return it once, with kind "deposit_refund", and keep the total as printed.
 - When the lines don't add up to the total, look again for a line you missed or misread. Never make up a line, an amount or a total to close the gap: a photo of part of a receipt doesn't add up.
 - When the photos show only a card slip, or an invoice without product lines, return one line for what was paid, named after the service or the merchant.
 

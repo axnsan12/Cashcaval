@@ -504,6 +504,84 @@ void main() {
     });
   });
 
+  group('receiptAmountPaid', () {
+    // Lines worth 52.30, and vouchers.
+    ReceiptScanResult receipt(double total,
+            {double water = 49.30, List<double> vouchers = const [2.50]}) =>
+        parseReceipt(supermarket(total: total, lines: [
+          line("WATER 6X2L", water, category: "c1"),
+          line("BOTTLE DEPOSIT", 3.00, kind: "deposit"),
+          for (double voucher in vouchers)
+            line("DEPOSIT VOUCHER", voucher, kind: "deposit_refund"),
+        ]));
+
+    // What was paid once the user deleted the rows in `removed` and set the amounts in `edited`.
+    double? paid(ReceiptScanResult r,
+        {Set<int> removed = const {}, Map<int, double> edited = const {}}) {
+      List<ReceiptItemLine> rows =
+          receiptItemLines(r, categoryFor: byKey, removed: removed);
+      for (ReceiptItemLine row in rows) {
+        row.item.amount = edited[row.sourceIndex] ?? row.item.amount;
+      }
+      return receiptAmountPaid(r, rows);
+    }
+
+    test('takes vouchers used as payment off the printed total', () {
+      ReceiptScanResult r = receipt(52.30);
+      expect(r.total, 52.30);
+      expect(paid(r), 49.80);
+      expect(paid(receipt(52.30, vouchers: [2.50, 1.00])), 48.80);
+    });
+
+    test('keeps a total that counts the vouchers already', () {
+      ReceiptScanResult r = receipt(49.80);
+      expect(paid(r), 49.80);
+      // The remaining 49.80 only happens to equal the total.
+      expect(paid(r, edited: {0: -46.80}), 49.80);
+    });
+
+    test('keeps the printed total when the lines leave another gap', () {
+      expect(paid(receipt(110.00)), 110.00);
+      // One voucher is counted in the total and the other is not.
+      expect(paid(receipt(49.80, vouchers: [2.50, 1.00])), 49.80);
+    });
+
+    test('keeps the printed total when the vouchers cover all of it', () {
+      expect(paid(receipt(52.30, vouchers: [52.30])), 52.30);
+    });
+
+    test('is null without a printed total', () {
+      ReceiptScanResult r = parseReceipt({
+        ...supermarket(lines: [
+          line("WATER", 3.00),
+          line("DEPOSIT VOUCHER", -1.00, kind: "deposit_refund"),
+        ]),
+        "total": null,
+      });
+      expect(paid(r), isNull);
+    });
+
+    test('follows the user\'s changes to the rows', () {
+      ReceiptScanResult r = receipt(52.30);
+      expect(paid(r, removed: {2}), 52.30, reason: "the voucher is gone");
+      expect(paid(r, edited: {2: 2.00}), 50.30, reason: "it was misread");
+      expect(paid(r, edited: {2: -2.50}), 52.30, reason: "it was a deposit");
+      expect(paid(r, removed: {0}), 49.80, reason: "the voucher still paid its part");
+      // A misread line hides the voucher's part until the user corrects it.
+      ReceiptScanResult misread = receipt(52.30, water: 43.90);
+      expect(paid(misread), 52.30);
+      expect(paid(misread, edited: {0: -49.30}), 49.80);
+    });
+
+    test('leaves out a discount voucher, which can repeat discounts already counted', () {
+      ReceiptScanResult r = parseReceipt(supermarket(total: 52.30, lines: [
+        line("WATER 6X2L", 52.30, category: "c1"),
+        line("DISCOUNT VOUCHER", -10.00, kind: "discount"),
+      ]));
+      expect(paid(r), 52.30);
+    });
+  });
+
   group('applyReceiptToDraft', () {
     ReceiptScanResult r = parseReceipt(supermarket(total: 84.70));
     List<CompositeItemDraft> items() => [
@@ -608,6 +686,16 @@ void main() {
       applyReceiptToDraft(unread, [line(-30, null)],
           result: r, fallback: const ReceiptCategoryChoice("household"));
       expect(unread.rootCategory?.categoryPk, "household");
+    });
+
+    test('a new composite keeps the amount paid in the review, an existing one its charge', () {
+      CompositeDraft draft = CompositeDraft(walletPk: "card", date: DateTime(2026, 3, 4));
+      applyReceiptToDraft(draft, items(), result: r, paid: 84.20);
+      expect(draft.total, -84.20);
+      expect(draft.notItemized, 0);
+      CompositeDraft split = draftFromTransaction(charge(-85, "food"));
+      applyReceiptToDraft(split, items(), result: r, paid: 84.20);
+      expect(split.total, -85);
     });
 
     test('a scan of a split transaction leaves the money it did not read where it was', () {

@@ -46,6 +46,7 @@ class ReceiptReviewResult {
     required this.attachPhotos,
     required this.learned,
     this.dateFromReceipt = false,
+    this.paid,
     this.compressPhotos = false,
     this.category,
   }) : rescan = false;
@@ -53,6 +54,7 @@ class ReceiptReviewResult {
   const ReceiptReviewResult.rescan()
       : rescan = true,
         items = null,
+        paid = null,
         date = null,
         dateFromReceipt = false,
         attachPhotos = false,
@@ -62,6 +64,8 @@ class ReceiptReviewResult {
 
   final bool rescan;
   final List<CompositeItemDraft>? items;
+  // What was paid for the receipt, or null when it prints no total.
+  final double? paid;
   final DateTime? date;
   // Whether the day is the one read from the receipt, which the user left as it is.
   final bool dateFromReceipt;
@@ -198,10 +202,14 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
     );
   }
 
+  // What was paid for the receipt, with the lines as the user left them.
+  double? amountPaid(AllWallets wallets) =>
+      receiptAmountPaid(widget.result, lineRows(wallets));
+
   // Multiplies the receipt's amounts so they add up to the charge, when the user asks for that.
   double? scaleFactor(AllWallets wallets) {
     double? charge = charged;
-    double receipt = widget.result.total ?? widget.result.linesSum.abs();
+    double receipt = amountPaid(wallets) ?? widget.result.linesSum.abs();
     if (!scaleToCharged ||
         charge == null ||
         receipt == 0 ||
@@ -300,6 +308,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
       context,
       ReceiptReviewResult.useItems(
         items: items,
+        paid: amountPaid(wallets),
         date: date,
         dateFromReceipt: dateFromReceipt,
         attachPhotos: attachPhoto,
@@ -483,12 +492,12 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
           forceAllDecimals: true);
 
   // The amount the items must make up: the charge when the items go to a transaction that exists,
-  // or else the receipt's printed total. Null when neither is known.
+  // or else what was paid for the receipt. Null when neither is known.
   double? target(AllWallets wallets) {
     if (charged != null && (!currencyDiffers(wallets) || scaleToCharged)) {
       return charged;
     }
-    return widget.result.total;
+    return amountPaid(wallets);
   }
 
   double itemsAmount(List<CompositeItemDraft> items) =>
