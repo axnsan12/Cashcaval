@@ -1525,8 +1525,8 @@
   "rates-by-date-before-first": "{} days before {} use the earliest rate",
   "rates-by-date-download": "Download {} Days (about {})",
   "rates-by-date-downloading": "Downloading rates · {} of {} days",
-  "rates-by-date-source": "Daily rates from the free currency API, published since {}.",
-  "rates-by-date-download-failed": "Some days could not be downloaded. Try again later.",
+  "rates-by-date-source": "Daily rates from the free currency API, published since {}. Cashcaval downloads them by itself.",
+  "rates-by-date-download-failed": "Some days could not be downloaded. Cashcaval will try again by itself.",
   "custom-rate-from": "custom · from {}",
   "custom-rate-applies-from-today": "Applies from today. Earlier days keep their rates.",
   "exchange-rate": "Exchange Rate",
@@ -3226,5 +3226,8 @@
   "gemini-model-for-request": "For this request only. Gemini settings hold the default.",
   "gemini-pick-model": "Pick Another Model",
   "changelog-gemini-models": "Gemini Models",
-  "changelog-gemini-models-description": "Pick the model right on the Ask Gemini sheet, from a list that stays loaded and shows the newest models first"
+  "changelog-gemini-models-description": "Pick the model right on the Ask Gemini sheet, from a list that stays loaded and shows the newest models first",
+  "rates-by-date-unpublished": "{} without published rates",
+  "changelog-auto-rates": "Automatic Exchange Rates",
+  "changelog-auto-rates-description": "Exchange rates arrive on the first start and stay up to date in the background, for past days too"
 }

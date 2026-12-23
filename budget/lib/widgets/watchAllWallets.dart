@@ -3,6 +3,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
+import 'package:budget/struct/exchangeRateUpdates.dart' show latestRatesRevision;
 import 'package:budget/struct/settings.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/struct/compositeTransactions.dart';
@@ -21,9 +22,13 @@ class WatchAllWallets extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamProvider<AllWallets>.value(
-      initialData: AllWallets(list: [], indexedByPk: {}),
-      value: database.watchAllWalletsIndexed(),
+    return ValueListenableBuilder<int>(
+      valueListenable: latestRatesRevision,
+      builder: (context, _, child) => StreamProvider<AllWallets>.value(
+        initialData: AllWallets(list: [], indexedByPk: {}),
+        value: database.watchAllWalletsIndexed(),
+        child: child,
+      ),
       child: child,
     );
   }

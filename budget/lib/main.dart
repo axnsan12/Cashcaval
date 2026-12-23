@@ -3,6 +3,7 @@ import 'package:budget/pages/accountsPage.dart';
 import 'package:budget/struct/external/matchRunner.dart' show startExternalMatching;
 import 'package:budget/struct/cashewApp.dart';
 import 'package:budget/struct/currencyFunctions.dart';
+import 'package:budget/struct/exchangeRateUpdates.dart';
 import 'package:budget/struct/fonts.dart';
 import 'package:budget/struct/iconObjects.dart';
 import 'package:budget/struct/keyboardIntents.dart';
@@ -83,6 +84,8 @@ void main() async {
         await shouldShowMoveFromCashewGuide(appStateSettings);
     // Cashcaval: pairs bank rows with Cashcaval transactions in the background.
     startExternalMatching(database);
+    // Cashcaval: keeps the exchange rates current in the background, also before onboarding ends.
+    if (!isDatabaseCorrupted) exchangeRateUpdates.start();
     // Cashcaval: reads the notifications of bank and wallet apps on Android, without holding up the start.
     startNotificationSource(database);
     // Cashcaval: fetches the bank connections of this phone on start and resume, when due.

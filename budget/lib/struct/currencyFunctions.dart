@@ -2,54 +2,16 @@ import 'package:budget/struct/settings.dart';
 import 'dart:convert';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/datedRates.dart';
-import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/settingsTables.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:http/http.dart' as http;
 
 Map<String, dynamic> currenciesJSON = {};
 
 loadCurrencyJSON() async {
   currenciesJSON = await json.decode(
       await rootBundle.loadString('assets/static/generated/currencies.json'));
-}
-
-Future<bool> getExchangeRates() async {
-  print("Getting exchange rates for current wallets");
-  // List<String?> uniqueCurrencies =
-  //     await database.getUniqueCurrenciesFromWallets();
-  Map<dynamic, dynamic> cachedCurrencyExchange =
-      appStateSettings["cachedCurrencyExchange"];
-  try {
-    Uri url = Uri.parse(
-        "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.min.json");
-    dynamic response = await http.get(url);
-    if (response.statusCode == 200) {
-      cachedCurrencyExchange = json.decode(response.body)?["usd"];
-      // Cashew's key for the time of the last download.
-      updateSettings("cachedCurrencyExchangeRetrievedDate",
-          DateTime.now().toString(),
-          updateGlobalState: false);
-    }
-  } catch (e) {
-    print("Error getting currency rates: " + e.toString());
-    return false;
-  }
-  // print(cachedCurrencyExchange);
-  updateSettings(
-    "cachedCurrencyExchange",
-    cachedCurrencyExchange,
-    updateGlobalState:
-        appStateSettings["cachedCurrencyExchange"].keys.length <= 0,
-  );
-  try {
-    await storeTodaysRates();
-  } catch (e) {
-    print("Error storing today's exchange rates: " + e.toString());
-  }
-  return true;
 }
 
 double amountRatioToPrimaryCurrencyGivenPk(

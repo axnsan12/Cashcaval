@@ -30,8 +30,7 @@ import 'package:budget/pages/transactionsSearchPage.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
 import 'package:budget/pages/walletDetailsPage.dart';
 import 'package:budget/pages/creditDebtTransactionsPage.dart';
-import 'package:budget/struct/currencyFunctions.dart';
-import 'package:budget/struct/exchangeRateHistory.dart';
+import 'package:budget/struct/exchangeRateUpdates.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/pages/tagsFromNotesPage.dart' show offerNotesAfterUpgrade;
 import 'package:budget/struct/defaultPreferences.dart';
@@ -329,6 +328,7 @@ Future<bool> renewGoogleCredentialsOncePerLaunch() async {
   _renewedGoogleCredentials = true;
   return await refreshGoogleSignIn();
 }
+
 Future<bool> runAllCloudFunctions(BuildContext context,
     {bool forceSignIn = false}) async {
   print("Running All Cloud Functions");
@@ -343,11 +343,11 @@ Future<bool> runAllCloudFunctions(BuildContext context,
     loadingIndeterminateKey.currentState?.setVisibility(true);
     await createBackupInBackground(liveContext(context));
     loadingIndeterminateKey.currentState?.setVisibility(true);
-    await getExchangeRates();
-    backfillExchangeRatesOnStart();
+    exchangeRateUpdates.refresh();
   } catch (e, stackTrace) {
     print("Error running sync functions on load: " + e.toString());
     print(stackTrace);
+    exchangeRateUpdates.refresh();
     loadingIndeterminateKey.currentState?.setVisibility(false);
     runningCloudFunctions = false;
     canSyncData = true;

@@ -39,6 +39,8 @@ own currency. Last March's totals stay what they were in March.
    were worth on that day.
 9. A custom rate the user sets today does not rewrite last year's totals.
 10. The user can turn this off and go back to today's rate for everything.
+11. A user never has to ask for rates. They arrive on the first start, after an import, and while the app
+    stays open, and the totals on screen follow.
 
 ### What Cashew does today
 
@@ -130,14 +132,18 @@ ignored. Budgets still count in their own currency, converting other currencies 
 
 ## Rate source
 
+- **Today's rates** come from the newest snapshot, `@latest` at the same two addresses as the dated ones.
 - **Dated snapshots** of the API Cashcaval already uses:
   `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@<YYYY-MM-DD>/v1/currencies/usd.min.json`,
   with the fallback `https://<YYYY-MM-DD>.currency-api.pages.dev/v1/currencies/usd.min.json` that the
-  API's README asks clients to use. One file per day holds every currency. The format is the one
-  `getExchangeRates` already parses (`{"date": …, "usd": {code: rate}}`).
+  API's README asks clients to use. One file per day holds every currency, as
+  `{"date": …, "usd": {code: rate}}`.
 - **History starts on 2024-03-02.** The jsdelivr package lists dated versions from that day on, and
   `2024-03-02` serves rates. Older dates have no snapshot; rule 5 uses the 2024-03-02 snapshot for
   them and marks the totals approximate. No second source fills older dates (decision 2).
+- **The history has gaps.** A few days were never published, such as 2025-12-10, and older snapshots lack
+  currencies that came later, such as ZWG. A 404 from jsdelivr, which lists every published version, is
+  final for a day more than 3 days old.
 - **A custom rates endpoint** set by the user (`ExchangeRateSource.customEndpoint`) gives today's
   rates only. With one set, today's row comes from it and past days still come from the snapshots.
 - No key, no account, no user data in the request: the URL holds only a date.
@@ -157,16 +163,46 @@ ignored. Budgets still count in their own currency, converting other currencies 
   - the last days of past budget periods that have a category limit in another currency;
   - the last day of each month since the first transaction in another currency, for the net worth
     graph.
-- **When**: on start, after today's rates, at most 60 missing days per start, newest first. The
-  Exchange Rates page offers the full download with its size. Four requests at a time; a failed day is
-  retried on a later start. Today's fetch also writes today's row.
 - **When a new currency appears** (a new account, a changed primary currency, a budget in a new
-  currency), the days already cached are fetched again for it in the background.
+  currency), the days already cached are fetched again for it.
+- **Gaps** in the history are remembered on the device for 30 days (`RateGaps`, in SharedPreferences), so
+  no check asks for them again. Such a day uses the nearest day's rate (rule 5).
 
-Size: a snapshot file is about 8 KB (the 2025-03-03 file has about 340 codes). Three years of
-foreign-currency days, up to about 1,000 files, is about 8 MB before compression. That is why the
-background job is capped and the full download states its size first. The table itself is small: 4
+Size: a snapshot file is about 8 KB, and about 3 KB as the servers compress it. Three years of
+foreign-currency days, up to about 1,000 files, download about 3 MB, once. The table itself is small: 4
 currencies × 1,000 days = 4,000 rows.
+
+### When rates are fetched
+
+`ExchangeRateUpdates` (`struct/exchangeRateUpdates.dart`) starts with the app, before onboarding ends, and
+runs beside everything else. No screen and no step of the startup waits for it. A failed Google sign-in or
+sync doesn't stop it.
+
+- **A check** fetches today's rates when they are more than 6 hours old or from another day, writes them
+  as today's row, then downloads every missing day of the history, newest first, four requests at a time.
+  It stores the history 40 days at a time, so closing the app loses little.
+- **The screen refreshes once per check**, at its end. New rates run every total on screen again, with one
+  query per account, which takes seconds on a slow phone. So the days are stored without a notification
+  (`storeSnapshots` with `notify: false`), and `notifyRatesChanged` follows once.
+- **Checks run** on start; on resume; when the rates grow old or midnight passes while the app stays open;
+  3 seconds after the last change to accounts, transactions or budgets, which covers a CSV import, a sync
+  and a new account; when the primary currency changes; and on a pull to refresh. A restored backup or
+  a Cashew import brings old rates with it, so the start after it fetches new ones.
+- **Failures.** A check that fails repeats after 1, 5 and 15 minutes, then every hour, and on the next
+  resume, which starts the waits over. The first four history requests that all fail end the check. An answer without usable rates
+  counts as a failure and leaves the rates as they are. When an answer lacks a currency in use, that
+  currency keeps its last rate.
+- **Totals on screen.** Totals of flows follow the `exchange_rates` table. Balances convert with the
+  settings' rates: when the rate of a currency in use changes, `latestRatesRevision` makes
+  `WatchAllWallets` hand out the accounts again, and the widgets that convert with them rebuild.
+- **Custom rates and fixed rates** are never touched: a check writes only `cachedCurrencyExchange`, its
+  date, and `exchange_rates`.
+- **At start** the rates in the settings are stored as the row of the day they were downloaded, not of
+  today, so an offline day doesn't keep an old rate as its own.
+- **No background job.** The WorkManager setup of the external accounts
+  ([external-accounts.md](external-accounts.md) §8) could run a check while Cashcaval is closed, but nothing
+  reads the rates then, and the history fills in any day the app was not opened. The job would start a
+  Flutter engine every day on every phone to save about a second at the next start (decision 10).
 
 ## UX
 
@@ -175,11 +211,15 @@ currencies × 1,000 days = 4,000 rows.
 The page (`pages/exchangeRatesPage.dart`) gets a card at the top, "Rates by Date":
 
 - Switch "Convert past amounts at the rate of their date" (`exchangeRatesByDate`), on by default.
-- Status line: "Rates for 300 of 430 days · 112 to download · 18 days before March 2024 use the
-  earliest rate".
-- Button "Download 112 Days (about 1 MB)" while downloadable days are missing. During the download
-  (screen 2) it becomes a progress bar "Downloading rates · 40 of 112 days" with Cancel.
-- Source line: "Daily rates from the free currency API, published since March 2, 2024."
+- Status line: "Rates for 300 of 430 days · 112 to download · 2 without published rates · 18 days before
+  March 2024 use the earliest rate".
+- During the automatic download (screen 2), a progress bar "Downloading rates · 40 of 112 days" with
+  Cancel. Cancel stops the history until the next launch.
+- Button "Download 112 Days (about 1 MB)" when days are left because the download failed or was
+  cancelled. After a failure an amber line says that Cashcaval will try again by itself.
+- Source line: "Daily rates from the free currency API, published since March 2, 2024. Cashcaval downloads
+  them by itself."
+- Opening the page runs a check, and the page follows rates that arrive while it is open.
 
 The currency list below shows today's rates and the custom overrides. A custom value shows the day it
 applies from ("custom · from Nov 2, 2026"), and its dialog says "Applies from today. Earlier days keep
@@ -363,8 +403,9 @@ currency and day a value applies from, with `unitsPerUsd` (`null` marks a remova
   },
   ```
 
-- After the migration, today's `cachedCurrencyExchange` map is written as today's row for the
-  currencies in use, so the table is never empty.
+- After the migration, the `cachedCurrencyExchange` map is written as the row of the day it was
+  downloaded, for the currencies in use. When that day is not known, conversions use the map itself until
+  the first check.
 
 ### Backups, exports and Cashew files
 
@@ -372,7 +413,7 @@ Cashcaval reads Cashew's exports, round-trips its own, and writes Cashew's forma
 separate "Export to Cashew" action. Nothing else has to stay Cashew-compatible.
 
 - **Cashew files** (backups up to schema 49, Cashew CSV files) have no dated or fixed rates. After the
-  import the background job fetches the days needed. Until then totals use the nearest cached day or
+  import the first check fetches the days needed. Until then totals use the nearest cached day or
   today's rate (rule 5), so they start at Cashew's values and move to dated values as days arrive.
   Custom values from the file count as set on the day of the import. The one-time card explains the
   change; balances do not move.
@@ -649,7 +690,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | Part | Code | Tests |
 |---|---|---|
 | FX1 Schema 1001 | `database/tables.dart` | `test/migration_test.dart` |
-| FX2 Fetching and the cache; writing fixed and statement rates | `struct/exchangeRateHistory.dart` | `test/exchange_rate_history_test.dart` |
+| FX2 Fetching and the cache; writing fixed and statement rates | `struct/exchangeRateHistory.dart`; the automatic checks in `struct/exchangeRateUpdates.dart` | `test/exchange_rate_history_test.dart`, `test/exchange_rate_updates_test.dart` |
 | FX3 Rates in memory | `struct/datedRates.dart` | `test/dated_rates_test.dart` |
 | FX4 Totals in SQL, budgets in their own currency | `database/datedRatesSql.dart`, `database/tables.dart` | `test/dated_rates_sql_test.dart`, `test/dated_totals_test.dart` |
 | FX5 The net worth graph | `pages/homePage/homePageLineGraph.dart` | `test/dated_line_graph_test.dart` |
@@ -663,15 +704,16 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
   download, and budgets in another currency switch to that currency. The one-time card on the home
   page says why; balances do not change.
 - **Query cost.** Each foreign-currency row runs up to four indexed subqueries; a budget in another
-  currency adds them for its primary-currency rows. Fine for thousands of rows. If it becomes slow, a query can
+  currency adds them for its primary-currency rows. Every notification of new rates repeats this for all
+  totals on screen, so rates must arrive in few notifications. Fine for thousands of rows. If it becomes slow, a query can
   group by day in SQL and convert in Dart with `DatedRates`, with the same results.
 - **History before March 2024** is approximate (rule 5). With no second source, these totals stay
   marked.
 - **The API is a free third-party service** with no service level. The fallback host helps; the cache
   means a past day is fetched once. If the service disappears, cached days keep working and new days
   fall back to today's rate.
-- **Data use.** A full backfill of three years downloads about 8 MB before compression; the start-up
-  job is capped and the full download states its size first.
+- **Data use.** A full backfill of three years downloads about 3 MB once, also on mobile data. The
+  Exchange Rates page shows it and can cancel it.
 - **Two code paths** (SQL and `DatedRates`) must give the same numbers, custom history included. Both
   implement rules 5 and 6; one test feeds the same fixture to both.
 - **Wrong statement rates.** A misparsed statement could write a wrong rate. The plausibility bound
@@ -706,6 +748,10 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 9. **Exports.** **Decided:** Cashcaval reads Cashew exports; Cashcaval's own backup and CSV round-trip the
    fixed-rate columns, and the backup also the cache. "Export to Cashew" drops both and folds each
    fixed rate into the note. Nothing else has to stay Cashew-compatible.
+
+10. **Fetching.** **Decided:** rates and their history arrive by themselves while the app runs, with no cap
+    on the days, and no job runs while Cashcaval is closed ([When rates are
+    fetched](#when-rates-are-fetched)).
 
 ## Out of scope
 
