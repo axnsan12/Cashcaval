@@ -318,8 +318,25 @@ class PageFrameworkState extends State<PageFramework>
   double calculatedYOffsetForX = 0;
   double calculatedYOffsetForY = 0;
   Timer? hapticFeedbackTimer;
+  // The finger that can close the page. Each new touch takes over from the one
+  // before it, so two fingers never add up to one swipe.
+  int? swipePointer;
+
+  // Forgets the current swipe and lets the page slide back to its place.
+  void _resetSwipe() {
+    swipePointer = null;
+    totalDragX = 0;
+    totalDragY = 0;
+    calculatedYOffsetForY = 0;
+    calculatedYOffsetForX = 0;
+    isBackSideSwiping = false;
+    swipeDownToDismiss = false;
+    _animationControllerDragY.reverse();
+    isSwipingToDismissPageDown.value = false;
+  }
 
   _onPointerMove(PointerMoveEvent ptr) {
+    if (ptr.pointer != swipePointer) return;
     if ((widget.onDragDownToDismiss != null ||
             Navigator.of(context).canPop()) &&
         (widget.dragDownToDismissEnabled || widget.backSwipeToDismissEnabled) &&
@@ -361,41 +378,48 @@ class PageFrameworkState extends State<PageFramework>
     }
   }
 
-  _onPointerUp(PointerUpEvent event) async {
+  _onPointerUp(PointerUpEvent event) {
+    if (event.pointer != swipePointer) return;
     //How far you need to drag to dismiss
-    if (widget.dragDownToDismissEnabled || widget.backSwipeToDismissEnabled) {
-      if ((totalDragX >= 90 || totalDragY >= 125) &&
-          !(ModalRoute.of(context)?.isFirst ?? true)) {
-        if (appStateSettings["closeNavigationHapticFeedback"] == true &&
-            hapticFeedbackTimer?.isActive == false) {
-          HapticFeedback.mediumImpact();
-        }
+    bool dismiss =
+        (widget.dragDownToDismissEnabled || widget.backSwipeToDismissEnabled) &&
+            (totalDragX >= 90 || totalDragY >= 125) &&
+            !(ModalRoute.of(context)?.isFirst ?? true);
+    // Resets before the page closes. Closing can first open a popup, such as
+    // discard changes, and the page stays open when the user hits cancel.
+    _resetSwipe();
+    if (dismiss == false) return;
 
-        if (widget.onDragDownToDismiss != null) {
-          widget.onDragDownToDismiss!();
-        } else {
-          await maybePopRoute(context);
-        }
-      }
-      // This cannot be in an else statement
-      // If a popup comes e.g. discard changes and user hits cancel
-      // we need to already have had this reset!
-      totalDragX = 0;
-      totalDragY = 0;
-      calculatedYOffsetForY = 0;
-      calculatedYOffsetForX = 0;
-      isBackSideSwiping = false;
-      _animationControllerDragY.reverse();
-      isSwipingToDismissPageDown.value = false;
-      isSwipingToDismissPageDown.notifyListeners();
+    if (appStateSettings["closeNavigationHapticFeedback"] == true &&
+        hapticFeedbackTimer?.isActive == false) {
+      HapticFeedback.mediumImpact();
+    }
+    if (widget.onDragDownToDismiss != null) {
+      widget.onDragDownToDismiss!();
+    } else {
+      maybePopRoute(context);
     }
   }
 
+  // Android cancels the touch when it takes the swipe for its own back gesture,
+  // such as the one that closes the keyboard. That swipe is not the page's.
+  _onPointerCancel(PointerCancelEvent event) {
+    if (event.pointer == swipePointer) _resetSwipe();
+  }
+
+  // Returns whether Android goes back for a swipe that starts at [position]. It
+  // is only the case with gesture navigation. The cancel of a fast swipe can
+  // come after the finger lifted, so the page leaves these swipes alone.
+  bool _isSystemBackSwipe(Offset position) {
+    FlutterView view = View.of(context);
+    return position.dx < view.systemGestureInsets.left / view.devicePixelRatio;
+  }
+
   _onPointerDown(PointerDownEvent event) {
-    if (event.position.dx < leftBackSwipeDetectionWidth &&
-        isBackSideSwiping == false) {
-      isBackSideSwiping = true;
-    }
+    _resetSwipe();
+    swipePointer = event.pointer;
+    isBackSideSwiping = event.position.dx < leftBackSwipeDetectionWidth &&
+        _isSystemBackSwipe(event.position) == false;
 
     if (_scrollController.offset > 0) {
       swipeDownToDismiss = false;
@@ -530,6 +554,7 @@ class PageFrameworkState extends State<PageFramework>
         onPointerMove: (ptr) => {_onPointerMove(ptr)},
         onPointerUp: (ptr) => {_onPointerUp(ptr)},
         onPointerDown: (ptr) => {_onPointerDown(ptr)},
+        onPointerCancel: (ptr) => {_onPointerCancel(ptr)},
         behavior: HitTestBehavior.opaque,
         child: Stack(
           children: [
