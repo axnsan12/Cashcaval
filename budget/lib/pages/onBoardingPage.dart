@@ -26,6 +26,16 @@ import 'package:budget/database/initializeDefaultDatabase.dart';
 
 import 'package:budget/widgets/pageIndicator.dart';
 
+// The illustrations of the welcome pages, in the order of the pages.
+const List<String> welcomeIllustrations = ["Graph", "BankOrPig", "PigBank"];
+
+// Returns the version of a welcome illustration that fits the theme. The dark one has a muted backdrop
+// and a light ground line, so it doesn't glare on a dark page.
+AssetImage welcomeIllustration(String name, Brightness brightness) =>
+    AssetImage(brightness == Brightness.dark
+        ? "assets/landing/${name}Dark.png"
+        : "assets/landing/$name.png");
+
 class OnBoardingPage extends StatelessWidget {
   const OnBoardingPage({
     Key? key,
@@ -70,21 +80,13 @@ class OnBoardingPageBodyState extends State<OnBoardingPageBody> {
   bool selectedIncludeIncome = false;
 
   bool showImage = false;
-  final Image imageLanding1 = Image(
-    image: AssetImage("assets/landing/Graph.png"),
-  );
-  final Image imageLanding2 = Image(
-    image: AssetImage("assets/landing/BankOrPig.png"),
-  );
-  final Image imageLanding3 = Image(
-    image: AssetImage("assets/landing/PigBank.png"),
-  );
 
   @override
   void didChangeDependencies() {
-    precacheImage(imageLanding1.image, context);
-    precacheImage(imageLanding2.image, context);
-    precacheImage(imageLanding3.image, context);
+    for (String name in welcomeIllustrations) {
+      precacheImage(
+          welcomeIllustration(name, Theme.of(context).brightness), context);
+    }
     super.didChangeDependencies();
   }
 
@@ -191,6 +193,14 @@ class OnBoardingPageBodyState extends State<OnBoardingPageBody> {
   @override
   Widget build(BuildContext context) {
     _focusAttachment.reparent();
+    // Each illustration keeps the last picture until the one for a new theme has loaded.
+    final List<Image> illustrations = [
+      for (String name in welcomeIllustrations)
+        Image(
+          image: welcomeIllustration(name, Theme.of(context).brightness),
+          gaplessPlayback: true,
+        ),
+    ];
     final List<Widget> children = [
       OnBoardPage(
         widgets: [
@@ -200,7 +210,7 @@ class OnBoardingPageBodyState extends State<OnBoardingPageBody> {
                         MediaQuery.sizeOf(context).width
                     ? MediaQuery.sizeOf(context).height * 0.5
                     : 300),
-            child: imageLanding1,
+            child: illustrations[0],
           ),
           SizedBox(height: 15),
           Padding(
@@ -239,7 +249,7 @@ class OnBoardingPageBodyState extends State<OnBoardingPageBody> {
                         MediaQuery.sizeOf(context).width
                     ? MediaQuery.sizeOf(context).height * 0.5
                     : 300),
-            child: imageLanding2,
+            child: illustrations[1],
           ),
           SizedBox(height: 15),
           Padding(
@@ -388,7 +398,7 @@ class OnBoardingPageBodyState extends State<OnBoardingPageBody> {
                         MediaQuery.sizeOf(context).width
                     ? MediaQuery.sizeOf(context).height * 0.5
                     : 300),
-            child: imageLanding3,
+            child: illustrations[2],
           ),
           SizedBox(height: 15),
           Padding(

@@ -113,7 +113,7 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
 - `InitialPageRouteNavigator` is a nested `Navigator(key: navigatorKey)`. It shows `FirstStartPage` until
   `hasOnboarded` is set, then `PageNavigationFramework`. On Android with Cashew installed, `FirstStartPage`
   opens on `MoveFromCashewPage`, a guide that imports Cashew's exported data file, and otherwise on
-  `OnBoardingPage`.
+  `OnBoardingPage`, whose illustrations in `assets/landing/` come in a light and a dark version.
 - `PageNavigationFramework` is a `FadeIndexedStack` of about 18 page slots:
   - 0 Home, 1 Transactions, 2 Budgets, 3 More
   - Subscriptions, Notifications, All Spending, Accounts, the edit lists, About
