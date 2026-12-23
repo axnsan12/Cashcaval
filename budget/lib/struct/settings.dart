@@ -43,7 +43,9 @@ import 'package:budget/pages/activityPage.dart';
 Map<String, dynamic> withNewDefaultLayouts(
         Map<String, dynamic> stored, Map<String, dynamic> defaults) =>
     withMorePageExternalAccountsDefault(
-        withReviewQueueHomeDefault(stored, defaults), defaults);
+        withExternalAccountsHomeDefault(
+            withReviewQueueHomeDefault(stored, defaults), defaults),
+        defaults);
 
 Map<String, dynamic> appStateSettings = {};
 bool isDatabaseCorrupted = false;

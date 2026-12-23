@@ -173,9 +173,30 @@ of a statement, a period or a balance.
   them the newest suggestion card, with the same actions as in the queue. While nothing needs
   review, it reads "Balances match" over "in N external accounts" (or "Nothing to review" when no balance
   matches yet) and opens the External Accounts list. While no account is linked, it invites the user to link
-  one and opens the same, empty, list. It takes no space only while it loads. A home layout that was
-  customized before the section existed keeps what it shows, with the section off; a layout that still equals
-  the old defaults gets the new ones.
+  one and opens the same, empty, list. It takes no space only while it loads.
+- **Home page, External Accounts** (EA-58): a row with a card per external account, drawn like the row of
+  accounts. It is on by default, directly under the accounts and above the Review Queue; in the double column
+  layout the Review Queue is at the top of the right column. A card shows:
+  - the external account's name. Unlike an account's card it has no coloured dot, because external accounts
+    have no colour of their own;
+  - the bank's balance as the balance check has it (§5.7), so the same value as on the external account's
+    page: the balance and not the available credit, with the rows seen after a reading counted in. "No
+    balance yet" when no source reported one and the user recorded none;
+  - one status line: "3 to review" while rows wait for review; else "✓ Balance matches" or "⚠ Balance differs
+    by 12.50"; else the day of the last balance ("Balance from Nov 30"). Without a balance, "No transactions
+    yet" or "Nothing to review".
+
+  A tap opens the external account's page (EA-05). The row ends with Link External Account, which starts
+  linking (§5.2). A card is always narrower than the screen, so part of the next one shows: a long name is
+  cut off, and a balance or a status line that doesn't fit shrinks. As in the row of accounts, archived
+  Cashcaval accounts are left out. With no external account to show, the section takes no space, and the
+  Review Queue's invitation is the only one.
+- **Home layouts stored by an older version** get both sections once, on the first start after the update, or
+  when a backup or another device brings the layout. A layout that shows the accounts, as cards or as a list,
+  gets External Accounts directly under them. It also gets the Review Queue, under External Accounts, unless it
+  shows it already: then the queue stays where it is. In the double column layout an added Review Queue keeps
+  its own place. A layout without accounts stays as it is, with External Accounts off. The default layout of
+  7.0.1 takes the new defaults, with Pinned Transactions off.
 - **More page**: an External Accounts tile opens the External Accounts page, in the place Bill Splitter had.
   Bill Splitter stays in the More page's editor, hidden by default, and in Settings. A More page that was
   customized before the tile existed keeps its order and what it shows, with the tile off; a layout that still
@@ -2449,6 +2470,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA2 Merge engine | `struct/merchantNames.dart`, `parsedRow.dart`, `merge.dart`, `replacement.dart`, `externalImporter.dart` | `test/external_merge_test.dart`, `test/external_consolidation_test.dart` |
 | EA3 Statement upload (CSV and XLSX), files in Drive | `struct/csvParsing.dart`, `statementTableParser.dart`, `xlsxRows.dart`, `statementTotals.dart`, `statementImport.dart`, `statementFiles.dart`; `statementUploadPage.dart`, `statementColumnsPage.dart`, `statementPreviewPage.dart`, `statementSourcePage.dart` | `test/statement_table_test.dart`, `test/statement_files_test.dart`, `test/statement_upload_test.dart`, `test/statement_preview_test.dart` |
 | EA3 The external account screens | `externalAccountsPage.dart`, `externalAccountPage.dart`, `externalAccountCards.dart`, `linkExternalAccountSheet.dart`, `addSourceSheet.dart`, `externalTransactionsPage.dart`, `externalTransactionPage.dart`, `unlinkSheets.dart` | `test/external_accounts_pages_test.dart`, `test/external_link_flow_test.dart`, `test/external_transactions_page_test.dart`, `test/external_unlink_test.dart` |
+| EA3 The home section (EA-58) | `pages/homePage/homePageExternalAccounts.dart`, `pages/homePage/homeExternalData.dart` (one load for this section and the review queue's), `widgets/accountCard.dart` (the card shared with the accounts), `struct/homeLayoutDefaults.dart` | `test/home_external_accounts_test.dart`, `test/home_layout_update_test.dart` |
 | EA4 PDF statements and saved passwords | `pdfText.dart`, `pdfiumText.dart`, `issuers/`, `statementPasswords.dart`; `statementPasswordSheet.dart` | `test/statement_pdf_parsers_test.dart`, `test/statement_pdf_import_test.dart`, `test/statement_pdfium_test.dart`, `test/statement_passwords_test.dart`, `test/statement_password_sheet_test.dart` |
 | EA5 Matching | `matching.dart`, `matchRunner.dart`, `links.dart`, `linkState.dart`, `decisions.dart`, `entryCallbacks.dart`, `postingDelay.dart`, `previewMatches.dart`, `statementRates.dart` | `test/external_matching_test.dart`, `test/external_match_runner_test.dart`, `test/posting_delay_test.dart`, `test/statement_rates_test.dart` |
 | EA5 The review queue | `reviewQueue.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart`, `widgets/externalTransactionChip.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/add_from_external_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/home_review_queue_test.dart` |
@@ -2463,6 +2485,8 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 
 - **PDF text.** Text that a PDF draws several times over itself counts once, and a glyph taller than two
   lines joins one row without merging them.
+- **EA-58 has no mockup.** It copies the row of accounts on the home page, and both are built from the same
+  widgets.
 - **EA-46 departs from its mockup.** Its footer has no "See prompt" link, because the request is not kept
   after the sheet and the preview open before it is sent; the page offers "Ask Gemini again" instead. The
   cards for a duplicate, a missing row and a row in the wrong account use the layout of the link card.

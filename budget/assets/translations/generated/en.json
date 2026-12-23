@@ -3335,5 +3335,9 @@
   "example-tag-home": "Home",
   "example-tag-gift": "Gift",
   "changelog-label-line": "Tags and People on Their Own Row",
-  "changelog-label-line-description": "Transaction lists no longer show tags and people by default. The third layout under Settings › Theme & Style › List Layout shows them on a second row, with # or @ when they have no icon. A row holds up to four chips, and +N counts the others."
+  "changelog-label-line-description": "Transaction lists no longer show tags and people by default. The third layout under Settings › Theme & Style › List Layout shows them on a second row, with # or @ when they have no icon. A row holds up to four chips, and +N counts the others.",
+  "external-home-no-balance": "No balance yet",
+  "external-home-balance-from": "Balance from {}",
+  "changelog-home-external": "External Accounts on Home",
+  "changelog-home-external-description": "A home section under Accounts, with a card for each external account: the bank's balance, and whether it matches or has rows to review. Move or hide it in Edit Home."
 }

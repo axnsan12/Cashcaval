@@ -1,0 +1,172 @@
+import 'package:budget/colors.dart';
+import 'package:budget/database/tables.dart';
+import 'package:budget/pages/external/externalAccountPage.dart';
+import 'package:budget/pages/external/externalAccountsPage.dart';
+import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/reviewQueuePage.dart'
+    show ReviewAccountQueue;
+import 'package:budget/pages/homePage/homeExternalData.dart';
+import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/widgets/accountCard.dart';
+import 'package:budget/widgets/balanceCheckCard.dart';
+import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/keepAliveClientMixin.dart';
+import 'package:budget/widgets/walletEntry.dart' show AmountAccount;
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+/// The home section with a card per external account (EA-58,
+/// docs/features/external-accounts.md §5.1), drawn like the accounts of
+/// HomePageWalletSwitcher but without a color. The row ends with a card that links another account.
+/// While there is no external account to show, the section takes no space: the
+/// review queue's section then invites the user to link one.
+///
+/// Like the accounts, an external account whose Cashcaval account is archived
+/// stays off the home page.
+class HomePageExternalAccounts extends StatefulWidget {
+  const HomePageExternalAccounts({super.key});
+
+  @override
+  State<HomePageExternalAccounts> createState() =>
+      _HomePageExternalAccountsState();
+}
+
+class _HomePageExternalAccountsState extends State<HomePageExternalAccounts>
+    with HomeExternalDataState {
+  @override
+  bool get needsBalanceChecks => true;
+
+  @override
+  Widget build(BuildContext context) {
+    HomeExternalData? loaded = externalData;
+    Map<String, BalanceCheck>? checks = loaded?.checks;
+    if (loaded == null || checks == null) return SizedBox.shrink();
+    AllWallets wallets = Provider.of<AllWallets>(context);
+    List<ReviewAccountQueue> shown = [
+      for (ReviewAccountQueue q in loaded.queues.queues)
+        if (wallets.indexedByPk[q.account.walletFk]?.archived != true) q,
+    ];
+    if (shown.isEmpty) return SizedBox.shrink();
+    return KeepAliveClientMixin(
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(bottom: 13),
+        child: AccountCardRow(
+          children: [
+            for (ReviewAccountQueue q in shown)
+              HomeExternalAccountCard(
+                key: ValueKey(
+                    "home-external-account-" + q.account.externalAccountPk),
+                account: q.account,
+                queue: q.queue,
+                check: checks[q.account.externalAccountPk]!,
+                wallet: wallets.indexedByPk[q.account.walletFk],
+              ),
+            AccountAddCard(
+              key: const ValueKey("home-external-account-link"),
+              width: MediaQuery.textScalerOf(context).scale(130),
+              label: "external-account-link-action".tr(),
+              labelMaxLines: 2,
+              icon:
+                  externalIcon(Icons.add_link_outlined, Icons.add_link_rounded),
+              onTap: () => linkExternalAccountToWallet(context, {
+                for (ExternalAccount a in loaded.queues.accounts.values)
+                  a.walletFk,
+              }),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The card of one external account: its name, the bank's balance as the
+/// balance check has it, and one line of status. External accounts have no
+/// color of their own, so the card has no dot. A tap opens the account's page.
+class HomeExternalAccountCard extends StatelessWidget {
+  const HomeExternalAccountCard({
+    required this.account,
+    required this.queue,
+    required this.check,
+    required this.wallet,
+    super.key,
+  });
+
+  final ExternalAccount account;
+  final ReviewQueue queue;
+  final BalanceCheck check;
+  // The Cashcaval account it is linked to.
+  final TransactionWallet? wallet;
+
+  // The part of the screen's width that a card leaves free, so that the row shows it goes on.
+  static const double _nextCardWidth = 48;
+
+  // The status: rows to review first, then the balance check's result, then the day of the last
+  // balance. Without a balance, whether the account has transactions yet.
+  (String, Color?) _status(BuildContext context) {
+    if (queue.badgeCount > 0) {
+      return (externalCount("review-count", queue.badgeCount), null);
+    }
+    if (check.kind == BalanceCheckKind.ok ||
+        check.kind == BalanceCheckKind.difference) {
+      return balanceCheckLineOf(context, account, check)!;
+    }
+    BalanceRowInput? last = check.basis;
+    if (last != null) {
+      return (
+        "external-home-balance-from".tr(args: [balanceDayText(last.referenceDate)]),
+        null,
+      );
+    }
+    return (
+      queue.state.transactions.isNotEmpty
+          ? "review-home-all-clear".tr()
+          : "external-account-no-transactions".tr(),
+      null,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    double? balance = check.bank;
+    var (String line, Color? lineColor) = _status(context);
+    return AccountCard(
+      name: account.name,
+      maxNameWidth: 220,
+      maxWidth: MediaQuery.sizeOf(context).width - _nextCardWidth,
+      amount: balance == null
+          ? TextFont(
+              text: "external-home-no-balance".tr(),
+              fontSize: 17,
+              textColor: getColor(context, "black").withValues(alpha: 0.65),
+            )
+          : AmountAccount(
+              walletWithDetails: WalletWithDetails(
+                wallet: _amountWallet,
+                totalSpent: balance,
+              ),
+              textAlign: TextAlign.start,
+              fontSize: 17,
+            ),
+      line: line,
+      lineColor: lineColor,
+      openPage:
+          ExternalAccountPage(externalAccountPk: account.externalAccountPk),
+      onTap: (openContainer) => openContainer(),
+    );
+  }
+
+  // The account that formats the balance: the linked one's decimals with the external account's
+  // currency.
+  TransactionWallet get _amountWallet => TransactionWallet(
+        walletPk: account.walletFk,
+        name: account.name,
+        dateCreated: account.dateCreated,
+        order: account.order,
+        currency: account.currency,
+        decimals: wallet?.decimals ?? 2,
+        archived: false,
+      );
+}

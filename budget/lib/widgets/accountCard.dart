@@ -6,7 +6,9 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:flutter/material.dart';
 
-// The parts of the home page's row of account cards.
+// The parts of the home page's rows of account cards. The accounts (WalletEntry) and the external
+// accounts (HomePageExternalAccounts) are both built from them, so the two rows keep the same shape,
+// height, type sizes and spacing.
 
 // A card with an account's name, a dot in the account's color, its amount, and a faded line under it.
 class AccountCard extends StatelessWidget {
@@ -20,6 +22,7 @@ class AccountCard extends StatelessWidget {
     this.color,
     this.lineColor,
     this.maxNameWidth,
+    this.maxWidth,
     this.selected = false,
     this.onLongPress,
   });
@@ -32,6 +35,9 @@ class AccountCard extends StatelessWidget {
   final Color? lineColor;
   // Cuts a longer name off. The card is as wide as its name without it.
   final double? maxNameWidth;
+  // The most the card takes, with the space of 6 on both sides. An amount or a line that doesn't fit
+  // shrinks. The card is as wide as its text without it.
+  final double? maxWidth;
   // Outlines the card in the account's color.
   final bool selected;
   final Widget openPage;
@@ -41,7 +47,15 @@ class AccountCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Color? accountColor = color?.withValues(alpha: 0.7);
+    Widget lineText = TextFont(
+      textAlign: TextAlign.start,
+      text: line,
+      fontSize: 14,
+      textColor: lineColor ?? getColor(context, "black").withValues(alpha: 0.65),
+    );
     return Container(
+      constraints:
+          maxWidth == null ? null : BoxConstraints(maxWidth: maxWidth!),
       padding: const EdgeInsetsDirectional.only(start: 6, end: 6),
       decoration: BoxDecoration(
         borderRadius: BorderRadiusDirectional.circular(15),
@@ -103,14 +117,13 @@ class AccountCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                        amount,
-                        TextFont(
-                          textAlign: TextAlign.start,
-                          text: line,
-                          fontSize: 14,
-                          textColor: lineColor ??
-                              getColor(context, "black").withValues(alpha: 0.65),
-                        ),
+                        if (maxWidth == null) ...[
+                          amount,
+                          lineText,
+                        ] else ...[
+                          _ShrinkToWidth(fontSize: 17, child: amount),
+                          _ShrinkToWidth(fontSize: 14, child: lineText),
+                        ],
                       ],
                     ),
                   ],
@@ -120,6 +133,31 @@ class AccountCard extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+// Shrinks a line of text that is wider than the room it gets. The line still takes the height of its
+// font size, so a card with a shrunk line stays as tall as the cards beside it.
+class _ShrinkToWidth extends StatelessWidget {
+  const _ShrinkToWidth({required this.fontSize, required this.child});
+
+  final double fontSize;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      alignment: AlignmentDirectional.centerStart,
+      children: [
+        // An empty line gives the height.
+        TextFont(text: "", fontSize: fontSize),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: child,
+        ),
+      ],
     );
   }
 }

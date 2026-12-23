@@ -4,7 +4,7 @@ import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
-import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/pages/homePage/homeExternalData.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/widgets/button.dart';
@@ -34,54 +34,10 @@ class HomePageReviewQueue extends StatefulWidget {
   State<HomePageReviewQueue> createState() => _HomePageReviewQueueState();
 }
 
-/// What the section reads: the queues, and the number of accounts whose balance
-/// matches. The balances are read only while nothing needs review.
-class _HomeReviewData {
-  _HomeReviewData(this.queues, this.balancesMatching);
-
-  final ReviewQueues queues;
-  final int balancesMatching;
-}
-
-Future<_HomeReviewData> _loadHomeReview() async {
-  ReviewQueues queues = await loadReviewQueues(database);
-  int matching = 0;
-  if (queues.badgeCount == 0) {
-    for (ReviewAccountQueue q in queues.queues) {
-      BalanceCheckData balance = await loadBalanceCheck(database, q.account);
-      if (balance.check.kind == BalanceCheckKind.ok) matching++;
-    }
-  }
-  return _HomeReviewData(queues, matching);
-}
-
-class _HomePageReviewQueueState extends State<HomePageReviewQueue> {
-  _HomeReviewData? data;
-
-  late final ExternalReviewWatch<_HomeReviewData> watch = ExternalReviewWatch(
-    load: _loadHomeReview,
-    onData: (loaded) {
-      if (mounted) setState(() => data = loaded);
-    },
-    alsoWatch: [
-      database.externalSources,
-      database.externalBalances,
-      database.externalBalanceOffsets,
-      database.wallets,
-    ],
-  );
-
+class _HomePageReviewQueueState extends State<HomePageReviewQueue>
+    with HomeExternalDataState {
   @override
-  void initState() {
-    super.initState();
-    watch.start();
-  }
-
-  @override
-  void dispose() {
-    watch.dispose();
-    super.dispose();
-  }
+  bool get needsBalanceChecks => false;
 
   /// A card that opens the External Accounts list.
   Widget _shortcut({
@@ -130,7 +86,7 @@ class _HomePageReviewQueueState extends State<HomePageReviewQueue> {
 
   @override
   Widget build(BuildContext context) {
-    _HomeReviewData? home = data;
+    HomeExternalData? home = externalData;
     if (home == null) return SizedBox.shrink();
     ReviewQueues loaded = home.queues;
     if (loaded.queues.isEmpty) return _shortcut(
@@ -140,7 +96,9 @@ class _HomePageReviewQueueState extends State<HomePageReviewQueue> {
       subtitle: "review-home-link-description".tr(),
     );
     if (loaded.badgeCount == 0) {
-      int matching = home.balancesMatching;
+      int matching = home.checks!.values
+          .where((check) => check.kind == BalanceCheckKind.ok)
+          .length;
       return _shortcut(
         key: const ValueKey("home-review-queue-clear"),
         icon: Icons.check_circle_outline_rounded,

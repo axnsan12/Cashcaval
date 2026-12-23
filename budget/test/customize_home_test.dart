@@ -296,7 +296,7 @@ void main() {
       expect(find.text("homepage-banner"), findsOneWidget);
       expect(find.byTooltip("show-on-home"), findsOneWidget);
       // Every enabled section has a remove button; the banner has none.
-      expect(find.byTooltip("hide-from-home"), findsNWidgets(15));
+      expect(find.byTooltip("hide-from-home"), findsNWidgets(16));
       // The default order ends with Heatmap, then Transactions List, so the
       // removed Heatmap moving below means it sits in the second list.
       double transactionsListTop = top(tester, "transactions-list");

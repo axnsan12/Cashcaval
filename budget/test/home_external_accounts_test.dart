@@ -1,0 +1,486 @@
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart' show getWordedDateShort;
+import 'package:budget/pages/addButton.dart';
+import 'package:budget/pages/editHomePage.dart';
+import 'package:budget/pages/external/externalAccountPage.dart';
+import 'package:budget/pages/external/externalAccountsPage.dart';
+import 'package:budget/pages/external/linkExternalAccountSheet.dart';
+import 'package:budget/pages/homePage/homeExternalData.dart';
+import 'package:budget/pages/homePage/homePageExternalAccounts.dart';
+import 'package:budget/pages/homePage/homePageReviewQueue.dart';
+import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
+import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/accountCard.dart';
+import 'package:budget/widgets/walletEntry.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+
+import 'helpers/matching_fixture.dart';
+import 'helpers/review_harness.dart';
+import 'helpers/settle_io.dart';
+import 'helpers/statement_harness.dart' show setUpStatementTests;
+import 'helpers/widget_harness.dart';
+
+// The external accounts as a home section (EA-58, docs/features/external-accounts.md §5.1), on the
+// fixture's "Northbank card" and accounts linked next to it. Data is invented.
+
+const Key linkKey = ValueKey("home-external-account-link");
+
+Finder cardOf(String accountPk) => find.byKey(ValueKey("home-external-account-" + accountPk));
+
+// The balance text of a card, with the no-break spaces of money formats turned into plain ones.
+Finder textIn(Finder card, String text) => find.descendant(
+      of: card,
+      matching: find.byWidgetPredicate((w) =>
+          w is Text && (w.data ?? "").replaceAll("\u00a0", " ").contains(text)),
+    );
+
+// The data that a home section of `type` shows.
+HomeExternalData? dataOf(WidgetTester tester, Type type) =>
+    (tester.state(find.byType(type)) as HomeExternalDataState).externalData;
+
+// Counts how often the home sections load their data: each load lists the external accounts once.
+class HomeLoads extends QueryInterceptor {
+  int count = 0;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+      QueryExecutor executor, String statement, List<Object?> args) {
+    if (statement.contains('FROM "external_accounts" ORDER BY')) count++;
+    return executor.runSelect(statement, args);
+  }
+}
+
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+
+  setUpAll(() async {
+    await setUpStatementTests();
+    await loadAppFonts();
+  });
+
+  Future<void> pumpSection(
+    WidgetTester tester, {
+    double textScale = 1,
+    Size size = const Size(400, 1200),
+    Widget section = const HomePageExternalAccounts(),
+    Finder? until,
+  }) async {
+    await pumpAndPush(
+      tester,
+      Scaffold(body: ListView(children: [section])),
+      textScale: textScale,
+      size: size,
+    );
+    await settleIo(tester, until: appears(until ?? find.byKey(linkKey)));
+  }
+
+  // Links a second external account, to the Savings account.
+  Future<ExternalAccount> linkSavings(MatchingFixture f, {String name = "Meridian Savings"}) =>
+      f.db.externalAccountsDao.createAccount(
+        walletPk: "savings",
+        currency: "ron",
+        name: name,
+        kind: ExternalAccountKind.bankAccount,
+        matchFrom: daysAgo(60),
+      );
+
+  Future<void> read(MatchingFixture f, String accountPk, double amount, {int minutesAgo = 5}) =>
+      f.db.externalAccountsDao.saveReading(
+        accountPk: accountPk,
+        amount: amount,
+        referenceDate: DateTime.now().subtract(Duration(minutes: minutesAgo)),
+      );
+
+  testWidgets('a matching account shows its balance and that it matches', (tester) async {
+    MatchingFixture f = await openReviewFixture(tester);
+    ExternalAccount savings = await dbWork(tester, () async {
+      ExternalAccount a = await linkSavings(f);
+      await f.cashcaval("salary", "Salary", 1250.50, daysAgo(3), wallet: "savings");
+      await read(f, a.externalAccountPk, 1250.50);
+      return a;
+    });
+    await pumpSection(tester);
+    Finder card = cardOf(savings.externalAccountPk);
+    expect(textIn(card, "Meridian Savings"), findsOneWidget);
+    expect(textIn(card, "1,250.50"), findsOneWidget);
+    expect(textIn(card, "Balance matches"), findsOneWidget);
+    // External accounts have no color of their own.
+    AccountCard shown = tester
+        .widget(find.descendant(of: card, matching: find.byType(AccountCard)));
+    expect(shown.color, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a balance that differs shows by how much', (tester) async {
+    MatchingFixture f = await openReviewFixture(tester);
+    ExternalAccount savings = await dbWork(tester, () async {
+      ExternalAccount a = await linkSavings(f);
+      await f.cashcaval("salary", "Salary", 1250.50, daysAgo(3), wallet: "savings");
+      await read(f, a.externalAccountPk, 1200.50);
+      return a;
+    });
+    await pumpSection(tester);
+    Finder card = cardOf(savings.externalAccountPk);
+    expect(textIn(card, "1,200.50"), findsOneWidget);
+    expect(textIn(card, "Balance differs by"), findsOneWidget);
+    expect(textIn(card, "50.00"), findsOneWidget);
+  });
+
+  testWidgets('rows to review come before the balance check', (tester) async {
+    MatchingFixture f = await openReviewFixture(tester);
+    await dbWork(tester, () async {
+      await f.notify([
+        MatchingFixture.row(daysAgo(3), -31.00, "BAKERY ROSE"),
+        MatchingFixture.row(daysAgo(2), -77.77, "NO SUCH SHOP"),
+      ]);
+      await f.run();
+      await read(f, f.accountPk, -108.77);
+    });
+    await pumpSection(tester);
+    Finder card = cardOf(f.accountPk);
+    expect(textIn(card, "2 to review"), findsOneWidget);
+    expect(textIn(card, "108.77"), findsOneWidget);
+    expect(textIn(card, "Balance"), findsNothing);
+  });
+
+  testWidgets('an account without a balance says so instead of showing 0', (tester) async {
+    MatchingFixture f = await openReviewFixture(tester);
+    await pumpSection(tester);
+    Finder card = cardOf(f.accountPk);
+    expect(textIn(card, "No balance yet"), findsOneWidget);
+    expect(textIn(card, "No transactions yet"), findsOneWidget);
+    expect(find.descendant(of: card, matching: find.byType(AmountAccount)), findsNothing);
+    expect(textIn(card, "0"), findsNothing);
+  });
+
+  testWidgets('an old balance shows its day', (tester) async {
+    MatchingFixture f = await openReviewFixture(tester);
+    DateTime end = daysAgo(40);
+    ExternalAccount savings = await dbWork(tester, () async {
+      ExternalAccount a = await linkSavings(f);
+      await f.db.into(f.db.externalBalances).insert(ExternalBalancesCompanion.insert(
+            externalAccountFk: a.externalAccountPk,
+            type: ExternalBalanceType.closingBooked,
+            amount: 640,
+            referenceDate: end,
+          ));
+      return a;
+    });
+    await pumpSection(tester);
+    Finder card = cardOf(savings.externalAccountPk);
+    expect(textIn(card, "640"), findsOneWidget);
+    expect(
+        textIn(
+            card,
+            "Balance from " +
+                getWordedDateShort(end,
+                    includeYear: end.year != DateTime.now().year, showTodayTomorrow: false)),
+        findsOneWidget);
+  });
+
+  testWidgets('a tap opens the page of that external account', (tester) async {
+    MatchingFixture f = await openReviewFixture(tester);
+    ExternalAccount savings = await dbWork(tester, () => linkSavings(f));
+    await pumpSection(tester);
+    await tester.tap(cardOf(savings.externalAccountPk));
+    await settleIo(tester, until: appears(find.byType(ExternalAccountPage)));
+    expect(tester.widget<ExternalAccountPage>(find.byType(ExternalAccountPage)).externalAccountPk,
+        savings.externalAccountPk);
+  });
+
+  testWidgets('without an external account, the section takes no space', (tester) async {
+    MatchingFixture f = await openReviewFixture(tester);
+    await dbWork(tester, () => f.db.externalAccountsDao.unlinkAccount(f.accountPk));
+    Finder section = find.byType(HomePageExternalAccounts);
+    // Something above it, as on the home page: the test finders skip a list item without height.
+    await pumpSection(
+      tester,
+      until: section,
+      section: const Column(children: [Text("Accounts"), HomePageExternalAccounts()]),
+    );
+    await settleIo(tester, until: () async => dataOf(tester, HomePageExternalAccounts) != null);
+    expect(dataOf(tester, HomePageExternalAccounts), isNotNull);
+    expect(find.byKey(linkKey), findsNothing);
+    expect(tester.getSize(section).height, 0);
+    // The first link brings the row, and unlinking takes it away again.
+    ExternalAccount savings = await dbWork(tester, () => linkSavings(f));
+    await settleIo(tester, until: appears(cardOf(savings.externalAccountPk)));
+    expect(find.byKey(linkKey), findsOneWidget);
+    expect(tester.getSize(section).height, greaterThan(0));
+    await dbWork(
+        tester, () => f.db.externalAccountsDao.unlinkAccount(savings.externalAccountPk));
+    await settleIo(tester, until: disappears(find.byKey(linkKey)));
+    expect(tester.getSize(section).height, 0);
+  });
+
+  testWidgets('the last card links another account', (tester) async {
+    await openReviewFixture(tester);
+    await pumpSection(tester);
+    await tester.ensureVisible(find.byKey(linkKey));
+    await tester.tap(find.byType(AddButton));
+    await settleIo(tester, until: appears(find.text("Savings")));
+    // The account that has an external account already isn't offered.
+    expect(find.text("Card"), findsNothing);
+    await tester.tap(find.text("Savings"));
+    await settleIo(tester, until: appears(find.byType(LinkExternalAccountSheet)));
+    expect(find.byType(LinkExternalAccountSheet), findsOneWidget);
+  });
+
+  testWidgets('the row follows links, renames and unlinks', (tester) async {
+    MatchingFixture f = await openReviewFixture(tester);
+    await pumpSection(tester);
+    expect(find.byType(HomeExternalAccountCard), findsOneWidget);
+    ExternalAccount savings = await dbWork(tester, () => linkSavings(f));
+    await settleIo(tester, until: appears(cardOf(savings.externalAccountPk)));
+    expect(find.byType(HomeExternalAccountCard), findsNWidgets(2));
+    // The link card stays last.
+    expect(tester.getRect(find.byKey(linkKey)).left,
+        greaterThanOrEqualTo(tester.getRect(cardOf(savings.externalAccountPk)).right));
+    await dbWork(tester,
+        () => f.db.externalAccountsDao.updateAccount(savings.copyWith(name: "Meridian Joint")));
+    await settleIo(tester, until: appears(find.text("Meridian Joint")));
+    expect(find.text("Meridian Savings"), findsNothing);
+    await dbWork(tester, () => f.db.externalAccountsDao.unlinkAccount(f.accountPk));
+    await settleIo(tester, until: disappears(cardOf(f.accountPk)));
+    expect(find.byType(HomeExternalAccountCard), findsOneWidget);
+  });
+
+  testWidgets('an archived account keeps its external account off the home page', (tester) async {
+    MatchingFixture f = await openReviewFixture(tester);
+    ExternalAccount savings = await dbWork(tester, () => linkSavings(f));
+    AllWallets archived = AllWallets(list: reviewWallets.list, indexedByPk: {
+      ...reviewWallets.indexedByPk,
+      "card": reviewWallets.indexedByPk["card"]!.copyWith(archived: true),
+    });
+    await pumpSection(
+      tester,
+      section: Provider<AllWallets>.value(value: archived, child: const HomePageExternalAccounts()),
+    );
+    expect(cardOf(f.accountPk), findsNothing);
+    expect(cardOf(savings.externalAccountPk), findsOneWidget);
+  });
+
+  testWidgets('rebuilding the home page does not load the accounts again', (tester) async {
+    await openReviewFixture(tester);
+    late StateSetter rebuild;
+    await pumpSection(
+      tester,
+      section: StatefulBuilder(builder: (context, setState) {
+        rebuild = setState;
+        // The home page builds a new widget each time, so this one isn't const either.
+        return HomePageExternalAccounts(key: ValueKey("section"));
+      }),
+    );
+    HomeExternalData? before = dataOf(tester, HomePageExternalAccounts);
+    for (int i = 0; i < 5; i++) {
+      rebuild(() {});
+      await settleIo(tester, rounds: 3);
+    }
+    expect(before, isNotNull);
+    expect(dataOf(tester, HomePageExternalAccounts), same(before));
+  });
+
+  const Map<String, List<Widget>> sectionOrders = {
+    'the review queue above the external accounts': [
+      HomePageReviewQueue(),
+      HomePageExternalAccounts(),
+    ],
+    'the external accounts above the review queue': [
+      HomePageExternalAccounts(),
+      HomePageReviewQueue(),
+    ],
+    'only the external accounts': [HomePageExternalAccounts()],
+    'only the review queue': [HomePageReviewQueue()],
+  };
+  for (MapEntry<String, List<Widget>> order in sectionOrders.entries) {
+    testWidgets('opening the home page loads once with ${order.key}', (tester) async {
+      HomeLoads loads = HomeLoads();
+      MatchingFixture f = await openReviewFixture(tester, interceptor: loads);
+      await dbWork(tester, () async {
+        await f.notify([MatchingFixture.row(daysAgo(2), -77.77, "NO SUCH SHOP")]);
+        await f.run();
+        await read(f, f.accountPk, -77.77);
+      });
+      loads.count = 0;
+      await pumpSection(
+        tester,
+        until: find.textContaining("1 to review"),
+        section: Column(children: order.value),
+      );
+      // A second load would follow the first one at once.
+      await settleIo(tester, rounds: 10);
+      expect(loads.count, 1);
+      if (order.value.any((section) => section is HomePageExternalAccounts)) {
+        expect(textIn(cardOf(f.accountPk), "77.77"), findsOneWidget);
+      }
+    });
+  }
+
+  testWidgets('shares one load with the review queue section', (tester) async {
+    MatchingFixture f = await openReviewFixture(tester);
+    await dbWork(tester, () async {
+      await f.notify([MatchingFixture.row(daysAgo(2), -77.77, "NO SUCH SHOP")]);
+      await f.run();
+      await read(f, f.accountPk, -77.77);
+    });
+    bool showCards = false;
+    late StateSetter update;
+    await pumpSection(
+      tester,
+      until: find.byKey(const ValueKey("home-review-queue")),
+      section: StatefulBuilder(builder: (context, setState) {
+        update = setState;
+        return Column(children: [
+          HomePageReviewQueue(),
+          if (showCards) HomePageExternalAccounts(),
+        ]);
+      }),
+    );
+    // The review queue alone doesn't need the balances while rows wait for review.
+    expect(dataOf(tester, HomePageReviewQueue)!.checks, isNull);
+    update(() => showCards = true);
+    // The amount counts up to its value.
+    await settleIo(tester, until: appears(textIn(cardOf(f.accountPk), "77.77")));
+    expect(textIn(cardOf(f.accountPk), "1 to review"), findsOneWidget);
+    expect(dataOf(tester, HomePageExternalAccounts), same(dataOf(tester, HomePageReviewQueue)));
+
+    // A change reaches both.
+    await dbWork(tester, () async {
+      await f.notify([MatchingFixture.row(daysAgo(1), -12, "CORNER KIOSK")]);
+      await f.run();
+    });
+    await settleIo(tester, until: appears(textIn(cardOf(f.accountPk), "2 to review")));
+    expect(find.text("2 to review"), findsNWidgets(2));
+    expect(dataOf(tester, HomePageExternalAccounts), same(dataOf(tester, HomePageReviewQueue)));
+
+    // The review queue goes on by itself after the cards are switched off.
+    update(() => showCards = false);
+    await dbWork(tester, () async {
+      await f.notify([MatchingFixture.row(daysAgo(1), -13, "CORNER BAKERY")]);
+      await f.run();
+    });
+    await settleIo(tester, until: appears(find.text("3 to review")));
+    expect(find.text("3 to review"), findsOneWidget);
+  });
+
+  for (double textScale in [0.72, 1.0, 1.3, 1.5, 2.0]) {
+    testWidgets('the cards match the account cards at text scale $textScale', (tester) async {
+      MatchingFixture f = await openReviewFixture(tester);
+      ExternalAccount savings = await dbWork(tester, () async {
+        ExternalAccount a = await linkSavings(f,
+            name: "Meridian International Premium Savings Account for the Whole Family");
+        await f.db.update(f.db.wallets).write(const WalletsCompanion(
+            homePageWidgetDisplay: Value([HomePageWidgetDisplay.WalletSwitcher])));
+        await f.cashcaval("salary", "Salary", 1234567.89, daysAgo(3), wallet: "savings");
+        await read(f, a.externalAccountPk, 1234000.12);
+        return a;
+      });
+      await pumpSection(
+        tester,
+        textScale: textScale,
+        size: const Size(360, 1200),
+        section: ListenableProvider<SelectedWalletPk>.value(
+          value: SelectedWalletPk(selectedWalletPk: "cash"),
+          child: Column(children: [HomePageWalletSwitcher(), HomePageExternalAccounts()]),
+        ),
+      );
+      await settleIo(tester, until: appears(find.byType(WalletEntry)));
+      expect(tester.takeException(), isNull);
+
+      Rect wallet = tester.getRect(find.byType(WalletEntry).first);
+      Rect external = tester.getRect(cardOf(f.accountPk));
+      Rect long = tester.getRect(cardOf(savings.externalAccountPk));
+      Rect link = tester.getRect(find.byKey(linkKey));
+      Color? colorOf(Finder card) => tester
+          .widget<AccountCard>(find.descendant(of: card, matching: find.byType(AccountCard)))
+          .color;
+      expect(colorOf(find.byType(WalletEntry).first), isNotNull);
+      expect(colorOf(cardOf(f.accountPk)), isNull);
+      expect(external.left, wallet.left);
+      expect(external.height, wallet.height);
+      expect(long.height, wallet.height);
+      expect(link.height, wallet.height);
+      expect(long.top, external.top);
+      // A long name is cut off, and a long amount or status shrinks, so a card never fills the
+      // screen: part of the next one shows beside it.
+      expect(long.width, lessThanOrEqualTo(360 - 48));
+      Finder status = textIn(cardOf(savings.externalAccountPk), "Balance differs by");
+      for (Finder line in [
+        find.descendant(
+            of: cardOf(savings.externalAccountPk), matching: find.byType(AmountAccount)),
+        status,
+      ]) {
+        Rect shown = tester.getRect(line);
+        expect(shown.left, closeTo(long.left + 26, 0.5));
+        expect(shown.right, lessThanOrEqualTo(long.right - 26 + 0.5));
+      }
+      RenderParagraph paragraph = tester.renderObject(
+          find.descendant(of: status, matching: find.byType(RichText)));
+      expect(paragraph.didExceedMaxLines, isFalse);
+      // At the normal text size, everything keeps its full size.
+      if (textScale <= 1) {
+        expect(tester.getRect(status).width, closeTo(tester.getSize(status).width, 0.01));
+      }
+      // The link card's label fits inside it.
+      Rect label = tester.getRect(find.text("Link External Account"));
+      expect(label.left, greaterThanOrEqualTo(link.left + 6));
+      expect(label.right, lessThanOrEqualTo(link.right - 6));
+      expect(label.bottom, lessThanOrEqualTo(link.bottom));
+    });
+  }
+
+  group('Edit Home', () {
+    Future<void> pumpEditHome(WidgetTester tester, Size size) async {
+      await pumpAndPush(tester, EditHomePage(), size: size);
+      await settleIo(tester, until: appears(find.text("External Accounts")));
+    }
+
+    Finder row() => find.ancestor(
+        of: find.text("External Accounts"), matching: find.byType(HomePageEditRowEntry));
+    Finder toggle(String tooltip) =>
+        find.descendant(of: row(), matching: find.byTooltip(tooltip));
+
+    testWidgets('switches the section off and on', (tester) async {
+      await openReviewFixture(tester);
+      await pumpEditHome(tester, const Size(400, 2400));
+      await tester.ensureVisible(row());
+      await tester.tap(toggle("Hide from Home"));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(appStateSettings["showExternalAccounts"], isFalse);
+      expect(appStateSettings["showExternalAccountsFullScreen"], isTrue);
+      await tester.ensureVisible(row());
+      await tester.tap(toggle("Show on Home"));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(appStateSettings["showExternalAccounts"], isTrue);
+      await tester.tap(find.text("External Accounts"));
+      await settleIo(tester, until: appears(find.byType(ExternalAccountsPage)));
+      expect(find.byType(ExternalAccountsPage), findsOneWidget);
+    });
+
+    testWidgets('switches the double column layout by itself', (tester) async {
+      await openReviewFixture(tester);
+      await pumpEditHome(tester, const Size(1400, 2400));
+      await tester.ensureVisible(row());
+      await tester.tap(toggle("Hide from Home"));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(appStateSettings["showExternalAccountsFullScreen"], isFalse);
+      expect(appStateSettings["showExternalAccounts"], isTrue);
+    });
+
+    testWidgets('an order with a section this version does not know still opens', (tester) async {
+      await openReviewFixture(tester);
+      appStateSettings["homePageOrder"] = [
+        "wallets",
+        "somethingNew",
+        ...List<String>.from(appStateSettings["homePageOrder"]).skip(1),
+      ];
+      await pumpEditHome(tester, const Size(400, 2400));
+      expect(row(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}

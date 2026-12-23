@@ -117,8 +117,7 @@ void main() {
       appStateSettings = withReviewQueueHomeDefault(stored, defaults);
       fixHomePageOrder(defaults, "homePageOrder");
       List<String> order = List<String>.from(appStateSettings["homePageOrder"]);
-      expect(order, contains("reviewQueue"));
-      expect(order.indexOf("reviewQueue"), order.indexOf("wallets") + 1);
+      expect(order.sublist(1, 4), ["wallets", "externalAccounts", "reviewQueue"]);
       expect(appStateSettings["showReviewQueue"], isFalse);
     });
   });
@@ -149,23 +148,31 @@ void main() {
       expect(settings["homePageOrder"], contains("reviewQueue"));
     });
 
-    test('an update on a customized layout keeps it', () async {
+    test('an update on a customized layout with accounts adds the review queue', () async {
       Map<String, dynamic> stored = homeLayout701();
       stored["showPieChart"] = true;
       Map<String, dynamic> settings = await load(stored);
-      expect(settings["showReviewQueue"], isFalse);
+      expect(settings["showReviewQueue"], isTrue);
       expect(settings["showPinnedTransactions"], isTrue);
       expect(settings["showPieChart"], isTrue);
+    });
+
+    test('an update on a layout without accounts keeps it', () async {
+      Map<String, dynamic> stored = homeLayout701();
+      stored["showWalletSwitcher"] = false;
+      Map<String, dynamic> settings = await load(stored);
+      expect(settings["showReviewQueue"], isFalse);
+      expect(settings["showPinnedTransactions"], isTrue);
     });
 
     test('the choice made on the first start stays on later starts', () async {
       Map<String, dynamic> stored = homeLayout701();
       stored["showPieChart"] = true;
       Map<String, dynamic> first = await load(stored);
-      // The user switches the section on in Customize home, and the app starts again.
-      first["showReviewQueue"] = true;
+      // The user switches the section off in Customize home, and the app starts again.
+      first["showReviewQueue"] = false;
       Map<String, dynamic> second = await load(first);
-      expect(second["showReviewQueue"], isTrue);
+      expect(second["showReviewQueue"], isFalse);
       expect(second["showPinnedTransactions"], isTrue);
     });
   });

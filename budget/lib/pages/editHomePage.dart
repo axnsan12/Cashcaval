@@ -12,6 +12,7 @@ import 'package:budget/pages/homePage/homePageNetWorth.dart';
 import 'package:budget/pages/homePage/homePageObjectives.dart';
 import 'package:budget/pages/homePage/homePageUpcomingTransactions.dart';
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
+import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/pinnedTransactionsPage.dart';
 import 'package:budget/pages/settingsPage.dart';
@@ -145,6 +146,20 @@ class _EditHomePageState extends State<EditHomePage> {
                 ),
                 useCustomController: true,
               );
+            },
+          ),
+          "externalAccounts": EditHomePageItem(
+            icon: appStateSettings["outlinedIcons"]
+                ? Icons.account_balance_outlined
+                : Icons.account_balance_rounded,
+            name: "external-accounts".tr(),
+            isEnabled:
+                isHomeScreenSectionEnabled(context, "showExternalAccounts"),
+            onSwitched: (value) {
+              switchHomeScreenSection(context, "showExternalAccounts", value);
+            },
+            onTap: () {
+              pushRoute(context, ExternalAccountsPage());
             },
           ),
           "budgets": EditHomePageItem(

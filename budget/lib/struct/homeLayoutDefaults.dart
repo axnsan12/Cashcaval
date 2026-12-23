@@ -1,5 +1,5 @@
-// How the review queue became a default home section in place of Pinned
-// transactions, for settings stored before the section existed.
+// How the review queue and the external accounts became default home sections,
+// for settings stored before the sections existed.
 
 /// The default section orders of version 7.0.1, the last one without the review
 /// queue. They are lists of their own, so a section added to the defaults
@@ -123,4 +123,50 @@ bool _isUntouchedHomeLayout(Map<String, dynamic> stored) {
   }
   return _homeSections701.entries.every((before) =>
       stored[before.key] == null || stored[before.key] == before.value);
+}
+
+/// Returns the stored settings with the External accounts section in the home
+/// layouts. Settings that already have the section stay as they are.
+///
+/// Each of the two layouts that shows the accounts, as cards or as a list, gets
+/// the section directly under them. It gets the review queue too when it doesn't
+/// show it yet: under the external accounts on the phone, and in its own place
+/// in the double column layout, where it starts in the right column. A review
+/// queue that is shown stays where it is. A layout without accounts doesn't
+/// change, so the section starts switched off in it. [defaults] are the current
+/// defaults.
+Map<String, dynamic> withExternalAccountsHomeDefault(
+    Map<String, dynamic> stored, Map<String, dynamic> defaults) {
+  if (stored["showExternalAccounts"] != null) return stored;
+  Map<String, dynamic> migrated = {...stored};
+  for (String layout in ["", "FullScreen"]) {
+    dynamic settingOf(String key) => stored[key + layout] ?? defaults[key + layout];
+    String? accounts = settingOf("showWalletSwitcher") == true
+        ? "wallets"
+        : settingOf("showWalletList") == true
+            ? "walletsList"
+            : null;
+    migrated["showExternalAccounts" + layout] = accounts != null;
+    if (accounts == null) continue;
+    bool showsQueue = settingOf("showReviewQueue") == true;
+    migrated["showReviewQueue" + layout] = true;
+    migrated["homePageOrder" + layout] = _withSectionsAfter(
+      [for (dynamic section in settingOf("homePageOrder")) section.toString()],
+      accounts,
+      ["externalAccounts", if (!showsQueue && layout == "") "reviewQueue"],
+    );
+  }
+  return migrated;
+}
+
+/// Returns `order` with `sections` moved or added right after `before`. Without
+/// `before` in it, the order stays as it is.
+List<String> _withSectionsAfter(
+    List<String> order, String before, List<String> sections) {
+  if (!order.contains(before)) return order;
+  List<String> moved = [
+    for (String section in order)
+      if (!sections.contains(section)) section,
+  ];
+  return moved..insertAll(moved.indexOf(before) + 1, sections);
 }

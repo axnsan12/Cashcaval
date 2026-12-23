@@ -460,6 +460,23 @@ List<Widget> balanceResultLines(BuildContext context, BalanceCheckData data) {
   }
 }
 
+// Returns the one-line state of a check with its color: matches, differs, or timing. Returns null while
+// the account can't be checked.
+(String, Color)? balanceCheckLineOf(
+  BuildContext context,
+  ExternalAccount account,
+  BalanceCheck check,
+) {
+  if (check.kind == BalanceCheckKind.cantCheck) return null;
+  String amount = balanceDifferenceMoney(context, account, check.difference);
+  String text = switch (check.kind) {
+    BalanceCheckKind.ok => "balance-line-matches".tr(),
+    BalanceCheckKind.timing => "balance-line-timing".tr(args: [amount]),
+    _ => "balance-line-differs".tr(args: [amount]),
+  };
+  return (text, _resultColor(context, check.kind));
+}
+
 // The balance's one-line state on the account's cards: matches, differs, or timing. While the
 // account can't be checked, `fallback` shows instead.
 class BalanceCheckLine extends StatelessWidget {
@@ -479,24 +496,14 @@ class BalanceCheckLine extends StatelessWidget {
     return BalanceCheckWatch(
       accountPk: account.externalAccountPk,
       builder: (context, data) {
-        BalanceCheck? check = data?.check;
-        String text = fallback;
-        Color color = externalSecondaryText(context);
-        if (check != null && check.kind != BalanceCheckKind.cantCheck) {
-          color = _resultColor(context, check.kind);
-          String amount = balanceDifferenceMoney(context, account, check.difference);
-          text = switch (check.kind) {
-            BalanceCheckKind.ok => "balance-line-matches".tr(),
-            BalanceCheckKind.timing => "balance-line-timing".tr(args: [amount]),
-            _ => "balance-line-differs".tr(args: [amount]),
-          };
-        }
+        (String, Color)? line =
+            data == null ? null : balanceCheckLineOf(context, account, data.check);
         return TextFont(
           key: const ValueKey("balance-check-line"),
-          text: text,
+          text: line?.$1 ?? fallback,
           fontSize: fontSize,
           maxLines: 3,
-          textColor: color,
+          textColor: line?.$2 ?? externalSecondaryText(context),
         );
       },
     );

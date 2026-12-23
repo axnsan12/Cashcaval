@@ -182,7 +182,8 @@ void main() {
       fixHomePageOrder(defaults, "homePageOrder");
       fixHomePageOrder(defaults, "homePageOrderFullScreen");
       List<String> order = List<String>.from(appStateSettings["homePageOrder"]);
-      expect(order.sublist(0, 3), ["wallets", "reviewQueue", "pinnedTransactions"]);
+      expect(order.sublist(0, 4),
+          ["wallets", "externalAccounts", "reviewQueue", "pinnedTransactions"]);
       List<String> fullScreen =
           List<String>.from(appStateSettings["homePageOrderFullScreen"]);
       expect(fullScreen.indexOf("pinnedTransactions"),

@@ -19,9 +19,13 @@ class MatchingFixture {
 
   String get accountPk => account.externalAccountPk;
 
-  Future<void> setUp({DateTime? matchFrom, bool autoLink = true}) async {
+  // Opens the database and fills it. An `interceptor` sees every query.
+  Future<void> setUp(
+      {DateTime? matchFrom, bool autoLink = true, QueryInterceptor? interceptor}) async {
     await loadTestSettings({"selectedWalletPk": "card"});
-    db = FinanceDatabase(NativeDatabase.memory());
+    QueryExecutor executor = NativeDatabase.memory();
+    if (interceptor != null) executor = executor.interceptWith(interceptor);
+    db = FinanceDatabase(executor);
     global.database = db;
     int order = 0;
     for ((String, String, String) w in [

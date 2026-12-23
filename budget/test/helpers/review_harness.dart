@@ -4,6 +4,7 @@ import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/struct/external/newRowAsks.dart' show NewRowNotifier;
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
+import 'package:drift/drift.dart' show QueryInterceptor;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -73,9 +74,13 @@ Future<void> settleLong(WidgetTester tester, {int rounds = 14}) async {
 
 // Sets up the fixture in the test's database, with Match from 60 days back, and closes it after the
 // test.
-Future<MatchingFixture> openReviewFixture(WidgetTester tester) async {
+Future<MatchingFixture> openReviewFixture(
+  WidgetTester tester, {
+  QueryInterceptor? interceptor,
+}) async {
   MatchingFixture f = MatchingFixture();
-  await tester.runAsync(() => f.setUp(matchFrom: daysAgo(60)));
+  await tester.runAsync(
+      () => f.setUp(matchFrom: daysAgo(60), interceptor: interceptor));
   addTearDown(() async {
     await tester.pumpWidget(Container());
     await tester.pump(const Duration(seconds: 1));

@@ -81,6 +81,8 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "homePageTransactionsListIncomeAndExpenseOnly": true,
     "showWalletSwitcher": true,
     "showWalletSwitcherFullScreen": true,
+    "showExternalAccounts": true,
+    "showExternalAccountsFullScreen": true,
     // The review queue takes the place Pinned Transactions had among the
     // default sections. While nothing waits for review it links to the
     // External Accounts list.
@@ -123,6 +125,7 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "showOverdueTransactionsWarning": true,
     "homePageOrder": [
       "wallets",
+      "externalAccounts",
       "reviewQueue",
       "pinnedTransactions",
       "walletsList",
@@ -141,6 +144,7 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     ],
     "homePageOrderFullScreen": [
       "wallets",
+      "externalAccounts",
       "walletsList",
       "budgets",
       "ORDER:LEFT",

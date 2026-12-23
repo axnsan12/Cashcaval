@@ -2,6 +2,8 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/external/decisions.dart' show ExternalConflict;
+import 'package:budget/struct/external/linkState.dart' show AccountLinkState;
+import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
@@ -145,5 +147,53 @@ void main() {
     expect(many.queues.single.kindHints,
         {for (int i = 0; i < 25; i++) "refund$i": "refund"});
     expect(manySelects, selects);
+  });
+
+  // The home page checks each balance with the links that its queue has read already, so the check must
+  // come out the same as one that reads them itself.
+  test("the balance check is the same with the links that the queue read", () async {
+    MatchingFixture f = await accountOf(3);
+    Future<void> decide(String pk, ExternalDecisionKind kind, [CashcavalEntryRef? entry]) =>
+        f.db.into(f.db.externalMatchDecisions).insert(ExternalMatchDecisionsCompanion.insert(
+              externalTransactionFk: pk,
+              externalAccountFk: f.accountPk,
+              kind: kind,
+              entryRef: Value(entry),
+            ));
+    await decide("refund0", ExternalDecisionKind.ignored);
+    await decide("receipt1", ExternalDecisionKind.confirmed,
+        CashcavalEntryRef(compositePk: "receipt1"));
+    await decide("kiosk1", ExternalDecisionKind.confirmed,
+        CashcavalEntryRef(transactionPk: "deleted"));
+    await (f.db.update(f.db.externalTransactions)
+          ..where((x) => x.externalTransactionPk.equals("abroad2")))
+        .write(ExternalTransactionsCompanion(status: Value(ExternalRowStatus.voided)));
+    await f.db.externalAccountsDao
+        .saveReading(accountPk: f.accountPk, amount: -695.2, referenceDate: day(4));
+
+    ReviewAccountQueue q = (await loadReviewQueues(f.db)).queues.single;
+    Future<BalanceCheckData> load(AccountLinkState? links) =>
+        loadBalanceCheck(f.db, q.account, now: day(5), linkState: links);
+    List<Object?> facts(BalanceCheckData data) => [
+          data.input.postingDelay,
+          for (ExternalRowInput x in data.input.externals)
+            (x.key, x.amount, x.eventDate, x.bookingDate, x.status, x.confirmed, x.onlyNotified,
+                x.linkKey),
+          data.check.kind,
+          data.check.bank,
+          data.check.cashcaval,
+          data.check.anchor,
+          for (List<BalanceCandidate> set in data.check.explanations)
+            [for (BalanceCandidate c in set) (c.kind, c.effect, c.externalKeys.join(), c.entryKey)],
+          data.check.timingRows,
+          data.check.unmatchedExternals,
+          data.check.unmatchedCashcaval,
+        ];
+    BalanceCheckData own = await load(null);
+    expect(own.input.externals, hasLength(3 * 7));
+    expect(own.check.kind, BalanceCheckKind.difference);
+    expect({for (ExternalRowInput x in own.input.externals) if (x.linkKey != null) x.key},
+        {"linked0", "linked1", "linked2", "receipt1"});
+    expect(facts(await load(q.queue.state)), facts(own));
   });
 }

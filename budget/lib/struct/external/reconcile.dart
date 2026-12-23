@@ -961,9 +961,10 @@ Future<BalanceCheckData> loadBalanceCheck(
   FinanceDatabase db,
   ExternalAccount account, {
   DateTime? now,
+  AccountLinkState? linkState,
 }) async {
   String accountPk = account.externalAccountPk;
-  AccountLinkState state = await loadLinkState(db, account);
+  AccountLinkState state = linkState ?? await loadLinkState(db, account);
   List<ExternalBalance> stored = await (db.select(db.externalBalances)
         ..where((b) => b.externalAccountFk.equals(accountPk)))
       .get();
