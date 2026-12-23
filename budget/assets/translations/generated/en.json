@@ -2693,7 +2693,6 @@
   "eb-accounts-intro": "{} shares these accounts until {}. Choose where each one goes.",
   "eb-accounts-none": "The bank shared no accounts.",
   "eb-accounts-skip": "Don't link",
-  "eb-pick-search": "Search accounts",
   "eb-pick-other-currency": "In {}",
   "eb-accounts-link": "Link and Fetch History",
   "eb-accounts-linking": "Linking…",
@@ -3299,5 +3298,7 @@
   "android-allow-restricted-settings": "Allow restricted settings",
   "guide-restricted-settings-picture": "Picture of Android's App info page for Cashcaval: tap the three dots at the top right, then Allow restricted settings.",
   "changelog-guide-pictures": "Pictures in the Instructions",
-  "changelog-guide-pictures-description": "The guide for moving from Cashew shows which row exports your data, and the help for a greyed out switch shows where Android keeps Allow restricted settings"
+  "changelog-guide-pictures-description": "The guide for moving from Cashew shows which row exports your data, and the help for a greyed out switch shows where Android keeps Allow restricted settings",
+  "changelog-account-picker": "One List of Accounts",
+  "changelog-account-picker-description": "Transactions, transfers, budgets, filters and bank links pick accounts from the same list, which shows their colors and balances. Lists that pick one item have radio buttons, and lists that pick several have checkboxes."
 }

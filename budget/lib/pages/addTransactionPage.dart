@@ -17,7 +17,6 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/addCategoryPage.dart';
 import 'package:budget/pages/addObjectivePage.dart';
-import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/struct/compositeSelection.dart';
 import 'package:budget/struct/compositeTransactions.dart'
@@ -40,6 +39,7 @@ import 'package:budget/struct/upcomingTransactionsFunctions.dart';
 import 'package:budget/struct/uploadAttachment.dart';
 import 'package:budget/widgets/addAttachmentSheet.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
+import 'package:budget/widgets/accountPicker.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
@@ -72,7 +72,6 @@ import 'package:budget/widgets/selectCategory.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
-import 'package:budget/widgets/itemPickerSheet.dart';
 import 'package:budget/widgets/browsableChips.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/saveBottomButton.dart';
@@ -2175,77 +2174,21 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                       enabled: enableDoubleColumn(context),
                       child: Padding(
                         padding: const EdgeInsetsDirectional.only(top: 5),
-                        child: SelectChips(
+                        child: AccountChips(
                           wrapped: enableDoubleColumn(context),
-                          extraWidgetBeforeSticky: true,
-                          allowMultipleSelected: false,
-                          onLongPress: (TransactionWallet wallet) {
-                            pushRoute(
-                              context,
-                              AddWalletPage(
-                                wallet: wallet,
-                                routesToPopAfterDelete:
-                                    RoutesToPopAfterDelete.PreventDelete,
-                              ),
-                            );
-                          },
-                          items: Provider.of<AllWallets>(context).activeWith(selectedWalletPk),
-                          getSelected: (TransactionWallet wallet) {
+                          accounts: Provider.of<AllWallets>(context)
+                              .activeWith(selectedWalletPk),
+                          pickerAccounts: Provider.of<AllWallets>(context).list,
+                          canEdit: true,
+                          addButton: true,
+                          getSelected: (TransactionWallet? wallet) {
                             return getSelectedWallet(listen: false)?.walletPk ==
-                                wallet.walletPk;
+                                wallet?.walletPk;
                           },
-                          onSelected: (TransactionWallet wallet) {
-                            setSelectedWalletPk(wallet.walletPk);
+                          onSelected: (TransactionWallet? wallet) {
+                            if (wallet != null)
+                              setSelectedWalletPk(wallet.walletPk);
                           },
-                          extraWidgetBefore: showsBrowseBox(
-                                  Provider.of<AllWallets>(context)
-                                      .activeWith(selectedWalletPk)
-                                      .length)
-                              ? SelectChipsAddButtonExtraWidget(
-                                  openPage: null,
-                                  onTap: () async {
-                                    dynamic result = await selectWalletPopup(
-                                      context,
-                                      selectedWallet: Provider.of<AllWallets>(
-                                              context,
-                                              listen: false)
-                                          .indexedByPk[selectedWalletPk],
-                                      allowEditWallet: true,
-                                      allowDeleteWallet: false,
-                                    );
-                                    if (result is TransactionWallet) {
-                                      setSelectedWalletPk(result.walletPk);
-                                    }
-                                  },
-                                  iconData: appStateSettings["outlinedIcons"]
-                                      ? Icons.expand_more_outlined
-                                      : Icons.expand_more_rounded,
-                                )
-                              : null,
-                          getCustomBorderColor: (TransactionWallet item) {
-                            return dynamicPastel(
-                              context,
-                              lightenPastel(
-                                HexColor(
-                                  item.colour,
-                                  defaultColor:
-                                      Theme.of(context).colorScheme.primary,
-                                ),
-                                amount: 0.3,
-                              ),
-                              amount: 0.4,
-                            );
-                          },
-                          getLabel: (TransactionWallet wallet) {
-                            return getWalletStringName(
-                                Provider.of<AllWallets>(context), wallet);
-                          },
-                          extraWidgetAfter: SelectChipsAddButtonExtraWidget(
-                            openPage: AddWalletPage(
-                              routesToPopAfterDelete:
-                                  RoutesToPopAfterDelete.None,
-                            ),
-                          ),
                         ),
                       ),
                     ),

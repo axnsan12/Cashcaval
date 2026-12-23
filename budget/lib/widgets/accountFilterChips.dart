@@ -1,8 +1,7 @@
-import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
-import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/browsableChips.dart';
+import 'package:budget/widgets/accountPicker.dart';
+import 'package:budget/widgets/browsableChips.dart' show browseChipsFrom;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -56,15 +55,12 @@ class AccountFilterChips extends StatelessWidget {
     if (showAccountFilterChips(appStateSettings, wallets.length) == false) {
       return SizedBox.shrink();
     }
-    return BrowsableChips<TransactionWallet?>(
-      title: "select-account".tr(),
-      // The first item is "All".
+    return AccountChips(
+      accounts: wallets,
+      noAccountLabel: "all".tr(),
+      // The first chip is "All".
       browseFrom: browseChipsFrom + 1,
-      items: [null, ...wallets],
-      getLabel: (TransactionWallet? wallet) {
-        if (wallet == null) return "all".tr();
-        return getWalletStringName(allWallets, wallet);
-      },
+      multiSelect: true,
       getSelected: (TransactionWallet? wallet) {
         if (wallet == null) return selectedWalletPks.isEmpty;
         return selectedWalletPks.contains(wallet.walletPk);
@@ -72,20 +68,11 @@ class AccountFilterChips extends StatelessWidget {
       onSelected: (TransactionWallet? wallet) {
         onChanged(walletPksAfterChipTap(selectedWalletPks, wallet?.walletPk));
       },
-      getCustomBorderColor: (TransactionWallet? wallet) {
-        if (wallet == null) return null;
-        return dynamicPastel(
-          context,
-          lightenPastel(
-            HexColor(
-              wallet.colour,
-              defaultColor: Theme.of(context).colorScheme.primary,
-            ),
-            amount: 0.3,
-          ),
-          amount: 0.4,
-        );
-      },
+      onSelectAll: (List<TransactionWallet?> wallets) => onChanged([
+        ...selectedWalletPks,
+        for (TransactionWallet? wallet in wallets)
+          if (wallet != null) wallet.walletPk,
+      ]),
     );
   }
 }

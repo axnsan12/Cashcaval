@@ -70,6 +70,11 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
   final ScrollOffsetController scrollOffsetController =
       ScrollOffsetController();
   bool isDoneAnimation = false;
+  final GlobalKey _listKey = GlobalKey();
+
+  // Whether a widget stays at the start of the row while the chips scroll under it.
+  bool get _hasStickyBox =>
+      widget.extraWidgetBeforeSticky && widget.extraWidgetBefore != null;
 
   @override
   void initState() {
@@ -96,11 +101,10 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
             index: scrollToIndex,
             duration: Duration(milliseconds: 500),
             curve: Curves.easeInOutCubicEmphasized,
-            // A sticky leading widget sits outside the list, so the selected
-            // chip can start right at the list's leading edge.
-            alignment: widget.extraWidgetBeforeSticky &&
-                    widget.extraWidgetBefore != null
-                ? 0.03
+            // A sticky leading widget sits outside the list. The selected chip
+            // stops as far from it as the first chip does before any scroll.
+            alignment: _hasStickyBox
+                ? _chipMargin / (_listKey.currentContext?.size?.width ?? 330)
                 : 0.06,
           );
         }
@@ -141,7 +145,8 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
           return Opacity(
             opacity: opacity,
             child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 5),
+              padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: _chipMargin),
               child: Material(
                 color: Colors.transparent,
                 child: Tappable(
@@ -241,6 +246,14 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
         widget.extraWidgetAfter ?? SizedBox.shrink(),
     ];
 
+    // The first chip is as far from a sticky box as the chips are from each other. The space belongs to the
+    // chip, because the list has no padding in a right-to-left language.
+    const EdgeInsetsDirectional afterBox =
+        EdgeInsetsDirectional.only(start: _chipMargin);
+    if (_hasStickyBox && widget.wrapped == false && children.isNotEmpty) {
+      children[0] = Padding(padding: afterBox, child: children[0]);
+    }
+
     // The chip that sizes the row. A sticky leading widget is outside the list, so the list starts with a chip.
     int firstChipIndex =
         widget.extraWidgetBefore != null && widget.extraWidgetBeforeSticky == false
@@ -249,10 +262,7 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
 
     EdgeInsetsDirectional scrollPadding = widget.padding ??
         EdgeInsetsDirectional.only(
-          start: widget.extraWidgetBeforeSticky == true &&
-                  widget.extraWidgetBefore != null
-              ? (widget.extraHorizontalPadding ?? 0) + 3
-              : (widget.extraHorizontalPadding ?? 0) + 18,
+          start: _hasStickyBox ? 0 : (widget.extraHorizontalPadding ?? 0) + 18,
           end: (widget.extraHorizontalPadding ?? 0) + 18,
         );
 
@@ -300,11 +310,9 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
                     alignment: AlignmentDirectional.centerStart,
                     child: widget.wrapped
                         ? Padding(
-                            padding: widget.padding ??
-                                EdgeInsetsDirectional.symmetric(
-                                    horizontal:
-                                        (widget.extraHorizontalPadding ?? 0) +
-                                            18),
+                            padding: _hasStickyBox
+                                ? scrollPadding.add(afterBox)
+                                : scrollPadding,
                             child: Wrap(
                               runSpacing: 10,
                               children: [
@@ -317,9 +325,12 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
                             enableBottom: false,
                             enableEnd: false,
                             enableTop: false,
-                            enableStart: widget.extraWidgetBeforeSticky &&
-                                widget.extraWidgetBefore != null,
+                            enableStart: _hasStickyBox,
+                            // Fades the chips in the gap after the box, so that the
+                            // first chip in view is whole.
+                            gradientSize: 2 * _chipMargin,
                             child: SizedBox(
+                              key: _listKey,
                               height: heightOfScroll,
                               child: widget.scrollablePositionedList == false
                                   ? SingleChildScrollView(
@@ -364,16 +375,21 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
   }
 }
 
+// The space on each side of a chip, half of the gap between two chips.
+const double _chipMargin = 5;
+
 class SelectChipsAddButtonExtraWidget extends StatelessWidget {
   const SelectChipsAddButtonExtraWidget({
     required this.openPage,
     this.onTap,
     this.iconData,
+    this.margin = const EdgeInsetsDirectional.symmetric(horizontal: _chipMargin),
     super.key,
   });
   final Widget? openPage;
   final IconData? iconData;
   final VoidCallback? onTap;
+  final EdgeInsetsDirectional margin;
 
   @override
   Widget build(BuildContext context) {
@@ -381,7 +397,7 @@ class SelectChipsAddButtonExtraWidget extends StatelessWidget {
       icon: iconData,
       onTap: onTap ?? () {},
       width: 40,
-      margin: EdgeInsetsDirectional.symmetric(horizontal: 5, vertical: 0),
+      margin: margin,
       openPage: openPage,
       borderRadius: 8,
     );

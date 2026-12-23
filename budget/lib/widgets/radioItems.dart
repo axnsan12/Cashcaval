@@ -105,7 +105,7 @@ class _RadioItemsState<T> extends State<RadioItems<T>> {
                             noDescription
                                 ? textFontCapOffset(context, 18)
                                 : 0),
-                        child: _RadioMark(
+                        child: RadioMark(
                           selected: selected,
                           color: widget.colorFilter == null
                               ? null
@@ -365,8 +365,8 @@ class _CheckItemsState<T> extends State<CheckItems<T>> {
 // Draws a radio button the size Material draws one, without the tap target around it. `color`
 // draws both states; without it, the radio is the primary color when selected and the
 // secondary text color when not.
-class _RadioMark extends StatelessWidget {
-  const _RadioMark({required this.selected, this.color});
+class RadioMark extends StatelessWidget {
+  const RadioMark({required this.selected, this.color, super.key});
 
   final bool selected;
   final Color? color;

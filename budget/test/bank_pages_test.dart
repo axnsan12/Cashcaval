@@ -4,6 +4,7 @@ import 'package:budget/pages/external/bankConsentPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/enableBanking/client.dart';
 import 'package:budget/struct/external/enableBanking/ebConsent.dart';
+import 'package:budget/widgets/radioItems.dart' show RadioMark;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -16,7 +17,7 @@ import 'helpers/widget_harness.dart';
 
 // The accounts page of a bank login (EA-14): each bank account shows the bank's product name and
 // masked IBAN, the Cashcaval account that already reads it is preselected, and the account picker lists
-// the Cashcaval accounts like Cashew's, with Don't Link first. Every account is invented.
+// the Cashcaval accounts with Don't Link first. Every account is invented.
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
@@ -81,6 +82,9 @@ void main() {
       await db.externalAccountsDao.updateAccount(
         card.copyWith(identificationHash: const Value("hash-card")),
       );
+      await db.into(db.wallets).insertOnConflictUpdate(
+          testWallet("cash", "Cash", 1).copyWith(currency: const Value("eur")));
+      await db.into(db.wallets).insert(testWallet("savings", "Savings", 2));
     });
     EbConsentResult result = EbConsentResult(
       EbSession(
@@ -143,8 +147,22 @@ void main() {
     expect(find.text("Select Account"), findsOneWidget);
     // Don't Link shows on the card and as the picker's first item.
     expect(find.text("Don't link"), findsNWidgets(2));
-    expect(find.text("Cash"), findsOneWidget);
-    await tester.tap(find.text("Cash"));
+    // The accounts in the bank account's currency come first, and the others say theirs.
+    double top(String name) => tester.getRect(find.byKey(ValueKey("picker-row-" + name))).top;
+    expect(top("Don't link"), lessThan(top("Card")));
+    expect(top("Card"), lessThan(top("Savings")));
+    expect(top("Savings"), lessThan(top("Cash")));
+    expect(find.text("In EUR"), findsOneWidget);
+    expect(
+      tester
+          .widget<RadioMark>(find.descendant(
+            of: find.byKey(const ValueKey("picker-row-Don't link")),
+            matching: find.byType(RadioMark),
+          ))
+          .selected,
+      isTrue,
+    );
+    await tester.tap(find.byKey(const ValueKey("picker-row-Cash")));
     await settle(tester);
     expect(find.text("Select Account"), findsNothing);
     expect(
@@ -157,7 +175,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey("eb-account-choice-uid-current")));
     await settle(tester);
-    await tester.tap(find.text("Don't link"));
+    await tester.tap(find.byKey(const ValueKey("picker-row-Don't link")));
     await settle(tester);
     expect(find.text("Select Account"), findsNothing);
     expect(

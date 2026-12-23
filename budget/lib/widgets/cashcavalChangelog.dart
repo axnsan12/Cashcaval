@@ -48,6 +48,11 @@ const List<CashcavalChange> nextVersionChanges = [
     "changelog-guide-pictures-description",
     Icons.ads_click_rounded,
   ),
+  CashcavalChange(
+    "changelog-account-picker",
+    "changelog-account-picker-description",
+    Icons.account_balance_wallet_rounded,
+  ),
 ];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.

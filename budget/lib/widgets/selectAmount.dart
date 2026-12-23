@@ -3,16 +3,12 @@ import 'dart:math';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/addWalletPage.dart';
-import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/accountPicker.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
-import 'package:budget/widgets/openPopup.dart';
-import 'package:budget/widgets/browsableChips.dart';
-import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/contextMenu.dart';
@@ -866,51 +862,23 @@ class _SelectAmountState extends State<SelectAmount> {
                   ? SizedBox.shrink()
                   : Padding(
                       padding: const EdgeInsetsDirectional.only(top: 3),
-                      child: BrowsableChips(
-                        title: "accounts".tr(),
-                        allowMultipleSelected: false,
-                        items: Provider.of<AllWallets>(context).activeWith(selectedWalletPk),
-                        onLongPress: (TransactionWallet? item) {
-                          pushRoute(
-                            context,
-                            AddWalletPage(
-                              wallet: item,
-                              routesToPopAfterDelete:
-                                  RoutesToPopAfterDelete.PreventDelete,
-                            ),
-                          );
-                        },
-                        getSelected: (TransactionWallet wallet) {
+                      child: AccountChips(
+                        accounts: Provider.of<AllWallets>(context)
+                            .activeWith(selectedWalletPk),
+                        canEdit: true,
+                        addButton: true,
+                        getSelected: (TransactionWallet? wallet) {
                           return getSelectedWallet(listen: false)?.walletPk ==
-                              wallet.walletPk;
+                              wallet?.walletPk;
                         },
-                        onSelected: (TransactionWallet wallet) {
+                        onSelected: (TransactionWallet? wallet) {
+                          if (wallet == null) return;
                           setSelectedWallet(wallet);
                           bottomSheetControllerGlobal.reMeasure();
                         },
-                        getLabel: (TransactionWallet wallet) {
-                          return getWalletStringName(
-                              Provider.of<AllWallets>(context), wallet);
-                        },
-                        getCustomBorderColor: (TransactionWallet item) {
-                          return dynamicPastel(
-                            context,
-                            lightenPastel(
-                              HexColor(
-                                item.colour,
-                                defaultColor:
-                                    Theme.of(context).colorScheme.primary,
-                              ),
-                              amount: 0.3,
-                            ),
-                            amount: 0.4,
-                          );
-                        },
-                        extraWidgetAfter: SelectChipsAddButtonExtraWidget(
-                          openPage: AddWalletPage(
-                            routesToPopAfterDelete: RoutesToPopAfterDelete.None,
-                          ),
-                        ),
+                        // Opening the picker takes the focus that the amount
+                        // needs to read a physical keyboard.
+                        onPickerClosed: _focusNode.requestFocus,
                       ),
                     ),
               SizedBox(height: 5),

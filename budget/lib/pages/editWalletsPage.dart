@@ -12,7 +12,7 @@ import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/noResults.dart';
-import 'package:budget/widgets/itemPickerSheet.dart';
+import 'package:budget/widgets/accountPicker.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
@@ -521,6 +521,8 @@ void mergeWalletPopup(
   }
 }
 
+// Opens the account picker for one account. Returns the picked account, or null when the user closed the
+// sheet.
 Future<TransactionWallet?> selectWalletPopup(
   BuildContext context, {
   List<String>? removeWalletPks,
@@ -531,86 +533,35 @@ Future<TransactionWallet?> selectWalletPopup(
   bool currencyOnly = false,
   String? title,
 }) async {
-  dynamic wallet = await openBottomSheet(
+  TransactionWallet? picked;
+  await openAccountPicker(
     context,
-    PopupFramework(
-      title: title ?? "select-account".tr(),
+    () => AccountPicker(
+      title: title,
       subtitle: subtitle,
-      child: StreamBuilder<List<WalletWithDetails>>(
-        stream: database.watchAllWalletsWithDetails(),
-        builder: (context, snapshot) {
-          if (snapshot.hasData) {
-            List<WalletWithDetails> walletsWithoutOneDeleted = snapshot.data!;
-            if (removeWalletPks != null)
-              walletsWithoutOneDeleted.removeWhere((WalletWithDetails w) =>
-                  removeWalletPks.contains(w.wallet.walletPk));
-            if (walletsWithoutOneDeleted.isEmpty) {
-              return Padding(
-                padding: const EdgeInsetsDirectional.only(bottom: 15),
-                child: NoResults(message: "no-accounts-found".tr()),
-              );
-            }
-            // The list of accounts, with a search field from accountSearchFrom accounts on.
-            return ItemPickerSheet<WalletWithDetails>(
-              embedded: true,
-              config: () => ItemPickerConfig<WalletWithDetails>(
-                title: title ?? "select-account".tr(),
-                items: walletsWithoutOneDeleted,
-                multiSelect: false,
-                searchFrom: accountSearchFrom,
-                getSelected: (WalletWithDetails item) =>
-                    item.wallet.walletPk == selectedWallet?.walletPk,
-                getLabel: (WalletWithDetails item) => currencyOnly
-                    ? item.wallet.currency?.allCaps ?? ""
-                    : item.wallet.name,
-                getSearchText: (WalletWithDetails item) =>
-                    item.wallet.name + " " + (item.wallet.currency ?? ""),
-                getAvatar: (WalletWithDetails item) => Container(
-                  width: 14,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: HexColor(
-                      item.wallet.colour,
-                      defaultColor: Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
+      currencyOnly: currencyOnly,
+      accounts: (all) => [
+        for (TransactionWallet wallet in all)
+          if (removeWalletPks == null ||
+              removeWalletPks.contains(wallet.walletPk) == false)
+            wallet,
+      ],
+      getSelected: (wallet) => wallet?.walletPk == selectedWallet?.walletPk,
+      onSelect: (wallet) => picked = wallet,
+      onLongPress: !allowEditWallet
+          ? null
+          : (wallet) => pushRoute(
+                context,
+                AddWalletPage(
+                  routesToPopAfterDelete: allowDeleteWallet == false
+                      ? RoutesToPopAfterDelete.PreventDelete
+                      : RoutesToPopAfterDelete.One,
+                  wallet: wallet,
                 ),
-                getEndInfo: currencyOnly
-                    ? null
-                    : (WalletWithDetails item) => convertToMoney(
-                          Provider.of<AllWallets>(context),
-                          item.totalSpent ?? 0,
-                          finalNumber: item.totalSpent ?? 0,
-                          currencyKey: item.wallet.currency,
-                          decimals: item.wallet.decimals,
-                          addCurrencyName: true,
-                        ),
-                onSelect: (WalletWithDetails item) {},
-                onLongPress: !allowEditWallet
-                    ? null
-                    : (WalletWithDetails item) => pushRoute(
-                          context,
-                          AddWalletPage(
-                            routesToPopAfterDelete: allowDeleteWallet == false
-                                ? RoutesToPopAfterDelete.PreventDelete
-                                : RoutesToPopAfterDelete.One,
-                            wallet: item.wallet,
-                          ),
-                        ),
               ),
-            );
-          } else {
-            return SizedBox.shrink();
-          }
-        },
-      ),
     ),
   );
-
-  if (wallet is WalletWithDetails) return wallet.wallet;
-  if (wallet is TransactionWallet) return wallet;
-  return null;
+  return picked;
 }
 
 class ShowAccountLabelSettingToggle extends StatelessWidget {

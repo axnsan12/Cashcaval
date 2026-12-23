@@ -2693,7 +2693,6 @@
   "eb-accounts-intro": "{} partajează aceste conturi până la {}. Alege unde merge fiecare.",
   "eb-accounts-none": "Banca nu a partajat niciun cont.",
   "eb-accounts-skip": "Nu lega",
-  "eb-pick-search": "Caută conturi",
   "eb-pick-other-currency": "În {}",
   "eb-accounts-link": "Leagă și preia istoricul",
   "eb-accounts-linking": "Se leagă…",
@@ -3299,5 +3298,7 @@
   "android-allow-restricted-settings": "Permite setările restricționate",
   "guide-restricted-settings-picture": "Imagine cu pagina de informații a aplicației Cashcaval din Android: atinge cele trei puncte din dreapta sus, apoi Permite setările restricționate.",
   "changelog-guide-pictures": "Imagini în instrucțiuni",
-  "changelog-guide-pictures-description": "Ghidul de mutare din Cashew arată ce rând îți exportă datele, iar ajutorul pentru un comutator inactiv arată unde se află în Android opțiunea Permite setările restricționate"
+  "changelog-guide-pictures-description": "Ghidul de mutare din Cashew arată ce rând îți exportă datele, iar ajutorul pentru un comutator inactiv arată unde se află în Android opțiunea Permite setările restricționate",
+  "changelog-account-picker": "O singură listă de conturi",
+  "changelog-account-picker-description": "Tranzacțiile, transferurile, bugetele, filtrele și legăturile cu banca folosesc aceeași listă de conturi, cu culorile și soldurile lor. Listele din care alegi un singur element au butoane radio, iar cele din care alegi mai multe au casete de bifat."
 }

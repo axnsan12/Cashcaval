@@ -130,8 +130,8 @@ void main() {
         Rect list = tester.getRect(find.byType(LinearGradientFadedEdges));
         bool ltr = direction == TextDirection.ltr;
         _Pixels pixels = await _readPixels(tester);
-        // The gap between the box and the first chip.
-        for (double x in [-1, 0, 1, 2, 3, 4]) {
+        // The gap between the box and the first chip. The list starts at the box.
+        for (double x in [0, 1, 2, 4, 6, 8]) {
           double dx = ltr ? list.left + x : list.right - 1 - x;
           expect(pixels.at(Offset(dx, list.center.dy)), _isColor(sheet),
               reason: "$x px into the list");

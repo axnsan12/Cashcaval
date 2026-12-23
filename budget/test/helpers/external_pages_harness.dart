@@ -160,6 +160,7 @@ Future<void> pumpAndOpen(
   WidgetTester tester,
   Future<void> Function(BuildContext context) open, {
   double textScale = 1,
+  AllWallets? allWallets,
 }) async {
   await pumpExternalApp(
     tester,
@@ -172,6 +173,7 @@ Future<void> pumpAndOpen(
       ),
     ),
     textScale: textScale,
+    allWallets: allWallets,
   );
   await tester.tap(find.text("open"));
   await settle(tester);

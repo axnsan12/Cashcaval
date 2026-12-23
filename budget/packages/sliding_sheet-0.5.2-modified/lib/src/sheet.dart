@@ -728,7 +728,8 @@ class _SlidingSheetState extends State<SlidingSheet>
     };
     sheetController!._expand = () => snapToExtent(maxExtent);
     sheetController!._collapse = () => snapToExtent(minExtent);
-    sheetController!._reMeasure = () => reMeasure();
+    sheetController!._reMeasure =
+        ({duration}) => reMeasure(duration: duration);
 
     if (!isDialog) {
       sheetController!._rebuild = () {
@@ -746,13 +747,13 @@ class _SlidingSheetState extends State<SlidingSheet>
     }
   }
 
-  Future<void> reMeasure() async {
+  Future<void> reMeasure({Duration? duration}) async {
     if (!isLaidOut) return;
 
     await controller.snapToExtent(
       maxExtent,
       this,
-      duration: const Duration(milliseconds: 800),
+      duration: duration ?? const Duration(milliseconds: 800),
     );
   }
 
@@ -1411,8 +1412,11 @@ class SheetController {
   Future<void>? collapse() => _collapse?.call();
   Future<void> Function()? _collapse;
 
-  Future<void>? reMeasure() => _reMeasure?.call();
-  Future<void> Function()? _reMeasure;
+  /// Expands the sheet to the height of its content, and leaves the scrolling
+  /// child where it is.
+  Future<void>? reMeasure({Duration? duration}) =>
+      _reMeasure?.call(duration: duration);
+  Future<void> Function({Duration? duration})? _reMeasure;
 
   /// Fully expands the sheet.
   ///

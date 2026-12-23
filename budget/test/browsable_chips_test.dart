@@ -1,12 +1,19 @@
+import 'dart:ui' as ui;
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/widgets/browsableChips.dart';
+import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/itemPickerSheet.dart';
+import 'package:budget/widgets/radioItems.dart' show RadioMark;
 import 'package:budget/widgets/selectCategory.dart';
+import 'package:budget/widgets/tappable.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
-import 'package:easy_localization/easy_localization.dart';
+import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/services.dart' show ByteData;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -181,6 +188,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey("picker-create")));
     await settle(tester);
     expect(created, ["zebra"]);
+    // The search starts over, in the field as well as in the list.
+    expect(find.text("zebra"), findsNothing);
+    expect(find.byKey(const ValueKey("picker-row-alpha")), findsOneWidget);
 
     await tester.enterText(find.byKey(const ValueKey("picker-search")), "#x");
     await settle(tester);
@@ -225,7 +235,8 @@ void main() {
   }
 
   for (int count in [7, 8]) {
-    testWidgets('the category strip has the box from 8 categories ($count categories)', (tester) async {
+    testWidgets('the category strip has the box from 8 categories, in line with the chip rows ($count categories)',
+        (tester) async {
       phoneScreen(tester, width: 360, height: 900);
       FinanceDatabase db = await openTestDatabase(tester);
       await dbRun(tester, () async {
@@ -247,6 +258,15 @@ void main() {
       );
       expect(box, count >= browseCategoriesFrom ? findsOneWidget : findsNothing);
       if (count < browseCategoriesFrom) return;
+      Rect boxRect = tester.getRect(find.descendant(of: box, matching: find.byType(Container)).first);
+      Rect icon(String pk) => tester.getRect(find
+          .descendant(
+              of: find.byWidgetPredicate((w) => w is CategoryIcon && w.categoryPk == pk),
+              matching: find.byType(Tappable))
+          .first);
+      // The chevron box of a chip row starts 23 from the edge.
+      expect(boxRect.left, 23);
+      expect(icon("food").left - boxRect.right, closeTo(icon("c0").left - icon("food").right, 0.1));
       await tester.tap(box);
       await settle(tester);
       await tester.tap(find.byKey(const ValueKey("picker-row-Category 3")));
@@ -256,6 +276,237 @@ void main() {
       await settle(tester);
     });
   }
+
+  // Returns the top and bottom of what is drawn in `area`, in logical pixels, on a white background.
+  Future<(double, double)> inkOf(WidgetTester tester, GlobalKey boundary, Rect area) async {
+    const double ratio = 4;
+    late ByteData pixels;
+    late int width;
+    await tester.runAsync(() async {
+      ui.Image image = await (boundary.currentContext!.findRenderObject() as RenderRepaintBoundary)
+          .toImage(pixelRatio: ratio);
+      width = image.width;
+      pixels = (await image.toByteData())!;
+      image.dispose();
+    });
+    int first = -1, last = -1;
+    for (int y = (area.top * ratio).floor(); y < (area.bottom * ratio).ceil(); y++) {
+      for (int x = (area.left * ratio).floor(); x < (area.right * ratio).ceil(); x++) {
+        if (pixels.getUint8((y * width + x) * 4 + 1) > 128) continue;
+        if (first < 0) first = y;
+        last = y;
+        break;
+      }
+    }
+    return (first / ratio, (last + 1) / ratio);
+  }
+
+  for (String font in ["Avenir", "Mulish"]) {
+    for (double scale in [1.0, 1.3]) {
+      for (bool multi in [false, true]) {
+        testWidgets(
+            'marks are level with the names, which share a baseline with the end text '
+            '($font, text scale $scale, ${multi ? "checkboxes" : "radio buttons"})', (tester) async {
+          await tester.runAsync(loadAppFonts);
+          await loadTestSettings({"selectedWalletPk": "card", "font": font, "increaseTextContrast": true});
+          phoneScreen(tester, width: 360, height: 800);
+          GlobalKey boundary = GlobalKey();
+          await pumpExternalApp(
+            tester,
+            Scaffold(
+              body: RepaintBoundary(
+                key: boundary,
+                child: ColoredBox(
+                  color: Colors.white,
+                  child: ItemPickerSheet<String>(
+                    embedded: true,
+                    config: () => ItemPickerConfig<String>(
+                      title: "Things",
+                      // Capitals and digits, so that what is drawn is as tall as a capital.
+                      items: const ["HEH", "EHE"],
+                      multiSelect: multi,
+                      getLabel: (item) => item,
+                      getEndInfo: (item) => "10 EH",
+                      getMarkColor: (item) => Colors.black,
+                      getSelected: (item) => false,
+                      onSelect: (item) {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            textScale: scale,
+          );
+          Finder inRow(Finder what) =>
+              find.descendant(of: find.byKey(const ValueKey("picker-row-EHE")), matching: what);
+          var name = await inkOf(tester, boundary, tester.getRect(inRow(find.text("EHE"))));
+          var end = await inkOf(tester, boundary, tester.getRect(inRow(find.text("10 EH"))));
+          Rect mark = tester.getRect(inRow(multi ? find.byType(Icon) : find.byType(RadioMark)));
+          expect(mark.center.dy, closeTo((name.$1 + name.$2) / 2, 0.4));
+          expect(end.$2, closeTo(name.$2, 0.4));
+        });
+      }
+    }
+  }
+
+  for (bool multi in [false, true]) {
+    testWidgets(
+        '${multi ? "checkboxes" : "radio buttons"} start where the count and the archived heading do',
+        (tester) async {
+      await tester.runAsync(loadAppFonts);
+      phoneScreen(tester, width: 360, height: 800);
+      await pumpExternalApp(
+        tester,
+        Scaffold(
+          body: ItemPickerSheet<String>(
+            embedded: true,
+            config: () => ItemPickerConfig<String>(
+              title: "Things",
+              items: const ["a", "b", "old"],
+              multiSelect: multi,
+              getLabel: (item) => item,
+              getSelected: (item) => false,
+              isArchived: (item) => item == "old",
+              onSelect: (item) {},
+              onCreate: multi ? (text) async {} : null,
+              createLabel: (text) => "Create " + text,
+            ),
+          ),
+        ),
+      );
+      Finder row = find.byKey(const ValueKey("picker-row-a"));
+      Rect mark = tester
+          .getRect(find.descendant(of: row, matching: multi ? find.byType(Icon) : find.byType(RadioMark)));
+      // The drawing of the checkbox icon starts an eighth of its width into the icon, and is as wide as
+      // a radio button.
+      double left = mark.left + (multi ? mark.width / 8 : 0);
+      expect(left, 12);
+      expect(multi ? mark.width * 3 / 4 : mark.width, 18);
+      expect(tester.getRect(row).height, 48);
+      expect(tester.getRect(find.text("3")).left, closeTo(left, 0.1));
+      expect(tester.getRect(find.text("Archived (1)")).left, closeTo(left, 0.1));
+      double label = tester.getRect(find.descendant(of: row, matching: find.text("a"))).left;
+      expect(label, closeTo(42, 0.1));
+      if (!multi) return;
+      await tester.enterText(find.byKey(const ValueKey("picker-search")), "new");
+      await settle(tester);
+      expect(tester.getRect(find.text("Create new")).left, closeTo(label, 0.1));
+    });
+  }
+
+  for (TextDirection direction in TextDirection.values) {
+    // A right-to-left row doesn't scroll to its selected chip.
+    for (int selected in direction == TextDirection.ltr ? [0, 5] : [0]) {
+      testWidgets(
+          'the first chip in view is as far from the box as the chips are from each other '
+          '(${direction.name}, chip $selected selected)', (tester) async {
+        phoneScreen(tester, width: 360);
+        await pumpExternalApp(
+          tester,
+          Scaffold(
+            body: Directionality(
+              textDirection: direction,
+              child: BrowsableChips<int>(
+                title: "Things",
+                items: [for (int i = 0; i < 12; i++) i],
+                allowMultipleSelected: false,
+                getLabel: (item) => "Thing $item",
+                getSelected: (item) => item == selected,
+                onSelected: (item) {},
+              ),
+            ),
+          ),
+        );
+        // The row scrolls to the selected chip.
+        await tester.pump(const Duration(seconds: 2));
+        Rect chip(int i) => tester.getRect(find.widgetWithText(ChoiceChip, "Thing $i").hitTestable());
+        Rect boxRect =
+            tester.getRect(find.descendant(of: box, matching: find.byType(Container)).first);
+        double gap(Rect from, Rect to) =>
+            direction == TextDirection.ltr ? to.left - from.right : from.left - to.right;
+        expect(gap(chip(selected), chip(selected + 1)), closeTo(10, 0.1));
+        expect(gap(boxRect, chip(selected)), closeTo(10, 0.5));
+      });
+    }
+  }
+
+  group('a sheet taller than its space', () {
+    Finder list = find.byKey(const ValueKey("picker-list"));
+    Finder row(String label) => find.byKey(ValueKey("picker-row-" + label));
+
+    Future<void> settleSheet(WidgetTester tester) async {
+      await settle(tester);
+      await settle(tester);
+    }
+
+    // Opens 40 things, `count` of them selected from "Thing 10" on, and scrolls the sheet by `scroll`.
+    Future<Set<String>> openScrolled(
+      WidgetTester tester, {
+      required int count,
+      required double keyboard,
+      required double scroll,
+    }) async {
+      phoneScreen(tester, width: 360, height: 800);
+      Set<String> selected = {for (int i = 0; i < count; i++) "Thing ${10 + i}"};
+      await pumpAndOpen(
+        tester,
+        (context) => openItemPickerSheet<String>(
+          context,
+          () => ItemPickerConfig<String>(
+            title: "Things",
+            items: [for (int i = 0; i < 40; i++) "Thing $i"],
+            getLabel: (item) => item,
+            getSelected: selected.contains,
+            onSelect: (item) =>
+                selected.contains(item) ? selected.remove(item) : selected.add(item),
+            onClear: selected.clear,
+          ),
+        ),
+      );
+      if (keyboard > 0) {
+        await tester.tap(find.byKey(const ValueKey("picker-search")));
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      }
+      await settleSheet(tester);
+      double before = tester.getRect(list).top;
+      // The drags start above the list, which scrolls on its own. The first one opens the sheet fully.
+      for (int i = 0; i < 6 && before - tester.getRect(list).top < scroll; i++) {
+        await tester.dragFrom(Offset(5, tester.getRect(list).top - 12), Offset(0, -scroll));
+        await settleSheet(tester);
+      }
+      expect(before - tester.getRect(list).top, greaterThan(scroll * 0.6));
+      return selected;
+    }
+
+    for (final (int count, double keyboard) in [(24, 0.0), (6, 300.0)]) {
+      testWidgets('stays where it is scrolled at a tick ($count selected, keyboard $keyboard)',
+          (tester) async {
+        Set<String> selected =
+            await openScrolled(tester, count: count, keyboard: keyboard, scroll: 150);
+        // A tick can add a line of chips above the list, or take one away.
+        double line = tester.getSize(find.byType(InputChip).first).height + 4;
+        double before = tester.getRect(row("Thing 3")).top;
+        for (int ticks = 1; ticks <= 2; ticks++) {
+          await tester.tap(row("Thing 3"));
+          await settleSheet(tester);
+          expect(selected, hasLength(ticks == 1 ? count + 1 : count));
+          expect(tester.getRect(row("Thing 3")).top, closeTo(before, line + 1));
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('fits its content again after Clear', (tester) async {
+      Set<String> selected = await openScrolled(tester, count: 24, keyboard: 0, scroll: 60);
+      await tester.tap(find.byKey(const ValueKey("picker-clear")));
+      await settleSheet(tester);
+      expect(selected, isEmpty);
+      // The whole sheet shows, and ends at the bottom of the screen.
+      expect(find.text("Things").hitTestable(), findsOneWidget);
+      expect(tester.getRect(list).bottom, inInclusiveRange(800 - 40, 800));
+      expect(tester.takeException(), isNull);
+    });
+  });
 
   testWidgets('the row and the sheet fit 360 dp at text scale 1.3 and 1.5', (tester) async {
     phoneScreen(tester, width: 360, height: 900);

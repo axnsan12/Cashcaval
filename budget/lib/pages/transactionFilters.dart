@@ -5,9 +5,9 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/addObjectivePage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/pages/transactionsSearchPage.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/accountPicker.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/widgets/iconButtonScaled.dart';
@@ -845,44 +845,21 @@ class _TransactionFiltersSelectionState
             },
           ),
 
-        BrowsableChips(
-          title: "accounts".tr(),
-          items: Provider.of<AllWallets>(context).list,
-          onLongPress: (TransactionWallet? item) {
-            pushRoute(
-              context,
-              AddWalletPage(
-                wallet: item,
-                routesToPopAfterDelete: RoutesToPopAfterDelete.PreventDelete,
-              ),
-            );
+        AccountChips(
+          accounts: Provider.of<AllWallets>(context).list,
+          multiSelect: true,
+          canEdit: true,
+          getSelected: (TransactionWallet? item) {
+            return selectedFilters.walletPks.contains(item?.walletPk);
           },
-          getLabel: (TransactionWallet item) {
-            return getWalletStringName(Provider.of<AllWallets>(context), item);
-          },
-          onSelected: (TransactionWallet item) {
+          onSelected: (TransactionWallet? item) {
+            if (item == null) return;
             if (selectedFilters.walletPks.contains(item.walletPk)) {
               selectedFilters.walletPks.remove(item.walletPk);
             } else {
               selectedFilters.walletPks.add(item.walletPk);
             }
             setSearchFilters();
-          },
-          getSelected: (TransactionWallet item) {
-            return selectedFilters.walletPks.contains(item.walletPk);
-          },
-          getCustomBorderColor: (TransactionWallet item) {
-            return dynamicPastel(
-              context,
-              lightenPastel(
-                HexColor(
-                  item.colour,
-                  defaultColor: Theme.of(context).colorScheme.primary,
-                ),
-                amount: 0.3,
-              ),
-              amount: 0.4,
-            );
           },
         ),
 

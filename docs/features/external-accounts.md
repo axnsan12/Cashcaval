@@ -385,8 +385,8 @@ lands on the static page, which offers "Back to Cashcaval" with the same `code` 
 again." and makes a new authorization link (links are single-use).
 
 **Accounts** (EA-14): `POST /sessions` returns the accounts. Each row shows the bank's account name,
-masked IBAN, currency and type, and the Cashcaval account it goes to, picked in Cashew's account
-picker, or "Don't link". A Cashcaval account without an external account gets one when it is linked. Accounts already known by `identification_hash` are preselected, which makes renewals and
+masked IBAN, currency and type, and the Cashcaval account it goes to, picked in the account picker
+([tags-and-people.md](tags-and-people.md) §4.8), or "Don't link". A Cashcaval account without an external account gets one when it is linked. Accounts already known by `identification_hash` are preselected, which makes renewals and
 reconnects one tap. "Fetch history" runs at once with `strategy=longest`, inside the hour after the
 consent in which banks allow a full history read, with progress per account.
 

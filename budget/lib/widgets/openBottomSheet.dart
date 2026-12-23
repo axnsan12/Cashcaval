@@ -265,15 +265,21 @@ Future openBottomSheet(
 }
 
 // Lets the sheet around `context` take up the new height of its content and whether it can close. A sheet
-// keeps its old height otherwise, which leaves the end of longer content below the screen.
-void updateBottomSheet(BuildContext context) {
+// keeps its old height otherwise, which leaves the end of longer content below the screen. The sheet scrolls to
+// its top, where a change such as an error shows. `keepScroll` leaves it where the user has scrolled it.
+void updateBottomSheet(BuildContext context, {bool keepScroll = false}) {
   SheetController? sheet = SheetController.of(context);
   if (sheet == null) return;
   sheet.rebuild();
   // The sheet measures the content after the first frame that shows it.
   WidgetsBinding.instance.addPostFrameCallback((_) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (context.mounted) sheet.expand();
+      if (!context.mounted) return;
+      if (keepScroll) {
+        sheet.reMeasure(duration: const Duration(milliseconds: 300));
+      } else {
+        sheet.expand();
+      }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   });

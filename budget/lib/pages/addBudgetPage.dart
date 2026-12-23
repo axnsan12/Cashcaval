@@ -1,7 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
-import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/pages/editBudgetLimitsPage.dart';
 import 'package:budget/pages/editBudgetPage.dart';
 import 'package:budget/pages/settingsPage.dart';
@@ -18,8 +17,7 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/openSnackbar.dart';
-import 'package:budget/widgets/browsableChips.dart';
-import 'package:budget/widgets/selectChips.dart';
+import 'package:budget/widgets/accountPicker.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/radioItems.dart';
 import 'package:budget/widgets/saveBottomButton.dart';
@@ -1080,38 +1078,13 @@ class _WalletChipSelectorState extends State<WalletChipSelector> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SizedBox(height: 5),
-                BrowsableChips(
-                  title: "accounts".tr(),
-                  items: [null, ...snapshot.data!],
-                  onLongPress: (TransactionWallet? item) {
-                    pushRoute(
-                      context,
-                      AddWalletPage(
-                        wallet: item,
-                        routesToPopAfterDelete:
-                            RoutesToPopAfterDelete.PreventDelete,
-                      ),
-                    );
-                  },
-                  getLabel: (TransactionWallet? item) {
-                    return item?.name ?? "all-accounts".tr();
-                  },
-                  onSelected: onSelected,
+                AccountChips(
+                  accounts: snapshot.data!,
+                  noAccountLabel: "all-accounts".tr(),
+                  multiSelect: true,
+                  canEdit: true,
                   getSelected: getSelected,
-                  getCustomBorderColor: (TransactionWallet? item) {
-                    if (item == null) return null;
-                    return dynamicPastel(
-                      context,
-                      lightenPastel(
-                        HexColor(
-                          item.colour,
-                          defaultColor: Theme.of(context).colorScheme.primary,
-                        ),
-                        amount: 0.3,
-                      ),
-                      amount: 0.4,
-                    );
-                  },
+                  onSelected: onSelected,
                 ),
                 SizedBox(height: 10),
               ],

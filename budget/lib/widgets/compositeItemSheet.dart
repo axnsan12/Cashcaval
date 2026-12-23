@@ -17,7 +17,7 @@ import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/selectAmount.dart';
-import 'package:budget/widgets/browsableChips.dart';
+import 'package:budget/widgets/accountPicker.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
@@ -732,14 +732,12 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
       ),
       SizedBox(height: 12),
       _SectionHeader("account".tr()),
-      BrowsableChips(
-        title: "accounts".tr(),
-        allowMultipleSelected: false,
-        items: choices,
-        getLabel: (TransactionWallet w) => getWalletStringName(wallets, w),
-        getSelected: (TransactionWallet w) =>
-            w.walletPk == item.transferWalletPk,
-        onSelected: (TransactionWallet w) {
+      AccountChips(
+        accounts: choices,
+        getSelected: (TransactionWallet? w) =>
+            w?.walletPk == item.transferWalletPk,
+        onSelected: (TransactionWallet? w) {
+          if (w == null) return;
           setState(() {
             if (to?.currency != w.currency) item.legAmount = null;
             item.transferWalletPk = w.walletPk;

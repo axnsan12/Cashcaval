@@ -415,11 +415,14 @@ The count is the number of items the row offers, not the width of the screen, so
 every device. One constant, `browseChipsFrom = 4`, holds it (§12, question 3).
 
 **The sheet** (`ItemPickerSheet<T>`): a title, a search field (§4.2, §6.6), the rows, and **Done** for
-multi-select. Rows are the items of the row, with the same colour, icon and long press as the chip. For a
-single-select list (an account) a tap selects and closes. For a multi-select list a tap toggles at once,
-the sheet stays open, and Done closes it. The header of a multi-select sheet has "Clear" and "Select all
-shown" when searching, so "all accounts whose name contains 'bank'" is two taps. The rows of an account
-show their total at the right, as "Select account" does today.
+multi-select. Rows are the items of the row, with the same icon and long press as the chip. A single-select
+list, such as a goal, has radio buttons, and a tap selects and closes. A multi-select list has checkboxes: a
+tap toggles at once, the sheet stays open, and Done closes it. Both kinds of list have the same rows: the
+radio button or checkbox, the count and the headings start 12 dp in, and the names start at one offset. The header of a multi-select sheet has "Clear"
+and "Select all shown" when searching, so "all accounts whose name contains 'bank'" is two taps. The sheet
+takes up its new height when its content grows, such as with the first selected item, and a tap leaves it
+where the user has scrolled it. While the on-screen keyboard is up, a search that shortens the list leaves the sheet's height as it is, so the search field
+doesn't move while the user types. Accounts have a list of their own (Select account, below).
 
 **One state.** The chip row and the sheet read and write the same state (the draft of the page, or
 `searchFilters`) through the same callbacks, so the row behind the sheet already shows each tap. When a
@@ -427,9 +430,26 @@ multi-select sheet closes, the row scrolls to the first selected item, as `Selec
 people, which can number hundreds, show selected items first (§6.5). The other lists keep their order
 and scroll to the selection.
 
-**Select account** (`selectWalletPopup`, TP-34): gains the search field. It shows from 6 accounts on, in
-every place that sheet is used (the add page, transfers, the amount sheet). The other change is the
-checkbox mode: nothing, it stays a single-select list.
+**Select account** (`openAccountPicker` in `widgets/accountPicker.dart`, TP-34): the one list that accounts
+are picked from. Each row has a radio button in the account's colour, the name, and the balance with its
+currency at the right. The selected row is filled with a tint of that colour. The search field shows from 6 accounts on, and matches the name and the currency.
+It stays while the list is open, also when a tap takes an account off the list, such as an unticked archived one.
+
+- **Where it opens**: `selectWalletPopup` opens it for one account, such as from a transfer's account cards.
+  The chevron of every row of account chips (`AccountChips`) opens it on the same accounts: the transaction
+  page, the amount sheet, a composite's transfer item, the filter sheet, the Transactions list and the
+  budget page. The accounts page of a bank login (EA-14) opens it with "Don't link" as its first row.
+- **One or several**: where several accounts can be selected, the title is "Select Accounts", the rows have
+  checkboxes in the accounts' colours, and Done closes the sheet. A first row such as "All Accounts" stands for an empty selection, so
+  "Selected" and "Select all shown" leave it out.
+- **Each place keeps its own rules**: which accounts it offers, and whether a long press edits an account.
+  Archived accounts, where a place offers them, are in the "Archived" section at the end, as archived budgets
+  and goals are. The selected account of a single-select list stays among the others.
+- **Over another sheet**, such as the amount sheet, the sheet below keeps its state, and is the current sheet
+  again when the picker closes.
+
+The home screen's section settings list the accounts of a section inside their own sheet (`SelectItems`),
+next to the section's other options, so they don't open the picker.
 
 **Filters** (TP-32, TP-33, TP-37): a row with the box keeps its chips for the first selected items and the first
 unselected ones, as `SelectChips` does. "All" and "None"-type first chips (the budget row has a null item)
@@ -446,8 +466,9 @@ create an item from the search text. `openItemPickerSheet` (`widgets/itemPickerS
 from an `ItemPickerConfig`. A single-select list returns the picked item. A multi-select list applies each tap
 at once, so the row and the sheet read one state.
 
-`TagPicker` and the rows of the transaction page (`NoteLabelRow`) are built on `BrowsableChips`, and
-`selectWalletPopup` on `ItemPickerSheet<TransactionWallet>`.
+`TagPicker` and the rows of the transaction page (`NoteLabelRow`) are built on `BrowsableChips`.
+`AccountChips` is a `BrowsableChips` whose chevron opens the account picker, and the account picker is an
+`ItemPickerSheet` of accounts.
 
 ---
 
@@ -876,7 +897,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | TP1 Parser, matcher, search and draft | `struct/hashtags.dart` | `test/hashtags_test.dart` |
 | TP2 Tables, migration, sync, export | `database/tables.dart`, `struct/sharedSync.dart`, `struct/cashewExport.dart` | `test/migration_test.dart`, `test/people_sync_test.dart`, `test/copied_labels_test.dart`, `test/cashew_export_test.dart` |
 | TP3 Shared label layer, the tags and people pages | `struct/labels.dart`, `pages/editLabelsPage.dart`, `pages/editTagsPage.dart`, `pages/editPeoplePage.dart` | `test/labels_pages_test.dart`, `test/tags_test.dart` |
-| TP4 Browsable lists | `widgets/browsableChips.dart`, `widgets/itemPickerSheet.dart`, `widgets/selectCategory.dart` | `test/browsable_chips_test.dart` |
+| TP4 Browsable lists | `widgets/browsableChips.dart`, `widgets/itemPickerSheet.dart`, `widgets/accountPicker.dart`, `widgets/selectCategory.dart` | `test/browsable_chips_test.dart`, `test/account_picker_test.dart` |
 | TP5 Transaction page | `struct/noteLabels.dart`, `widgets/noteLabelWidgets.dart`, `pages/addTransactionPage.dart`, `pages/compositeTransactionPage.dart` | `test/note_labels_test.dart`, `test/note_labels_pages_test.dart` |
 | TP6 Old notes, the CSV switch | `struct/tagsFromNotes.dart`, `pages/tagsFromNotesPage.dart`, `struct/csvNoteLabels.dart`, `widgets/importCSVNoteLabels.dart` | `test/tags_from_notes_test.dart`, `test/tags_from_notes_pages_test.dart` |
 | TP7 Filters, chips in lists | `pages/transactionFilters.dart`, `widgets/transactionEntry/transactionEntryTag.dart` | `test/people_filters_test.dart` |

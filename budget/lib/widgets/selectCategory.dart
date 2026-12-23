@@ -1,3 +1,4 @@
+import 'package:budget/widgets/linearGradientFadedEdges.dart';
 import 'package:budget/widgets/browsableChips.dart';
 import 'package:budget/widgets/itemPickerSheet.dart';
 import 'package:budget/colors.dart';
@@ -254,6 +255,8 @@ class _SelectCategoryState extends State<SelectCategory> {
                 }),
               ));
             }
+            bool hasBox =
+                showsBrowseBox(children.length, from: browseCategoriesFrom);
             return IgnorePointer(
               ignoring: children.length <= 0,
               child: AnimatedSizeSwitcher(
@@ -265,10 +268,12 @@ class _SelectCategoryState extends State<SelectCategory> {
                           _labelGrowth(context),
                   child: Row(
                     children: [
-                      if (showsBrowseBox(children.length,
-                          from: browseCategoriesFrom))
+                      if (hasBox)
                         BrowseBox(
                           key: const ValueKey("browse-box"),
+                          // Lines up with the boxes of the chip rows.
+                          margin: EdgeInsetsDirectional.only(
+                              start: widget.listPadding.start + 3),
                           expandIcon: appStateSettings["outlinedIcons"]
                               ? Icons.expand_more_outlined
                               : Icons.expand_more_rounded,
@@ -290,11 +295,18 @@ class _SelectCategoryState extends State<SelectCategory> {
                           ),
                         ),
                       Expanded(
-                        child: ListView(
+                        child: _FadeAfterBox(
+                          enabled: hasBox,
+                          child: ListView(
                     addAutomaticKeepAlives: true,
                     clipBehavior: Clip.none,
                     scrollDirection: Axis.horizontal,
-                    padding: widget.listPadding,
+                    // The first icon is as far from the box as the icons are from
+                    // each other.
+                    padding: hasBox
+                        ? EdgeInsetsDirectional.only(
+                            start: _iconMargin, end: widget.listPadding.end)
+                        : widget.listPadding,
                     children: [
                       if (widget.showSelectedAllCategoriesIfNoneSelected)
                         SelectedCategoryHorizontalExtraButton(
@@ -340,6 +352,7 @@ class _SelectCategoryState extends State<SelectCategory> {
                             ),
                     ],
                   ),
+                        ),
                       ),
                     ],
                   ),
@@ -615,6 +628,41 @@ class _SelectCategoryState extends State<SelectCategory> {
       },
     );
   }
+}
+
+// The space on each side of a category's icon, half of the gap between two icons.
+const double _iconMargin = 8;
+
+// Fades the icons out in the gap after the chevron box, so that they don't slide over it. Their outlines
+// and labels may still reach past the top and the bottom.
+class _FadeAfterBox extends StatelessWidget {
+  const _FadeAfterBox({required this.enabled, required this.child});
+  final bool enabled;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled) return child;
+    return ClipRect(
+      clipper: _HorizontalClipper(),
+      child: LinearGradientFadedEdges(
+        enableEnd: false,
+        enableTop: false,
+        enableBottom: false,
+        gradientSize: 2 * _iconMargin,
+        child: child,
+      ),
+    );
+  }
+}
+
+class _HorizontalClipper extends CustomClipper<Rect> {
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, -size.height, size.width, 2 * size.height);
+
+  @override
+  bool shouldReclip(_HorizontalClipper oldClipper) => false;
 }
 
 class SelectedCategoryHorizontalExtraButton extends StatelessWidget {

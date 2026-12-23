@@ -35,6 +35,7 @@ class BrowsableChips<T> extends StatefulWidget {
     this.createLabel,
     this.getCreateProblem,
     this.onClear,
+    this.onBrowse,
     this.sheetItems,
     this.suggested = const [],
     this.suggestedTitle,
@@ -73,6 +74,8 @@ class BrowsableChips<T> extends StatefulWidget {
   final String Function(String text)? createLabel;
   final String? Function(String text)? getCreateProblem;
   final VoidCallback? onClear;
+  // Opens the list of the chevron box, in place of the sheet of these items.
+  final VoidCallback? onBrowse;
   final List<T> suggested;
   final String? suggestedTitle;
   final String? listTitle;
@@ -147,9 +150,12 @@ class _BrowsableChipsState<T> extends State<BrowsableChips<T>> {
               key: const ValueKey("browse-box"),
               leadingIcon: widget.leadingIcon,
               height: widget.compact ? compactChipRowHeight : 52,
+              // The list starts at the box and holds the gap itself, so the chips fade out in it.
+              margin: const EdgeInsetsDirectional.only(start: 5),
               expandIcon:
                   outlined ? Icons.expand_more_outlined : Icons.expand_more_rounded,
-              onTap: () => openItemPickerSheet<T>(context, config),
+              onTap: widget.onBrowse ??
+                  () => openItemPickerSheet<T>(context, config),
             )
           : null,
     );
@@ -167,12 +173,14 @@ class BrowseBox extends StatelessWidget {
     required this.expandIcon,
     this.leadingIcon,
     this.height = 52,
+    this.margin = const EdgeInsetsDirectional.symmetric(horizontal: 5),
     super.key,
   });
   final VoidCallback onTap;
   final IconData expandIcon;
   final IconData? leadingIcon;
   final double height;
+  final EdgeInsetsDirectional margin;
 
   @override
   Widget build(BuildContext context) {
@@ -181,13 +189,14 @@ class BrowseBox extends StatelessWidget {
         openPage: null,
         onTap: onTap,
         iconData: expandIcon,
+        margin: margin,
       );
     }
     Color color = appStateSettings["materialYou"]
         ? Theme.of(context).colorScheme.secondary.withOpacity(0.3)
         : getColor(context, "lightDarkAccentHeavy");
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 5),
+      padding: margin,
       child: Tappable(
         color: Colors.transparent,
         borderRadius: 8,

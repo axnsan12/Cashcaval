@@ -58,6 +58,16 @@ const Map<String, double> _capHeights = {
 // in a family it doesn't know.
 double textFontCapOffset(BuildContext context, double fontSize,
     {FontWeight fontWeight = FontWeight.normal}) {
+  double capHeight = _capHeights[textFontFamily()] ?? 0.71;
+  return textFontBaselineOffset(context, fontSize, fontWeight: fontWeight) -
+      capHeight * MediaQuery.textScalerOf(context).scale(fontSize) / 2;
+}
+
+// Returns how far below the middle of its line TextFont draws its baseline. Two texts of different
+// sizes that are centered beside each other share a baseline when one of them moves by the
+// difference of their offsets.
+double textFontBaselineOffset(BuildContext context, double fontSize,
+    {FontWeight fontWeight = FontWeight.normal}) {
   TextScaler scaler = MediaQuery.textScalerOf(context);
   String? family = textFontFamily();
   TextPainter painter = TextPainter(
@@ -76,9 +86,7 @@ double textFontCapOffset(BuildContext context, double fontSize,
   double baseline = painter
       .computeDistanceToActualBaseline(TextBaseline.alphabetic)
       .roundToDouble();
-  double capHeight = _capHeights[family] ?? 0.71;
-  double capMiddle = baseline - capHeight * scaler.scale(fontSize) / 2;
-  double offset = capMiddle -
+  double offset = baseline -
       painter.height / 2 +
       _textFontGlyphShift(scaler.scale(fontSize));
   painter.dispose();
