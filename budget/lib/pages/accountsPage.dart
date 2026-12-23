@@ -133,14 +133,17 @@ class AccountsPageState extends State<AccountsPage> {
                                     ),
                             ),
                       SizedBox(height: 10),
-                      TextFont(
-                        text: getPlatform() == PlatformOS.isIOS
-                            ? "google-drive-backup".tr()
-                            : (googleUser?.displayName ?? "").toString(),
-                        textAlign: TextAlign.center,
-                        fontSize: 25,
-                        fontWeight: FontWeight.bold,
-                      ),
+                      // Without a name, the email below stands alone.
+                      if (getPlatform() == PlatformOS.isIOS ||
+                          googleUser?.displayName != null)
+                        TextFont(
+                          text: getPlatform() == PlatformOS.isIOS
+                              ? "google-drive-backup".tr()
+                              : googleUser!.displayName!,
+                          textAlign: TextAlign.center,
+                          fontSize: 25,
+                          fontWeight: FontWeight.bold,
+                        ),
                       SizedBox(height: 2),
                       TextFont(
                         text: (appStateSettings["currentUserEmail"] ?? "")

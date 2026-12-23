@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:budget/colors.dart';
 import 'package:budget/pages/homePage/homePageBackupBanner.dart';
@@ -12,8 +13,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
 // Google sign-in as Android's plugin reports it. The consent screen grants only the scopes in
@@ -201,6 +204,7 @@ void main() {
   setUp(() async {
     entireAppLoaded = false;
     googleConnectionCheck = () async => true;
+    googleUserInfoRequest = (accessToken) async => http.Response("", 404);
     await loadTestSettings({"hasSignedIn": false});
     await signOutGoogle();
   });
@@ -684,6 +688,105 @@ void main() {
       expect(second, isFalse);
       expect(google.tokenRequests, lessThanOrEqualTo(2));
       await tester.pump(const Duration(seconds: 10));
+    });
+
+    // A launch after an upgrade from a version that stored the account's email alone.
+    Future<void> storedAccountWithoutName(WidgetTester tester) async {
+      await loadTestSettings({
+        "hasSignedIn": true,
+        "currentUserEmail": "tester@example.com",
+      });
+      google.reset(ticked: {...baseScopes});
+      google.granted = {...baseScopes};
+      googleUser = null;
+    }
+
+    // Shows the settings row of the account at 360 dp.
+    Future<void> pumpAccountButton(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(cashcavalTestApp(
+        GoogleAccountLoginButton(key: settingsGoogleAccountLoginButtonKey),
+      ));
+      await tester.pump();
+    }
+
+    testWidgets("a silent launch without a stored name reads the name and photo from Google",
+        (tester) async {
+      await storedAccountWithoutName(tester);
+      List<String> tokens = [];
+      googleUserInfoRequest = (accessToken) async {
+        tokens.add(accessToken);
+        return http.Response.bytes(
+          utf8.encode(jsonEncode({
+            "email": "tester@example.com",
+            "name": "Téster Ășț",
+            "picture": "https://example.com/photo.png",
+          })),
+          200,
+        );
+      };
+
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNull);
+      await pumpAccountButton(tester);
+      await settleIo(tester,
+          until: () async => appStateSettings["googlePhotoUrl"] != "");
+
+      expect(tokens, ["token"]);
+      expect(googleUser?.displayName, "Téster Ășț");
+      expect(googleUser?.photoUrl, "https://example.com/photo.png");
+      expect(appStateSettings["googleDisplayName"], "Téster Ășț");
+      expect(appStateSettings["googlePhotoUrl"], "https://example.com/photo.png");
+      expect(find.text("Téster Ășț"), findsOneWidget);
+      expect(google.prompts, 0);
+      expect(google.authentications, 0);
+
+      newLaunch();
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNull);
+      expect(googleUser?.displayName, "Téster Ășț");
+      expect(tokens, hasLength(1));
+    });
+
+    testWidgets("the account's email stands in while its name is unknown",
+        (tester) async {
+      await storedAccountWithoutName(tester);
+      int requests = 0;
+      googleUserInfoRequest = (accessToken) async {
+        requests++;
+        throw http.ClientException("offline");
+      };
+
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNull);
+      await settleIo(tester, until: () async => requests > 0);
+      await pumpAccountButton(tester);
+
+      expect(find.text("tester@example.com"), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(googleUser?.email, "tester@example.com");
+      expect(appStateSettings["googleDisplayName"], "");
+      expect(appStateSettings["googleSignInNeeded"], isFalse);
+      expect(appStateSettings["hasSignedIn"], isTrue);
+    });
+
+    testWidgets("the name of another account is not stored", (tester) async {
+      await storedAccountWithoutName(tester);
+      int requests = 0;
+      googleUserInfoRequest = (accessToken) async {
+        requests++;
+        return http.Response(
+            jsonEncode({"email": "other@example.com", "name": "Other"}), 200);
+      };
+
+      expect(await errorOf(tester, () => signInGoogle(silentSignIn: true)),
+          isNull);
+      await settleIo(tester, until: () async => requests > 0);
+
+      expect(googleUser?.displayName, isNull);
+      expect(appStateSettings["googleDisplayName"], "");
     });
   });
 }

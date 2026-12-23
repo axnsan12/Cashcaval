@@ -116,6 +116,10 @@ class GoogleUser {
   final String? displayName;
   final String? photoUrl;
 
+  // The text that stands for the account on a button: its name, or its email while the name is
+  // unknown.
+  String get label => displayName ?? email;
+
   // The google_sign_in account where authenticate() is supported. It is null on web, where Cashcaval
   // signs in through authorization alone.
   final signIn.GoogleSignInAccount? account;
@@ -361,10 +365,47 @@ Future<void> _offerWebGoogleSession(List<String> scopes) async {
 bool canSignInSilentlyOnWeb() =>
     (_webGoogleToken ?? storedWebGoogleToken())?.covers(googleScopes) == true;
 
-Future<http.Response> _getGoogleUserInfo(WebGoogleToken token) => http.get(
-      Uri.parse("https://www.googleapis.com/oauth2/v3/userinfo"),
-      headers: {"Authorization": "Bearer " + token.accessToken},
+// Asks Google for the email, the name and the photo of the account behind an access token. Tests
+// replace it.
+Future<http.Response> Function(String accessToken) googleUserInfoRequest =
+    (accessToken) => http.get(
+          Uri.parse("https://www.googleapis.com/oauth2/v3/userinfo"),
+          headers: {"Authorization": "Bearer " + accessToken},
+        );
+
+// Reads the signed-in account's name and photo from Google and stores them, when the settings have no
+// name. Off web, a silent sign-in restores the account from the settings, so an account whose name
+// was never stored would stay without one. Shows no Google UI. After a failure, the next launch tries
+// again.
+Future<void> fetchMissingGoogleProfile() async {
+  GoogleUser? user = googleUser;
+  if (kIsWeb || user == null || user.displayName != null) return;
+  try {
+    String? token = await user.accessTokenFor(googleBaseScopes);
+    if (token == null) return;
+    http.Response response = await googleUserInfoRequest(token);
+    if (response.statusCode != 200) return;
+    Map<String, dynamic> userInfo =
+        json.decode(utf8.decode(response.bodyBytes));
+    String name = (userInfo["name"] ?? "").toString();
+    String photo = (userInfo["picture"] ?? "").toString();
+    // The user can sign out or pick another account while the request runs.
+    if (name == "" ||
+        userInfo["email"] != user.email ||
+        googleUser?.email != user.email) return;
+    googleUser = GoogleUser(
+      email: user.email,
+      displayName: name,
+      photoUrl: photo == "" ? null : photo,
+      account: googleUser?.account,
     );
+    await updateSettings("googleDisplayName", name, updateGlobalState: false);
+    await updateSettings("googlePhotoUrl", photo, updateGlobalState: false);
+    refreshUIAfterLoginChange();
+  } catch (e) {
+    print("Reading the Google account failed: " + e.toString());
+  }
+}
 
 // Signs in on web, where google_sign_in cannot run authenticate() without Google's own button. Cashcaval
 // requests the scopes instead: Google's popup asks for the account and the consent together. The
@@ -374,14 +415,14 @@ Future<GoogleUser> _signInGoogleWeb(List<String> scopes,
   WebGoogleToken? token =
       await _webGoogleTokenFor(scopes, interactive: interactive);
   if (token == null) throw ("Google sign-in needs the user on web");
-  http.Response response = await _getGoogleUserInfo(token);
+  http.Response response = await googleUserInfoRequest(token.accessToken);
   if (response.statusCode == 401) {
     // Google revoked the stored token or it expired early.
     _webGoogleToken = null;
     clearWebGoogleToken(keepAccount: true);
     if (!interactive) throw ("Google sign-in needs the user on web");
     token = (await _webGoogleTokenFor(scopes, interactive: true))!;
-    response = await _getGoogleUserInfo(token);
+    response = await googleUserInfoRequest(token.accessToken);
   }
   if (response.statusCode != 200) {
     throw ("Reading the Google account failed: " +
@@ -518,6 +559,7 @@ Future<bool> signInGoogle(
     await _clearFailedGoogleLaunches();
 
     refreshUIAfterLoginChange();
+    unawaited(fetchMissingGoogleProfile());
     return true;
   } catch (e) {
     print(e);
@@ -1082,7 +1124,7 @@ class GoogleAccountLoginButtonState extends State<GoogleAccountLoginButton> {
                   )
                 : NavigationSidebarButton(
                     key: ValueKey("user"),
-                    label: googleUser!.displayName ?? "",
+                    label: googleUser!.label,
                     icon: widget.forceButtonName == null
                         ? appStateSettings["outlinedIcons"]
                             ? Icons.person_outlined
@@ -1128,7 +1170,7 @@ class GoogleAccountLoginButtonState extends State<GoogleAccountLoginButton> {
               )
             : SettingsContainerOpenPage(
                 openPage: AccountsPage(),
-                title: widget.forceButtonName ?? googleUser!.displayName ?? "",
+                title: widget.forceButtonName ?? googleUser!.label,
                 icon: widget.forceButtonName == null
                     ? appStateSettings["outlinedIcons"]
                         ? Icons.person_outlined
