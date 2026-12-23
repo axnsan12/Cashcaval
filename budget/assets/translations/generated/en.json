@@ -3251,5 +3251,14 @@
   "changelog-notification-payments": "Payments from Notifications",
   "changelog-notification-payments-description": "A newly linked account adds the payments in your bank's notifications directly, and asks only when it doesn't know the category or may have the payment already. They don't show as pending anymore.",
   "changelog-review-go-to": "Go to Transaction in Review",
-  "changelog-review-go-to-description": "The review queue opens a bank row or its Cashcaval transaction in the list that holds it. Hold an unmatched row to select several, then add, link or ignore them together."
+  "changelog-review-go-to-description": "The review queue opens a bank row or its Cashcaval transaction in the list that holds it. Hold an unmatched row to select several, then add, link or ignore them together.",
+  "repeat-on-day": "on day {}",
+  "repeat-on-last-day": "on the last day",
+  "repeat-day": "Day of the Month",
+  "repeat-day-description": "Shorter months use their last day",
+  "repeat-day-number": "Day {}",
+  "repeat-day-last": "Last Day of the Month",
+  "changelog-repeat-day": "Repeat on the Last Day of the Month",
+  "changelog-repeat-day-description": "A monthly transaction can fall on the last day of every month, and one on the 29th or 30th keeps its day after a shorter month",
+  "export-to-cashew-lost-repeat-day": "Repeats on the last day of the month. Cashew repeats from the day of the next date."
 }

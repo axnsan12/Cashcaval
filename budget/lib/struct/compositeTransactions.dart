@@ -1204,6 +1204,7 @@ Future<bool> repairComposites(FinanceDatabase db) async {
           type: Value(null),
           reoccurrence: Value(null),
           periodLength: Value(null),
+          repeatDay: Value(null),
           endDate: Value(null),
           objectiveLoanFk: Value(null),
           compositeOrder: Value(i),

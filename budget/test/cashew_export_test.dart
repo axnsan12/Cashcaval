@@ -103,6 +103,41 @@ void main() {
     cashew.dispose();
   });
 
+  test('a repeat on the last day of the month exports as a plain monthly repeat', () async {
+    File file = File('${folder.path}/repeat.sqlite');
+    FinanceDatabase db = FinanceDatabase(NativeDatabase(file));
+    DateTime date = DateTime(2027, 2, 28, 9);
+    await db.into(db.transactions).insert(TransactionsCompanion.insert(
+          transactionPk: Value("rent"),
+          name: "Rent",
+          amount: -900,
+          note: "",
+          categoryFk: "0",
+          dateCreated: Value(date),
+          type: Value(TransactionSpecialType.repetitive),
+          reoccurrence: Value(BudgetReoccurence.monthly),
+          periodLength: Value(1),
+          repeatDay: Value(31),
+        ));
+    File snapshot = File('${folder.path}/repeat_snapshot.sqlite');
+    await db.customStatement('VACUUM INTO ?', [snapshot.path]);
+    List<String> indexNames = db.localIndexes.map((index) => index.entityName).toList();
+    await db.close();
+    prepareExportSnapshot(
+      sqlite3.open(snapshot.path),
+      indexNames,
+      transform: (db) => prepareCashewExport(db, steps: []),
+    );
+    Database exported = sqlite3.open(snapshot.path);
+    Row rent = exported.select('SELECT * FROM transactions').single;
+    expect(rent.keys, isNot(contains('repeat_day')));
+    expect(rent['date_created'], date.millisecondsSinceEpoch ~/ 1000);
+    expect([rent['reoccurrence'], rent['period_length']], [BudgetReoccurence.monthly.index, 1]);
+    expect(exported.select('PRAGMA user_version').first.values.first, 49);
+    exported.dispose();
+    expect(databaseFileProblem(snapshot.readAsBytesSync()), isNull);
+  });
+
   test('feature steps run before Cashcaval\'s tables and columns go', () async {
     File snapshot = await cashcavalDatabase();
     List<String> seen = [];
@@ -251,6 +286,11 @@ void main() {
   test('the popup names what people leave out', () {
     expect(exportToCashewDescription([labelsExportStep]),
         contains("export-to-cashew-lost-people"));
+  });
+
+  test('the popup says that a repeat loses its last day of the month', () {
+    expect(exportToCashewDescription(cashewExportSteps),
+        contains("export-to-cashew-lost-repeat-day"));
   });
 
   test('the popup says that tags are exported and what stays out', () {

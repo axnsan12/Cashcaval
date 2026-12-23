@@ -46,6 +46,33 @@ void main() {
     });
   });
 
+  test('a repeat day comes back from a backup', () async {
+    Directory folder = Directory.systemTemp.createTempSync('cashcaval-test');
+    File backup = File('${folder.path}/backup.sqlite');
+    FinanceDatabase db = FinanceDatabase(NativeDatabase.memory());
+    await db.into(db.transactions).insert(TransactionsCompanion.insert(
+          transactionPk: Value("rent"),
+          name: "Rent",
+          amount: -900,
+          note: "",
+          categoryFk: "0",
+          dateCreated: Value(DateTime(2027, 2, 28, 9)),
+          repeatDay: Value(31),
+        ));
+    Transaction before = await db.getTransactionFromPk("rent");
+    await db.customStatement('VACUUM INTO ?', [backup.path]);
+    List<String> indexNames =
+        db.localIndexes.map((index) => index.entityName).toList();
+    await db.close();
+    prepareExportSnapshot(sqlite3.open(backup.path), indexNames);
+
+    FinanceDatabase restored = FinanceDatabase(NativeDatabase(backup));
+    expect(await restored.getTransactionFromPk("rent"), before);
+    expect(before.repeatDay, 31);
+    await restored.close();
+    folder.deleteSync(recursive: true);
+  });
+
   test('export snapshots leave out the local indexes and keep the schema version',
       () async {
     Directory folder = Directory.systemTemp.createTempSync('cashcaval-test');

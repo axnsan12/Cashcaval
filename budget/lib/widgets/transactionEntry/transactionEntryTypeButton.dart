@@ -135,6 +135,7 @@ int? transactionRepeatsLeft(Transaction transaction) {
     periodLength: transaction.periodLength,
     dateCreated: transaction.dateCreated,
     endDate: transaction.endDate,
+    repeatDay: transaction.repeatDay,
   );
 }
 

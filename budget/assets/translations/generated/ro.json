@@ -3251,5 +3251,14 @@
   "changelog-notification-payments": "Plăți din notificări",
   "changelog-notification-payments-description": "Un cont legat acum adaugă direct plățile din notificările băncii și te întreabă doar când nu știe categoria sau când plata poate fi deja în aplicație. Plățile nu mai apar ca fiind în așteptare.",
   "changelog-review-go-to": "Mergi la tranzacție din Revizuire",
-  "changelog-review-go-to-description": "Coada de revizuire deschide un rând bancar sau tranzacția lui din Cashcaval în lista din care face parte. Ține apăsat pe un rând fără pereche ca să selectezi mai multe, apoi adaugă-le, leagă-le sau ignoră-le împreună."
+  "changelog-review-go-to-description": "Coada de revizuire deschide un rând bancar sau tranzacția lui din Cashcaval în lista din care face parte. Ține apăsat pe un rând fără pereche ca să selectezi mai multe, apoi adaugă-le, leagă-le sau ignoră-le împreună.",
+  "repeat-on-day": "în ziua {}",
+  "repeat-on-last-day": "în ultima zi",
+  "repeat-day": "Ziua din lună",
+  "repeat-day-description": "Lunile mai scurte folosesc ultima lor zi",
+  "repeat-day-number": "Ziua {}",
+  "repeat-day-last": "Ultima zi a lunii",
+  "changelog-repeat-day": "Repetare în ultima zi a lunii",
+  "changelog-repeat-day-description": "O tranzacție lunară poate cădea în ultima zi a fiecărei luni, iar una din 29 sau 30 își păstrează ziua după o lună mai scurtă",
+  "export-to-cashew-lost-repeat-day": "Repetările în ultima zi a lunii. Cashew repetă din ziua următoarei date."
 }

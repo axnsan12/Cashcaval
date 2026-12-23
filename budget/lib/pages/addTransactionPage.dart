@@ -32,6 +32,7 @@ import 'package:budget/pages/editCategoriesPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/repeatDay.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
 import 'package:budget/struct/uploadAttachment.dart';
 import 'package:budget/widgets/addAttachmentSheet.dart';
@@ -59,6 +60,7 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/radioItems.dart';
+import 'package:budget/widgets/repeatDayEntry.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/selectCategory.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -196,6 +198,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   String selectedRecurrence = "Monthly";
   String selectedRecurrenceDisplay = "month";
   BudgetReoccurence selectedRecurrenceEnum = BudgetReoccurence.monthly;
+  // The day of the month that the repeat falls on when selectedDate alone doesn't show it, such as the
+  // last day of the month.
+  int? selectedRepeatDay;
   bool selectedIncome = false;
   bool initiallySettingSelectedIncome = false;
   String? selectedPayer;
@@ -291,6 +296,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           reoccurrence: selectedRecurrenceEnum,
           periodLength: selectedPeriodLength,
           count: selectedRepeatCount!,
+          repeatDay: selectedRepeatDay,
         ) ??
         selectedEndDate;
   }
@@ -519,12 +525,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       }
     } catch (e) {}
 
-    return transaction.copyWith(
+    transaction = transaction.copyWith(
       reoccurrence:
           Value(transaction.reoccurrence ?? BudgetReoccurence.monthly),
       periodLength: Value(transaction.periodLength ?? 1),
       paid: savedPaid,
     );
+    return transaction.copyWith(repeatDay: Value(repeatDayOf(transaction)));
   }
 
   bool lockAddTransaction = false;
@@ -1072,6 +1079,12 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       periodLength: selectedPeriodLength <= 0 && selectedType != null
           ? 1
           : selectedPeriodLength,
+      repeatDay: repeatDayToStore(
+        type: selectedType,
+        reoccurrence: selectedRecurrenceEnum,
+        date: selectedDate,
+        repeatDay: selectedRepeatDay,
+      ),
       methodAdded:
           widget.transaction != null ? widget.transaction!.methodAdded : null,
       createdAnotherFutureTransaction: createdAnotherFutureTransaction,
@@ -1174,6 +1187,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       selectedRecurrenceEnum =
           widget.transaction!.reoccurrence ?? BudgetReoccurence.monthly;
       selectedRecurrence = enumRecurrence[selectedRecurrenceEnum];
+      selectedRepeatDay = chosenRepeatDayOf(widget.transaction!);
       if (selectedPeriodLength == 1) {
         selectedRecurrenceDisplay = nameRecurrence[selectedRecurrence];
       } else {
@@ -1799,6 +1813,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                     setSelectedDate: (date) {
                       setState(() {
                         selectedDate = date;
+                        // A new date moves the whole series.
+                        if (repeatDayOn(date, selectedRepeatDay) !=
+                            selectedRepeatDay) selectedRepeatDay = null;
                         refreshRepeatEndFromCount();
                       });
                     },
@@ -1895,7 +1912,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                   child: Column(
                     children: [
                       Padding(
-                        padding: const EdgeInsetsDirectional.only(top: 5),
+                        padding: const EdgeInsetsDirectional.only(
+                            top: 5, start: 20, end: 20),
                         child: Wrap(
                           alignment: WrapAlignment.center,
                           crossAxisAlignment: WrapCrossAlignment.center,
@@ -1981,7 +1999,24 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                       vertical: 0, horizontal: 3),
                                 ),
                               ],
-                            )
+                            ),
+                            // An occurrence that has already created the next one doesn't decide
+                            // its day.
+                            if (widget.transaction
+                                    ?.createdAnotherFutureTransaction !=
+                                true)
+                              RepeatDayEntry(
+                                date: selectedDate,
+                                reoccurrence: selectedRecurrenceEnum,
+                                repeatDay: selectedRepeatDay,
+                                onChanged: (date, repeatDay) {
+                                  setState(() {
+                                    selectedDate = date;
+                                    selectedRepeatDay = repeatDay;
+                                    refreshRepeatEndFromCount();
+                                  });
+                                },
+                              ),
                           ],
                         ),
                       ),
@@ -2038,6 +2073,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                   periodLength: selectedPeriodLength,
                                   dateCreated: selectedDate,
                                   endDate: selectedEndDate,
+                                  repeatDay: selectedRepeatDay,
                                 );
                                 int? shownCount = selectedEndDate == null
                                     ? null

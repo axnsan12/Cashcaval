@@ -40,6 +40,7 @@ final List<CashewExportStep> cashewExportSteps = [
   ),
   externalAccountsExportStep,
   labelsExportStep,
+  repeatDayExportStep,
 ];
 
 // Writes a font that Cashew has into the settings row of an Export to Cashew snapshot, in place of a
@@ -69,11 +70,18 @@ const CashewExportStep fontSettingExportStep = CashewExportStep(
 // and their delete logs go with the types above Tag. Tags and tag links export as they are, and the notes keep
 // their `#` and `@` text.
 const CashewExportStep labelsExportStep = CashewExportStep(
-  apply: _keepNotesOnly,
+  apply: _keepRowsAsTheyAre,
   lostKey: "export-to-cashew-lost-people",
 );
 
-void _keepNotesOnly(CommonDatabase snapshot) {}
+// The day of the month that a repeat falls on goes with the columns Cashew lacks. Cashew takes the day
+// from the date of the next occurrence.
+const CashewExportStep repeatDayExportStep = CashewExportStep(
+  apply: _keepRowsAsTheyAre,
+  lostKey: "export-to-cashew-lost-repeat-day",
+);
+
+void _keepRowsAsTheyAre(CommonDatabase snapshot) {}
 
 // The newest delete log type Cashew 6.x knows (Tag). Cashcaval's own types come after it.
 final int newestCashewDeleteLogType = DeleteLogType.Tag.index;

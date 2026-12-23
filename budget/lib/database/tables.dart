@@ -33,7 +33,7 @@ import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 1005;
+int schemaVersionGlobal = 1006;
 
 // Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
 // is linked to: on that transaction's date and side ("Count with the Purchase").
@@ -492,6 +492,10 @@ class Transactions extends Table {
   // Cashcaval: how this transaction relates to the one it is linked to. Set exactly when
   // linkedTransactionFk is.
   IntColumn get linkType => intEnum<TransactionLinkType>().nullable()();
+  // Cashcaval: the day of the month that a monthly or yearly repeat falls on, from 1 to 31, where a
+  // shorter month uses its last day. 0 means the day of dateCreated. Null means the same, on a row that
+  // does not repeat by the month or that a version without the column wrote. See struct/repeatDay.dart.
+  IntColumn get repeatDay => integer().nullable()();
 
   @override
   Set<Column> get primaryKey => {transactionPk};
@@ -1661,6 +1665,12 @@ class FinanceDatabase extends _$FinanceDatabase {
               await m.createTable(schema.transactionDismissedHashtags);
               await createLocalIndexes(schema.entities.whereType<Index>());
             },
+            // The day of the month that a repeating transaction falls on. Existing transactions keep
+            // null, which means the day of their date.
+            from1005To1006: (m, schema) async {
+              await _addColumnOnce(
+                  m, schema.transactions, schema.transactions.repeatDay);
+            },
           ),
         );
       },
@@ -2107,11 +2117,23 @@ class FinanceDatabase extends _$FinanceDatabase {
         'PRIMARY KEY ("transaction_pk", "tag_pk"))');
   }
 
+  Future<bool> _hasColumn(String table, String column) async =>
+      (await customSelect('PRAGMA table_info("' + table + '")').get())
+          .any((row) => row.read<String>("name") == column);
+
+  // Adds a column of an upgrade step's schema, unless the table already has it. drift stores the new
+  // version only once the whole upgrade is done, so an upgrade that was cut off starts again at its
+  // first step, on tables that can have some of the new columns. Migrator.createTable needs no such
+  // check: it skips a table that exists.
+  Future<void> _addColumnOnce(
+      Migrator m, TableInfo table, GeneratedColumn column) async {
+    if (await _hasColumn(table.actualTableName, column.name)) return;
+    await m.addColumn(table, column);
+  }
+
   Future<void> _addColumnIfMissing(
       String table, String column, String definition) async {
-    List<QueryRow> columns =
-        await customSelect('PRAGMA table_info("' + table + '")').get();
-    if (columns.any((row) => row.read<String>("name") == column)) return;
+    if (await _hasColumn(table, column)) return;
     await customStatement('ALTER TABLE "' +
         table +
         '" ADD COLUMN "' +

@@ -293,10 +293,16 @@ version migrates from the one before; a Cashew file migrates through v47–v49 f
 | 1003 | Linked transactions: columns `linked_transaction_fk` and `link_type` on `transactions` |
 | 1004 | External accounts and merchant rename rules: tables `external_accounts`, `external_sources`, `external_source_states`, `external_imports`, `external_source_rows`, `external_transactions`, `external_matches`, `external_match_decisions`, `external_balances`, `external_balance_offsets`, `external_parse_templates` and `merchant_rename_rules`. Cashew's `scanner_templates` rows are converted into notification templates |
 | 1005 | Tags and people: tables `people`, `transaction_to_person_links` and `transaction_dismissed_hashtags` (the hashtags a transaction's note holds that the user declined, by kind and folded token), and the local index `transaction_to_tag_links_tag`. See [features/tags-and-people.md](features/tags-and-people.md) |
+| 1006 | Repeat day: column `repeat_day` on `transactions`, the day of the month (1–31) that a monthly or yearly repeat falls on. A shorter month uses its last day, so 31 is the last day of every month. It counts only while `date_created` falls on it, because a new date moves the series. A series on March 30 that is moved to February 28 goes on from the 28th, and one on March 31 stays on the last day. 0 means the day of `date_created`. Null means the same, on a row that does not repeat by the month or that a version without the column wrote, which is what existing transactions keep. The rules are in `struct/repeatDay.dart` |
 
 The documents in [features/](features/README.md) describe each table. A new version takes the next number
 and adds a row here. The migrations are in
 `tables.dart` (`from49To1000` onwards).
+
+drift writes `user_version` only after the whole upgrade and the work that `beforeOpen` does for it. An
+upgrade that is cut off, such as by a closed app or browser tab, starts again at its first step on a file
+that already has some of the changes. The steps from 1005 on can therefore run twice: `_addColumnOnce`
+skips a column that exists, and `createTable` a table.
 
 **Import.** `databaseFileProblem` in `tables.dart` reads `user_version` from the SQLite header. A
 version below 1000 is a Cashew file, accepted up to v49 (`newestCashewSchemaVersion`); a version from
@@ -387,7 +393,8 @@ the keys of a Cashew file into the tables, and Export to Cashew writes them back
   `struct/cashewExport.dart`). Each Cashcaval feature first folds what it can into Cashew's tables
   (linked transactions and fixed rates become note lines, composites become their items, table-backed
   settings go back into the settings row). People and dismissed hashtags have no place in Cashew's
-  format and are left out; the notes keep their `#` and `@` text. Then the export drops the tables Cashew lacks, rebuilds
+  format and are left out; the notes keep their `#` and `@` text. A repeat loses its repeat day, so Cashew
+  counts on from the day of the next date. Then the export drops the tables Cashew lacks, rebuilds
   the Cashew tables that gained columns from their v49 definitions (`database/cashewSchemaV49.dart`),
   removes delete logs of Cashcaval's own types, and sets `user_version = 49` and `application_id = 0`.
   The export popup lists what Cashew's format cannot hold.
@@ -483,8 +490,11 @@ Cashcaval devices share one database in the `sync` folder of the Drive appDataFo
 - **Merge.** Every synced table is compared row by row through a registry (`syncedTables` in
   `syncRegistry.dart`: table, primary key, log types, parent tables). A remote row replaces the local
   one when its `date_time_modified` is newer, or when the local row is missing and no local delete
-  log is at least as new. Remote delete logs are applied and copied into the local database, so the
-  next upload carries them on. No last-sync time is kept per device.
+  log is at least as new. When only the older version of a row holds a choice that a later schema version
+  added, the merged row keeps it and becomes a version of its own (`SyncChoice` in `syncRegistry.dart`).
+  This is how a repeat day survives a change made on a device without the column. Remote delete logs are
+  applied and copied into the local database, so the next upload carries them on. No last-sync time is
+  kept per device.
 - **Upload.** A device uploads only when its database holds a row or delete log that the shared one
   lacks, or when there is no shared database yet. It uploads the merged database as a pending file,
   deletes the old `syncdb.sqlite`, renames the pending file and deletes its lock.

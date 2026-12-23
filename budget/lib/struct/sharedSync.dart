@@ -3,6 +3,7 @@ import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/syncClient.dart';
@@ -94,7 +95,8 @@ DateTime _timeOf(int seconds) =>
 // Merges the shared database into the local one. A row from the shared database replaces the local row
 // when it is newer, or when the local row is missing and was not deleted after that version. A row
 // whose parent was deleted at or after its own last change counts as deleted. Delete logs from both
-// sides are combined, so the local database ends up with every deletion.
+// sides are combined, so the local database ends up with every deletion. A choice that only the older
+// version of a row holds stays with the row (SyncChoice).
 //
 // `beforeApplying` runs once the merge knows how many local rows the shared database's deletions
 // remove, before anything is written.
@@ -166,12 +168,34 @@ Future<MergeResult> mergeSharedDatabase(
   // The local primary keys of each synced table, by its delete log type.
   Map<int, Set<String>> localPksByDeleteLogType = {};
   bool localHasChanges = false;
+  // The choices that the older version of a row holds and the newer one lacks, by table and key, with
+  // the newer version's time.
+  List<(SyncedTable, String, List<Object?>, int)> keptChoices = [];
+
+  void keepChoice(
+    SyncedTable synced,
+    String pk, {
+    required Map<String, dynamic> newer,
+    required Map<String, dynamic> older,
+    required int newerTime,
+  }) {
+    SyncChoice? choice = synced.choice;
+    if (choice == null || !choice.isMade(older) || !choice.appliesTo(newer)) return;
+    keptChoices.add((
+      synced,
+      pk,
+      [for (String column in choice.columns) older[column]],
+      newerTime,
+    ));
+  }
 
   for (SyncedTable synced in registry) {
     String localColumns = [
       synced.primaryKey,
       "date_time_modified",
       for (SyncParent parent in synced.parents) parent.foreignKey,
+      ...?synced.choice?.columns,
+      ...?synced.choice?.alsoReads,
     ].join(", ");
     Map<String, Map<String, dynamic>> localRows = {
       for (Map<String, dynamic> row in await rows(
@@ -206,9 +230,11 @@ Future<MergeResult> mergeSharedDatabase(
       if (remoteTime > localTime) {
         if (parentDeleted(synced, row, remoteTime, localDeletions)) continue;
         newerRows.add(row);
+        keepChoice(synced, pk, newer: row, older: localRow, newerTime: remoteTime);
       } else if (localTime > remoteTime &&
           !parentDeleted(synced, localRow, localTime, remoteDeletions)) {
         localHasChanges = true;
+        keepChoice(synced, pk, newer: localRow, older: row, newerTime: localTime);
       }
     }
     for (MapEntry<String, Map<String, dynamic>> localRow in localRows.entries) {
@@ -310,6 +336,20 @@ Future<MergeResult> mergeSharedDatabase(
     for ((SyncedTable, String, int) deletion in genericDeletes) {
       await deleteGenericRow(local, deletion.$1, deletion.$2, deletion.$3);
     }
+    // A kept choice makes a version of its own, newer than both, so that it reaches every device.
+    for ((SyncedTable, String, List<Object?>, int) kept in keptChoices) {
+      await local.customStatement(
+        'UPDATE ${kept.$1.name} SET '
+        '${kept.$1.choice!.columns.map((column) => "$column = ?").join(", ")}, '
+        'date_time_modified = ? WHERE ${kept.$1.primaryKey} = ?',
+        [
+          ...kept.$3,
+          max(DateTime.now().millisecondsSinceEpoch ~/ 1000, kept.$4 + 1),
+          kept.$2,
+        ],
+      );
+    }
+    if (keptChoices.isNotEmpty) localHasChanges = true;
     await insertRawRows(local, "delete_logs", newLogs, replace: false);
     await deleteChildrenOfDeletedParents(local, registry);
   });

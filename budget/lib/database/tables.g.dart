@@ -3444,6 +3444,17 @@ class $TransactionsTable extends Transactions
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   ).withConverter<TransactionLinkType?>($TransactionsTable.$converterlinkTypen);
+  static const VerificationMeta _repeatDayMeta = const VerificationMeta(
+    'repeatDay',
+  );
+  @override
+  late final GeneratedColumn<int> repeatDay = GeneratedColumn<int>(
+    'repeat_day',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     transactionPk,
@@ -3487,6 +3498,7 @@ class $TransactionsTable extends Transactions
     unitPrice,
     linkedTransactionFk,
     linkType,
+    repeatDay,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3778,6 +3790,12 @@ class $TransactionsTable extends Transactions
         ),
       );
     }
+    if (data.containsKey('repeat_day')) {
+      context.handle(
+        _repeatDayMeta,
+        repeatDay.isAcceptableOrUnknown(data['repeat_day']!, _repeatDayMeta),
+      );
+    }
     return context;
   }
 
@@ -3966,6 +3984,10 @@ class $TransactionsTable extends Transactions
           data['${effectivePrefix}link_type'],
         ),
       ),
+      repeatDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}repeat_day'],
+      ),
     );
   }
 
@@ -4056,6 +4078,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
   final double? unitPrice;
   final String? linkedTransactionFk;
   final TransactionLinkType? linkType;
+  final int? repeatDay;
   const Transaction({
     required this.transactionPk,
     this.pairedTransactionFk,
@@ -4098,6 +4121,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     this.unitPrice,
     this.linkedTransactionFk,
     this.linkType,
+    this.repeatDay,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4229,6 +4253,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
         $TransactionsTable.$converterlinkTypen.toSql(linkType),
       );
     }
+    if (!nullToAbsent || repeatDay != null) {
+      map['repeat_day'] = Variable<int>(repeatDay);
+    }
     return map;
   }
 
@@ -4338,6 +4365,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       linkType: linkType == null && nullToAbsent
           ? const Value.absent()
           : Value(linkType),
+      repeatDay: repeatDay == null && nullToAbsent
+          ? const Value.absent()
+          : Value(repeatDay),
     );
   }
 
@@ -4421,6 +4451,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       linkType: $TransactionsTable.$converterlinkTypen.fromJson(
         serializer.fromJson<int?>(json['linkType']),
       ),
+      repeatDay: serializer.fromJson<int?>(json['repeatDay']),
     );
   }
   @override
@@ -4492,6 +4523,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       'linkType': serializer.toJson<int?>(
         $TransactionsTable.$converterlinkTypen.toJson(linkType),
       ),
+      'repeatDay': serializer.toJson<int?>(repeatDay),
     };
   }
 
@@ -4537,6 +4569,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     Value<double?> unitPrice = const Value.absent(),
     Value<String?> linkedTransactionFk = const Value.absent(),
     Value<TransactionLinkType?> linkType = const Value.absent(),
+    Value<int?> repeatDay = const Value.absent(),
   }) => Transaction(
     transactionPk: transactionPk ?? this.transactionPk,
     pairedTransactionFk: pairedTransactionFk.present
@@ -4611,6 +4644,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
         ? linkedTransactionFk.value
         : this.linkedTransactionFk,
     linkType: linkType.present ? linkType.value : this.linkType,
+    repeatDay: repeatDay.present ? repeatDay.value : this.repeatDay,
   );
   Transaction copyWithCompanion(TransactionsCompanion data) {
     return Transaction(
@@ -4713,6 +4747,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           ? data.linkedTransactionFk.value
           : this.linkedTransactionFk,
       linkType: data.linkType.present ? data.linkType.value : this.linkType,
+      repeatDay: data.repeatDay.present ? data.repeatDay.value : this.repeatDay,
     );
   }
 
@@ -4765,7 +4800,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           ..write('quantityUnit: $quantityUnit, ')
           ..write('unitPrice: $unitPrice, ')
           ..write('linkedTransactionFk: $linkedTransactionFk, ')
-          ..write('linkType: $linkType')
+          ..write('linkType: $linkType, ')
+          ..write('repeatDay: $repeatDay')
           ..write(')'))
         .toString();
   }
@@ -4813,6 +4849,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     unitPrice,
     linkedTransactionFk,
     linkType,
+    repeatDay,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -4861,7 +4898,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           other.quantityUnit == this.quantityUnit &&
           other.unitPrice == this.unitPrice &&
           other.linkedTransactionFk == this.linkedTransactionFk &&
-          other.linkType == this.linkType);
+          other.linkType == this.linkType &&
+          other.repeatDay == this.repeatDay);
 }
 
 class TransactionsCompanion extends UpdateCompanion<Transaction> {
@@ -4906,6 +4944,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
   final Value<double?> unitPrice;
   final Value<String?> linkedTransactionFk;
   final Value<TransactionLinkType?> linkType;
+  final Value<int?> repeatDay;
   final Value<int> rowid;
   const TransactionsCompanion({
     this.transactionPk = const Value.absent(),
@@ -4949,6 +4988,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     this.unitPrice = const Value.absent(),
     this.linkedTransactionFk = const Value.absent(),
     this.linkType = const Value.absent(),
+    this.repeatDay = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   TransactionsCompanion.insert({
@@ -4993,6 +5033,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     this.unitPrice = const Value.absent(),
     this.linkedTransactionFk = const Value.absent(),
     this.linkType = const Value.absent(),
+    this.repeatDay = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : name = Value(name),
        amount = Value(amount),
@@ -5040,6 +5081,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Expression<double>? unitPrice,
     Expression<String>? linkedTransactionFk,
     Expression<int>? linkType,
+    Expression<int>? repeatDay,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -5093,6 +5135,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       if (linkedTransactionFk != null)
         'linked_transaction_fk': linkedTransactionFk,
       if (linkType != null) 'link_type': linkType,
+      if (repeatDay != null) 'repeat_day': repeatDay,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -5139,6 +5182,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Value<double?>? unitPrice,
     Value<String?>? linkedTransactionFk,
     Value<TransactionLinkType?>? linkType,
+    Value<int?>? repeatDay,
     Value<int>? rowid,
   }) {
     return TransactionsCompanion(
@@ -5190,6 +5234,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       unitPrice: unitPrice ?? this.unitPrice,
       linkedTransactionFk: linkedTransactionFk ?? this.linkedTransactionFk,
       linkType: linkType ?? this.linkType,
+      repeatDay: repeatDay ?? this.repeatDay,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -5354,6 +5399,9 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
         $TransactionsTable.$converterlinkTypen.toSql(linkType.value),
       );
     }
+    if (repeatDay.present) {
+      map['repeat_day'] = Variable<int>(repeatDay.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -5410,6 +5458,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
           ..write('unitPrice: $unitPrice, ')
           ..write('linkedTransactionFk: $linkedTransactionFk, ')
           ..write('linkType: $linkType, ')
+          ..write('repeatDay: $repeatDay, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -25747,6 +25796,7 @@ typedef $$TransactionsTableCreateCompanionBuilder =
       Value<double?> unitPrice,
       Value<String?> linkedTransactionFk,
       Value<TransactionLinkType?> linkType,
+      Value<int?> repeatDay,
       Value<int> rowid,
     });
 typedef $$TransactionsTableUpdateCompanionBuilder =
@@ -25792,6 +25842,7 @@ typedef $$TransactionsTableUpdateCompanionBuilder =
       Value<double?> unitPrice,
       Value<String?> linkedTransactionFk,
       Value<TransactionLinkType?> linkType,
+      Value<int?> repeatDay,
       Value<int> rowid,
     });
 
@@ -26246,6 +26297,11 @@ class $$TransactionsTableFilterComposer
   get linkType => $composableBuilder(
     column: $table.linkType,
     builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<int> get repeatDay => $composableBuilder(
+    column: $table.repeatDay,
+    builder: (column) => ColumnFilters(column),
   );
 
   $$TransactionsTableFilterComposer get pairedTransactionFk {
@@ -26718,6 +26774,11 @@ class $$TransactionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get repeatDay => $composableBuilder(
+    column: $table.repeatDay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$TransactionsTableOrderingComposer get pairedTransactionFk {
     final $$TransactionsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -27061,6 +27122,9 @@ class $$TransactionsTableAnnotationComposer
 
   GeneratedColumnWithTypeConverter<TransactionLinkType?, int> get linkType =>
       $composableBuilder(column: $table.linkType, builder: (column) => column);
+
+  GeneratedColumn<int> get repeatDay =>
+      $composableBuilder(column: $table.repeatDay, builder: (column) => column);
 
   $$TransactionsTableAnnotationComposer get pairedTransactionFk {
     final $$TransactionsTableAnnotationComposer composer = $composerBuilder(
@@ -27444,6 +27508,7 @@ class $$TransactionsTableTableManager
                 Value<double?> unitPrice = const Value.absent(),
                 Value<String?> linkedTransactionFk = const Value.absent(),
                 Value<TransactionLinkType?> linkType = const Value.absent(),
+                Value<int?> repeatDay = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TransactionsCompanion(
                 transactionPk: transactionPk,
@@ -27489,6 +27554,7 @@ class $$TransactionsTableTableManager
                 unitPrice: unitPrice,
                 linkedTransactionFk: linkedTransactionFk,
                 linkType: linkType,
+                repeatDay: repeatDay,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -27538,6 +27604,7 @@ class $$TransactionsTableTableManager
                 Value<double?> unitPrice = const Value.absent(),
                 Value<String?> linkedTransactionFk = const Value.absent(),
                 Value<TransactionLinkType?> linkType = const Value.absent(),
+                Value<int?> repeatDay = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TransactionsCompanion.insert(
                 transactionPk: transactionPk,
@@ -27583,6 +27650,7 @@ class $$TransactionsTableTableManager
                 unitPrice: unitPrice,
                 linkedTransactionFk: linkedTransactionFk,
                 linkType: linkType,
+                repeatDay: repeatDay,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

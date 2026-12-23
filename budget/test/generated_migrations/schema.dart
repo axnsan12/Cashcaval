@@ -28,6 +28,7 @@ import 'schema_v1002.dart' as v1002;
 import 'schema_v1003.dart' as v1003;
 import 'schema_v1004.dart' as v1004;
 import 'schema_v1005.dart' as v1005;
+import 'schema_v1006.dart' as v1006;
 
 class GeneratedHelper implements SchemaInstantiationHelper {
   @override
@@ -79,6 +80,8 @@ class GeneratedHelper implements SchemaInstantiationHelper {
         return v1004.DatabaseAtV1004(db);
       case 1005:
         return v1005.DatabaseAtV1005(db);
+      case 1006:
+        return v1006.DatabaseAtV1006(db);
       default:
         throw MissingSchemaException(version, versions);
     }
@@ -108,5 +111,6 @@ class GeneratedHelper implements SchemaInstantiationHelper {
     1003,
     1004,
     1005,
+    1006,
   ];
 }

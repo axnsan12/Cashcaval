@@ -24,6 +24,7 @@ const Map<String, List<String>> cashcavalColumns = {
     'unit_price',
     'linked_transaction_fk',
     'link_type',
+    'repeat_day',
   ],
 };
 
@@ -323,6 +324,100 @@ void main() {
     expect(
         (await db.select(db.transactions).getSingle()).note, 'with @ana #trip');
     await db.close();
+  });
+
+  test('a v1005 file keeps the dates of its repeating transactions and gets no repeat day', () async {
+    final schema = await verifier.schemaAt(1005);
+    int seconds(DateTime date) => date.millisecondsSinceEpoch ~/ 1000;
+    DateTime january = DateTime(2027, 1, 31, 9);
+    // Started on January 31 and moved to March 3 by the month arithmetic of schema 1005.
+    DateTime drifted = DateTime(2027, 3, 3, 9);
+    for (final (String pk, DateTime date) in [('rent', january), ('gym', drifted)]) {
+      schema.rawDatabase.execute(
+          "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, date_created, "
+          "type, reoccurrence, period_length) VALUES (?, ?, -5, '', '0', ?, ?, ?, 1)",
+          [
+            pk,
+            pk,
+            seconds(date),
+            TransactionSpecialType.repetitive.index,
+            BudgetReoccurence.monthly.index,
+          ]);
+    }
+    FinanceDatabase db = FinanceDatabase(schema.newConnection());
+    Map<String, Transaction> rows = {
+      for (Transaction t in await db.select(db.transactions).get()) t.transactionPk: t,
+    };
+    expect([rows['rent']!.dateCreated, rows['rent']!.repeatDay], [january, null]);
+    expect([rows['gym']!.dateCreated, rows['gym']!.repeatDay], [drifted, null]);
+    await db.close();
+  });
+
+  // drift stores the version once the upgrade is done, so an upgrade that is cut off runs again on a file
+  // that has some of the changes, under its old version. The steps up to 1005 are released, and those to
+  // 1001, 1002 and 1003 can't run twice.
+  group('an upgrade that was cut off', () {
+    List<int> repeatableVersions = GeneratedHelper.versions.where((v) => v >= 1005).toList();
+
+    Future<void> insertRent(InitializedSchema schema) async => schema.rawDatabase.execute(
+        "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, date_created) "
+        "VALUES ('rent', 'Rent', -900, '', '0', 0)");
+
+    Future<void> expectUpgraded(FinanceDatabase db, String reason) async {
+      expect(await describeSchema(driftQuery(db)), await expectedSchema(), reason: reason);
+      Transaction rent = await db.select(db.transactions).getSingle();
+      expect([rent.name, rent.amount], ['Rent', -900], reason: reason);
+      expect((await db.customSelect('PRAGMA user_version').getSingle()).read<int>('user_version'),
+          schemaVersionGlobal, reason: reason);
+      await db.close();
+    }
+
+    for (int from in repeatableVersions.where((v) => v < schemaVersionGlobal)) {
+      test('after the last step from v$from opens again', () async {
+        final schema = await verifier.schemaAt(from);
+        await insertRent(schema);
+        FinanceDatabase db = FinanceDatabase(schema.newConnection());
+        await db.customSelect('SELECT 1').get();
+        await db.close();
+        schema.rawDatabase.execute('PRAGMA user_version = $from');
+        await expectUpgraded(FinanceDatabase(schema.newConnection()), 'from v$from');
+      });
+    }
+
+    // Every new column of a step makes one more half-done file.
+    for (int i = 0; i + 1 < repeatableVersions.length; i++) {
+      int from = repeatableVersions[i], to = repeatableVersions[i + 1];
+      test('between the columns of the step from v$from to v$to opens again', () async {
+        List<Map<String, Object?>> tables = await rawQuery(
+                (await verifier.schemaAt(to)).rawDatabase)(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'");
+        final before = await verifier.schemaAt(from);
+        final after = await verifier.schemaAt(to);
+        // The SQL that adds each new column to a table that exists in the old version.
+        List<String> additions = [];
+        for (String table in tables.map((row) => row['name'] as String)) {
+          Set<Object?> old = before.rawDatabase
+              .select('PRAGMA table_info("$table")').map((row) => row['name']).toSet();
+          if (old.isEmpty) continue;
+          for (final row in after.rawDatabase.select('PRAGMA table_info("$table")')) {
+            if (old.contains(row['name'])) continue;
+            Iterable<String> target = after.rawDatabase
+                .select('PRAGMA foreign_key_list("$table")')
+                .where((key) => key['from'] == row['name'])
+                .map((key) => ' REFERENCES ${key['table']} (${key['to']})');
+            additions.add('ALTER TABLE "$table" ADD COLUMN "${row['name']}" ${row['type']} NULL'
+                '${target.join()}');
+          }
+        }
+        for (int done = 1; done <= additions.length; done++) {
+          final schema = await verifier.schemaAt(from);
+          await insertRent(schema);
+          additions.take(done).forEach(schema.rawDatabase.execute);
+          await expectUpgraded(
+              FinanceDatabase(schema.newConnection()), '$done of ${additions.length} columns');
+        }
+      });
+    }
   });
 
   test('recreates indexes that an imported file lacks', () async {

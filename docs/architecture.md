@@ -15,7 +15,7 @@ Paths are relative to `budget/`.
 | | 5.4.3 (source) | Cashcaval |
 |---|---|---|
 | Language / UI | Dart + Flutter, Material, single codebase for Android, iOS and web | Same, on Flutter 3.50 |
-| Persistence | drift 2.14 on SQLite; SharedPreferences | drift 2.36 on SQLite, schema 1005 ([storage-format.md §2.5](storage-format.md#25-cashcavals-schema-versions)); sqlite3 WASM in the browser; SharedPreferences; `flutter_secure_storage` for secrets |
+| Persistence | drift 2.14 on SQLite; SharedPreferences | drift 2.36 on SQLite, schema 1006 ([storage-format.md §2.5](storage-format.md#25-cashcavals-schema-versions)); sqlite3 WASM in the browser; SharedPreferences; `flutter_secure_storage` for secrets |
 | State | Global `appStateSettings` map, global `database`, GlobalKeys, two `StreamProvider`s, drift streams in `StreamBuilder`s | Same, with more app-wide watchers (tags, people, dated exchange rates, composites, links) |
 | Cloud | google_sign_in + googleapis (Drive, Gmail); Firebase core/auth/firestore | google_sign_in 7 + googleapis with Drive scopes only (`drive.appdata`, `drive.file`), the Google Picker, and Cashcaval's own server for the web app's sign-in ([google-cloud-setup.md §6](google-cloud-setup.md#cashcavals-server)). No Firebase |
 | Native Android | Empty `MainActivity` (Kotlin); 4 home_widget providers; `notification_listener_service` plugin | Kotlin in `me.cvjd.cashcaval`: its own notification listener service, an accessibility service that scans bank apps, an exported broadcast receiver for automation apps (`UriReceiver`), a background worker, **10 home-screen widget providers** with a configure screen for the budget widget, the Google Picker, and a Keystore signer for Enable Banking |

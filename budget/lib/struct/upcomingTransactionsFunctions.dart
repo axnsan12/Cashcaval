@@ -2,6 +2,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/repeatDay.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/struct/initializeNotifications.dart';
@@ -25,7 +26,8 @@ Future createNewSubscriptionTransaction(
     if (transaction.type == TransactionSpecialType.subscription ||
         transaction.type == TransactionSpecialType.repetitive) {
       DateTime newDate = nextRepeatDate(transaction.dateCreated,
-          transaction.reoccurrence, transaction.periodLength ?? 0);
+          transaction.reoccurrence, transaction.periodLength ?? 0,
+          repeatDay: transaction.repeatDay);
 
       // After end date
       if (isAfterRepeatEnd(newDate, transaction.endDate)) {
@@ -80,6 +82,12 @@ Future createNewSubscriptionTransaction(
         transactionPk: updatePredictableKey(transaction.transactionPk),
         dateCreated: newDate,
         createdAnotherFutureTransaction: Value(false),
+        repeatDay: Value(repeatDayToStore(
+          type: transaction.type,
+          reoccurrence: transaction.reoccurrence,
+          date: newDate,
+          repeatDay: repeatDayOn(transaction.dateCreated, transaction.repeatDay),
+        )),
         pairedTransactionFk: closelyRelatedPairedTransactionFk != null
             ? Value(updatePredictableKey(closelyRelatedPairedTransactionFk))
             : Value(null),
@@ -121,6 +129,7 @@ int? countTransactionOccurrences({
   required int? periodLength,
   required DateTime dateCreated,
   required DateTime? endDate,
+  int? repeatDay,
 }) {
   if (type != TransactionSpecialType.subscription &&
       type != TransactionSpecialType.repetitive) {
@@ -136,31 +145,36 @@ int? countTransactionOccurrences({
   while (!isAfterRepeatEnd(currentDate, endDate)) {
     occurrenceCount++;
     if (occurrenceCount > 999) return null;
-    currentDate = nextRepeatDate(currentDate, reoccurrence, periodLength);
+    currentDate = nextRepeatDate(currentDate, reoccurrence, periodLength,
+        repeatDay: repeatDayOn(dateCreated, repeatDay));
   }
   return occurrenceCount;
 }
 
 /// Returns the occurrence after [from] for a series that repeats every
-/// [periodLength] units of [reoccurrence]. Months overflow like Dart's
-/// DateTime does: Jan 31 plus one month gives Mar 3.
+/// [periodLength] units of [reoccurrence]. A monthly or yearly series falls on
+/// [repeatDay], a day or a stored `repeat_day`, and a shorter month
+/// uses its last day: Jan 31 plus one month gives Feb 28. A caller that walks
+/// the series passes the same [repeatDay] each time, so Mar 31 comes next.
 DateTime nextRepeatDate(
-    DateTime from, BudgetReoccurence? reoccurrence, int periodLength) {
-  int yearOffset = 0;
-  int monthOffset = 0;
+    DateTime from, BudgetReoccurence? reoccurrence, int periodLength,
+    {int? repeatDay}) {
+  if (usesRepeatDay(reoccurrence)) {
+    if (periodLength == 0) return from;
+    int months =
+        reoccurrence == BudgetReoccurence.yearly ? periodLength * 12 : periodLength;
+    return repeatDateInMonth(
+        from.year, from.month + months, repeatDayOn(from, repeatDay), from);
+  }
   int dayOffset = 0;
-  if (reoccurrence == BudgetReoccurence.yearly) {
-    yearOffset = periodLength;
-  } else if (reoccurrence == BudgetReoccurence.monthly) {
-    monthOffset = periodLength;
-  } else if (reoccurrence == BudgetReoccurence.weekly) {
+  if (reoccurrence == BudgetReoccurence.weekly) {
     dayOffset = periodLength * 7;
   } else if (reoccurrence == BudgetReoccurence.daily) {
     dayOffset = periodLength;
   }
   return DateTime(
-    from.year + yearOffset,
-    from.month + monthOffset,
+    from.year,
+    from.month,
     from.day + dayOffset,
     from.hour,
     from.minute,
@@ -186,13 +200,15 @@ DateTime? repeatEndForCount({
   required BudgetReoccurence? reoccurrence,
   required int periodLength,
   required int count,
+  int? repeatDay,
 }) {
   if (count < 1 ||
       reoccurrence == null ||
       reoccurrence == BudgetReoccurence.custom) return null;
   DateTime date = dateCreated;
   for (int i = 1; i < count; i++) {
-    date = nextRepeatDate(date, reoccurrence, periodLength);
+    date = nextRepeatDate(date, reoccurrence, periodLength,
+        repeatDay: repeatDayOn(dateCreated, repeatDay));
   }
   return DateTime(date.year, date.month, date.day);
 }
@@ -256,6 +272,7 @@ Future openPayPopup(
           periodLength: transaction.periodLength,
           dateCreated: transaction.dateCreated,
           endDate: transaction.endDate,
+          repeatDay: transaction.repeatDay,
         );
   String repeatsLeftLabel = repeatsLeftDescription(
     numberRepeats: numberRepeats,

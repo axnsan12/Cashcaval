@@ -4,13 +4,16 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/exchangeRateHistory.dart';
+import 'package:budget/struct/repeatDay.dart';
 import 'package:budget/struct/sharedSync.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
+import 'package:drift_dev/api/migrations_native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import 'generated_migrations/schema.dart';
 import 'helpers/sync_harness.dart';
 
 void main() {
@@ -258,6 +261,141 @@ void main() {
     expect((await b.db.select(b.db.tags).get()).single.name, "trip");
     await a.db.close();
     await b.db.close();
+  });
+
+  test('the repeat day of a transaction syncs, and so does its removal', () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    await a.db.into(a.db.transactions).insert(TransactionsCompanion.insert(
+          transactionPk: Value("rent"),
+          name: "Rent",
+          amount: -900,
+          note: "",
+          categoryFk: "0",
+          dateCreated: Value(DateTime(2027, 2, 28, 9)),
+          dateTimeModified: Value(at(1)),
+          type: Value(TransactionSpecialType.repetitive),
+          reoccurrence: Value(BudgetReoccurence.monthly),
+          periodLength: Value(1),
+          repeatDay: Value(31),
+        ));
+    await a.sync(remote, clock: clock);
+    await b.sync(remote, clock: clock);
+    expect((await b.db.getTransactionFromPk("rent")).repeatDay, 31);
+
+    await (b.db.update(b.db.transactions)..where((t) => t.transactionPk.equals("rent"))).write(
+        TransactionsCompanion(repeatDay: Value(followsDate), dateTimeModified: Value(at(2))));
+    await b.sync(remote, clock: clock);
+    await a.sync(remote, clock: clock);
+    expect((await a.db.getTransactionFromPk("rent")).repeatDay, followsDate);
+    await a.db.close();
+    await b.db.close();
+  });
+
+  group('a device on a version without the repeat day', () {
+    const int version = 1005;
+
+    // Writes the file of a device on the old version: its rent was last changed at `modified`.
+    Future<File> oldFile(String path, DateTime modified,
+        {String name = "Rent", int reoccurrence = 3, DateTime? date}) async {
+      final schema = await SchemaVerifier(GeneratedHelper()).schemaAt(version);
+      int seconds(DateTime date) => date.millisecondsSinceEpoch ~/ 1000;
+      schema.rawDatabase.execute(
+        "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, date_created, "
+        "date_time_modified, type, reoccurrence, period_length) "
+        "VALUES ('rent', ?, -900, '', '0', ?, ?, ?, ?, 1)",
+        [
+          name,
+          seconds(date ?? DateTime(2027, 2, 28, 9)),
+          seconds(modified),
+          TransactionSpecialType.repetitive.index,
+          reoccurrence,
+        ],
+      );
+      schema.rawDatabase.execute('PRAGMA user_version = $version');
+      schema.rawDatabase.execute('VACUUM INTO ?', [path]);
+      schema.rawDatabase.close();
+      return File(path);
+    }
+
+    Future<void> addRent(Device d, DateTime modified, int? repeatDay) =>
+        d.db.into(d.db.transactions).insert(
+              TransactionsCompanion.insert(
+                transactionPk: Value("rent"),
+                name: "Rent",
+                amount: -900,
+                note: "",
+                categoryFk: "0",
+                dateCreated: Value(DateTime(2027, 2, 28, 9)),
+                dateTimeModified: Value(modified),
+                type: Value(TransactionSpecialType.repetitive),
+                reoccurrence: Value(BudgetReoccurence.monthly),
+                periodLength: Value(1),
+                repeatDay: Value(repeatDay),
+              ),
+              mode: InsertMode.insertOrReplace,
+            );
+
+    Future<(String, int?)> rentOn(Device d) async {
+      Transaction rent = await d.db.getTransactionFromPk("rent");
+      return (rent.name, rent.repeatDay);
+    }
+
+    test('that uploads a newer change does not remove the day', () async {
+      Device a = Device("a", folder);
+      await addRent(a, at(1), 31);
+      File shared = await oldFile('${folder.path}/old-upload.sqlite', at(5), name: "Flat");
+      await remote.upload(syncDatabaseName, "", shared.readAsBytesSync());
+      await a.sync(remote, clock: clock);
+      expect(await rentOn(a), ("Flat", 31));
+      // The day reaches the other devices too.
+      Device c = Device("c", folder);
+      await c.sync(remote, clock: clock);
+      expect(await rentOn(c), ("Flat", 31));
+      expect((await a.sync(remote, clock: clock)).uploaded, isFalse);
+      await a.db.close();
+      await c.db.close();
+    });
+
+    test('that changes a row, upgrades and then syncs does not remove the day', () async {
+      Device a = Device("a", folder);
+      await addRent(a, at(1), 31);
+      await a.sync(remote, clock: clock);
+      await oldFile('${folder.path}/b.sqlite', at(5), name: "Flat");
+      Device b = Device("b", folder);
+      expect(await rentOn(b), ("Flat", null));
+      await b.sync(remote, clock: clock);
+      await a.sync(remote, clock: clock);
+      expect(await rentOn(b), ("Flat", 31));
+      expect(await rentOn(a), ("Flat", 31));
+      expect((await b.sync(remote, clock: clock)).uploaded, isFalse);
+      await a.db.close();
+      await b.db.close();
+    });
+
+    test('that changes the date moves the series', () async {
+      Device a = Device("a", folder);
+      await addRent(a, at(1), 31);
+      File shared = await oldFile('${folder.path}/old-upload.sqlite', at(5),
+          date: DateTime(2027, 2, 26, 9));
+      await remote.upload(syncDatabaseName, "", shared.readAsBytesSync());
+      await a.sync(remote, clock: clock);
+      Transaction rent = await a.db.getTransactionFromPk("rent");
+      expect(rent.dateCreated, DateTime(2027, 2, 26, 9));
+      expect(repeatDayOn(rent.dateCreated, rent.repeatDay), 26);
+      await a.db.close();
+    });
+
+    test('keeps no day for a repeat that has none any more', () async {
+      Device a = Device("a", folder);
+      await addRent(a, at(1), 31);
+      File shared = await oldFile('${folder.path}/old-upload.sqlite', at(5),
+          reoccurrence: BudgetReoccurence.weekly.index);
+      await remote.upload(syncDatabaseName, "", shared.readAsBytesSync());
+      await a.sync(remote, clock: clock);
+      expect(await rentOn(a), ("Rent", null));
+      await a.db.close();
+    });
   });
 
   test('a live lock blocks the sync and a stale one is cleared', () async {

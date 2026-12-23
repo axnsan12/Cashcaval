@@ -1,4 +1,5 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/repeatDay.dart';
 import 'package:drift/drift.dart';
 
 // A foreign key of a synced table that points at a row of another synced table. A child row counts as
@@ -10,6 +11,25 @@ class SyncParent {
   final String foreignKey;
 }
 
+// Columns that a later schema version added, and that hold a user's choice. Null means that the version
+// which wrote the row did not know them, and never that the user removed the choice. When one version
+// of a row holds a choice and the newer one holds null, the merge keeps the choice.
+class SyncChoice {
+  const SyncChoice(
+    this.columns, {
+    this.alsoReads = const [],
+    required this.isMade,
+    required this.appliesTo,
+  });
+  final List<String> columns;
+  // The other columns that appliesTo looks at.
+  final List<String> alsoReads;
+  // Whether a row holds a choice.
+  final bool Function(Map<String, dynamic> row) isMade;
+  // Whether a choice still means something on the newer version of its row.
+  final bool Function(Map<String, dynamic> newer) appliesTo;
+}
+
 // A table that syncs: its primary key column, the delete_logs type of its deletions and its parents.
 // Every synced table has a `date_time_modified` column.
 class SyncedTable {
@@ -19,6 +39,7 @@ class SyncedTable {
     this.deleteLogType, {
     this.updateLogType,
     this.parents = const [],
+    this.choice,
   });
   final String name;
   final String primaryKey;
@@ -27,9 +48,28 @@ class SyncedTable {
   // sync through the generic path below.
   final UpdateLogType? updateLogType;
   final List<SyncParent> parents;
+  final SyncChoice? choice;
 
   bool get isGeneric => updateLogType == null;
 }
+
+// The day of the month that a repeat falls on. The add page and the next occurrence store a value for
+// every monthly or yearly repeat, so a null that is newer than a chosen day comes from a version without
+// the column. A repeat that follows its date needs no keeping, because null reads the same.
+final SyncChoice _repeatDayChoice = SyncChoice(
+  const ["repeat_day"],
+  alsoReads: const ["type", "reoccurrence"],
+  isMade: (row) => row["repeat_day"] != null && row["repeat_day"] != followsDate,
+  appliesTo: (newer) {
+    int? type = newer["type"] as int?;
+    int? reoccurrence = newer["reoccurrence"] as int?;
+    return newer["repeat_day"] == null &&
+        type != null &&
+        repeatsOnSchedule(TransactionSpecialType.values[type]) &&
+        reoccurrence != null &&
+        usesRepeatDay(BudgetReoccurence.values[reoccurrence]);
+  },
+);
 
 final List<SyncedTable> syncedTables = [
   SyncedTable(
@@ -61,6 +101,7 @@ final List<SyncedTable> syncedTables = [
     "transaction_pk",
     DeleteLogType.Transaction.index,
     updateLogType: UpdateLogType.Transaction,
+    choice: _repeatDayChoice,
   ),
   SyncedTable(
     "associated_titles",
