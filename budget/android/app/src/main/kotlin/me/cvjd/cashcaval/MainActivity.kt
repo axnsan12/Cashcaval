@@ -1,8 +1,12 @@
 package me.cvjd.cashcaval
 
+import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Build
+import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsetsController
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.android.FlutterView
 import io.flutter.embedding.engine.FlutterEngine
@@ -20,6 +24,20 @@ class MainActivity: FlutterFragmentActivity() {
     private var scanBridge: CashcavalScanBridge? = null
     private var appRestart: AppRestart? = null
     private var messenger: BinaryMessenger? = null
+
+    // From Android 15 the system forces dark navigation icons on a window that starts with a light
+    // background, whatever the app asks for. Setting a navigation bar colour ends that. The colour and
+    // the icons set here fit the splash screen, and hold until Flutter sets the app's own style.
+    @Suppress("DEPRECATION")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        window.navigationBarColor = if (night) Color.BLACK else Color.WHITE
+        val lightBar = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (night) 0 else lightBar, lightBar)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
