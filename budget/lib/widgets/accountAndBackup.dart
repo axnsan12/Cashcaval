@@ -7,10 +7,10 @@ import 'package:budget/functions.dart';
 import 'package:budget/main.dart';
 import 'package:budget/pages/aboutPage.dart';
 import 'package:budget/pages/accountsPage.dart';
-import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/googleDriveAccessRefused.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/sharedSync.dart';
+import 'package:budget/struct/appRestart.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/struct/webGoogleToken.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
@@ -789,10 +789,6 @@ Future<void> createBackupInBackground(context) async {
   return;
 }
 
-Future forceDeleteDB() async {
-  await deleteDefaultDB();
-}
-
 bool openDatabaseCorruptedPopup(BuildContext context) {
   if (isDatabaseCorrupted) {
     openPopup(
@@ -813,11 +809,10 @@ bool openDatabaseCorruptedPopup(BuildContext context) {
       onSubmitLabel: "import-backup".tr(),
       onCancel: () async {
         popRoute(context);
-        await openLoadingPopupTryCatch(() async {
-          await forceDeleteDB();
-          await sharedPreferences.clear();
-        });
-        restartAppPopup(context);
+        await openLoadingPopupTryCatch(
+          () => deleteAppData(deleteFile: true),
+          onSuccess: (_) => restartAppAfterDataChange(),
+        );
       },
       onCancelLabel: "reset".tr(),
     );
@@ -991,37 +986,26 @@ Future<void> loadBackup(
           );
           return;
         }
-        await overwriteDefaultDB(Uint8List.fromList(dataStore));
-
-        // if this is added, it doesn't restore the database properly on web
-        // await database.close();
+        try {
+          await replaceAppData(Uint8List.fromList(dataStore));
+          await resetLanguageToSystem(context);
+        } catch (e) {
+          popRoute(context);
+          openSnackbar(
+            SnackbarMessage(
+                title: e.toString(),
+                icon: appStateSettings["outlinedIcons"]
+                    ? Icons.error_outlined
+                    : Icons.error_rounded),
+          );
+          return;
+        }
         popRoute(context);
-        await resetLanguageToSystem(context);
-        await updateSettings("databaseJustImported", true,
-            pagesNeedingRefresh: [], updateGlobalState: false);
-        print(appStateSettings);
-        openSnackbar(
-          SnackbarMessage(
-              title: "backup-restored".tr(),
-              icon: appStateSettings["outlinedIcons"]
-                  ? Icons.settings_backup_restore_outlined
-                  : Icons.settings_backup_restore_rounded),
-        );
         popRoute(context);
-        restartAppPopup(
-          context,
+        restartAppAfterDataChange(
           description: kIsWeb
               ? "refresh-required-to-load-backup".tr()
               : "restart-required-to-load-backup".tr(),
-          // codeBlock: file.name.toString() +
-          //     (file.modifiedTime == null
-          //         ? ""
-          //         : ("\n" +
-          //             getWordedDateShort(
-          //               file.modifiedTime!,
-          //               showTodayTomorrow: false,
-          //               includeYear: true,
-          //             ))),
         );
       },
       onError: (error) {

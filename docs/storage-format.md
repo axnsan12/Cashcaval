@@ -375,7 +375,8 @@ the keys of a Cashew file into the tables, and Export to Cashew writes them back
   never deletes sync files. Auto backups run every `autoBackupsFrequency` days when `autoBackups` is
   on. [src]
 - **Restore:** overwrite `db.sqlite`, set `databaseJustImported`, clear `dateOfLastSyncedWithClient`,
-  then restart. On next launch drift migrates the file up to the app's schema version. [src]
+  then restart. Cashcaval closes the database first and restarts by itself
+  ([features/backup-and-sync.md §4.8](features/backup-and-sync.md#48-the-restart-after-a-restore)). On next launch drift migrates the file up to the app's schema version. [src]
 - **Compatibility rule:** drift migrates **up** but cannot open a file whose `user_version` is
   **higher** than its own `schemaVersion`.
 - **Cashcaval's backups** are compacted snapshots, with the local indexes dropped, of its whole

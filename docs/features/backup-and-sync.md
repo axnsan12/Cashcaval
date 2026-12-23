@@ -222,6 +222,39 @@ the Google Picker joins the files `drive.file` covers, so Cashcaval needs no bro
 Not known: whether picking the "Cashew" folder grants the files in it, how many IDs one picker accepts,
 and whether a grant made through the web client also covers the Android client.
 
+### 4.8 The restart after a restore
+
+Importing a data file, restoring a cloud or local backup, resetting a damaged database and Delete All
+Data all change the data under the running app. The app then restarts by itself.
+
+- **Why a real restart.** `main()` sets up the database, the settings, the streams on them and the
+  background work (sync, matching, exchange rates, bank fetches, notifications) once per process, in
+  globals. Rebuilding the widgets, as `RestartApp` does for the icon style, leaves all of it on the
+  replaced file: SQLite would write pages it had cached from the old database into the new one, and
+  the old settings would go on. Setting everything up a second time would need every global,
+  subscription and timer to be found and reset, and would break with each new one.
+- **Closing first.** `closeAppData` (`struct/appRestart.dart`) stops the background work and closes the
+  database before its file changes, so every later write fails. Queued notifications and automation
+  links stay in their queues for the next start.
+- **Replacing the file.** On Android the new file is written next to the old one, and takes its place in
+  one step once the database is closed. When it can't be written, such as on a full device, the import
+  shows the error and the app goes on with its data. On the web the file goes to IndexedDB in steps
+  that run after the write call returns, and a reload cuts off the steps still waiting. So the restart
+  waits for all of them, and the new content is written before the rest of a longer old file is cut
+  off: a page that closes in between never leaves an empty file.
+- **Android** starts `RestartActivity` in a process of its own, which ends the app's process and opens the
+  app again, with the app's icon on the splash screen. It waits until Cashcaval is in front, because
+  Android opens no activity for an app in the background.
+- **The web** reloads the page at the app's base address, so an app link in the address bar doesn't run
+  again on the new data.
+- **Fallback.** When the app still runs after 10 seconds, or the platform can't restart it (iOS), a popup
+  asks the user to restart it. The popup can't be dismissed.
+- **After the restart** a snackbar says that the backup was restored. When a safety snapshot holds the
+  data from before (§4.5), it says so, and a tap opens Data Recovery. When the file could not be put
+  in place after the database had closed, a popup shows the error, and the data is as it was. The notice
+  waits in SharedPreferences, outside the settings, which the restore replaces.
+- **Delete All Data** also keeps the settings from being written again until the restart.
+
 ## 5. Code and tests
 
 Code paths are relative to `budget/lib/` and tests to `budget/`.
@@ -234,4 +267,5 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | Local backups and safety snapshots (§4.5) | `struct/localBackups.dart`, `widgets/localBackupsSettings.dart`, `database/platform/native.dart` | `test/safety_snapshots_test.dart` |
 | Backup status (§4.6) | `struct/backupRetention.dart` (`backupWarning`), `pages/homePage/homePageBackupBanner.dart` | `test/backup_retention_test.dart`, `test/google_sign_in_test.dart` |
 | Cashew attachments (§4.7) | `struct/cashewAttachments.dart`, `widgets/cashewAttachmentsAccess.dart` | `test/cashew_attachments_test.dart`, `test/cashew_attachments_offer_test.dart` |
+| The restart after a restore (§4.8) | `struct/appRestart.dart`, `struct/webReload.dart`, `widgets/restartNotice.dart`, `restartAppAfterDataChange` in `functions.dart`, `AppRestart.kt` | `test/app_restart_test.dart` |
 | Backup files, restore, Export to Cashew | `struct/cashewExport.dart`, `widgets/exportToCashew.dart`, `database/cashewSchemaV49.dart` | `test/round_trip_test.dart`, `test/backup_compatibility_test.dart`, `test/settings_restore_test.dart`, `test/cashew_export_test.dart` |

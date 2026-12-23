@@ -11,6 +11,10 @@ Future<DBFileInfo> getCurrentDBFileInfo(
         {void Function(CommonDatabase snapshot)? transform}) =>
     throw UnimplementedError();
 
-Future overwriteDefaultDB(Uint8List dataStore) => throw UnimplementedError();
+Future overwriteDefaultDB(Uint8List dataStore,
+        {required Future<void> Function() closeDatabase}) =>
+    throw UnimplementedError();
+
+Future<void> closeDefaultDB() => throw UnimplementedError();
 
 Future deleteDefaultDB() => throw UnimplementedError();

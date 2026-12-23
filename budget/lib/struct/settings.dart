@@ -220,6 +220,9 @@ Future<bool> initializeSettings() async {
   return true;
 }
 
+// Set once the user has deleted all data. The stored settings then stay deleted until the restart.
+bool settingsDeleted = false;
+
 // setAppStateSettings
 Future<bool> updateSettings(
   String setting,
@@ -232,8 +235,10 @@ Future<bool> updateSettings(
   bool isChanged = appStateSettings[setting] != value;
 
   appStateSettings[setting] = value;
-  await sharedPreferences.setString(
-      'userSettings', json.encode(appStateSettings));
+  if (!settingsDeleted) {
+    await sharedPreferences.setString(
+        'userSettings', json.encode(appStateSettings));
+  }
 
   if (updateGlobalState == true) {
     // Only refresh global state if the value is different
@@ -373,9 +378,11 @@ void openLanguagePicker(BuildContext context) {
   );
 }
 
+// Forgets the chosen language, for a restore. The screen keeps it until the restart, because a new
+// language rebuilds the app and the database is closed by then.
 Future<void> resetLanguageToSystem(BuildContext context) async {
   if (appStateSettings["locale"].toString() == "System") return;
-  context.resetLocale();
+  await context.deleteSaveLocale();
   await updateSettings(
     "locale",
     "System",

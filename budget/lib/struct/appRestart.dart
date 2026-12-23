@@ -1,0 +1,145 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/exchangeRateUpdates.dart';
+import 'package:budget/struct/external/matchRunner.dart' show matchScheduler;
+import 'package:budget/struct/localBackups.dart';
+import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/syncClient.dart';
+import 'package:budget/struct/webReload.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+// Replacing or deleting all of the app's data, and the restart that follows
+// (docs/features/backup-and-sync.md §4.8).
+//
+// The app keeps the database, the settings, streams on both, and background work such as syncs and
+// bank fetches in globals that main() sets up once. Rebuilding the widgets leaves all of that in
+// place, on the replaced file. So the database closes before its file changes, which makes every later
+// write fail, and the app then starts from nothing: in a new process on Android, by reloading the page
+// on the web.
+
+const MethodChannel appRestartChannel = MethodChannel("me.cvjd.cashcaval/restart");
+
+// Stops the background work and closes the database. Nothing can read or write it from then on, so the
+// app must restart. Closes the connection rather than the drift database, which would first wait for
+// every listener of its streams, also for paused ones.
+Future<void> closeAppData() async {
+  if (appDataClosed) return;
+  appDataClosed = true;
+  exchangeRateUpdates.stop();
+  matchScheduler?.stop();
+  try {
+    // A damaged database may not answer.
+    await closeDefaultDB().timeout(const Duration(seconds: 5));
+  } catch (e) {
+    print("Error closing the database: " + e.toString());
+  }
+}
+
+// Replaces the database with `bytes`, a file that databaseFileProblem accepts, and marks its settings
+// to be restored on the next start. Takes a safety snapshot first. Throws while the data is still
+// untouched, such as when the device is full. Once this returns, the app must restart, also when it
+// returns false: the new file could not take the old one's place, and the old data loads again.
+Future<bool> replaceAppData(Uint8List bytes) async {
+  await cancelAndPreventSyncOperation();
+  LocalBackup? snapshot = await createSafetySnapshot(SafetySnapshotReason.restore);
+  try {
+    await overwriteDefaultDB(bytes, closeDatabase: closeAppData);
+  } catch (e) {
+    if (!appDataClosed) rethrow;
+    await saveRestartNotice(RestartNotice(error: e.toString()));
+    return false;
+  }
+  await updateSettings("databaseJustImported", true, updateGlobalState: false);
+  // On a first start there is no earlier data to mention.
+  bool hadData = appStateSettings["hasOnboarded"] == true;
+  await saveRestartNotice(RestartNotice(keptEarlierData: hadData && snapshot != null));
+  return true;
+}
+
+// Deletes all data and settings, for a start like the first one. With `deleteFile`, deletes the
+// database file itself, for a database that doesn't open. Once this returns, the app must restart.
+Future<void> deleteAppData({bool deleteFile = false}) async {
+  await cancelAndPreventSyncOperation();
+  if (!deleteFile) await database.deleteEverything();
+  await closeAppData();
+  if (deleteFile) await deleteDefaultDB();
+  settingsDeleted = true;
+  await sharedPreferences.clear();
+}
+
+// How long the restart may take before it counts as failed.
+const Duration appRestartTimeout = Duration(seconds: 10);
+
+// Restarts the app. Returns false when it still runs after `appRestartTimeout`, or when this platform
+// can't restart it.
+Future<bool> restartApp() async {
+  try {
+    if (kIsWeb) {
+      reloadWebPage();
+    } else if (defaultTargetPlatform == TargetPlatform.android) {
+      await _untilInFront();
+      await appRestartChannel.invokeMethod<void>("restart");
+    } else {
+      return false;
+    }
+  } catch (e) {
+    print("Error restarting the app: " + e.toString());
+    return false;
+  }
+  await Future.delayed(appRestartTimeout);
+  return false;
+}
+
+// Completes once the app is in front. Android starts no activity for an app in the background, such as
+// when the user leaves Cashcaval while a backup downloads.
+Future<void> _untilInFront() async {
+  bool inFront(AppLifecycleState? state) =>
+      state == null || state == AppLifecycleState.resumed;
+  if (inFront(WidgetsBinding.instance.lifecycleState)) return;
+  Completer<void> resumed = Completer<void>();
+  AppLifecycleListener listener = AppLifecycleListener(onResume: () {
+    if (!resumed.isCompleted) resumed.complete();
+  });
+  await resumed.future;
+  listener.dispose();
+}
+
+// What the start after a restore tells the user.
+class RestartNotice {
+  const RestartNotice({this.keptEarlierData = false, this.error});
+
+  // Whether a safety snapshot holds the data from before.
+  final bool keptEarlierData;
+
+  // Why the backup could not be loaded, or null when it was.
+  final String? error;
+}
+
+// SharedPreferences key, outside the settings, which a restore replaces.
+const String restartNoticePreference = "restartNotice";
+
+Future<void> saveRestartNotice(RestartNotice notice) => sharedPreferences.setString(
+      restartNoticePreference,
+      json.encode({"keptEarlierData": notice.keptEarlierData, "error": notice.error}),
+    );
+
+// Returns the notice of the last restore and forgets it, or null when there is none.
+RestartNotice? takeRestartNotice() {
+  String? stored = sharedPreferences.getString(restartNoticePreference);
+  if (stored == null) return null;
+  sharedPreferences.remove(restartNoticePreference);
+  try {
+    Map<String, dynamic> notice = json.decode(stored);
+    return RestartNotice(
+      keptEarlierData: notice["keptEarlierData"] == true,
+      error: notice["error"],
+    );
+  } catch (e) {
+    return null;
+  }
+}

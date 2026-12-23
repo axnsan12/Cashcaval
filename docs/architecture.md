@@ -45,6 +45,8 @@ settings it checks whether a first start shows the guide for moving from Cashew,
 services that run for the app's lifetime: external-account matching, the exchange rate updates
 (`lib/struct/exchangeRateUpdates.dart`), the notification source (Android) and the bank connections,
 which fetch on start and resume when due.
+After an import, a restore or Delete All Data, the app closes its database and starts again from
+`main()`, in a new process on Android and by reloading the page on the web (`lib/struct/appRestart.dart`).
 Android also starts a separate entry point, `cashcavalBackgroundMain`, in an engine without a UI for
 background jobs while Cashcaval is closed: reading queued notifications and fetching banks.
 
@@ -56,8 +58,9 @@ WatchAllComposites → WatchAllLinks`.
 Work after the first frame happens in `PageNavigationFrameworkState.initState`
 (`lib/widgets/navigationFramework.dart`):
 
-- database-corrupted popup, notification permission, changelog or rating popup. When neither shows,
-  Cashcaval shows its dialog about supporting Cashew when one is due (`openCashewSupportPromptCheck`)
+- database-corrupted popup, the notice after a restore (Cashcaval), notification permission, changelog
+  or rating popup. When neither shows, Cashcaval shows its dialog about supporting Cashew when one is
+  due (`openCashewSupportPromptCheck`)
 - daily notifications, default categories and wallet
 - notification and quick-action payloads
 - a local backup when one is due (Cashcaval)

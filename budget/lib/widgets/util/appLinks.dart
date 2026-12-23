@@ -183,7 +183,7 @@ bool _automationQueueAgain = false;
 /// whose category no parameter decides waits in the queue while Cashcaval is in
 /// the background, and asks for its category once Cashcaval is in front.
 Future<void> processAutomationQueue() async {
-  if (!automationReceiverSupported) return;
+  if (!automationReceiverSupported || appDataClosed) return;
   if (appStateSettings["hasOnboarded"] != true) return;
   if (appStateSettings[automationReceiverSettingKey] != true) return;
   if (_automationQueueRunning) {

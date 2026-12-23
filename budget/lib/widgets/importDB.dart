@@ -1,8 +1,8 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/struct/appRestart.dart';
 import 'package:budget/struct/cashewAttachments.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/struct/syncClient.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
@@ -62,11 +62,8 @@ Future<String?> importDBFileFromDevice(
   String? problem = databaseFileProblem(fileBytes);
   if (problem != null) throw (problem);
 
-  await cancelAndPreventSyncOperation();
-  await overwriteDefaultDB(fileBytes);
+  if (!await replaceAppData(fileBytes)) return fileName;
   await resetLanguageToSystem(context);
-  await updateSettings("databaseJustImported", true,
-      pagesNeedingRefresh: [], updateGlobalState: false);
   await updateSettings(
       cashewAttachmentsOfferSetting, isCashewDatabaseFile(fileBytes),
       pagesNeedingRefresh: [], updateGlobalState: false);
@@ -111,12 +108,10 @@ Future importDB(BuildContext context, {ignoreOverwriteWarning = false}) async {
       },
       onSuccess: (result) {
         if (result != null)
-          restartAppPopup(
-            context,
+          restartAppAfterDataChange(
             description: kIsWeb
                 ? "refresh-required-to-load-backup".tr()
                 : "restart-required-to-load-backup".tr(),
-            // codeBlock: result.toString(),
           );
       },
     );

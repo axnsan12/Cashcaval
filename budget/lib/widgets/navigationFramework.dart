@@ -60,6 +60,7 @@ import 'package:budget/widgets/showChangelog.dart';
 import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/widgets/globalLoadingProgress.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/restartNotice.dart';
 import 'package:budget/pages/editCategoriesPage.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
@@ -458,6 +459,7 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
 
       bool isDatabaseCorruptedPopupShown = openDatabaseCorruptedPopup(context);
       if (isDatabaseCorruptedPopupShown) return;
+      showRestartNotice(context);
 
       await initializeNotificationsPlatform();
 

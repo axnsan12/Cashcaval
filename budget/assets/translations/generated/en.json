@@ -3229,5 +3229,10 @@
   "changelog-gemini-models-description": "Pick the model right on the Ask Gemini sheet, from a list that stays loaded and shows the newest models first",
   "rates-by-date-unpublished": "{} without published rates",
   "changelog-auto-rates": "Automatic Exchange Rates",
-  "changelog-auto-rates-description": "Exchange rates arrive on the first start and stay up to date in the background, for past days too"
+  "changelog-auto-rates-description": "Exchange rates arrive on the first start and stay up to date in the background, for past days too",
+  "earlier-data-kept": "Your earlier data is kept in Data Recovery. Tap to see it.",
+  "backup-not-restored": "Backup Not Restored",
+  "backup-not-restored-description": "Your data is as it was before.",
+  "changelog-auto-restart": "Automatic Restart",
+  "changelog-auto-restart-description": "Cashcaval restarts by itself after an import, a restored backup or Delete All Data"
 }

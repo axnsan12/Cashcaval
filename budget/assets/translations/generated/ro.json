@@ -3229,5 +3229,10 @@
   "changelog-gemini-models-description": "Alege modelul direct în fereastra Întreabă Gemini, dintr-o listă care rămâne încărcată și arată întâi modelele cele mai noi",
   "rates-by-date-unpublished": "{} fără cursuri publicate",
   "changelog-auto-rates": "Cursuri de schimb automate",
-  "changelog-auto-rates-description": "Cursurile de schimb vin de la prima pornire și se actualizează singure în fundal, și pentru zilele trecute"
+  "changelog-auto-rates-description": "Cursurile de schimb vin de la prima pornire și se actualizează singure în fundal, și pentru zilele trecute",
+  "earlier-data-kept": "Datele tale dinainte sunt păstrate în Recuperare date. Atinge ca să le vezi.",
+  "backup-not-restored": "Copia nu a fost restaurată",
+  "backup-not-restored-description": "Datele tale au rămas ca înainte.",
+  "changelog-auto-restart": "Repornire automată",
+  "changelog-auto-restart-description": "Cashcaval repornește singur după un import, o copie restaurată sau ștergerea tuturor datelor"
 }

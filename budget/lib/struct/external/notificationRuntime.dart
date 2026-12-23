@@ -67,6 +67,7 @@ class _NotificationRuntime with WidgetsBindingObserver {
 
   // Drains the queue. A call while a drain runs makes that drain run once more.
   Future<void> drain() async {
+    if (appDataClosed) return;
     if (_running) {
       _again = true;
       return;

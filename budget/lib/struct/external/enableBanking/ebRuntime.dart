@@ -41,6 +41,7 @@ class _BankRuntime with WidgetsBindingObserver {
   }
 
   Future<void> fetchIfDue() async {
+    if (appDataClosed) return;
     try {
       if (!await bankFetchDue(db, deviceId: clientID, prefs: sharedPreferences)) return;
       await fetch();
