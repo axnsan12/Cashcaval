@@ -1,6 +1,7 @@
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/gemini/geminiClient.dart';
+import 'package:budget/struct/gemini/geminiModels.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/struct/settings.dart';
@@ -139,7 +140,12 @@ class _GeminiSettingsState extends State<GeminiSettings> {
   }
 
   Future<void> chooseModel() async {
-    await openBottomSheet(context, GeminiModelSheet(hasKey: savedKey != null));
+    dynamic picked = await openBottomSheet(
+      context,
+      GeminiModelSheet(hasKey: savedKey != null, current: currentGeminiModel()),
+    );
+    if (picked is! String) return;
+    await setGeminiModel(picked);
     if (mounted) setState(() => lastCheck = null);
   }
 
@@ -444,11 +450,20 @@ class _GeminiKeySheetState extends State<GeminiKeySheet> {
   }
 }
 
-// Picks the model: Gemini's own aliases, the models the key can use once loaded, or any model ID.
+// Lets the user pick a model: the suggested ones, the models of the saved key once loaded, or any model
+// ID. Pops the ID.
 class GeminiModelSheet extends StatefulWidget {
-  const GeminiModelSheet({required this.hasKey, super.key});
+  const GeminiModelSheet({
+    required this.hasKey,
+    required this.current,
+    this.subtitle,
+    super.key,
+  });
 
   final bool hasKey;
+  // The model that is ticked.
+  final String current;
+  final String? subtitle;
 
   @override
   State<GeminiModelSheet> createState() => _GeminiModelSheetState();
@@ -456,7 +471,7 @@ class GeminiModelSheet extends StatefulWidget {
 
 class _GeminiModelSheetState extends State<GeminiModelSheet> {
   final TextEditingController controller = TextEditingController();
-  List<GeminiModelInfo>? loadedModels;
+  late GeminiModelList? list = widget.hasKey ? savedGeminiModels() : null;
   bool loading = false;
   String? loadError;
 
@@ -467,41 +482,83 @@ class _GeminiModelSheetState extends State<GeminiModelSheet> {
   }
 
   Future<void> loadModels() async {
+    if (loading) return;
     setState(() {
       loading = true;
       loadError = null;
     });
     try {
-      List<GeminiModelInfo> models = await geminiClient.listModels();
+      GeminiModelList loaded = await loadGeminiModels();
       if (!mounted) return;
-      setState(() => loadedModels = models);
+      setState(() => list = loaded);
     } on GeminiException catch (e) {
       if (!mounted) return;
       setState(() => loadError = e.message());
     }
-    if (mounted) setState(() => loading = false);
+    setState(() => loading = false);
+    updateBottomSheet(context);
   }
 
-  Future<void> pick(String model) async {
+  void pick(String model) {
     if (model.trim().isEmpty) return;
-    await setGeminiModel(GeminiClient.modelId(model));
-    if (mounted) popRoute(context, model);
+    popRoute(context, GeminiClient.modelId(model));
   }
 
   @override
   Widget build(BuildContext context) {
-    String current = currentGeminiModel();
-    List<GeminiModelInfo> models = loadedModels ??
-        [for (String id in suggestedGeminiModels) GeminiModelInfo(id: id)];
-    if (!models.any((model) => model.id == current)) {
-      models = [GeminiModelInfo(id: current), ...models];
+    List<GeminiModelInfo> models = sortGeminiModels(list?.models ??
+        [for (String id in suggestedGeminiModels) GeminiModelInfo(id: id)]);
+    if (!models.any((model) => model.id == widget.current)) {
+      models = [GeminiModelInfo(id: widget.current), ...models];
     }
     return PopupFramework(
       title: "gemini-model".tr(),
-      subtitle: "gemini-model-sheet-subtitle".tr(),
+      subtitle: widget.subtitle ?? "gemini-model-sheet-subtitle".tr(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (list != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextFont(
+                      text: loading
+                          ? "gemini-loading-models".tr()
+                          : "gemini-models-loaded-on".tr(args: [
+                              getWordedDateShort(list!.loadedAt,
+                                  includeYear: true, showTodayTomorrow: false)
+                            ]),
+                      fontSize: 13,
+                      maxLines: 3,
+                      textColor: geminiSecondaryText(context),
+                    ),
+                  ),
+                  SizedBox(width: 10),
+                  Button(
+                    key: ValueKey("gemini-refresh-models"),
+                    label: "gemini-refresh-models".tr(),
+                    fontSize: 13,
+                    padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 14, vertical: 8),
+                    disabled: loading,
+                    onTap: loadModels,
+                  ),
+                ],
+              ),
+            ),
+          if (loadError != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: 10),
+              child: TextFont(
+                key: ValueKey("gemini-models-error"),
+                text: loadError!,
+                fontSize: 14,
+                maxLines: 5,
+                textColor: getColor(context, "warningOrange"),
+              ),
+            ),
           for (GeminiModelInfo model in models)
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: 6),
@@ -509,7 +566,7 @@ class _GeminiModelSheetState extends State<GeminiModelSheet> {
                 key: ValueKey("gemini-model-" + model.id),
                 onTap: () => pick(model.id),
                 borderRadius: 12,
-                color: model.id == current
+                color: model.id == widget.current
                     ? Theme.of(context).colorScheme.secondaryContainer
                     : getColor(context, "lightDarkAccentHeavyLight"),
                 child: Padding(
@@ -532,7 +589,7 @@ class _GeminiModelSheetState extends State<GeminiModelSheet> {
                           ],
                         ),
                       ),
-                      if (model.id == current)
+                      if (model.id == widget.current)
                         Icon(Icons.check_rounded,
                             color: Theme.of(context).colorScheme.primary),
                     ],
@@ -540,7 +597,7 @@ class _GeminiModelSheetState extends State<GeminiModelSheet> {
                 ),
               ),
             ),
-          if (widget.hasKey && loadedModels == null) ...[
+          if (widget.hasKey && list == null) ...[
             SizedBox(height: 4),
             Button(
               label: loading
@@ -550,16 +607,6 @@ class _GeminiModelSheetState extends State<GeminiModelSheet> {
               onTap: loadModels,
             ),
           ],
-          if (loadError != null)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(top: 8),
-              child: TextFont(
-                text: loadError!,
-                fontSize: 14,
-                maxLines: 5,
-                textColor: getColor(context, "warningOrange"),
-              ),
-            ),
           SizedBox(height: 14),
           TextInput(
             key: ValueKey("gemini-model-input"),

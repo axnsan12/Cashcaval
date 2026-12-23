@@ -198,6 +198,8 @@ class StatementTemplateSession {
   // same masked lines.
   final int maskSeed;
   final List<StatementTemplateAttempt> attempts = [];
+  // The model of the last request, which the next one for this statement starts from.
+  String? lastModel;
 
   // Whether a request is a repair: the last answer was rejected.
   bool get repairing => attempts.isNotEmpty && !attempts.last.accepted;

@@ -38,10 +38,10 @@ A kind joins `builtInGeminiPrompts` in `struct/gemini/geminiPrompts.dart` when i
 sending requests. The page then lists it with no further change. Each entry carries the built-in text,
 a name and a one-sentence description (translation keys).
 
-Only the system prompt is editable. The data parts (category names, sample rows), the attachments,
-the response schema, the model and the temperature stay Cashcaval's. The schema still constrains the
-answer, and Cashcaval still validates every answer before it uses it, so a prompt that confuses Gemini
-yields an error or a poor read, never data in the wrong shape.
+Only the system prompt is editable. The data parts (category names, sample rows), the attachments, the
+response schema and the temperature stay Cashcaval's. The model is a choice of its own (§3.1). The
+schema still constrains the answer, and Cashcaval still validates every answer before it uses it, so a
+prompt that confuses Gemini yields an error or a poor read, never data in the wrong shape.
 
 ## 3. Screens
 
@@ -78,6 +78,31 @@ the feature's summary while the built-in prompt applies. With the user's own pro
 instructions" with the prompt's length, because the summary describes the built-in prompt. Prompt
 Preview (screen 13) shows the text that is sent, whichever it is.
 
+### 3.1 The model
+
+The Model row of Gemini settings holds the default model, `gemini-flash-lite-latest` until the user
+picks another. The Model row of the Ask Gemini sheet starts from it and picks a model for that request
+only. The pick holds while the sheet comes back after an error, for a rescan, and for the second try of
+a template. For a statement, the second try keeps it after Back too. It never changes the default, so
+trying a stronger model on one hard receipt doesn't move every later request to it. With the sheet
+turned off, requests use the default.
+
+Both rows open the same model sheet:
+
+- Before a list is loaded it offers `gemini-flash-lite-latest` and `gemini-flash-latest`, with "Load
+  Models for This Key". The list then stays on the device (`geminiModelList`,
+  [storage-format.md](../storage-format.md) §1), with the date it was loaded and Refresh. A refresh that
+  fails keeps the list. Another key drops it.
+- The order: `gemini-flash-lite-latest`, then `gemini-<number>` from the highest number down, then
+  every other model. Models with the same number, and the others, go by ID. Gemini's model list has
+  no release dates and no documented order.
+- The model in use has a tick. When the list lacks it, it comes first.
+- "Other model ID" takes any ID.
+
+The default is an ordinary setting, `geminiModel`, but it goes with the key, which never leaves the
+device. A restore and the first sync after signing in therefore keep a model that was picked on this
+device, and bring one only to a device where none was picked.
+
 ## 4. Storage
 
 One setting, `geminiPrompts`: a map from the kind's name to the user's prompt, `{"receipt": "…"}`.
@@ -88,9 +113,8 @@ The default is `{}`.
   at its ends, removes the kind from the map. Reset removes it too. So the map holds only real
   changes, and a later update to a built-in prompt reaches every user who didn't change it.
 - It is an ordinary setting, not a device setting: it goes into backups with the settings JSON, a
-  restore brings it back, and sync carries it on a device's first sync after sign-in, as for the
-  model choice. A prompt holds no secret. Export to Cashew leaves it in the settings row, where Cashew
-  ignores it.
+  restore brings it back, and sync carries it on a device's first sync after sign-in. A prompt holds no
+  secret. Export to Cashew leaves it in the settings row, where Cashew ignores it.
 
 Lookup, in `struct/gemini/geminiPrompts.dart`:
 
@@ -103,8 +127,10 @@ Lookup, in `struct/gemini/geminiPrompts.dart`:
 
 - `struct/gemini/geminiPrompts.dart`: the built-in prompts and the lookup.
 - `pages/geminiPromptsPage.dart`: GP-2, GP-3 and GP-4. GP-1 is a row of `pages/geminiSettingsPage.dart`.
-- `widgets/askGeminiSheet.dart`: the instructions row of the Ask Gemini sheet.
-- Tests: `test/gemini_prompts_test.dart`.
+- `widgets/askGeminiSheet.dart`: the instructions row and the Model row of the Ask Gemini sheet.
+- `struct/gemini/geminiModels.dart`: the order of the models and the list kept on the device. The model
+  sheet is `GeminiModelSheet` in `pages/geminiSettingsPage.dart`.
+- Tests: `test/gemini_prompts_test.dart`; the model in `test/gemini_ui_test.dart`.
 
 ## 6. Risks
 
@@ -119,6 +145,7 @@ Lookup, in `struct/gemini/geminiPrompts.dart`:
 - **One page for all prompts.** Each kind of request lists its prompt on GP-2, so later features add
   an entry rather than a page of their own.
 - **Prompts sync and are backed up.** They describe how the user wants Gemini to read their data, not
-  this device, so they follow the model choice rather than consent, which stays per device.
-- **Only the system prompt is editable.** The schema, the data parts and the model stay as they are,
-  so every answer still goes through the same validation.
+  this device, unlike consent, which stays per device.
+- **Only the system prompt is editable.** The schema and the data parts stay as they are, so every
+  answer still goes through the same validation.
+- **A model picked on the Ask Gemini sheet is for that request.** Gemini settings hold the default.

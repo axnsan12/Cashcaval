@@ -5,7 +5,9 @@ import 'package:budget/colors.dart';
 import 'package:budget/pages/geminiSettingsPage.dart';
 import 'package:budget/pages/promptPreviewPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/gemini/geminiClient.dart';
+import 'package:budget/struct/gemini/geminiModels.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/struct/secureSecrets.dart';
@@ -14,6 +16,7 @@ import 'package:budget/widgets/askGeminiSheet.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
+import 'package:budget/widgets/tappable.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -71,7 +74,9 @@ const Map<String, Object?> receiptSchema = {
   },
 };
 
-GeminiRequest receiptRequest({bool categories = true}) => GeminiRequest(
+GeminiRequest receiptRequest(
+        {bool categories = true, String model = "gemini-flash-latest"}) =>
+    GeminiRequest(
       purpose: GeminiPurpose.receipt,
       instructions: "You read shop receipts.\n"
           "Return one entry per printed line that has an amount.",
@@ -92,7 +97,7 @@ GeminiRequest receiptRequest({bool categories = true}) => GeminiRequest(
             height: 1100),
       ],
       responseSchema: receiptSchema,
-      model: "gemini-flash-latest",
+      model: model,
       temperature: 0.1,
     );
 
@@ -250,6 +255,7 @@ void main() {
 
   setUp(() async {
     await loadTestSettings();
+    await global.sharedPreferences.clear();
     store = FakeSecretStore();
     secretStore = store;
     gemini = FakeGemini();
@@ -369,6 +375,7 @@ void main() {
     late GeminiSend<Object?> answer;
 
     setUp(() {
+      appStateSettings[geminiModelSetting] = "gemini-flash-latest";
       asked = [];
       answer = (_, __) async => "answer";
     });
@@ -380,8 +387,8 @@ void main() {
     }
 
     AskGeminiSheet sheet({bool offerDontAskAgain = false}) => AskGeminiSheet(
-          buildRequest: (options) =>
-              receiptRequest(categories: options["categories"] ?? true),
+          buildRequest: (options, model) => receiptRequest(
+              categories: options["categories"] ?? true, model: model),
           send: send,
           askingTitle: "Reading receipt",
           askingDescription: "Nothing is saved yet.",
@@ -704,6 +711,61 @@ void main() {
       });
     }
 
+    testWidgets('the Model row picks another model for this request and keeps the default',
+        (tester) async {
+      phone(tester);
+      store.values[geminiApiKeySecret] = testKey;
+      answer = (_, __) async =>
+          throw const GeminiException(GeminiErrorKind.unavailable);
+      Object? result = await runSheet(tester, sheet(), act: () async {
+        await tester.tap(find.text("Share category names"));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey("gemini-send-model")));
+        await tester.pumpAndSettle();
+        expect(find.text("For this request only. Gemini settings hold the default."),
+            findsOneWidget);
+        await tester.tap(
+            find.byKey(const ValueKey("gemini-model-gemini-flash-lite-latest")));
+        await tester.pumpAndSettle();
+        expect(find.byType(GeminiModelSheet), findsNothing);
+        expect(find.text("gemini-flash-lite-latest"), findsOneWidget);
+        expect(find.text("Category names"), findsNothing);
+
+        // The pick holds after a failure too.
+        await tester.tap(find.text("Agree and Send"));
+        await tester.pumpAndSettle();
+        expect(find.text("gemini-flash-lite-latest"), findsOneWidget);
+        answer = (_, __) async => "second";
+        await tester.tap(find.text("Send"));
+      });
+      expect((result as GeminiAnswer).request.model, "gemini-flash-lite-latest");
+      expect(asked.map((request) => request.model).toSet(),
+          {"gemini-flash-lite-latest"});
+      expect(asked.first.data, isEmpty);
+      expect(currentGeminiModel(), "gemini-flash-latest");
+    });
+
+    testWidgets('a model the key does not offer leads to the model list', (tester) async {
+      phone(tester);
+      store.values[geminiApiKeySecret] = testKey;
+      answer = (_, __) async =>
+          throw const GeminiException(GeminiErrorKind.modelNotFound);
+      await runSheet(tester, sheet(), act: () async {
+        await tester.tap(find.text("Agree and Send"));
+        await tester.pumpAndSettle();
+        expect(find.text("Gemini doesn't offer the model gemini-flash-latest to "
+            "this key. Pick another model."), findsOneWidget);
+        await tester.tap(find.text("Pick Another Model"));
+        await tester.pumpAndSettle();
+        expect(find.byType(GeminiModelSheet), findsOneWidget);
+        await tester.tap(
+            find.byKey(const ValueKey("gemini-model-gemini-flash-lite-latest")));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey("gemini-error")), findsNothing);
+        await tester.tap(find.text("Cancel"));
+      });
+    });
+
     group('opened as a sheet', () {
       Object? result;
       late bool closed;
@@ -722,7 +784,7 @@ void main() {
                 onPressed: () async {
                   result = await askGemini<Object?>(
                     context,
-                    buildRequest: (_) => receiptRequest(),
+                    buildRequest: (_, model) => receiptRequest(model: model),
                     send: send,
                     askingTitle: "Reading receipt",
                     askingDescription: "Nothing is saved yet.",
@@ -908,6 +970,25 @@ void main() {
         expect(result, isNull);
       });
 
+      testWidgets('picking a model after an error leaves no gap under the buttons', (tester) async {
+        answer = (_, __) async =>
+            throw const GeminiException(GeminiErrorKind.quota);
+        await open(tester);
+        double gap() => 1200 - tester.getRect(find.text("Cancel").last).bottom;
+        await tester.tap(find.text("Agree and Send"));
+        await tester.pumpAndSettle();
+        double before = gap();
+        await tester.tap(find.byKey(const ValueKey("gemini-send-model")));
+        await tester.pumpAndSettle();
+        await tester.tap(
+            find.byKey(const ValueKey("gemini-model-gemini-flash-lite-latest")));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey("gemini-error")), findsNothing);
+        expect(gap(), closeTo(before, 1));
+        await tester.tap(find.text("Cancel"));
+        await tester.pumpAndSettle();
+      });
+
       testWidgets('with Don\'t ask again, the request goes out at once, and a failure shows the sheet',
           (tester) async {
         await tester.runAsync(() async {
@@ -1059,36 +1140,57 @@ void main() {
           isNot(contains(testKey)));
     });
 
-    testWidgets('the model sheet sets a suggested, loaded or typed model',
+    // The body of Gemini's answer that lists `ids`.
+    String modelList(List<String> ids) => jsonEncode({
+          "models": [
+            for (String id in ids)
+              {
+                "name": "models/" + id,
+                "displayName": "Name of " + id,
+                "supportedGenerationMethods": ["generateContent"],
+              },
+          ]
+        });
+
+    // Lets the mocked HTTP call finish.
+    Future<void> settle(WidgetTester tester) async {
+      await tester.runAsync(() => Future.delayed(Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+
+    List<String> shownModels(WidgetTester tester) => [
+          for (Element element in find
+              .byWidgetPredicate((w) =>
+                  w is Tappable &&
+                  w.key is ValueKey<String> &&
+                  (w.key as ValueKey<String>).value.startsWith("gemini-model-"))
+              .evaluate())
+            (element.widget.key as ValueKey<String>)
+                .value
+                .substring("gemini-model-".length),
+        ];
+
+    testWidgets('the model sheet returns a suggested, loaded or typed model',
         (tester) async {
       phone(tester);
       store.values[geminiApiKeySecret] = testKey;
-      gemini.respond = (_) => http.Response(
-          jsonEncode({
-            "models": [
-              {
-                "name": "models/gemini-pro-latest",
-                "displayName": "Gemini Pro Latest",
-                "supportedGenerationMethods": ["generateContent"],
-              },
-            ]
-          }),
-          200);
-      await runSheet(tester, GeminiModelSheet(hasKey: true), act: () async {
+      gemini.respond =
+          (_) => http.Response(modelList(["gemini-pro-latest"]), 200);
+      Widget modelSheet() =>
+          GeminiModelSheet(hasKey: true, current: currentGeminiModel());
+      Object? picked = await runSheet(tester, modelSheet(), act: () async {
         await tester.tap(find.byKey(ValueKey("gemini-model-gemini-flash-latest")));
       });
-      expect(currentGeminiModel(), "gemini-flash-latest");
+      expect(picked, "gemini-flash-latest");
 
-      await runSheet(tester, GeminiModelSheet(hasKey: true), act: () async {
+      picked = await runSheet(tester, modelSheet(), act: () async {
         await tester.tap(find.text("Load Models for This Key"));
-        await tester.runAsync(() => Future.delayed(Duration(milliseconds: 50)));
-        await tester.pumpAndSettle();
-        expect(find.text("Gemini Pro Latest"), findsOneWidget);
+        await settle(tester);
         await tester.tap(find.text("gemini-pro-latest"));
       });
-      expect(currentGeminiModel(), "gemini-pro-latest");
+      expect(picked, "gemini-pro-latest");
 
-      await runSheet(tester, GeminiModelSheet(hasKey: true), act: () async {
+      picked = await runSheet(tester, modelSheet(), act: () async {
         await tester.enterText(
             find.descendant(
                 of: find.byKey(ValueKey("gemini-model-input")),
@@ -1097,8 +1199,106 @@ void main() {
         await tester.pump();
         await tester.tap(find.text("Use Model"));
       });
-      expect(currentGeminiModel(), "gemini-custom-001");
+      expect(picked, "gemini-custom-001");
     });
+
+    testWidgets('a picked model shows on the page and holds after a restart',
+        (tester) async {
+      store.values[geminiApiKeySecret] = testKey;
+      await pumpSettings(tester);
+      gemini.respond = (_) => http.Response(modelList(["gemini-4-helium"]), 200);
+      await tester.tap(find.byKey(ValueKey("gemini-model-row")));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text("Load Models for This Key"));
+      await settle(tester);
+      await tester.tap(find.byKey(ValueKey("gemini-model-gemini-4-helium")));
+      await tester.pumpAndSettle();
+      expect(find.byType(GeminiModelSheet), findsNothing);
+      expect(find.text("gemini-4-helium"), findsOneWidget);
+      expect(currentGeminiModel(), "gemini-4-helium");
+      Map<String, dynamic> next =
+          (await tester.runAsync<Map<String, dynamic>>(getUserSettings))!;
+      expect(currentGeminiModel(next), "gemini-4-helium");
+    });
+
+    testWidgets(
+        'the loaded list is there the next time, refreshes on request, and goes with the key',
+        (tester) async {
+      phone(tester);
+      store.values[geminiApiKeySecret] = testKey;
+      GeminiModelSheet modelSheet() =>
+          GeminiModelSheet(hasKey: true, current: "gemini-3.8-flash");
+      gemini.respond = (_) =>
+          http.Response(modelList(["gemini-3.8-flash", "gemini-4-helium"]), 200);
+      await runSheet(tester, modelSheet(), act: () async {
+        expect(find.byKey(ValueKey("gemini-refresh-models")), findsNothing);
+        await tester.tap(find.text("Load Models for This Key"));
+        await settle(tester);
+        await tester.tap(find.text("gemini-4-helium"));
+      });
+      expect(gemini.requests, hasLength(1));
+
+      await runSheet(tester, modelSheet(), act: () async {
+        expect(gemini.requests, hasLength(1), reason: "read from the device");
+        expect(shownModels(tester),
+            ["gemini-flash-lite-latest", "gemini-4-helium", "gemini-3.8-flash"]);
+        expect(find.text("Name of gemini-4-helium"), findsOneWidget);
+        expect(find.textContaining("List loaded on"), findsOneWidget);
+        expect(find.text("Load Models for This Key"), findsNothing);
+
+        // A refresh that fails keeps the list.
+        gemini.respond = (_) => http.Response("{}", 503);
+        await tester.tap(find.byKey(ValueKey("gemini-refresh-models")));
+        await settle(tester);
+        expect(find.byKey(ValueKey("gemini-models-error")), findsOneWidget);
+        expect(find.text("gemini-4-helium"), findsOneWidget);
+
+        gemini.respond =
+            (_) => http.Response(modelList(["gemini-5-neon"]), 200);
+        await tester.tap(find.byKey(ValueKey("gemini-refresh-models")));
+        await settle(tester);
+        expect(find.byKey(ValueKey("gemini-models-error")), findsNothing);
+        // The model in use stays on the list when Gemini no longer names it.
+        expect(shownModels(tester),
+            ["gemini-3.8-flash", "gemini-flash-lite-latest", "gemini-5-neon"]);
+        await tester.tap(find.text("gemini-5-neon"));
+      });
+
+      // The list lives outside the settings, which backups and sync carry.
+      expect(jsonEncode(appStateSettings), isNot(contains("gemini-5-neon")));
+      expect(savedGeminiModels()!.models.single.id, "gemini-5-neon");
+      await tester.runAsync(() => saveGeminiKey(testKey));
+      expect(savedGeminiModels(), isNotNull, reason: "the same key again");
+      await tester.runAsync(() => saveGeminiKey("fake-gemini-other-1111"));
+      expect(savedGeminiModels(), isNull);
+    });
+
+    for (double scale in [1.0, 1.5]) {
+      testWidgets('the model list fits a 360 dp screen at text scale $scale',
+          (tester) async {
+        phone(tester, height: 2400);
+        store.values[geminiApiKeySecret] = testKey;
+        gemini.respond = (_) => http.Response(
+            modelList([
+              "gemini-2.5-flash-native-audio-preview-12-2025",
+              "gemini-3.8-live-extended-thinking",
+            ]),
+            200);
+        await tester.runAsync(loadGeminiModels);
+        await runSheet(
+            tester, GeminiModelSheet(hasKey: true, current: "gemini-4-helium"),
+            textScale: scale, act: () async {
+          expect(tester.takeException(), isNull);
+          Rect line = tester.getRect(find.textContaining("List loaded on"));
+          Rect refresh =
+              tester.getRect(find.byKey(ValueKey("gemini-refresh-models")));
+          expect(line.right, lessThanOrEqualTo(refresh.left));
+          expect(refresh.right, lessThanOrEqualTo(360));
+          expect((line.center.dy - refresh.center.dy).abs(), lessThan(2));
+          await tester.tap(find.text("gemini-4-helium"));
+        });
+      });
+    }
 
     testWidgets('consent shows per kind and can be withdrawn', (tester) async {
       await tester.runAsync(() async {
@@ -1165,6 +1365,68 @@ void main() {
       expect(restored[geminiConsentSetting], device[geminiConsentSetting]);
       expect(restored[geminiSheetSkippedSetting], isEmpty);
       expect(restored[geminiModelSetting], "gemini-pro-latest");
+    });
+
+    test('a model picked on this device survives a restore and the first sync', () async {
+      for (Map<String, dynamic> other in [
+        // A Cashew backup, a device that kept the default, and one with another model.
+        <String, dynamic>{"theme": "light"},
+        <String, dynamic>{"theme": "light", geminiModelSetting: ""},
+        <String, dynamic>{"theme": "light", geminiModelSetting: "gemini-2.0-flash"},
+      ]) {
+        await loadTestSettings({geminiModelSetting: "gemini-4-helium"});
+        expect(currentGeminiModel(settingsAfterRestore(appStateSettings, other)),
+            "gemini-4-helium");
+        await restoreSyncedSettings(jsonEncode({...await getDefaultPreferences(), ...other}));
+        expect(currentGeminiModel(), "gemini-4-helium");
+      }
+
+      // A device without a pick of its own takes the other one's.
+      await loadTestSettings();
+      Map<String, dynamic> other = {geminiModelSetting: "gemini-4-helium"};
+      expect(currentGeminiModel(settingsAfterRestore(appStateSettings, other)),
+          "gemini-4-helium");
+      await restoreSyncedSettings(jsonEncode({...await getDefaultPreferences(), ...other}));
+      expect(currentGeminiModel(), "gemini-4-helium");
+    });
+
+    test('models go by the default, then the number, then the ID', () {
+      List<String> sorted(List<String> ids) => [
+            for (GeminiModelInfo model
+                in sortGeminiModels([for (String id in ids) GeminiModelInfo(id: id)]))
+              model.id
+          ];
+      expect(
+        sorted([
+          "gemma-4-27b-it",
+          "gemini-flash-latest",
+          "gemini-2.5-flash",
+          "gemini-3-flash-preview",
+          "gemini-4-neon",
+          "gemini-helium",
+          "gemini-3.10-flash",
+          "gemini-3.8-flash",
+          "gemini-embedding-2",
+          "gemini-4-helium",
+          "gemini-flash-lite-latest",
+          "gemini-3.8-flash-tts",
+        ]),
+        [
+          "gemini-flash-lite-latest",
+          "gemini-4-helium",
+          "gemini-4-neon",
+          "gemini-3.10-flash",
+          "gemini-3.8-flash",
+          "gemini-3.8-flash-tts",
+          "gemini-3-flash-preview",
+          "gemini-2.5-flash",
+          "gemini-embedding-2",
+          "gemini-flash-latest",
+          "gemini-helium",
+          "gemma-4-27b-it",
+        ],
+      );
+      expect(sorted(["gemini-4-neon"]), ["gemini-flash-lite-latest", "gemini-4-neon"]);
     });
 
     test('the key is masked to its last four characters', () {

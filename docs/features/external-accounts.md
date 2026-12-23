@@ -2382,9 +2382,10 @@ Nothing goes to a Cashcaval server, because there is none.
 ### 11.2 Gemini
 
 - Only with the user's own key, kept in secure storage.
-- The model is `gemini-flash-lite-latest` unless the user picks another in Gemini settings (the
-  suggested Flash-Lite and Flash aliases, the models listed for their key, or a typed ID). The free
-  tier allows Flash-Lite hundreds of requests a day and Flash about twenty.
+- The model is `gemini-flash-lite-latest` unless the user picks another in Gemini settings, or for one
+  request on the Ask Gemini sheet (the suggested Flash-Lite and Flash aliases, the models listed for
+  their key, or a typed ID; [gemini-prompts.md](gemini-prompts.md) §3.1). The free tier allows
+  Flash-Lite hundreds of requests a day and Flash about twenty.
 - A statement leaves the device only through a sheet that shows what goes out: to Gemini through the Ask
   Gemini sheet, to the developers through the "Send to the Developers" sheet. The second one says
   that the statement goes without its password and without protection of its content, that a person

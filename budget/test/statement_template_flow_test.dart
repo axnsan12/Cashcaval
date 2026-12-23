@@ -11,6 +11,7 @@ import 'package:budget/struct/external/statementImport.dart';
 import 'package:budget/struct/external/statementTemplateSession.dart'
     show statementTemplateFromAnswer;
 import 'package:budget/struct/gemini/geminiClient.dart';
+import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/widgets/navigationFramework.dart' show navigatorKey;
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -279,6 +280,46 @@ void main() {
       expect(sent.last.body, sent.first.body);
       expect(sent.last.body, contains("45.20"));
       expect(find.text("Statement Preview"), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'the model picked for a statement holds for the second try, also after Back',
+    (tester) async {
+      reader = FakePdfReader(auroraStatement(debits: "80.00"));
+      statementPdfReader = reader;
+      picks = [auroraFile()];
+      answers = [auroraAnswer(), auroraAnswer()];
+      await upload(tester);
+
+      await tester.tap(find.byKey(const ValueKey("statement-ask-gemini")));
+      await settle(tester);
+      expect(find.text("gemini-flash-lite-latest"), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey("gemini-send-model")));
+      await settle(tester);
+      await tester.tap(
+        find.byKey(const ValueKey("gemini-model-gemini-flash-latest")),
+      );
+      await settle(tester);
+      await tester.tap(find.text("Agree and Send"));
+      await settle(tester);
+      expect(find.text("Gemini's Format Didn't Fit"), findsOneWidget);
+
+      // Back returns to the first sheet, and asking from there is the second try.
+      await tester.tap(find.byKey(const ValueKey("statement-template-back")));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey("statement-ask-gemini")));
+      await settle(tester);
+      expect(find.text("Second Try"), findsOneWidget);
+      expect(find.text("gemini-flash-latest"), findsOneWidget);
+      await tester.tap(find.text("Send"));
+      await settle(tester);
+      expect(
+        sent.map((request) => request.url.path.split("/").last),
+        everyElement("gemini-flash-latest:generateContent"),
+      );
+      expect(sent, hasLength(2));
+      expect(currentGeminiModel(), "gemini-flash-lite-latest");
     },
   );
 

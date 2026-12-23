@@ -425,6 +425,16 @@ void keepTrueSettings(
   }
 }
 
+// Keeps the Gemini model picked on this device. It goes with this device's key, which stays too. A device
+// where no model was picked takes the one in the restored settings.
+void keepGeminiModel(
+    Map<String, dynamic> restored, Map<String, dynamic> deviceSettings) {
+  Object? model = deviceSettings[geminiModelSetting];
+  if (model is String && model.trim().isNotEmpty) {
+    restored[geminiModelSetting] = model;
+  }
+}
+
 // Returns the settings of a restored backup without its secrets. The backup may come from a device
 // that was signed in, so this device keeps its own sign-in state and its own secrets.
 Map<String, dynamic> settingsAfterRestore(
@@ -438,6 +448,7 @@ Map<String, dynamic> settingsAfterRestore(
     }
   }
   keepTrueSettings(restored, deviceSettings);
+  keepGeminiModel(restored, deviceSettings);
   return restored;
 }
 
@@ -492,6 +503,7 @@ Future<void> restoreSyncedSettings(String settingsJSON) async {
     }
   }
   keepTrueSettings(restored, appStateSettings);
+  keepGeminiModel(restored, appStateSettings);
   appStateSettings = restored;
   await resolveAccentColorSetting();
   await sharedPreferences.setString(

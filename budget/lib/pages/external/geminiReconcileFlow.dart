@@ -210,7 +210,7 @@ Future<bool> askGeminiToReconcile(
     askingDescription: "gemini-reconcile-asking-description".tr(),
     failedTitle: "gemini-reconcile-failed".tr(),
     instructionsSummary: "gemini-reconcile-instructions-summary".tr(),
-    buildRequest: (_) => buildReconcileRequest(input, model: currentGeminiModel(), labels: _labels()),
+    buildRequest: (_, model) => buildReconcileRequest(input, model: model, labels: _labels()),
     send: (request, cancellation) =>
         sendReconcileRequest(request, input, cancellation: cancellation),
     describeError: (error, request) => _describeFailure(error, request, input.accountPk),

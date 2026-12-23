@@ -12,6 +12,7 @@ import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/gemini/geminiClient.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/secureSecrets.dart';
@@ -427,6 +428,29 @@ void main() {
     expect(find.text("On top"), findsNothing);
     expect(find.text("Review Receipt"), findsOneWidget);
     expect(find.text("CHEESE 250G"), findsOneWidget);
+  });
+
+  testWidgets('a model picked on the sheet reads the receipt, and a rescan starts from it',
+      (tester) async {
+    await seed(tester);
+    await openScan(tester);
+    expect(find.text("gemini-flash-lite-latest"), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("gemini-send-model")));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey("gemini-model-gemini-flash-latest")));
+    await settle(tester);
+    await tester.tap(find.text("Send"));
+    await settle(tester);
+    expect(sent.single.url.path, endsWith("gemini-flash-latest:generateContent"));
+
+    await tester.tap(find.text("Rescan"));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey("receipt-source-kept")));
+    await settle(tester);
+    expect(find.text("gemini-flash-latest"), findsOneWidget);
+    expect(currentGeminiModel(), "gemini-flash-lite-latest");
+    await tester.tap(find.text("Cancel").last);
+    await settle(tester);
   });
 
   testWidgets('a scan that was closed offers its photo again, until a receipt uses it',

@@ -339,12 +339,12 @@ Flow:
    sent as it is. When an earlier scan left photos that no receipt used, the sheet offers them first,
    with small pictures of them: "Use the Last Photo".
 2. **Ask Gemini** sheet (screen 12): what will be sent (the photos, Cashcaval's instructions, and the
-   category names when "Share category names" is on, switchable here), the model, and the privacy
-   line "With a free-tier key, Google may use what you send to improve its products, and Google's
-   human reviewers may read it." Photos are sent resized to 1600 px on the long side, with their EXIF data
-   (location, device) removed. A blue "See prompt" link ends the privacy line. Buttons: "Cancel" and
-   "Send". A check box "Don't ask again for receipts" turns the sheet off; Intelligence settings turn it
-   back on.
+   category names when "Share category names" is on, switchable here), the model, which a tap on its row
+   changes for this scan ([gemini-prompts.md](gemini-prompts.md) §3.1), and the privacy line "With a
+   free-tier key, Google may use what you send to improve its products, and Google's human reviewers may
+   read it." Photos are sent resized to 1600 px on the long side, with their EXIF data (location,
+   device) removed. A blue "See prompt" link ends the privacy line. Buttons: "Cancel" and "Send". A
+   check box "Don't ask again for receipts" turns the sheet off; Intelligence settings turn it back on.
    - **Prompt Preview** (screen 13) shows the exact request: the instructions text, the data part
      (category names), the attachments with their file names and the size they are sent at, and the
      response format. A Copy button copies the text parts. The preview renders the same request

@@ -5,7 +5,6 @@ import 'package:budget/struct/external/scan/scanTemplateSession.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:budget/struct/gemini/geminiClient.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
-import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/widgets/askGeminiSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
@@ -51,6 +50,8 @@ Future<ScanTemplateResult?> askGeminiForScanTemplate(
   ScanTemplateSession? session;
   bool mask = true;
   bool withStructure = structure != null;
+  // The model of the last request, which the repair starts from.
+  String? lastModel;
   while (context.mounted) {
     bool repairing = session?.canRepair == true;
     ScanTemplateSession build(bool masked, bool structured) => repairing
@@ -73,6 +74,7 @@ Future<ScanTemplateResult?> askGeminiForScanTemplate(
       askingDescription: "scan-template-asking-description".tr(),
       failedTitle: "scan-template-error".tr(),
       instructionsSummary: "scan-template-instructions-summary".tr(),
+      initialModel: lastModel,
       options: repairing
           ? const []
           : [
@@ -89,11 +91,11 @@ Future<ScanTemplateResult?> askGeminiForScanTemplate(
                 ),
             ],
       detailsBuilder: (context, request) => _SampleRows(request: request),
-      buildRequest: (options) {
+      buildRequest: (options, model) {
         chosenMask = options[_maskOption] ?? mask;
         chosenStructure = options[_structureOption] ?? withStructure;
         return build(chosenMask, chosenStructure).buildRequest(
-          model: currentGeminiModel(),
+          model: model,
           labels: [
             "scan-template-sample-label".tr(),
             "scan-template-structure-label".tr(),
@@ -103,6 +105,7 @@ Future<ScanTemplateResult?> askGeminiForScanTemplate(
         );
       },
       send: (request, cancellation) async {
+        lastModel = request.model;
         ScanTemplateSession asked = build(chosenMask, chosenStructure);
         try {
           return await geminiClient.send(request, cancellation: cancellation);

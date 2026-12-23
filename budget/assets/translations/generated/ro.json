@@ -1736,7 +1736,7 @@
   "gemini-error-key-rejected": "Gemini a refuzat: cheia nu este validă. Verific-o în setările Gemini.",
   "gemini-error-billing": "Gemini a refuzat: acest proiect are facturare preplătită și nu mai are credit.",
   "gemini-error-quota": "Gemini a refuzat: prea multe cereri. Așteaptă un minut sau verifică cota cheii.",
-  "gemini-error-model-not-found": "Gemini nu oferă modelul {} pentru această cheie. Alege altul în setările Gemini.",
+  "gemini-error-model-not-found": "Gemini nu oferă modelul {} pentru această cheie. Alege alt model.",
   "gemini-error-unavailable": "Gemini nu a răspuns. Încearcă mai târziu.",
   "gemini-error-network": "Gemini nu a putut fi contactat. Verifică conexiunea și încearcă din nou.",
   "gemini-error-malformed": "Răspunsul Gemini nu a putut fi citit, așa că Cashcaval nu l-a folosit.",
@@ -3220,5 +3220,11 @@
   "receipt-photo-kept-description": "Apasă ca să continui scanarea",
   "gemini-elapsed-seconds": "{} s",
   "changelog-scan-retry": "Reîncercarea scanării",
-  "changelog-scan-retry-description": "O scanare care eșuează, durează prea mult sau este anulată păstrează fotografia și alegerile tale, ca să o poți trimite din nou"
+  "changelog-scan-retry-description": "O scanare care eșuează, durează prea mult sau este anulată păstrează fotografia și alegerile tale, ca să o poți trimite din nou",
+  "gemini-models-loaded-on": "Listă încărcată pe {}",
+  "gemini-refresh-models": "Reîncarcă",
+  "gemini-model-for-request": "Doar pentru această cerere. Modelul implicit se alege în setările Gemini.",
+  "gemini-pick-model": "Alege alt model",
+  "changelog-gemini-models": "Modele Gemini",
+  "changelog-gemini-models-description": "Alege modelul direct în fereastra Întreabă Gemini, dintr-o listă care rămâne încărcată și arată întâi modelele cele mai noi"
 }

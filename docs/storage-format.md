@@ -54,6 +54,7 @@ points:
 | Attachments | Folder `Cashcaval` in My Drive |
 | Manual export | `cashcaval-<timestamp>.sql`, Cashcaval's own format (§4). **Export to Cashew** writes `cashew-<timestamp>.sql` at schema v49 |
 | Secrets | The Gemini API key, the saved statement passwords and the Enable Banking application and sessions live in secure storage: Keystore-backed on Android, browser storage encrypted with WebCrypto on the web (`struct/secureSecrets.dart`). They never enter the settings JSON, the database, backups, exports or sync |
+| Gemini's model list | SharedPreferences key `geminiModelList`: the models Gemini listed for the saved key, and when. Kept until the key changes, and never in the settings JSON, backups, exports or sync (`struct/gemini/geminiModels.dart`) |
 | Web build | sqlite3 WASM over IndexedDB (§5.2) |
 
 ### Is there a server?
@@ -493,7 +494,9 @@ Cashcaval devices share one database in the `sync` folder of the Drive appDataFo
   ones, and reads the notes of the transactions it took for people.
 - **Settings.** The upload carries the settings row without secrets (§3). A device restores the
   shared settings on its first sync after signing in (`shouldSyncSettings`), and keeps its own values
-  for device settings such as theme, locale, sign-in state and sync switches.
+  for device settings such as theme, locale, sign-in state and sync switches. A Gemini model picked on
+  this device stays too, as on a restored backup, because it goes with this device's key; a device
+  without a pick takes the other one's (`keepGeminiModel`).
 - **Sync every change.** A change starts a sync after 5 seconds without further changes. Each sync
   downloads the whole shared database.
 - **Reset.** Deleting `syncdb.sqlite` in the sync sheet resets sync. Cashew 5.x style

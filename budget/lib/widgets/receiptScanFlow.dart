@@ -8,7 +8,6 @@ import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/gemini/geminiClient.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
-import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/settings.dart';
@@ -55,6 +54,8 @@ class ReceiptScanOutcome {
 Future<ReceiptScanOutcome?> scanReceiptInto(
     BuildContext context, CompositeDraft draft,
     {VoidCallback? onPicked}) async {
+  // The model of the last request, which a rescan starts from.
+  String? lastModel;
   while (context.mounted) {
     ReceiptPhotoSet? picked = await pickReceiptPhotos(context);
     if (picked == null || !context.mounted) return null;
@@ -76,6 +77,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
       attachmentsNote:
           "receipt-photos-note".tr(args: [receiptPhotoMaxSide.toString()]),
       offerDontAskAgain: true,
+      initialModel: lastModel,
       options: [
         if (!keys.isEmpty)
           GeminiSendOption(
@@ -86,13 +88,14 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
                 appStateSettings[receiptScanShareCategoriesSetting] != false,
           ),
       ],
-      buildRequest: (options) => buildReceiptRequest(
+      buildRequest: (options, model) => buildReceiptRequest(
         photos,
         categories: options[_shareCategoriesOption] == true ? keys : null,
-        model: currentGeminiModel(),
+        model: model,
         categoriesLabel: "gemini-category-names".tr(),
       ),
       send: (request, cancellation) async {
+        lastModel = request.model;
         GeminiResponse response =
             await geminiClient.send(request, cancellation: cancellation);
         return parseReceipt(response.json);
