@@ -6,6 +6,8 @@ scans, and matches it with the user's own transactions. Status: parts EA1–EA10
 - API sources, such as Splitwise and brokers (EA11, §5.4). Add Source lists them as "Coming later".
 - The renewal banner on the account card, and the notice that rows may be missing after a lapse (§5.4).
 - The conflict "Possible duplicate from the bank" (§7.3, §7.4.6): nothing raises it yet.
+- Keeping the external account accurate: balance lines, clean slates, deleting and inserting external
+  transactions, and one balance card (EA12 to EA16). Designed in §5.11, §6.8 and §7.9.
 - Fetches from Enable Banking are not marked as complete imports. "Not confirmed by the bank" (§7.7) therefore
   never shows, and the balance check doesn't rely on the days they cover.
 
@@ -84,6 +86,19 @@ Cashcaval's accounts and transactions stay as they are.
     once whether it agrees, and checks what happens afterwards against that reading.
 16. When Cashcaval can't read the bank app's rows, or can't pair some rows, the user asks Gemini. The user
     sees exactly what will be sent before anything is, and confirms what comes back.
+17. A user scrolls the external transactions and sees each balance they recorded as a line, green when the
+    transactions before it add up to it and red when they don't. (Not built yet, as 18 to 22.)
+18. A notification arrives twice. The user deletes the extra row, on every synced device, and the balance
+    after it matches again.
+19. The bank's app shows a payment that no source reported. The user inserts it by hand. When the bank lists it
+    later, there is still only one.
+20. A user is far behind on their bookkeeping. They set a clean slate with the balance the bank shows today.
+    Cashcaval corrects the account to it, empties the review queue, and checks only what comes after.
+21. Weeks later the same user has time for the backlog. They delete the clean slate: its correction goes, the
+    clean slate before it applies again, and the backlog is back in the review queue.
+22. A user imports a year of data from Cashew and knows that the balance was right around December 12th. Their
+    bank offers only app scans and notifications. They link the account from that day and scan the app back to
+    it, and Cashcaval tells them whether everything in between is there.
 
 ---
 
@@ -160,6 +175,8 @@ of a statement, a period or a balance.
 | Pending reimbursements account | The Cashcaval account for pending reimbursements: what friends owe the user and what the user owes them, kept the way Splitwise keeps balances. Money between friends moves by transfers to and from it, never by reimbursement links (§5.6) |
 | Posting delay | Per account: how many days a payment usually takes to post. A statement lists payments by posting date, so the last days' payments may appear only on the next one (§7.7) |
 | Awaiting statement | A transaction from another source, made near the end of a statement's period, that the next statement should list (§7.7) |
+| Balance line | A balance in the list of external transactions, checked against the rows since the line before it (§5.11, not built) |
+| Clean slate | A balance the user vouches for, with a balance correction that brings the Cashcaval account to it. The checks and the review queue start from the newest one. It replaces Match from (§5.11, not built) |
 | Prompt Preview | The page that shows exactly what a Gemini request sends, built from the same request object that is sent (§7.8) |
 
 ---
@@ -1066,6 +1083,299 @@ the source; the rows below them go with the parent (§6.5).
 | View, review, balance check, readings, offset | Yes | Yes | Yes |
 | Gemini templates and suggestions | Yes | Yes | Yes |
 
+### 5.11 Keeping the external account accurate (EA-48 to EA-57 and EA-59 to EA-61)
+
+> Designed, not built (parts EA12 to EA16, §10). The sections above describe the app as it is. The table
+> at the end of this section says what each part replaces in them.
+
+The review queue compares an external account with Cashcaval's account. It says nothing about whether
+the external account itself is right: a source can miss a payment, or add one that never happened. This
+section adds the means to see that and to put it right:
+
+- balance readings show in the list of external transactions, each checked against the rows before it;
+- a **clean slate** starts the checks and the review again from a balance the user trusts;
+- external transactions can be deleted and inserted by hand;
+- one balance card shows the three numbers that should agree.
+
+#### The balance card (EA-59, EA-48, EA-55)
+
+The external account page and the Balance check page open with the same card. It has the same rows in
+every state:
+
+| Row | Icon | Label | Value |
+|---|---|---|---|
+| Account | A circle in the Cashcaval account's color | "Account" and the Cashcaval logo, no date | What the account holds in Cashcaval now |
+| Expected balance | The bank icon of the external accounts setting | "Expected balance" and the date of the last balance, with the time when it has one | The last balance, plus the external transactions seen since |
+| | | "in bank app", faded, only when an offset is configured (§5.7) | What the bank's app should show for that balance |
+| Transactions ± | The scale icon | "Transactions ±" | The clean slate's balance plus the external transactions since |
+| Result | ✓, or none | "Balance matches" or "Difference" | The difference between Account and Expected balance |
+
+- **Amounts.** Account and Transactions ± are amber when they differ from Expected balance, with "≠" in
+  front of the amount. The label column and the amount column keep their places in every state.
+- **What an amber amount means.** From a clean slate on, Transactions ± is amber only when a balance between
+  it and the last one doesn't match its transactions. New payments can't cause it, because they count in both
+  numbers (§7.9.4). Account is amber when Cashcaval's transactions since the clean slate differ from the
+  bank's.
+- **Date.** Amber with a clock icon when the balance is more than a day old. A tap on it opens Record
+  balance.
+- **Transactions since the balance.** Expected balance then differs from the value the user typed. A
+  faded line under it says why: "−1,284.60 read, then 2 transactions".
+- **Outline.** Green when both sums match, amber when either doesn't, grey while the difference is only
+  waiting or there is no balance yet.
+- **Waiting.** When the whole difference comes from rows too new to be on both sides (§7.9.4), the
+  result row stays "Difference" in grey, and a line gives the reason: "1 transaction is newer than the
+  balance."
+- **No balance yet.** Expected balance shows "–" and "No balance yet", the result row reads "Nothing to
+  compare with", and Record balance is the main button.
+- **No clean slate.** Transactions ± adds up every external transaction from 0, and a faded line says
+  "from 0, no clean slate".
+
+Under the card, both pages say what is wrong in words: "Northbank shows 12.50 more spent. Both agreed on
+Nov 30.", and "1 balance doesn't match its transactions", which opens the list at that line. The account
+page then has Record balance and Balance check, and the Balance check page goes on with "Most likely" as
+today (§5.7). An info button in the app bar of the Balance check page explains the three numbers in one
+sentence each.
+
+**On the home page**, the card of the account (EA-58) keeps its layout. Its balance is Expected balance. It says
+"✓ Balance matches" only when both sums match, and "⚠ Balance differs by 12.50" when Account is off. When only
+Transactions ± is off it says "⚠ 1 balance doesn't match". While the result is only waiting it shows the day of
+the last balance, as it does for timing today. The count of rows to review leaves out what is before the clean
+slate.
+
+In the subtitle of the account page, "mirrors Card" shows the account's color circle before the name.
+
+The card's amber is a color of its own (`#E0B44C` on dark, `#8A6200` on light), because `warningOrange`
+is close to the red of expenses. Color never stands alone: "≠", the clock, ✓ and the words say the same.
+
+#### Balance lines (EA-49, EA-50)
+
+The list of external transactions shows each balance as a line across the full width, at its time among
+the rows of its day. It has a colored bar at the start, a tinted background, and an icon. The first line of
+text says "Balance", who reported it and the time, with the balance in the amount column. The second one has
+the status:
+
+| Line | Look | Second line of text |
+|---|---|---|
+| Matches | Green, ✓ | "Matches • 3 transactions • since Nov 30" |
+| Doesn't match | Red, ✕ | "−9.50 • 2 transactions • since Dec 13" |
+| Nothing to check it against | Grey, – | "Not checked • 4 transactions" |
+| The clean slate that applies | Blue, flag | "Correction −12.50", "No correction", "As in Cashcaval" for one taken from Cashcaval's balance, or "Worked back • from Nov 30" for a start without a balance |
+| An older clean slate | Faint, flag | "Not in use • correction +40.00" |
+| Any other balance before the clean slate | Faint, no icon | "Before the clean slate" |
+
+- **Every line has the same height**, whoever reported the balance and whatever its status. The status has the
+  full width under the balance and stays on one line. It ends in "…" when even larger text leaves no room.
+- **The amount on a red line** is what the transactions add up to minus what the balance moved. A payment of
+  9.50 that is there twice gives "−9.50", and one that is missing gives "+9.50". The amounts of the red lines
+  add up to what separates Transactions ± from Expected balance.
+- **"since"** names the day of the line before, or its time when that is the same day.
+- **Each line is checked against the line right before it**, not against the last green one. One mistake
+  therefore makes one red line, and the lines after it are green again.
+
+**Which balances get a line:**
+
+- every balance the user typed, and every clean slate;
+- of the balances that sources reported (bank, statement, app scan, API), at most one per day: the one
+  the balance check would pick (§7.5.2);
+- a reported balance that matches and has no transaction since the line before it gets none, unless it
+  is the newest.
+
+**Balance history** (EA-40) lists the same balances as the lines, clean slates included, and leaves out the
+same ones. It goes on comparing each with Cashcaval's account.
+
+Lines show under All and under a new **Balances** filter, and are left out while another filter or a search
+hides rows, since the rows on screen would not add up to them.
+
+**A tap on a line** opens its sheet: the clean slate's own (EA-51), with Change and Delete, or that of the
+balance (EA-50), with the calculation: the balance before, the transactions since, what they add up to, the
+balance that was read, and the difference. A red line then offers, in this order:
+
+1. **Most likely**, when one change explains the whole gap:
+   - a row of exactly that amount is extra ("Café Luna −9.50 is in the list twice"), with Delete. Rows
+     that only notifications, scans or the user reported come first, then the ones with a twin on the
+     same day;
+   - the next line is off by the same amount the other way, so this balance is probably mistyped, with
+     Change;
+   - an offset applies and the gap is a multiple of 100, so the limit may have changed, which opens
+     EA-38;
+   - the line before is a clean slate taken from Cashcaval's balance (below), so Cashcaval may have been off on
+     that day already: "Cashcaval was off by −50.00 on Dec 12", with Correct it, which moves the clean slate's
+     balance by that amount and so corrects the account.
+2. **Insert a missing transaction**, with the amount and a date in between filled in (EA-52).
+3. **Change this balance**, for one the user typed (EA-39).
+4. **Clean slate from here** (EA-51).
+
+When Cashcaval counted a row on the other side of the line because its time isn't known (§7.9.2), the
+sheet says so: "FreshMart −15.00 counts after this balance. The bank gave no time for it."
+
+#### Clean slate (EA-51, EA-54, EA-56, EA-57, EA-60 and EA-61)
+
+A clean slate is a balance the user vouches for. Cashcaval brings its account to that balance, leaves alone
+whatever didn't match before it, and starts the checks and the review queue again from there. It replaces
+**Match from**.
+
+It is also a way out for a user who has fallen far behind: with a clean slate at today's balance, they keep
+count from now on without the backlog, and delete it when they are ready for the backlog.
+
+**Setting one** is possible at any time, on any external account:
+
+- "+" on the list of external transactions;
+- "Clean slate from here" on a line, and on a row of Balance history, where ✓ marks the days on which Cashcaval
+  agreed with the bank;
+- the Clean slate row in the account's settings, in the place of Match from;
+- "Clean slate…" on the Balance check page, in the place of "Correct balance…";
+- "Set a clean slate" under the balance card, while the account has only a start without a balance.
+
+All of them open the same sheet. For now, the default, it asks for the value the bank's app shows (EA-51). For
+an earlier day it offers "2,145.30, as in Cashcaval" or another amount (EA-61), like the link sheet does.
+Before saving it says what follows:
+
+- "2 transactions to review and 1 balance that doesn't match are left alone."
+- "Card gets a balance correction of −12.50, from −1,272.10 to −1,284.60."
+
+**What it does:**
+
+- Transactions ± starts at its balance, and the next line is checked against it.
+- Nothing dated before it shows in the review queue, in any segment, or as the cause of a difference. In the
+  list those rows are faint. They keep the links they have. A question that still waits about one of them
+  (EA-47) goes away, with its notification.
+- It counts as a balance reading, so Expected balance starts from it when it is the newest.
+- It corrects the Cashcaval account, so right after it all three numbers of the card are equal.
+
+**The balance correction** (EA-57) is a transaction of the Cashcaval account in the Balance Correction
+category, named "Clean slate", at the clean slate's time. Like every balance correction it is neither income
+nor an expense. When the account agrees already, there is none.
+
+- **The two belong together.** A tap on the correction opens the clean slate's sheet, not the transaction
+  editor. Changing the clean slate changes the correction. Deleting either one asks first, and deletes both.
+- **It stays right.** When a transaction dated before the clean slate is added, changed or deleted, the
+  correction takes up the change, and the account's balance today stays as it is. So a user can work off the
+  backlog in small steps with the clean slate still in place.
+
+**Several.** An account can have any number of clean slates. Only the newest by date has an effect. An older
+one stays in the list, faint, with its correction, and is what Cashcaval falls back to: when the newer one is
+deleted, the older one applies again. A clean slate dated before the newest one says so in its sheet: "The
+clean slate of Dec 14 is newer and stays in use."
+
+**Deleting one** (EA-54) asks first and says what comes back:
+
+- "Its balance correction of −12.50 goes too. Card returns to −1,272.10."
+- "The clean slate of Nov 30 applies again. 2 transactions return to the review queue."
+
+What returns waits in the queue: nothing is added to Cashcaval on its own, whatever the account's setting for
+new transactions. Without any clean slate, Transactions ± starts at 0 and every row can be reviewed.
+
+**The first one** can be set while linking the account (EA-56), in the place of Match from. The sheet asks for the
+**last day the balance was right**, and for the balance at the end of that day:
+
+| Answer | What the clean slate gets |
+|---|---|
+| "I'll set it later", the default | No balance: a start 30 days ago, see below |
+| "2,145.30, as in Cashcaval" | Cashcaval's own balance of the picked day, and so no correction |
+| "Another amount" | An amount the bank gave for the picked day, for example on a statement, and a correction when Cashcaval had another one |
+
+The default claims nothing, because only the user can vouch for a balance. Setting the clean slate later gives
+the same result as setting it here: every line and every sum is worked out again from it. A day that is too
+early costs little: payments since then that are already in Cashcaval are linked on their own, or suggested when
+Cashcaval isn't sure (§7.4.3). For an account without transactions, the sheet asks only for the balance in the
+bank's app now.
+
+**Which day to pick**, for a user who brings a year of data from Cashew:
+
+1. Import the data first, because an import replaces the database, external accounts included.
+2. Set the clean slate on the last day that is surely right, with "as in Cashcaval", while linking the account
+   or later. When a statement ends earlier and nothing newer is sure, its last day and its closing balance are
+   the better start, because the bank confirms them.
+3. Fill the time since that day with a source that reaches back to it: the bank connection, a statement, or an
+   app scan. Notifications only bring what comes after they are turned on.
+4. The first balance after that day, such as the one an app scan reads, gets the first line (EA-60). Green says
+   that the day was right and that nothing is missing since. Red says by how much one of the two is off.
+5. The review queue then holds what the bank has and Cashcaval doesn't.
+
+**How far a scan must go.** While the days since the clean slate aren't covered, "Start scan" (EA-19) says
+"Scroll back past Dec 12, your clean slate", and the preview says when the scan ended too early: "Dec 13 to
+Dec 15 are missing." The scan has to show an older day as well, because it reads its oldest day only in part.
+When the app shows no balance next to the list, the preview offers Record balance.
+
+**A start without a balance** comes from "I'll set it later", and an account that exists already gets one on its
+Match from day. Cashcaval works its balance back from the first balance after it (§7.9.5), the line reads
+"Worked back • from Nov 30", and there is no correction. So the update that brings clean slates changes no
+account's balance. The first line after such a start is grey, because nothing independent confirms it, and the
+account page offers "Set a clean slate" until the user sets one.
+
+It never stands in the way of a real one: setting a clean slate with a balance removes every start without a
+balance that is dated after it. One that is dated before it stays as the older one to fall back to.
+
+"Ignore everything before this date" on a row (§5.6) opens the clean slate sheet for that day, where the
+balance may stay empty.
+
+#### Deleting external transactions (EA-53, EA-54)
+
+Sources add rows that never happened: a declined payment, a notification that arrives twice, a misread
+line.
+
+- **Where:** a long press on a row selects it, as in the review queue. A tap then selects more, and the bar
+  over the page shows the count, the sum and Delete. Delete is also in the detail's menu (EA-23),
+  in the row actions of the queue (EA-25), under ⋮ in its bar of selected rows, and on the sheet of a red line.
+- **It asks first** (EA-53). The popup names the row and says what changes: "The balance of Dec 14 will then
+  match its transactions", or "Northbank reports this row. The balance of Dec 14 will then be off by
+  84.00."
+- **The Cashcaval transaction.** Whenever the row is linked, the popup has the checkbox "Delete it from
+  Cashcaval too". It shows whether the user entered the transaction or Cashcaval added it, and it is never
+  ticked beforehand. Left unticked, the transaction stays without its link, and can match another row at
+  once. When other external transactions link to it as well, the checkbox says so.
+- **For good.** Cashcaval removes the row, with what every source said about it, on every synced device, and
+  keeps nothing of it. There is no list of deleted rows. A Cashcaval transaction deleted with it can be
+  restored from the activity page, as after any deletion.
+- **A source that reports it again brings it back**, as a new row: the bank connection, which reads the last
+  10 days again at every update, a statement that is imported again, or a new app scan. For a row that the
+  bank connection still reads, the popup says so: "The bank connection reports this payment again at the next
+  update. To keep it out of Cashcaval, use Ignore." A notification usually isn't read again.
+
+How the three ways to dismiss a row differ:
+
+| | Meaning | In the list | In the balances |
+|---|---|---|---|
+| Ignore | It happened, but doesn't belong in Cashcaval | Stays, "– Ignored" | Counts |
+| Delete | It never happened, or is there twice | Gone | Doesn't count |
+| Clean slate | Everything before it is left for later, or for good | Stays, faint | Part of the starting balance |
+
+**Mark void** in the queue (§5.6) becomes Delete. A row that was marked void before stays in the list, struck
+through, and no longer counts in the balances. The user can delete it.
+
+#### Inserting by hand (EA-52)
+
+"+" on the list opens a menu: Insert transaction, Record balance, Clean slate.
+
+- **The form:** expense or income, the amount in the account's currency, the name, the date and time
+  (now by default), and a note. Another day without a time counts as a day whose time isn't known.
+- **Already there?** When the list has a row of the same amount within a day, the form shows it before
+  saving: "Phone top-up −25.00 is already in the list, Dec 11 · Bank. Inserting adds a second one."
+- **After saving**, the row shows the badge "By hand" and goes through matching like any other. When
+  nothing matches, the snackbar offers "Add to Cashcaval".
+- **When a source reports it later**, the two become one row, which takes the source's name and keeps
+  the badge (§7.9.7). A row that was in the list before the user typed theirs is a different payment and
+  never joins it.
+- **Changing it:** the "By hand" card in the detail (EA-23) has an edit button while no source has
+  reported the payment.
+
+"By hand" is not listed under Sources or in Add source, because it has nothing to set up.
+
+#### What this replaces
+
+| Today | With this section | Part |
+|---|---|---|
+| Two different balance cards (§5.3, EA-05; §5.7, EA-31) | One card | EA12 |
+| The home card compares two values (§5.1, EA-58) | It also says when a balance line doesn't match | EA12, EA13 |
+| "Can't check the days since…" (§5.7, EA-32) | The amber date, and Waiting | EA12 |
+| Every balance in Balance history (EA-40), and only there | Also as lines in the list, and in both at most one a day from the sources. The history compares with Cashcaval's account, the lines with the rows | EA13 |
+| Mark void (§5.6) | Delete | EA14 |
+| Match from (§5.3, §5.5, §5.6) | Clean slate | EA16 |
+| Match from is 30 days ago, and says nothing about the balance (§5.2) | The last day the balance was right, with that balance | EA16 |
+| A scan doesn't say how far back it should go (§5.4) | It names the clean slate, and the days that are missing | EA16 |
+| "Correct balance…" on the Balance check page (§5.7) | "Clean slate…", which corrects the account and can be undone by deleting it. Correct Balance stays in the Cashcaval account's own menu | EA16 |
+| Cashcaval never adjusts a balance on its own (§5.7) | Except for the correction of a clean slate, which the user set | EA16 |
+
 ---
 
 ## 6. Data model
@@ -1668,6 +1978,75 @@ separate "Export to Cashew" action. Nothing else has to stay Cashew-compatible.
 - **`scanner_templates` stays, read-only.** Cashcaval never writes to it, and keeps its rows for one
   purpose: Export to Cashew writes them back. Edits the user makes go to the converted Cashcaval
   templates, which Cashcaval's own backups carry. The table stays for good (§13, question 3).
+
+### 6.8 Accuracy: clean slates and rows typed by hand
+
+> Designed, not built (EA15 and EA16). It takes schema versions 1008 (EA15) and 1009 (EA16), the next free ones
+> in [storage-format.md](../storage-format.md) §2.5. Each part has its own, because a release can come between
+> them, and the migration of a released version never changes.
+
+Version 1008 adds the source kind `manual` and changes no table. The version still has to rise, so that an older
+device refuses a shared file or a backup with a source kind it doesn't know. Version 1009 adds the balance type
+and the column:
+
+```dart
+// ExternalSourceKind: a new last value. Its source holds the rows the user typed.
+enum ExternalSourceKind { psd2, notification, statement, scan, api, manual }
+
+// ExternalBalanceType: a new last value, `cashcaval`, for a clean slate whose amount is what the
+// Cashcaval account held then. The offset of §5.7 never applies to it.
+
+class ExternalBalances extends Table {
+  // …
+  // A balance the checks start from (§7.9.5). Always entered by the user. Its type says how the
+  // amount reads: `reading` for a typed value, the type of the line it was set on, `cashcaval`, or
+  // `other` for a start without a balance, whose amount is not used.
+  BoolColumn get cleanSlate => boolean().withDefault(const Constant(false))();
+}
+```
+
+**Migration to 1009**, in plain SQL. Each step can run twice, because an upgrade that is cut off starts over:
+
+1. Add the column, once.
+2. For each external account without that key, insert a clean slate with the key `slate-<externalAccountPk>`, type
+   `other`, amount 0, `reference_date` = `match_from` and `date_time_modified` = the account's
+   `date_created`.
+
+Every device computes the same rows, so two devices that migrate on their own agree. A slate that the
+user changed or deleted on one device wins over the migrated one of another, because the migrated one
+carries the account's old date. The migration writes no Cashcaval transaction.
+
+**`external_accounts.match_from`** stays as a column. Nothing reads it after the migration, and a new
+account stores the day of its first clean slate in it. Dropping it would rebuild the table for no gain.
+
+**The balance correction** of a clean slate is a row of `transactions` with the key
+`correction-<externalBalancePk>`. The key is the whole link, so no table gets a column for it, and two
+devices that work out the same correction write the same row. The user writes the clean slate; only the match
+run writes the amount and the date of its correction (§6.1, principle 2).
+
+**Deleting an external transaction** stores nothing (§7.9.6), so it needs no schema change.
+
+**The source of typed rows** has the key `manual-<externalAccountPk>`, so two devices that each insert a
+first row share one source. Its rows have the reference `m:<uuid>`, no import and no raw payload.
+
+**Sync.**
+
+- A device that isn't upgraded refuses the shared file, as after any new schema version, and says that
+  the app needs an update. It keeps its own data and merges after the update.
+- The shared file of an older device is migrated when it is opened, before the merge, so it brings its
+  slates along.
+- No new delete log types. A clean slate is an `ExternalBalance`, its correction a `Transaction`, and a
+  deleted external transaction leaves the logs of `ExternalTransaction` and `ExternalSourceRow`.
+- A clean slate is deleted with two logs, one for its balance and one for its correction. When another device
+  updated the correction in the meantime, that newer version survives the merge without its clean slate. The
+  match run then deletes it: a correction goes when its balance has a delete log.
+- Unlinking the external account leaves no such log, since the rows below an account go with their parent
+  (§6.5). The corrections stay then, as ordinary balance corrections, so that unlinking changes no account's
+  balance (§5.8).
+
+**Backups** round-trip the column and the new enum values. An older app refuses such a backup with the
+existing message. **CSV** export and **Export to Cashew** hold the corrections as the balance corrections they
+are. Export to Cashew drops all external tables, as before.
 
 ---
 
@@ -2381,6 +2760,302 @@ required, and a figure that the statement doesn't print is null.
   decision as the queue's own action, with the note "Suggested by Gemini". Rejecting one stores its
   fingerprint (kind and the rows' keys), so the same suggestion is not shown again.
 
+### 7.9 Accuracy: lines, sums, corrections and typed or deleted rows
+
+> Designed, not built (parts EA12 to EA16). Until EA16, the clean slate below is Match from, as a start
+> without a balance (§7.9.5).
+
+#### 7.9.1 What counts
+
+An external transaction counts in the lines, in Transactions ± and in Expected balance when it isn't
+voided and has an amount:
+
+| Row | Counts | Amount |
+|---|---|---|
+| Booked | Yes | Its amount |
+| Pending at the bank, or reported only by a notification or the user | Yes | Its amount. A balance that leaves pending payments out may not hold it yet (§7.9.2) |
+| Ignored | Yes: it did happen | Its amount |
+| In another currency, no amount from the bank yet | Yes | The original amount at the day's rate, marked "≈" |
+| The same, and no rate is known | No | The line that would hold it is grey: "1 transaction has no amount in RON" |
+| Voided by the bank, or marked void by the user before Delete replaced it | No | |
+
+A sum that holds "≈" amounts shows "≈" too, and matches when it is within 3 % of those amounts, the
+tolerance of a soft merge (§7.2.1). Any other sum matches when it agrees to the minor unit.
+
+#### 7.9.2 Which rows a balance holds
+
+`V(b)` is `balanceOf(b)` (§7.5.1), so every comparison uses the offset of the balance's own day.
+`holds(b, x)`, for a balance `b` at time `t` and a row `x` that counts:
+
+1. **By day.** A row of an earlier day is held, a row of a later day is not.
+2. **On the day of `b`.** A booked closing or a statement's closing holds the whole day. A clean slate
+   at 00:00 is the start of its day and holds none of it. Otherwise a row with a time is held when its
+   time is not after `t`.
+3. **Not posted yet.** A statement's closing doesn't hold payments that wait for a later statement, and
+   a balance without pending payments doesn't hold the ones that weren't booked by then. Those that only
+   notifications or the user reported count as booked after the posting delay (`_notYetIn`, as in §7.5.1).
+4. **Unsure rows.** The data can't place these, so they start on a default side:
+   - a row of the same day without a time: held;
+   - a row whose only date is its booking date, booked up to D days (§7.7) after `b`: not held;
+   - for a bank balance that came with a date and no time (stored as 00:00), every row of that day:
+     held. Its line stands at the end of the day.
+
+When a line doesn't match with the defaults, Cashcaval moves unsure rows to the other side: one, then
+two, then three at a time, over at most 12 rows, the nearest to `t` first and then by key. The first
+choice that matches is kept, and the next line starts from it. When none matches, the defaults stay and
+the line is red. The first line after a clean slate also tries the unsure rows of the clean slate itself.
+
+**A clean slate taken from Cashcaval's balance** holds what Cashcaval had by then, and not what the bank had. A
+row that is linked to an entry dated up to the clean slate is therefore held, whatever its own date: a payment
+of Dec 12 that the bank's app lists on Dec 14 is already in the balance of Dec 12. Later lines hold such a row
+too, as an unsure one. Rows without a link go by their date, as everywhere.
+
+Every device gets the same result, because the rows, their order and the balances are synced.
+
+#### 7.9.3 The status of a line
+
+Lines are ordered by time, then by the priority of §7.5.2, then by key. Balances at the same moment make
+one line; a clean slate wins, then the user's reading. For a line `b` and the line `p` before it:
+
+```
+gap(b) = (Σ x held by b − Σ x held by p) − (V(b) − V(p))
+```
+
+- `gap` = 0: green. Otherwise red, with the gap as its amount: "−9.50" when the transactions come to 9.50
+  more spent than the balance shows, "+9.50" when they come to 9.50 less.
+- The number of transactions on the line is how many rows are held by one of `b` and `p` only.
+- Grey when there is no line before it, or when that is a start without a balance.
+- Lines before the newest clean slate have no status.
+
+#### 7.9.4 The numbers of the card
+
+`b` is the last line of the list, unless that is a start without a balance. `s` is the newest clean
+slate.
+
+```
+Expected balance  E = V(b) + Σ x not held by b
+Transactions ±    T = V(s) + Σ x not held by s      (without a clean slate: Σ x)
+Account           A = K(now)
+Difference            E − A
+```
+
+**The rule that ties the card to the list:** `T − E` is the sum of the gaps of the lines after `s`, up to
+`b`. Rows after `b` are in both sums. Transactions ± is therefore amber exactly when the balances between the
+clean slate and the last one have gaps that don't cancel out, and a new payment can't make it amber. Without a
+clean slate, `T − E` also holds the money that was there before the first line. The examples below check it.
+
+**The later balance wins.** Today a reading of 09:30 is preferred over a bank balance of 14:02 on the
+same day (§7.5.2). Here `b` is the later one, since otherwise the card would start from an older balance
+than the list ends with. The order of §7.5.2 only decides between balances of the same moment, and which
+reported balance of a day gets the line.
+
+**Waiting.** `U` is the sum of the unlinked external transactions of the last 2 days (Timing, §7.5.2,
+step 3). `N` is the sum of the Cashcaval entries dated after `b` that no external transaction links: no
+balance could confirm them yet. When `E − A` equals `U`, `−N` or `U − N`, the result is waiting, and the
+reason names the rows.
+
+This replaces the choice in step 1 of §7.5.2 between carrying a balance forward and comparing at its own
+time. Every balance is carried forward, and what the user entered since then can't raise a false
+difference. "Can't check" remains only for an account without a balance.
+
+#### 7.9.5 The clean slate
+
+- **Which one applies:** the one with the latest `reference_date`, whenever it was set. The others only keep
+  their line and their correction. Saving one with a balance deletes the starts without a balance dated after
+  it, each with a delete log. Everything below is worked out from the stored rows on each read, so
+  deleting the newest brings the one before it back without any other step.
+- **Which rows are before it:** the ones it holds.
+- **The engine** leaves them out as candidates. It doesn't touch their stored matches, so a clean slate
+  set today keeps every automatic link. (Today, moving Match from resets the matches before it to
+  `none`.)
+- **The queue** leaves them out of all four segments, and conflicts on them don't show. The badge counts
+  leave them out too.
+- **Adding directly and asking** (§5.4) are only for rows that the newest clean slate doesn't hold. The asks
+  that wait (`newRowAsks.dart`) are checked against it like against a link. Rows that come back when a clean
+  slate is deleted wait in the queue: Cashcaval neither adds them nor asks about them.
+- **Cashcaval entries** before it are never candidates in the balance check. The matching window still
+  reaches 12 days back, as today (§7.4.1).
+- **A start without a balance** works its value back from the first line `f` after it: `V(s) = V(f) − Σ
+  x held by f and not by s`. Without such a line it is `K` at that time. It is computed on read, so rows
+  that arrive late don't turn the first line red. It has no correction.
+- **In the future:** not possible. The time is capped at now.
+
+**The correction.** `s` holds a Cashcaval entry `e` that is linked when it holds the entry's external
+transactions, and any other entry when it is dated up to `s` (for a clean slate at 00:00, before its day). A
+clean slate taken from Cashcaval's balance holds every entry dated up to it, linked or not. When
+the external transactions of one entry fall on both sides, the entry's own date decides. The corrections are
+worked out from the oldest clean slate with a balance to the newest:
+
+```
+c(s) = V(s) − Σ e held by s − Σ c(r) of every older clean slate r
+```
+
+With it, the account is `A = V(s) + Σ e not held by s`, which mirrors `T` above. Three things follow:
+
+- An entry that `s` holds can be added, changed or deleted, and an older clean slate can be deleted, without
+  moving the account's balance today.
+- After a clean slate, Account and Transactions ± can only differ by what came after it.
+- A payment that the user entered before `s` and that the bank hadn't booked by then counts after `s` as soon
+  as its row links to it. Until the bank reports it, the correction covers it.
+
+**When it is written.** At the end of a match run (§7.4.5), which already follows every import, sync, decision
+and change of a transaction. The run writes a correction only when its amount changes by a minor unit or more,
+and deletes one that comes to 0. The run that this write starts finds nothing to change, and devices with the
+same data come to the same amounts.
+
+**What must know about it.** The engine leaves balance corrections out already, unless they look like the two
+legs of a transfer: opposite signs in two accounts, at most a second apart. Two clean slates set in the same
+minute can look like that, so the search for transfer legs skips the keys that start with `correction-`.
+
+#### 7.9.6 Deleting rows
+
+- **What goes:** the external transaction, its source rows, its match and its decision, in one database
+  transaction, with a delete log for the external transaction and for each source row. The bank's rate leaves
+  the Cashcaval transaction it was linked to, and that entry is free for another row.
+- **Nothing remembers it.** Imports, merges and consolidation work on the rows that exist. A source that
+  reports a deleted payment again creates a new row, which can join another external transaction by the usual
+  rules (§7.2.1).
+- **When the popup warns** that the row will come back: when the bank connection reported it, and its date is
+  within the days that the next update reads again (10 days before the newest booked row).
+- **One reference stored twice.** Two devices that import the same statement before they sync store each
+  row twice, under one source and one `sourceRef`. The pair search skips them, because they share a
+  source, and a later import updates only one of the two. A new step of consolidation, before the pair
+  search, keeps one row per source and reference: the one seen first, then the smaller key. The other row
+  goes, with a delete log. When its external transaction is left empty, that one goes too, and its decision
+  moves if the kept one has none. Equal purchases of one day are safe, because their references differ in
+  `#n`.
+
+#### 7.9.7 Rows typed by hand
+
+- They have a true event date, and the time when the user gave one. Like a notification, the user
+  doesn't say whether the bank booked the payment: the row is stored as pending until another source
+  joins it, and no page shows a status for it. The pages and the balance check treat a payment that only
+  the user, or the user and notifications, reported as they treat one that only notifications reported.
+- `fits` applies with two changes: the merchants needn't agree when the amounts are equal and both dates
+  are true and at most a day apart, and only a row that Cashcaval first saw after the typed one can join
+  it. Nobody types a merchant the way a bank prints it.
+- In the merged values (§7.2.4) they come last for the amount, the event date and the counterparty.
+- They are not a complete source. One that the bank or the statements never list becomes "Not confirmed
+  by the bank" in the queue (§7.7), with Merge with…, Delete and Keep.
+- No rename rule is offered for a row that only the user reported: its name isn't a merchant text.
+
+#### 7.9.8 Worked examples
+
+All data is invented. Examples 10 to 13 use the card of Example 8: available credit, limit 5,000.00.
+
+**Example 10: a payment reported twice.**
+
+| When | Row or line | Amount | Balance | Status |
+|---|---|---|---|---|
+| Nov 30, 20:00 | Clean slate, app 3,903.60 | | −1,096.40 | |
+| Dec 1 | Monthly card fee (bank) | −12.50 | | |
+| Dec 1 | Streambox (bank) | −39.99 | | |
+| Dec 3 | Phone bill (bank) | −38.81 | | |
+| Dec 10, 08:00 | Reading, app 3,812.30 | | −1,187.70 | −91.30 moved, rows −91.30: green |
+| Dec 12 | FreshMart (bank) | −64.00 | | |
+| Dec 13, 18:42 | ZipRide | −23.40 | | |
+| Dec 13, 20:40 | Bank, available 3,724.90 | | −1,275.10 | −87.40 moved, rows −87.40: green |
+| Dec 14, 08:12 | Café Luna (notification) | −9.50 | | |
+| Dec 14, 08:13 | Café Luna (notification) | −9.50 | | |
+| Dec 14, 09:30 | Reading, app 3,715.40 | | −1,284.60 | −9.50 moved, rows −19.00: red, gap −9.50 |
+
+The account is set to Review later, so the second Café Luna isn't in Cashcaval.
+
+- `T` = −1,096.40 − 91.30 − 87.40 − 19.00 = −1,294.10, `E` = −1,284.60, `T − E` = −9.50, the one gap.
+- The card fee is missing in Cashcaval, so `A` = −1,272.10 and Difference is 12.50. Both sums are amber.
+- The sheet of the red line finds a row of −9.50 with a twin on the same day, and offers to delete it.
+  Then `T` = −1,284.60 and the line is green. Difference stays 12.50 until the fee is added.
+
+**Example 11: a clean slate on the red line.** In Example 10, the user sets a clean slate on the reading
+of Dec 14 instead. The one of Nov 30 has no correction, because the account agreed then.
+
+- The new one gets the correction −1,284.60 − (−1,272.10) = −12.50. `A` = `T` = `E` = −1,284.60: green. The
+  lines before it have no status, and the queue is empty.
+- At 19:00 ZipRide −18.00 arrives, and the user enters it: all three are −1,302.60.
+- The user deletes the clean slate of Nov 30: nothing changes, since the newer one applies.
+- The user deletes the clean slate of Dec 14 instead: its correction goes, and that of Nov 30 applies again.
+  `T` = −1,312.10 with the gap of −9.50, `A` = −1,290.10, `E` = −1,302.60, Difference 12.50. The card fee and
+  the second Café Luna are back in the queue.
+
+**Example 12: a limit change that wasn't recorded.** Clean slate on Feb 28 at −1,160.00 (app 1,840.00,
+limit 3,000.00). One row of −25.00 on Mar 1. Reading on Mar 2: app 3,815.00.
+
+- With the limit of 5,000.00 from Mar 1, the balance is −1,185.00, and the line is green.
+- Without it, 3,815.00 − 3,000.00 = 815.00. The gap is −2,000.00, a multiple of 100, so the sheet asks
+  whether the limit changed.
+
+**Example 13: newer than the balance.** After Example 10 is put right, `A` = `E` = −1,284.60. At 14:20
+the user enters "Parking" −9.50, which no source has reported. `A` = −1,294.10, `E − A` = 9.50 = `−N`:
+waiting, grey, "1 transaction is newer than the balance". When the notification arrives, `E` = −1,294.10
+and the card is green.
+
+**Example 14: rows without a time.** Clean slate on Dec 4 at −200.00, readings on Dec 5, 12:00 (−240.00)
+and Dec 6, 12:00 (−255.00). The bank lists −40.00 and −15.00 on Dec 5, without times.
+
+- By default the first reading holds both: −40.00 moved, rows −55.00, gap −15.00. With the row of −15.00
+  on the other side the gap is 0, so the line is green.
+- The second line then holds that row: −15.00 moved, rows −15.00, green. Without the move, both lines
+  would be red, by −15.00 and +15.00.
+
+**Example 15: a statement, then a reading.** The statement of Example 9 closes at −1,260.70 on Nov 5,
+and three payments of −71.50 in total wait for the next one. A reading on Nov 6, 10:00, gives −1,332.20.
+The closing doesn't hold the three payments and the reading does: −71.50 moved, rows −71.50, green.
+
+**Example 16: another currency.** Clean slate on Nov 12, 09:00, at −500.00. At 19:05 a notification
+reports 12.00 EUR at BookNook, which is ≈ −59.64 at the day's rate of 4.97. A reading at 21:00 gives
+−561.18. The gap is +1.54, within 3 % of 59.64 (1.79): green, with "≈". When the bank books −61.18, the
+gap is 0.
+
+**Example 17: a start without a balance.** Match from was Nov 14. The first line after it is the bank's
+closing of Nov 30, −1,096.40, which holds rows of −44.60 (Nov 14) and −30.00 (Nov 20). The clean slate's
+value is −1,096.40 + 74.60 = −1,021.80, and the line of Nov 30 is grey.
+
+**Example 18: a declined payment.** N1 "ZipRide" −23.40 at 18:40 was declined, N2 −23.40 at 18:42 went
+through. The user deletes N1.
+
+- N1 is gone, with its row and its decision, on every synced device.
+- The bank books P1 −23.40, which joins N2's external transaction.
+- Had the user deleted N2 as well, P1 would be a new external transaction.
+- The user deletes the bank's own row P1. The next update reads the last 10 days again and brings it back as
+  a new row, as the popup said. The user ignores it instead.
+
+**Example 19: typed first, reported later.** On Dec 11 at 18:10 the user inserts "Phone credit" −25.00.
+On Dec 13 the bank lists "LUMEN PREPAID" −25.00 of Dec 11.
+
+- Same amount, same day, first seen later: the row joins, although the names differ. The external
+  transaction reads "Lumen Prepaid", with the badges By hand and Bank, and keeps 18:10.
+- Had the bank's row been there first, the form would have shown it, and inserting anyway would keep two
+  transactions.
+
+**Example 20: a backlog.** Clean slate on Nov 1 at 2,650.00, when the account agreed. Since then the bank
+listed payments of −400.00, −230.00 and −120.00 (Dec 2), and the user entered none of them. On Dec 14 the
+bank shows 1,900.00 and Cashcaval 2,650.00.
+
+- The user sets a clean slate at 1,900.00. Its correction is −750.00, the card is green, and the three
+  payments leave the queue.
+- On Dec 15 the user enters a new payment of −35.00: `A` = `T` = `E` = 1,865.00.
+- They add the payment of Dec 2 with the clean slate in place. The correction becomes −630.00, and the
+  account stays at 1,865.00.
+- They delete the clean slate. The correction goes: `A` = 2,495.00, `T` = `E` = 1,865.00, Difference 630.00, and
+  the two payments that are left return to the queue. Once both are added, the card is green again.
+
+**Example 21: a year of data from Cashew.** On Dec 23 the user imports it, links the account from Dec 12, and
+takes the balance of that day from Cashcaval: 2,145.30. It holds a ZipRide of −18.40, entered on Dec 12. Since
+then the user entered −60.00 (Dec 13) and −35.50 (Dec 16). A scan of the bank's app back to Dec 11 reads
+a balance of 1,830.80 and these rows since Dec 12: −60.00, ZipRide −18.40 (listed on Dec 14), −35.50, −120.00
+(Dec 18) and −99.00 (Dec 20).
+
+- The row of ZipRide links to the entry of Dec 12, so the clean slate holds it. The line of Dec 23: −314.50
+  moved, four rows −314.50, green. Nothing is missing since Dec 12, and Dec 12 was right.
+- `T` = `E` = 1,830.80, `A` = 2,049.80, Difference 219.00: the payments of Dec 18 and Dec 20, which wait under
+  Unmatched. Once both are added, the card is green.
+- Had Cashcaval been 50.00 too high on Dec 12, the scan would read 1,780.80 and the line would be red, "+50.00 •
+  4 transactions • since Dec 12". When no row is missing, Correct it moves the clean slate to 2,095.30, with
+  a correction of −50.00, and the line is green.
+- Had the user chosen "I'll set it later", the start would be on Nov 23 without a balance, and the line of Dec 23
+  grey. Setting the clean slate on Dec 12 afterwards gives the same numbers as above. Had they linked the
+  account so late that the start fell on Dec 15, setting it on Dec 12 would remove that start.
+
 ---
 
 ## 8. Background work
@@ -2564,6 +3239,18 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA10 Gemini reconciliation | `reconcilePairs.dart`, `geminiReconcile.dart`, `geminiSuggestionStore.dart`, `geminiSuggestionActions.dart`, `geminiReconcileDiagnostics.dart`; `geminiReconcileFlow.dart`, `geminiSuggestionsPage.dart` | `test/reconcile_pairs_test.dart`, `test/gemini_reconcile_test.dart`, `test/gemini_suggestions_page_test.dart` |
 | EA11 Other APIs | Not built. §5.4 describes the adapter; the first service also needs the pages of EA-43 and EA-20 and the API fetch of §8.1 | — |
 
+**Planned: accuracy (§5.11).** Five parts in four pull requests that each leave `main` ready to release: EA12 and
+EA13 together, then one for each other part. EA14 and EA15 build on the first one, and EA16 on EA15. EA12, EA13
+and EA14 need no schema change, so they can ship without the other two.
+
+| Part | What it delivers | Schema | Tests |
+|---|---|---|---|
+| EA12 One balance card | The card of EA-59 and EA-48 on both pages, Waiting, the account's dot in the subtitle, the status on the home page. Transactions ± starts from Match from, worked back (§7.9.5) | None | Examples 10 and 13 in `test/reconcile_test.dart`; every state of the card at text scale 1.0 and 1.5 |
+| EA13 Balance lines | The lines, the Balances filter, the sheet of a line with its likely causes, and the same choice of balances in Balance history. Delete and Insert join the sheet with EA14 and EA15 | None | Examples 10, 12 and 14 to 17; `T − E` equals the sum of the gaps, on random rows; every kind of line has the same height at text scale 1.0 and 1.5 |
+| EA14 Deleting | Selection, the popup with its checkbox, Delete in place of Mark void, rows marked void out of the balances, one row per source and reference | None | Example 18; the checkbox shows for every linked row and starts unticked; a deletion synced to a second device; one statement imported on two devices before they sync |
+| EA15 Inserting by hand | Schema 1008; the form, the "+" menu, the By hand source and its merge rule | 1008 | Example 19; the migration; two devices that each insert a first row; the form; backup round trip and Export to Cashew |
+| EA16 Clean slate | The sheet, the blue line, the balance correction, the last right day in the link sheet, how far back a scan should go, "Clean slate…" on the Balance check page, and every reader of Match from moved over | 1009 | Examples 11, 17, 20 and 21; the first clean slate set while linking and set later give the same result; several, changed and deleted clean slates; on random entries, nothing dated before the newest clean slate moves the account's balance; a correction and its clean slate deleted from either side and across a sync; unlinking keeps the balance; clean slates set on two accounts in one minute; automatic links before one stay |
+
 - **PDF text.** Text that a PDF draws several times over itself counts once, and a glyph taller than two
   lines joins one row without merging them.
 - **EA-58 has no mockup.** It copies the row of accounts on the home page, and both are built from the same
@@ -2691,6 +3378,10 @@ sync like other Cashcaval data. The user grants notification access in Android's
 | A service closes or changes its API, or needs a paid plan (a broker, Splitwise) | That source stops updating, or never ships | One adapter per service, each after its terms are checked; "Coming later" until then; the source shows the error and keeps its rows |
 | The offset is out of date (a limit change not recorded) | Every reading differs by the same amount | When readings since a date all differ by one round amount, the card asks "Did the limit change?" and opens EA-38 |
 | Gemini returns a wrong template | Scan rows parsed wrong | The self-check against Gemini's own parse, one repair round, the user's confirmation on the preview, and the re-ask when unparsed rows rise |
+| Moving unsure rows across a line hides a real mistake (§7.9.2) | A line is green by coincidence | At most 3 rows move, only ones whose time isn't known, and the line's sheet names them |
+| The user deletes a row that did happen | The next line turns red | The popup says so before. The sheet of the red line offers to insert it again, and importing the statement again brings it back |
+| A source reports a deleted row again (§7.9.6) | It comes back, for the bank connection at the next update | The popup says so and names Ignore, which keeps the row out of Cashcaval |
+| The correction of a clean slate covers a real mistake from before it (§7.9.5) | The account looks right, and the mistake isn't found | It is what the user asked for. The clean slate's line shows the amount of its correction, and deleting it brings everything back |
 | Masked digits change what Gemini infers | A template that misses a format | Masking keeps every separator, sign and length, and dates stay real dates; the self-check runs on the user's real rows on-device before the template is used |
 
 ---
@@ -2748,6 +3439,30 @@ sync like other Cashcaval data. The user grants notification access in Android's
     from a separate pending reimbursements account, kept the way Splitwise keeps balances, never by
     reimbursement links. A friend's settlement row matches the transfer to
     or from that account (§5.6, §7.4.2).
+20. **What Expected balance shows [EA12].** **Decided:** the last balance plus the external
+    transactions seen since, with a faded line when the two differ. With the last balance as it was read,
+    Account and Transactions ± would turn amber after every new payment.
+21. **Which balances get a line [EA13].** **Decided:** every one the user typed, and at most one a day
+    from the sources, left out when nothing changed. Balance history lists the same ones. All lines have the
+    same height, and their status is a short list of facts, not a sentence.
+22. **A deleted row that a source reports again [EA14].** **Decided:** deleting is for good, and Cashcaval keeps
+    no trace of the row. When a source reports it again, it is a new row.
+23. **The Cashcaval transaction of a deleted row [EA14].** **Decided:** the popup has a checkbox to delete it
+    too whenever the row is linked, never ticked beforehand.
+24. **What a clean slate does [EA16].** **Decided:** nothing from before the newest one shows in the review
+    queue, links stay, and the Cashcaval account gets a balance correction that belongs to the clean slate.
+    There can be several. Only the newest has an effect, and the one before it takes over when it is deleted.
+25. **Accounts that exist [EA16].** **Decided:** Match from becomes a clean slate on the same day, with
+    its balance worked back from the first balance after it, and without a correction.
+26. **When something before a clean slate changes [EA16].** **Decided:** the correction takes up the change, so
+    the account's balance today stays as it is. The alternative is a correction with a fixed amount: a
+    transaction added before the clean slate would then move the balance away from the bank's.
+27. **Correct balance… on the Balance check page [EA16].** **Decided:** replaced by Clean slate…, which does
+    the same to the account and can be undone. The alternative is to offer both.
+28. **The first clean slate [EA16].** **Decided:** the link sheet asks for the last day the balance was right,
+    and offers Cashcaval's own balance of that day. Skipping it is the default and claims nothing. The same sheet
+    sets it at any time later. The alternative is to preselect Cashcaval's balance of 30 days ago, which the
+    user may never have checked.
 
 ---
 
