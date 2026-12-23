@@ -7,12 +7,11 @@ import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/unusualDate.dart';
-import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
-import 'package:budget/widgets/saveBottomButton.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -189,27 +188,18 @@ class _CorrectBalancePageState extends State<CorrectBalancePage> {
           ],
           staticOverlay: Align(
             alignment: AlignmentDirectional.bottomCenter,
-            child: AddGradientOnTop(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Button(
-                      hasBottomExtraSafeArea: true,
-                      expandToFillBottomExtraSafeArea: true,
-                      customBorderRadius: bottomBarBorderRadius,
-                      label: newTotal == null
-                          ? "enter-amount".tr()
-                          : "update-total-balance".tr(),
-                      color: newTotal == null
-                          ? Theme.of(context).colorScheme.tertiaryContainer
-                          : null,
-                      textColor: newTotal == null
-                          ? Theme.of(context).colorScheme.onTertiaryContainer
-                          : null,
-                      onTap: () => save(total),
-                    ),
-                  ),
-                ],
+            child: BottomButtonBar(
+              main: BottomButton(
+                label: newTotal == null
+                    ? "enter-amount".tr()
+                    : "update-total-balance".tr(),
+                color: newTotal == null
+                    ? Theme.of(context).colorScheme.tertiaryContainer
+                    : null,
+                textColor: newTotal == null
+                    ? Theme.of(context).colorScheme.onTertiaryContainer
+                    : null,
+                onTap: () => save(total),
               ),
             ),
           ),

@@ -8,8 +8,7 @@ import 'package:budget/pages/exchangeRatesPage.dart';
 import 'package:budget/struct/balanceTransfer.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/button.dart';
-import 'package:budget/widgets/saveBottomButton.dart';
+import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -360,27 +359,18 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
       ],
       staticOverlay: Align(
         alignment: AlignmentDirectional.bottomCenter,
-        child: AddGradientOnTop(
-          child: Row(
-            children: [
-              Expanded(
-                child: Button(
-          hasBottomExtraSafeArea: true,
-          expandToFillBottomExtraSafeArea: true,
-          customBorderRadius: bottomBarBorderRadius,
-          color: readyToTransfer
-              ? null
-              : Theme.of(context).colorScheme.tertiaryContainer,
-          textColor: readyToTransfer
-              ? null
-              : Theme.of(context).colorScheme.onTertiaryContainer,
-          label: readyToTransfer
-              ? "transfer-amount".tr()
-              : "select-account".tr(),
-          onTap: transfer,
-                ),
-              ),
-            ],
+        child: BottomButtonBar(
+          main: BottomButton(
+            color: readyToTransfer
+                ? null
+                : Theme.of(context).colorScheme.tertiaryContainer,
+            textColor: readyToTransfer
+                ? null
+                : Theme.of(context).colorScheme.onTertiaryContainer,
+            label: readyToTransfer
+                ? "transfer-amount".tr()
+                : "select-account".tr(),
+            onTap: transfer,
           ),
         ),
       ),

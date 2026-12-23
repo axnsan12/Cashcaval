@@ -65,6 +65,10 @@ finished to the standard of the rest of the app:
 - Outlined and dashed boxes keep at least 8 dp inside and 6 dp outside.
 - Main and destructive actions are buttons, rows or menu items, and destructive ones ask first. A minor,
   ancillary action (such as "See prompt") may be a blue text link at the end of the text it belongs to.
+- Buttons at the bottom edge of a page are a `BottomButtonBar` (one button, or a main one with a smaller
+  one beside it) or a `BottomButtonPair` (two of the same width). Both continue under the system
+  navigation bar in a darker shade and keep the system's icons readable on it. Buttons in a sheet stay
+  above the bar.
 - Every Gemini request goes through an "Ask Gemini" sheet that lists what is sent, with a "See prompt"
   link to the exact request (Prompt Preview), built from the same object that is sent.
 - Each screen is checked on a phone at 360 dp width and at text scale 1.3 before its pull request is

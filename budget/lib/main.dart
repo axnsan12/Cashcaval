@@ -29,6 +29,7 @@ import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/restartApp.dart';
+import 'package:budget/widgets/systemBarStyle.dart';
 import 'package:budget/struct/customDelayedCurve.dart';
 import 'package:flutter/foundation.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
@@ -226,7 +227,7 @@ class App extends StatelessWidget {
           return FadeIn(
               duration: Duration(milliseconds: 1000), child: mainWidget);
         } else {
-          return mainWidget;
+          return AppSystemBarStyle(child: mainWidget);
         }
       },
       // ),

@@ -43,6 +43,7 @@ import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
+import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/categoryIcon.dart';
@@ -2916,106 +2917,68 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         ),
         staticOverlay: Align(
           alignment: AlignmentDirectional.bottomCenter,
-          child: AddGradientOnTop(
-            child: Row(
-              children: [
-                Expanded(
-                  child: selectedCategory == null
-                      ? Button(
-                          hasBottomExtraSafeArea: true,
-                          expandToFillBottomExtraSafeArea: true,
-                          customBorderRadius: bottomBarBorderRadius,
-                          color: Theme.of(context).colorScheme.tertiaryContainer,
-                          textColor:
-                              Theme.of(context).colorScheme.onTertiaryContainer,
-                          label: "select-category".tr(),
-                          onTap: () {
-                            selectCategorySequence(
-                              context,
-                              selectedCategory: selectedCategory,
-                              setSelectedCategory: setSelectedCategory,
-                              selectedSubCategory: selectedSubCategory,
-                              setSelectedSubCategory: setSelectedSubCategory,
-                              skipIfSet: false,
-                              selectedIncomeInitial: selectedIncome,
-                            );
+          child: BottomButtonBar(
+            main: selectedCategory == null
+                ? BottomButton(
+                    color: Theme.of(context).colorScheme.tertiaryContainer,
+                    textColor:
+                        Theme.of(context).colorScheme.onTertiaryContainer,
+                    label: "select-category".tr(),
+                    onTap: () {
+                      selectCategorySequence(
+                        context,
+                        selectedCategory: selectedCategory,
+                        setSelectedCategory: setSelectedCategory,
+                        selectedSubCategory: selectedSubCategory,
+                        setSelectedSubCategory: setSelectedSubCategory,
+                        skipIfSet: false,
+                        selectedIncomeInitial: selectedIncome,
+                      );
+                    },
+                  )
+                : selectedAmount == null
+                    ? BottomButton(
+                        color: Theme.of(context).colorScheme.tertiaryContainer,
+                        textColor:
+                            Theme.of(context).colorScheme.onTertiaryContainer,
+                        label: "enter-amount".tr(),
+                        onTap: () {
+                          selectAmountPopup();
+                        },
+                      )
+                    : BottomButton(
+                        label: widget.transaction != null
+                            ? "save-changes".tr()
+                            : textAddTransaction ?? "",
+                        onTap: () async {
+                          bool result = await addTransaction();
+                          if (result) popRoute(context);
+                        },
+                      ),
+            side: widget.transaction != null && selectedType != null
+                ? BottomButton(
+                    color: isTransactionActionDealtWith(createTransaction())
+                        ? Theme.of(context).colorScheme.tertiaryContainer
+                        : null,
+                    textColor: isTransactionActionDealtWith(createTransaction())
+                        ? Theme.of(context).colorScheme.onTertiaryContainer
+                        : null,
+                    label: getTransactionActionNameFromType(createTransaction())
+                        .tr(),
+                    onTap: () async {
+                      if (widget.transaction != null && selectedType != null) {
+                        await openTransactionActionFromType(
+                          context,
+                          createTransaction(),
+                          runBefore: () async {
+                            await addTransaction();
+                            popRoute(context);
                           },
-                        )
-                      : selectedAmount == null
-                          ? Button(
-                              hasBottomExtraSafeArea: true,
-                              expandToFillBottomExtraSafeArea: true,
-                              customBorderRadius: bottomBarBorderRadius,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .tertiaryContainer,
-                              textColor: Theme.of(context)
-                                  .colorScheme
-                                  .onTertiaryContainer,
-                              label: "enter-amount".tr(),
-                              onTap: () {
-                                selectAmountPopup();
-                              },
-                            )
-                          : Button(
-                              hasBottomExtraSafeArea: true,
-                              expandToFillBottomExtraSafeArea: true,
-                              customBorderRadius: bottomBarBorderRadius,
-                              label: widget.transaction != null
-                                  ? "save-changes".tr()
-                                  : textAddTransaction ?? "",
-                              onTap: () async {
-                                bool result = await addTransaction();
-                                if (result) popRoute(context);
-                              },
-                            ),
-                ),
-                AnimatedSizeSwitcher(
-                  clipBehavior: Clip.none,
-                  child: widget.transaction != null && selectedType != null
-                      ? Container(
-                          key: ValueKey(1),
-                          padding: EdgeInsetsDirectional.only(start: 5),
-                          child: Button(
-                            hasBottomExtraSafeArea: true,
-                            color: isTransactionActionDealtWith(
-                                    createTransaction())
-                                ? Theme.of(context)
-                                    .colorScheme
-                                    .tertiaryContainer
-                                : null,
-                            textColor: isTransactionActionDealtWith(
-                                    createTransaction())
-                                ? Theme.of(context)
-                                    .colorScheme
-                                    .onTertiaryContainer
-                                : null,
-                            label: widget.transaction != null
-                                ? getTransactionActionNameFromType(
-                                        createTransaction())
-                                    .tr()
-                                : "",
-                            onTap: () async {
-                              if (widget.transaction != null &&
-                                  selectedType != null) {
-                                await openTransactionActionFromType(
-                                  context,
-                                  createTransaction(),
-                                  runBefore: () async {
-                                    await addTransaction();
-                                    popRoute(context);
-                                  },
-                                );
-                              }
-                            },
-                          ),
-                        )
-                      : Container(
-                          key: ValueKey(2),
-                        ),
-                ),
-              ],
-            ),
+                        );
+                      }
+                    },
+                  )
+                : null,
           ),
         ),
         listWidgets: [
@@ -4328,12 +4291,6 @@ class HorizontalBreak extends StatelessWidget {
     );
   }
 }
-
-// Corners of a button that fills the bottom edge of the screen.
-const BorderRadius bottomBarBorderRadius = BorderRadius.only(
-  topLeft: Radius.circular(20),
-  topRight: Radius.circular(20),
-);
 
 // A divider with a centred label, for the start of a section.
 class LabeledHorizontalBreak extends StatelessWidget {

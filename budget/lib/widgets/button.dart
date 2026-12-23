@@ -3,10 +3,24 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/colors.dart';
+
+// Returns the background of a Button with `color`, or with none of its own.
+Color buttonColor(BuildContext context, {Color? color, bool disabled = false}) {
+  if (disabled)
+    return appStateSettings["materialYou"]
+        ? Colors.grey
+        : getColor(context, "lightDarkAccentHeavy");
+  if (color != null) return color;
+  return appStateSettings["materialYou"]
+      ? dynamicPastel(context, Theme.of(context).colorScheme.primary,
+          amount: 0.15)
+      : Theme.of(context).colorScheme.secondaryContainer;
+}
 
 class Button extends StatefulWidget {
   Button({
@@ -21,8 +35,8 @@ class Button extends StatefulWidget {
     this.textColor,
     this.padding =
         const EdgeInsetsDirectional.symmetric(horizontal: 20, vertical: 15),
-    this.hasBottomExtraSafeArea = false,
     this.expandToFillBottomExtraSafeArea = false,
+    this.systemBarIcons,
     this.icon,
     this.iconColor,
     this.borderRadius,
@@ -43,8 +57,12 @@ class Button extends StatefulWidget {
   final Color? color;
   final Color? textColor;
   final EdgeInsetsDirectional padding;
-  final bool hasBottomExtraSafeArea;
+  // Continues the button under the system navigation bar, in a darker shade. The label stays above the
+  // bar. Pages use it through BottomButtonBar and BottomButtonPair.
   final bool expandToFillBottomExtraSafeArea;
+  // The brightness of the system's navigation icons, which the shade under them has to fit. Without
+  // one, the button's own colour decides.
+  final Brightness? systemBarIcons;
   final IconData? icon;
   final Color? iconColor;
   final double? borderRadius;
@@ -96,101 +114,110 @@ class _ButtonState extends State<Button> with TickerProviderStateMixin {
       maxLines: 5,
       textAlign: widget.icon != null ? TextAlign.start : TextAlign.center,
     );
-    return Padding(
-      padding: EdgeInsetsDirectional.only(
-          bottom: widget.hasBottomExtraSafeArea == true &&
-                  widget.expandToFillBottomExtraSafeArea == false
-              ? MediaQuery.viewPaddingOf(context).bottom
-              : 0),
-      child: AnimatedScale(
-        duration: Duration(milliseconds: 200),
-        curve: Curves.easeOutCubic,
-        scale: widget.changeScale ? (isTapped ? 0.95 : 1) : 1,
-        alignment: widget.expandToFillBottomExtraSafeArea
-            ? Alignment.bottomCenter
-            : Alignment.center,
-        child: Tappable(
-          color: widget.disabled
-              ? appStateSettings["materialYou"]
-                  ? Colors.grey
-                  : getColor(context, "lightDarkAccentHeavy")
-              : widget.color != null
-                  ? widget.color
-                  : appStateSettings["materialYou"]
-                      ? dynamicPastel(
-                          context, Theme.of(context).colorScheme.primary,
-                          amount: 0.15)
-                      : Theme.of(context).colorScheme.secondaryContainer,
-          onHighlightChanged: (value) {
-            if (appStateSettings["appAnimations"] == AppAnimations.all.index)
-              setState(() {
-                isTapped = value;
-              });
-          },
-          onTap: () {
-            if (appStateSettings["appAnimations"] == AppAnimations.all.index)
-              _shrink();
-            if (widget.disabled == false) widget.onTap();
-            if (widget.disabled == true && widget.onDisabled != null)
-              widget.onDisabled!();
-          },
-          onLongPress: widget.onLongPress,
-          customBorderRadius: widget.customBorderRadius,
-          borderRadius:
-              getPlatform() == PlatformOS.isIOS && widget.borderRadius == null
-                  ? 10
-                  : widget.borderRadius ?? 20,
-          child: Padding(
-            padding: EdgeInsetsDirectional.only(
-              bottom: widget.expandToFillBottomExtraSafeArea
-                  ? MediaQuery.viewPaddingOf(context).bottom
-                  : 0,
-            ),
-            child: Container(
-              width: widget.width,
-              // height: widget.height,
-              padding: widget.padding,
-              child: Center(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (widget.loading)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(end: 10),
-                        child: SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.2,
-                            color: textColor,
-                          ),
-                        ),
-                      )
-                    else if (widget.icon != null)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(end: 8),
-                        child: Icon(
-                          widget.icon,
-                          size: 21,
-                          color: widget.iconColor == null
-                              ? Theme.of(context)
-                                  .colorScheme
-                                  .onSecondaryContainer
-                              : widget.iconColor,
-                        ),
-                      ),
-                    widget.flexibleLayout
-                        ? Flexible(child: text)
-                        : widget.expandedLayout
-                            ? Expanded(child: text)
-                            : text,
-                  ],
+    Color color = buttonColor(context,
+        color: widget.color, disabled: widget.disabled);
+    double systemBarHeight = widget.expandToFillBottomExtraSafeArea
+        ? MediaQuery.viewPaddingOf(context).bottom
+        : 0;
+    Widget content = Container(
+      width: widget.width,
+      // height: widget.height,
+      padding: widget.padding,
+      child: Center(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (widget.loading)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 10),
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: textColor,
+                  ),
+                ),
+              )
+            else if (widget.icon != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: Icon(
+                  widget.icon,
+                  size: 21,
+                  color: widget.iconColor == null
+                      ? Theme.of(context).colorScheme.onSecondaryContainer
+                      : widget.iconColor,
                 ),
               ),
-            ),
-          ),
+            widget.flexibleLayout
+                ? Flexible(child: text)
+                : widget.expandedLayout
+                    ? Expanded(child: text)
+                    : text,
+          ],
         ),
+      ),
+    );
+    return AnimatedScale(
+      duration: Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      scale: widget.changeScale ? (isTapped ? 0.95 : 1) : 1,
+      alignment: widget.expandToFillBottomExtraSafeArea
+          ? Alignment.bottomCenter
+          : Alignment.center,
+      child: Tappable(
+        color: color,
+        onHighlightChanged: (value) {
+          if (appStateSettings["appAnimations"] == AppAnimations.all.index)
+            setState(() {
+              isTapped = value;
+            });
+        },
+        onTap: () {
+          if (appStateSettings["appAnimations"] == AppAnimations.all.index)
+            _shrink();
+          if (widget.disabled == false) widget.onTap();
+          if (widget.disabled == true && widget.onDisabled != null)
+            widget.onDisabled!();
+        },
+        onLongPress: widget.onLongPress,
+        customBorderRadius: widget.customBorderRadius,
+        borderRadius:
+            getPlatform() == PlatformOS.isIOS && widget.borderRadius == null
+                ? 10
+                : widget.borderRadius ?? 20,
+        child: systemBarHeight <= 0
+            ? content
+            : Stack(
+                fit: StackFit.passthrough,
+                children: [
+                  Padding(
+                    padding:
+                        EdgeInsetsDirectional.only(bottom: systemBarHeight),
+                    child: content,
+                  ),
+                  // Translucent, so the press ripple shows through it.
+                  PositionedDirectional(
+                    start: 0,
+                    end: 0,
+                    bottom: 0,
+                    height: systemBarHeight,
+                    child: ColoredBox(
+                      key: const ValueKey("button-system-bar-shade"),
+                      color: Colors.black.withValues(
+                        alpha: systemBarShadeOpacity(
+                          color,
+                          icons: widget.systemBarIcons ??
+                              systemBarIconBrightness([color],
+                                  theme: Theme.of(context).brightness),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }

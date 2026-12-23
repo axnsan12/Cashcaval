@@ -174,20 +174,13 @@ class _TagsFromNotesPageState extends State<TagsFromNotesPage> {
           ? null
           : Align(
               alignment: AlignmentDirectional.bottomCenter,
-              child: AddGradientOnTop(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SaveBottomButton(
-                      key: const ValueKey("tags-from-notes-apply"),
-                      label: changed == 1
-                          ? "notes-apply-one".tr()
-                          : "notes-apply".tr(args: [changed.toString()]),
-                      disabled: changed == 0,
-                      onTap: apply,
-                    ),
-                  ],
-                ),
+              child: SaveBottomButton(
+                key: const ValueKey("tags-from-notes-apply"),
+                label: changed == 1
+                    ? "notes-apply-one".tr()
+                    : "notes-apply".tr(args: [changed.toString()]),
+                disabled: changed == 0,
+                onTap: apply,
               ),
             ),
       slivers: [
@@ -593,12 +586,10 @@ class _TagsFromNotesReviewPageState extends State<TagsFromNotesReviewPage> {
       dragDownToDismiss: true,
       staticOverlay: Align(
         alignment: AlignmentDirectional.bottomCenter,
-        child: AddGradientOnTop(
-          child: SaveBottomButton(
-            key: const ValueKey("tags-from-notes-use-these"),
-            label: "notes-use-these".tr(args: [count.toString()]),
-            onTap: () => popRoute(context),
-          ),
+        child: SaveBottomButton(
+          key: const ValueKey("tags-from-notes-use-these"),
+          label: "notes-use-these".tr(args: [count.toString()]),
+          onTap: () => popRoute(context),
         ),
       ),
       slivers: [

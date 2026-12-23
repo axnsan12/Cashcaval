@@ -1,6 +1,7 @@
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
+import 'package:budget/widgets/systemBarStyle.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/colors.dart';
@@ -120,6 +121,8 @@ Future openBottomSheet(
     useRootNavigator: false,
     resizeToAvoidBottomInset: resizeForKeyboard,
     // getOSInsideWeb() == "iOS" ? false : resizeForKeyboard,
+    // The navigation icons otherwise keep the colour that fits a shaded button under the sheet.
+    parentBuilder: (context, sheet) => PageSystemBarStyle(child: sheet),
     builder: (context) {
       if (checkIfDefaultThemeData(themeContext)) themeContext = null;
 

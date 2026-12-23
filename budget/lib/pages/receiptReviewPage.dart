@@ -13,13 +13,12 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
-import 'package:budget/widgets/saveBottomButton.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -364,39 +363,20 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
           ],
           staticOverlay: Align(
             alignment: AlignmentDirectional.bottomCenter,
-            child: AddGradientOnTop(
-              child: Padding(
-                padding: EdgeInsetsDirectional.only(
-                  start: 13,
-                  end: 13,
-                  bottom: 10 + MediaQuery.viewPaddingOf(context).bottom,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Button(
-                        key: const ValueKey("receipt-rescan"),
-                        label: "rescan".tr(),
-                        expandedLayout: true,
-                        color: Theme.of(context).colorScheme.tertiaryContainer,
-                        textColor:
-                            Theme.of(context).colorScheme.onTertiaryContainer,
-                        onTap: () => popRoute(
-                            context, const ReceiptReviewResult.rescan()),
-                      ),
-                    ),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: Button(
-                        key: const ValueKey("receipt-use-items"),
-                        label: "use-items".tr(),
-                        expandedLayout: true,
-                        disabled: items.isEmpty,
-                        onTap: () => useItems(wallets, categories),
-                      ),
-                    ),
-                  ],
-                ),
+            child: BottomButtonPair(
+              other: BottomButton(
+                key: const ValueKey("receipt-rescan"),
+                label: "rescan".tr(),
+                color: Theme.of(context).colorScheme.tertiaryContainer,
+                textColor: Theme.of(context).colorScheme.onTertiaryContainer,
+                onTap: () =>
+                    popRoute(context, const ReceiptReviewResult.rescan()),
+              ),
+              main: BottomButton(
+                key: const ValueKey("receipt-use-items"),
+                label: "use-items".tr(),
+                disabled: items.isEmpty,
+                onTap: () => useItems(wallets, categories),
               ),
             ),
           ),
@@ -472,7 +452,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
                     )
                   : SizedBox.shrink(key: const ValueKey("no-compress-photo")),
             ),
-            SizedBox(height: 90),
+            SizedBox(height: 90 * MediaQuery.textScalerOf(context).scale(1)),
           ],
         );
       },

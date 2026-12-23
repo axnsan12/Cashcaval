@@ -4,9 +4,8 @@ import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
-import 'package:budget/widgets/saveBottomButton.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -98,53 +97,36 @@ class PromptPreviewPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    BottomButton copyButton = BottomButton(
+      label: "gemini-copy-text".tr(),
+      color: sendLabel == null
+          ? null
+          : Theme.of(context).colorScheme.tertiaryContainer,
+      textColor: sendLabel == null
+          ? null
+          : Theme.of(context).colorScheme.onTertiaryContainer,
+      onTap: () => copyToClipboard(promptPreviewText(request),
+          customSnackbarDescription: "prompt-preview".tr()),
+    );
     return PageFramework(
       title: "prompt-preview".tr(),
       dragDownToDismiss: true,
       horizontalPaddingConstrained: true,
       staticOverlay: Align(
         alignment: AlignmentDirectional.bottomCenter,
-        child: AddGradientOnTop(
-          child: Padding(
-            padding: EdgeInsetsDirectional.only(
-              start: 13,
-              end: 13,
-              bottom: 10 + MediaQuery.viewPaddingOf(context).bottom,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Button(
-                    label: "gemini-copy-text".tr(),
-                    expandedLayout: true,
-                    color: sendLabel == null
-                        ? null
-                        : Theme.of(context).colorScheme.tertiaryContainer,
-                    textColor: sendLabel == null
-                        ? null
-                        : Theme.of(context).colorScheme.onTertiaryContainer,
-                    onTap: () => copyToClipboard(promptPreviewText(request),
-                        customSnackbarDescription: "prompt-preview".tr()),
-                  ),
+        child: sendLabel == null
+            ? BottomButtonBar(main: copyButton)
+            : BottomButtonPair(
+                other: copyButton,
+                main: BottomButton(
+                  label: sendLabel!,
+                  onTap: () => popRoute(context, true),
                 ),
-                if (sendLabel != null) ...[
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Button(
-                      label: sendLabel!,
-                      expandedLayout: true,
-                      onTap: () => popRoute(context, true),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
+              ),
       ),
       listWidgets: [
         PromptPreviewContent(request: request),
-        SizedBox(height: 110),
+        SizedBox(height: 110 * MediaQuery.textScalerOf(context).scale(1)),
       ],
     );
   }

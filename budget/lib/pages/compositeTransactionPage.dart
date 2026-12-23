@@ -19,6 +19,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionLinks.dart' show refundItemsDraft;
 import 'package:budget/struct/unusualDate.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
+import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/categoryIcon.dart';
@@ -31,7 +32,6 @@ import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/linkPickerSheet.dart' show openRefundItemsSheet;
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
-import 'package:budget/widgets/saveBottomButton.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/openSnackbar.dart';
@@ -779,12 +779,9 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
             ],
             staticOverlay: Align(
               alignment: AlignmentDirectional.bottomCenter,
-              child: AddGradientOnTop(
-                child: Button(
+              child: BottomButtonBar(
+                main: BottomButton(
                   key: const ValueKey("composite-save"),
-                  hasBottomExtraSafeArea: true,
-                  expandToFillBottomExtraSafeArea: true,
-                  customBorderRadius: bottomBarBorderRadius,
                   disabled: blocker != null || saving,
                   label: blocker != null
                       ? blocker.tr()

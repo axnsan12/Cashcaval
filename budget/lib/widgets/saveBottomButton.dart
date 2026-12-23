@@ -1,6 +1,6 @@
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:flutter/material.dart';
@@ -23,21 +23,13 @@ class SaveBottomButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Leaves a gap above the system navigation bar, so the button doesn't touch its buttons.
-    return AddGradientOnTop(
-      child: Padding(
-        padding: EdgeInsetsDirectional.only(
-          bottom: MediaQuery.viewPaddingOf(context).bottom > 0 ? 8 : 0,
-        ),
-        child: Button(
-          label: label,
-          disabled: disabled,
-          onTap: onTap,
-          hasBottomExtraSafeArea: true,
-          expandToFillBottomExtraSafeArea: false,
-          color: color,
-          textColor: labelColor,
-        ),
+    return BottomButtonBar(
+      main: BottomButton(
+        label: label,
+        disabled: disabled,
+        onTap: onTap,
+        color: color,
+        textColor: labelColor,
       ),
     );
   }
@@ -55,7 +47,7 @@ class AddGradientOnTop extends StatelessWidget {
     // print(getKeyboardHeight(context));
     return Container(
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Transform.translate(
             offset: Offset(0, 1),

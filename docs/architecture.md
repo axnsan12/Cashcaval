@@ -57,6 +57,8 @@ background jobs while Cashcaval is closed: reading queued notifications and fetc
 WatchForDayChange → WatchSelectedWalletPk → WatchAllWallets`. 5.4.3 also has
 `InitializeNotificationService`. Cashcaval adds `WatchAllTags → WatchAllPeople → WatchDatedRates →
 WatchAllComposites → WatchAllLinks`, with `TextSizeScope` around all of them for the Text Size setting.
+On Android, `AppSystemBarStyle` (`lib/widgets/systemBarStyle.dart`) sits around that. It gives the system's
+status and navigation bars the style of the theme on every page.
 
 Each `Watch…` widget opens a new database stream whenever it is built, so this builder must not build
 again for changes that don't concern it. Android sends new insets on every frame while the keyboard opens

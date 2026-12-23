@@ -9,11 +9,10 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/renameRuleService.dart';
 import 'package:budget/struct/renameRules.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openSnackbar.dart';
-import 'package:budget/widgets/saveBottomButton.dart' show AddGradientOnTop;
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -236,51 +235,26 @@ class _RenamePastTransactionsPageState
   // Cancel, and Rename N or Save and Rename N.
   Widget bottomActions() {
     int count = ticked.length;
-    List<Widget> buttons = [
-      Button(
-        key: ValueKey("rename-past-cancel"),
-        label: "cancel".tr(),
-        expandedLayout: true,
-        color: Theme.of(context).colorScheme.tertiaryContainer,
-        textColor: Theme.of(context).colorScheme.onTertiaryContainer,
-        onTap: () => popRoute(context),
-      ),
-      Button(
-        key: ValueKey("rename-past-rename"),
-        label: widget.pickOnly
-            ? "rename-prompt-use-these".tr()
-            : (widget.saveFirst == null
-                      ? "rename-past-rename"
-                      : "rename-past-save-and-rename")
-                  .tr(namedArgs: {"count": count.toString()}),
-        expandedLayout: true,
-        disabled: !widget.pickOnly && (working || count == 0),
-        onTap: rename,
-      ),
-    ];
-    bool stacked = MediaQuery.textScalerOf(context).scale(14) / 14 > 1.35;
     return Align(
       alignment: AlignmentDirectional.bottomCenter,
-      child: AddGradientOnTop(
-        child: Padding(
-          padding: EdgeInsetsDirectional.only(
-            start: 13,
-            end: 13,
-            bottom: 10 + MediaQuery.viewPaddingOf(context).bottom,
-          ),
-          child: stacked
-              ? Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [buttons[1], SizedBox(height: 8), buttons[0]],
-                )
-              : Row(
-                  children: [
-                    Expanded(child: buttons[0]),
-                    SizedBox(width: 10),
-                    Expanded(child: buttons[1]),
-                  ],
-                ),
+      child: BottomButtonPair(
+        other: BottomButton(
+          key: ValueKey("rename-past-cancel"),
+          label: "cancel".tr(),
+          color: Theme.of(context).colorScheme.tertiaryContainer,
+          textColor: Theme.of(context).colorScheme.onTertiaryContainer,
+          onTap: () => popRoute(context),
+        ),
+        main: BottomButton(
+          key: ValueKey("rename-past-rename"),
+          label: widget.pickOnly
+              ? "rename-prompt-use-these".tr()
+              : (widget.saveFirst == null
+                        ? "rename-past-rename"
+                        : "rename-past-save-and-rename")
+                    .tr(namedArgs: {"count": count.toString()}),
+          disabled: !widget.pickOnly && (working || count == 0),
+          onTap: rename,
         ),
       ),
     );

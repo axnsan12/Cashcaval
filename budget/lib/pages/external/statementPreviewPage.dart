@@ -26,9 +26,9 @@ import 'package:budget/struct/external/xlsxRows.dart' show SheetCell;
 import 'package:budget/struct/merchantNames.dart' show fallbackMerchantName;
 import 'package:budget/struct/renameRules.dart' show RenameRule, winningRule;
 import 'package:budget/struct/uploadAttachment.dart' show driveFileApi;
+import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
-import 'package:budget/widgets/saveBottomButton.dart' show AddGradientOnTop;
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/showDatePicker.dart';
@@ -921,81 +921,49 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
   // The bottom buttons: Import, or Import Anyway when the totals failed, and after the import, See
   // Transactions and Done.
   Widget bottomActions(StatementPreview current) {
-    List<Widget> buttons;
+    Widget actions;
     if (result != null) {
-      buttons = [
-        Button(
+      actions = BottomButtonPair(
+        other: BottomButton(
           key: ValueKey("statement-preview-see-transactions"),
           label: "statement-preview-see-transactions".tr(),
-          expandedLayout: true,
           color: Theme.of(context).colorScheme.tertiaryContainer,
           textColor: Theme.of(context).colorScheme.onTertiaryContainer,
           onTap: () => popRoute(context, StatementPreviewExit.showTransactions),
         ),
-        Button(
+        main: BottomButton(
           key: ValueKey("statement-preview-done"),
           label: "done".tr(),
-          expandedLayout: true,
           onTap: () => popRoute(context, StatementPreviewExit.closed),
         ),
-      ];
+      );
     } else if (current.totalsFailed) {
-      buttons = [
-        Button(
+      actions = BottomButtonBar(
+        main: BottomButton(
           key: ValueKey("statement-preview-import-anyway"),
           label: "statement-preview-import-anyway".tr(),
-          expandedLayout: true,
           disabled: importing || !current.hasRows,
           onTap: () => runImport(accepted: true),
         ),
-      ];
+      );
     } else {
       int count = current.parse.rows.length;
-      buttons = [
-        Button(
+      actions = BottomButtonBar(
+        main: BottomButton(
           key: ValueKey("statement-preview-import"),
           label: count == 1
               ? "statement-preview-import-one".tr()
               : "statement-preview-import".tr(
                   namedArgs: {"count": count.toString()},
                 ),
-          expandedLayout: true,
           disabled: importing || !current.hasRows,
           onTap: runImport,
         ),
-      ];
+      );
     }
-    bool stacked = MediaQuery.textScalerOf(context).scale(14) / 14 > 1.35;
     return Align(
       alignment: AlignmentDirectional.bottomCenter,
-      child: AddGradientOnTop(
-        child: Padding(
-          padding: EdgeInsetsDirectional.only(
-            start: 13,
-            end: 13,
-            bottom: 10 + MediaQuery.viewPaddingOf(context).bottom,
-          ),
-          child: stacked || buttons.length == 1
-              ? Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (int i = 0; i < buttons.length; i++) ...[
-                      if (i > 0) SizedBox(height: 8),
-                      buttons[i],
-                    ],
-                  ],
-                )
-              : Row(
-                  children: [
-                    for (int i = 0; i < buttons.length; i++) ...[
-                      if (i > 0) SizedBox(width: 10),
-                      Expanded(child: buttons[i]),
-                    ],
-                  ],
-                ),
-        ),
-      ),
+      child: actions,
     );
   }
 }
