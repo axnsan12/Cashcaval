@@ -16,6 +16,7 @@ import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionLinks.dart' show refundItemsDraft;
 import 'package:budget/struct/uploadAttachment.dart';
+import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/categoryIcon.dart';
@@ -39,6 +40,7 @@ import 'package:budget/widgets/transactionEntry/compositeRows.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:budget/widgets/transactionExchangeRate.dart';
 import 'package:budget/widgets/transactionLinksSection.dart' show openAddRefund;
+import 'package:budget/widgets/viewAllTransactionsButton.dart' show LowKeyButton;
 import 'package:budget/widgets/watchAllWallets.dart' show allLinksOf;
 import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
@@ -167,6 +169,10 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   // The files as the user picked them, and whether to compress them before they upload.
   List<PickedReceiptFile> receiptOriginals = [];
   bool compressReceiptPhotos = false;
+  bool showMoreOptions = false;
+  // Whether the amount was left out as the page opened. The switch then shows without More Options, as on
+  // the add page, and stays when the user turns it on.
+  late bool openedExcluded;
 
   bool get isNew => draft.compositePk == null;
 
@@ -188,6 +194,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   void initState() {
     super.initState();
     savedSignature = draftSignature(draft);
+    openedExcluded = !draft.paid;
     loadLinkTargets();
     if (widget.openItemPk != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -779,14 +786,11 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                     }),
                   ),
                 ),
-              Padding(
-                padding: const EdgeInsetsDirectional.only(
-                    start: 22, end: 22, top: 8, bottom: 4),
-                child: SelectIncludeAmount(
-                  selectedPaid: draft.paid,
-                  onSwitched: (value) => setState(() => draft.paid = value),
-                ),
+              AnimatedExpanded(
+                expand: openedExcluded && !showMoreOptions,
+                child: includeAmount(),
               ),
+              SizedBox(height: 8),
               // The bank rows that saw the composite (EA-30).
               if (!isNew)
                 ExternalTransactionChip(
@@ -810,6 +814,24 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                   labels: noteLabels,
                 ),
               ),
+              AnimatedSizeSwitcher(
+                child: showMoreOptions
+                    ? Column(
+                        key: const ValueKey("more-options"),
+                        children: [
+                          LabeledHorizontalBreak(label: "more-options".tr()),
+                          includeAmount(),
+                        ],
+                      )
+                    : Padding(
+                        key: const ValueKey("more-options-button"),
+                        padding: const EdgeInsetsDirectional.only(top: 12),
+                        child: LowKeyButton(
+                          onTap: () => setState(() => showMoreOptions = true),
+                          text: "more-options".tr(),
+                        ),
+                      ),
+              ),
               SizedBox(height: 120),
             ],
           );
@@ -817,6 +839,15 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       ),
     );
   }
+
+  Widget includeAmount() => Padding(
+        padding: const EdgeInsetsDirectional.only(
+            start: 22, end: 22, top: 8, bottom: 4),
+        child: SelectIncludeAmount(
+          selectedPaid: draft.paid,
+          onSwitched: (value) => setState(() => draft.paid = value),
+        ),
+      );
 
   // The receipt's category icon and total, laid out as on the add page: a tap on the icon picks the
   // category, and a tap on the total enters the amount to keep.

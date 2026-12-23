@@ -748,6 +748,64 @@ void main() {
     });
   }
 
+  for (double textScale in [1.0, 1.5]) {
+    testWidgets('Include Amount waits under More Options while it is on, at $textScale',
+        (tester) async {
+      await seed(tester);
+      await tester.runAsync(loadAppFonts);
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      CompositeDraft draft(bool paid) => CompositeDraft(
+            name: "Market",
+            walletPk: "card",
+            date: when,
+            paid: paid,
+            items: [
+              CompositeItemDraft(
+                  name: "Bread", amount: -4, kind: CompositeItemKind.expense, categoryPk: "food"),
+              CompositeItemDraft(
+                  name: "Soap", amount: -5, kind: CompositeItemKind.expense, categoryPk: "home"),
+            ],
+          );
+      Finder include = find.text("Include Amount").hitTestable();
+      double top(Finder finder) => tester.getTopLeft(finder).dy;
+
+      CompositeDraft included = draft(true);
+      await pumpAndOpen(
+          tester,
+          (context) => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => CompositeTransactionPage(draft: included))),
+          screen: const Size(360, 3000));
+      expect(include, findsNothing);
+      await tester.tap(find.text("More Options"));
+      await settle(tester);
+      expect(top(include), greaterThan(top(find.text("Soap"))));
+      await tester.tap(include);
+      await settle(tester);
+      expect(included.paid, isFalse);
+      expect(tester.takeException(), isNull);
+
+      // A receipt that isn't counted says so above its items.
+      await tester.pumpWidget(Container());
+      CompositeDraft excluded = draft(false);
+      await pumpAndOpen(
+          tester,
+          (context) => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => CompositeTransactionPage(draft: excluded))),
+          screen: const Size(360, 3000));
+      expect(top(include), lessThan(top(find.text("Bread"))));
+      await tester.tap(include);
+      await settle(tester);
+      expect(excluded.paid, isTrue);
+      expect(include, findsOneWidget, reason: "it stays where the user turned it on");
+      await tester.tap(find.text("More Options"));
+      await settle(tester);
+      expect(include, findsOneWidget);
+      expect(top(include), greaterThan(top(find.text("Soap"))));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   test('shared tags go on every item and come off every item', () {
     CompositeDraft draft = CompositeDraft(
       walletPk: "card",

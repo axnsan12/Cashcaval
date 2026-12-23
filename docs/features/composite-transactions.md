@@ -270,7 +270,9 @@ Top to bottom:
    Set and Use Rate of the Day write the rate to every item, because the rate is a shared field.
 3. Title field (the composite's name, for example the merchant), with the same title suggestions as
    the add page. Merchant rename rules apply here.
-4. Date and time chips, the account chips, and the "Include Amount" switch, shared by all items.
+4. Date and time chips and the account chips, shared by all items. The "Include Amount" switch, shared
+   too, is under More Options at the end of the page, as on the add page. A composite that opens with
+   its amount left out shows the switch here instead.
 5. **Items** card:
    - A header line: "Items", the counts under it ("7 items · 3 categories", plus "· 1 transfer" when
      there is one), and the "Keep Total" switch at the right (`total` is stored when on; see
@@ -291,7 +293,8 @@ Top to bottom:
    item can carry extra tags of its own, set in its sheet. The card shows the tags that every item has.
 7. Note (shared, stored on the composite), with the attachment button. An attachment link goes into
    the composite's note.
-8. Bottom button: "Save Changes" / "Add Transaction". It is disabled with a reason while an expense or
+8. "More Options" opens a section with the "Include Amount" switch.
+9. Bottom button: "Save Changes" / "Add Transaction". It is disabled with a reason while an expense or
    income item has no category, while a transfer item has no account or names the composite's own
    account ("A transfer item can't go to the receipt's own account"), or while Keep Total is on and the
    difference is negative.
