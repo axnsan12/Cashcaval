@@ -539,10 +539,12 @@ out of the accessibility tree gives the scan nothing to read (see Blockers below
 
 Buttons: "Turn on in Settings" (Android's accessibility settings) and "Not now". On Android 13 and
 later, an app installed from outside an app store, as the APK from GitHub is, also needs "Allow
-restricted settings" before the switch works; the screen explains where it is. The notification
-setup shows the same hint, because the same Android rule applies to notification access. Then the
-user picks the app. The app list shows each app's icon. Android draws the icons off the main thread
-and the list asks only for the rows in view, with a placeholder until a picture arrives.
+restricted settings" before the switch works; the screen explains where it is, with a drawn picture
+of Android's App info page: an arrow leads from the three dots to the open menu, where the entry is
+highlighted. The notification setup and the notification source page show the same hint, because the
+same Android rule applies to notification access. Then the user picks the app. The app list shows each
+app's icon. Android draws the icons off the main thread and the list asks only for the rows in view,
+with a placeholder until a picture arrives.
 
 In Android 14's sources the consent dialog of an accessibility service is a fixed layout ("View and perform
 actions"), so no declaration in the service's configuration changes it. The service declares only

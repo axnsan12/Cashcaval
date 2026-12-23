@@ -1178,5 +1178,8 @@
   "import-warning": "Попередження про імпорт",
   "import-warning-description": "Імпорт може не вдатися! Переконайтеся, що ви вибрали дійсний файл резервної копії Cashcaval [.sqlite] або [.sql]",
   "duplicate-budget-question": "Дубльований бюджет?",
-  "duplicate-budget": "Дубльований бюджет"
+  "duplicate-budget": "Дубльований бюджет",
+  "cashew-import-and-export": "Імпорт та експорт",
+  "cashew-export-data-file": "Експорт файлу даних",
+  "cashew-import-data-file": "Імпорт файлу даних"
 }

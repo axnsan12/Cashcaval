@@ -1178,5 +1178,8 @@
   "import-warning": "Import Advarsel",
   "import-warning-description": "Importen kan mislykkes! Sørg for at du har valgt en gyldig Cashcaval [.sqlite] eller [.sql] sikkerhetskopifil",
   "duplicate-budget-question": "Duplisert budsjett?",
-  "duplicate-budget": "Duplikatbudsjett"
+  "duplicate-budget": "Duplikatbudsjett",
+  "cashew-import-and-export": "Import & Eksport",
+  "cashew-export-data-file": "Eksporter datafil",
+  "cashew-import-data-file": "Importer datafil"
 }

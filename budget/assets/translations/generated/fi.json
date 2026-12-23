@@ -1178,5 +1178,8 @@
   "import-warning": "Tuo varoitus",
   "import-warning-description": "Tuonti voi epäonnistua! Varmista, että olet valinnut kelvollisen Cashcaval-[.sqlite]- tai [.sql]-varmuuskopiotiedoston",
   "duplicate-budget-question": "Päällekkäinen budjetti?",
-  "duplicate-budget": "Päällekkäinen budjetti"
+  "duplicate-budget": "Päällekkäinen budjetti",
+  "cashew-import-and-export": "Tuonti ja vienti",
+  "cashew-export-data-file": "Vientitiedosto",
+  "cashew-import-data-file": "Tuo datatiedosto"
 }

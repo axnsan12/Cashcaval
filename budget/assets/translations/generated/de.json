@@ -1178,5 +1178,8 @@
   "import-warning": "Import-Warnung",
   "import-warning-description": "Der Import schlägt möglicherweise fehl! Bitte stelle sicher, dass du eine gültige Cashcaval-Sicherungsdatei [.sqlite] oder [.sql] ausgewählt hast",
   "duplicate-budget-question": "Doppeltes Budget?",
-  "duplicate-budget": "Doppeltes Budget"
+  "duplicate-budget": "Doppeltes Budget",
+  "cashew-import-and-export": "Import & Export",
+  "cashew-export-data-file": "Datendatei exportieren",
+  "cashew-import-data-file": "Datendatei importieren"
 }

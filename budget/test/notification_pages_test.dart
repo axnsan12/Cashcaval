@@ -8,6 +8,7 @@ import 'package:budget/pages/external/notificationTemplatePage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/external/notificationTemplate.dart';
+import 'package:budget/widgets/guidePictures/restrictedSettingsPicture.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -189,6 +190,7 @@ void main() {
     await pumpExternalApp(tester, NotificationSetupPage(account: account));
     await settle(tester);
     expect(find.byKey(const ValueKey("restricted-settings-title")), findsOneWidget);
+    expect(find.byType(RestrictedSettingsPicture), findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey("restricted-settings-open-app-info")));
     await tester.tap(find.byKey(const ValueKey("restricted-settings-open-app-info")));
     await tester.pump();
@@ -246,6 +248,46 @@ void main() {
       (await dbRun(tester, () => db.externalAccountsDao.getAccounts())).single.newRowAction,
       ExternalNewRowAction.review,
     );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the source page explains Allow restricted settings when access was turned off', (tester) async {
+    phoneScreen(tester, width: 360, height: 2600);
+    ScanBridge previous = scanBridge;
+    addTearDown(() => scanBridge = previous);
+    scanBridge = FakeScanBridge()..serviceStatus = const ScanServiceStatus(supported: true, sdk: 34);
+    bridge.access = false;
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalSource source = await dbRun(tester, () async {
+      ExternalAccount account = await db.externalAccountsDao.createAccount(
+        walletPk: "card",
+        currency: "ron",
+        name: "Northbank card",
+        kind: ExternalAccountKind.card,
+        matchFrom: DateTime(2026, 10, 1),
+      );
+      ExternalSource created = await db.externalAccountsDao.sourceOfKind(
+        account.externalAccountPk,
+        ExternalSourceKind.notification,
+        label: "Notifications",
+      );
+      ExternalSource updated = created.copyWith(
+        deviceId: const Value("test-device"),
+        config: jsonEncode({"package": app, "templatePk": "t1", "appLabel": "Northbank"}),
+      );
+      await db.externalAccountsDao.updateSource(updated);
+      return updated;
+    });
+    await pumpExternalApp(
+      tester,
+      NotificationSourcePage(externalSourcePk: source.externalSourcePk),
+      textScale: 1.3,
+    );
+    await settle(tester);
+    expect(find.byKey(const ValueKey("restricted-settings-title")), findsOneWidget);
+    Rect picture = tester.getRect(find.byType(RestrictedSettingsPicture));
+    expect(picture.left, greaterThanOrEqualTo(16));
+    expect(picture.right, lessThanOrEqualTo(344));
     expect(tester.takeException(), isNull);
   });
 

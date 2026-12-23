@@ -114,6 +114,9 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
   `hasOnboarded` is set, then `PageNavigationFramework`. On Android with Cashew installed, `FirstStartPage`
   opens on `MoveFromCashewPage`, a guide that imports Cashew's exported data file, and otherwise on
   `OnBoardingPage`, whose illustrations in `assets/landing/` come in a light and a dark version.
+- Instructions that lead through another app or Android's settings show a picture of the screen, with the
+  thing to tap highlighted. The pictures are widgets in `lib/widgets/guidePictures/`, built from the
+  parts in `guidePictureParts.dart`, so they follow the theme, the language and the text size.
 - `PageNavigationFramework` is a `FadeIndexedStack` of about 18 page slots:
   - 0 Home, 1 Transactions, 2 Budgets, 3 More
   - Subscriptions, Notifications, All Spending, Accounts, the edit lists, About

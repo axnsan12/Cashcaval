@@ -1178,5 +1178,8 @@
   "import-warning": "אזהרת ייבוא",
   "import-warning-description": "הייבוא ​​עלול להיכשל! אנא ודא שבחרת בקובץ גיבוי קשיו [.sqlite] או [.sql] חוקי",
   "duplicate-budget-question": "לשכפל תקציב?",
-  "duplicate-budget": "שכפול תקציב"
+  "duplicate-budget": "שכפול תקציב",
+  "cashew-import-and-export": "יבוא ויצוא",
+  "cashew-export-data-file": "יצוא קובץ נתונים",
+  "cashew-import-data-file": "יבוא קובץ נתונים"
 }

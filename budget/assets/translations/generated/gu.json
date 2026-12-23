@@ -1178,5 +1178,8 @@
   "import-warning": "આયાત ચેતવણી",
   "import-warning-description": "આયાત નિષ્ફળ થઈ શકે છે! કૃપા કરીને ખાતરી કરો કે તમે માન્ય કાજુ [.sqlite] અથવા [.sql] બેકઅપ ફાઇલ પસંદ કરી છે.",
   "duplicate-budget-question": "ડુપ્લિકેટ બજેટ?",
-  "duplicate-budget": "ડુપ્લિકેટ બજેટ"
+  "duplicate-budget": "ડુપ્લિકેટ બજેટ",
+  "cashew-import-and-export": "આયાત નિકાસ",
+  "cashew-export-data-file": "નિકાસ ડેટા ફાઇલ",
+  "cashew-import-data-file": "ડેટા ફાઇલ આયાત કરો"
 }

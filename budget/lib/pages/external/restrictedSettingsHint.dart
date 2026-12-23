@@ -1,13 +1,15 @@
 import 'package:budget/struct/external/scan/scanBridge.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/guidePictures/restrictedSettingsPicture.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 // The hint for a switch in Android's settings that stays greyed out: on Android 13 and later an app
 // installed from a file needs "Allow restricted settings" before it can get accessibility or
-// notification access. It shows nothing on a device where that does not apply.
+// notification access. A picture of the App info page shows where that is. The hint shows nothing on a
+// device where that does not apply.
 class RestrictedSettingsHint extends StatefulWidget {
   const RestrictedSettingsHint({super.key});
 
@@ -57,6 +59,8 @@ class _RestrictedSettingsHintState extends State<RestrictedSettingsHint> {
             textColor: externalSecondaryText(context),
           ),
         ),
+        Center(child: const RestrictedSettingsPicture()),
+        SizedBox(height: 10),
         Button(
           key: const ValueKey("restricted-settings-open-app-info"),
           label: "restricted-settings-open-app-info".tr(),

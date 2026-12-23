@@ -1178,5 +1178,8 @@
   "import-warning": "Amaran Import",
   "import-warning-description": "Import mungkin gagal! Sila pastikan anda telah memilih fail sandaran Cashcaval [.sqlite] atau [.sql] yang sah",
   "duplicate-budget-question": "Belanjawan Pendua?",
-  "duplicate-budget": "Belanjawan Pendua"
+  "duplicate-budget": "Belanjawan Pendua",
+  "cashew-import-and-export": "Eksport import",
+  "cashew-export-data-file": "Fail data eksport",
+  "cashew-import-data-file": "Import fail data"
 }

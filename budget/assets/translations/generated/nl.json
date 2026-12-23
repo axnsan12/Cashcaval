@@ -1178,5 +1178,8 @@
   "import-warning": "Importwaarschuwing",
   "import-warning-description": "Het importeren mislukt mogelijk! Zorg ervoor dat u een geldig Cashcaval-back-upbestand [.sqlite] of [.sql] hebt geselecteerd",
   "duplicate-budget-question": "Dubbele begroting?",
-  "duplicate-budget": "Dubbele begroting"
+  "duplicate-budget": "Dubbele begroting",
+  "cashew-import-and-export": "Importeren en exporteren",
+  "cashew-export-data-file": "Exporteer gegevensbestand exporteren",
+  "cashew-import-data-file": "Het gegevensbestand importeren"
 }

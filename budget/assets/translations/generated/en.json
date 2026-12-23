@@ -3290,5 +3290,14 @@
   "changelog-receipt-upload": "Receipts Are Saved First",
   "changelog-receipt-upload-description": "A scanned receipt is saved before its photo uploads. The upload shows its progress, and you can cancel it or try again.",
   "changelog-repeat-until-goal": "Repeating Until the Goal Is Reached",
-  "changelog-repeat-until-goal-description": "A repeating transaction without an end date ends when its goal or loan is reached. If that has already happened, it ends after its next payment."
+  "changelog-repeat-until-goal-description": "A repeating transaction without an end date ends when its goal or loan is reached. If that has already happened, it ends after its next payment.",
+  "cashew-import-and-export": "Import & Export",
+  "cashew-export-data-file": "Export Cashew Data File",
+  "cashew-import-data-file": "Import Cashew Data File",
+  "guide-cashew-export-picture": "Picture of Cashew's Import & Export page: tap Export Cashew Data File.",
+  "android-app-info": "App info",
+  "android-allow-restricted-settings": "Allow restricted settings",
+  "guide-restricted-settings-picture": "Picture of Android's App info page for Cashcaval: tap the three dots at the top right, then Allow restricted settings.",
+  "changelog-guide-pictures": "Pictures in the Instructions",
+  "changelog-guide-pictures-description": "The guide for moving from Cashew shows which row exports your data, and the help for a greyed out switch shows where Android keeps Allow restricted settings"
 }

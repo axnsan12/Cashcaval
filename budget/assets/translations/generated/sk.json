@@ -1178,5 +1178,8 @@
   "import-warning": "Upozornenie na import",
   "import-warning-description": "Import môže zlyhať! Uistite sa, že ste vybrali platný záložný súbor Cashcaval [.sqlite] alebo [.sql]",
   "duplicate-budget-question": "Duplicitný rozpočet?",
-  "duplicate-budget": "Duplicitný rozpočet"
+  "duplicate-budget": "Duplicitný rozpočet",
+  "cashew-import-and-export": "Import & Export",
+  "cashew-export-data-file": "Exportovať súbor s údajmi",
+  "cashew-import-data-file": "Importovať súbor s údajmi"
 }

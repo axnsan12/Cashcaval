@@ -1178,5 +1178,8 @@
   "import-warning": "Упозорење о увозу",
   "import-warning-description": "Увоз можда неће успети! Уверите се да сте изабрали важећу датотеку резервне копије Цасхев [.склите] или [.скл]",
   "duplicate-budget-question": "Дупликат буџета?",
-  "duplicate-budget": "Дупликат буџета"
+  "duplicate-budget": "Дупликат буџета",
+  "cashew-import-and-export": "Увоз извоз",
+  "cashew-export-data-file": "Извоз датотека података",
+  "cashew-import-data-file": "Увоз датотеке података"
 }

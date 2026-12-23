@@ -96,10 +96,14 @@ void main() {
       await tester.tap(find.byKey(ValueKey("open-cashew")));
       await settle(tester);
       expect(calls, ["open"]);
+      await tester.ensureVisible(find.byKey(ValueKey("choose-cashew-file")));
+      await tester.pump();
       await tester.tap(find.byKey(ValueKey("choose-cashew-file")));
       await settle(tester);
       expect(calls, ["open", "choose"]);
       expect(chooseContext?.mounted, isTrue);
+      await tester.ensureVisible(find.byKey(ValueKey("start-without-importing")));
+      await tester.pump();
       await tester.tap(find.byKey(ValueKey("start-without-importing")));
       await settle(tester);
       expect(calls, ["open", "choose", "start"]);
@@ -146,6 +150,8 @@ void main() {
       await pumpFirstStart(tester);
       expect(find.byType(MoveFromCashewPage), findsOneWidget);
       expect(find.byType(OnBoardingPage), findsNothing);
+      await tester.ensureVisible(find.byKey(ValueKey("start-without-importing")));
+      await tester.pump();
       await tester.tap(find.byKey(ValueKey("start-without-importing")));
       await settle(tester);
       expect(find.byType(MoveFromCashewPage), findsNothing);

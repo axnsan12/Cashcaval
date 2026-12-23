@@ -1178,5 +1178,8 @@
   "import-warning": "Upozornění na import",
   "import-warning-description": "Import může selhat! Ujistěte se, že jste vybrali platný záložní soubor kešu [.sqlite] nebo [.sql]",
   "duplicate-budget-question": "Duplicitní rozpočet?",
-  "duplicate-budget": "Duplicitní rozpočet"
+  "duplicate-budget": "Duplicitní rozpočet",
+  "cashew-import-and-export": "Import a Export",
+  "cashew-export-data-file": "Exportovat Cashew datový soubor",
+  "cashew-import-data-file": "Importovat Cashew datový soubor"
 }

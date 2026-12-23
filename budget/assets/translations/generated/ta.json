@@ -1178,5 +1178,8 @@
   "import-warning": "இறக்குமதி எச்சரிக்கை",
   "import-warning-description": "இறக்குமதி தோல்வியடையலாம்! சரியான முந்திரி [.sqlite] அல்லது [.sql] காப்புப் பிரதி கோப்பைத் தேர்ந்தெடுத்துள்ளீர்கள் என்பதை உறுதிப்படுத்திக் கொள்ளவும்",
   "duplicate-budget-question": "நகல் பட்ஜெட்?",
-  "duplicate-budget": "நகல் பட்ஜெட்"
+  "duplicate-budget": "நகல் பட்ஜெட்",
+  "cashew-import-and-export": "இறக்குமதி ஏற்றுமதி",
+  "cashew-export-data-file": "தரவு கோப்பு ஏற்றுமதி",
+  "cashew-import-data-file": "தரவு கோப்பை இறக்குமதி செய்க"
 }

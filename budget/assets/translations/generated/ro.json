@@ -3290,5 +3290,14 @@
   "changelog-receipt-upload": "Bonurile se salvează întâi",
   "changelog-receipt-upload-description": "Un bon scanat se salvează înainte de încărcarea fotografiei. Încărcarea își arată progresul și poate fi anulată sau reîncercată.",
   "changelog-repeat-until-goal": "Repetare până la atingerea obiectivului",
-  "changelog-repeat-until-goal-description": "O tranzacție repetitivă fără dată de sfârșit se oprește când obiectivul sau împrumutul ei este atins. Dacă acesta este deja atins, se oprește după următoarea plată."
+  "changelog-repeat-until-goal-description": "O tranzacție repetitivă fără dată de sfârșit se oprește când obiectivul sau împrumutul ei este atins. Dacă acesta este deja atins, se oprește după următoarea plată.",
+  "cashew-import-and-export": "Import Export",
+  "cashew-export-data-file": "Exportați fișier de date",
+  "cashew-import-data-file": "Importați fișierul de date",
+  "guide-cashew-export-picture": "Imagine cu pagina Import Export din Cashew: atinge Exportați fișier de date.",
+  "android-app-info": "Informații despre aplicație",
+  "android-allow-restricted-settings": "Permite setările restricționate",
+  "guide-restricted-settings-picture": "Imagine cu pagina de informații a aplicației Cashcaval din Android: atinge cele trei puncte din dreapta sus, apoi Permite setările restricționate.",
+  "changelog-guide-pictures": "Imagini în instrucțiuni",
+  "changelog-guide-pictures-description": "Ghidul de mutare din Cashew arată ce rând îți exportă datele, iar ajutorul pentru un comutator inactiv arată unde se află în Android opțiunea Permite setările restricționate"
 }

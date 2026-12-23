@@ -1178,5 +1178,8 @@
   "import-warning": "Importvarning",
   "import-warning-description": "Importen kan misslyckas! Se till att du har valt en giltig backupfil för Cashcaval [.sqlite] eller [.sql]",
   "duplicate-budget-question": "Duplicera budget?",
-  "duplicate-budget": "Duplicera budget"
+  "duplicate-budget": "Duplicera budget",
+  "cashew-import-and-export": "Import Export",
+  "cashew-export-data-file": "Exportdatafil",
+  "cashew-import-data-file": "Importera datafil"
 }

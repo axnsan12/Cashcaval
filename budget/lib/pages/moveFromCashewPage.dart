@@ -5,6 +5,7 @@ import 'package:budget/struct/cashewApp.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/guidePictures/cashewExportPicture.dart';
 import 'package:budget/widgets/importDB.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
@@ -148,6 +149,7 @@ class MoveFromCashewPage extends StatelessWidget {
                       MoveFromCashewStep(
                         number: 2,
                         text: "move-from-cashew-step-2".tr(),
+                        picture: const CashewExportPicture(),
                       ),
                       MoveFromCashewStep(
                         number: 3,
@@ -188,17 +190,19 @@ class MoveFromCashewPage extends StatelessWidget {
   }
 }
 
-// One numbered step of the guide, with an optional button under its text.
+// One numbered step of the guide, with an optional picture and an optional button under its text.
 class MoveFromCashewStep extends StatelessWidget {
   const MoveFromCashewStep({
     super.key,
     required this.number,
     required this.text,
+    this.picture,
     this.action,
   });
 
   final int number;
   final String text;
+  final Widget? picture;
   final Widget? action;
 
   @override
@@ -236,6 +240,11 @@ class MoveFromCashewStep extends StatelessWidget {
                     maxLines: 10,
                   ),
                 ),
+                if (picture != null)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 10),
+                    child: picture,
+                  ),
                 if (action != null)
                   Padding(
                     padding: const EdgeInsetsDirectional.only(top: 10),

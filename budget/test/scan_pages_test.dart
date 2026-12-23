@@ -13,6 +13,7 @@ import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/external/scan/scanRun.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/guidePictures/restrictedSettingsPicture.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -123,7 +124,9 @@ void main() {
     await pumpExternalApp(tester, page(account), textScale: 1.5);
 
     expect(find.byKey(const ValueKey("restricted-settings-title")), findsOneWidget);
-    expect(find.textContaining("Allow restricted settings"), findsOneWidget);
+    expect(find.textContaining("choose Allow restricted settings"), findsOneWidget);
+    expect(find.byType(RestrictedSettingsPicture), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.ensureVisible(find.byKey(const ValueKey("restricted-settings-open-app-info")));
     await tester.tap(find.byKey(const ValueKey("restricted-settings-open-app-info")));
     await tester.pump();
@@ -189,6 +192,7 @@ void main() {
     ExternalAccount account = await seed(tester, db);
     await pumpExternalApp(tester, page(account));
     expect(find.byKey(const ValueKey("restricted-settings-title")), findsNothing);
+    expect(find.byType(RestrictedSettingsPicture), findsNothing);
     expect(find.byKey(const ValueKey("scan-service-off")), findsOneWidget);
   });
 

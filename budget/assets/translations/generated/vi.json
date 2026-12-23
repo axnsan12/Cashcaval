@@ -1178,5 +1178,8 @@
   "import-warning": "Cảnh báo nhập khẩu",
   "import-warning-description": "Quá trình nhập có thể thất bại! Vui lòng đảm bảo rằng bạn đã chọn tệp sao lưu Cashcaval [.sqlite] hoặc [.sql] hợp lệ",
   "duplicate-budget-question": "Nhân đôi ngân sách?",
-  "duplicate-budget": "Nhân đôi ngân sách"
+  "duplicate-budget": "Nhân đôi ngân sách",
+  "cashew-import-and-export": "Nhập & xuất",
+  "cashew-export-data-file": "Xuất tệp dữ liệu Cashew",
+  "cashew-import-data-file": "Nhập tệp dữ liệu Cashew"
 }

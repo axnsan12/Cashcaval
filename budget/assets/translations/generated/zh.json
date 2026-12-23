@@ -1178,5 +1178,8 @@
   "import-warning": "进口警告",
   "import-warning-description": "导入可能会失败！请确保您选择了有效的 Cashcaval [.sqlite] 或 [.sql] 备份文件",
   "duplicate-budget-question": "预算重复？",
-  "duplicate-budget": "重复预算"
+  "duplicate-budget": "重复预算",
+  "cashew-import-and-export": "导入 & 导出",
+  "cashew-export-data-file": "导出数据文件",
+  "cashew-import-data-file": "导入数据文件"
 }

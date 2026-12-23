@@ -1178,5 +1178,8 @@
   "import-warning": "انتباہ درآمد کریں۔",
   "import-warning-description": "درآمد ناکام ہو سکتا ہے! براہ کرم یقینی بنائیں کہ آپ نے ایک درست کاجو [.sqlite] یا [.sql] بیک اپ فائل کا انتخاب کیا ہے۔",
   "duplicate-budget-question": "ڈپلیکیٹ بجٹ؟",
-  "duplicate-budget": "ڈپلیکیٹ بجٹ"
+  "duplicate-budget": "ڈپلیکیٹ بجٹ",
+  "cashew-import-and-export": "درآمد برآمد",
+  "cashew-export-data-file": "ڈیٹا فائل برآمد کریں",
+  "cashew-import-data-file": "ڈیٹا فائل درآمد کریں"
 }

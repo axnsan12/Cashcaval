@@ -1178,5 +1178,8 @@
   "import-warning": "Importálási figyelmeztetés",
   "import-warning-description": "Az importálás sikertelen lehet! Kérjük, győződjön meg arról, hogy egy érvényes Cashcaval [.sqlite] vagy [.sql] biztonsági mentési fájlt választott",
   "duplicate-budget-question": "Ismétlődő költségkeret?",
-  "duplicate-budget": "Ismétlődő költségvetés"
+  "duplicate-budget": "Ismétlődő költségvetés",
+  "cashew-import-and-export": "Importálás és Exportálás",
+  "cashew-export-data-file": "Adatfájl exportálása",
+  "cashew-import-data-file": "Adatfájl importálása"
 }
