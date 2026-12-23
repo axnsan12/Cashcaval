@@ -1525,8 +1525,8 @@
   "rates-by-date-before-first": "{} zile dinainte de {} folosesc cel mai vechi curs",
   "rates-by-date-download": "Descarcă {} zile (circa {})",
   "rates-by-date-downloading": "Se descarcă cursurile · {} din {} zile",
-  "rates-by-date-source": "Cursuri zilnice din API-ul gratuit de valute, publicate din {}.",
-  "rates-by-date-download-failed": "Unele zile nu au putut fi descărcate. Încearcă mai târziu.",
+  "rates-by-date-source": "Cursuri zilnice din API-ul gratuit de valute, publicate din {}. Cashcaval le descarcă singur.",
+  "rates-by-date-download-failed": "Unele zile nu au putut fi descărcate. Cashcaval va încerca din nou singur.",
   "custom-rate-from": "personalizat · din {}",
   "custom-rate-applies-from-today": "Se aplică de azi. Zilele anterioare își păstrează cursurile.",
   "exchange-rate": "Curs de schimb",
@@ -3226,5 +3226,8 @@
   "gemini-model-for-request": "Doar pentru această cerere. Modelul implicit se alege în setările Gemini.",
   "gemini-pick-model": "Alege alt model",
   "changelog-gemini-models": "Modele Gemini",
-  "changelog-gemini-models-description": "Alege modelul direct în fereastra Întreabă Gemini, dintr-o listă care rămâne încărcată și arată întâi modelele cele mai noi"
+  "changelog-gemini-models-description": "Alege modelul direct în fereastra Întreabă Gemini, dintr-o listă care rămâne încărcată și arată întâi modelele cele mai noi",
+  "rates-by-date-unpublished": "{} fără cursuri publicate",
+  "changelog-auto-rates": "Cursuri de schimb automate",
+  "changelog-auto-rates-description": "Cursurile de schimb vin de la prima pornire și se actualizează singure în fundal, și pentru zilele trecute"
 }

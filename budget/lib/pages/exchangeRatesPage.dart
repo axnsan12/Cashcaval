@@ -4,6 +4,7 @@ import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/settingsSections.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/exchangeRateUpdates.dart';
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/noResults.dart';
@@ -35,6 +36,23 @@ class ExchangeRatesPage extends StatefulWidget {
 
 class _ExchangeRatesPageState extends State<ExchangeRatesPage> {
   String searchCurrenciesText = "";
+  final ExchangeRateUpdates updates = exchangeRateUpdates;
+
+  @override
+  void initState() {
+    super.initState();
+    updates.addListener(showNewRates);
+  }
+
+  @override
+  void dispose() {
+    updates.removeListener(showNewRates);
+    super.dispose();
+  }
+
+  void showNewRates() {
+    if (mounted) setState(() {});
+  }
 
   Future addCustomCurrency(String customKey) async {
     await settingsTables.addCustomCurrency(database, customKey);
@@ -99,9 +117,7 @@ class _ExchangeRatesPageState extends State<ExchangeRatesPage> {
       }
     }
 
-    DateTime? retrievedDate = DateTime.tryParse(
-        appStateSettings["cachedCurrencyExchangeRetrievedDate"]?.toString() ??
-            "");
+    DateTime? retrievedDate = latestRatesRetrieved(appStateSettings);
 
     return PageFramework(
       horizontalPaddingConstrained: true,

@@ -5,6 +5,7 @@ import 'package:budget/pages/settingsSections.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
+import 'package:budget/struct/exchangeRateUpdates.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/settingsContainers.dart';
@@ -21,7 +22,8 @@ String approximateDownloadSize(int days) {
 }
 
 // The Exchange Rates page's card for rates by date: the switch, how many of the needed days are
-// cached, and a button that downloads the rest with a progress bar.
+// cached, and the progress of the automatic download. When days are left after it, a button
+// downloads them at once.
 class RatesByDateCard extends StatefulWidget {
   const RatesByDateCard({super.key});
 
@@ -30,15 +32,33 @@ class RatesByDateCard extends StatefulWidget {
 }
 
 class _RatesByDateCardState extends State<RatesByDateCard> {
+  final ExchangeRateUpdates updates = exchangeRateUpdates;
   Future<RatesByDateStatus>? status;
-  (int done, int total)? progress;
-  bool cancelled = false;
-  bool lastDownloadIncomplete = false;
+
+  @override
+  void initState() {
+    super.initState();
+    updates.addListener(reloadStatus);
+    updates.refresh();
+  }
+
+  @override
+  void dispose() {
+    updates.removeListener(reloadStatus);
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     status ??= loadStatus();
+  }
+
+  void reloadStatus() {
+    if (!mounted) return;
+    setState(() {
+      status = loadStatus();
+    });
   }
 
   Future<RatesByDateStatus> loadStatus() {
@@ -48,42 +68,63 @@ class _RatesByDateCardState extends State<RatesByDateCard> {
       database,
       primary: primary,
       cachedCurrencyExchange: appStateSettings["cachedCurrencyExchange"],
+      gaps: loadRateGaps(),
     );
   }
 
-  Future<void> download() async {
-    String? primary =
-        primaryCurrency(Provider.of<AllWallets>(context, listen: false));
-    if (primary == null) return;
-    setState(() {
-      cancelled = false;
-      lastDownloadIncomplete = false;
-      progress = (0, 0);
-    });
-    int stored = 0;
-    int requested = 0;
-    try {
-      stored = await backfillExchangeRates(
-        database,
-        primary: primary,
-        cachedCurrencyExchange: appStateSettings["cachedCurrencyExchange"],
-        maxDays: null,
-        onProgress: (done, total) {
-          requested = total;
-          if (mounted) setState(() => progress = (done, total));
-        },
-        shouldCancel: () => cancelled,
+  Widget downloadProgress(int done, int total) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(height: 10),
+          TextFont(
+            text: "rates-by-date-downloading"
+                .tr(args: [done.toString(), total.toString()]),
+            fontSize: 14,
+            maxLines: 2,
+          ),
+          SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: LinearProgressIndicator(
+              minHeight: 6,
+              value: total == 0 ? null : done / total,
+            ),
+          ),
+          SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              onPressed: updates.cancelHistory,
+              child: Text("cancel".tr()),
+            ),
+          ),
+        ],
       );
-    } catch (e) {
-      print("Error downloading dated exchange rates: " + e.toString());
-    }
-    if (!mounted) return;
-    setState(() {
-      lastDownloadIncomplete = !cancelled && stored < requested;
-      progress = null;
-      status = loadStatus();
-    });
-  }
+
+  // The days that the automatic download left: it failed, or the user cancelled it.
+  Widget downloadButton(int missingDays) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(height: 10),
+          Button(
+            flexibleLayout: true,
+            label: "rates-by-date-download".tr(args: [
+              missingDays.toString(),
+              approximateDownloadSize(missingDays),
+            ]),
+            onTap: updates.downloadHistory,
+          ),
+          if (updates.lastCheckFailed && !updates.historyCancelled) ...[
+            SizedBox(height: 8),
+            TextFont(
+              text: "rates-by-date-download-failed".tr(),
+              fontSize: 13,
+              maxLines: 3,
+              textColor: getColor(context, "warningOrange"),
+            ),
+          ],
+        ],
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -100,7 +141,8 @@ class _RatesByDateCardState extends State<RatesByDateCard> {
           onSwitched: (value) async {
             await updateSettings("exchangeRatesByDate", value,
                 updateGlobalState: true);
-            setState(() {});
+            updates.refresh();
+            if (mounted) setState(() {});
           },
         ),
         if (enabled)
@@ -118,55 +160,16 @@ class _RatesByDateCardState extends State<RatesByDateCard> {
                     TextFont(
                       text: ratesByDateStatusText(data),
                       fontSize: 14,
-                      maxLines: 4,
+                      maxLines: 5,
                     ),
-                    if (progress != null) ...[
-                      SizedBox(height: 10),
-                      TextFont(
-                        text: "rates-by-date-downloading".tr(args: [
-                          progress!.$1.toString(),
-                          progress!.$2.toString(),
-                        ]),
-                        fontSize: 14,
-                      ),
-                      SizedBox(height: 6),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: LinearProgressIndicator(
-                          minHeight: 6,
-                          value: progress!.$2 == 0
-                              ? null
-                              : progress!.$1 / progress!.$2,
-                        ),
-                      ),
-                      SizedBox(height: 8),
-                      Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: TextButton(
-                          onPressed: () => setState(() => cancelled = true),
-                          child: Text("cancel".tr()),
-                        ),
-                      ),
-                    ] else if (data.missingDays > 0) ...[
-                      SizedBox(height: 10),
-                      Button(
-                        flexibleLayout: true,
-                        label: "rates-by-date-download".tr(args: [
-                          data.missingDays.toString(),
-                          approximateDownloadSize(data.missingDays),
-                        ]),
-                        onTap: download,
-                      ),
-                    ],
-                    if (lastDownloadIncomplete) ...[
-                      SizedBox(height: 8),
-                      TextFont(
-                        text: "rates-by-date-download-failed".tr(),
-                        fontSize: 13,
-                        maxLines: 3,
-                        textColor: getColor(context, "warningOrange"),
-                      ),
-                    ],
+                    ValueListenableBuilder<(int, int)?>(
+                      valueListenable: updates.progress,
+                      builder: (context, progress, _) => progress != null
+                          ? downloadProgress(progress.$1, progress.$2)
+                          : data.missingDays > 0
+                              ? downloadButton(data.missingDays)
+                              : SizedBox.shrink(),
+                    ),
                     SizedBox(height: 10),
                     TextFont(
                       text: "rates-by-date-source".tr(args: [
@@ -174,7 +177,7 @@ class _RatesByDateCardState extends State<RatesByDateCard> {
                             includeYear: true),
                       ]),
                       fontSize: 12,
-                      maxLines: 3,
+                      maxLines: 6,
                       textColor: getColor(context, "textLight"),
                     ),
                   ],
@@ -187,8 +190,8 @@ class _RatesByDateCardState extends State<RatesByDateCard> {
   }
 }
 
-// Returns the card's status line: "Rates for 300 of 430 days · 112 to download · 18 days before
-// Mar 2, 2024 use the earliest rate".
+// Returns the card's status line: "Rates for 300 of 430 days · 112 to download · 2 without
+// published rates · 18 days before Mar 2, 2024 use the earliest rate".
 String ratesByDateStatusText(RatesByDateStatus status) {
   List<String> parts = [
     "rates-by-date-status".tr(args: [
@@ -199,6 +202,10 @@ String ratesByDateStatusText(RatesByDateStatus status) {
   if (status.missingDays > 0) {
     parts.add("rates-by-date-to-download"
         .tr(args: [status.missingDays.toString()]));
+  }
+  if (status.unpublishedDays > 0) {
+    parts.add("rates-by-date-unpublished"
+        .tr(args: [status.unpublishedDays.toString()]));
   }
   if (status.daysBeforeFirstSnapshot > 0) {
     parts.add("rates-by-date-before-first".tr(args: [

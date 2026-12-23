@@ -5,6 +5,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
 import 'package:budget/pages/transactionFilters.dart';
+import 'package:budget/struct/exchangeRateUpdates.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
@@ -480,5 +481,7 @@ Future<bool> setPrimaryWallet(String walletPk, {AllWallets? allWallets}) async {
     await updateSettings("selectedWalletPk", walletPk, updateGlobalState: true);
   }
   selectedWalletPkController.add(SelectedWalletPk(selectedWalletPk: walletPk));
+  // Another primary currency can need the rates of more days.
+  exchangeRateUpdates.checkSoon();
   return true;
 }

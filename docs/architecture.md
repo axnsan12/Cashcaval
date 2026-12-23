@@ -41,9 +41,10 @@ In 5.4.3:
 
 Cashcaval keeps this order without Firebase and DevicePreview. On the web it loads Google's sign-in
 script early, so the sign-in popup can open right from a tap, and restores the web sign-in. After the
-settings it checks whether a first start shows the guide for moving from Cashew, then starts three
-services that run for the app's lifetime: external-account matching, the notification source (Android)
-and the bank connections, which fetch on start and resume when due.
+settings it checks whether a first start shows the guide for moving from Cashew, then starts four
+services that run for the app's lifetime: external-account matching, the exchange rate updates
+(`lib/struct/exchangeRateUpdates.dart`), the notification source (Android) and the bank connections,
+which fetch on start and resume when due.
 Android also starts a separate entry point, `cashcavalBackgroundMain`, in an engine without a UI for
 background jobs while Cashcaval is closed: reading queued notifications and fetching banks.
 
@@ -60,9 +61,9 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
 - daily notifications, default categories and wallet
 - notification and quick-action payloads
 - a local backup when one is due (Cashcaval)
-- **`runAllCloudFunctions`**: Google sign-in, Drive sync, auto backup, exchange rates. 5.4.3 also runs
-  Gmail parsing, the shared-budget queue, and store and purchase restore. Cashcaval asks before the first
-  sync after a restore, and backfills historical exchange rates
+- **`runAllCloudFunctions`**: Google sign-in, Drive sync, auto backup. 5.4.3 also fetches exchange rates
+  here and runs Gmail parsing, the shared-budget queue, and store and purchase restore. Cashcaval asks
+  before the first sync after a restore, and checks the exchange rates again after a sync
 - backup reminder, unless a popup showed earlier in the startup
 - auto-pay subscriptions and upcoming transactions, upcoming-transaction notifications
 - DB cleanup

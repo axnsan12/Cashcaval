@@ -3,12 +3,14 @@ import 'dart:io';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/cashewExport.dart';
+import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 // Builds a database with a RON account (the primary one) and a EUR card.
@@ -62,11 +64,11 @@ void main() {
       await db.close();
     });
 
-    test('today\'s row comes from the cached rates, for currencies in use only',
+    test('the cached rates become the row of their day, for currencies in use only',
         () async {
       FinanceDatabase db = await walletsDatabase();
-      await seedTodaysRates(db, {"ron": 4.59, "eur": 0.9, "jpy": 150.0},
-          now: DateTime(2026, 12, 14, 9));
+      await seedCachedRates(db, {"ron": 4.59, "eur": 0.9, "jpy": 150.0},
+          retrieved: DateTime(2026, 12, 14, 9), now: DateTime(2026, 12, 16, 9));
       List<DatedExchangeRate> rows = await (db.select(db.exchangeRates)
             ..orderBy([(r) => OrderingTerm.asc(r.currency)]))
           .get();
@@ -77,11 +79,26 @@ void main() {
       await db.close();
     });
 
-    test('seeding keeps a row already cached for today', () async {
+    test('rates of an unknown day, a day to come or before the snapshots are not stored',
+        () async {
+      FinanceDatabase db = await walletsDatabase();
+      for (DateTime? retrieved in [
+        null,
+        DateTime(2026, 12, 17),
+        DateTime(2024, 1, 15),
+      ]) {
+        await seedCachedRates(db, {"ron": 4.59, "eur": 0.9},
+            retrieved: retrieved, now: DateTime(2026, 12, 16, 9));
+      }
+      expect(await db.select(db.exchangeRates).get(), isEmpty);
+      await db.close();
+    });
+
+    test('seeding keeps a row already cached for that day', () async {
       FinanceDatabase db = await walletsDatabase();
       await storeSnapshot(db, "2026-12-14", {"eur": 0.91}, {"eur"});
-      await seedTodaysRates(db, {"ron": 4.59, "eur": 0.9},
-          now: DateTime(2026, 12, 14, 9));
+      await seedCachedRates(db, {"ron": 4.59, "eur": 0.9},
+          retrieved: DateTime(2026, 12, 14, 9), now: DateTime(2026, 12, 14, 9));
       DatedExchangeRate eur = await (db.select(db.exchangeRates)
             ..where((r) => r.currency.equals("eur")))
           .getSingle();
@@ -202,7 +219,7 @@ void main() {
         asked.add(request.url);
         return http.Response(body({"eur": 0.92, "ron": 4.554}), 200);
       });
-      expect(await fetchSnapshot("2025-03-03", client: client),
+      expect((await fetchSnapshot("2025-03-03", client: client)).rates,
           {"eur": 0.92, "ron": 4.554});
       expect(asked.single.host, "cdn.jsdelivr.net");
       expect(asked.single.path, contains("@2025-03-03/"));
@@ -216,13 +233,28 @@ void main() {
             ? http.Response("busy", 503)
             : http.Response(body({"eur": 0.92}), 200);
       });
-      expect(await fetchSnapshot("2025-03-03", client: client), {"eur": 0.92});
+      expect((await fetchSnapshot("2025-03-03", client: client)).rates,
+          {"eur": 0.92});
       expect(hosts, ["cdn.jsdelivr.net", "2025-03-03.currency-api.pages.dev"]);
     });
 
-    test('a day neither address serves gives nothing', () async {
-      MockClient client = MockClient((request) async => http.Response("", 404));
-      expect(await fetchSnapshot("2024-01-15", client: client), isNull);
+    test('a day without a snapshot differs from a failed request', () async {
+      Future<SnapshotAnswer> answer(MockClientHandler handler) =>
+          fetchSnapshot("2025-12-10", client: MockClient(handler));
+      expect(await answer((request) async => http.Response("", 404)),
+          (rates: null, published: false));
+      expect(await answer((request) async => http.Response("busy", 503)),
+          (rates: null, published: true));
+      expect(await answer((request) async => throw http.ClientException("offline")),
+          (rates: null, published: true));
+    });
+
+    test('an answer without rates counts as a failure', () async {
+      for (String broken in ["{}", '{"usd": {}}', '{"usd": null}', "<html>", '{"usd": {"eur": 0}}']) {
+        MockClient client = MockClient((request) async => http.Response(broken, 200));
+        expect(await fetchSnapshot("latest", client: client),
+            (rates: null, published: true), reason: broken);
+      }
     });
 
     test('needed days: foreign days, a EUR budget\'s RON days and month ends',
@@ -257,7 +289,10 @@ void main() {
       await db.close();
     });
 
-    test('a backfill stores currencies in use, newest first, up to its cap',
+    String dayIn(http.Request request) =>
+        RegExp(r"\d{4}-\d{2}-\d{2}").firstMatch(request.url.toString())!.group(0)!;
+
+    test('a backfill stores every missing day of the currencies in use, newest first',
         () async {
       FinanceDatabase db = await walletsDatabase();
       for (int day = 1; day <= 5; day++) {
@@ -265,33 +300,55 @@ void main() {
       }
       List<String> asked = [];
       MockClient client = MockClient((request) async {
-        String day = RegExp(r"\d{4}-\d{2}-\d{2}").firstMatch(request.url.toString())!.group(0)!;
-        asked.add(day);
+        asked.add(dayIn(request));
         return http.Response(body({"eur": 0.92, "ron": 4.554, "jpy": 150}), 200);
       });
-      int stored = await backfillExchangeRates(db,
+      List<(int, int)> progress = [];
+      Future<BackfillResult> backfill() => backfillExchangeRates(db,
           primary: "ron",
           cachedCurrencyExchange: {"eur": 0.9, "ron": 4.59, "jpy": 151},
-          maxDays: 3,
           client: client,
+          onProgress: (done, total) => progress.add((done, total)),
           now: DateTime(2025, 3, 6, 9));
-      expect(stored, 3);
-      expect(asked, ["2025-03-05", "2025-03-04", "2025-03-03"]);
+      BackfillResult result = await backfill();
+      expect((result.stored, result.failed), (5, false));
+      expect(asked, ["2025-03-05", "2025-03-04", "2025-03-03", "2025-03-02", "2025-03-01"]);
+      expect(progress, [(0, 5), (4, 5), (5, 5)]);
       List<DatedExchangeRate> rows = await db.select(db.exchangeRates).get();
       expect(rows.map((r) => r.currency).toSet(), {"eur", "ron"});
-      expect(rows.length, 6);
-      int second = await backfillExchangeRates(db,
-          primary: "ron",
-          cachedCurrencyExchange: {"eur": 0.9, "ron": 4.59},
-          maxDays: 10,
-          client: client,
-          now: DateTime(2025, 3, 6, 9));
-      expect(second, 2);
-      expect(asked.sublist(3), ["2025-03-02", "2025-03-01"]);
+      expect(rows.length, 10);
+      expect((await backfill()).stored, 0);
+      expect(asked, hasLength(5));
       await db.close();
     });
 
-    test('a cancelled backfill stops between batches', () async {
+    test('a long backfill writes its days without refreshing the screen', () async {
+      FinanceDatabase db = await walletsDatabase();
+      for (int day = 0; day < 20; day++) {
+        await addTransaction(db, "t$day", date: DateTime(2025, 3, 1 + day, 12));
+      }
+      int updates = 0;
+      var watched = db
+          .tableUpdates(TableUpdateQuery.onTable(db.exchangeRates))
+          .listen((_) => updates++);
+      BackfillResult result = await backfillExchangeRates(db,
+          primary: "ron",
+          daysPerWrite: 8,
+          client: MockClient(
+              (request) async => http.Response(body({"eur": 0.92, "ron": 4.554}), 200)),
+          now: DateTime(2025, 3, 21, 9));
+      await pumpEventQueue();
+      expect(result.stored, 20);
+      expect(updates, 0);
+      expect(await db.select(db.exchangeRates).get(), hasLength(40));
+      notifyRatesChanged(db);
+      await pumpEventQueue();
+      expect(updates, 1);
+      await watched.cancel();
+      await db.close();
+    });
+
+    test('a cancelled backfill keeps the days it downloaded', () async {
       FinanceDatabase db = await walletsDatabase();
       for (int day = 1; day <= 9; day++) {
         await addTransaction(db, "t$day", date: DateTime(2025, 3, day, 12));
@@ -301,15 +358,119 @@ void main() {
         requests++;
         return http.Response(body({"eur": 0.92, "ron": 4.554}), 200);
       });
-      int stored = await backfillExchangeRates(db,
+      BackfillResult result = await backfillExchangeRates(db,
           primary: "ron",
-          maxDays: null,
           client: client,
           shouldCancel: () => requests >= 4,
           now: DateTime(2025, 3, 10, 9));
-      expect(stored, 4);
+      expect(result.stored, 4);
       expect(requests, 4);
+      expect(await db.select(db.exchangeRates).get(), hasLength(8));
       await db.close();
+    });
+
+    test('an abandoned backfill writes nothing more', () async {
+      FinanceDatabase db = await walletsDatabase();
+      await addTransaction(db, "t", date: DateTime(2025, 3, 1, 12));
+      bool abandoned = false;
+      BackfillResult result = await backfillExchangeRates(db,
+          primary: "ron",
+          client: MockClient((request) async {
+            abandoned = true;
+            return http.Response(body({"eur": 0.92, "ron": 4.554}), 200);
+          }),
+          shouldAbandon: () => abandoned,
+          now: DateTime(2025, 3, 10, 9));
+      expect(result.stored, 0);
+      expect(await db.select(db.exchangeRates).get(), isEmpty);
+      await db.close();
+    });
+
+    test('an offline backfill stops at the first requests that all fail', () async {
+      FinanceDatabase db = await walletsDatabase();
+      for (int day = 1; day <= 20; day++) {
+        await addTransaction(db, "t$day", date: DateTime(2025, 3, day, 12));
+      }
+      Set<String> asked = {};
+      BackfillResult result = await backfillExchangeRates(db,
+          primary: "ron",
+          client: MockClient((request) async {
+            asked.add(dayIn(request));
+            throw http.ClientException("offline");
+          }),
+          now: DateTime(2025, 3, 21, 9));
+      expect((result.stored, result.failed), (0, true));
+      expect(asked, hasLength(4));
+      await db.close();
+    });
+
+    test('days and currencies the API never published are asked for once', () async {
+      FinanceDatabase db = await walletsDatabase();
+      await db.into(db.wallets).insert(WalletsCompanion.insert(
+          walletPk: Value("2"), name: "ZWG", order: 2, currency: Value("zwg")));
+      for (int day = 1; day <= 6; day++) {
+        await addTransaction(db, "t$day", date: DateTime(2025, 12, day + 4, 12));
+      }
+      List<String> asked = [];
+      MockClient client = MockClient((request) async {
+        String day = dayIn(request);
+        asked.add(day);
+        // No snapshot of December 8 and 10, and ZWG only from December 7 on.
+        if (day == "2025-12-08" || day == "2025-12-10") return http.Response("", 404);
+        return http.Response(
+            body({
+              "eur": 0.92,
+              "ron": 4.554,
+              if (day.compareTo("2025-12-07") >= 0) "zwg": 26,
+            }),
+            200);
+      });
+      DateTime now = DateTime(2025, 12, 11, 9);
+      const Map<String, dynamic> latest = {"eur": 0.9, "ron": 4.59, "zwg": 26};
+      RateGaps gaps = RateGaps();
+      Future<BackfillResult> backfill() => backfillExchangeRates(db,
+          primary: "ron",
+          cachedCurrencyExchange: latest,
+          gaps: gaps,
+          client: client,
+          now: now);
+      BackfillResult first = await backfill();
+      expect((first.stored, first.failed), (4, false));
+      // The snapshot of a recent day can still come, so only the older days are gaps.
+      expect(gaps.days, {
+        "2025-12-05": {"zwg"},
+        "2025-12-06": {"zwg"},
+      });
+      now = DateTime(2025, 12, 14, 9);
+      await backfill();
+      expect(gaps.days["2025-12-08"], {RateGaps.wholeDay});
+      expect(gaps.days["2025-12-10"], {RateGaps.wholeDay});
+      asked.clear();
+      await backfill();
+      expect(asked, isEmpty);
+      RatesByDateStatus status = await ratesByDateStatus(db,
+          primary: "ron", cachedCurrencyExchange: latest, gaps: gaps, now: now);
+      expect(status.missingDays, 0);
+      expect(status.unpublishedDays, status.neededDays - status.cachedDays);
+      expect(status.unpublishedDays, greaterThanOrEqualTo(4));
+      await db.close();
+    });
+
+    test('gaps are remembered for a month', () async {
+      SharedPreferences.setMockInitialValues({});
+      global.sharedPreferences = await SharedPreferences.getInstance();
+      RateGaps gaps = loadRateGaps(now: DateTime(2026, 1, 1));
+      expect(gaps.days, isEmpty);
+      gaps.add("2025-12-10", {RateGaps.wholeDay});
+      await saveRateGaps(gaps, now: DateTime(2026, 1, 1));
+      gaps = loadRateGaps(now: DateTime(2026, 1, 20));
+      expect(gaps.covers("2025-12-10", "eur"), isTrue);
+      gaps.add("2025-12-05", {"zwg"});
+      await saveRateGaps(gaps, now: DateTime(2026, 1, 20));
+      gaps = loadRateGaps(now: DateTime(2026, 1, 30));
+      expect(gaps.covers("2025-12-05", "zwg"), isTrue);
+      expect(gaps.covers("2025-12-05", "eur"), isFalse);
+      expect(loadRateGaps(now: DateTime(2026, 2, 1)).days, isEmpty);
     });
   });
 

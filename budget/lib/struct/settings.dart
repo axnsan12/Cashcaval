@@ -21,6 +21,7 @@ import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/homeLayoutDefaults.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
+import 'package:budget/struct/exchangeRateUpdates.dart';
 import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settingsTables.dart';
@@ -130,10 +131,11 @@ Future<bool> initializeSettings() async {
     print("Error loading the settings kept in tables: " + e.toString());
   }
   try {
-    await seedTodaysRates(database, appStateSettings["cachedCurrencyExchange"]);
+    await seedCachedRates(database, appStateSettings["cachedCurrencyExchange"],
+        retrieved: latestRatesRetrieved(appStateSettings));
     currentDatedRates = await loadDatedRates(database);
   } catch (e) {
-    print("Error seeding today's exchange rates: " + e.toString());
+    print("Error loading the exchange rates: " + e.toString());
   }
 
   // Do some actions based on loaded settings

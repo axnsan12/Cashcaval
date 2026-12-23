@@ -39,47 +39,85 @@ Future<void> storeSnapshot(
   Map<String, dynamic> unitsPerUsd,
   Set<String> currencies, {
   ExchangeRateSource source = ExchangeRateSource.snapshot,
+  bool notify = true,
+}) =>
+    storeSnapshots(db, {day: unitsPerUsd}, currencies, source: source, notify: notify);
+
+// Stores the snapshots of several days as storeSnapshot does, in one write. `snapshots` maps each day
+// to its rates. With `notify` false, nothing on screen follows until notifyRatesChanged: new rates run
+// every total on screen again, with one query per account.
+Future<void> storeSnapshots(
+  FinanceDatabase db,
+  Map<String, Map<String, dynamic>> snapshots,
+  Set<String> currencies, {
+  ExchangeRateSource source = ExchangeRateSource.snapshot,
+  bool notify = true,
 }) async {
+  List<ExchangeRatesCompanion> rows = [
+    for (MapEntry<String, Map<String, dynamic>> snapshot in snapshots.entries)
+      for (String currency in currencies)
+        if (isRate(snapshot.value[currency]))
+          ExchangeRatesCompanion.insert(
+            currency: currency,
+            day: snapshot.key,
+            unitsPerUsd: (snapshot.value[currency] as num).toDouble(),
+            source: source,
+          ),
+  ];
+  if (rows.isEmpty) return;
   await db.batch((batch) {
-    for (String currency in currencies) {
-      dynamic value = unitsPerUsd[currency];
-      if (value is! num || value <= 0) continue;
-      batch.insert(
-        db.exchangeRates,
-        ExchangeRatesCompanion.insert(
-          currency: currency,
-          day: day,
-          unitsPerUsd: value.toDouble(),
-          source: source,
-        ),
-        mode: InsertMode.insertOrReplace,
+    for (ExchangeRatesCompanion row in rows) {
+      batch.customStatement(
+        "INSERT OR REPLACE INTO exchange_rates (currency, day, units_per_usd, source) "
+        "VALUES (?, ?, ?, ?)",
+        [row.currency.value, row.day.value, row.unitsPerUsd.value, row.source.value.index],
       );
     }
   });
+  if (notify) notifyRatesChanged(db);
 }
 
-// Writes today's row from the rates the settings cache, for the currencies in use that have no row
-// for today, so the table always holds today's rates.
-Future<void> seedTodaysRates(
+// Lets everything that watches the rates follow the rows stored without a notification.
+void notifyRatesChanged(FinanceDatabase db) =>
+    db.notifyUpdates({TableUpdate.onTable(db.exchangeRates, kind: UpdateKind.insert)});
+
+// Returns whether a value of a snapshot is a rate that amounts can convert with.
+bool isRate(dynamic value) => value is num && value > 0;
+
+// Writes the rates the settings cache as the row of the day they were downloaded, for the currencies
+// in use that have no row for that day. Rates without a known day in the range of the snapshots are
+// not stored: conversions fall back to the settings' rates by themselves. Returns whether some
+// currency had no row.
+Future<bool> seedCachedRates(
   FinanceDatabase db,
   Map<dynamic, dynamic>? cachedCurrencyExchange, {
+  required DateTime? retrieved,
   DateTime? now,
+  bool notify = true,
 }) async {
-  if (cachedCurrencyExchange == null || cachedCurrencyExchange.isEmpty) return;
-  String today = dayOf(now ?? DateTime.now());
+  if (cachedCurrencyExchange == null || cachedCurrencyExchange.isEmpty) return false;
+  if (retrieved == null || retrieved.isAfter(now ?? DateTime.now())) return false;
+  String day = dayOf(retrieved);
+  if (day.compareTo(firstSnapshotDay) < 0) return false;
   Set<String> currencies = await currenciesInUse(db);
-  Set<String> cachedToday = {
+  Set<String> cachedThatDay = {
     for (DatedExchangeRate rate in await (db.select(db.exchangeRates)
-          ..where((r) => r.day.equals(today)))
+          ..where((r) => r.day.equals(day)))
         .get())
       rate.currency,
   };
+  Set<String> without = currencies
+      .difference(cachedThatDay)
+      .where((currency) => isRate(cachedCurrencyExchange[currency]))
+      .toSet();
   await storeSnapshot(
     db,
-    today,
+    day,
     Map<String, dynamic>.from(cachedCurrencyExchange),
-    currencies.difference(cachedToday),
+    without,
+    notify: notify,
   );
+  return without.isNotEmpty;
 }
 
 // A rate as people read it: 1 `from` = `value` `to`.
@@ -222,46 +260,136 @@ Future<Set<String>> daysNeeded(
   return days;
 }
 
-// Returns the needed days that lack a cached rate for any of `currencies`, newest first.
-Future<List<String>> missingDays(
+// The days and currencies the API never published rates for: for each day, the currencies that its
+// snapshot lacks, or `wholeDay` when the day has no snapshot. Downloads skip them.
+class RateGaps {
+  RateGaps([Map<String, Set<String>>? days]) : days = days ?? {};
+
+  final Map<String, Set<String>> days;
+
+  // Whether gaps were added since they were loaded.
+  bool changed = false;
+
+  static const String wholeDay = "*";
+
+  void add(String day, Set<String> currencies) {
+    if (currencies.isEmpty) return;
+    (days[day] ??= {}).addAll(currencies);
+    changed = true;
+  }
+
+  bool covers(String day, String currency) {
+    Set<String>? gap = days[day];
+    return gap != null && (gap.contains(wholeDay) || gap.contains(currency));
+  }
+}
+
+// SharedPreferences key, outside the settings, of the gaps this device has found.
+const String rateGapsPreference = "exchangeRateGaps";
+
+// Gaps found longer ago than this are forgotten and looked for again.
+const Duration rateGapsMaxAge = Duration(days: 30);
+
+RateGaps loadRateGaps({DateTime? now}) {
+  try {
+    dynamic stored = json.decode(sharedPreferences.getString(rateGapsPreference) ?? "{}");
+    DateTime? since = DateTime.tryParse(stored["since"] ?? "");
+    DateTime today = now ?? DateTime.now();
+    if (since == null ||
+        since.isAfter(today) ||
+        today.difference(since) > rateGapsMaxAge) {
+      return RateGaps();
+    }
+    return RateGaps({
+      for (MapEntry<String, dynamic> entry
+          in (stored["days"] as Map<String, dynamic>).entries)
+        entry.key: Set<String>.from(entry.value),
+    });
+  } catch (e) {
+    return RateGaps();
+  }
+}
+
+// Stores the gaps with the day the first of them was found.
+Future<void> saveRateGaps(RateGaps gaps, {DateTime? now}) async {
+  String since = (now ?? DateTime.now()).toIso8601String();
+  if (loadRateGaps(now: now).days.isNotEmpty) {
+    since = json.decode(sharedPreferences.getString(rateGapsPreference)!)["since"];
+  }
+  await sharedPreferences.setString(
+    rateGapsPreference,
+    json.encode({
+      "since": since,
+      "days": {
+        for (MapEntry<String, Set<String>> entry in gaps.days.entries)
+          entry.key: entry.value.toList(),
+      },
+    }),
+  );
+}
+
+// Returns which of `needed` lack a cached rate for any of `currencies`: `missing`, newest first, can
+// be downloaded, and `unpublished` lack only rates that the API never published.
+Future<({List<String> missing, List<String> unpublished})> daysWithoutRates(
   FinanceDatabase db,
   Set<String> needed,
-  Set<String> currencies,
-) async {
-  if (needed.isEmpty || currencies.isEmpty) return [];
-  Map<String, int> cachedCount = {};
+  Set<String> currencies, {
+  RateGaps? gaps,
+}) async {
+  if (needed.isEmpty || currencies.isEmpty) return (missing: <String>[], unpublished: <String>[]);
+  Map<String, Set<String>> cached = {};
   for (DatedExchangeRate rate in await (db.select(db.exchangeRates)
         ..where((r) => r.currency.isIn(currencies)))
       .get()) {
-    cachedCount[rate.day] = (cachedCount[rate.day] ?? 0) + 1;
+    (cached[rate.day] ??= {}).add(rate.currency);
   }
-  return needed.where((day) => (cachedCount[day] ?? 0) < currencies.length).toList()
-    ..sort((a, b) => b.compareTo(a));
+  List<String> missing = [];
+  List<String> unpublished = [];
+  for (String day in needed) {
+    Set<String> lacking = currencies.difference(cached[day] ?? const {});
+    if (lacking.isEmpty) continue;
+    bool published =
+        gaps == null || lacking.any((currency) => !gaps.covers(day, currency));
+    (published ? missing : unpublished).add(day);
+  }
+  missing.sort((a, b) => b.compareTo(a));
+  return (missing: missing, unpublished: unpublished);
 }
 
-// The two addresses of a day's snapshot, the second as the fallback the API's README asks for.
+// The two addresses of a day's snapshot, the second as the fallback the API's README asks for. The
+// day "latest" is the newest snapshot.
 List<Uri> snapshotUris(String day) => [
       Uri.parse("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@$day/v1/currencies/usd.min.json"),
       Uri.parse("https://$day.currency-api.pages.dev/v1/currencies/usd.min.json"),
     ];
 
-// Returns a day's rates, units of each currency per US dollar, or null when neither address serves
-// them.
-Future<Map<String, dynamic>?> fetchSnapshot(String day, {http.Client? client}) async {
+// What the API answered for a day: its rates, units of each currency per US dollar, or no rates.
+// `published` is false when the API said that the day has no snapshot, and true when the request
+// failed.
+typedef SnapshotAnswer = ({Map<String, dynamic>? rates, bool published});
+
+Future<SnapshotAnswer> fetchSnapshot(String day, {http.Client? client}) async {
   http.Client httpClient = client ?? http.Client();
+  bool published = true;
   try {
     for (Uri uri in snapshotUris(day)) {
       try {
         http.Response response =
             await httpClient.get(uri).timeout(const Duration(seconds: 20));
+        // The first address lists every published version, so its 404 is final.
+        if (response.statusCode == 404 && uri == snapshotUris(day).first) {
+          published = false;
+        }
         if (response.statusCode != 200) continue;
         dynamic rates = json.decode(response.body)?["usd"];
-        if (rates is Map) return Map<String, dynamic>.from(rates);
+        if (rates is Map && rates.values.any(isRate)) {
+          return (rates: Map<String, dynamic>.from(rates), published: true);
+        }
       } catch (e) {
         continue;
       }
     }
-    return null;
+    return (rates: null, published: published);
   } finally {
     if (client == null) httpClient.close();
   }
@@ -274,44 +402,85 @@ Set<String> fetchableCurrencies(
   return inUse.where(cachedCurrencyExchange.containsKey).toSet();
 }
 
-// Downloads missing days, newest first, four at a time, and stores the rates of the currencies in
-// use. Stops after `maxDays` days or when `shouldCancel` returns true. A day that fails stays
-// missing and is tried again on a later run. Returns the number of days stored.
-Future<int> backfillExchangeRates(
+// What a download of dated rates did: the days it stored, and whether days that the API may still
+// serve are left because their requests failed.
+class BackfillResult {
+  const BackfillResult({required this.stored, required this.failed});
+  final int stored;
+  final bool failed;
+}
+
+// A day without a snapshot counts as never published once it is this old.
+const Duration _publishedWithin = Duration(days: 3);
+
+// Downloads the missing days, newest first, four at a time, and stores the rates of the currencies
+// in use every `daysPerWrite` days, without a notification: the caller calls notifyRatesChanged once. Stops when `shouldCancel` returns true, and at the first four
+// requests that all fail, and stores the days downloaded so far. Writes nothing more once
+// `shouldAbandon` returns true, which the app does before it replaces the database. A day that fails
+// stays missing. Days and currencies that the API never published join `gaps`.
+Future<BackfillResult> backfillExchangeRates(
   FinanceDatabase db, {
   required String primary,
   Map<dynamic, dynamic>? cachedCurrencyExchange,
-  int? maxDays = 60,
+  RateGaps? gaps,
+  int daysPerWrite = 40,
   http.Client? client,
   void Function(int done, int total)? onProgress,
   bool Function()? shouldCancel,
+  bool Function()? shouldAbandon,
   DateTime? now,
 }) async {
-  Set<String> currencies =
-      fetchableCurrencies(await currenciesInUse(db), cachedCurrencyExchange);
-  List<String> days = await missingDays(
-      db, await daysNeeded(db, primary, now: now), currencies);
-  String today = dayOf(now ?? DateTime.now());
-  days.remove(today);
-  if (maxDays != null && days.length > maxDays) days = days.sublist(0, maxDays);
-  int done = 0;
+  DateTime today = now ?? DateTime.now();
+  // One transaction gives the four queries the same data, off the UI thread on Android.
+  (Set<String>, List<String>) plan = await db.transaction(() async {
+    Set<String> currencies =
+        fetchableCurrencies(await currenciesInUse(db), cachedCurrencyExchange);
+    Set<String> needed = await daysNeeded(db, primary, now: today)
+      ..remove(dayOf(today));
+    return (
+      currencies,
+      (await daysWithoutRates(db, needed, currencies, gaps: gaps)).missing
+    );
+  });
+  Set<String> currencies = plan.$1;
+  List<String> days = plan.$2;
+  if (days.isEmpty) return const BackfillResult(stored: 0, failed: false);
   int stored = 0;
+  bool failed = false;
+  Map<String, Map<String, dynamic>> unsaved = {};
+  Future<void> save() async {
+    if (shouldAbandon?.call() == true) return;
+    await storeSnapshots(db, unsaved, currencies, notify: false);
+    stored += unsaved.length;
+    unsaved = {};
+  }
+
   onProgress?.call(0, days.length);
   for (int start = 0; start < days.length; start += 4) {
-    if (shouldCancel?.call() == true) break;
+    if (shouldCancel?.call() == true || shouldAbandon?.call() == true) break;
     List<String> batch = days.sublist(start, (start + 4).clamp(0, days.length));
-    List<Map<String, dynamic>?> snapshots = await Future.wait(
+    List<SnapshotAnswer> answers = await Future.wait(
         batch.map((day) => fetchSnapshot(day, client: client)));
+    int failures = 0;
     for (int i = 0; i < batch.length; i++) {
-      if (snapshots[i] != null) {
-        await storeSnapshot(db, batch[i], snapshots[i]!, currencies);
-        stored++;
+      Map<String, dynamic>? rates = answers[i].rates;
+      if (rates != null) {
+        unsaved[batch[i]] = rates;
+        gaps?.add(batch[i],
+            currencies.where((currency) => !isRate(rates[currency])).toSet());
+      } else if (answers[i].published) {
+        failures++;
+      } else if (batch[i].compareTo(dayOf(today.subtract(_publishedWithin))) < 0) {
+        gaps?.add(batch[i], {RateGaps.wholeDay});
       }
     }
-    done += batch.length;
-    onProgress?.call(done, days.length);
+    if (failures > 0) failed = true;
+    if (unsaved.length >= daysPerWrite) await save();
+    onProgress?.call(start + batch.length, days.length);
+    if (failures == batch.length) break;
   }
-  return stored;
+  await save();
+  return BackfillResult(stored: stored, failed: failed);
 }
 
 // Returns the primary currency: the currency of the account the settings select.
@@ -320,41 +489,6 @@ Future<String?> primaryCurrencyOf(FinanceDatabase db) async {
         ..where((w) => w.walletPk.equals(appStateSettings["selectedWalletPk"] ?? "0")))
       .getSingleOrNull();
   return wallet?.currency;
-}
-
-// Stores today's rates from the settings cache for the currencies in use.
-Future<void> storeTodaysRates({DateTime? now}) async {
-  Map<dynamic, dynamic>? cached = appStateSettings["cachedCurrencyExchange"];
-  if (cached == null || cached.isEmpty) return;
-  await storeSnapshot(
-    database,
-    dayOf(now ?? DateTime.now()),
-    Map<String, dynamic>.from(cached),
-    fetchableCurrencies(await currenciesInUse(database), cached),
-  );
-}
-
-bool _backfillRunning = false;
-
-// Downloads up to 60 missing days in the background, on start. Does nothing while the setting is off
-// or another download runs.
-Future<void> backfillExchangeRatesOnStart() async {
-  if (appStateSettings["exchangeRatesByDate"] == false || _backfillRunning) return;
-  _backfillRunning = true;
-  try {
-    String? primary = await primaryCurrencyOf(database);
-    if (primary == null) return;
-    int stored = await backfillExchangeRates(
-      database,
-      primary: primary,
-      cachedCurrencyExchange: appStateSettings["cachedCurrencyExchange"],
-    );
-    print("Stored exchange rates for " + stored.toString() + " days");
-  } catch (e) {
-    print("Error downloading dated exchange rates: " + e.toString());
-  } finally {
-    _backfillRunning = false;
-  }
 }
 
 // Reads the exchange rate cache and the custom rate history into memory.
@@ -504,19 +638,21 @@ Future<bool> clearStatementRate(FinanceDatabase db, String transactionPk) async 
 }
 
 // What the Exchange Rates page says about rates by date: of the days conversions need, how many are
-// cached and how many are still to download, and how many transaction days fall before the first
-// snapshot and use its rates.
+// cached, how many are still to download and how many the API never published, and how many
+// transaction days fall before the first snapshot and use its rates.
 class RatesByDateStatus {
   const RatesByDateStatus({
     required this.neededDays,
     required this.missingDays,
+    this.unpublishedDays = 0,
     required this.daysBeforeFirstSnapshot,
   });
   final int neededDays;
   final int missingDays;
+  final int unpublishedDays;
   final int daysBeforeFirstSnapshot;
 
-  int get cachedDays => neededDays - missingDays;
+  int get cachedDays => neededDays - missingDays - unpublishedDays;
 }
 
 // The approximate size of one day's snapshot, in bytes.
@@ -526,13 +662,15 @@ Future<RatesByDateStatus> ratesByDateStatus(
   FinanceDatabase db, {
   required String primary,
   Map<dynamic, dynamic>? cachedCurrencyExchange,
+  RateGaps? gaps,
   DateTime? now,
 }) async {
   Set<String> needed = await daysNeeded(db, primary, now: now);
   needed.remove(dayOf(now ?? DateTime.now()));
   Set<String> currencies =
       fetchableCurrencies(await currenciesInUse(db), cachedCurrencyExchange);
-  List<String> missing = await missingDays(db, needed, currencies);
+  ({List<String> missing, List<String> unpublished}) without =
+      await daysWithoutRates(db, needed, currencies, gaps: gaps);
   String day = _localDay.replaceAll("%s", "t.date_created");
   QueryRow before = await db.customSelect(
     "SELECT COUNT(DISTINCT $day) AS n FROM transactions t "
@@ -543,7 +681,8 @@ Future<RatesByDateStatus> ratesByDateStatus(
   ).getSingle();
   return RatesByDateStatus(
     neededDays: needed.length,
-    missingDays: missing.length,
+    missingDays: without.missing.length,
+    unpublishedDays: without.unpublished.length,
     daysBeforeFirstSnapshot: before.read<int>("n"),
   );
 }

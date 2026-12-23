@@ -38,6 +38,11 @@ const List<CashcavalChange> nextVersionChanges = [
     "changelog-gemini-models-description",
     Icons.auto_awesome_rounded,
   ),
+  CashcavalChange(
+    "changelog-auto-rates",
+    "changelog-auto-rates-description",
+    Icons.published_with_changes_rounded,
+  ),
 ];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.
