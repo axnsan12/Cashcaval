@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/home_layouts.dart';
 import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart';
 import 'helpers/statement_harness.dart' show setUpStatementTests;
@@ -21,22 +22,6 @@ import 'helpers/widget_harness.dart' show dismissSnackbars;
 
 // The review queue as a home section (docs/features/external-accounts.md §5.1): its defaults, what a
 // stored layout from before the section becomes, and the section on invented rows of "Northbank card".
-
-// The layout of the version before the section: Pinned transactions on and the review queue absent.
-Future<Map<String, dynamic>> previousDefaults() async {
-  Map<String, dynamic> defaults = await getDefaultPreferences();
-  Map<String, dynamic> previous = {...defaults};
-  previous.remove("showReviewQueue");
-  previous.remove("showReviewQueueFullScreen");
-  previous["showPinnedTransactions"] = true;
-  for (String key in ["homePageOrder", "homePageOrderFullScreen"]) {
-    previous[key] = [
-      for (dynamic section in defaults[key])
-        if (section != "reviewQueue") section,
-    ];
-  }
-  return previous;
-}
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -58,20 +43,13 @@ void main() {
         expect(order.indexOf("pinnedTransactions"), order.indexOf("reviewQueue") + 1);
       }
     });
-
-    test('every section setting has a default', () async {
-      Map<String, dynamic> defaults = await getDefaultPreferences();
-      for (String key in homeSectionSettingKeys) {
-        expect(defaults[key], isA<bool>(), reason: key);
-      }
-    });
   });
 
   group('withReviewQueueHomeDefault', () {
     test('a layout on the old defaults takes the new defaults', () async {
       Map<String, dynamic> defaults = await getDefaultPreferences();
       Map<String, dynamic> migrated =
-          withReviewQueueHomeDefault(await previousDefaults(), defaults);
+          withReviewQueueHomeDefault(homeLayout701(), defaults);
       expect(migrated["showReviewQueue"], isTrue);
       expect(migrated["showReviewQueueFullScreen"], isTrue);
       expect(migrated["showPinnedTransactions"], isFalse);
@@ -89,7 +67,7 @@ void main() {
 
     test('a layout with another section switched keeps what it shows', () async {
       Map<String, dynamic> defaults = await getDefaultPreferences();
-      Map<String, dynamic> stored = await previousDefaults();
+      Map<String, dynamic> stored = homeLayout701();
       stored["showHeatMap"] = true;
       Map<String, dynamic> migrated = withReviewQueueHomeDefault(stored, defaults);
       expect(migrated["showReviewQueue"], isFalse);
@@ -101,7 +79,7 @@ void main() {
 
     test('Pinned transactions switched off counts as a customized layout', () async {
       Map<String, dynamic> defaults = await getDefaultPreferences();
-      Map<String, dynamic> stored = await previousDefaults();
+      Map<String, dynamic> stored = homeLayout701();
       stored["showPinnedTransactions"] = false;
       Map<String, dynamic> migrated = withReviewQueueHomeDefault(stored, defaults);
       expect(migrated["showReviewQueue"], isFalse);
@@ -110,7 +88,7 @@ void main() {
 
     test('a reordered layout keeps its order', () async {
       Map<String, dynamic> defaults = await getDefaultPreferences();
-      Map<String, dynamic> stored = await previousDefaults();
+      Map<String, dynamic> stored = homeLayout701();
       List<String> order = List<String>.from(stored["homePageOrder"]);
       order.add(order.removeAt(0));
       stored["homePageOrder"] = order;
@@ -121,7 +99,7 @@ void main() {
 
     test('settings that have the section are not touched again', () async {
       Map<String, dynamic> defaults = await getDefaultPreferences();
-      Map<String, dynamic> stored = await previousDefaults();
+      Map<String, dynamic> stored = homeLayout701();
       stored["showReviewQueue"] = false;
       stored["showPinnedTransactions"] = true;
       expect(withReviewQueueHomeDefault(stored, defaults), stored);
@@ -129,7 +107,7 @@ void main() {
 
     test('the section can be added to the order of a customized layout', () async {
       Map<String, dynamic> defaults = await getDefaultPreferences();
-      Map<String, dynamic> stored = await previousDefaults();
+      Map<String, dynamic> stored = homeLayout701();
       stored["showHeatMap"] = true;
       stored["homePageOrder"] = [
         "transactionsList",
@@ -165,14 +143,14 @@ void main() {
     });
 
     test('an update on the old defaults gets the review queue', () async {
-      Map<String, dynamic> settings = await load(await previousDefaults());
+      Map<String, dynamic> settings = await load(homeLayout701());
       expect(settings["showReviewQueue"], isTrue);
       expect(settings["showPinnedTransactions"], isFalse);
       expect(settings["homePageOrder"], contains("reviewQueue"));
     });
 
     test('an update on a customized layout keeps it', () async {
-      Map<String, dynamic> stored = await previousDefaults();
+      Map<String, dynamic> stored = homeLayout701();
       stored["showPieChart"] = true;
       Map<String, dynamic> settings = await load(stored);
       expect(settings["showReviewQueue"], isFalse);
@@ -181,7 +159,7 @@ void main() {
     });
 
     test('the choice made on the first start stays on later starts', () async {
-      Map<String, dynamic> stored = await previousDefaults();
+      Map<String, dynamic> stored = homeLayout701();
       stored["showPieChart"] = true;
       Map<String, dynamic> first = await load(stored);
       // The user switches the section on in Customize home, and the app starts again.

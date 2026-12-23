@@ -517,6 +517,9 @@ Future<void> restoreSyncedSettings(String settingsJSON) async {
   keepTrueSettings(restored, appStateSettings);
   keepGeminiModel(restored, appStateSettings);
   appStateSettings = restored;
+  // The other device's version can lack a home section, or have one that this version doesn't know.
+  fixHomePageOrder(userPreferencesDefault, "homePageOrder");
+  fixHomePageOrder(userPreferencesDefault, "homePageOrderFullScreen");
   await resolveAccentColorSetting();
   await sharedPreferences.setString(
       'userSettings', json.encode(appStateSettings));
