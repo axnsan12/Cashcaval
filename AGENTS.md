@@ -56,7 +56,9 @@ add.
 ### Pull requests that build on each other
 
 Most pull requests branch from `main` and merge on their own. Stack them only when a change needs code
-from one that isn't merged yet, or when the maintainer wants several changes to land together. Read
+from one that isn't merged yet, or when the maintainer wants several changes to land together. In a stack,
+each chunk of the work gets a child session of its own, not a subagent, and that session opens one pull
+request for all of it. Read
 [docs/agents/stacked-prs.md](docs/agents/stacked-prs.md) before starting a stack, writing a step of one,
 changing a pull request in one, or merging one.
 

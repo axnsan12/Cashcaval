@@ -11,9 +11,9 @@ together. Every pull request in a stack adds work whenever one below it changes,
 
 ## The course of a stack
 
-1. **Parallel work.** Every step is written on its own branch. The branches start from the same commit of
-   `main` wherever that is practical.
-2. **The maintainer's initial review** of each step, with its owner.
+1. **Parallel work.** Every step is written in a child session of its own, on its own branch. The branches
+   start from the same commit of `main` wherever that is practical.
+2. **The maintainer's initial review** of each step, in the step's session.
 3. **First round review.** Once every step is approved, the coordinator reviews each branch by itself.
 4. **Stacking.** The branches are rebased into one line, pushed, and opened as pull requests.
 5. **Second round review.** The coordinator checks the whole stack against what was asked for, and reports
@@ -25,7 +25,7 @@ later fix in a lower step then makes every step above it rebase, test and push a
 
 ## Terms
 
-- **Step**: one change of the stack, on its own branch. Stacking makes it a pull request.
+- **Step**: one chunk of the work, with one session, one branch and one pull request.
 - **Branching point**: the commit of `main` that the steps start from.
 - **Below / above**: the step that another one is based on is below it. The bottom one targets `main`.
 - **Tip**: the last commit of a step's branch.
@@ -37,31 +37,37 @@ later fix in a lower step then makes every step above it rebase, test and push a
 - **The coordinator** is one session. It picks the branching point and the order, hands out the emulators,
   does both review rounds, passes tips from one step to the next while stacking, and does the merge when
   the maintainer asks for it.
-- **Each step has one owner**, a session with its own worktree and branch. Only the owner commits to that
-  branch or pushes it.
-- **The maintainer** reviews each step with its owner, and the results of the second round with the
-  coordinator.
-- One session can own every step of a short stack. It is then the coordinator too, and still does both
-  rounds.
+- **Each step has one owner**: a child session that the coordinator starts, with its own worktree and
+  branch. Only the owner commits to that branch or pushes it. A subagent can't own a step, because the
+  maintainer can't open it, talk to it or come back to it later. Inside a session, subagents can still help
+  with searches and reviews.
+- **The maintainer** talks to each session directly: to answer its questions, give feedback and approve its
+  step. The results of the second round are reviewed with the coordinator. What the maintainer tells one
+  session counts, and the owner passes on what affects the order or another step.
 
 Messages between sessions name tips by their full SHA. A report says what was checked, with test counts,
 and what was not checked.
 
 ## Parallel work
 
-1. The coordinator writes down the steps, their owners and the branching point, and names the places that
-   several steps will touch.
-2. Each step branches from the branching point and stays on it. It doesn't follow `main` or the other
+1. The coordinator splits the work into a few chunks and starts a child session for each. Small changes
+   that belong together, such as several fixes to one screen, are one chunk. The coordinator writes down
+   the steps, their owners and the branching point, and names the places that several steps will touch.
+2. Each session opens one pull request, with everything that its step needs. Separate changes in it, and
+   changes that the maintainer asks for along the way, are commits of that pull request rather than pull
+   requests of their own. Only work that has nothing to do with the step goes elsewhere: the owner
+   mentions it to the coordinator.
+3. Each step branches from the branching point and stays on it. It doesn't follow `main` or the other
    steps, so nobody rebases, retests or waits because of someone else's change.
-3. A step starts from another step's branch only when it needs that step's code, or when the two would
+4. A step starts from another step's branch only when it needs that step's code, or when the two would
    conflict in more than a few places. Two steps that change the database schema are the usual case: the
    second one starts from the first, because each version's migration and generated files build on the
    version before.
-4. Small conflicts are no reason to wait. New translation keys, changelog cards and new settings are
+5. Small conflicts are no reason to wait. New translation keys, changelog cards and new settings are
    resolved once, while stacking.
-5. The owner runs the analyzer and the full test suite, and checks the change in the app, as for any pull
+6. The owner runs the analyzer and the full test suite, and checks the change in the app, as for any pull
    request. The branch stays local: it is pushed when it joins the stack.
-6. The owner shows the step to the maintainer. When it is approved, the owner sends the coordinator the
+7. The owner shows the step to the maintainer. When it is approved, the owner sends the coordinator the
    tip that the approval covers. A later change that the maintainer can see needs a new approval.
 
 ## First round review
@@ -90,7 +96,7 @@ the steps that are ready.
    other one onto the tip of the step below. Follow the steps under
    [Changing a pull request that has others above it](#changing-a-pull-request-that-has-others-above-it),
    with the branching point as the old base, or the other step's old tip for a step that started from one.
-3. **Open the pull request** against the branch of the step below:
+3. **Open the step's one pull request** against the branch of the step below:
 
    ```
    gh pr create --base <branch below> --head <this branch>
