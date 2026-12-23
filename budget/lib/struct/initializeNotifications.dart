@@ -140,11 +140,23 @@ Future<void> setDailyNotifications(context) async {
   }
 }
 
-Future<void> setUpcomingNotifications(context) async {
-  if (kIsWeb) return;
-  bool upcomingTransactionsNotificationsEnabled =
-      appStateSettings["notificationsUpcomingTransactions"] == true;
-  if (upcomingTransactionsNotificationsEnabled) {
+bool get _upcomingNotificationsEnabled =>
+    !kIsWeb && appStateSettings["notificationsUpcomingTransactions"] == true;
+
+Future<void>? _upcomingNotificationsRun;
+bool _upcomingNotificationsOutdated = false;
+
+/// Schedules the notifications of upcoming transactions. Two runs never overlap: a call during a run
+/// makes that run start over when it is done, and completes with it.
+Future<void> setUpcomingNotifications(context) {
+  if (!_upcomingNotificationsEnabled) return Future.value();
+  _upcomingNotificationsOutdated = true;
+  return _upcomingNotificationsRun ??= _runUpcomingNotifications(context);
+}
+
+Future<void> _runUpcomingNotifications(context) async {
+  while (_upcomingNotificationsOutdated) {
+    _upcomingNotificationsOutdated = false;
     try {
       await scheduleUpcomingTransactionsNotification(context);
     } catch (e) {
@@ -152,5 +164,5 @@ Future<void> setUpcomingNotifications(context) async {
           " Error setting up notifications for upcoming transactions");
     }
   }
-  return;
+  _upcomingNotificationsRun = null;
 }

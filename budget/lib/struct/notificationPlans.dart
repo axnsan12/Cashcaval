@@ -7,8 +7,8 @@ import 'package:flutter/services.dart';
 
 // Cashcaval remembers each set of scheduled notifications it hands to flutter_local_notifications. On
 // Android, every schedule and cancel call runs on the main thread and rewrites the plugin's whole
-// saved list, so a launch skips the calls when the set it would schedule is the one already
-// scheduled.
+// saved list. A launch skips the calls when the set it would schedule is the one already scheduled,
+// and a change to the upcoming transactions makes calls only for the notifications that differ.
 
 // SharedPreferences key of the upcoming transaction notifications on this device.
 const String upcomingNotificationsPlanKey = "upcomingNotificationsPlan";
@@ -34,6 +34,78 @@ class PlannedNotification {
   final DateTime time;
   final String title;
   final String body;
+
+  PlannedNotification withId(int id) =>
+      PlannedNotification(id: id, time: time, title: title, body: body);
+}
+
+// The calls that turn the scheduled notifications into the wanted ones.
+class NotificationPlanChange {
+  const NotificationPlanChange({
+    required this.plan,
+    required this.added,
+    required this.removedIds,
+  });
+
+  // Every wanted notification, with the id it has after the change.
+  final List<PlannedNotification> plan;
+
+  // The part of [plan] that is not scheduled yet.
+  final List<PlannedNotification> added;
+
+  // The ids to cancel, before [added] is scheduled: an added notification may take over one of them.
+  final List<int> removedIds;
+
+  bool get isEmpty => added.isEmpty && removedIds.isEmpty;
+}
+
+// Compares the [wanted] notifications with the [scheduled] ones. A notification with the same time,
+// title and body keeps the id it is scheduled under. The others get the lowest free ids from
+// [firstId] up, whatever ids they come with.
+NotificationPlanChange changeNotificationPlan(
+  List<PlannedNotification> scheduled,
+  List<PlannedNotification> wanted, {
+  required int firstId,
+}) {
+  Map<(DateTime, String, String), List<int>> scheduledIds = {};
+  for (PlannedNotification n in scheduled) {
+    (scheduledIds[(n.time, n.title, n.body)] ??= []).add(n.id);
+  }
+  List<int?> keptIds = [
+    for (PlannedNotification n in wanted)
+      if (scheduledIds[(n.time, n.title, n.body)] case List<int> ids
+          when ids.isNotEmpty)
+        ids.removeAt(0)
+      else
+        null,
+  ];
+  Set<int> taken = {...keptIds.nonNulls};
+  List<int> removedIds = [
+    for (PlannedNotification n in scheduled)
+      if (!taken.contains(n.id)) n.id,
+  ];
+  List<PlannedNotification> plan = [];
+  List<PlannedNotification> added = [];
+  int freeId = firstId;
+  for (int i = 0; i < wanted.length; i++) {
+    int? kept = keptIds[i];
+    if (kept != null) {
+      plan.add(wanted[i].withId(kept));
+      continue;
+    }
+    while (taken.contains(freeId)) {
+      freeId++;
+    }
+    taken.add(freeId);
+    PlannedNotification notification = wanted[i].withId(freeId);
+    plan.add(notification);
+    added.add(notification);
+  }
+  return NotificationPlanChange(
+    plan: plan,
+    added: added,
+    removedIds: removedIds,
+  );
 }
 
 // Returns the upcoming transactions that get a notification at [now], paired with their ids. Ids
@@ -86,6 +158,60 @@ String describeNotificationPlan(
   ]);
 }
 
+// Reads the notifications last scheduled under [key] with the values in [shared]. Returns null without
+// a record, and when the record holds other shared values: then everything has to be scheduled again.
+List<PlannedNotification>? scheduledNotifications(
+  String key,
+  List<Object?> shared,
+) {
+  try {
+    String? stored = sharedPreferences.getString(key);
+    if (stored == null) return null;
+    List<dynamic> plan = jsonDecode(jsonDecode(stored)["description"]);
+    if (jsonEncode(plan.first) != jsonEncode(shared)) return null;
+    return [
+      for (List<dynamic> entry in plan.skip(1).cast<List<dynamic>>())
+        PlannedNotification(
+          id: entry[0],
+          time: DateTime.parse(entry[1]),
+          title: entry[2],
+          body: entry[3],
+        ),
+    ];
+  } catch (e) {
+    print("Error reading the scheduled notifications: " + e.toString());
+    return null;
+  }
+}
+
+// Returns the ids of the notifications last scheduled under [key], whatever their shared values.
+List<int> scheduledNotificationIds(String key) {
+  try {
+    String? stored = sharedPreferences.getString(key);
+    if (stored == null) return [];
+    List<dynamic> plan = jsonDecode(jsonDecode(stored)["description"]);
+    return [for (dynamic entry in plan.skip(1)) entry[0] as int];
+  } catch (e) {
+    print("Error reading the scheduled notifications: " + e.toString());
+    return [];
+  }
+}
+
+// Returns whether Android still holds the alarms of [ids] since the notifications under [key] were
+// scheduled.
+Future<bool> scheduledNotificationsIntact(String key, List<int> ids) async {
+  try {
+    Map<String, dynamic> record = jsonDecode(sharedPreferences.getString(key)!);
+    return await notificationAlarmsIntact(
+      ids,
+      DateTime.fromMillisecondsSinceEpoch(record["scheduledAt"]),
+    );
+  } catch (e) {
+    print("Error reading the scheduled notifications: " + e.toString());
+    return false;
+  }
+}
+
 // Returns whether the notifications under [key] were scheduled from [description], and Android
 // still holds an alarm for each of [ids].
 Future<bool> notificationPlanIsScheduled(
@@ -98,10 +224,7 @@ Future<bool> notificationPlanIsScheduled(
   try {
     Map<String, dynamic> record = jsonDecode(stored);
     if (record["description"] != description) return false;
-    return await notificationAlarmsIntact(
-      ids,
-      DateTime.fromMillisecondsSinceEpoch(record["scheduledAt"]),
-    );
+    return await scheduledNotificationsIntact(key, ids);
   } catch (e) {
     print("Error reading the scheduled notifications: " + e.toString());
     return false;

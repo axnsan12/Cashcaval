@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/struct/notificationPlans.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/notificationsSettings.dart';
@@ -13,43 +16,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'fakes/recording_notifications.dart';
 import 'helpers/widget_harness.dart';
-
-// Records the schedule and cancel calls Cashcaval makes, in place of the Android plugin.
-class RecordingNotifications extends AndroidFlutterLocalNotificationsPlugin {
-  final List<int> scheduled = [];
-  final List<int> cancelled = [];
-  final Map<int, String?> bodies = {};
-  final Map<int, tz.TZDateTime> times = {};
-
-  void clear() {
-    scheduled.clear();
-    cancelled.clear();
-    bodies.clear();
-    times.clear();
-  }
-
-  @override
-  Future<void> zonedSchedule({
-    required int id,
-    String? title,
-    String? body,
-    required tz.TZDateTime scheduledDate,
-    String? payload,
-    DateTimeComponents? matchDateTimeComponents,
-    AndroidNotificationDetails? notificationDetails,
-    AndroidScheduleMode scheduleMode = AndroidScheduleMode.exact,
-  }) async {
-    scheduled.add(id);
-    bodies[id] = body;
-    times[id] = scheduledDate;
-  }
-
-  @override
-  Future<void> cancel({required int id, String? tag}) async {
-    cancelled.add(id);
-  }
-}
 
 // Returns the same clock time in Cashcaval's time zone, which is how the scheduler reads a date.
 tz.TZDateTime atLocalClock(DateTime date) => tz.TZDateTime(
@@ -107,6 +75,39 @@ void main() {
         upcoming("next minute", DateTime(2026, 12, 19, 10, 31)),
       ], now);
       expect([for ((int, Transaction) e in result) e.$1], [103]);
+    });
+  });
+
+  group('changeNotificationPlan', () {
+    PlannedNotification planned(int id, String body, {int day = 20}) =>
+        PlannedNotification(
+          id: id,
+          time: DateTime(2026, 12, day, 9),
+          title: "Upcoming",
+          body: body,
+        );
+    List<(int, String)> named(List<PlannedNotification> plan) =>
+        [for (PlannedNotification n in plan) (n.id, n.body)];
+
+    test('keeps ids, and gives free ones to what is new', () {
+      NotificationPlanChange change = changeNotificationPlan(
+        [planned(101, "Rent"), planned(102, "Gym"), planned(105, "Phone")],
+        [planned(101, "Water"), planned(102, "Phone"), planned(103, "Rent")],
+        firstId: 101,
+      );
+      expect(named(change.plan), [(102, "Water"), (105, "Phone"), (101, "Rent")]);
+      expect(named(change.added), [(102, "Water")]);
+      expect(change.removedIds, [102]);
+    });
+
+    test('two equal notifications keep one id each', () {
+      NotificationPlanChange change = changeNotificationPlan(
+        [planned(101, "Savings"), planned(102, "Savings")],
+        [planned(101, "Savings"), planned(102, "Savings")],
+        firstId: 101,
+      );
+      expect(named(change.plan), [(101, "Savings"), (102, "Savings")]);
+      expect(change.isEmpty, isTrue);
     });
   });
 
@@ -274,17 +275,21 @@ void main() {
       expect(notifications.scheduled, [101, 102, 103]);
     });
 
-    testWidgets('adding an upcoming transaction schedules again', (
+    testWidgets('adding an upcoming transaction schedules only that one', (
       tester,
     ) async {
       await setUpThree(tester);
       await tester.runAsync(() => insert("phone", inDays(4)));
       await schedule(tester);
-      expect(notifications.scheduled, [101, 102, 103, 104]);
-      expect(notifications.bodies[102], "Phone");
+      expect(notifications.cancelled, isEmpty);
+      expect(notifications.bodies, {104: "Phone"});
+      notifications.clear();
+      await schedule(tester);
+      expect(notifications.scheduled, isEmpty);
+      expect(alarmChecks.last.arguments["ids"], [101, 104, 102, 103]);
     });
 
-    testWidgets('editing an upcoming transaction schedules again', (
+    testWidgets('editing an upcoming transaction schedules it again', (
       tester,
     ) async {
       await setUpThree(tester);
@@ -292,7 +297,8 @@ void main() {
         () => change("gym", TransactionsCompanion(name: Value("Pool"))),
       );
       await schedule(tester);
-      expect(notifications.bodies[102], "Pool");
+      expect(notifications.cancelled, [102]);
+      expect(notifications.bodies, {102: "Pool"});
 
       notifications.clear();
       await tester.runAsync(
@@ -302,10 +308,10 @@ void main() {
         ),
       );
       await schedule(tester);
-      expect(notifications.times[101], atLocalClock(inDays(3, hour: 18)));
+      expect(notifications.times, {101: atLocalClock(inDays(3, hour: 18))});
     });
 
-    testWidgets('paying an upcoming transaction schedules again', (
+    testWidgets('paying an upcoming transaction cancels only its notification', (
       tester,
     ) async {
       await setUpThree(tester);
@@ -313,11 +319,12 @@ void main() {
         () => change("rent", TransactionsCompanion(paid: Value(true))),
       );
       await schedule(tester);
-      expect(notifications.scheduled, [101, 102]);
-      expect(notifications.bodies, {101: "Gym", 102: "Insurance"});
+      expect(notifications.scheduled, isEmpty);
+      expect(notifications.cancelled, [101]);
+      expect(notifications.pending.keys, [102, 103]);
     });
 
-    testWidgets('deleting an upcoming transaction schedules again', (
+    testWidgets('deleting an upcoming transaction cancels only its notification', (
       tester,
     ) async {
       await setUpThree(tester);
@@ -327,11 +334,12 @@ void main() {
         )..where((t) => t.transactionPk.equals("gym"))).go(),
       );
       await schedule(tester);
-      expect(notifications.scheduled, [101, 102]);
-      expect(notifications.bodies, {101: "Rent", 102: "Insurance"});
+      expect(notifications.scheduled, isEmpty);
+      expect(notifications.cancelled, [102]);
+      expect(notifications.pending.keys, [101, 103]);
     });
 
-    testWidgets('turning one notification off schedules the rest again', (
+    testWidgets('turning one notification off cancels only that one', (
       tester,
     ) async {
       await setUpThree(tester);
@@ -342,13 +350,29 @@ void main() {
         ),
       );
       await schedule(tester);
-      expect(notifications.scheduled, [101, 103]);
+      expect(notifications.scheduled, isEmpty);
+      expect(notifications.cancelled, [102]);
+      expect(notifications.pending.keys, [101, 103]);
+    });
+
+    testWidgets('a record of other shared values schedules everything again', (
+      tester,
+    ) async {
+      await setUpThree(tester);
+      String stored =
+          global.sharedPreferences.getString(upcomingNotificationsPlanKey)!;
+      await global.sharedPreferences.setString(upcomingNotificationsPlanKey,
+          stored.replaceFirst(tz.local.name, "Europe/Other"));
+      await schedule(tester);
+      expect(notifications.cancelled, [101, 102, 103]);
+      expect(notifications.scheduled, [101, 102, 103]);
     });
 
     testWidgets('cancelling forgets the plan', (tester) async {
       await setUpThree(tester);
       await tester.runAsync(() => cancelUpcomingTransactionsNotification());
-      expect(notifications.cancelled, [101, 102]);
+      expect(notifications.cancelled, [101, 102, 103]);
+      expect(notifications.pending, isEmpty);
       expect(
         global.sharedPreferences.getString(upcomingNotificationsPlanKey),
         isNull,
@@ -356,6 +380,72 @@ void main() {
       notifications.clear();
       await schedule(tester);
       expect(notifications.scheduled, [101, 102, 103]);
+    });
+
+    testWidgets('the first run after 7.1.1 clears what its plan misses', (
+      tester,
+    ) async {
+      await tester.runAsync(() => insert("rent", inDays(3)));
+      await tester.pumpWidget(cashcavalTestApp(SizedBox.shrink()));
+      int color = Theme.of(
+        tester.element(find.byType(SizedBox).first),
+      ).colorScheme.primary.toARGB32();
+      // What 7.1.1 stored: one planned notification. A deleted transaction left 102 pending.
+      await global.sharedPreferences.setString(
+        "upcomingNotificationsPlan",
+        jsonEncode({
+          "description":
+              '[["upcomingTransactions","Europe/Bucharest",$color],'
+              '[101,"${inDays(3).toIso8601String()}",'
+              '"notification-upcoming-transaction-title","Rent"]]',
+          "scheduledAt": DateTime.now().millisecondsSinceEpoch,
+        }),
+      );
+      for ((int, String) entry in [(101, "Rent"), (102, "Deleted")]) {
+        notifications.pending[entry.$1] = PendingNotificationRequest(
+          entry.$1,
+          "notification-upcoming-transaction-title",
+          entry.$2,
+          "upcomingTransaction",
+        );
+      }
+      await schedule(tester);
+      expect(
+        {for (var p in notifications.pending.values) p.id: p.body},
+        {101: "Rent"},
+      );
+      notifications.clear();
+      await schedule(tester);
+      expect(notifications.scheduled, isEmpty);
+      expect(notifications.cancelled, isEmpty);
+    });
+
+    testWidgets('cancelling finds the pending ones without a record', (
+      tester,
+    ) async {
+      await setUpThree(tester);
+      await forgetNotificationPlan(upcomingNotificationsPlanKey);
+      notifications.pending[7] =
+          PendingNotificationRequest(7, "Reminder", "", "addTransaction");
+      await tester.runAsync(() => cancelUpcomingTransactionsNotification());
+      expect(notifications.pending.keys, [7]);
+    });
+
+    testWidgets('calls during a run share one more run', (tester) async {
+      await tester.runAsync(() => insert("rent", inDays(3)));
+      await tester.pumpWidget(cashcavalTestApp(SizedBox.shrink()));
+      BuildContext context = tester.element(find.byType(SizedBox).first);
+      await tester.runAsync(() async {
+        Future<void> first = setUpcomingNotifications(context);
+        await insert("gym", inDays(5));
+        await Future.wait([
+          first,
+          setUpcomingNotifications(context),
+          setUpcomingNotifications(context),
+        ]);
+      });
+      expect(notifications.scheduled, [101, 102]);
+      expect(notifications.pending.keys, [101, 102]);
     });
 
     Future<void> scheduleDaily(

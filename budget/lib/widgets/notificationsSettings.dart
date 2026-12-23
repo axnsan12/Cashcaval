@@ -425,8 +425,12 @@ Future<bool> cancelDailyNotification() async {
   return true;
 }
 
+// Marks the notifications of upcoming transactions among all pending ones.
+const String _upcomingNotificationPayload = 'upcomingTransaction';
+
 // Schedules a notification for each upcoming transaction of the next year that has one turned on.
-// Skips the platform calls when the same notifications are already scheduled.
+// Makes platform calls only for the notifications that differ from the scheduled ones. Schedules all
+// of them again when their shared values changed or Android lost an alarm.
 Future<bool> scheduleUpcomingTransactionsNotification(context) async {
   DateTime now = DateTime.now();
   List<Transaction> upcomingTransactions =
@@ -435,7 +439,7 @@ Future<bool> scheduleUpcomingTransactionsNotification(context) async {
     endDate: now.justDay(yearOffset: 1),
   );
   String title = 'notification-upcoming-transaction-title'.tr();
-  List<PlannedNotification> plan = [
+  List<PlannedNotification> wanted = [
     for ((int, Transaction) entry
         in upcomingTransactionsToNotify(upcomingTransactions, now))
       PlannedNotification(
@@ -446,15 +450,40 @@ Future<bool> scheduleUpcomingTransactionsNotification(context) async {
       ),
   ];
   Color color = Theme.of(context).colorScheme.primary;
-  String description = describeNotificationPlan(
-      ["upcomingTransactions", tz.local.name, color.toARGB32()], plan);
-  if (await notificationPlanIsScheduled(upcomingNotificationsPlanKey,
-      description, [for (PlannedNotification p in plan) p.id])) {
+  // The number is the plan's version. The plans of 7.1.1 have none and can miss pending notifications,
+  // so the first run after them cancels every pending one and schedules all again.
+  List<Object?> shared = [
+    "upcomingTransactions",
+    2,
+    tz.local.name,
+    color.toARGB32()
+  ];
+  List<PlannedNotification>? scheduled =
+      scheduledNotifications(upcomingNotificationsPlanKey, shared);
+  NotificationPlanChange change = changeNotificationPlan(
+      scheduled ?? [], wanted,
+      firstId: upcomingNotificationIdStart + 1);
+  Set<int> addedIds = {for (PlannedNotification n in change.added) n.id};
+  bool keepsScheduled = scheduled != null &&
+      await scheduledNotificationsIntact(upcomingNotificationsPlanKey, [
+        for (PlannedNotification n in change.plan)
+          if (!addedIds.contains(n.id)) n.id
+      ]);
+  if (keepsScheduled && change.isEmpty) {
     print("Upcoming notifications unchanged");
     return true;
   }
 
-  await cancelUpcomingTransactionsNotification();
+  if (keepsScheduled) {
+    // Without a record, a run that is cut off makes the next one schedule everything.
+    await forgetNotificationPlan(upcomingNotificationsPlanKey);
+    for (int id in change.removedIds) {
+      await flutterLocalNotificationsPlugin.cancel(id: id);
+    }
+  } else {
+    await cancelUpcomingTransactionsNotification();
+    change = NotificationPlanChange(plan: wanted, added: wanted, removedIds: []);
+  }
 
   AndroidNotificationDetails androidNotificationDetails =
       AndroidNotificationDetails(
@@ -472,7 +501,7 @@ Future<bool> scheduleUpcomingTransactionsNotification(context) async {
     android: androidNotificationDetails,
     iOS: darwinNotificationDetails,
   );
-  for (PlannedNotification notification in plan) {
+  for (PlannedNotification notification in change.added) {
     tz.TZDateTime dateTime = tz.TZDateTime(
       tz.local,
       notification.time.year,
@@ -487,7 +516,7 @@ Future<bool> scheduleUpcomingTransactionsNotification(context) async {
       body: notification.body,
       scheduledDate: dateTime,
       notificationDetails: notificationDetails,
-      payload: 'upcomingTransaction',
+      payload: _upcomingNotificationPayload,
 
       // If exact time was used, need USE_EXACT_ALARM and SCHEDULE_EXACT_ALARM permissions
       // which are only meant for calendar/reminder based applications
@@ -500,22 +529,24 @@ Future<bool> scheduleUpcomingTransactionsNotification(context) async {
         " with id " +
         notification.id.toString());
   }
-  await rememberNotificationPlan(upcomingNotificationsPlanKey, description);
+  await rememberNotificationPlan(upcomingNotificationsPlanKey,
+      describeNotificationPlan(shared, change.plan));
 
   return true;
 }
 
+// Cancels every pending notification of an upcoming transaction, and clears the ones of the last plan
+// that are already showing.
 Future<bool> cancelUpcomingTransactionsNotification() async {
+  Set<int> ids = {
+    ...scheduledNotificationIds(upcomingNotificationsPlanKey),
+    for (PendingNotificationRequest pending
+        in await flutterLocalNotificationsPlugin.pendingNotificationRequests())
+      if (pending.payload == _upcomingNotificationPayload) pending.id,
+  };
   await forgetNotificationPlan(upcomingNotificationsPlanKey);
-  List<Transaction> upcomingTransactions =
-      await database.getAllUpcomingTransactions(
-    startDate: DateTime.now().justDay(dayOffset: -1),
-    endDate: DateTime.now().justDay(dayOffset: 30),
-  );
-  int idStart = upcomingNotificationIdStart;
-  for (Transaction upcomingTransaction in upcomingTransactions) {
-    idStart++;
-    await flutterLocalNotificationsPlugin.cancel(id: idStart);
+  for (int id in ids) {
+    await flutterLocalNotificationsPlugin.cancel(id: id);
   }
   print("Cancelled notifications for upcoming");
   return true;
