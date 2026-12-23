@@ -802,7 +802,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         TransactionSpecialType.subscription,
         TransactionSpecialType.upcoming
       ].contains(createdTransaction.type)) {
-        setUpcomingNotifications(context);
+        setUpcomingNotificationsSoon();
       }
 
       // recentlyAddedTransactionID.value =

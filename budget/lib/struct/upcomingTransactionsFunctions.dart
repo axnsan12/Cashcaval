@@ -19,108 +19,131 @@ import 'package:flutter/material.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:provider/provider.dart';
 
+/// What follows an occurrence of a series that was paid or skipped.
+class _NextOccurrence {
+  const _NextOccurrence(this.message, {required this.created});
+
+  /// Tells the user the date of the next occurrence, or why there is none.
+  final SnackbarMessage message;
+
+  /// Whether the series goes on. It ends with its end date or its goal.
+  final bool created;
+}
+
+/// Adds the occurrence that follows [transaction] and shows a snackbar about it.
 Future createNewSubscriptionTransaction(
     BuildContext context, Transaction transaction,
     {String? closelyRelatedPairedTransactionFk}) async {
-  if (transaction.createdAnotherFutureTransaction == false) {
-    if (transaction.type == TransactionSpecialType.subscription ||
-        transaction.type == TransactionSpecialType.repetitive) {
-      DateTime newDate = nextRepeatDate(transaction.dateCreated,
-          transaction.reoccurrence, transaction.periodLength ?? 0,
-          repeatDay: transaction.repeatDay);
+  _NextOccurrence? next = await _addNextOccurrence(context, transaction,
+      closelyRelatedPairedTransactionFk: closelyRelatedPairedTransactionFk);
+  if (next != null) openSnackbar(next.message);
+}
 
-      // After end date
-      if (isAfterRepeatEnd(newDate, transaction.endDate)) {
-        String transactionName = await getTransactionLabel(transaction);
-        openSnackbar(
-          SnackbarMessage(
-            title: "end-date-reached".tr(),
-            description: "for".tr().capitalizeFirst + " " + transactionName,
-            icon: appStateSettings["outlinedIcons"]
-                ? Icons.event_available_outlined
-                : Icons.event_available_rounded,
-          ),
-        );
-        return;
-      }
+/// Adds the occurrence that follows [transaction], unless the series ends with it. Returns null when
+/// the transaction doesn't repeat or its next occurrence exists already.
+Future<_NextOccurrence?> _addNextOccurrence(
+    BuildContext context, Transaction transaction,
+    {String? closelyRelatedPairedTransactionFk}) async {
+  if (transaction.createdAnotherFutureTransaction != false) return null;
+  if (transaction.type != TransactionSpecialType.subscription &&
+      transaction.type != TransactionSpecialType.repetitive) return null;
 
-      //Goal reached
-      if (transaction.objectiveFk != null && transaction.endDate == null) {
-        Objective objective =
-            await database.getObjectiveInstance(transaction.objectiveFk!);
-        double? totalSpentOfObjective = await database.getTotalTowardsObjective(
-            Provider.of<AllWallets>(context, listen: false),
-            transaction.objectiveFk!,
-            objective.type);
+  DateTime newDate = nextRepeatDate(transaction.dateCreated,
+      transaction.reoccurrence, transaction.periodLength ?? 0,
+      repeatDay: transaction.repeatDay);
 
-        bool willBeOverObjective = (totalSpentOfObjective ?? 0) >=
-            (objective.amount * (objective.income ? 1 : -1));
+  // After end date
+  if (isAfterRepeatEnd(newDate, transaction.endDate)) {
+    String transactionName = await getTransactionLabel(transaction);
+    return _NextOccurrence(
+      SnackbarMessage(
+        title: "end-date-reached".tr(),
+        description: "for".tr().capitalizeFirst + " " + transactionName,
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.event_available_outlined
+            : Icons.event_available_rounded,
+      ),
+      created: false,
+    );
+  }
 
-        if (objective.income == false)
-          willBeOverObjective = !willBeOverObjective;
+  //Goal reached. A goal that is gone doesn't end the series.
+  Objective? objective =
+      transaction.objectiveFk == null || transaction.endDate != null
+          ? null
+          : await database.getObjectiveInstanceOrNull(transaction.objectiveFk!);
+  if (objective != null) {
+    double? totalSpentOfObjective = await database.getTotalTowardsObjective(
+        Provider.of<AllWallets>(context, listen: false),
+        transaction.objectiveFk!,
+        objective.type);
 
-        if ((totalSpentOfObjective ?? 0) ==
-            (objective.amount * (objective.income ? 1 : -1)))
-          willBeOverObjective = true;
+    bool willBeOverObjective = (totalSpentOfObjective ?? 0) >=
+        (objective.amount * (objective.income ? 1 : -1));
 
-        if (willBeOverObjective) {
-          openSnackbar(
-            SnackbarMessage(
-              title: "goal-reached".tr(),
-              description: "for".tr().capitalizeFirst + " " + objective.name,
-              icon: appStateSettings["outlinedIcons"]
-                  ? Icons.event_available_outlined
-                  : Icons.event_available_rounded,
-            ),
-          );
-          return;
-        }
-      }
+    if (objective.income == false) willBeOverObjective = !willBeOverObjective;
 
-      Transaction newTransaction = transaction.copyWith(
-        paid: false,
-        transactionPk: updatePredictableKey(transaction.transactionPk),
-        dateCreated: newDate,
-        createdAnotherFutureTransaction: Value(false),
-        repeatDay: Value(repeatDayToStore(
-          type: transaction.type,
-          reoccurrence: transaction.reoccurrence,
-          date: newDate,
-          repeatDay: repeatDayOn(transaction.dateCreated, transaction.repeatDay),
-        )),
-        pairedTransactionFk: closelyRelatedPairedTransactionFk != null
-            ? Value(updatePredictableKey(closelyRelatedPairedTransactionFk))
-            : Value(null),
-      );
-      await database.createOrUpdateTransaction(insert: false, newTransaction);
-      // The next instance keeps the tags and the people of the instance it copies.
-      await database.copyTransactionLabels(
-          {transaction.transactionPk: newTransaction.transactionPk});
-      String transactionName = await getTransactionLabel(transaction);
-      openSnackbar(
+    if ((totalSpentOfObjective ?? 0) ==
+        (objective.amount * (objective.income ? 1 : -1)))
+      willBeOverObjective = true;
+
+    if (willBeOverObjective) {
+      return _NextOccurrence(
         SnackbarMessage(
-          title: (transaction.income ? "deposited".tr() : "paid".tr()) +
-              ": " +
-              transactionName,
-          description: "created-new-for".tr() +
-              " " +
-              getWordedDateShort(newDate, lowerCaseTodayTomorrow: true),
+          title: "goal-reached".tr(),
+          description: "for".tr().capitalizeFirst + " " + objective.name,
           icon: appStateSettings["outlinedIcons"]
-              ? Icons.event_repeat_outlined
-              : Icons.event_repeat_rounded,
-          onTap: () {
-            pushRoute(
-              context,
-              AddTransactionPage(
-                transaction: newTransaction,
-                routesToPopAfterDelete: RoutesToPopAfterDelete.One,
-              ),
-            );
-          },
+              ? Icons.event_available_outlined
+              : Icons.event_available_rounded,
         ),
+        created: false,
       );
     }
   }
+
+  Transaction newTransaction = transaction.copyWith(
+    paid: false,
+    transactionPk: updatePredictableKey(transaction.transactionPk),
+    dateCreated: newDate,
+    createdAnotherFutureTransaction: Value(false),
+    repeatDay: Value(repeatDayToStore(
+      type: transaction.type,
+      reoccurrence: transaction.reoccurrence,
+      date: newDate,
+      repeatDay: repeatDayOn(transaction.dateCreated, transaction.repeatDay),
+    )),
+    pairedTransactionFk: closelyRelatedPairedTransactionFk != null
+        ? Value(updatePredictableKey(closelyRelatedPairedTransactionFk))
+        : Value(null),
+  );
+  await database.createOrUpdateTransaction(insert: false, newTransaction);
+  // The next instance keeps the tags and the people of the instance it copies.
+  await database.copyTransactionLabels(
+      {transaction.transactionPk: newTransaction.transactionPk});
+  String transactionName = await getTransactionLabel(transaction);
+  return _NextOccurrence(
+    SnackbarMessage(
+      title: (transaction.income ? "deposited".tr() : "paid".tr()) +
+          ": " +
+          transactionName,
+      description: "created-new-for".tr() +
+          " " +
+          getWordedDateShort(newDate, lowerCaseTodayTomorrow: true),
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.event_repeat_outlined
+          : Icons.event_repeat_rounded,
+      onTap: () {
+        pushRoute(
+          context,
+          AddTransactionPage(
+            transaction: newTransaction,
+            routesToPopAfterDelete: RoutesToPopAfterDelete.One,
+          ),
+        );
+      },
+    ),
+    created: true,
+  );
 }
 
 int? countTransactionOccurrences({
@@ -365,82 +388,76 @@ double pairedLegPaidAmount({
   return pairedScheduledAmount * (paidAmount / scheduledAmount);
 }
 
+/// Marks a scheduled transaction as paid, together with the other leg of a transfer.
 Future markAsPaid({
   required Transaction transaction,
   // The amount actually paid, signed like the transaction. Null keeps the
   // scheduled amount. The next instance always keeps the scheduled amount.
   double? paidAmount,
-  // Avoid infinite recursion
-  bool updatingCloselyRelated = false,
-}) async {
-  String? closelyRelatedPairedTransactionFk;
-  if (updatingCloselyRelated == false && transaction.categoryFk == "0") {
-    Transaction? closelyRelatedTransferCorrectionTransaction = await database
-        .getCloselyRelatedBalanceCorrectionTransaction(transaction);
-    if (closelyRelatedTransferCorrectionTransaction != null) {
-      await markAsPaid(
-        transaction: closelyRelatedTransferCorrectionTransaction,
-        paidAmount: paidAmount == null
-            ? null
-            : pairedLegPaidAmount(
-                scheduledAmount: transaction.amount,
-                pairedScheduledAmount:
-                    closelyRelatedTransferCorrectionTransaction.amount,
-                paidAmount: paidAmount,
-              ),
-        updatingCloselyRelated: true,
+}) {
+  return _finishOccurrence(transaction, (leg, otherLegOf) {
+    double? amount = paidAmount;
+    if (amount != null && otherLegOf != null) {
+      amount = pairedLegPaidAmount(
+        scheduledAmount: otherLegOf.amount,
+        pairedScheduledAmount: leg.amount,
+        paidAmount: amount,
       );
-      closelyRelatedPairedTransactionFk =
-          closelyRelatedTransferCorrectionTransaction.transactionPk;
     }
-  }
-  Transaction transactionNew = transaction.copyWith(
-    paid: true,
-    amount: paidAmount ?? transaction.amount,
-    dateCreated:
-        appStateSettings["markAsPaidOnOriginalDay"] ? null : DateTime.now(),
-    createdAnotherFutureTransaction: Value(true),
-    originalDateDue: Value(transaction.dateCreated),
-  );
-  await database.createOrUpdateTransaction(transactionNew);
-  await createNewSubscriptionTransaction(
-    navigatorKey.currentContext!,
-    transaction,
-    closelyRelatedPairedTransactionFk: closelyRelatedPairedTransactionFk,
-  );
-  await setUpcomingNotifications(navigatorKey.currentContext!);
+    return leg.copyWith(
+      paid: true,
+      amount: amount ?? leg.amount,
+      dateCreated:
+          appStateSettings["markAsPaidOnOriginalDay"] ? null : DateTime.now(),
+      createdAnotherFutureTransaction: Value(true),
+      originalDateDue: Value(leg.dateCreated),
+    );
+  });
 }
 
-Future markAsSkipped({
-  required Transaction transaction,
-  // Avoid infinite recursion
-  bool updatingCloselyRelated = false,
-}) async {
-  String? closelyRelatedPairedTransactionFk;
-  if (updatingCloselyRelated == false && transaction.categoryFk == "0") {
-    Transaction? closelyRelatedTransferCorrectionTransaction = await database
-        .getCloselyRelatedBalanceCorrectionTransaction(transaction);
-    if (closelyRelatedTransferCorrectionTransaction != null) {
-      await markAsSkipped(
-        transaction: closelyRelatedTransferCorrectionTransaction,
-        updatingCloselyRelated: true,
-      );
-      closelyRelatedPairedTransactionFk =
-          closelyRelatedTransferCorrectionTransaction.transactionPk;
-    }
-  }
-  Transaction transactionNew = transaction.copyWith(
-    skipPaid: true,
-    dateCreated: DateTime.now(),
-    createdAnotherFutureTransaction: Value(true),
-  );
-  await database.createOrUpdateTransaction(transactionNew);
-  await createNewSubscriptionTransaction(
-    navigatorKey.currentContext!,
+/// Marks a scheduled transaction as skipped, together with the other leg of a transfer.
+Future markAsSkipped({required Transaction transaction}) {
+  return _finishOccurrence(
     transaction,
-    closelyRelatedPairedTransactionFk: closelyRelatedPairedTransactionFk,
+    (leg, _) => leg.copyWith(
+      skipPaid: true,
+      dateCreated: DateTime.now(),
+      createdAnotherFutureTransaction: Value(true),
+    ),
   );
-  await setUpcomingNotifications(navigatorKey.currentContext!);
+}
+
+/// Replaces [transaction] with what [finish] makes of it and adds the next occurrence. The other leg
+/// of a transfer goes first: [finish] gets that leg, and [transaction] as the leg it belongs to.
+///
+/// All rows are written in one database transaction, so the open lists and totals refresh once, and a
+/// failure leaves neither leg changed.
+Future<void> _finishOccurrence(
+  Transaction transaction,
+  Transaction Function(Transaction leg, Transaction? otherLegOf) finish,
+) async {
+  BuildContext context = navigatorKey.currentContext!;
+  var (_NextOccurrence? next, _NextOccurrence? otherNext) =
+      await database.transaction(() async {
+    Transaction? otherLeg = transaction.categoryFk == "0"
+        ? await database
+            .getCloselyRelatedBalanceCorrectionTransaction(transaction)
+        : null;
+    _NextOccurrence? otherNext;
+    if (otherLeg != null) {
+      await database.createOrUpdateTransaction(finish(otherLeg, transaction));
+      otherNext = await _addNextOccurrence(context, otherLeg);
+    }
+    await database.createOrUpdateTransaction(finish(transaction, null));
+    _NextOccurrence? next = await _addNextOccurrence(context, transaction,
+        closelyRelatedPairedTransactionFk: otherLeg?.transactionPk);
+    return (next, otherNext);
+  });
+  // One snackbar covers both legs, unless only one of their series goes on.
+  if (next != null) openSnackbar(next.message);
+  if (otherNext != null && otherNext.created != next?.created)
+    openSnackbar(otherNext.message);
+  setUpcomingNotificationsSoon();
 }
 
 Future openPayDebtCreditPopup(
@@ -622,7 +639,7 @@ Future openRemoveSkipPopup(
       Transaction transactionNew = transaction.copyWith(skipPaid: false);
       popRoute(context, true);
       await database.createOrUpdateTransaction(transactionNew);
-      await setUpcomingNotifications(navigatorKey.currentContext!);
+      setUpcomingNotificationsSoon();
     },
   );
 }
@@ -647,7 +664,6 @@ Future openUnpayPopup(
       onSubmitLabel: "remove".tr(),
       onSubmit: () async {
         if (runBefore != null) await runBefore();
-        await database.deleteTransaction(transaction.transactionPk);
         Transaction transactionNew = transaction.copyWith(
           paid: false,
           sharedKey: Value(null),
@@ -656,8 +672,12 @@ Future openUnpayPopup(
           sharedStatus: Value(null),
         );
         popRoute(context, true);
-        await database.createOrUpdateTransaction(transactionNew);
-        await setUpcomingNotifications(navigatorKey.currentContext!);
+        // One database transaction, so the lists refresh once and never show the row missing.
+        await database.transaction(() async {
+          await database.deleteTransaction(transaction.transactionPk);
+          await database.createOrUpdateTransaction(transactionNew);
+        });
+        setUpcomingNotificationsSoon();
       });
 }
 

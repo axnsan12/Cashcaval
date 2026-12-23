@@ -16,6 +16,7 @@ import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/notificationsSettings.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
+import 'package:budget/widgets/util/debouncer.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -165,4 +166,17 @@ Future<void> _runUpcomingNotifications(context) async {
     }
   }
   _upcomingNotificationsRun = null;
+}
+
+final Debouncer _upcomingNotificationsDebounce = Debouncer(milliseconds: 500);
+
+/// Schedules the notifications of upcoming transactions half a second after the last call. The
+/// platform calls run on Android's main thread, so they wait until the popup has closed and the list
+/// shows the change.
+void setUpcomingNotificationsSoon() {
+  if (!_upcomingNotificationsEnabled) return;
+  _upcomingNotificationsDebounce.run(() {
+    BuildContext? context = navigatorKey.currentContext;
+    if (context != null) setUpcomingNotifications(context);
+  });
 }

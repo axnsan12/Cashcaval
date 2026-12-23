@@ -1,0 +1,253 @@
+import 'dart:async';
+
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/initializeNotifications.dart';
+import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/upcomingTransactionsFunctions.dart';
+import 'package:budget/widgets/navigationFramework.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart' hide Table;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/data/latest_all.dart' as tz;
+
+import 'fakes/recording_notifications.dart';
+import 'helpers/external_pages_harness.dart';
+import 'helpers/widget_harness.dart';
+
+// Paying a repeating transfer: both legs, the amount entered at payment, and the next occurrence.
+// Data is invented.
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    global.sharedPreferences = await SharedPreferences.getInstance();
+    await EasyLocalization.ensureInitialized();
+  });
+
+  setUp(() => loadTestSettings({
+        "selectedWalletPk": "card",
+        "notificationsUpcomingTransactions": false,
+        "confirmUpcomingAmount": 2,
+      }));
+
+  Future<void> insertLeg(FinanceDatabase db, String pk, double amount,
+          {required String wallet, String? paired, bool? income, DateTime? endDate}) =>
+      db.into(db.transactions).insert(TransactionsCompanion.insert(
+            transactionPk: Value(pk),
+            name: "Savings",
+            amount: amount,
+            note: "",
+            categoryFk: "0",
+            walletFk: Value(wallet),
+            income: Value(income ?? amount > 0),
+            type: Value(TransactionSpecialType.repetitive),
+            reoccurrence: Value(BudgetReoccurence.monthly),
+            periodLength: Value(1),
+            paid: Value(false),
+            createdAnotherFutureTransaction: Value(false),
+            pairedTransactionFk: Value(paired),
+            endDate: Value(endDate),
+            dateCreated: Value(DateTime(2027, 1, 10, 9, 0, (income ?? amount > 0) ? 31 : 30)),
+          ));
+
+  Future<List<Transaction>> rows(FinanceDatabase db, {required bool paid}) =>
+      (db.select(db.transactions)
+            ..where((t) => t.paid.equals(paid))
+            ..orderBy([(t) => OrderingTerm.asc(t.amount)]))
+          .get();
+
+  Future<void> payThroughPopup(WidgetTester tester, Transaction leg, String amount) async {
+    openPayPopup(navigatorKey.currentContext!, leg);
+    await settle(tester);
+    await tester.tap(find.text(leg.income ? "Deposit" : "Pay").last);
+    await settle(tester);
+    // The sheet opens with the scheduled amount in it.
+    for (int i = 0; i < 6; i++) {
+      await tester.tap(find.byIcon(Icons.backspace_rounded).last, warnIfMissed: false);
+      await tester.pump();
+    }
+    for (String key in amount.split("")) {
+      await tester.tap(find.text(key).last);
+      await tester.pump();
+    }
+    await tester.tap(find.byKey(const Key("addSuccess")));
+    await settle(tester);
+    await settle(tester);
+  }
+
+  for (bool payIncoming in [false, true]) {
+    for (String link in ["incoming", "outgoing"]) {
+      testWidgets(
+          "the amount entered for the ${payIncoming ? "incoming" : "outgoing"} leg reaches the "
+          "other one, linked from the $link leg", (tester) async {
+        phoneScreen(tester);
+        FinanceDatabase db = await openTestDatabase(tester);
+        await pumpExternalApp(tester, const Scaffold());
+        await dbRun(tester, () async {
+          await db.into(db.categories).insert(
+              CategoriesCompanion.insert(categoryPk: Value("0"), name: "Transfer", order: 1));
+          await insertLeg(db, "in", 100,
+              wallet: "cash", paired: link == "incoming" ? "out" : null);
+          await insertLeg(db, "out", -100,
+              wallet: "card", paired: link == "outgoing" ? "in" : null);
+        });
+        for (int i = 1; i <= 3; i++) {
+          List<Transaction> due = await dbRun(tester, () => rows(db, paid: false));
+          expect(due.map((t) => t.amount), [-100, 100], reason: "occurrence $i");
+          await payThroughPopup(tester, payIncoming ? due.last : due.first, "7$i");
+          List<Transaction> paid = await dbRun(tester, () => rows(db, paid: true));
+          expect(paid.map((t) => t.amount).toSet(),
+              {for (int k = 1; k <= i; k++) ...[-70.0 - k, 70.0 + k]},
+              reason: "occurrence $i");
+        }
+        await dismissSnackbars(tester);
+      });
+    }
+  }
+
+  // Opens the app with the Balance Correction category and the two legs of a transfer.
+  Future<FinanceDatabase> openWithLegs(
+    WidgetTester tester, {
+    DateTime? incomingEnds,
+  }) async {
+    phoneScreen(tester);
+    FinanceDatabase db = await openTestDatabase(tester);
+    await pumpExternalApp(tester, const Scaffold());
+    await dbRun(tester, () async {
+      await db.into(db.categories).insert(
+          CategoriesCompanion.insert(categoryPk: Value("0"), name: "Transfer", order: 1));
+      await insertLeg(db, "in", 100, wallet: "cash", endDate: incomingEnds);
+      await insertLeg(db, "out", -100, wallet: "card", paired: "in");
+    });
+    return db;
+  }
+
+  Future<Transaction> read(WidgetTester tester, FinanceDatabase db, String pk) =>
+      dbRun(tester, () => db.getTransactionFromPk(pk));
+
+  // The titles of the snackbar on screen and of the ones waiting behind it.
+  List<String> snackbarTitles() =>
+      [for (var message in snackbarKey.currentState!.currentQueue) message.title];
+
+  // Runs `change` and returns how many times it refreshes an open list of transactions. The list
+  // listens outside the fake clock, where its query can't hold up the writes of `change`.
+  Future<int> refreshes(
+      WidgetTester tester, FinanceDatabase db, Future<void> Function() change) async {
+    int count = 0;
+    late StreamSubscription<List<Transaction>> subscription;
+    await dbRun(tester, () async {
+      subscription = db.select(db.transactions).watch().listen((_) => count++);
+      await Future.delayed(const Duration(milliseconds: 100));
+    });
+    count = 0;
+    await change();
+    await settle(tester);
+    await dbRun(tester, () => subscription.cancel());
+    return count;
+  }
+
+  testWidgets("a payment and a skip each refresh the lists once and show one snackbar",
+      (tester) async {
+    FinanceDatabase db = await openWithLegs(tester);
+    Transaction due = await read(tester, db, "out");
+    expect(await refreshes(tester, db, () => dbRun(tester, () => markAsPaid(transaction: due))), 1);
+    expect(snackbarTitles(), ["Paid: Savings"]);
+    await dismissSnackbars(tester);
+    due = await read(tester, db, "out::predict::1");
+    expect(
+        await refreshes(tester, db, () => dbRun(tester, () => markAsSkipped(transaction: due))), 1);
+    expect(snackbarTitles(), hasLength(1));
+    await dismissSnackbars(tester);
+    List<Transaction> open = await dbRun(
+        tester, () async => (await rows(db, paid: false)).where((t) => !t.skipPaid).toList());
+    expect(open.map((t) => t.transactionPk), ["out::predict::2", "in::predict::2"]);
+    expect(open.first.pairedTransactionFk, "in::predict::2");
+  });
+
+  testWidgets("removing a payment refreshes the lists once", (tester) async {
+    FinanceDatabase db = await openWithLegs(tester);
+    await dbRun(tester, () async => markAsPaid(transaction: await db.getTransactionFromPk("out")));
+    await dismissSnackbars(tester);
+    Transaction paid = await read(tester, db, "out");
+    expect(await refreshes(tester, db, () async {
+      openUnpayPopup(navigatorKey.currentContext!, paid);
+      await settle(tester);
+      await tester.tap(find.text("Remove").last);
+    }), 1);
+    expect((await read(tester, db, "out")).paid, isFalse);
+  });
+
+  testWidgets("a payment that fails changes neither leg", (tester) async {
+    FinanceDatabase db = await openWithLegs(tester);
+    await dbRun(tester, () async {
+      await db.customStatement("CREATE TRIGGER refuse BEFORE INSERT ON transactions "
+          "WHEN NEW.transaction_pk = 'out::predict::1' BEGIN SELECT RAISE(ABORT, 'refused'); END");
+      Transaction due = await db.getTransactionFromPk("out");
+      await expectLater(markAsPaid(transaction: due), throwsA(anything));
+      List<Transaction> all = await db.select(db.transactions).get();
+      expect({for (Transaction t in all) t.transactionPk: t.paid}, {"in": false, "out": false});
+    });
+    expect(snackbarTitles(), isEmpty);
+  });
+
+  testWidgets("a second snackbar says that the other leg's series ended", (tester) async {
+    FinanceDatabase db = await openWithLegs(tester, incomingEnds: DateTime(2027, 1, 20));
+    await dbRun(tester, () async => markAsPaid(transaction: await db.getTransactionFromPk("out")));
+    expect(snackbarTitles(), ["Paid: Savings", "End Date Reached"]);
+    await dismissSnackbars(tester);
+  });
+
+  testWidgets("a payment reschedules once, and only the notifications of its legs", (tester) async {
+    tz.initializeTimeZones();
+    RecordingNotifications notifications = RecordingNotifications();
+    FlutterLocalNotificationsPlatform.instance = notifications;
+    int alarmChecks = 0;
+    const MethodChannel alarms = MethodChannel("me.cvjd.cashcaval/alarms");
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(alarms, (call) async {
+      alarmChecks++;
+      return true;
+    });
+    addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(alarms, null));
+    appStateSettings["notificationsUpcomingTransactions"] = true;
+    appStateSettings["confirmUpcomingAmount"] = 0;
+    FinanceDatabase db = await openWithLegs(tester);
+    DateTime now = DateTime.now();
+    await dbRun(tester, () async {
+      await (db.update(db.transactions)).write(TransactionsCompanion(
+          dateCreated: Value(DateTime(now.year, now.month, now.day + 2, 9))));
+      for (int i = 0; i < 10; i++) {
+        await insertLeg(db, "other$i", -5, wallet: "card");
+        await (db.update(db.transactions)..where((t) => t.transactionPk.equals("other$i"))).write(
+            TransactionsCompanion(
+                name: Value("Other $i"),
+                categoryFk: Value("food"),
+                dateCreated: Value(DateTime(now.year, now.month, now.day + 3 + i, 9))));
+      }
+    });
+    setUpcomingNotificationsSoon();
+    await settle(tester);
+    expect(notifications.scheduled, hasLength(12));
+    notifications.clear();
+    alarmChecks = 0;
+
+    openPayPopup(navigatorKey.currentContext!, await read(tester, db, "out"));
+    await settle(tester);
+    await tester.tap(find.text("Pay").last);
+    await settle(tester);
+    await settle(tester);
+    expect(alarmChecks, 1);
+    expect(notifications.cancelled, hasLength(2));
+    expect(notifications.scheduled, hasLength(2));
+    expect(notifications.bodies.values, ["Savings", "Savings"]);
+    expect(notifications.pending, hasLength(12));
+    await dismissSnackbars(tester);
+  });
+}

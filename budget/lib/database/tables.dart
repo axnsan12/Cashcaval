@@ -5249,6 +5249,11 @@ class FinanceDatabase extends _$FinanceDatabase {
         .getSingle();
   }
 
+  Future<Objective?> getObjectiveInstanceOrNull(String objectivePk) {
+    return (select(objectives)..where((t) => t.objectivePk.equals(objectivePk)))
+        .getSingleOrNull();
+  }
+
   // getIsDifferenceOnlyLoan(objective)
   // This defines what a difference only loan can be
   Expression<bool> getIsDifferenceOnlyLoanFromTable($ObjectivesTable o) {
