@@ -1606,12 +1606,13 @@ class FinanceDatabase extends _$FinanceDatabase {
             // Historical exchange rates: the cache of daily rates and a rate fixed per transaction.
             from1000To1001: (m, schema) async {
               await m.createTable(schema.exchangeRates);
-              await m.addColumn(
-                  schema.transactions, schema.transactions.exchangeRate);
-              await m.addColumn(schema.transactions,
-                  schema.transactions.exchangeRateCurrency);
-              await m.addColumn(
-                  schema.transactions, schema.transactions.exchangeRateOrigin);
+              for (GeneratedColumn column in [
+                schema.transactions.exchangeRate,
+                schema.transactions.exchangeRateCurrency,
+                schema.transactions.exchangeRateOrigin,
+              ]) {
+                await _addColumnOnce(m, schema.transactions, column);
+              }
             },
             // Composite transactions: the header table, and the item columns on transactions.
             from1001To1002: (m, schema) async {
@@ -1623,16 +1624,17 @@ class FinanceDatabase extends _$FinanceDatabase {
                 schema.transactions.quantityUnit,
                 schema.transactions.unitPrice,
               ]) {
-                await m.addColumn(schema.transactions, column);
+                await _addColumnOnce(m, schema.transactions, column);
               }
               await createLocalIndexes(schema.entities.whereType<Index>());
             },
             // Linked transactions: the transaction a refund, cashback or reimbursement gives money
             // back for, and how.
             from1002To1003: (m, schema) async {
-              await m.addColumn(
-                  schema.transactions, schema.transactions.linkedTransactionFk);
-              await m.addColumn(schema.transactions, schema.transactions.linkType);
+              await _addColumnOnce(
+                  m, schema.transactions, schema.transactions.linkedTransactionFk);
+              await _addColumnOnce(
+                  m, schema.transactions, schema.transactions.linkType);
               await createLocalIndexes(schema.entities.whereType<Index>());
             },
             // External accounts and merchant rename rules: new tables, and Cashew's notification

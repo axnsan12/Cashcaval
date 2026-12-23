@@ -301,7 +301,7 @@ and adds a row here. The migrations are in
 
 drift writes `user_version` only after the whole upgrade and the work that `beforeOpen` does for it. An
 upgrade that is cut off, such as by a closed app or browser tab, starts again at its first step on a file
-that already has some of the changes. The steps from 1005 on can therefore run twice: `_addColumnOnce`
+that already has some of the changes. The steps from 49 on can therefore run twice: `_addColumnOnce`
 skips a column that exists, and `createTable` a table.
 
 **Import.** `databaseFileProblem` in `tables.dart` reads `user_version` from the SQLite header. A

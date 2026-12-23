@@ -354,10 +354,10 @@ void main() {
   });
 
   // drift stores the version once the upgrade is done, so an upgrade that is cut off runs again on a file
-  // that has some of the changes, under its old version. The steps up to 1005 are released, and those to
-  // 1001, 1002 and 1003 can't run twice.
+  // that has some of the changes, under its old version.
   group('an upgrade that was cut off', () {
-    List<int> repeatableVersions = GeneratedHelper.versions.where((v) => v >= 1005).toList();
+    List<int> repeatableVersions =
+        GeneratedHelper.versions.where((v) => v >= newestCashewSchemaVersion).toList();
 
     Future<void> insertRent(InitializedSchema schema) async => schema.rawDatabase.execute(
         "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, date_created) "

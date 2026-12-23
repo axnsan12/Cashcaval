@@ -153,7 +153,7 @@ flutter test
 
 1. Change the tables in `lib/database/` and add the next schema version after the last one in
    `docs/storage-format.md` §2.5. Never change the migration of a version that was released: add a new
-   version instead.
+   version instead. Making such a step safe to run twice is allowed, when its result stays the same.
 2. Write the migration in `tables.dart`. Make each step safe to run twice, because an upgrade that is cut
    off starts over: add columns with `_addColumnOnce`. Enums are stored by index, so new values go at
    the end. That includes `DeleteLogType` and `UpdateLogType`.
