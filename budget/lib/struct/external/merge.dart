@@ -314,6 +314,11 @@ class MergeFit {
   final bool soft;
 }
 
+// Returns the seconds between two payments when both times are known, to rank pairs of equal cost. A
+// pair without them comes after the others.
+int _timeGap(DateTime a, bool aKnown, DateTime b, bool bKnown) =>
+    aKnown && bKnown ? a.difference(b).inSeconds.abs() : 1 << 30;
+
 int _dayOf(DateTime d) => DateTime.utc(d.year, d.month, d.day).millisecondsSinceEpoch ~/ 86400000;
 
 // Returns the whole days from `a` to `b`, by local calendar date.
@@ -411,7 +416,8 @@ String foundedTransactionKey(MergeRow row) => "e-" + row.pk;
 // Assigns the rows of one import, all from one source, to external transactions (§7.2.2). Rows try
 // `preferred` first (the transactions the import emptied, so their keys, links and decisions
 // stay), then `candidates`. Each pass takes the cheapest pairs first, each row and each transaction
-// once; ties go by row date, row key and transaction key. Rows left over found new transactions.
+// once; ties go to the closest times when both are known, then by row date, row key and transaction
+// key. Rows left over found new transactions.
 List<MergeAssignment> assignBatch(
   List<MergeRow> rows,
   List<MergeCandidate> candidates,
@@ -436,6 +442,10 @@ List<MergeAssignment> assignBatch(
     }
     pairs.sort((a, b) {
       int c = a.$3.compareTo(b.$3);
+      if (c != 0) return c;
+      int gap((MergeRow, MergeCandidate, double) p) => _timeGap(
+          p.$1.eventDate, p.$1.eventTimeKnown, p.$2.values.eventDate, p.$2.values.eventTimeKnown);
+      c = gap(a).compareTo(gap(b));
       if (c != 0) return c;
       c = a.$1.eventDate.compareTo(b.$1.eventDate);
       if (c != 0) return c;
@@ -484,8 +494,9 @@ class ConsolidationMerge {
 
 // Finds the external transactions of one account that describe the same purchase (§7.2.3): pairs
 // that are not merge-locked, share no source, and where every row of the one with fewer rows fits
-// the other. Takes the cheapest pairs first, by the cost of their primary rows. The survivor is the
-// one created first, then the one with the smaller key.
+// the other. Takes the cheapest pairs first, by the cost of their primary rows, and among equal ones
+// the closest times when both are known. The survivor is the one created first, then the one with the
+// smaller key.
 List<ConsolidationMerge> findConsolidations(
   List<ConsolidationEntry> entries,
   MergeContext context,
@@ -532,6 +543,10 @@ List<ConsolidationMerge> findConsolidations(
   }
   pairs.sort((x, y) {
     int c = x.$3.compareTo(y.$3);
+    if (c != 0) return c;
+    int gap((ConsolidationEntry, ConsolidationEntry, double) p) => _timeGap(p.$1.values.eventDate,
+        p.$1.values.eventTimeKnown, p.$2.values.eventDate, p.$2.values.eventTimeKnown);
+    c = gap(x).compareTo(gap(y));
     if (c != 0) return c;
     c = x.$1.pk.compareTo(y.$1.pk);
     return c != 0 ? c : x.$2.pk.compareTo(y.$2.pk);

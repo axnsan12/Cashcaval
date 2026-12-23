@@ -159,6 +159,30 @@ void main() {
     }
   });
 
+  test('equal payments with known times join by closest time', () async {
+    ParsedRow coffee(int hour, int minute, String ref) => ParsedRow(
+          eventDate: DateTime(2026, 11, 4, hour, minute),
+          eventTimeKnown: true,
+          amount: -9.5,
+          counterparty: "CAFE LUNA",
+          sourceId: ref,
+          lineText: ref,
+        );
+    await import(ExternalSourceKind.notification, [
+      for (int hour = 8; hour < 16; hour++) coffee(hour, 10, "n$hour"),
+    ]);
+    await import(ExternalSourceKind.scan, [
+      for (int hour = 15; hour >= 8; hour--) coffee(hour, 11, "a$hour"),
+    ]);
+    List<ExternalTransaction> after = await transactions();
+    expect(after, hasLength(8));
+    for (ExternalTransaction t in after) {
+      List<ExternalSourceRow> rows = await rowsOf(t.externalTransactionPk);
+      expect(rows, hasLength(2));
+      expect(rows.map((r) => r.eventDate.hour).toSet(), hasLength(1));
+    }
+  });
+
   test('example 3: a foreign purchase joins by its original amount, or by the day\'s rate',
       () async {
     for (bool bankKnowsOriginal in [true, false]) {

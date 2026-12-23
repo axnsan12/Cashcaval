@@ -16,10 +16,12 @@ void main() {
           String? groupRef,
           String? kindHint,
           DateTime? booked,
+          (int, int)? time,
           Set<String> rejected = const {}}) =>
       MatchExternal(
         pk: pk,
-        eventDate: DateTime(2026, month, day),
+        eventDate: DateTime(2026, month, day, time?.$1 ?? 0, time?.$2 ?? 0),
+        timeKnown: time != null,
         amount: amount,
         bookingDate: booked,
         displayName: name,
@@ -32,11 +34,14 @@ void main() {
       );
 
   MatchEntry t(String pk, int month, int day, double total, String name,
-          {String wallet = "w", bool composite = false, String note = ""}) =>
+          {String wallet = "w",
+          bool composite = false,
+          String note = "",
+          (int, int) time = (12, 0)}) =>
       MatchEntry(
         key: (composite ? "c:" : "t:") + pk,
         walletPk: wallet,
-        date: DateTime(2026, month, day, 12),
+        date: DateTime(2026, month, day, time.$1, time.$2),
         total: total,
         name: name,
         note: note,
@@ -142,7 +147,7 @@ void main() {
         externals: [x("X", 12, 14, -9.5, name: "Café Luna")],
         entries: [
           t("T1", 12, 14, -9.5, "Cafe Luna"),
-          t("T2", 12, 14, -9.5, "Cafe Luna"),
+          t("T2", 12, 14, -9.5, "Luna"),
         ],
       ));
       expect(result["X"]!.kind, ExternalMatchKind.suggested);
@@ -156,6 +161,91 @@ void main() {
       expect(outcome.pass, 2);
       expect(single(x("X", 11, 23, -52.1), t("T", 11, 10, -52.1, "Telco")).kind,
           ExternalMatchKind.none);
+    });
+  });
+
+  group("identical payments", () {
+    Map<String, String?> links(List<MatchExternal> externals, List<MatchEntry> entries) => {
+          for (MapEntry<String, MatchOutcome> o
+              in runMatching(MatchInput(account: current, externals: externals, entries: entries))
+                  .entries)
+            o.key: o.value.kind == ExternalMatchKind.autoLinked ? o.value.entryKey : null,
+        };
+
+    test("as many entries as bank rows link one to one, by closest time", () {
+      expect(
+        links([
+          x("X1", 12, 4, -9.5, name: "Café Luna", time: (8, 10)),
+          x("X2", 12, 4, -9.5, name: "Café Luna", time: (16, 55)),
+          x("X3", 12, 4, -9.5, name: "Café Luna", time: (12, 30)),
+        ], [
+          t("A", 12, 4, -9.5, "Café Luna", time: (17, 0)),
+          t("B", 12, 4, -9.5, "Café Luna", time: (12, 20)),
+          t("C", 12, 4, -9.5, "Café Luna", time: (8, 12)),
+        ]),
+        {"X1": "t:C", "X2": "t:A", "X3": "t:B"},
+      );
+    });
+
+    test("without times they still link one to one", () {
+      Map<String, String?> result = links([
+        x("X1", 12, 4, -9.5, name: "Café Luna"),
+        x("X2", 12, 4, -9.5, name: "Café Luna"),
+      ], [
+        t("A", 12, 4, -9.5, "Café Luna"),
+        t("B", 12, 4, -9.5, "Café Luna"),
+      ]);
+      expect(result, {"X1": "t:A", "X2": "t:B"});
+    });
+
+    test("a bank row dated a day later takes the entry that is left", () {
+      expect(
+        links([
+          x("X1", 12, 4, -9.5, name: "Café Luna"),
+          x("X2", 12, 5, -9.5, name: "Café Luna"),
+        ], [
+          t("A", 12, 4, -9.5, "Café Luna", time: (8, 12)),
+          t("B", 12, 4, -9.5, "Café Luna", time: (16, 57)),
+        ]),
+        {"X1": "t:A", "X2": "t:B"},
+      );
+    });
+
+    test("with more bank rows than entries, only the surplus stays unlinked", () {
+      expect(
+        links([
+          x("X1", 12, 4, -9.5, name: "Café Luna", time: (8, 10)),
+          x("X2", 12, 4, -9.5, name: "Café Luna", time: (16, 55)),
+        ], [
+          t("A", 12, 4, -9.5, "Café Luna", time: (16, 57)),
+        ]),
+        {"X1": null, "X2": "t:A"},
+      );
+    });
+
+    test("an entry between two days of equal payments stays a suggestion", () {
+      expect(
+        links([
+          x("X1", 12, 4, -9.5, name: "Café Luna"),
+          x("X2", 12, 6, -9.5, name: "Café Luna"),
+        ], [
+          t("A", 12, 5, -9.5, "Café Luna"),
+        ]),
+        {"X1": null, "X2": null},
+      );
+    });
+
+    test("equal amounts of two merchants are not identical", () {
+      expect(
+        links([
+          x("X1", 12, 4, -20, name: "Luna Bar"),
+          x("X2", 12, 4, -20, name: "Luna Shop"),
+        ], [
+          t("A", 12, 4, -20, "Luna"),
+          t("B", 12, 4, -20, "Luna"),
+        ]),
+        {"X1": null, "X2": null},
+      );
     });
   });
 

@@ -1113,6 +1113,7 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
     ReviewEntry? entry = await pickDuplicate("review-link-one-title".tr());
     if (entry == null) return;
     await linkExternal(database, pk, entry.ref);
+    await dismissConflict(database, pk, card.kind);
     reviewSnackbar("review-linked".tr(), description: entry.resolved.name);
   }
 

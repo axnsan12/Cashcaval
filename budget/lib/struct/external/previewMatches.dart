@@ -82,6 +82,7 @@ Future<StatementPreviewMatches> previewMatches(
           MatchExternal(
             pk: "row-$i",
             eventDate: rows[i].eventDate,
+            timeKnown: rows[i].eventTimeKnown,
             amount: rows[i].amount,
             bookingDate: rows[i].bookingDate,
             displayName: rows[i].counterparty == null ? null : fallbackMerchantName(rows[i].counterparty!),

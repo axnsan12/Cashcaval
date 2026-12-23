@@ -5,6 +5,7 @@ scans, and matches it with the user's own transactions. Status: parts EA1–EA10
 
 - API sources, such as Splitwise and brokers (EA11, §5.4). Add Source lists them as "Coming later".
 - The renewal banner on the account card, and the notice that rows may be missing after a lapse (§5.4).
+- The conflict "Possible duplicate from the bank" (§7.3, §7.4.6): nothing raises it yet.
 - Fetches from Enable Banking are not marked as complete imports. "Not confirmed by the bank" (§7.7) therefore
   never shows, and the balance check doesn't rely on the days they cover.
 
@@ -796,7 +797,7 @@ the transfer's title and note.
 | Sources disagree | Two source rows of one external transaction differ beyond rounding. Booked data wins | Dismiss; Split sources |
 | Cashcaval transaction deleted | The linked entry is gone: a deleted transaction or composite | Add again; Link to another; Ignore |
 | Group doesn't add up | Several external transactions link to one Cashcaval entry, and their sum differs from its total | Edit the amount; Unlink one |
-| Possible duplicate in Cashcaval | Two Cashcaval entries fit one bank row exactly | Delete one; Link one and keep both |
+| Possible duplicate in Cashcaval | More Cashcaval entries with one name fit exactly on a day than there are bank rows for them. Only the entries left over count, each on the bank row closest in time. As many equal entries as bank rows are no conflict | Delete one; Link one and keep both |
 
 **Matched** (EA-29): links the engine made in the last 14 days, newest first, each with "Undo". This
 is where the user spot-checks automatic links.
@@ -808,7 +809,8 @@ Undo and Unlink add the entry to `rejectedEntryRefs`; when it was the link, the 
 `rejected` and the row returns to the queue. Ignore writes `ignored` with the optional reason, and
 Mark void writes `ignored` with the note "void". Keep mine sets `acceptedDifference`; Keep and
 Dismiss set the conflict's bit in `dismissedConflicts`; keeping an automatic link's conflict turns
-the link into a `confirmed` decision, so the dismissal stays with it. "Ignore everything before this
+the link into a `confirmed` decision, so the dismissal stays with it. Link one and keep both writes
+`confirmed` and sets the bit too, so the kept entry doesn't move on to another equal bank row. "Ignore everything before this
 date" moves the account's Match from.
 
 **Gemini's suggestions** (EA-46). From Unmatched ("Ask Gemini") or from a balance check that no
@@ -1690,8 +1692,8 @@ The rows of one import come from one source.
 2. Keep the pairs where `fits` holds. Cost = |date gap in days| + |amount gap| / 100 − 3 × similarity
    The amount gap is 0 for original-amount matches and the converted gap for
    soft ones.
-3. Sort by cost, then by row date, row key and external transaction key. Take pairs greedily: each
-   row once, each external transaction once.
+3. Sort by cost, then by the time between the two when both times are known, then by row date, row key
+   and external transaction key. Take pairs greedily: each row once, each external transaction once.
 4. Each row left over founds a new external transaction with primary key `"e-" + row.pk` and
    `dateCreated = row.firstSeen`.
 5. Recompute the merged values of every external transaction the batch touched (§7.2.4).
@@ -1705,7 +1707,7 @@ Runs after each import, and after each sync that brought external rows, on which
    survive a re-upload.
 2. Find pairs of external transactions in one account that are not merge-locked, share no source,
    and where every row of the one with fewer rows fits the other. Rank the pairs by the cost of their
-   primary rows and take them greedily, cheapest first.
+   primary rows, then as in §7.2.2, and take them greedily, cheapest first.
 3. Merge each pair. The survivor is the one created first, then the one with the smaller key. Rows
    move to the survivor. A decision moves only when the survivor has none. When both have different
    decisions, the survivor's stays and the queue shows a "Sources disagree" conflict that names the
@@ -1774,7 +1776,9 @@ GMBH, INC).
 #### 7.4.2 Passes
 
 Each pass uses a Cashcaval entry at most once. Within a pass the cheapest pair wins, with cost =
-|gap| + |amount gap| / 100 − 3 × similarity. Ties go by external date, then key.
+|gap| + |amount gap| / 100 − 3 × similarity. Ties go to the entry closest to the payment's time when that
+is known, then by external date, then key. Identical payments therefore pair one to one, each with the
+entry nearest to it.
 
 | # | Rule | Gap window | Output kind |
 |---|---|---|---|
@@ -1803,7 +1807,10 @@ A pass-1 pair is linked without asking when all of these hold:
 - similarity ≥ 0.5, or the Cashcaval title equals the display name, ignoring case;
 - it is unique: no other pass-1 candidate of this external transaction costs less than the pair's
   cost plus 1.0, and no other external transaction that could take this Cashcaval transaction does
-  either.
+  either. A competitor that is identical doesn't count: another Cashcaval entry with the same name, or
+  another external transaction of the same merchant, for the same amount. It must be of the same day,
+  or the pass must have paired it elsewhere at least as well. Which of two identical payments goes with
+  which of two identical entries makes no difference.
 
 Everything else is a suggestion. Groups are never linked automatically.
 
@@ -1865,7 +1872,7 @@ into `dismissedConflicts`.
 | 2 | Sources disagree | `sourcesDisagree` is set |
 | 3 | Cashcaval transaction deleted | The decision names an entry that `resolveEntry` no longer finds |
 | 4 | Group doesn't add up | Several external transactions link to one Cashcaval entry, and their sum differs from its total |
-| 5 | Possible duplicate in Cashcaval | Two Cashcaval entries with the same name are pass-1 candidates at gap 0 for one external transaction |
+| 5 | Possible duplicate in Cashcaval | Cashcaval entries with the same name and the exact amount, on the external transaction's day, that no external transaction accounts for: none links them, and the engine proposes them to none whose name partly agrees, or agrees as well. The conflict shows once per entry left over, on the external transaction closest in time that is unlinked or linked automatically |
 | 6 | Possible duplicate from the bank | §7.3, PSD2 booked |
 
 ### 7.5 Balance reconciliation
@@ -1978,6 +1985,12 @@ CAFE LUNA. Nov 5: PSD2 rows P2 and P3, both −9.50, event date Nov 4.
 - N2 founds E2. N3 cannot join E2, which already has a notification row, so it founds E3.
 - P2 and P3 each fit E2 and E3 at the same cost (−3.0). The tie goes by row key and external key, so
   each joins a different one, and every device picks the same pairs.
+- The user typed both coffees as "Café Luna", at 08:12 and 08:56. Each fits E2 and E3 at the same cost,
+  so the closest times decide: 08:12 goes with E2 and 08:56 with E3. The competitors are identical, so
+  both link automatically (§7.4.3), and neither is a conflict.
+- A third "Café Luna" −9.50 in Cashcaval at 08:58 has no bank row left. E3, the closest in time, shows
+  "Possible duplicate in Cashcaval" with the entries of 08:56 and 08:58. E2 shows nothing.
+- If only one coffee had been typed, at 08:56, it would link to E3, and E2 would wait under Unmatched.
 - If only P2 had come (the second payment declined), E3 would keep its notification row alone. Once a
   complete import covers Nov 9 (Nov 4 plus 5 days), E3 shows "Not confirmed by the bank".
 

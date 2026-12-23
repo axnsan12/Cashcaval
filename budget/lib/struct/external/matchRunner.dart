@@ -155,6 +155,7 @@ Future<MatchInput?> loadMatchInput(FinanceDatabase db, String accountPk, {DateTi
         MatchExternal(
           pk: x.externalTransactionPk,
           eventDate: x.eventDate,
+          timeKnown: x.eventTimeKnown,
           amount: x.amount,
           bookingDate: x.bookingDate,
           displayName: x.displayName,

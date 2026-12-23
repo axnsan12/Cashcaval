@@ -6,7 +6,9 @@ import 'package:budget/struct/external/entryCallbacks.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matchRunner.dart';
+import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/struct/external/statementRates.dart' show linkOf;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -165,7 +167,112 @@ void main() {
       await f.run();
       ReviewQueue queue = await loadReviewQueue(f.db, f.account);
       expect(queue.conflicts.single.kind, ExternalConflict.duplicateInCashcaval);
-      expect(queue.conflicts.single.duplicates, hasLength(2));
+      expect(queue.conflicts.single.duplicates.map((e) => e.key), ["t:f1", "t:f2"]);
+    });
+
+    group("identical payments", () {
+      ParsedRow coffee(int hour, int minute) =>
+          MatchingFixture.row(DateTime(2026, 12, 4, hour, minute), -9.5, "CAFE LUNA")
+            ..eventTimeKnown = true;
+      Future<void> typed(String pk, int hour, int minute, {String name = "Cafe Luna"}) =>
+          f.cashcaval(pk, name, -9.5, DateTime(2026, 12, 4, hour, minute));
+      Future<Map<int, String?>> linksByHour() async => {
+            for (ExternalTransaction x in await f.db.select(f.db.externalTransactions).get())
+              x.eventDate.hour: (await linkOf(f.db, x.externalTransactionPk))?.key,
+          };
+
+      test("two on each side pair one to one, and none is a conflict", () async {
+        await f.notify([coffee(8, 10), coffee(16, 55)]);
+        await typed("late", 16, 57);
+        await typed("early", 8, 12);
+        await f.run();
+        expect(await linksByHour(), {8: "t:early", 16: "t:late"});
+        ReviewQueue queue = await loadReviewQueue(f.db, f.account);
+        expect(queue.conflicts, isEmpty);
+        expect(queue.badgeCount, 0);
+        expect(queue.matched, hasLength(2));
+      });
+
+      test("matches stored as suggestions show no conflict before the engine runs", () async {
+        await f.notify([coffee(8, 10), coffee(16, 55)]);
+        await typed("a", 8, 12);
+        await typed("b", 16, 57);
+        List<ExternalTransaction> rows = await f.db.select(f.db.externalTransactions).get();
+        for (int i = 0; i < 2; i++) {
+          await f.db.into(f.db.externalMatches).insertOnConflictUpdate(ExternalMatchesCompanion.insert(
+                externalTransactionFk: rows[i].externalTransactionPk,
+                externalAccountFk: f.accountPk,
+                kind: ExternalMatchKind.suggested,
+                entryRef: Value(CashcavalEntryRef(transactionPk: ["a", "b"][i])),
+                pass: const Value(1),
+                cost: const Value(-3),
+                reason: const Value("gap=0;sim=1.00;names=equal"),
+                dateTimeModified: Value(DateTime(2026, 12, 4)),
+              ));
+        }
+        ReviewQueue queue = await loadReviewQueue(f.db, f.account);
+        expect(queue.conflicts, isEmpty);
+        expect(queue.suggested, hasLength(2));
+      });
+
+      test("they stay suggestions without conflicts when nothing links automatically", () async {
+        await f.db.externalAccountsDao.updateAccount(f.account.copyWith(autoLink: false));
+        f.account = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
+        await f.notify([coffee(8, 10), coffee(16, 55)]);
+        await typed("a", 8, 12, name: "Coffee");
+        await typed("b", 16, 57, name: "Coffee");
+        await f.run();
+        ReviewQueue queue = await loadReviewQueue(f.db, f.account);
+        expect(queue.conflicts, isEmpty);
+        expect(queue.suggested.map((c) => c.entry!.key), unorderedEquals(["t:a", "t:b"]));
+      });
+
+      test("one entry too many is the only conflict, on the closest bank row", () async {
+        await f.notify([coffee(8, 10), coffee(16, 55)]);
+        await typed("early", 8, 12);
+        await typed("late", 16, 57);
+        await typed("twice", 17, 10);
+        await f.run();
+        ReviewQueue queue = await loadReviewQueue(f.db, f.account);
+        ConflictCard card = queue.conflicts.single;
+        expect(card.kind, ExternalConflict.duplicateInCashcaval);
+        expect(card.row.x.eventDate.hour, 16);
+        expect(card.duplicates.map((e) => e.key), ["t:late", "t:twice"]);
+
+        // Keeping both settles it, and the entry doesn't move on to the other bank row.
+        await linkExternal(f.db, card.row.pk, card.duplicates.first.ref);
+        await dismissConflict(f.db, card.row.pk, card.kind);
+        expect((await loadReviewQueue(f.db, f.account)).conflicts, isEmpty);
+
+        // Without the keep, deleting the entry settles it too.
+        await f.db.deleteTransaction("twice");
+        await f.run();
+        expect((await loadReviewQueue(f.db, f.account)).badgeCount, 0);
+      });
+
+      test("a bank row too many is unmatched, not a conflict", () async {
+        await f.notify([coffee(8, 10), coffee(12, 30), coffee(16, 55)]);
+        await typed("early", 8, 12);
+        await typed("late", 16, 57);
+        await f.run();
+        ReviewQueue queue = await loadReviewQueue(f.db, f.account);
+        expect(queue.conflicts, isEmpty);
+        expect(queue.unmatched.single.x.eventDate.hour, 12);
+      });
+
+      test("an entry that only another merchant's row could take is still a duplicate", () async {
+        await f.notify([
+          coffee(8, 10),
+          MatchingFixture.row(DateTime(2026, 12, 4, 9), -9.5, "ZIPRIDE *TRIP"),
+        ]);
+        await typed("a", 8, 12);
+        await typed("b", 8, 20);
+        await f.run();
+        ReviewQueue queue = await loadReviewQueue(f.db, f.account);
+        ConflictCard card = queue.conflicts.single;
+        expect(card.row.x.counterparty, "CAFE LUNA");
+        expect(card.duplicates.map((e) => e.key), ["t:a", "t:b"]);
+      });
     });
   });
 

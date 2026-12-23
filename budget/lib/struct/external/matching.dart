@@ -49,6 +49,7 @@ class MatchExternal {
   const MatchExternal({
     required this.pk,
     required this.eventDate,
+    this.timeKnown = false,
     required this.amount,
     this.bookingDate,
     this.displayName,
@@ -61,6 +62,8 @@ class MatchExternal {
   });
   final String pk;
   final DateTime eventDate;
+  // Whether eventDate holds the time of the payment, not only its day.
+  final bool timeKnown;
   final double? amount;
   final DateTime? bookingDate;
   final String? displayName;
@@ -290,6 +293,11 @@ class _Pair {
   final double amountGap;
   final double cost;
 
+  // The seconds between the payment and the entry, for pairs of equal cost. Pairs without a known
+  // payment time come after the others.
+  int get timeGap =>
+      x.timeKnown ? e.date.difference(x.eventDate).inSeconds.abs() : 1 << 30;
+
   MatchReason get reason => MatchReason(
         gap: gap,
         similarity: similarity,
@@ -301,11 +309,23 @@ class _Pair {
 int _comparePairs(_Pair a, _Pair b) {
   int byCost = a.cost.compareTo(b.cost);
   if (byCost != 0) return byCost;
+  int byTime = a.timeGap.compareTo(b.timeGap);
+  if (byTime != 0) return byTime;
   int byDate = a.x.eventDate.compareTo(b.x.eventDate);
   if (byDate != 0) return byDate;
   int byKey = a.x.pk.compareTo(b.x.pk);
   return byKey != 0 ? byKey : a.e.key.compareTo(b.e.key);
 }
+
+// Whether two external transactions show the same merchant.
+bool _sameMerchant(MatchExternal a, MatchExternal b) {
+  String name(MatchExternal x) => (x.displayName ?? x.counterparty ?? "").trim().toLowerCase();
+  if (name(a).isNotEmpty && name(a) == name(b)) return true;
+  return (a.merchantKey ?? "").isNotEmpty && a.merchantKey == b.merchantKey;
+}
+
+bool _sameName(MatchEntry a, MatchEntry b) =>
+    a.name.trim().toLowerCase() == b.name.trim().toLowerCase();
 
 class _Engine {
   _Engine(this.input)
@@ -355,15 +375,33 @@ class _Engine {
     return taken;
   }
 
+  // Whether `rival`, which shares a row with the pair `p`, pairs the other row of `p` with an
+  // identical one: the same merchant or name, and the same amount, which every pass-1 pair has.
+  // Swapping identical rows changes nothing, so such a rival leaves no doubt when both rows are of
+  // one day, or when the pass paired the rival's row elsewhere at least as well.
+  bool interchangeable(_Pair rival, _Pair p, List<_Pair> taken) {
+    bool sameExternal = rival.x.pk == p.x.pk;
+    if (sameExternal ? !_sameName(rival.e, p.e) : !_sameMerchant(rival.x, p.x)) return false;
+    int days = sameExternal
+        ? dayGap(rival.e.date, p.e.date)
+        : dayGap(rival.x.eventDate, p.x.eventDate);
+    return days == 0 ||
+        taken.any((t) =>
+            (sameExternal ? t.e.key == rival.e.key : t.x.pk == rival.x.pk) && t.cost <= rival.cost);
+  }
+
   // Whether a pass-1 pair is linked without asking (§7.4.3). `pairs` are every pass-1 candidate
-  // pair, before assignment.
-  bool automatic(_Pair p, List<_Pair> pairs) {
+  // pair, before assignment, and `taken` the pairs that the pass chose.
+  bool automatic(_Pair p, List<_Pair> pairs, List<_Pair> taken) {
     if (!input.account.autoLink) return false;
     if (p.gap < autoLinkEarliestGap || p.gap > autoLinkLatestGap) return false;
     if (p.similarity < autoLinkSimilarity && !p.namesEqual) return false;
     double limit = p.cost + autoLinkMargin;
     return !pairs.any((o) =>
-        o != p && (o.x.pk == p.x.pk || o.e.key == p.e.key) && o.cost < limit);
+        o != p &&
+        (o.x.pk == p.x.pk || o.e.key == p.e.key) &&
+        o.cost < limit &&
+        !interchangeable(o, p, taken));
   }
 
   void record(_Pair p, ExternalMatchKind kind, int pass) {
@@ -392,8 +430,9 @@ class _Engine {
 
     // Pass 1: exact amount, near.
     List<_Pair> near = exactPairs(exactNearDays);
-    for (_Pair p in greedy([...near])) {
-      record(p, automatic(p, near) ? ExternalMatchKind.autoLinked : ExternalMatchKind.suggested, 1);
+    List<_Pair> nearest = greedy([...near]);
+    for (_Pair p in nearest) {
+      record(p, automatic(p, near, nearest) ? ExternalMatchKind.autoLinked : ExternalMatchKind.suggested, 1);
     }
 
     // Pass 2: exact amount, far.

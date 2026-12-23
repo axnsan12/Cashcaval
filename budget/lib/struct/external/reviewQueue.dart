@@ -6,7 +6,7 @@ import 'package:budget/struct/compositeTransactions.dart'
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
-import 'package:budget/struct/external/matching.dart' show MatchReason;
+import 'package:budget/struct/external/matching.dart' show MatchReason, autoLinkSimilarity;
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:budget/struct/external/statementRates.dart';
 import 'package:budget/struct/renameRules.dart' show looksLikePerson;
@@ -86,7 +86,7 @@ class ConflictCard {
   final ReviewEntry? entry;
   // Group doesn't add up: the external transactions linked to the entry.
   final List<ReviewRow> groupRows;
-  // Possible duplicate in Cashcaval: the entries that fit.
+  // Possible duplicate in Cashcaval: the entry that is this row's, then those left over.
   final List<ReviewEntry> duplicates;
 }
 
@@ -132,9 +132,11 @@ Future<ReviewEntry?> _entry(FinanceDatabase db, CashcavalEntryRef? ref, Map<Stri
 }
 
 // Returns the Cashcaval entries of the wallet with the bank row's exact amount on its event day.
-Future<List<ReviewEntry>> _sameDayEntries(
-    FinanceDatabase db, ExternalAccount account, ExternalTransaction x, int decimals,
-    Map<String, ReviewEntry?> cache) async {
+Future<List<ReviewEntry>> _sameDayEntries(FinanceDatabase db,
+    {required ExternalAccount account,
+    required ExternalTransaction x,
+    required int decimals,
+    required Map<String, ReviewEntry?> cache}) async {
   if (x.amount == null) return [];
   DateTime day = _day(x.eventDate);
   List<Transaction> rows = await (db.select(db.transactions)
@@ -154,6 +156,97 @@ Future<List<ReviewEntry>> _sameDayEntries(
     if (!seen.add(entryKey(ref))) continue;
     ReviewEntry? entry = await _entry(db, ref, cache);
     if (entry != null && (entry.resolved.total - x.amount!).abs() < unit) found.add(entry);
+  }
+  return found;
+}
+
+// How well the names of a match agree, from 0 to 1.
+double _nameFit(ExternalMatch? match) {
+  MatchReason reason = MatchReason.decode(match?.reason);
+  return reason.namesEqual ? 1 : reason.similarity ?? 0;
+}
+
+// Returns the external transactions with a possible duplicate in Cashcaval, each with the entries that
+// fit it (§7.4.6): its own entry, and the ones that no other external transaction accounts for. Another
+// one accounts for an entry when it links it, or when the engine proposes the entry to it and the names
+// partly agree, or agree as well as here. Identical payments on both sides therefore pair one to one,
+// and only the entries left over count. Each of those shows on one external transaction, the closest
+// in time.
+Future<Map<String, List<ReviewEntry>>> _possibleDuplicates(
+    FinanceDatabase db,
+    AccountLinkState state,
+    List<ExternalTransaction> current,
+    int decimals,
+    Map<String, ReviewEntry?> cache) async {
+  ExternalMatch? proposalOf(String pk) {
+    ExternalMatch? m = state.matches[pk];
+    if (m == null || !m.kind.isSuggestion || decisionSettles(state.decisions[pk])) return null;
+    return m;
+  }
+
+  // For each entry, how well the external transactions that take it fit it. A link always counts.
+  Map<String, Map<String, double>> takers = {};
+  void take(String key, String pk, double fit) => takers.putIfAbsent(key, () => {})[pk] = fit;
+  for (String pk in state.transactions.keys) {
+    EffectiveLink? link = state.links[pk];
+    if (link != null) {
+      take(link.key, pk, double.infinity);
+      continue;
+    }
+    ExternalMatch? m = proposalOf(pk);
+    if (m == null) continue;
+    if (m.entryRef != null) take(entryKey(m.entryRef!), pk, _nameFit(m));
+    for (String key in m.entryRefs ?? const []) {
+      take(key, pk, _nameFit(m));
+    }
+  }
+
+  Map<String, ReviewEntry> own = {};
+  Map<String, (ReviewEntry, List<ExternalTransaction>)> leftOver = {};
+  for (ExternalTransaction x in current) {
+    String pk = x.externalTransactionPk;
+    ExternalMatchDecision? decision = state.decisions[pk];
+    EffectiveLink? link = state.links[pk];
+    if (decision?.kind == ExternalDecisionKind.ignored) continue;
+    // A link that the user made is settled. After Link One and Keep Both it still stands for the
+    // entries that the user kept, so they don't move on to another external transaction.
+    if (link != null &&
+        link.origin != LinkOrigin.automatic &&
+        !conflictDismissed(decision, ExternalConflict.duplicateInCashcaval)) {
+      continue;
+    }
+    ExternalMatch? proposal = proposalOf(pk);
+    String? ownKey = link?.key ?? (proposal?.entryRef == null ? null : entryKey(proposal!.entryRef!));
+    double fit = min(_nameFit(state.matches[pk]), autoLinkSimilarity);
+    List<String> rejected = decision?.rejectedEntryRefs ?? const [];
+    bool takenElsewhere(String key) =>
+        takers[key]?.entries.any((t) => t.key != pk && t.value >= fit) ?? false;
+    Map<String, List<ReviewEntry>> byName = {};
+    List<ReviewEntry> sameDay = await _sameDayEntries(db,
+        account: state.account, x: x, decimals: decimals, cache: cache);
+    for (ReviewEntry e in sameDay) {
+      if (e.key != ownKey && (rejected.contains(e.key) || takenElsewhere(e.key))) continue;
+      byName.putIfAbsent(e.resolved.name.trim().toLowerCase(), () => []).add(e);
+    }
+    List<ReviewEntry>? twins = byName.values
+        .where((list) => list.length >= 2 && (ownKey == null || list.any((e) => e.key == ownKey)))
+        .firstOrNull;
+    if (twins == null) continue;
+    ReviewEntry mine = twins.firstWhere((e) => e.key == ownKey, orElse: () => twins.first);
+    own[pk] = mine;
+    for (ReviewEntry e in twins) {
+      if (e.key != mine.key) leftOver.putIfAbsent(e.key, () => (e, [])).$2.add(x);
+    }
+  }
+
+  Map<String, List<ReviewEntry>> found = {};
+  for ((ReviewEntry, List<ExternalTransaction>) entry in leftOver.values) {
+    int gap(ExternalTransaction x) => x.eventTimeKnown
+        ? x.eventDate.difference(entry.$1.resolved.date).inSeconds.abs()
+        : 1 << 30;
+    ExternalTransaction closest = entry.$2.reduce((a, b) => gap(b) < gap(a) ? b : a);
+    String pk = closest.externalTransactionPk;
+    found.putIfAbsent(pk, () => [own[pk]!]).add(entry.$1);
   }
   return found;
 }
@@ -195,6 +288,9 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
       return byDate != 0 ? byDate : a.externalTransactionPk.compareTo(b.externalTransactionPk);
     });
 
+  Map<String, List<ReviewEntry>> duplicates =
+      await _possibleDuplicates(db, state, current, decimals, cache);
+
   // Conflicts first: a row with one leaves Suggested and Unmatched.
   List<ConflictCard> conflicts = [];
   Set<String> inConflict = {};
@@ -232,17 +328,10 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
     if (x.sourcesDisagree) {
       raise(ConflictCard(kind: ExternalConflict.sourcesDisagree, row: row, entry: linked));
     }
-    // Possible duplicate in Cashcaval: two entries with the same name fit exactly on the same day.
-    if (row.link == null || row.link!.origin == LinkOrigin.automatic) {
-      List<ReviewEntry> sameDay = await _sameDayEntries(db, account, x, decimals, cache);
-      Map<String, List<ReviewEntry>> byName = {};
-      for (ReviewEntry e in sameDay) {
-        byName.putIfAbsent(e.resolved.name.trim().toLowerCase(), () => []).add(e);
-      }
-      List<ReviewEntry>? twins = byName.values.where((list) => list.length >= 2).firstOrNull;
-      if (twins != null) {
-        raise(ConflictCard(kind: ExternalConflict.duplicateInCashcaval, row: row, duplicates: twins));
-      }
+    // Possible duplicate in Cashcaval: more entries fit exactly than there are bank rows for them.
+    if (duplicates[row.pk] case List<ReviewEntry> entries) {
+      raise(ConflictCard(
+          kind: ExternalConflict.duplicateInCashcaval, row: row, duplicates: entries));
     }
   }
   // Group doesn't add up: several external transactions link one entry and their sum differs.
