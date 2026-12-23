@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/geminiSettingsPage.dart';
 import 'package:budget/pages/promptPreviewPage.dart';
+import 'package:budget/struct/gemini/geminiClient.dart';
 import 'package:budget/struct/gemini/geminiPrompts.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/gemini/geminiSettings.dart';
@@ -14,6 +17,7 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:sliding_sheet/sliding_sheet.dart';
 
 // A switch on the Ask Gemini sheet that changes what is sent, such as sharing category names.
 class GeminiSendOption {
@@ -33,16 +37,64 @@ class GeminiSendOption {
 Map<String, bool> _initialOptions(List<GeminiSendOption> options) =>
     {for (GeminiSendOption option in options) option.key: option.initialValue};
 
-// Shows the Ask Gemini sheet for the request that `buildRequest` returns, and rebuilds it when the
-// user flips an option. Returns the request to send once the user presses Send, or null when the
-// user cancels. The first Send of a kind on this device records consent for that kind.
+// What asking Gemini gave: the request that Gemini answered, as the user left it on the sheet, and what
+// `send` made of the answer.
+class GeminiAnswer<T> {
+  const GeminiAnswer({required this.request, required this.value});
+
+  final GeminiRequest request;
+  final T value;
+}
+
+// Why a request failed, as the Ask Gemini sheet shows it, with one button at most.
+class GeminiSheetError {
+  const GeminiSheetError({
+    this.title,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  // The sheet's `failedTitle` without it.
+  final String? title;
+  final String message;
+  final String? actionLabel;
+  // Runs with the sheet's context, so it can close the sheet or open a page over it.
+  final void Function(BuildContext context)? onAction;
+}
+
+// Sends a request that the user confirmed. It keeps nothing of an answer once `cancellation` is
+// cancelled.
+typedef GeminiSend<T> = Future<T> Function(
+    GeminiRequest request, GeminiCancellation cancellation);
+
+// How long a request runs before the sheet counts its seconds.
+const Duration geminiCountAfter = Duration(seconds: 3);
+
+// How long a request runs before the sheet says that it takes longer than usual.
+const Duration geminiSlowAfter = Duration(seconds: 15);
+
+// Shows the Ask Gemini sheet for the request that `buildRequest` returns, and rebuilds the request when
+// the user flips an option. Send calls `send` while the sheet stays open and shows `askingTitle` with
+// a progress bar and Cancel. Returns the answer once `send` completes, or null when the user closes
+// the sheet. The first Send of a kind on this device records consent for that kind.
+//
+// When `send` throws, the sheet is back as it was before Send, with the error on it, so nothing the user
+// picked is lost. Cancel and Back stop the request and do the same without an error. A swipe or a tap
+// outside changes nothing while the request runs. `describeError` returns the error to show, or null
+// for Gemini's own message.
 //
 // When the user earlier chose "Don't ask again" for this kind (only offered with
-// `offerDontAskAgain`), returns the request without showing the sheet: the button that started the
-// request is then the user's go-ahead.
-Future<GeminiRequest?> confirmGeminiRequest(
+// `offerDontAskAgain`), the request goes out at once: the button that started the request is then the
+// user's go-ahead. The sheet's list shows only when that request fails or is cancelled.
+Future<GeminiAnswer<T>?> askGemini<T>(
   BuildContext context, {
   required GeminiRequest Function(Map<String, bool> options) buildRequest,
+  required GeminiSend<T> send,
+  required String askingTitle,
+  required String askingDescription,
+  String? failedTitle,
+  GeminiSheetError? Function(Object error, GeminiRequest request)? describeError,
   String? subtitle,
   String? instructionsSummary,
   String? attachmentsNote,
@@ -50,43 +102,70 @@ Future<GeminiRequest?> confirmGeminiRequest(
   bool offerDontAskAgain = false,
   Widget Function(BuildContext context, GeminiRequest request)? detailsBuilder,
 }) async {
-  GeminiRequest initial = buildRequest(_initialOptions(options));
-  if (offerDontAskAgain &&
-      isGeminiSheetSkipped(initial.purpose) &&
-      hasGeminiConsent(initial.purpose) &&
-      await readGeminiKey() != null) {
-    return initial;
-  }
+  GeminiPurpose purpose = buildRequest(_initialOptions(options)).purpose;
+  bool sendNow = offerDontAskAgain &&
+      isGeminiSheetSkipped(purpose) &&
+      hasGeminiConsent(purpose) &&
+      await readGeminiKey() != null;
+  if (!context.mounted) return null;
+  GlobalKey<_AskGeminiSheetState> sheet = GlobalKey();
   dynamic result = await openBottomSheet(
     context,
     AskGeminiSheet(
+      key: sheet,
       buildRequest: buildRequest,
+      send: send,
+      askingTitle: askingTitle,
+      askingDescription: askingDescription,
+      failedTitle: failedTitle,
+      describeError: describeError,
       subtitle: subtitle,
       instructionsSummary: instructionsSummary,
       attachmentsNote: attachmentsNote,
       options: options,
       offerDontAskAgain: offerDontAskAgain,
+      sendNow: sendNow,
       detailsBuilder: detailsBuilder,
     ),
+    canDismiss: () => !(sheet.currentState?.asking ?? sendNow),
+    onDismissPrevented: ({required bool backButton}) {
+      if (backButton) sheet.currentState?.cancelRequest();
+    },
   );
-  return result is GeminiRequest ? result : null;
+  return result is GeminiAnswer
+      ? GeminiAnswer<T>(request: result.request, value: result.value as T)
+      : null;
 }
 
 // Lists what a Gemini request sends, with the terms, a "See prompt" link to the Prompt Preview and
-// the Send button. Pops the request when the user presses Send, and nothing on Cancel.
+// the Send button. Pops a GeminiAnswer once Gemini answered, and nothing on Cancel.
 class AskGeminiSheet extends StatefulWidget {
   const AskGeminiSheet({
     required this.buildRequest,
+    required this.send,
+    required this.askingTitle,
+    required this.askingDescription,
+    this.failedTitle,
+    this.describeError,
     this.subtitle,
     this.instructionsSummary,
     this.attachmentsNote,
     this.options = const [],
     this.offerDontAskAgain = false,
+    this.sendNow = false,
     this.detailsBuilder,
     super.key,
   });
 
   final GeminiRequest Function(Map<String, bool> options) buildRequest;
+  final GeminiSend<Object?> send;
+  // What the sheet shows while the request runs.
+  final String askingTitle;
+  final String askingDescription;
+  // The heading over an error.
+  final String? failedTitle;
+  final GeminiSheetError? Function(Object error, GeminiRequest request)?
+      describeError;
   final String? subtitle;
   // What the instructions ask for, in a few words. The row shows their length without it.
   final String? instructionsSummary;
@@ -94,6 +173,8 @@ class AskGeminiSheet extends StatefulWidget {
   final String? attachmentsNote;
   final List<GeminiSendOption> options;
   final bool offerDontAskAgain;
+  // Whether the request goes out as the sheet opens.
+  final bool sendNow;
   // Shows what the request carries in more detail than its one-line rows, such as the sample rows.
   // Called again when an option changes the request.
   final Widget Function(BuildContext context, GeminiRequest request)? detailsBuilder;
@@ -104,13 +185,28 @@ class AskGeminiSheet extends StatefulWidget {
 
 class _AskGeminiSheetState extends State<AskGeminiSheet> {
   late Map<String, bool> optionValues = _initialOptions(widget.options);
-  late Future<String?> keyFuture = readGeminiKey();
-  bool dontAskAgain = false;
+  // Whether a key is saved on this device, or null until the first read ends.
+  bool? hasKey;
   late final TapGestureRecognizer seePromptRecognizer = TapGestureRecognizer()
     ..onTap = openPreview;
 
-  // The request as the options stand. It is rebuilt only when an option changes.
+  // The request as the options stand. It is rebuilt when an option changes and after a visit to the
+  // Gemini settings.
   late GeminiRequest request = widget.buildRequest(optionValues);
+
+  late bool dontAskAgain =
+      widget.offerDontAskAgain && isGeminiSheetSkipped(request.purpose);
+
+  // The request on its way, or null while the sheet waits for the user.
+  GeminiCancellation? running;
+  // Why the last request failed.
+  GeminiSheetError? error;
+  // Counts the seconds of the running request.
+  Timer? clock;
+  int seconds = 0;
+  Timer? fitTimer;
+
+  bool get asking => running != null;
 
   bool get consented => hasGeminiConsent(request.purpose);
 
@@ -118,179 +214,424 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
       consented ? "gemini-send".tr() : "gemini-agree-and-send".tr();
 
   @override
+  void initState() {
+    super.initState();
+    readKey();
+    if (widget.sendNow) startAsking(request);
+  }
+
+  @override
   void dispose() {
+    running?.cancel();
+    clock?.cancel();
+    fitTimer?.cancel();
     seePromptRecognizer.dispose();
     super.dispose();
   }
 
-  Future<void> send(GeminiRequest sent) async {
-    if (!hasGeminiConsent(sent.purpose)) {
-      await setGeminiConsent(sent.purpose, true);
+  Future<void> readKey() async {
+    bool saved = await readGeminiKey() != null;
+    if (mounted) setState(() => hasKey = saved);
+  }
+
+  void send(GeminiRequest sent) {
+    if (asking) return;
+    setState(() => startAsking(sent));
+    fitSheet();
+  }
+
+  // Marks the request as running and sends it.
+  void startAsking(GeminiRequest sent) {
+    GeminiCancellation cancellation = GeminiCancellation();
+    running = cancellation;
+    error = null;
+    seconds = 0;
+    clock = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (mounted && asking) setState(() => seconds = timer.tick);
+    });
+    waitForAnswer(sent, cancellation);
+  }
+
+  Future<void> waitForAnswer(
+      GeminiRequest sent, GeminiCancellation cancellation) async {
+    // The user cancelled this request, and may have sent another one since.
+    bool dropped() => !mounted || cancellation.isCancelled;
+    Object? value;
+    try {
+      if (!hasGeminiConsent(sent.purpose)) {
+        await setGeminiConsent(sent.purpose, true);
+      }
+      value = await widget.send(sent, cancellation);
+    } catch (e) {
+      if (!dropped()) stopAsking(error: errorFor(e, sent));
+      return;
     }
-    if (widget.offerDontAskAgain && dontAskAgain) {
-      await setGeminiSheetSkipped(sent.purpose, true);
+    if (dropped()) return;
+    if (widget.offerDontAskAgain &&
+        dontAskAgain != isGeminiSheetSkipped(sent.purpose)) {
+      await setGeminiSheetSkipped(sent.purpose, dontAskAgain);
+      if (dropped()) return;
     }
-    if (mounted) popRoute(context, sent);
+    popRoute(context, GeminiAnswer<Object?>(request: sent, value: value));
+  }
+
+  // Brings the sheet back as it was before Send.
+  void stopAsking({GeminiSheetError? error}) {
+    clock?.cancel();
+    setState(() {
+      running = null;
+      this.error = error;
+    });
+    fitSheet();
+  }
+
+  // Fits the sheet to its new content. Checks once more after the animation, because one that was already
+  // running can end last, at the old height.
+  void fitSheet() {
+    updateBottomSheet(context);
+    fitTimer?.cancel();
+    fitTimer = Timer(const Duration(milliseconds: 700), () {
+      if (!mounted || ModalRoute.of(context)?.isActive != true) return;
+      if (SheetController.of(context)?.state?.isExpanded == false) {
+        updateBottomSheet(context);
+      }
+    });
+  }
+
+  void cancelRequest() {
+    if (!asking) return;
+    running!.cancel();
+    stopAsking();
+  }
+
+  // Returns what the sheet shows for a failure. A missing key has a line and a button of its own.
+  GeminiSheetError? errorFor(Object error, GeminiRequest sent) {
+    if (error is GeminiException && error.kind == GeminiErrorKind.noKey) {
+      hasKey = false;
+      return null;
+    }
+    GeminiSheetError? described = widget.describeError?.call(error, sent);
+    if (described != null) return described;
+    if (error is! GeminiException) {
+      return GeminiSheetError(message: error.toString());
+    }
+    return GeminiSheetError(
+      message: error.message(model: sent.model),
+      actionLabel: error.fixInSettings ? "open-gemini-settings".tr() : null,
+      onAction: error.fixInSettings ? (_) => openSettings() : null,
+    );
   }
 
   Future<void> openPreview() async {
     GeminiRequest shown = request;
-    bool hasKey = await keyFuture != null;
+    if (hasKey == null) await readKey();
     if (!mounted) return;
     dynamic result = await pushRoute(
       context,
-      PromptPreviewPage(request: shown, sendLabel: hasKey ? sendLabel : null),
+      PromptPreviewPage(request: shown, sendLabel: hasKey == true ? sendLabel : null),
     );
-    if (result == true && mounted) await send(shown);
+    if (result == true && mounted) send(shown);
   }
 
-  Future<void> addKey() async {
+  // Opens the Gemini settings. The key, the model and the prompt can change there.
+  Future<void> openSettings() async {
     await pushRoute(context, GeminiSettingsPage());
     if (!mounted) return;
-    setState(() => keyFuture = readGeminiKey());
+    setState(() => request = widget.buildRequest(optionValues));
+    await readKey();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (asking) {
+      return PopupFramework(
+        title: widget.askingTitle,
+        icon: seconds >= geminiCountAfter.inSeconds
+            ? Padding(
+                key: const ValueKey("gemini-elapsed"),
+                padding: const EdgeInsetsDirectional.only(start: 10, top: 9),
+                child: TextFont(
+                  text: "gemini-elapsed-seconds".tr(args: [seconds.toString()]),
+                  fontSize: 16,
+                  textColor: geminiSecondaryText(context),
+                ),
+              )
+            : null,
+        child: _AskingGemini(
+          description: widget.askingDescription,
+          slow: seconds >= geminiSlowAfter.inSeconds,
+          onCancel: cancelRequest,
+        ),
+      );
+    }
     GeminiRequest current = request;
     return PopupFramework(
       title: "ask-gemini".tr(),
       subtitle: widget.subtitle,
-      child: FutureBuilder<String?>(
-        future: keyFuture,
-        builder: (context, snapshot) {
-          bool checked = snapshot.connectionState == ConnectionState.done;
-          bool hasKey = snapshot.data != null;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              GeminiSendList(
-                request: current,
-                instructionsSummary: widget.instructionsSummary,
-                attachmentsNote: widget.attachmentsNote,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (error != null)
+            _GeminiErrorCard(
+              error: error!,
+              title: error!.title ?? widget.failedTitle,
+            ),
+          GeminiSendList(
+            request: current,
+            instructionsSummary: widget.instructionsSummary,
+            attachmentsNote: widget.attachmentsNote,
+          ),
+          if (widget.detailsBuilder != null) widget.detailsBuilder!(context, current),
+          for (GeminiSendOption option in widget.options)
+            _OptionRow(
+              option: option,
+              value: optionValues[option.key] ?? option.initialValue,
+              onChanged: (value) => setState(() {
+                optionValues[option.key] = value;
+                request = widget.buildRequest(optionValues);
+              }),
+            ),
+          SizedBox(height: 12),
+          TextFont(
+            text: "",
+            fontSize: 14,
+            maxLines: 10,
+            richTextSpan: [
+              TextSpan(
+                text: "gemini-privacy-line".tr() + " ",
+                style: TextStyle(
+                  color: geminiSecondaryText(context),
+                  fontFamily: textFontFamily(),
+                  fontFamilyFallback: ['Inter'],
+                ),
               ),
-              if (widget.detailsBuilder != null) widget.detailsBuilder!(context, current),
-              for (GeminiSendOption option in widget.options)
-                _OptionRow(
-                  option: option,
-                  value: optionValues[option.key] ?? option.initialValue,
-                  onChanged: (value) => setState(() {
-                    optionValues[option.key] = value;
-                    request = widget.buildRequest(optionValues);
-                  }),
+              TextSpan(
+                text: "gemini-see-prompt".tr(),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.primary,
+                  fontWeight: FontWeight.bold,
+                  fontFamily: textFontFamily(),
+                  fontFamilyFallback: ['Inter'],
                 ),
-              SizedBox(height: 12),
-              TextFont(
-                text: "",
-                fontSize: 14,
-                maxLines: 10,
-                richTextSpan: [
-                  TextSpan(
-                    text: "gemini-privacy-line".tr() + " ",
-                    style: TextStyle(
-                      color: geminiSecondaryText(context),
-                      fontFamily: textFontFamily(),
-                      fontFamilyFallback: ['Inter'],
-                    ),
-                  ),
-                  TextSpan(
-                    text: "gemini-see-prompt".tr(),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.primary,
-                      fontWeight: FontWeight.bold,
-                      fontFamily: textFontFamily(),
-                      fontFamilyFallback: ['Inter'],
-                    ),
-                    recognizer: seePromptRecognizer,
-                  ),
-                ],
-              ),
-              if (checked && hasKey && !consented) ...[
-                SizedBox(height: 8),
-                TextFont(
-                  text: "gemini-consent-once".tr(
-                      args: [geminiPurposeName(current.purpose)]),
-                  fontSize: 13,
-                  maxLines: 5,
-                  textColor: geminiSecondaryText(context),
-                ),
-              ],
-              if (checked && !hasKey) ...[
-                SizedBox(height: 10),
-                TextFont(
-                  key: ValueKey("gemini-no-key"),
-                  text: "gemini-error-no-key".tr(),
-                  fontSize: 14,
-                  maxLines: 5,
-                  textColor: getColor(context, "warningOrange"),
-                ),
-              ],
-              if (widget.offerDontAskAgain && hasKey)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(top: 6),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => setState(() => dontAskAgain = !dontAskAgain),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 24,
-                          height: 40,
-                          child: Checkbox(
-                            value: dontAskAgain,
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                            visualDensity: VisualDensity.compact,
-                            onChanged: (value) =>
-                                setState(() => dontAskAgain = value ?? false),
-                          ),
-                        ),
-                        SizedBox(width: 10),
-                        Expanded(
-                          child: TextFont(
-                            text: "gemini-dont-ask-again".tr(
-                                args: [geminiPurposeName(current.purpose)]),
-                            fontSize: 14,
-                            maxLines: 3,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: Button(
-                      label: "cancel".tr(),
-                      expandedLayout: true,
-                      color: Theme.of(context).colorScheme.tertiaryContainer,
-                      textColor:
-                          Theme.of(context).colorScheme.onTertiaryContainer,
-                      onTap: () => popRoute(context),
-                    ),
-                  ),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: hasKey || !checked
-                        ? Button(
-                            label: sendLabel,
-                            expandedLayout: true,
-                            disabled: !checked,
-                            onTap: () => send(current),
-                          )
-                        : Button(
-                            label: "gemini-add-key".tr(),
-                            expandedLayout: true,
-                            onTap: addKey,
-                          ),
-                  ),
-                ],
+                recognizer: seePromptRecognizer,
               ),
             ],
-          );
-        },
+          ),
+          if (hasKey == true && !consented) ...[
+            SizedBox(height: 8),
+            TextFont(
+              text: "gemini-consent-once".tr(
+                  args: [geminiPurposeName(current.purpose)]),
+              fontSize: 13,
+              maxLines: 5,
+              textColor: geminiSecondaryText(context),
+            ),
+          ],
+          if (hasKey == false) ...[
+            SizedBox(height: 10),
+            TextFont(
+              key: ValueKey("gemini-no-key"),
+              text: "gemini-error-no-key".tr(),
+              fontSize: 14,
+              maxLines: 5,
+              textColor: getColor(context, "warningOrange"),
+            ),
+          ],
+          if (widget.offerDontAskAgain && hasKey == true)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 6),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => setState(() => dontAskAgain = !dontAskAgain),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 24,
+                      height: 40,
+                      child: Checkbox(
+                        value: dontAskAgain,
+                        materialTapTargetSize:
+                            MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                        onChanged: (value) =>
+                            setState(() => dontAskAgain = value ?? false),
+                      ),
+                    ),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: TextFont(
+                        text: "gemini-dont-ask-again".tr(
+                            args: [geminiPurposeName(current.purpose)]),
+                        fontSize: 14,
+                        maxLines: 3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: Button(
+                  label: "cancel".tr(),
+                  expandedLayout: true,
+                  color: Theme.of(context).colorScheme.tertiaryContainer,
+                  textColor:
+                      Theme.of(context).colorScheme.onTertiaryContainer,
+                  onTap: () => popRoute(context),
+                ),
+              ),
+              SizedBox(width: 10),
+              Expanded(
+                child: hasKey != false
+                    ? Button(
+                        label: sendLabel,
+                        expandedLayout: true,
+                        disabled: hasKey == null,
+                        onTap: () => send(current),
+                      )
+                    : Button(
+                        label: "gemini-add-key".tr(),
+                        expandedLayout: true,
+                        onTap: openSettings,
+                      ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// The sheet while Gemini works: a progress bar, what happens next or that the request is slow, and
+// Cancel. Both texts take their space from the start, so the sheet keeps its height.
+class _AskingGemini extends StatelessWidget {
+  const _AskingGemini({
+    required this.description,
+    required this.slow,
+    required this.onCancel,
+  });
+
+  final String description;
+  final bool slow;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: LinearProgressIndicator(minHeight: 6),
+        ),
+        SizedBox(height: 12),
+        Stack(
+          alignment: AlignmentDirectional.center,
+          children: [
+            for (bool forSlow in [false, true])
+              Visibility(
+                visible: slow == forSlow,
+                maintainState: true,
+                maintainAnimation: true,
+                maintainSize: true,
+                child: TextFont(
+                  text: forSlow ? "gemini-asking-slow".tr() : description,
+                  fontSize: 14,
+                  maxLines: 6,
+                  textAlign: TextAlign.center,
+                ),
+              ),
+          ],
+        ),
+        SizedBox(height: 15),
+        Button(
+          key: const ValueKey("gemini-cancel-asking"),
+          label: "cancel".tr(),
+          expandedLayout: true,
+          color: Theme.of(context).colorScheme.tertiaryContainer,
+          textColor: Theme.of(context).colorScheme.onTertiaryContainer,
+          onTap: onCancel,
+        ),
+      ],
+    );
+  }
+}
+
+// The error of the last request, at the top of the sheet.
+class _GeminiErrorCard extends StatelessWidget {
+  const _GeminiErrorCard({required this.error, this.title});
+
+  final GeminiSheetError error;
+  final String? title;
+
+  @override
+  Widget build(BuildContext context) {
+    Color color = getColor(context, "warningOrange");
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        key: const ValueKey("gemini-error"),
+        margin: const EdgeInsetsDirectional.only(bottom: 10),
+        padding:
+            const EdgeInsetsDirectional.symmetric(horizontal: 12, vertical: 12),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.13),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 28,
+              child: Icon(
+                appStateSettings["outlinedIcons"] == true
+                    ? Icons.error_outline
+                    : Icons.error_rounded,
+                size: 21,
+                color: color,
+              ),
+            ),
+            SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (title != null) ...[
+                    TextFont(
+                      text: title!,
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      maxLines: 3,
+                    ),
+                    SizedBox(height: 2),
+                  ],
+                  TextFont(text: error.message, fontSize: 14, maxLines: 10),
+                  if (error.actionLabel != null)
+                    InkWell(
+                      key: const ValueKey("gemini-error-action"),
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => error.onAction?.call(context),
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.only(
+                            top: 10, bottom: 6, end: 10),
+                        child: TextFont(
+                          text: error.actionLabel!,
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          maxLines: 2,
+                          textColor: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

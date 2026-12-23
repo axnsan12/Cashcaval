@@ -1,13 +1,11 @@
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
-import 'package:budget/pages/geminiSettingsPage.dart';
 import 'package:budget/struct/diagnostics/diagnosticsBundle.dart';
 import 'package:budget/struct/external/issuers/issuers.dart';
 import 'package:budget/struct/external/statementDiagnostics.dart';
 import 'package:budget/struct/external/statementTemplateSession.dart';
 import 'package:budget/struct/external/statementTextTemplate.dart';
 import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/gemini/geminiSettings.dart';
 import 'package:budget/widgets/askGeminiSheet.dart';
 import 'package:budget/widgets/button.dart';
@@ -261,11 +259,16 @@ Future<StatementLayoutResult?> _askGemini(
   StatementTemplateSession session,
 ) async {
   while (true) {
-    GeminiRequest? request = await confirmGeminiRequest(
+    int number = session.attempts.length + 1;
+    Stopwatch watch = Stopwatch();
+    GeminiAnswer<GeminiResponse>? answer = await askGemini(
       context,
       subtitle: session.repairing
           ? "statement-template-second-try".tr()
           : "statement-template-subtitle".tr(),
+      askingTitle: "statement-template-asking".tr(),
+      askingDescription: "statement-template-asking-description".tr(),
+      failedTitle: "statement-template-failed".tr(),
       instructionsSummary: "statement-template-instructions-summary".tr(),
       options: [
         GeminiSendOption(
@@ -278,30 +281,29 @@ Future<StatementLayoutResult?> _askGemini(
         model: currentGeminiModel(),
         mask: options[_maskOption] != false,
       ),
+      send: (request, cancellation) async {
+        watch
+          ..reset()
+          ..start();
+        try {
+          return await geminiClient.send(request, cancellation: cancellation);
+        } catch (error) {
+          if (!cancellation.isCancelled) {
+            attempt.report.add(
+              DiagnosticsStage(
+                "gemini-request-$number",
+                ok: false,
+                detail: error.toString(),
+                elapsed: watch.elapsed,
+              ),
+            );
+          }
+          rethrow;
+        }
+      },
     );
-    if (request == null || !context.mounted) return null;
-
-    Stopwatch watch = Stopwatch()..start();
-    _Outcome? sent = await openBottomSheet(
-      context,
-      _AskingSheet(response: geminiClient.send(request)),
-    );
-    if (sent == null || !context.mounted) return null;
-    int number = session.attempts.length + 1;
-    if (sent.error != null) {
-      attempt.report.add(
-        DiagnosticsStage(
-          "gemini-request-$number",
-          ok: false,
-          detail: sent.error.toString(),
-          elapsed: watch.elapsed,
-        ),
-      );
-      Object error = sent.error!;
-      await _showGeminiError(context, error, request);
-      return null;
-    }
-    StatementTemplateAttempt evaluated = session.evaluate(sent.response!.json);
+    if (answer == null || !context.mounted) return null;
+    StatementTemplateAttempt evaluated = session.evaluate(answer.value.json);
     attempt.report.add(
       DiagnosticsStage(
         "gemini-template-$number",
@@ -373,93 +375,4 @@ Future<_RejectedChoice?> _showRejected(
     ),
   );
   return choice is _RejectedChoice ? choice : null;
-}
-
-Future<void> _showGeminiError(
-  BuildContext context,
-  Object error,
-  GeminiRequest request,
-) {
-  GeminiException? gemini = error is GeminiException ? error : null;
-  return openPopup(
-    context,
-    icon: externalIcon(Icons.error_outline, Icons.error_rounded),
-    title: "statement-template-failed".tr(),
-    description: gemini?.message(model: request.model) ?? error.toString(),
-    onSubmitLabel: gemini?.fixInSettings == true
-        ? "open-gemini-settings".tr()
-        : "ok".tr(),
-    onSubmit: () {
-      popRoute(context);
-      if (gemini?.fixInSettings == true)
-        pushRoute(context, GeminiSettingsPage());
-    },
-    onCancelLabel: gemini?.fixInSettings == true ? "cancel".tr() : null,
-    onCancel: gemini?.fixInSettings == true ? () => popRoute(context) : null,
-  );
-}
-
-class _Outcome {
-  const _Outcome({this.response, this.error});
-
-  final GeminiResponse? response;
-  final Object? error;
-}
-
-// "Asking Gemini…" while the answer comes. Pops the answer or the error. Cancel pops nothing, and
-// the answer that arrives later is dropped.
-class _AskingSheet extends StatefulWidget {
-  const _AskingSheet({required this.response});
-
-  final Future<GeminiResponse> response;
-
-  @override
-  State<_AskingSheet> createState() => _AskingSheetState();
-}
-
-class _AskingSheetState extends State<_AskingSheet> {
-  @override
-  void initState() {
-    super.initState();
-    widget.response.then(
-      (response) {
-        if (mounted) popRoute(context, _Outcome(response: response));
-      },
-      onError: (Object error) {
-        if (mounted) popRoute(context, _Outcome(error: error));
-      },
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PopupFramework(
-      title: "statement-template-asking".tr(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: const LinearProgressIndicator(minHeight: 6),
-          ),
-          const SizedBox(height: 12),
-          TextFont(
-            text: "statement-template-asking-description".tr(),
-            fontSize: 14,
-            maxLines: 4,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 15),
-          Button(
-            key: const ValueKey("statement-template-cancel-asking"),
-            label: "cancel".tr(),
-            expandedLayout: true,
-            color: Theme.of(context).colorScheme.tertiaryContainer,
-            textColor: Theme.of(context).colorScheme.onTertiaryContainer,
-            onTap: () => popRoute(context),
-          ),
-        ],
-      ),
-    );
-  }
 }

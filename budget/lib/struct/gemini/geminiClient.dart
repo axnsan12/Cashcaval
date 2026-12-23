@@ -82,6 +82,27 @@ class GeminiException implements Exception {
       ")";
 }
 
+// Lets the user stop a request that is on its way. Cancelling closes the connection, and the call ends
+// with a GeminiCancelledException.
+class GeminiCancellation {
+  final Completer<void> _cancelled = Completer<void>();
+
+  bool get isCancelled => _cancelled.isCompleted;
+  Future<void> get whenCancelled => _cancelled.future;
+
+  void cancel() {
+    if (!isCancelled) _cancelled.complete();
+  }
+}
+
+// Thrown by a request that the user cancelled.
+class GeminiCancelledException implements Exception {
+  const GeminiCancelledException();
+
+  @override
+  String toString() => "GeminiCancelledException";
+}
+
 // Gemini's answer to a request.
 class GeminiResponse {
   const GeminiResponse({required this.text, this.json, this.finishReason});
@@ -186,13 +207,24 @@ class GeminiClient {
       };
 
   Future<http.Response> _call(
-      Future<http.Response> Function(http.Client client) call) async {
+      Future<http.Response> Function(http.Client client) call,
+      {GeminiCancellation? cancellation}) async {
+    if (cancellation?.isCancelled == true) {
+      throw const GeminiCancelledException();
+    }
     http.Client client = _httpClient();
     try {
-      return await call(client).timeout(timeout);
+      return await Future.any([
+        call(client).timeout(timeout),
+        if (cancellation != null)
+          cancellation.whenCancelled
+              .then((_) => throw const GeminiCancelledException()),
+      ]);
     } on TimeoutException {
       throw const GeminiException(GeminiErrorKind.network);
     } on GeminiException {
+      rethrow;
+    } on GeminiCancelledException {
       rethrow;
     } catch (e) {
       throw GeminiException(GeminiErrorKind.network,
@@ -203,17 +235,22 @@ class GeminiClient {
   }
 
   // Sends `request` and returns the answer. Throws a GeminiException for a missing key, a refusal,
-  // a network failure or an answer that doesn't parse.
-  Future<GeminiResponse> send(GeminiRequest request) async {
+  // a network failure or an answer that doesn't parse, and a GeminiCancelledException once
+  // `cancellation` is cancelled.
+  Future<GeminiResponse> send(GeminiRequest request,
+      {GeminiCancellation? cancellation}) async {
     if (request.data.isEmpty && request.attachments.isEmpty) {
       throw ArgumentError("A Gemini request needs a data part or an attachment");
     }
     String key = await _key();
-    http.Response response = await _call((client) => client.post(
-          generateContentUri(request.model),
-          headers: _headers(key),
-          body: jsonEncode(encodeBody(request)),
-        ));
+    http.Response response = await _call(
+      (client) => client.post(
+        generateContentUri(request.model),
+        headers: _headers(key),
+        body: jsonEncode(encodeBody(request)),
+      ),
+      cancellation: cancellation,
+    );
     if (response.statusCode != 200) throw errorFor(response);
     return parseAnswer(response.body,
         expectJson: request.responseSchema != null);

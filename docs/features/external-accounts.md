@@ -786,8 +786,8 @@ small set explains (EA-32), the user can ask Gemini to pair what the engine coul
   and it no longer fits when it is in another currency or part of a composite.
   Suggestions that are neither confirmed nor rejected stay on the device for 30 days and are never
   synced (§6.6).
-- Cancel, Back or a tap outside while Gemini works drops the answer: the suggestions of the earlier
-  request stay.
+- Cancel or Back while Gemini works drops the answer and returns to the Ask Gemini sheet (§7.8): the
+  suggestions of the earlier request stay.
 - Unlinking the external account removes its suggestions, its rejected fingerprints and what its last
   request asked about.
 
@@ -914,7 +914,7 @@ the source; the rows below them go with the parent (§6.5).
 | Rows hidden from accessibility services | Scan source | "Meridian Pay hides its rows from Cashcaval." | None; use statements or notifications |
 | Accessibility service turned off | Scan source | "Scanning is off in Android's settings." | Turn on |
 | API key rejected (HTTP 401) | Source | "The Splitwise key no longer works." | Paste a new key |
-| Gemini HTTP 402, 429 or invalid key | Where Gemini was asked | "Gemini refused: this project has prepaid billing and no credit left" (402), "too many requests" (429), "key not valid" | Fix in Gemini settings |
+| Gemini HTTP 402, 429 or invalid key | Where Gemini was asked | "Gemini refused: this project has prepaid billing and no credit left" (402), "too many requests" (429), "key not valid" | On the Ask Gemini sheet: Send again, or Open Gemini Settings |
 | Gemini's answer fails validation | Where Gemini was asked | "Gemini's answer didn't check out, so Cashcaval didn't use it: 2 suggested links name rows that don't exist." | Try again, or go on without it |
 | Secrets missing on this device (restored backup) | Source | "Set up on this device to keep updating." | Set up |
 
@@ -2088,6 +2088,12 @@ class GeminiRequest {
 - Each builder takes its instructions from `geminiPrompt(purpose)`. Each kind adds its built-in
   prompt to `builtInGeminiPrompts`, and the user can change it on the Gemini Prompts page
   ([gemini-prompts.md](gemini-prompts.md)).
+- `askGemini` (`widgets/askGeminiSheet.dart`) shows the sheet and sends the request while the sheet
+  stays open. While Gemini works, the sheet shows a progress bar and Cancel, after 3 seconds the
+  elapsed seconds, and after 15 seconds that Gemini is taking longer than usual. After an error, Cancel or Back it is as it was
+  before Send, with the user's options and with the error in a card at the top, so Send tries the same
+  request again. A swipe or a tap outside does nothing while a request runs. Cancelling closes
+  the connection, and nothing of a late answer is kept.
 - **Prompt Preview** (EA-45) renders the same object in three sections: Instructions, Data (each
   text part as it will be sent) and Attachments (name, type, size and, for images, pixel size; "None"
   when empty). The page scrolls; Copy copies all of it as plain text. The composite plan's receipt

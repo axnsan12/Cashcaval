@@ -630,20 +630,26 @@ void main() {
       await sendReconcileRequest(request, input, client: client(), store: store);
       ReconcileAttempt attempt = reconcileAttempts.of("acc")!;
 
-      reply = geminiBody(answer([suggestion("missing", ["x4"])]));
-      await sendReconcileRequest(request, input,
-          client: client(), store: store, isCancelled: () => true);
-      expect((await store.pending("acc")).single.kind, ReconcileKind.link);
-      expect(reconcileAttempts.of("acc"), same(attempt));
-
-      // A late failure is dropped as well.
-      reply = geminiBody({"other": 1});
-      await expectLater(
-        sendReconcileRequest(request, input,
-            client: client(), store: store, isCancelled: () => true),
-        throwsA(isA<GeminiException>()),
-      );
-      expect(reconcileAttempts.of("acc"), same(attempt));
+      // Cancelling while the answer is on its way ends the request, whatever the answer holds.
+      for (String late in [
+        geminiBody(answer([suggestion("missing", ["x4"])])),
+        geminiBody({"other": 1}),
+      ]) {
+        GeminiCancellation cancellation = GeminiCancellation();
+        await expectLater(
+          sendReconcileRequest(request, input,
+              client: GeminiClient(
+                  httpClient: () => MockClient((request) async {
+                        cancellation.cancel();
+                        return http.Response(late, 200);
+                      })),
+              store: store,
+              cancellation: cancellation),
+          throwsA(isA<GeminiCancelledException>()),
+        );
+        expect((await store.pending("acc")).single.kind, ReconcileKind.link);
+        expect(reconcileAttempts.of("acc"), same(attempt));
+      }
     });
   });
 

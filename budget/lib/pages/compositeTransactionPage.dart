@@ -159,6 +159,8 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   bool saving = false;
   // Receipt photos that upload to Drive when the composite is saved, their links going in the note.
   List<GeminiAttachment> receiptPhotos = [];
+  // Whether a receipt scan with photos ran on this page.
+  bool scannedReceipt = false;
   // The files as the user picked them, and whether to compress them before they upload.
   List<PickedReceiptFile> receiptOriginals = [];
   bool compressReceiptPhotos = false;
@@ -362,6 +364,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     try {
       if (receiptPhotos.isNotEmpty) await attachReceiptPhotos();
       String? compositePk = await saveComposite(database, draft);
+      if (scannedReceipt) keptReceiptPhotos = null;
       // Pops the saved entry: the composite, or the transaction it dissolved into.
       CashcavalEntryRef? saved = compositePk != null
           ? CashcavalEntryRef(compositePk: compositePk)
@@ -405,7 +408,8 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       );
       if (!replace || !mounted) return;
     }
-    ReceiptScanOutcome? outcome = await scanReceiptInto(context, draft);
+    ReceiptScanOutcome? outcome = await scanReceiptInto(context, draft,
+        onPicked: () => scannedReceipt = true);
     if (outcome == null || !mounted) return;
     setState(() {
       titleController.text = draft.name;

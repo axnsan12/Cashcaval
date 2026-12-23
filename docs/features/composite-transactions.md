@@ -336,7 +336,8 @@ Flow:
 
 1. Pick one to three photos (camera, gallery or file). Long receipts can be photographed in parts. The
    camera takes one photo per scan; the gallery and the file picker take up to three. A PDF receipt is
-   sent as it is.
+   sent as it is. When an earlier scan left photos that no receipt used, the sheet offers them first,
+   with small pictures of them: "Use the Last Photo".
 2. **Ask Gemini** sheet (screen 12): what will be sent (the photos, Cashcaval's instructions, and the
    category names when "Share category names" is on, switchable here), the model, and the privacy
    line "With a free-tier key, Google may use what you send to improve its products, and Google's
@@ -350,8 +351,10 @@ Flow:
      object that Send serializes, so it cannot differ from what is sent.
    - When the sheet is off, a scan sends as soon as the photos are picked; the review page's ⋮ →
      "Show Prompt" still shows the request that was sent.
-3. "Reading receipt…" with a progress indicator and Cancel. Nothing leaves the device except what the
-   sheet listed.
+3. "Reading receipt…" with a progress indicator and Cancel, on the same sheet. Nothing leaves the device
+   except what the sheet listed. After 3 seconds it counts the elapsed seconds, after 15 it says that
+   Gemini is taking longer than usual, and the request gives up after two minutes. Cancel and Back close the connection and bring the Ask Gemini
+   sheet back as it was. A swipe or a tap outside does nothing while the request runs.
 4. **Review Receipt** page (screen 7):
    - App bar: back, title, ⋮ with "Keep Discounts as Separate Lines" and "Show Prompt".
    - Header card: merchant (becomes the title), date and time read from the receipt (editable;
@@ -406,9 +409,19 @@ States (screen 8):
   EUR, account in RON." Option "Scale items to the charged total" multiplies every line by charged ÷
   receipt total, so the items add up to the bank charge, and drops the unit prices, which stay in EUR
   in the line's note. Otherwise the amounts are taken as they are.
-- **No key or no network:** the scan buttons open the Intelligence settings or show the error; the
-  editor stays usable by hand.
-- **Unreadable photo:** "Couldn't read a receipt in this photo" with Rescan.
+- **A failed request** (no network, no answer in time, a quota, a refused key, an answer that can't be
+  read): the Ask Gemini sheet is back as it was before Send, with the photos and the user's choices,
+  the error in a card at the top, and Send. Errors that the Gemini settings can fix link to them. When
+  the sheet is off, it opens with the error.
+- **No key:** the Ask Gemini sheet says so and offers to add one. The editor stays usable by hand.
+- **Unreadable photo:** "Couldn't read a receipt in this photo" on the Ask Gemini sheet, with "Pick
+  Another Photo". Send tries the same photo again.
+- **A scan that was closed:** the photos stay in memory, and the next scan offers them again. They go
+  once a receipt uses them ("Use Items"), once the transaction that the scan was started in is saved,
+  with items from the scan or typed by hand, or when a new scan replaces them.
+- **Android ended the app while the camera or the gallery was open:** at the next startup Cashcaval reads
+  the photo that came in, says "Your receipt photo is still here", and a tap goes on with the scan in
+  a new composite. The unsaved draft that the scan started from is lost.
 
 Categories: with "Share Category Names" on (a switch on the Ask Gemini sheet), the prompt lists the
 user's category names with short keys ("c1: Groceries", "c1.1: Groceries › Fruit"), and the model

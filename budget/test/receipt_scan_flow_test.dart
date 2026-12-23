@@ -19,6 +19,7 @@ import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
+import 'package:budget/widgets/receiptScanFlow.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -26,6 +27,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image/image.dart' as img;
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -132,6 +134,7 @@ void main() {
   });
 
   setUp(() {
+    keptReceiptPhotos = null;
     store = FakeSecretStore()..values[geminiApiKeySecret] = "fake-gemini-key-1234";
     secretStore = store;
     sent = [];
@@ -305,15 +308,9 @@ void main() {
         reason: "a split keeps the charge's date");
   });
 
-  testWidgets('a photo without a receipt offers a rescan, and Cancel stops the scan',
-      (tester) async {
-    await seed(tester);
-    geminiClient = GeminiClient(
-        httpClient: () => MockClient((request) async {
-              sent.add(request);
-              return http.Response(
-                  geminiBody({"is_receipt": false, "lines": []}), 200);
-            }));
+  // Opens a new composite that starts with a scan, and picks the file on the source sheet.
+  Future<void> openScan(WidgetTester tester,
+      {Map<String, dynamic> settings = const {}}) async {
     await pumpAndOpen(
       tester,
       (context) => pushRoute(
@@ -323,23 +320,224 @@ void main() {
           startWithScan: true,
         ),
       ),
-      settings: {"geminiConsent": {"receipt": "2026-01-01T00:00:00.000"}},
+      settings: {
+        "geminiConsent": {"receipt": "2026-01-01T00:00:00.000"},
+        ...settings,
+      },
     );
     await tester.tap(find.byKey(const ValueKey("receipt-source-file")));
     await settle(tester);
+  }
+
+  // Answers each request with the next of `responses`.
+  void answerWith(List<http.Response> responses) {
+    geminiClient = GeminiClient(
+        httpClient: () => MockClient((request) async {
+              sent.add(request);
+              return responses.removeAt(0);
+            }));
+  }
+
+  http.Response noReceipt() => http.Response(
+      geminiBody({"is_receipt": false, "lines": []}), 200);
+
+  testWidgets('a photo without a receipt stays on the sheet and offers another photo',
+      (tester) async {
+    await seed(tester);
+    answerWith([noReceipt()]);
+    await openScan(tester);
     await tester.tap(find.text("Send"));
     await settle(tester);
     expect(find.text("Couldn't read a receipt in this photo"), findsOneWidget);
-    await tester.tap(find.text("Rescan"));
+    expect(find.text("Ask Gemini"), findsOneWidget);
+    expect(find.text("Send"), findsOneWidget);
+
+    await tester.tap(find.text("Pick Another Photo"));
     await settle(tester);
     expect(find.byKey(const ValueKey("receipt-source-file")), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey("receipt-source-file")));
     await settle(tester);
+    expect(find.byKey(const ValueKey("gemini-error")), findsNothing);
     await tester.tap(find.text("Cancel").last);
     await settle(tester);
     expect(sent, hasLength(1), reason: "Cancel on the sheet sends nothing");
     expect(find.text("Add Transaction"), findsOneWidget);
     expect(find.text("0 items"), findsOneWidget);
+  });
+
+  testWidgets('a failed scan keeps the photo and the choices, and Send tries again',
+      (tester) async {
+    await seed(tester);
+    int picked = 0;
+    receiptFilesPicker = (_) async {
+      picked++;
+      return [PickedReceiptFile(name: "e-receipt.pdf", bytes: pdf)];
+    };
+    answerWith([
+      http.Response("{}", 500),
+      http.Response("<html>", 200),
+      http.Response(geminiBody(receiptAnswer()), 200),
+    ]);
+    await openScan(tester);
+    await tester.tap(find.text("Share Category Names"));
+    await settle(tester);
+
+    for (String message in [
+      "Gemini didn't answer. Try again later.",
+      "Gemini's answer couldn't be read, so Cashcaval didn't use it.",
+    ]) {
+      await tester.tap(find.text("Send"));
+      await settle(tester);
+      expect(find.text("Couldn't scan the receipt"), findsOneWidget);
+      expect(find.text(message), findsOneWidget);
+      expect(find.text("Category names"), findsNothing);
+      expect(appStateSettings["receiptScanShareCategories"], isTrue,
+          reason: "the switch is remembered once a scan succeeds");
+    }
+
+    await tester.tap(find.text("Send"));
+    await settle(tester);
+    expect(find.text("Review Receipt"), findsOneWidget);
+    expect(sent, hasLength(3));
+    expect(sent.map((request) => request.body).toSet(), hasLength(1));
+    expect(picked, 1);
+    expect(appStateSettings["receiptScanShareCategories"], isFalse);
+  });
+
+  testWidgets('a scan that was closed offers its photo again, until a receipt uses it',
+      (tester) async {
+    await seed(tester);
+    int picked = 0;
+    receiptFilesPicker = (_) async {
+      picked++;
+      return [PickedReceiptFile(name: "e-receipt.pdf", bytes: pdf)];
+    };
+    await openScan(tester);
+    // A tap outside closes the sheet that waits for Send.
+    await tester.tapAt(const Offset(250, 20));
+    await settle(tester);
+    expect(find.text("Ask Gemini"), findsNothing);
+    expect(sent, isEmpty);
+
+    await tester.tap(find.text("Scan Receipt"));
+    await settle(tester);
+    expect(find.text("Use the Last Photo"), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("receipt-source-kept")));
+    await settle(tester);
+    expect(picked, 1);
+    await tester.tap(find.text("Send"));
+    await settle(tester);
+    expect(base64Decode(jsonDecode(sent.single.body)["contents"][0]["parts"].last
+        ["inlineData"]["data"]), pdf);
+
+    // Going back from the review still leaves the photo for another try.
+    expect(keptReceiptPhotos, isNotNull);
+    await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+    await settle(tester);
+    expect(keptReceiptPhotos, isNull);
+  });
+
+  testWidgets('saving the transaction that a scan was started in drops its photo',
+      (tester) async {
+    await seed(tester);
+    await openScan(tester, settings: {"receiptScanAttachPhoto": false});
+    await tester.tap(find.text("Send"));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+    await settle(tester);
+
+    // A second scan replaces the items' photo and is closed before Send.
+    await tester.tap(find.text("Scan Receipt"));
+    await settle(tester);
+    await tester.tap(find.text("Replace"));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey("receipt-source-file")));
+    await settle(tester);
+    await tester.tap(find.text("Cancel").last);
+    await settle(tester);
+    expect(keptReceiptPhotos, isNotNull);
+
+    await tester.tap(find.byKey(const ValueKey("composite-save")));
+    await settle(tester);
+    expect(find.byType(CompositeTransactionPage), findsNothing);
+    expect(keptReceiptPhotos, isNull);
+    await dismissSnackbars(tester);
+  });
+
+  testWidgets('a transaction saved without a scan leaves the kept photo', (tester) async {
+    await seed(tester);
+    ReceiptPhotoSet kept = const ReceiptPhotoSet(files: [], photos: []);
+    keptReceiptPhotos = kept;
+    await pumpAndOpen(
+      tester,
+      (context) => pushRoute(
+        context,
+        CompositeTransactionPage(
+          draft: CompositeDraft(walletPk: "card", date: when, items: [
+            CompositeItemDraft(
+                name: "Bread",
+                amount: -9.50,
+                kind: CompositeItemKind.expense,
+                categoryPk: "food"),
+            CompositeItemDraft(
+                name: "Milk",
+                amount: -6.40,
+                kind: CompositeItemKind.expense,
+                categoryPk: "food"),
+          ]),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey("composite-save")));
+    await settle(tester);
+    expect(find.byType(CompositeTransactionPage), findsNothing);
+    expect(keptReceiptPhotos, same(kept));
+    await dismissSnackbars(tester);
+  });
+
+  testWidgets('a photo that came in after a restart is offered in a message and in the next scan',
+      (tester) async {
+    await seed(tester);
+    lostReceiptFilesReader =
+        () async => [PickedReceiptFile(name: "camera.pdf", bytes: pdf)];
+    addTearDown(() => lostReceiptFilesReader = readLostReceiptFiles);
+    await pumpAndOpen(tester, (_) => offerLostReceiptPhotos());
+    expect(find.text("Your receipt photo is still here"), findsOneWidget);
+    await tester.tap(find.text("Your receipt photo is still here"));
+    await settle(tester);
+    expect(find.byType(CompositeTransactionPage), findsOneWidget);
+    expect(find.text("Use the Last Photo"), findsOneWidget);
+    await tester.tapAt(const Offset(250, 20));
+    await settle(tester);
+    await dismissSnackbars(tester);
+  });
+
+  testWidgets('the source sheet with kept photos fits 360 dp at text scale 1.5',
+      (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await seed(tester);
+    Uint8List photo = img.encodeJpg(img.Image(width: 30, height: 60));
+    keptReceiptPhotos = ReceiptPhotoSet(files: const [], photos: [
+      for (int i = 1; i <= 3; i++)
+        GeminiAttachment(
+            name: "receipt-$i.jpg", mimeType: "image/jpeg", bytes: photo),
+    ]);
+    await pumpAndOpen(tester, (context) async {
+      tester.view.physicalSize = const Size(360, 1400);
+      await pickReceiptPhotos(context);
+    });
+    expect(tester.takeException(), isNull);
+    expect(find.text("Use the Last Photos"), findsOneWidget);
+    expect(find.byType(Image), findsNWidgets(3));
+    Rect button = tester.getRect(find.byKey(const ValueKey("receipt-source-kept")));
+    for (int i = 0; i < 3; i++) {
+      Rect picture = tester.getRect(find.byType(Image).at(i));
+      expect(button.contains(picture.topLeft), isTrue);
+      expect(button.contains(picture.bottomRight), isTrue);
+    }
+    await tester.tapAt(const Offset(180, 10));
+    await settle(tester);
   });
 
   group('review page', () {

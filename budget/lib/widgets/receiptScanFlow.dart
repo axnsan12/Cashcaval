@@ -3,7 +3,6 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart' show addAssociatedTitles;
 import 'package:budget/pages/compositeTransactionPage.dart';
-import 'package:budget/pages/geminiSettingsPage.dart';
 import 'package:budget/pages/receiptReviewPage.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -14,21 +13,20 @@ import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/askGeminiSheet.dart';
-import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
-import 'package:budget/widgets/textWidgets.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 // The receipt scan from the user's tap to the filled editor: pick photos, ask before sending, read
-// the receipt, review it, and fill the composite. Gemini is called only after the user sends.
+// the receipt, review it, and fill the composite. Gemini is called only after the user sends. A scan
+// that fails or stops keeps its photos, so the user can send them again.
 
 const String receiptScanShareCategoriesSetting = "receiptScanShareCategories";
 const String _shareCategoriesOption = "share-categories";
@@ -53,36 +51,27 @@ class ReceiptScanOutcome {
 
 // Runs a receipt scan into `draft`. Fills the draft's items when the user takes them and returns
 // the photos to attach; returns null when the user stops on the way. Nothing in the draft changes
-// before "Use Items".
+// before "Use Items". Calls `onPicked` once the scan has photos.
 Future<ReceiptScanOutcome?> scanReceiptInto(
-    BuildContext context, CompositeDraft draft) async {
+    BuildContext context, CompositeDraft draft,
+    {VoidCallback? onPicked}) async {
   while (context.mounted) {
-    ReceiptPhotoSource? source = await pickReceiptSource(context);
-    if (source == null || !context.mounted) return null;
-
-    List<PickedReceiptFile> files;
-    try {
-      files = await receiptFilesPicker(source);
-    } catch (e) {
-      openSnackbar(SnackbarMessage(
-        title: "error-getting-photo".tr(),
-        description: e.toString(),
-        icon: _icon(Icons.warning_outlined, Icons.warning_rounded),
-      ));
-      return null;
-    }
-    if (files.isEmpty || !context.mounted) return null;
-
-    List<GeminiAttachment>? photos = await _preparePhotos(context, files);
-    if (photos == null || !context.mounted) return null;
+    ReceiptPhotoSet? picked = await pickReceiptPhotos(context);
+    if (picked == null || !context.mounted) return null;
+    onPicked?.call();
+    List<GeminiAttachment> photos = picked.photos;
 
     List<TransactionCategory> categories =
         await database.getAllCategories(includeSubCategories: true);
     ReceiptCategoryKeys keys = ReceiptCategoryKeys.of(categories);
     if (!context.mounted) return null;
-    GeminiRequest? request = await confirmGeminiRequest(
+    bool otherPhoto = false;
+    GeminiAnswer<ReceiptScanResult>? answer = await askGemini(
       context,
       subtitle: "scan-receipt".tr(),
+      askingTitle: "reading-receipt".tr(),
+      askingDescription: "reading-receipt-description".tr(),
+      failedTitle: "receipt-scan-failed".tr(),
       instructionsSummary: "receipt-instructions-summary".tr(),
       attachmentsNote:
           "receipt-photos-note".tr(args: [receiptPhotoMaxSide.toString()]),
@@ -103,33 +92,33 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
         model: currentGeminiModel(),
         categoriesLabel: "gemini-category-names".tr(),
       ),
+      send: (request, cancellation) async {
+        GeminiResponse response =
+            await geminiClient.send(request, cancellation: cancellation);
+        return parseReceipt(response.json);
+      },
+      describeError: (error, request) => error is ReceiptParseException
+          ? GeminiSheetError(
+              title: "couldnt-read-receipt".tr(),
+              message: "couldnt-read-receipt-description".tr(),
+              actionLabel: "receipt-other-photo".tr(),
+              onAction: (context) {
+                otherPhoto = true;
+                popRoute(context);
+              },
+            )
+          : null,
     );
-    if (request == null || !context.mounted) return null;
+    if (!context.mounted) return null;
+    if (otherPhoto) continue;
+    if (answer == null) return null;
+    GeminiRequest request = answer.request;
+    ReceiptScanResult result = answer.value;
     bool shared = request.data.isNotEmpty;
     if (!keys.isEmpty &&
         shared != (appStateSettings[receiptScanShareCategoriesSetting] != false)) {
       await updateSettings(receiptScanShareCategoriesSetting, shared,
           updateGlobalState: false);
-    }
-
-    _SendOutcome? sent = await openBottomSheet(
-      context,
-      _ReadingReceiptSheet(response: geminiClient.send(request)),
-    );
-    if (sent == null || !context.mounted) return null;
-    if (sent.error is GeminiException) {
-      await _showGeminiError(context, sent.error as GeminiException, request);
-      return null;
-    }
-
-    ReceiptScanResult result;
-    try {
-      if (sent.error != null) throw sent.error!;
-      result = parseReceipt(sent.response!.json);
-    } on ReceiptParseException catch (e) {
-      bool rescan = await _askToRescan(context, e);
-      if (rescan) continue;
-      return null;
     }
     if (!context.mounted) return null;
 
@@ -162,9 +151,10 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
       restCategory: review.restCategory,
     );
     await _learnTitles(review.learned, categories);
+    keptReceiptPhotos = null;
     return ReceiptScanOutcome(
       photos: review.attachPhotos ? photos : const [],
-      originals: review.attachPhotos ? files : const [],
+      originals: review.attachPhotos ? picked.files : const [],
       compress: review.compressPhotos,
     );
   }
@@ -188,9 +178,58 @@ Future<void> openReceiptScanEditor() async {
 IconData _icon(IconData outlined, IconData rounded) =>
     appStateSettings["outlinedIcons"] == true ? outlined : rounded;
 
-// Asks where the photos come from. The camera is not offered on the web.
-Future<ReceiptPhotoSource?> pickReceiptSource(BuildContext context) async {
-  dynamic result = await openBottomSheet(
+// Asks for the photos of a receipt and prepares them. Returns null when the user stops or a photo
+// can't be read.
+Future<ReceiptPhotoSet?> pickReceiptPhotos(BuildContext context) async {
+  Object? source = await _pickReceiptSource(context);
+  if (source is ReceiptPhotoSet) return source;
+  if (source is! ReceiptPhotoSource || !context.mounted) return null;
+
+  List<PickedReceiptFile> files;
+  try {
+    files = await receiptFilesPicker(source);
+  } catch (e) {
+    openSnackbar(SnackbarMessage(
+      title: "error-getting-photo".tr(),
+      description: e.toString(),
+      icon: _icon(Icons.warning_outlined, Icons.warning_rounded),
+    ));
+    return null;
+  }
+  if (files.isEmpty || !context.mounted) return null;
+
+  List<GeminiAttachment>? photos = await _preparePhotos(context, files);
+  if (photos == null) return null;
+  return keptReceiptPhotos = ReceiptPhotoSet(files: files, photos: photos);
+}
+
+// After Android ended the app while the camera or the gallery was open for a receipt, keeps the photos
+// that came in and offers to go on with the scan. The app calls it at startup.
+Future<void> offerLostReceiptPhotos() async {
+  try {
+    List<PickedReceiptFile> files = await lostReceiptFilesReader();
+    if (files.isEmpty) return;
+    keptReceiptPhotos = ReceiptPhotoSet(
+        files: files, photos: await prepareReceiptFiles(files));
+  } catch (e) {
+    print("Error reading a receipt photo from before the restart: " +
+        e.toString());
+    return;
+  }
+  openSnackbar(SnackbarMessage(
+    title: "receipt-photo-kept".tr(),
+    description: "receipt-photo-kept-description".tr(),
+    icon: _icon(Icons.receipt_long_outlined, Icons.receipt_long_rounded),
+    timeout: Duration(seconds: 10),
+    onTap: () => openReceiptScanEditor(),
+  ));
+}
+
+// Asks where the photos come from. Returns a ReceiptPhotoSource, the photos kept from the last scan, or
+// null. The camera is not offered on the web.
+Future<Object?> _pickReceiptSource(BuildContext context) async {
+  ReceiptPhotoSet? kept = keptReceiptPhotos;
+  return await openBottomSheet(
     context,
     PopupFramework(
       title: "scan-receipt".tr(),
@@ -198,6 +237,17 @@ Future<ReceiptPhotoSource?> pickReceiptSource(BuildContext context) async {
           .tr(args: [receiptPhotoLimit.toString()]),
       child: Column(
         children: [
+          if (kept != null)
+            _SourceButton(
+              key: const ValueKey("receipt-source-kept"),
+              label: (kept.photos.length == 1
+                      ? "receipt-use-last-photo"
+                      : "receipt-use-last-photos")
+                  .tr(),
+              icon: _icon(Icons.history_outlined, Icons.history_rounded),
+              source: kept,
+              preview: _KeptPhotos(photos: kept.photos),
+            ),
           if (!kIsWeb)
             _SourceButton(
               key: const ValueKey("receipt-source-camera"),
@@ -221,7 +271,42 @@ Future<ReceiptPhotoSource?> pickReceiptSource(BuildContext context) async {
       ),
     ),
   );
-  return result is ReceiptPhotoSource ? result : null;
+}
+
+// Small pictures of the kept photos, so the user can tell which receipt they show. A PDF shows an icon.
+class _KeptPhotos extends StatelessWidget {
+  const _KeptPhotos({required this.photos});
+
+  final List<GeminiAttachment> photos;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        for (GeminiAttachment photo in photos)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 8),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: photo.isImage
+                  ? Image.memory(
+                      photo.bytes,
+                      width: 56,
+                      height: 72,
+                      cacheHeight: 300,
+                      fit: BoxFit.cover,
+                    )
+                  : Icon(
+                      _icon(Icons.picture_as_pdf_outlined,
+                          Icons.picture_as_pdf_rounded),
+                      size: 40,
+                      color: Theme.of(context).colorScheme.secondary,
+                    ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 class _SourceButton extends StatelessWidget {
@@ -229,12 +314,15 @@ class _SourceButton extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.source,
+    this.preview,
     super.key,
   });
 
   final String label;
   final IconData icon;
-  final ReceiptPhotoSource source;
+  // What the sheet returns when the user picks this button.
+  final Object source;
+  final Widget? preview;
 
   @override
   Widget build(BuildContext context) {
@@ -251,6 +339,7 @@ class _SourceButton extends StatelessWidget {
                   EdgeInsetsDirectional.symmetric(horizontal: 20, vertical: 20),
               text: label,
               iconData: icon,
+              afterWidget: preview,
               onTap: () => popRoute(context, source),
             ),
           ),
@@ -284,43 +373,6 @@ Future<List<GeminiAttachment>?> _preparePhotos(
     );
   }
   return null;
-}
-
-Future<void> _showGeminiError(
-    BuildContext context, GeminiException error, GeminiRequest request) {
-  return openPopup(
-    context,
-    icon: _icon(Icons.error_outline, Icons.error_rounded),
-    title: "receipt-scan-failed".tr(),
-    description: error.message(model: request.model),
-    onSubmitLabel: error.fixInSettings ? "open-gemini-settings".tr() : "ok".tr(),
-    onSubmit: () {
-      popRoute(context);
-      if (error.fixInSettings) pushRoute(context, GeminiSettingsPage());
-    },
-    onCancelLabel: error.fixInSettings ? "cancel".tr() : null,
-    onCancel: error.fixInSettings ? () => popRoute(context) : null,
-  );
-}
-
-// Tells the user the photo showed no receipt Gemini could read. Returns whether to scan again.
-Future<bool> _askToRescan(
-    BuildContext context, ReceiptParseException error) async {
-  bool rescan = false;
-  await openPopup(
-    context,
-    icon: _icon(Icons.receipt_long_outlined, Icons.receipt_long_rounded),
-    title: "couldnt-read-receipt".tr(),
-    description: "couldnt-read-receipt-description".tr(),
-    onSubmitLabel: "rescan".tr(),
-    onSubmit: () {
-      rescan = true;
-      popRoute(context);
-    },
-    onCancelLabel: "cancel".tr(),
-    onCancel: () => popRoute(context),
-  );
-  return rescan;
 }
 
 // The Deposits category when the user has one: the one linked transactions creates, or else a main
@@ -400,70 +452,5 @@ Future<void> _learnTitles(Map<String, ReceiptCategoryChoice> learned,
     TransactionCategory? category =
         categories.where((c) => c.categoryPk == pk).firstOrNull;
     if (category != null) await addAssociatedTitles(entry.key, category);
-  }
-}
-
-class _SendOutcome {
-  const _SendOutcome({this.response, this.error});
-
-  final GeminiResponse? response;
-  final Object? error;
-}
-
-// "Reading receipt…" while Gemini answers. Pops the answer or the error. Cancel pops nothing, and the
-// answer that arrives later is dropped.
-class _ReadingReceiptSheet extends StatefulWidget {
-  const _ReadingReceiptSheet({required this.response});
-
-  final Future<GeminiResponse> response;
-
-  @override
-  State<_ReadingReceiptSheet> createState() => _ReadingReceiptSheetState();
-}
-
-class _ReadingReceiptSheetState extends State<_ReadingReceiptSheet> {
-  @override
-  void initState() {
-    super.initState();
-    widget.response.then(
-      (response) {
-        if (mounted) popRoute(context, _SendOutcome(response: response));
-      },
-      onError: (Object error) {
-        if (mounted) popRoute(context, _SendOutcome(error: error));
-      },
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PopupFramework(
-      title: "reading-receipt".tr(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: LinearProgressIndicator(minHeight: 6),
-          ),
-          SizedBox(height: 12),
-          TextFont(
-            text: "reading-receipt-description".tr(),
-            fontSize: 14,
-            maxLines: 4,
-            textAlign: TextAlign.center,
-          ),
-          SizedBox(height: 15),
-          Button(
-            key: const ValueKey("receipt-cancel-reading"),
-            label: "cancel".tr(),
-            expandedLayout: true,
-            color: Theme.of(context).colorScheme.tertiaryContainer,
-            textColor: Theme.of(context).colorScheme.onTertiaryContainer,
-            onTap: () => popRoute(context),
-          ),
-        ],
-      ),
-    );
   }
 }
