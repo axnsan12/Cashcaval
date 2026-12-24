@@ -7,6 +7,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/navigationButtonsShade.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/scrollbarWrap.dart';
@@ -547,6 +548,21 @@ class PageFrameworkState extends State<PageFramework>
                 if (widget.overlay != null) widget.overlay ?? SizedBox.shrink(),
               ],
             ),
+    );
+    // Under the static overlay, whose buttons shade their own part under the system bar.
+    scaffold = Stack(
+      children: [
+        scaffold,
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: NavigationButtonsShade(
+            color: widget.backgroundColor ??
+                Theme.of(context).scaffoldBackgroundColor,
+          ),
+        ),
+      ],
     );
     Widget? dragDownToDismissScaffold = null;
     if (widget.dragDownToDismiss) {

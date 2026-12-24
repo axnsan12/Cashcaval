@@ -1,5 +1,6 @@
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/navigationButtonsShade.dart';
 import 'package:budget/widgets/navigationSidebar.dart';
 import 'package:budget/widgets/systemBarStyle.dart';
 import 'package:budget/widgets/textInput.dart';
@@ -188,7 +189,23 @@ Future openBottomSheet(
           positioning: SnapPositioning.relativeToAvailableSpace,
         ),
         footerBuilder: footer == null
-            ? null
+            // Takes no height of its own, so it lies over the end of the content.
+            ? (context, state) => SizedBox(
+                  height: 0,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: NavigationButtonsShade(
+                          color: bottomPaddingColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
             : (context, state) => Material(
                   color: bottomPaddingColor,
                   child: Theme(

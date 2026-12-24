@@ -512,6 +512,7 @@ ColorScheme getGrayScaleColorScheme(Brightness brightness) {
 // From Android 15 the system ignores the navigation bar colour and draws the app behind the bar. The
 // bar's contrast scrim then covers the bottom bar and the full-width buttons under the three
 // navigation buttons, so the style turns it off and the app's own colours show through.
+// NavigationButtonsShade takes its place over the content that scrolls behind the buttons.
 SystemUiOverlayStyle getSystemUiOverlayStyle(
     AppColors? colors, Brightness brightness) {
   if (brightness == Brightness.light) {

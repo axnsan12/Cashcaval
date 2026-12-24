@@ -58,7 +58,9 @@ WatchForDayChange → WatchSelectedWalletPk → WatchAllWallets`. 5.4.3 also has
 `InitializeNotificationService`. Cashcaval adds `WatchAllTags → WatchAllPeople → WatchDatedRates →
 WatchAllComposites → WatchAllLinks`, with `TextSizeScope` around all of them for the Text Size setting.
 On Android, `AppSystemBarStyle` (`lib/widgets/systemBarStyle.dart`) sits around that. It gives the system's
-status and navigation bars the style of the theme on every page.
+status and navigation bars the style of the theme on every page. `NavigationButtonsShade`
+(`lib/widgets/navigationButtonsShade.dart`) keeps Android's three navigation buttons readable over what
+scrolls behind them. `PageFramework`, `openBottomSheet` and the floating bottom bar place it.
 
 Each `Watch…` widget opens a new database stream whenever it is built, so this builder must not build
 again for changes that don't concern it. Android sends new insets on every frame while the keyboard opens

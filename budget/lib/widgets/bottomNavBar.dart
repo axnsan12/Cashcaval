@@ -12,6 +12,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
+import 'package:budget/widgets/navigationButtonsShade.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
@@ -126,15 +127,32 @@ class NavigationBarScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     bool floating = isFloatingNavigationBar(context);
+    double systemBottomInset = MediaQuery.viewPaddingOf(context).bottom;
     return Scaffold(
       resizeToAvoidBottomInset: false,
       extendBody: floating,
-      body: FloatingNavigationBarInset(
-        height: floatingNavigationBarInset(
-          floating: floating,
-          systemBottomInset: MediaQuery.viewPaddingOf(context).bottom,
-        ),
-        child: body,
+      body: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          FloatingNavigationBarInset(
+            height: floatingNavigationBarInset(
+              floating: floating,
+              systemBottomInset: systemBottomInset,
+            ),
+            child: body,
+          ),
+          // The page reaches the bottom edge under a floating bar, and next to the side navigation.
+          if (floating || getIsFullScreen(context))
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: NavigationButtonsShade(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                height: systemBottomInset,
+              ),
+            ),
+        ],
       ),
       bottomNavigationBar: bottomNavigationBar,
     );
