@@ -292,6 +292,7 @@ class _ImportCSVState extends State<ImportCSV> {
           : getColor(context, "lightDarkAccentHeavyLight").withOpacity(0.6);
       openBottomSheet(
         context,
+        fullSnap: true,
         PopupFramework(
           hasPadding: false,
           outsideExtraWidget: appStateSettings["showFAQAndHelpLink"] == true

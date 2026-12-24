@@ -178,7 +178,11 @@ void showRenameAllSnackbar(RenameRuleOffer offer) {
 
 // Opens the learning prompt (RR-02) for an offer.
 Future<void> openRenameRulePrompt(BuildContext context, RenameRuleOffer offer) =>
-    openBottomSheet(context, RenameRulePromptSheet(offer: offer));
+    openBottomSheet(
+      context,
+      fullSnap: true,
+      RenameRulePromptSheet(offer: offer),
+    );
 
 // What the prompt shows for the rule as it stands: the guards, the external transactions it renames
 // and the past titles it may rename.
@@ -282,6 +286,7 @@ class _RenameRulePromptSheetState extends State<RenameRulePromptSheet> {
   Future<void> editPattern() async {
     dynamic picked = await openBottomSheet(
       context,
+      fullSnap: true,
       RenamePatternSheet(merchantKey: offer.key, rule: draft, data: data),
     );
     if (picked is! String || picked == pattern || !mounted) return;

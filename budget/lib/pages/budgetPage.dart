@@ -126,6 +126,7 @@ class _BudgetPageContentState extends State<_BudgetPageContent> {
   Future<void> selectSort(BuildContext context) async {
     await openBottomSheet(
       context,
+      fullSnap: true,
       PopupFramework(
         title: "sort-transactions".tr(),
         hasPadding: false,

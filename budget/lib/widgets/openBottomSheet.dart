@@ -76,6 +76,9 @@ Future openBottomSheet(
   bool snap = true,
   bool resizeForKeyboard = true,
   bool showScrollbar = false,
+  // Opens the sheet at the full height of its content, up to nearly the whole screen. On a tall phone it
+  // otherwise opens at 60 % of the screen at most. A sheet that ends in buttons needs it, so that they
+  // are not below the edge of the screen.
   bool fullSnap = false,
   bool popupWithKeyboard =
       false, // If the popup is shown and an on screen keyboard focus is immediately required
@@ -181,7 +184,7 @@ Future openBottomSheet(
                   getIsFullScreen(context) == false &&
                   deviceAspectRatio > 2
               ? [0.6, 1]
-              : [0.95, 1],
+              : [SnapSpec.fitting, 1],
           positioning: SnapPositioning.relativeToAvailableSpace,
         ),
         footerBuilder: footer == null

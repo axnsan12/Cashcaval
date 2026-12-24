@@ -329,6 +329,7 @@ Future<void> _confirmAndOpenLogin(
   int days = consentValidUntil(aspsp, DateTime.now()).difference(DateTime.now()).inDays + 1;
   dynamic go = await openBottomSheet(
     context,
+    fullSnap: true,
     PopupFramework(
       title: aspsp.name,
       child: Column(

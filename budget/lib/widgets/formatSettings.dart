@@ -341,6 +341,7 @@ Future<void> openWalletDecimalPrecision(
   bool limitReached = false;
   dynamic confirmed = await openBottomSheet(
     context,
+    fullSnap: true,
     PopupFramework(
       title: "decimal-precision".tr(),
       subtitle: wallet.name,

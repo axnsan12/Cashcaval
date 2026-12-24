@@ -419,6 +419,18 @@ class _SlidingSheetState extends State<SlidingSheet>
   // The maxiumum height that this sheet will cover.
   double get maxHeight => math.min(sheetHeight, availableHeight);
   bool get isScrollable => sheetHeight >= availableHeight;
+  // Whether the whole sheet can show without reaching under the status bar. The sheet's own padding
+  // grows as it slides under the bar, so it doesn't count here. A custom builder fills any height.
+  bool get fitsBelowStatusBar =>
+      isLaidOut &&
+      !isCustom &&
+      childHeight +
+              headerHeight +
+              footerHeight +
+              borderHeight +
+              (widget.padding?.vertical ?? 0) +
+              MediaQuery.viewPaddingOf(context).top <=
+          availableHeight;
 
   double get currentExtent =>
       (extent?.currentExtent ?? minExtent).clamp(0.0, 1.0);
@@ -583,10 +595,24 @@ class _SlidingSheetState extends State<SlidingSheet>
           (childHeight != prevChildHeight ||
               headerHeight != prevHeaderHeight ||
               footerHeight != prevFooterHeight)) {
+        final wasWhole = (currentExtent - minExtent).abs() < 0.001;
         _updateSnappingsAndExtent();
         setState(() {});
+        if (wasWhole) _followContent();
       }
     });
+  }
+
+  // Lets a sheet that opened with [SnapSpec.fitting] grow with content that loads later, so that its
+  // end stays on the screen. An animation that is running takes up the new height itself.
+  void _followContent() {
+    if (snapSpec.snappings.contains(SnapSpec.fitting) &&
+        didCompleteInitialRoute &&
+        !dismissUnderway &&
+        !controller.inInteraction &&
+        currentExtent < minExtent) {
+      snapToExtent(minExtent);
+    }
   }
 
   // A snap is defined relative to its availableHeight.
@@ -639,6 +665,10 @@ class _SlidingSheetState extends State<SlidingSheet>
           'There is neither a header nor a footer to snap to!',
         );
         extent = headerFooterExtent;
+      } else if (snap == SnapSpec.fitting) {
+        extent = fitsBelowStatusBar
+            ? maxPossibleExtent as double
+            : SnapSpec.nearlyFull;
       } else if (snap == double.infinity) {
         extent = maxPossibleExtent as double;
       }

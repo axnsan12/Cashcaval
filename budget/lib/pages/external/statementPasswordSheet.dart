@@ -29,6 +29,7 @@ Future<StatementPasswordAnswer?> openStatementPasswordSheet(
 }) async {
   dynamic answer = await openBottomSheet(
     context,
+    fullSnap: true,
     StatementPasswordSheet(
       accountName: accountName,
       fileName: fileName,
@@ -328,6 +329,7 @@ Future<bool> openChangeStatementPasswordSheet(
 }) async {
   dynamic saved = await openBottomSheet(
     context,
+    fullSnap: true,
     _ChangeStatementPasswordSheet(
       account: account,
       passwords: passwords ?? statementPasswords,

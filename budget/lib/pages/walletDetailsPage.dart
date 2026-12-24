@@ -285,6 +285,7 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
     if (widget.wallet == null && searchFilters != null) {
       await openBottomSheet(
         context,
+        fullSnap: true,
         PopupFramework(
           title: "filters".tr(),
           hasPadding: false,

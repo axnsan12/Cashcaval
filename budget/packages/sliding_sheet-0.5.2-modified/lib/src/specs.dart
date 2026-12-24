@@ -75,6 +75,14 @@ class SnapSpec {
   /// The snap extent that makes the footer fully visible without account for bottom padding on the [SlidingSheet].
   static const double footerSnap = -3;
 
+  /// The snap extent that shows the whole [SlidingSheet] when it fits below the status bar, and
+  /// covers [nearlyFull] of the available space otherwise.
+  static const double fitting = -4;
+
+  /// The snap extent of a sheet that is too high for [fitting]. The space above it shows that there
+  /// is something behind the sheet, and a tap there closes it.
+  static const double nearlyFull = 0.95;
+
   /// The snap extent that expands the whole [SlidingSheet]
   static const double expanded = double.infinity;
 
@@ -83,7 +91,8 @@ class SnapSpec {
       snap == expanded ||
       snap == headerFooterSnap ||
       snap == headerSnap ||
-      snap == footerSnap;
+      snap == footerSnap ||
+      snap == fitting;
 
   double get minSnap => snappings.first;
   double get maxSnap => snappings.last;

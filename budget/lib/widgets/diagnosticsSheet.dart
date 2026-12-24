@@ -42,6 +42,7 @@ Future<DiagnosticsDeliveryResult?> openSendToDevelopers(
 }) async {
   dynamic result = await openBottomSheet(
     context,
+    fullSnap: true,
     SendToDevelopersSheet(
       bundle: bundle,
       warning: warning,

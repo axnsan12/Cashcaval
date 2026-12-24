@@ -68,7 +68,8 @@ finished to the standard of the rest of the app:
 - Buttons at the bottom edge of a page are a `BottomButtonBar` (one button, or a main one with a smaller
   one beside it) or a `BottomButtonPair` (two of the same width). Both continue under the system
   navigation bar in a darker shade and keep the system's icons readable on it. Buttons in a sheet stay
-  above the bar.
+  above the bar: a sheet that ends in buttons opens with `fullSnap: true`, so it shows all of its content
+  when that fits the screen.
 - Every Gemini request goes through an "Ask Gemini" sheet that lists what is sent, with a "See prompt"
   link to the exact request (Prompt Preview), built from the same object that is sent.
 - Each screen is checked on a phone at 360 dp width and at text scale 1.3 before its pull request is

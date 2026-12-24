@@ -303,6 +303,7 @@ class _ExchangeRatesPageState extends State<ExchangeRatesPage> {
                           onTap: () async {
                             await openBottomSheet(
                               context,
+                              fullSnap: true,
                               SetCustomCurrency(currencyKey: key),
                             );
                             setState(() {});

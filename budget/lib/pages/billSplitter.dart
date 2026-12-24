@@ -1100,6 +1100,7 @@ class _AddBillItemPageState extends State<AddBillItemPage> {
                 onTap: () {
                   openBottomSheet(
                     context,
+                    fullSnap: true,
                     PopupFramework(
                       title: "enter-amount".tr(),
                       child: SelectAmountValue(

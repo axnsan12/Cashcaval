@@ -202,6 +202,7 @@ class _GeminiSuggestionsPageState extends State<GeminiSuggestionsPage> {
     List<ReviewEntry> twins = [for (SuggestionEntry e in card.entries) e.entry];
     dynamic picked = await openBottomSheet(
       context,
+      fullSnap: true,
       _DeleteWhichSheet(entries: twins, account: account!),
     );
     if (picked is! ReviewEntry || !mounted) return false;

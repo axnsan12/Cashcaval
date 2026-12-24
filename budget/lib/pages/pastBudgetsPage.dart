@@ -198,6 +198,7 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
   void openWatchCategoriesBottomSheet() {
     openBottomSheet(
       context,
+      fullSnap: true,
       PopupFramework(
         title: "select-categories-to-watch".tr(),
         child: Column(

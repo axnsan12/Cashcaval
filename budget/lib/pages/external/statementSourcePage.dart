@@ -223,8 +223,11 @@ class StatementImportRow extends StatelessWidget {
     return Tappable(
       key: ValueKey("statement-import-" + import.externalImportPk),
       color: Colors.transparent,
-      onTap: () =>
-          openBottomSheet(context, StatementImportSheet(import: import)),
+      onTap: () => openBottomSheet(
+        context,
+        fullSnap: true,
+        StatementImportSheet(import: import),
+      ),
       child: Padding(
         padding: const EdgeInsetsDirectional.symmetric(
           horizontal: 18,

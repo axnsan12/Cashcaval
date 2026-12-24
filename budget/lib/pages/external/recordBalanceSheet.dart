@@ -66,6 +66,7 @@ Future<void> openRecordBalanceSheet(
   if (!context.mounted) return;
   await openBottomSheet(
     context,
+    fullSnap: true,
     popupWithKeyboard: reading == null,
     RecordBalanceSheet(data: data, reading: reading),
   );
@@ -185,6 +186,7 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
     bool plus = shown.mode == ExternalShownBalanceMode.balancePlusAmount;
     dynamic answer = await openBottomSheet(
       context,
+      fullSnap: true,
       reAssignBottomSheetControllerGlobal: false,
       ShownFormQuestion(
         title: plus

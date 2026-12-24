@@ -94,6 +94,7 @@ class TransactionsListPageState extends State<TransactionsListPage>
   Future<void> selectFilters(BuildContext context) async {
     await openBottomSheet(
       context,
+      fullSnap: true,
       PopupFramework(
         title: "filters".tr(),
         hasPadding: false,
@@ -138,6 +139,7 @@ class TransactionsListPageState extends State<TransactionsListPage>
   Future<void> selectSort(BuildContext context) async {
     await openBottomSheet(
       context,
+      fullSnap: true,
       PopupFramework(
         title: "sort-transactions".tr(),
         hasPadding: false,

@@ -98,6 +98,7 @@ Future<bool> openUnlinkAccountSheet(
   if (!context.mounted) return false;
   dynamic unlinked = await openBottomSheet(
     context,
+    fullSnap: true,
     UnlinkAccountSheet(account: account, counts: counts),
   );
   return unlinked == true;
@@ -180,6 +181,7 @@ Future<bool> openRemoveSourceSheet(
   if (account == null || !context.mounted) return false;
   dynamic removed = await openBottomSheet(
     context,
+    fullSnap: true,
     RemoveSourceSheet(source: source, account: account, counts: counts),
   );
   return removed == true;
@@ -291,6 +293,7 @@ Future<bool?> askExternalAccountToKeep(
   if (!context.mounted) return null;
   dynamic kept = await openBottomSheet(
     context,
+    fullSnap: true,
     KeepExternalAccountSheet(moved: moved, target: target, targetWallet: to),
   );
   if (kept is! ExternalAccount) return null;

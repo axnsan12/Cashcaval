@@ -112,14 +112,17 @@ Future<GeminiAnswer<T>?> askGemini<T>(
   GeminiPurpose purpose = buildRequest(
           _initialOptions(options), initialModel ?? currentGeminiModel())
       .purpose;
+  // The sheet opens at the height of its content, and the content depends on the key.
+  bool hasKey = await readGeminiKey() != null;
   bool sendNow = offerDontAskAgain &&
       isGeminiSheetSkipped(purpose) &&
       hasGeminiConsent(purpose) &&
-      await readGeminiKey() != null;
+      hasKey;
   if (!context.mounted) return null;
   GlobalKey<_AskGeminiSheetState> sheet = GlobalKey();
   dynamic result = await openBottomSheet(
     context,
+    fullSnap: true,
     AskGeminiSheet(
       key: sheet,
       buildRequest: buildRequest,
@@ -134,6 +137,7 @@ Future<GeminiAnswer<T>?> askGemini<T>(
       options: options,
       offerDontAskAgain: offerDontAskAgain,
       sendNow: sendNow,
+      hasKey: hasKey,
       initialModel: initialModel,
       detailsBuilder: detailsBuilder,
     ),
@@ -163,6 +167,7 @@ class AskGeminiSheet extends StatefulWidget {
     this.options = const [],
     this.offerDontAskAgain = false,
     this.sendNow = false,
+    this.hasKey,
     this.initialModel,
     this.detailsBuilder,
     super.key,
@@ -186,6 +191,8 @@ class AskGeminiSheet extends StatefulWidget {
   final bool offerDontAskAgain;
   // Whether the request goes out as the sheet opens.
   final bool sendNow;
+  // Whether a key is saved on this device, or null for the sheet to read it itself.
+  final bool? hasKey;
   // The model the sheet starts with, when it is not the one in the Gemini settings.
   final String? initialModel;
   // Shows what the request carries in more detail than its one-line rows, such as the sample rows.
@@ -199,7 +206,7 @@ class AskGeminiSheet extends StatefulWidget {
 class _AskGeminiSheetState extends State<AskGeminiSheet> {
   late Map<String, bool> optionValues = _initialOptions(widget.options);
   // Whether a key is saved on this device, or null until the first read ends.
-  bool? hasKey;
+  late bool? hasKey = widget.hasKey;
   late final TapGestureRecognizer seePromptRecognizer = TapGestureRecognizer()
     ..onTap = openPreview;
 
@@ -237,7 +244,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
   @override
   void initState() {
     super.initState();
-    readKey();
+    if (hasKey == null) readKey();
     if (widget.sendNow) startAsking(request);
   }
 
@@ -397,6 +404,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
     if (!mounted) return;
     dynamic picked = await openBottomSheet(
       context,
+      fullSnap: true,
       GeminiModelSheet(
         hasKey: hasKey == true,
         current: request.model,

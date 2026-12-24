@@ -592,6 +592,7 @@ void enterCategoryLimitPopup(
       categoryLimit?.walletFk ?? appStateSettings["selectedWalletPk"];
   await openBottomSheet(
     context,
+    fullSnap: true,
     PopupFramework(
       title: "enter-limit".tr(),
       subtitle: category.name,

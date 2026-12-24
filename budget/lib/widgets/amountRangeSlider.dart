@@ -66,6 +66,7 @@ class _AmountSlideRangerState extends State<AmountRangeSlider> {
     // Result will be false if we reset the amount
     dynamic result = await openBottomSheet(
       context,
+      fullSnap: true,
       PopupFramework(
         title: "set-lower-range".tr(),
         child: Column(
@@ -122,6 +123,7 @@ class _AmountSlideRangerState extends State<AmountRangeSlider> {
     // Result will be false if we reset the amount
     dynamic result = await openBottomSheet(
       context,
+      fullSnap: true,
       PopupFramework(
         title: "set-upper-range".tr(),
         child: Column(

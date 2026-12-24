@@ -1078,6 +1078,7 @@ class _InstallmentObjectivePopupState extends State<InstallmentObjectivePopup> {
   Future<void> selectAmountPerInstallment(BuildContext context) async {
     openBottomSheet(
       context,
+      fullSnap: true,
       PopupFramework(
         title: "enter-payment-amount".tr(),
         hasPadding: false,
@@ -1112,6 +1113,7 @@ class _InstallmentObjectivePopupState extends State<InstallmentObjectivePopup> {
   Future<void> selectInstallmentLength(BuildContext context) async {
     openBottomSheet(
       context,
+      fullSnap: true,
       PopupFramework(
         title: "enter-payment-period".tr(),
         child: SelectAmountValue(

@@ -108,7 +108,7 @@ class _AddTransactionPromptsPageState extends State<AddTransactionPromptsPage> {
               : Icons.flip_to_front_rounded,
           onTap: () {
             popRoute(context);
-            openBottomSheet(context, ReorderCategoriesPopup());
+            openBottomSheet(context, ReorderCategoriesPopup(), fullSnap: true);
           },
         );
         break;

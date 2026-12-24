@@ -400,6 +400,7 @@ Future<void> openOffsetSheet(
 }) async {
   await openBottomSheet(
     context,
+    fullSnap: true,
     popupWithKeyboard: offset == null,
     OffsetSheet(
       account: account,

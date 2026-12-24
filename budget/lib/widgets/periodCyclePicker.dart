@@ -269,6 +269,7 @@ class _CyclePeriodSelectionState extends State<CyclePeriodSelection> {
   Future<void> selectPeriodLength(BuildContext context) async {
     openBottomSheet(
       context,
+      fullSnap: true,
       PopupFramework(
         title: "enter-period-length".tr(),
         child: SelectAmountValue(
@@ -698,6 +699,7 @@ class _PastDaysSelectionState extends State<PastDaysSelection> {
   Future<void> selectPeriodLength(BuildContext context) async {
     openBottomSheet(
       context,
+      fullSnap: true,
       PopupFramework(
         title: "enter-period-length".tr(),
         child: SelectAmountValue(

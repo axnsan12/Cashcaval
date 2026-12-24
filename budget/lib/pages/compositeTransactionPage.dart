@@ -606,6 +606,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
     await openBottomSheet(
       context,
+      fullSnap: true,
       StatefulBuilder(builder: (context, setSheetState) {
         return PopupFramework(
           title: "merge-items-question".tr(args: [flows.length.toString()]),

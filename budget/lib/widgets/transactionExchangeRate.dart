@@ -162,6 +162,7 @@ class TransactionRateLine extends StatelessWidget {
       onTap: () async {
         FixedRateChoice? choice = await openBottomSheet(
           context,
+          fullSnap: true,
           ExchangeRateSheet(
             transaction: transaction,
             accountCurrency: accountCurrency!,

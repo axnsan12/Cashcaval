@@ -278,6 +278,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     int? enteredCount;
     await openBottomSheet(
       context,
+      fullSnap: true,
       PopupFramework(
         title: "repeat-count".tr(),
         subtitle: "repeat-count-description".tr(),
@@ -1621,6 +1622,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         bool advanced = false;
         await openBottomSheet(
           context,
+          fullSnap: true,
           PopupFramework(
             title: "budget-goal-and-loan".tr(),
             hasPadding: false,
@@ -5138,7 +5140,7 @@ class _SelectCategoryWithIncomeExpenseSelectorState
                         : Icons.flip_to_front_rounded,
                     action: () async {
                       popRoute(context);
-                      openBottomSheet(context, ReorderCategoriesPopup());
+                      openBottomSheet(context, ReorderCategoriesPopup(), fullSnap: true);
                     },
                   ),
                 DropdownItemMenu(
@@ -5688,6 +5690,7 @@ Future<void> selectPeriodLength({
 }) async {
   openBottomSheet(
     context,
+    fullSnap: true,
     PopupFramework(
       title: "enter-period-length".tr(),
       child: SelectAmountValue(

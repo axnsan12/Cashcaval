@@ -93,6 +93,7 @@ class CalendarPageState extends State<CalendarPage> {
   Future<void> selectFilters(BuildContext context) async {
     await openBottomSheet(
       context,
+      fullSnap: true,
       PopupFramework(
         title: "filters".tr(),
         hasPadding: false,

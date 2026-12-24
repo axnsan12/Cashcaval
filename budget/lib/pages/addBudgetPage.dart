@@ -1274,6 +1274,7 @@ class _BudgetDetailsState extends State<BudgetDetails> {
   Future<void> selectPeriodLength(BuildContext context) async {
     openBottomSheet(
       context,
+      fullSnap: true,
       PopupFramework(
         title: "enter-period-length".tr(),
         child: SelectAmountValue(

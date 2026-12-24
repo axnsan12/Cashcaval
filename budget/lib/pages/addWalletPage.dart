@@ -227,6 +227,7 @@ class _AddWalletPageState extends State<AddWalletPage> {
     bool limitReached = false;
     await openBottomSheet(
       context,
+      fullSnap: true,
       PopupFramework(
         title: "decimal-precision".tr(),
         subtitle: "decimal-precision-description".tr(),

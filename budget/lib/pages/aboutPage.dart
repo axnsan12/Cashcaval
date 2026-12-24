@@ -757,6 +757,7 @@ void deleteAllDataFlow(BuildContext context) {
       popRoute(context);
       openBottomSheet(
         context,
+        fullSnap: true,
         PopupFramework(
           title: "erase-cloud-data".tr(),
           child: Column(

@@ -170,6 +170,7 @@ Future<void> pickBankRowsFor(
   if (!context.mounted) return;
   dynamic picked = await openBottomSheet(
     context,
+    fullSnap: true,
     _PickBankRowsSheet(account: account, entry: entry, rows: rows),
   );
   if (picked is! List<String> || picked.isEmpty) return;

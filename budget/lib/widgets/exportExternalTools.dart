@@ -203,6 +203,7 @@ class ExportExternalToolsSetting extends StatelessWidget {
         ExternalToolsData data = await loadExternalToolsData(database);
         await openBottomSheet(
           context,
+          fullSnap: true,
           ExportExternalToolsSheet(
             data: data,
             onExport: (boxContext, options) =>

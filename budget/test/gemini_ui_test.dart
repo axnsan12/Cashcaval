@@ -854,6 +854,22 @@ void main() {
         expect(tester.getRect(find.text(label)).bottom, lessThan(height));
       }
 
+      for (double scale in [1.0, 1.3]) {
+        testWidgets('opens with its buttons above the system navigation bar at text scale $scale',
+            (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 48);
+          tester.view.padding = const FakeViewPadding(top: 24, bottom: 48);
+          await open(tester, size: const Size(360, 800));
+          double bottom = tester.getRect(find.widgetWithText(Button, "Agree and Send")).bottom;
+          expect(bottom, lessThanOrEqualTo(800 - 48));
+          expect(tester.getRect(find.text("Ask Gemini")).top, greaterThan(24));
+          await tester.tap(find.text("Cancel"));
+          await tester.pumpAndSettle();
+          expect(closed, isTrue);
+        });
+      }
+
       testWidgets('a sheet that ends at the wrong height after an error corrects itself',
           (tester) async {
         answer = (_, __) async =>
@@ -866,7 +882,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         SheetController sheet =
             SheetController.of(tester.element(find.text("Ask Gemini")))!;
-        sheet.snapToExtent(0.6);
+        sheet.snapToExtent(0.6, clamp: false);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         expect(sheet.state!.isExpanded, isFalse);

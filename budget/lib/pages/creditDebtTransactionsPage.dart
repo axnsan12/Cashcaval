@@ -126,6 +126,7 @@ class CreditDebtTransactionsState extends State<CreditDebtTransactions>
   Future<void> openSortSheet(BuildContext context) async {
     await openBottomSheet(
       context,
+      fullSnap: true,
       PopupFramework(
         title: "sort-loans".tr(),
         hasPadding: false,

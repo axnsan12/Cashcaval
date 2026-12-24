@@ -152,6 +152,7 @@ Future<bool> offerUnreadableStatement(
   while (true) {
     dynamic choice = await openBottomSheet(
       context,
+      fullSnap: true,
       StatementProblemSheet<_LayoutChoice>(
         title: "statement-upload-refused-title".tr(),
         subtitle: attempt.file.name,
@@ -190,6 +191,7 @@ Future<StatementLayoutResult?> resolveUnknownStatementLayout(
   while (true) {
     dynamic choice = await openBottomSheet(
       context,
+      fullSnap: true,
       StatementProblemSheet<_LayoutChoice>(
         title: "statement-unknown-layout-title".tr(),
         subtitle: attempt.file.name,
@@ -343,6 +345,7 @@ Future<_RejectedChoice?> _showRejected(
       attempt.rejection?.kind == StatementTemplateRejectionKind.totalsFailed;
   dynamic choice = await openBottomSheet(
     context,
+    fullSnap: true,
     StatementProblemSheet<_RejectedChoice>(
       title: "statement-template-rejected-title".tr(),
       description: [

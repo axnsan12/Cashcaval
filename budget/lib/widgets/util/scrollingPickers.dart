@@ -41,6 +41,7 @@ Future<DateTime?> showScrollingDatePicker(
       : initialDate;
   dynamic result = await openBottomSheet(
     context,
+    fullSnap: true,
     PopupFramework(
       title: "select-date".tr(),
       child: ScrollingPickerBody(
@@ -83,6 +84,7 @@ Future<TimeOfDay?> showScrollingTimePicker(
   );
   dynamic result = await openBottomSheet(
     context,
+    fullSnap: true,
     PopupFramework(
       title: "select-time".tr(),
       child: Builder(

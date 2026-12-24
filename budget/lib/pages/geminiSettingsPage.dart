@@ -142,6 +142,7 @@ class _GeminiSettingsState extends State<GeminiSettings> {
   Future<void> chooseModel() async {
     dynamic picked = await openBottomSheet(
       context,
+      fullSnap: true,
       GeminiModelSheet(hasKey: savedKey != null, current: currentGeminiModel()),
     );
     if (picked is! String) return;
