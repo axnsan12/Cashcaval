@@ -115,10 +115,11 @@ void main() {
     expect(bridge.openedSettings, 0);
   });
 
-  testWidgets('a file install on Android 13 or later explains Allow restricted settings', (tester) async {
+  testWidgets('an opened APK explains Allow restricted settings until the service is on', (tester) async {
     phoneScreen(tester, width: 360, height: 2400);
     await accept();
-    bridge.serviceStatus = const ScanServiceStatus(supported: true, sdk: 34);
+    bridge.serviceStatus =
+        const ScanServiceStatus(supported: true, sdk: 34, installer: "com.google.android.packageinstaller");
     FinanceDatabase db = await openTestDatabase(tester);
     ExternalAccount account = await seed(tester, db);
     await pumpExternalApp(tester, page(account), textScale: 1.5);
@@ -133,13 +134,22 @@ void main() {
     expect(bridge.openedDetails, 1);
     expect(find.byKey(const ValueKey("scan-start")), findsOneWidget);
     expect(tester.widget<Button>(find.byKey(const ValueKey("scan-start"))).disabled, true);
+
+    bridge.serviceStatus = const ScanServiceStatus(
+        supported: true, enabled: true, sdk: 34, installer: "com.google.android.packageinstaller");
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    expect(find.byKey(const ValueKey("restricted-settings-title")), findsNothing);
+    expect(find.byType(RestrictedSettingsPicture), findsNothing);
+    expect(find.byKey(const ValueKey("scan-service-off")), findsNothing);
   });
 
   testWidgets('the app list loads icons only for the rows in view, with a placeholder until each arrives',
       (tester) async {
     phoneScreen(tester, width: 360, height: 2400);
     await accept();
-    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "com.android.vending");
     bridge.apps = [
       for (int i = 0; i < 60; i++) ScanApp(package: "ro.example.app$i", label: "App ${i.toString().padLeft(2, "0")}"),
     ];
@@ -168,7 +178,7 @@ void main() {
   testWidgets('the outlined Remove Source button keeps a margin at the screen edges', (tester) async {
     phoneScreen(tester, width: 360, height: 2400);
     await accept();
-    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "com.android.vending");
     FinanceDatabase db = await openTestDatabase(tester);
     ExternalAccount account = await seed(tester, db);
     await dbRun(
@@ -184,7 +194,7 @@ void main() {
     expect(box.right, lessThanOrEqualTo(344));
   });
 
-  testWidgets('a store install has no restricted-settings help', (tester) async {
+  testWidgets('an install from the Play Store has no restricted-settings help', (tester) async {
     phoneScreen(tester, width: 360, height: 2400);
     await accept();
     bridge.serviceStatus = const ScanServiceStatus(supported: true, sdk: 34, installer: "com.android.vending");
@@ -199,7 +209,7 @@ void main() {
   testWidgets('choosing an app, scanning and Done lead to the preview and the import', (tester) async {
     phoneScreen(tester, width: 360, height: 2600);
     await accept();
-    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "com.android.vending");
     FinanceDatabase db = await openTestDatabase(tester);
     ExternalAccount account = await seed(tester, db);
     await pumpExternalApp(tester, page(account), textScale: 1.5);
@@ -261,7 +271,7 @@ void main() {
       () => db.externalAccountsDao.sourceOfKind(account.externalAccountPk, ExternalSourceKind.scan, label: "Scan"),
     );
     ScanContext context = ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron");
-    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "com.android.vending");
     ScanRun run = ScanRun(
       package: package,
       appLabel: "Meridian Pay",
@@ -353,7 +363,7 @@ void main() {
   testWidgets('the Template row opens the editor on the latest recording', (tester) async {
     phoneScreen(tester, width: 360, height: 2600);
     await accept();
-    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "com.android.vending");
     FinanceDatabase db = await openTestDatabase(tester);
     ExternalAccount account = await seed(tester, db);
     await dbRun(
@@ -441,7 +451,7 @@ void main() {
   testWidgets('the pause switch keeps its value when the page rebuilds', (tester) async {
     phoneScreen(tester, width: 360, height: 2600);
     await accept();
-    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "com.android.vending");
     FinanceDatabase db = await openTestDatabase(tester);
     ExternalAccount account = await seed(tester, db);
     ExternalSource source = await dbRun(
@@ -465,7 +475,7 @@ void main() {
   testWidgets('a finish that fails leaves the scan running, and Finish works again', (tester) async {
     phoneScreen(tester, width: 360, height: 2600);
     await accept();
-    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "com.android.vending");
     FinanceDatabase db = await openTestDatabase(tester);
     ExternalAccount account = await seed(tester, db);
     await dbRun(

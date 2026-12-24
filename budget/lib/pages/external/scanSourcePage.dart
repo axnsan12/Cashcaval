@@ -360,7 +360,6 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
   // Shown once the user accepted the disclosure and the service is still off: where to switch it on,
   // and on Android 13 and later where "Allow restricted settings" is.
   Widget serviceOff(BuildContext context) {
-    ScanServiceStatus current = status!;
     return ExternalCard(
       key: const ValueKey("scan-service-off"),
       borderColor: Theme.of(context).colorScheme.error,
@@ -383,7 +382,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
             expandedLayout: true,
             onTap: bridge.openAccessibilitySettings,
           ),
-          if (current.mayNeedRestrictedSettings) const RestrictedSettingsHint(),
+          const RestrictedSettingsHint(),
         ],
       ),
     );

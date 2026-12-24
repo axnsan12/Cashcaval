@@ -22,7 +22,7 @@ void main() {
 
   setUp(() {
     bridge = FakeScanBridge();
-    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "com.android.vending");
   });
 
   test("starting asks the service to read the app, with the overlay's words", () async {

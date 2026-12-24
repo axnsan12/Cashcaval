@@ -169,11 +169,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the setup explains Allow restricted settings for a file install', (tester) async {
+  testWidgets('the setup explains Allow restricted settings for an opened APK until access is on',
+      (tester) async {
     phoneScreen(tester, width: 360, height: 2600);
     ScanBridge previous = scanBridge;
     addTearDown(() => scanBridge = previous);
-    FakeScanBridge scan = FakeScanBridge()..serviceStatus = const ScanServiceStatus(supported: true, sdk: 34);
+    FakeScanBridge scan = FakeScanBridge()
+      ..serviceStatus =
+          const ScanServiceStatus(supported: true, sdk: 34, installer: "com.google.android.packageinstaller");
     scanBridge = scan;
     FinanceDatabase db = await openTestDatabase(tester);
     ExternalAccount account = await dbRun(
@@ -196,10 +199,18 @@ void main() {
     await tester.pump();
     expect(scan.openedDetails, 1);
 
-    scan.serviceStatus = const ScanServiceStatus(supported: true, sdk: 34, installer: "store");
+    bridge.access = true;
+    await tester.pump(const Duration(seconds: 4));
+    await settle(tester);
+    expect(find.byKey(const ValueKey("restricted-settings-title")), findsNothing);
+    expect(find.byType(RestrictedSettingsPicture), findsNothing);
+
+    bridge.access = false;
+    scan.serviceStatus = const ScanServiceStatus(supported: true, sdk: 34, installer: "com.android.vending");
     await pumpExternalApp(tester, const SizedBox());
     await pumpExternalApp(tester, NotificationSetupPage(account: account));
     await settle(tester);
+    expect(find.byKey(const ValueKey("notification-setup-allow")), findsOneWidget);
     expect(find.byKey(const ValueKey("restricted-settings-title")), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -255,7 +266,9 @@ void main() {
     phoneScreen(tester, width: 360, height: 2600);
     ScanBridge previous = scanBridge;
     addTearDown(() => scanBridge = previous);
-    scanBridge = FakeScanBridge()..serviceStatus = const ScanServiceStatus(supported: true, sdk: 34);
+    scanBridge = FakeScanBridge()
+      ..serviceStatus =
+          const ScanServiceStatus(supported: true, sdk: 34, installer: "com.google.android.packageinstaller");
     bridge.access = false;
     FinanceDatabase db = await openTestDatabase(tester);
     ExternalSource source = await dbRun(tester, () async {
@@ -288,6 +301,13 @@ void main() {
     Rect picture = tester.getRect(find.byType(RestrictedSettingsPicture));
     expect(picture.left, greaterThanOrEqualTo(16));
     expect(picture.right, lessThanOrEqualTo(344));
+
+    bridge.access = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    expect(find.byKey(const ValueKey("notification-source-access-off")), findsNothing);
+    expect(find.byKey(const ValueKey("restricted-settings-title")), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

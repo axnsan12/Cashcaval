@@ -137,7 +137,10 @@ class CashcavalScanBridge(
         }
     }
 
-    /** The store that installed Cashcaval, or null for an install from a file. */
+    /**
+     * The package name of the app that installed Cashcaval: a store, or Android's package installer for
+     * an APK that the user opened. Null for an install with adb.
+     */
     private fun installer(): String? = try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             activity.packageManager.getInstallSourceInfo(activity.packageName).installingPackageName

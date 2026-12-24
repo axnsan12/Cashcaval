@@ -8,8 +8,9 @@ import 'package:flutter/material.dart';
 
 // The hint for a switch in Android's settings that stays greyed out: on Android 13 and later an app
 // installed from a file needs "Allow restricted settings" before it can get accessibility or
-// notification access. A picture of the App info page shows where that is. The hint shows nothing on a
-// device where that does not apply.
+// notification access. A picture of the App info page shows where that is. The hint shows nothing where
+// that can't apply (ScanServiceStatus.mayNeedRestrictedSettings). A page shows it only while the access
+// is off.
 class RestrictedSettingsHint extends StatefulWidget {
   const RestrictedSettingsHint({super.key});
 
@@ -29,7 +30,7 @@ class _RestrictedSettingsHintState extends State<RestrictedSettingsHint> {
   Future<void> load() async {
     try {
       ScanServiceStatus status = await scanBridge.status();
-      if (mounted && status.installedFromFile) setState(() => needed = true);
+      if (mounted && status.mayNeedRestrictedSettings) setState(() => needed = true);
     } catch (_) {
       // Without an answer from Android the hint stays hidden.
     }

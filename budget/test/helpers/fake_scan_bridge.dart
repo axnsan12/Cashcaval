@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 // The accessibility service's bridge, faked: the test sets the status and the apps, pushes
 // snapshots as the service would and reads what the page asked for.
 class FakeScanBridge implements ScanBridge {
-  ScanServiceStatus serviceStatus = const ScanServiceStatus(supported: true, sdk: 34, installer: "store");
+  ScanServiceStatus serviceStatus = const ScanServiceStatus(supported: true, sdk: 34, installer: "com.android.vending");
   List<ScanApp> apps = const [ScanApp(package: "ro.example.meridian", label: "Meridian Pay", version: "5.2.0")];
   List<ScanSnapshot> buffered = [];
   bool doneWhileAway = false;

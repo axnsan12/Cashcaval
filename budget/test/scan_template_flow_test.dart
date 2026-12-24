@@ -117,7 +117,7 @@ void main() {
     global.sharedPreferences = await SharedPreferences.getInstance();
     await loadTestSettings({"selectedWalletPk": "card"});
     bridge = FakeScanBridge()
-      ..serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "store");
+      ..serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "com.android.vending");
     scanBridge = bridge;
     dir = Directory.systemTemp.createTempSync("scan_flow");
     store = ScanDiagnosticsStore(Directory("${dir.path}/d"));

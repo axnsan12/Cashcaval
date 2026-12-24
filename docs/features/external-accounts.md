@@ -542,9 +542,11 @@ later, an app installed from outside an app store, as the APK from GitHub is, al
 restricted settings" before the switch works; the screen explains where it is, with a drawn picture
 of Android's App info page: an arrow leads from the three dots to the open menu, where the entry is
 highlighted. The notification setup and the notification source page show the same hint, because the
-same Android rule applies to notification access. Then the user picks the app. The app list shows each
-app's icon. Android draws the icons off the main thread and the list asks only for the rows in view,
-with a placeholder until a picture arrives.
+same Android rule applies to notification access. Android doesn't tell an app that its switch is blocked,
+so on Android 13 and later the hint shows for as long as the access is off, unless the Play Store
+installed Cashcaval. Then the user picks the app. The app list shows each app's icon. Android draws the
+icons off the main thread and the list asks only for the rows in view, with a placeholder until a picture
+arrives.
 
 In Android 14's sources the consent dialog of an accessibility service is a fixed layout ("View and perform
 actions"), so no declaration in the service's configuration changes it. The service declares only

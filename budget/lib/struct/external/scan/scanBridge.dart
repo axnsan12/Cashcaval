@@ -27,16 +27,14 @@ class ScanServiceStatus {
   final bool connected;
   final bool scanning;
   final int sdk;
-  // The store that installed Cashcaval. Null for an install from a file, which on Android 13 and
-  // later needs "Allow restricted settings" before the service can be switched on.
+  // The package name of the app that installed Cashcaval: a store, or Android's package installer for
+  // an APK that the user opened. Null for an install with adb.
   final String? installer;
 
-  // Whether Android may ask for "Allow restricted settings" before it lets the app have accessibility
-  // or notification access: an app installed from a file, on Android 13 or later.
-  bool get installedFromFile => sdk >= 33 && installer == null;
-
-  // The same, for the accessibility service while it is still off.
-  bool get mayNeedRestrictedSettings => installedFromFile && !enabled;
+  // Whether the switches for accessibility and notification access may stay greyed out until the user
+  // chooses "Allow restricted settings". Android 13 and later do that to an opened APK, and don't tell
+  // the app. Only an install from the Play Store is sure to be free of it.
+  bool get mayNeedRestrictedSettings => sdk >= 33 && installer != "com.android.vending";
 }
 
 // An app the user can pick for a scan.
