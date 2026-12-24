@@ -475,6 +475,19 @@ Future<void> _finishOccurrence(
   setUpcomingNotificationsSoon();
 }
 
+/// Turns a paid transaction back into an unpaid one. Updates the row in place, so it keeps its tags,
+/// its people and the refunds linked to it, here and on synced devices.
+Future<void> removePayment(Transaction transaction) async {
+  await database.createOrUpdateTransaction(transaction.copyWith(
+    paid: false,
+    sharedKey: Value(null),
+    transactionOriginalOwnerEmail: Value(null),
+    sharedDateUpdated: Value(null),
+    sharedStatus: Value(null),
+  ));
+  setUpcomingNotificationsSoon();
+}
+
 Future openPayDebtCreditPopup(
   BuildContext context,
   Transaction transaction, {
@@ -679,20 +692,8 @@ Future openUnpayPopup(
       onSubmitLabel: "remove".tr(),
       onSubmit: () async {
         if (runBefore != null) await runBefore();
-        Transaction transactionNew = transaction.copyWith(
-          paid: false,
-          sharedKey: Value(null),
-          transactionOriginalOwnerEmail: Value(null),
-          sharedDateUpdated: Value(null),
-          sharedStatus: Value(null),
-        );
         popRoute(context, true);
-        // One database transaction, so the lists refresh once and never show the row missing.
-        await database.transaction(() async {
-          await database.deleteTransaction(transaction.transactionPk);
-          await database.createOrUpdateTransaction(transactionNew);
-        });
-        setUpcomingNotificationsSoon();
+        await removePayment(transaction);
       });
 }
 
