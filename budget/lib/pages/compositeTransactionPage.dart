@@ -363,6 +363,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     setState(() {
       bool income = draft.itemsSum > 0 || (draft.total ?? 0) > 0;
       draft.total = income ? entered!.abs() : -entered!.abs();
+      draft.ownTotal = draft.total;
       applyKeepTotal(draft, null);
     });
   }

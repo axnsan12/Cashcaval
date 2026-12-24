@@ -512,11 +512,11 @@ Flow:
      category they take the category the scan suggests.
    - A receipt can list a deposit voucher as a payment under its total: total 52.30, voucher 2.50, card
      49.80. The voucher is still an income item, and the review checks the lines against what was paid,
-     49.80, which also becomes the total of a new transaction. The vouchers come off the printed total
-     when the other lines alone make it up, as read or as the user corrected them. The amount follows
-     the user's changes: without the voucher line it is the printed total again. Any other difference
-     shows as a mismatch. So does a discount read from under the total, because it can repeat discounts
-     that the lines already count.
+     49.80, which also becomes the total of a new transaction, unless the user typed an amount. The
+     vouchers come off the printed total when the other lines alone make it up, as read or as the user
+     corrected them. The amount follows the user's changes: without the voucher line it is the printed
+     total again. Any other difference shows as a mismatch. So does a discount read from under the total,
+     because it can repeat discounts that the lines already count.
    - VAT summary lines and payment lines are left out by the prompt; they repeat amounts already
      counted.
    - Switch "Attach the photo": uploads the photos through the existing attachment flow and puts
@@ -541,12 +541,17 @@ Flow:
 States (screen 8):
 
 - **Total mismatch.** The lines add up to 83.70 and the receipt says 84.20: "0.50 not itemized" in
-  amber, kept as a Not itemized line. When scanning into an existing transaction,
-  that transaction's amount is the locked total and the difference to it shows the same way.
+  amber, kept as a Not itemized line. When scanning into an existing transaction, that transaction's amount
+  is the locked total and the difference to it shows the same way. So does an amount that the user typed on
+  a new transaction, on the add page or in the editor: "Expected 50.00". The charge of a bank row that the
+  user splits, or records as money back for several items, counts like a typed amount. When the receipt
+  comes to more than that amount, the editor can't save until the user changes the amount or turns Keep
+  Total off, as for an existing transaction. Without a typed amount, or with 0, the receipt's total is
+  taken. A total that came from an earlier scan doesn't count as typed.
 - **Currency mismatch.** The receipt is in EUR, the account in RON (paid abroad by card): "Receipt in
   EUR, account in RON." Option "Scale items to the charged total" multiplies every line by charged ÷
   receipt total, so the items add up to the bank charge, and drops the unit prices, which stay in EUR
-  in the line's note. Otherwise the amounts are taken as they are.
+  in the line's note. A typed amount gets the same option. Otherwise the amounts are taken as they are.
 - **A failed request** (no network, no answer in time, a quota, a refused key, an answer that can't be
   read): the Ask Gemini sheet is back as it was before Send, with the photos and the user's choices,
   the error in a card at the top, and Send. Errors that the Gemini settings can fix link to them. When

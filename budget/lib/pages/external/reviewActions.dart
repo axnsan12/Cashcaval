@@ -848,12 +848,14 @@ Future<bool> reviewSplit(
   return _openCompositeFor(context, x, composite);
 }
 
-// Opens the composite editor on `draft` and records the decision `created` with what it saved.
+// Opens the composite editor on `draft`, whose total is the bank amount, and records the decision `created`
+// with what it saved. A receipt scan in the editor keeps that total.
 Future<bool> _openCompositeFor(
   BuildContext context,
   ExternalTransaction x,
   CompositeDraft draft,
 ) async {
+  draft.ownTotal = draft.total;
   dynamic saved = await pushRoute(
     context,
     CompositeTransactionPage(draft: draft, showAdded: false),

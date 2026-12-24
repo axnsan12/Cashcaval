@@ -3327,5 +3327,9 @@
   "attachment-not-receipt": "Nu este imagine sau PDF",
   "attachment-not-receipt-description": "Cashcaval citește bonuri din imagini și PDF-uri. {} nu este nici una, nici alta.",
   "changelog-scan-attachment": "Scanează un bon atașat",
-  "changelog-scan-attachment-description": "O fotografie sau un PDF atașat deja la o tranzacție se poate scana ca bon, din rândul atașamentului sau din „Scanează bonul”."
+  "changelog-scan-attachment-description": "O fotografie sau un PDF atașat deja la o tranzacție se poate scana ca bon, din rândul atașamentului sau din „Scanează bonul”.",
+  "expected-amount": "Suma așteptată {}",
+  "lines-add-up-to-typed": "Liniile însumează {}; suma ta este de {}.",
+  "scale-items-to-typed": "Scalează articolele la suma ta",
+  "scale-items-to-typed-description": "Înmulțește fiecare linie cu suma ta ÷ totalul bonului. Prețurile unitare rămân în nota fiecărei linii."
 }

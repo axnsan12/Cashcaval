@@ -177,13 +177,18 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   bool get existing =>
       widget.draft.compositePk != null || widget.draft.adoptPk != null;
 
-  // The amount the bank charged, when the items go to a transaction that exists: positive.
-  double? get charged {
-    if (!existing) return null;
+  // The amount that the items must make up when the draft has one of its own: what the bank charged, when
+  // the items go to a transaction that exists or to a bank row's new one, or the amount that the user
+  // typed. It counts in the receipt's direction: positive for money spent, negative for an income.
+  double? get ownAmount {
+    if (!existing && !widget.draft.hasOwnTotal) return null;
     double total =
         widget.draft.keepTotal ? widget.draft.total! : widget.draft.itemsSum;
-    return total == 0 ? null : total.abs();
+    return total == 0 ? null : -total;
   }
+
+  // The size of that amount, which the items can be scaled to.
+  double? get charged => ownAmount?.abs();
 
   TransactionWallet? account(AllWallets wallets) =>
       wallets.indexedByPk[widget.draft.walletPk];
@@ -520,17 +525,22 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
           decimals: decimals(wallets),
           forceAllDecimals: true);
 
-  // The amount the items must make up: the charge when the items go to a transaction that exists,
-  // or else what was paid for the receipt. Null when neither is known.
+  // The amount the items must make up: the draft's own amount, or else what was paid for the receipt. Null
+  // when neither is known.
   double? target(AllWallets wallets) {
-    if (charged != null && (!currencyDiffers(wallets) || scaleToCharged)) {
-      return charged;
+    if (ownAmount != null && (!currencyDiffers(wallets) || scaleToCharged)) {
+      return ownAmount;
     }
     return amountPaid(wallets);
   }
 
   double itemsAmount(List<CompositeItemDraft> items) =>
       sumOf(items.map((item) => -item.amount));
+
+  // An amount in the receipt's direction, turned to show the way the draft's own amount does: an income
+  // reads as a positive amount.
+  double facing(double amount) =>
+      (ownAmount ?? 0).isNegative ? -amount : amount;
 
   // Asks for the category of the whole receipt. The lines keep theirs.
   Future<void> pickCategory(CategoryChoice? shown,
@@ -637,11 +647,15 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
             alignment: WrapAlignment.spaceBetween,
             children: [
               TextFont(
-                text: existing && charged != null
-                    ? "card-charge-kept".tr(args: [
-                        "−" + money(wallets, charged!),
-                      ])
-                    : account(wallets)?.name ?? "",
+                text: ownAmount == null
+                    ? account(wallets)?.name ?? ""
+                    : existing
+                        ? "card-charge-kept".tr(args: [
+                            (ownAmount! > 0 ? "−" : "+") +
+                                money(wallets, charged!),
+                          ])
+                        : "expected-amount"
+                            .tr(args: [money(wallets, charged!)]),
                 fontSize: 14,
                 textColor: getColor(context, "textLight"),
               ),
@@ -650,12 +664,12 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
                   key: const ValueKey("receipt-check-line"),
                   text: adds
                       ? "items-equal-total".tr(args: [
-                          money(wallets, sum, currency: currency),
-                          money(wallets, goal, currency: currency),
+                          money(wallets, facing(sum), currency: currency),
+                          money(wallets, facing(goal), currency: currency),
                         ])
                       : "items-of-total".tr(args: [
-                          money(wallets, sum, currency: currency),
-                          money(wallets, goal, currency: currency),
+                          money(wallets, facing(sum), currency: currency),
+                          money(wallets, facing(goal), currency: currency),
                         ]),
                   fontSize: 14,
                   maxLines: 2,
@@ -765,16 +779,22 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
     double sum = itemsAmount(items);
     if (goal != null && (goal - sum).abs() >= 0.005 && (!differs || scaleToCharged || charged == null)) {
       double gap = roundToDecimals(goal - sum, decimals(wallets));
+      // Something is missing when the gap points the same way as the total, also for an income.
+      bool missing = gap.isNegative == goal.isNegative;
       cards.add(_WarningCard(
         key: const ValueKey("receipt-mismatch"),
-        title: gap > 0
-            ? "amount-not-itemized".tr(args: [money(wallets, gap)])
-            : "items-exceed-total-by".tr(args: [money(wallets, -gap)]),
-        description: (charged != null
-                ? "lines-add-up-to-charge"
-                : "lines-add-up-to-receipt")
-            .tr(args: [money(wallets, sum), money(wallets, goal)]) +
-            (gap > 0 ? " " + "difference-goes-to-rest".tr() : ""),
+        title: (missing ? "amount-not-itemized" : "items-exceed-total-by")
+            .tr(args: [money(wallets, gap.abs())]),
+        description: (charged == null
+                ? "lines-add-up-to-receipt"
+                : existing
+                    ? "lines-add-up-to-charge"
+                    : "lines-add-up-to-typed")
+            .tr(args: [
+              money(wallets, facing(sum)),
+              money(wallets, facing(goal)),
+            ]) +
+            (missing ? " " + "difference-goes-to-rest".tr() : ""),
       ));
     }
     if (differs) {
@@ -788,8 +808,14 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
             ? null
             : SettingsContainerSwitch(
                 key: const ValueKey("receipt-scale"),
-                title: "scale-items-to-charge".tr(),
-                description: "scale-items-to-charge-description".tr(),
+                title: (existing
+                        ? "scale-items-to-charge"
+                        : "scale-items-to-typed")
+                    .tr(),
+                description: (existing
+                        ? "scale-items-to-charge-description"
+                        : "scale-items-to-typed-description")
+                    .tr(),
                 initialValue: scaleToCharged,
                 horizontalPadding: 0,
                 onSwitched: (value) => setState(() => scaleToCharged = value),

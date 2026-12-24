@@ -500,28 +500,21 @@ void main() {
     expect(draft.walletPk, "card");
 
     await tap(tester, find.text("Send"));
+    await waitFor(tester, find.text("Review Receipt"));
+    // The typed amount wins over the receipt's 21.30.
+    expect(find.text("Expected 50 RON"), findsOneWidget);
+    expect(find.textContaining("28.70 RON not itemized"), findsOneWidget);
     await tap(tester, find.byKey(const ValueKey("receipt-use-items")));
+    expect(draft.total, -50);
     await save(tester);
-    (Map<String, List<String>>, Map<String, List<String>>, int) saved =
-        await dbRun(tester, () async {
-      List<String> pks = [
-        for (Transaction t in await db.select(db.transactions).get()) t.transactionPk
-      ];
-      return (
-        await db.getTagPksOfTransactions(pks),
-        await db.getPersonPksOfTransactions(pks),
-        pks.length,
-      );
-    });
-    expect(saved.$3, 2);
-    expect(saved.$1.values, [
-      ["trip"],
-      ["trip"]
-    ]);
-    expect(saved.$2.values, [
-      ["dan"],
-      ["dan"]
-    ]);
+    List<Transaction> rows =
+        await dbRun(tester, () => db.select(db.transactions).get());
+    expect(rows.map((t) => t.amount), unorderedEquals([-6.40, -14.90, -28.70]));
+    List<String> pks = [for (Transaction t in rows) t.transactionPk];
+    expect(await dbRun(tester, () => db.getTagPksOfTransactions(pks)),
+        {for (String pk in pks) pk: ["trip"]});
+    expect(await dbRun(tester, () => db.getPersonPksOfTransactions(pks)),
+        {for (String pk in pks) pk: ["dan"]});
     await closeAll(tester);
   });
 

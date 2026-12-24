@@ -552,6 +552,51 @@ void main() {
     expect(keptReceiptPhotos, isNull);
   });
 
+  testWidgets('an amount typed in the editor stays through a scan, a scanned total does not',
+      (tester) async {
+    await seed(tester);
+    http.Response receipt(double total) =>
+        http.Response(geminiBody(receiptAnswer(total: total)), 200);
+    answerWith([receipt(84.20), receipt(90), receipt(95)]);
+    await openScan(tester, settings: {"receiptScanAttachPhoto": false});
+    CompositeDraft draft = tester
+        .widget<CompositeTransactionPage>(find.byType(CompositeTransactionPage))
+        .draft;
+    Future<void> useScan() async {
+      await tester.tap(find.text("Send"));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+      await settle(tester);
+    }
+
+    Future<void> scanAgain() async {
+      await tester.tap(find.byKey(const ValueKey("scan-receipt")));
+      await settle(tester);
+      await tester.tap(find.text("Replace"));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey("receipt-source-file")));
+      await settle(tester);
+      await useScan();
+    }
+
+    await useScan();
+    expect(draft.total, -84.20);
+    await scanAgain();
+    expect(draft.total, -90);
+
+    await tester.tap(find.byKey(const ValueKey("composite-total")));
+    await settle(tester);
+    // The keypad opens with the amount as it is.
+    await tester.tap(find.text("9").last);
+    await settle(tester);
+    await tester.tap(find.text("Set Amount"));
+    await settle(tester);
+    double typed = draft.total!;
+    expect(typed, isNot(-90));
+    await scanAgain();
+    expect(draft.total, typed);
+  });
+
   testWidgets('saving the transaction that a scan was started in drops its photo',
       (tester) async {
     await seed(tester);
@@ -1366,6 +1411,149 @@ void main() {
         );
       });
     }
+
+    CompositeDraft typedDraft(double amount) => CompositeDraft(
+        walletPk: "card", date: when, total: amount, ownTotal: amount);
+
+    testWidgets('a typed amount is what the items are checked against', (tester) async {
+      await seed(tester);
+      ReceiptReviewResult? result = await review(
+        tester,
+        typedDraft(-100),
+        receiptAnswer(),
+        act: () async {
+          expect(find.text("Expected 100 USD"), findsOneWidget);
+          expect(find.text("15.80 USD not itemized"), findsOneWidget);
+          expect(
+              find.textContaining("The lines add up to 84.20 USD; your amount is 100 USD."),
+              findsOneWidget);
+          await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+          await settle(tester);
+        },
+      );
+      expect(result!.date, DateTime(2026, 3, 3, 18, 12),
+          reason: "the receipt's date is taken, as without an amount");
+    });
+
+    testWidgets('a typed amount wins over what was paid after a deposit voucher',
+        (tester) async {
+      await seed(tester);
+      for ((double, String) typed in [
+        (-81.70, "Items 81.70 USD = total 81.70 USD ✓"),
+        (-84.20, "Items 81.70 USD of 84.20 USD"),
+        (-100, "Items 81.70 USD of 100 USD"),
+      ]) {
+        CompositeDraft draft = typedDraft(typed.$1);
+        ReceiptReviewResult? result = await review(
+          tester,
+          draft,
+          voucherAnswer(),
+          settings: {"receiptScanDetail": "lines"},
+          act: () async {
+            expect(checkLine(tester), typed.$2);
+            await useItems(tester);
+          },
+        );
+        expect(result!.paid, 81.70);
+        applyReceiptToDraft(draft, result.items!,
+            result: parseReceipt(voucherAnswer()), paid: result.paid);
+        expect(draft.total, typed.$1);
+        expect(draft.notItemized, closeTo(typed.$1 + 81.70, 1e-9));
+      }
+    });
+
+    testWidgets('scaling to a typed amount counts what was paid after the voucher',
+        (tester) async {
+      await seed(tester);
+      ReceiptReviewResult? result = await review(
+        tester,
+        typedDraft(-163.40),
+        voucherAnswer(currency: "EUR"),
+        settings: {"receiptScanDetail": "lines"},
+        act: () async {
+          await tester.tap(find.byKey(const ValueKey("receipt-scale")));
+          await settle(tester);
+          expect(mismatch(), findsNothing);
+          await useItems(tester);
+        },
+      );
+      // 163.40 was typed for the 81.70 paid by card.
+      expect(result!.items!.first.amount, -12.80);
+      expect(sumOf(result.items!.map((i) => i.amount)), -163.40);
+    });
+
+    testWidgets('a receipt that comes to more than the typed amount says so', (tester) async {
+      await seed(tester);
+      await review(tester, typedDraft(-50), receiptAnswer(), act: () async {
+        expect(find.text("Items are 34.20 USD more than the total"), findsOneWidget);
+        expect(find.textContaining("The difference goes to the rest item."), findsNothing);
+      });
+    });
+
+    testWidgets('an amount of zero is no typed amount', (tester) async {
+      await seed(tester);
+      await review(tester, typedDraft(0), receiptAnswer(), act: () async {
+        expect(find.textContaining("Expected"), findsNothing);
+        expect(find.byKey(const ValueKey("receipt-mismatch")), findsNothing);
+        expect(find.textContaining("✓"), findsOneWidget);
+      });
+    });
+
+    testWidgets('a receipt in euros can scale to an amount typed in dollars', (tester) async {
+      await seed(tester);
+      ReceiptReviewResult? result = await review(
+        tester,
+        typedDraft(-96),
+        receiptAnswer(currency: "EUR", total: 84.20),
+        act: () async {
+          expect(find.text("Scale Items to Your Amount"), findsOneWidget);
+          expect(find.byKey(const ValueKey("receipt-mismatch")), findsNothing);
+          await tester.tap(find.byKey(const ValueKey("receipt-scale")));
+          await settle(tester);
+          await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+          await settle(tester);
+        },
+      );
+      expect(sumOf(result!.items!.map((i) => i.amount)), closeTo(-96.00, 0.03));
+    });
+
+    // The receipt of returned goods: money that comes back.
+    Map<String, Object?> returned() => {
+          ...receiptAnswer(total: -30),
+          "lines": [line("RETURNED CHEESE", -30, category: "c1")],
+        };
+
+    for (bool saved in [false, true]) {
+      String whose = saved ? "saved" : "typed";
+      testWidgets('a $whose income adds up with a receipt of returned goods', (tester) async {
+        await seed(tester, charge: 30);
+        Transaction shop = (await tester.runAsync<Transaction?>(() => row("shop")))!;
+        await review(
+          tester,
+          saved ? draftFromTransaction(shop) : typedDraft(30),
+          returned(),
+          act: () async {
+            expect(
+                find.text(saved
+                    ? "Charge +30 USD (kept)"
+                    : "Expected 30 USD"),
+                findsOneWidget);
+            expect(find.text("Items 30 USD = total 30 USD ✓"), findsOneWidget);
+            expect(find.byKey(const ValueKey("receipt-mismatch")), findsNothing);
+          },
+        );
+      });
+    }
+
+    testWidgets('a typed income that is larger than the receipt shows what is missing',
+        (tester) async {
+      await seed(tester);
+      await review(tester, typedDraft(50), returned(), act: () async {
+        expect(find.text("20 USD not itemized"), findsOneWidget);
+        expect(find.textContaining("The lines add up to 30 USD; your amount is 50 USD."),
+            findsOneWidget);
+      });
+    });
 
     Finder compressBox() => find.descendant(
         of: find.byKey(const ValueKey("receipt-compress-photo")),

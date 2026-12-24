@@ -873,6 +873,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       date: selectedDate,
       paid: selectedPaid,
       total: entered.amount == 0 ? null : entered.amount,
+      ownTotal: entered.amount == 0 ? null : entered.amount,
       categoryPk: selectedCategory?.categoryPk,
       subCategoryPk: selectedSubCategory?.categoryPk,
       exchangeRate: entered.exchangeRate,

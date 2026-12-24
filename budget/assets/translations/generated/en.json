@@ -3327,5 +3327,9 @@
   "attachment-not-receipt": "Not an Image or PDF",
   "attachment-not-receipt-description": "Cashcaval reads receipts from images and PDFs. {} is neither.",
   "changelog-scan-attachment": "Scan an Attached Receipt",
-  "changelog-scan-attachment-description": "A photo or PDF that is already attached to a transaction can be scanned as its receipt, from the attachment's row or from Scan Receipt."
+  "changelog-scan-attachment-description": "A photo or PDF that is already attached to a transaction can be scanned as its receipt, from the attachment's row or from Scan Receipt.",
+  "expected-amount": "Expected {}",
+  "lines-add-up-to-typed": "The lines add up to {}; your amount is {}.",
+  "scale-items-to-typed": "Scale Items to Your Amount",
+  "scale-items-to-typed-description": "Multiplies every line by your amount ÷ the receipt total. Unit prices stay in each line's note."
 }

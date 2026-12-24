@@ -147,6 +147,7 @@ class CompositeDraft {
     this.skipPaid = false,
     this.methodAdded,
     this.total,
+    this.ownTotal,
     this.source = CompositeSource.manual,
     List<CompositeItemDraft>? items,
     this.categoryPk,
@@ -177,6 +178,9 @@ class CompositeDraft {
   MethodAdded? methodAdded;
   // The amount the items must add up to ("Keep Total" on), or null when the total follows them.
   double? total;
+  // The total that a receipt scan leaves alone: the amount that the user typed last, or the charge of the
+  // bank row that the composite is made from. Null when there is none.
+  double? ownTotal;
   CompositeSource source;
   List<CompositeItemDraft> items;
   // The category chosen for the whole composite, or null when it follows its items (rootCategory).
@@ -207,6 +211,9 @@ class CompositeDraft {
   Set<String> emptiedPks = {};
 
   bool get keepTotal => total != null;
+
+  // Whether the kept total is still that amount. Zero counts as no amount.
+  bool get hasOwnTotal => keepTotal && total != 0 && total == ownTotal;
 
   double get itemsSum => sumOf(items.map((item) => item.amount));
 
@@ -480,6 +487,7 @@ CompositeDraft draftFromTransaction(Transaction t,
     skipPaid: t.skipPaid,
     methodAdded: t.methodAdded,
     total: t.amount,
+    ownTotal: t.transactionPk == unsavedTransactionPk ? t.amount : null,
     source: CompositeSource.split,
     categoryPk: t.categoryFk,
     subCategoryPk: t.subCategoryFk,

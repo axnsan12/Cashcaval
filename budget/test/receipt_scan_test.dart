@@ -634,6 +634,62 @@ void main() {
       expect(draft.items.map((i) => i.tagPks), everyElement(["trip"]));
     });
 
+    group('an amount that the user typed', () {
+      CompositeDraft typed(double amount) => CompositeDraft(
+          walletPk: "card",
+          date: DateTime(2026, 3, 4, 9),
+          total: amount,
+          ownTotal: amount);
+
+      test('stays the total, and the rest follows the receipt', () {
+        CompositeDraft draft = typed(-100);
+        applyReceiptToDraft(draft, items(),
+            result: r, paid: 82.20, date: r.dateTime(draft.date));
+        expect(draft.total, -100);
+        expect(draft.notItemized, closeTo(-15.80, 1e-9));
+        expect(draft.name, "Supermarket");
+        expect(draft.date, DateTime(2026, 3, 3, 18, 12));
+        expect(draft.source, CompositeSource.receiptScan);
+        expect(draft.categoryPk, "food");
+        expect(draft.restCategoryPk, isNull);
+      });
+
+      test('stays through a second scan', () {
+        CompositeDraft draft = typed(-100);
+        applyReceiptToDraft(draft, items(), result: r);
+        applyReceiptToDraft(draft, items(), result: r);
+        expect(draft.total, -100);
+      });
+
+      test('keeps its sign, and blocks saving when the items come to more', () {
+        CompositeDraft income = typed(100);
+        applyReceiptToDraft(income, items(), result: r);
+        expect(income.total, 100);
+        CompositeDraft less = typed(-50);
+        applyReceiptToDraft(less, items(), result: r);
+        expect(less.total, -50);
+        expect(less.itemsExceedTotal, isTrue);
+      });
+
+      test('counts as none when it is zero, or no longer the total', () {
+        CompositeDraft zero = typed(0);
+        applyReceiptToDraft(zero, items(), result: r);
+        expect(zero.total, -84.70);
+        CompositeDraft off = typed(-100)..total = null;
+        applyReceiptToDraft(off, items(), result: r);
+        expect(off.total, -84.70);
+      });
+    });
+
+    test('the total of a first scan gives way to that of the second', () {
+      CompositeDraft draft = CompositeDraft(walletPk: "card", date: DateTime(2026, 3, 4, 9));
+      applyReceiptToDraft(draft, items(), result: r);
+      expect(draft.total, -84.70);
+      ReceiptScanResult other = parseReceipt(supermarket(total: 99));
+      applyReceiptToDraft(draft, items(), result: other);
+      expect(draft.total, -99);
+    });
+
     test('a transaction being split keeps its charge as the total and its date', () {
       Transaction t = Transaction(
         transactionPk: "shop",

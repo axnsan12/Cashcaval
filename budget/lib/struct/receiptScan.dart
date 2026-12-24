@@ -990,12 +990,12 @@ CategoryChoice? receiptCategory(
 
 // Fills `draft` with the review's items. A new composite takes the receipt's merchant, its date and
 // time, and as the kept total the amount `paid` in the review, or else the receipt's printed total, so
-// a mismatch shows as Not itemized. A composite that exists, or a transaction being split, keeps its
-// date and its total: the bank's charge is the total the items must make up. The composite gets the
-// `category` the user picked in the review, or else receiptCategory, or else `fallback`. The Not
-// itemized difference follows it, except that money of an existing entry stays in the category it had.
-// Every item gets the tags and people that the draft's items share, and the ones that wait for its first
-// item.
+// a mismatch shows as Not itemized. An amount that the user typed, or the charge of a bank row, stays the
+// total instead. A composite that exists, or a transaction being split, keeps its date and its total: the
+// bank's charge is the total the items must make up. The composite gets the `category` the user picked in
+// the review, or else receiptCategory, or else `fallback`. The Not itemized difference follows it, except
+// that money of an existing entry stays in the category it had. Every item gets the tags and people that
+// the draft's items share, and the ones that wait for its first item.
 void applyReceiptToDraft(
   CompositeDraft draft,
   List<CompositeItemDraft> items, {
@@ -1038,8 +1038,10 @@ void applyReceiptToDraft(
   } else {
     draft.source = CompositeSource.receiptScan;
     if (date != null) draft.date = date;
-    double? total = (paid ?? result.total)?.abs();
-    draft.total = total == null || draft.itemsSum > 0 ? total : -total;
+    if (!draft.hasOwnTotal) {
+      double? total = (paid ?? result.total)?.abs();
+      draft.total = total == null || draft.itemsSum > 0 ? total : -total;
+    }
   }
   if (before != null) {
     draft.restCategoryPk = before.categoryPk;
