@@ -83,6 +83,11 @@ const List<CashcavalChange> nextVersionChanges = [
     "changelog-gemini-decisions-description",
     Icons.rule_rounded,
   ),
+  CashcavalChange(
+    "changelog-date-order",
+    "changelog-date-order-description",
+    Icons.event_note_rounded,
+  ),
 ];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.

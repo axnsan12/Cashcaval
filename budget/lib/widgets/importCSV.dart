@@ -10,6 +10,7 @@ import 'package:budget/struct/csvParsing.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
+import 'package:budget/struct/dateFormats.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
@@ -241,7 +242,7 @@ class _ImportCSVState extends State<ImportCSV> {
       String locale = context.locale.toString();
       CsvDateFormatController dateFormatController = CsvDateFormatController(
         values: dateColumn(assignedColumns["date"]!["setHeaderIndex"]),
-        preferDayFirst: csvPreferDayFirst(appStateSettings, locale),
+        preferDayFirst: prefersDayFirst(appStateSettings, locale),
         locale: locale,
       );
       // Cashcaval: the rename rules switch reads the Title column (RR-10).

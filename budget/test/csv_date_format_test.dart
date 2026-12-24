@@ -265,18 +265,6 @@ void main() {
     );
   });
 
-  group('csvPreferDayFirst', () {
-    test('follows the Date Format field order', () {
-      expect(csvPreferDayFirst({"dateOrder": 2}, "en"), isTrue);
-      expect(csvPreferDayFirst({"dateOrder": 1}, "ro"), isFalse);
-    });
-
-    test("otherwise follows the language's numeric dates", () {
-      expect(csvPreferDayFirst({"dateOrder": 0}, "en"), isFalse);
-      expect(csvPreferDayFirst({"dateOrder": 0}, "ro"), isTrue);
-    });
-  });
-
   group('CsvDateFormatController', () {
     test('works the pattern out again when the column changes', () {
       CsvDateFormatController controller = CsvDateFormatController(

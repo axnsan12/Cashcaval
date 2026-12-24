@@ -18,8 +18,8 @@ import 'package:budget/struct/external/statementPasswords.dart';
 import 'package:budget/struct/external/statementTableParser.dart'
     show StatementTable;
 import 'package:budget/struct/external/statementTextTemplate.dart';
+import 'package:budget/struct/dateFormats.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/importCSVDateFormat.dart' show csvPreferDayFirst;
 import 'package:budget/widgets/openPopup.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:file_picker/file_picker.dart';
@@ -264,7 +264,7 @@ Future<void> openStatementUpload(
   _ReadableFile? picked = await _pickReadableFile(context, account);
   if (picked == null || !context.mounted) return;
   String locale = context.locale.toString();
-  bool preferDayFirst = csvPreferDayFirst(appStateSettings, locale);
+  bool preferDayFirst = prefersDayFirst(appStateSettings, locale);
   ExternalSource source = await database.externalAccountsDao.sourceOfKind(
     account.externalAccountPk,
     ExternalSourceKind.statement,

@@ -11,15 +11,18 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 /// Returns the wheel order of the scrolling date picker for the Date Format
-/// field order, or null to follow the language.
-DatePickerDateOrder? scrollingDateOrder(DateOrder order) {
+/// field order, or null to follow the language. English follows the phone's
+/// region, as [defaultDateLocale] does.
+DatePickerDateOrder? scrollingDateOrder(DateOrder order, String? locale) {
   switch (order) {
     case DateOrder.monthDayYear:
       return DatePickerDateOrder.mdy;
     case DateOrder.dayMonthYear:
       return DatePickerDateOrder.dmy;
     case DateOrder.localeDefault:
-      return null;
+      return defaultDateLocale(locale) != locale && prefersDayFirst({}, locale)
+          ? DatePickerDateOrder.dmy
+          : null;
   }
 }
 
@@ -50,7 +53,10 @@ Future<DateTime?> showScrollingDatePicker(
           initialDateTime: selected,
           minimumDate: minimum,
           maximumDate: maximum,
-          dateOrder: scrollingDateOrder(dateOrderOf(appStateSettings)),
+          dateOrder: scrollingDateOrder(
+            dateOrderOf(appStateSettings),
+            context.locale.toString(),
+          ),
           onDateTimeChanged: (DateTime value) => selected = value,
         ),
         onConfirm: () => selected,

@@ -3374,5 +3374,7 @@
   "changelog-gemini-hide": "Ascunde numele și numerele",
   "changelog-gemini-hide-description": "Alegi la fiecare cerere de reconciliere dacă Gemini primește numele și numerele lungi așa cum sunt. Cele ascunse rămân acum la fel în fiecare rând, așa că Gemini le poate potrivi în continuare",
   "changelog-gemini-decisions": "Reconciliere mai precisă",
-  "changelog-gemini-decisions-description": "Gemini evaluează acum doar dacă două texte pot fi aceeași plată și spune cât e de sigur. Cashcaval compară singur sumele și datele, nu le trimite, și adună ce explică o diferență de sold. Modelul de decizie se alege în setările Gemini."
+  "changelog-gemini-decisions-description": "Gemini evaluează acum doar dacă două texte pot fi aceeași plată și spune cât e de sigur. Cashcaval compară singur sumele și datele, nu le trimite, și adună ce explică o diferență de sold. Modelul de decizie se alege în setările Gemini.",
+  "changelog-date-order": "Datele urmează regiunea ta",
+  "changelog-date-order-description": "Cu aplicația în engleză, formatul implicit al datei pune ziua prima, dacă regiunea telefonului nu scrie luna prima. Ordinea pe care ai ales-o la Formatul datei rămâne."
 }

@@ -1,7 +1,11 @@
+import 'dart:ui' show Locale;
+
 import 'package:budget/functions.dart';
 import 'package:budget/struct/dateFormats.dart';
 import 'package:budget/widgets/selectAmount.dart';
+import 'package:budget/widgets/util/scrollingPickers.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 import 'helpers/widget_harness.dart';
 
@@ -80,6 +84,74 @@ void main() {
         "05/01/2026",
       );
       expect(label(date, DateFormatStyle.numericOnly), "1/5/2026");
+    });
+  });
+
+  group('the default order', () {
+    setUpAll(() => initializeDateFormatting());
+
+    test("in English follows the phone's region", () {
+      expect(defaultDateLocale("en", region: "US"), "en");
+      expect(defaultDateLocale("en", region: "PH"), "en");
+      expect(defaultDateLocale("en", region: "IE"), "en_IE");
+      // English has no dates of its own for these regions.
+      expect(defaultDateLocale("en", region: "RO"), "en_GB");
+      expect(defaultDateLocale("en", region: "DE"), "en_GB");
+      // A phone or a browser whose language has no region.
+      expect(defaultDateLocale("en", region: ""), "en");
+    });
+
+    test('in another language is the order of that language', () {
+      expect(defaultDateLocale("ro", region: "US"), "ro");
+      expect(defaultDateLocale("ja", region: "GB"), "ja");
+      expect(defaultDateLocale(null, region: "RO"), isNull);
+    });
+
+    testWidgets('shows in the date labels and on the picker wheels', (
+      tester,
+    ) async {
+      addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+      String shown(DateFormatStyle style, String locale) => formatDateLabel(
+        DateTime(2025, 1, 5),
+        now: now,
+        style: style,
+        order: DateOrder.localeDefault,
+        locale: locale,
+      );
+      tester.platformDispatcher.localeTestValue = const Locale("en", "RO");
+      expect(shown(DateFormatStyle.dateOnly, "en"), "5 January 2025");
+      expect(shown(DateFormatStyle.numericOnly, "en"), "05/01/2025");
+      expect(shown(DateFormatStyle.numericOnly, "ro"), "05.01.2025");
+      expect(scrollingDateOrder(DateOrder.localeDefault, "en")?.name, "dmy");
+      expect(scrollingDateOrder(DateOrder.monthDayYear, "en")?.name, "mdy");
+      expect(scrollingDateOrder(DateOrder.localeDefault, "ro"), isNull);
+
+      tester.platformDispatcher.localeTestValue = const Locale("en", "US");
+      expect(shown(DateFormatStyle.dateOnly, "en"), "January 5, 2025");
+      expect(shown(DateFormatStyle.numericOnly, "en"), "1/5/2025");
+      expect(scrollingDateOrder(DateOrder.localeDefault, "en"), isNull);
+    });
+  });
+
+  group('prefersDayFirst', () {
+    setUpAll(() => initializeDateFormatting());
+
+    test('follows the Date Format field order', () {
+      expect(prefersDayFirst({"dateOrder": 2}, "en", region: "US"), isTrue);
+      expect(prefersDayFirst({"dateOrder": 1}, "ro", region: "RO"), isFalse);
+    });
+
+    test('otherwise follows the language, and in English the region', () {
+      bool dayFirst(String locale, String region) =>
+          prefersDayFirst({"dateOrder": 0}, locale, region: region);
+      expect(dayFirst("ro", "US"), isTrue);
+      expect(dayFirst("en", "US"), isFalse);
+      expect(dayFirst("en", "RO"), isTrue);
+      expect(dayFirst("en", "GB"), isTrue);
+      // These write numeric dates with the year first.
+      expect(dayFirst("en", "ZA"), isTrue);
+      expect(dayFirst("en", "CA"), isFalse);
+      expect(dayFirst("ja", "JP"), isFalse);
     });
   });
 

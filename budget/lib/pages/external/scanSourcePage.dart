@@ -18,6 +18,7 @@ import 'package:budget/struct/external/scan/scanRun.dart';
 import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
+import 'package:budget/struct/dateFormats.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -172,7 +173,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
 
   ScanContext scanContext() => ScanContext(
         today: DateTime.now(),
-        dayFirst: context.locale.countryCode != "US",
+        dayFirst: prefersDayFirst(appStateSettings, context.locale.toString()),
         accountCurrency: widget.account.currency.toLowerCase(),
       );
 

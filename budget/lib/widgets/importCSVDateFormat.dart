@@ -1,7 +1,6 @@
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/csvDateFormat.dart';
-import 'package:budget/struct/dateFormats.dart';
 import 'package:budget/struct/languageMap.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -13,24 +12,6 @@ import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
-
-/// Returns whether an ambiguous numeric date reads the day first, from the
-/// Date Format setting's field order or, by default, from [locale]'s numeric
-/// date pattern.
-bool csvPreferDayFirst(Map<String, dynamic> settings, String? locale) {
-  switch (dateOrderOf(settings)) {
-    case DateOrder.dayMonthYear:
-      return true;
-    case DateOrder.monthDayYear:
-      return false;
-    case DateOrder.localeDefault:
-      try {
-        return (DateFormat.yMd(locale).pattern ?? "").startsWith("d");
-      } catch (e) {
-        return false;
-      }
-  }
-}
 
 const String csvImportHelpLink =
     "https://cashcaval.cvjd.me/faq.html#import-csv-data";
