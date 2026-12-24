@@ -525,6 +525,8 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                     disabled: blocker != null,
                     onTap: () {
                       item.name = nameController.text.trim();
+                      // A tap on a chip writes in the note without `onChanged`.
+                      item.note = noteController.text;
                       popRoute(context, CompositeItemSheetResult.saved(item));
                     },
                   ),

@@ -1078,6 +1078,25 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a tap on a chip in the sheet of an item writes the name in its note', (tester) async {
+      FinanceDatabase db = await openTestDatabase(tester);
+      CompositeDraft draft = await openTagged(db, tester, sheet: true);
+      Finder sheet = find.byType(CompositeItemSheet);
+      Finder chip = find.descendant(of: sheet, matching: find.text("@maria")).last;
+      await tester.ensureVisible(chip);
+      await settle(tester);
+      await tester.tap(chip);
+      await settle(tester);
+      Finder done = find.descendant(of: sheet, matching: find.text("Done"));
+      await tester.ensureVisible(done);
+      await settle(tester);
+      await tester.tap(done);
+      await settle(tester);
+      expect(draft.items.first.personPks, ["p-maria"]);
+      expect(draft.items.first.note, "@maria");
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a new tag made in the sheet of an item stays only with Done', (tester) async {
       FinanceDatabase db = await openTestDatabase(tester);
       CompositeDraft draft = await openTagged(db, tester, sheet: true);
