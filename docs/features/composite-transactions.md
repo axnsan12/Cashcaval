@@ -518,7 +518,8 @@ Flow:
      settings (`receiptScanAttachPhoto`, default on); the switch changes that scan only.
    - Buttons: "Rescan" and "Use Items".
 5. "Use Items" returns to the composite editor with the items filled in. Nothing is saved until the
-   user saves the editor.
+   user saves the editor. Every item gets the tags and people that the transaction has, or that all the
+   items it replaces share.
 6. On that save:
    - A day that was read from the receipt and stands out needs the user's word first: "Check the Date:
      Dec 28, 2020 is far in the past. Are you sure it is correct?", with "Save" and "Change Date". A day

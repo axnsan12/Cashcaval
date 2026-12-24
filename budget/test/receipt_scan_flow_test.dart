@@ -329,6 +329,53 @@ void main() {
         reason: "a split keeps the charge's date");
   });
 
+  testWidgets('the tags and people of a transaction stay on its items after a scan',
+      (tester) async {
+    await seed(tester);
+    await tester.runAsync(() async {
+      await db.into(db.tags).insert(
+          TagsCompanion.insert(tagPk: Value("trip"), name: "trip", order: 0));
+      await db.into(db.people).insert(
+          PeopleCompanion.insert(personPk: Value("dan"), name: "dan", order: 0));
+      await db.setTransactionTags("shop", ["trip"]);
+      await db.setTransactionPeople("shop", ["dan"]);
+    });
+    Transaction shop = (await tester.runAsync<Transaction?>(() => row("shop")))!;
+    await pumpAndOpen(
+      tester,
+      (context) => openSplitEditor(context, shop, scan: true),
+      settings: {
+        "receiptScanAttachPhoto": false,
+        "geminiConsent": {"receipt": "2026-01-01T00:00:00.000"},
+      },
+    );
+    await tester.tap(find.byKey(const ValueKey("receipt-source-file")));
+    await settle(tester);
+    await tester.tap(find.text("Send"));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey("composite-save")));
+    await settle(tester);
+
+    (Set<String>, Map<String, List<String>>, Map<String, List<String>>) saved =
+        (await tester.runAsync(() async {
+      Transaction adopted = (await row("shop"))!;
+      List<String> pks = [
+        for (Transaction t in await itemsOf(db, adopted.compositeFk!)) t.transactionPk
+      ];
+      return (
+        pks.toSet(),
+        await db.getTagPksOfTransactions(pks),
+        await db.getPersonPksOfTransactions(pks),
+      );
+    }))!;
+    expect(saved.$1, hasLength(5));
+    expect(saved.$2, {for (String pk in saved.$1) pk: ["trip"]});
+    expect(saved.$3, {for (String pk in saved.$1) pk: ["dan"]});
+    await dismissSnackbars(tester);
+  });
+
   // Opens a new composite that starts with a scan, and picks the file on the source sheet.
   Future<void> openScan(WidgetTester tester,
       {Map<String, dynamic> settings = const {}}) async {

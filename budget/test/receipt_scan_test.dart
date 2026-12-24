@@ -611,6 +611,29 @@ void main() {
       expect(saveBlocker(draft), isNull);
     });
 
+    test('the items get the shared tags and people, next to their own', () {
+      CompositeDraft draft = CompositeDraft(
+        walletPk: "card",
+        date: DateTime(2026, 3, 4, 9),
+        newItemTagPks: ["trip"],
+        newItemPersonPks: ["dan"],
+      );
+      List<CompositeItemDraft> read = items();
+      read.first.personPks = ["maria", "dan"];
+      applyReceiptToDraft(draft, read, result: r);
+      expect(draft.items.first.personPks, ["maria", "dan"]);
+      expect(draft.items.skip(1).map((i) => i.personPks), everyElement(["dan"]));
+      expect(draft.items.map((i) => i.tagPks), everyElement(["trip"]));
+
+      // A second scan finds them on the items that it replaces.
+      draft
+        ..newItemTagPks = []
+        ..newItemPersonPks = [];
+      applyReceiptToDraft(draft, items(), result: r);
+      expect(draft.items.map((i) => i.personPks), everyElement(["dan"]));
+      expect(draft.items.map((i) => i.tagPks), everyElement(["trip"]));
+    });
+
     test('a transaction being split keeps its charge as the total and its date', () {
       Transaction t = Transaction(
         transactionPk: "shop",
