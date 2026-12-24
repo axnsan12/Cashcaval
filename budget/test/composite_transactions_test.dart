@@ -552,6 +552,33 @@ void main() {
         isA<ResolvedEntry>().having((e) => e.total, 'total', -84.20));
   });
 
+  test('resolves many entries at once and leaves out the ones that are gone', () async {
+    CompositeDraft draft = bistro();
+    String bistroPk = (await saveComposite(db, draft))!;
+    String marketPk = (await saveComposite(db, supermarket()))!;
+    // Without a total of its own, a composite counts the sum of its items.
+    await (db.update(db.compositeTransactions)..where((c) => c.compositePk.equals(bistroPk)))
+        .write(const CompositeTransactionsCompanion(total: Value(null)));
+    await db.into(db.compositeTransactions).insert(CompositeTransactionsCompanion.insert(
+        compositePk: Value("empty"), name: "No items", total: Value(-5)));
+    double itemsSum = sumOf((await itemsOf(db, bistroPk)).map((t) => t.amount));
+    CashcavalEntryRef ref(String key) => CashcavalEntryRef(compositePk: key);
+    CashcavalEntryRef item = CashcavalEntryRef(transactionPk: draft.items[0].transactionPk);
+    Map<CashcavalEntryRef, ResolvedEntry> resolved = await resolveEntries(db, {
+      ref(marketPk),
+      ref(bistroPk),
+      ref("empty"),
+      ref("gone"),
+      item,
+      const CashcavalEntryRef(transactionPk: "gone"),
+    });
+    expect(resolved.keys, unorderedEquals([ref(marketPk), ref(bistroPk), item]));
+    expect(resolved[ref(marketPk)]!.total, -84.20);
+    expect(resolved[ref(bistroPk)]!.total, itemsSum);
+    expect(resolved[item]!.total, draft.items[0].amount);
+    expect(await resolveEntries(db, {}), isEmpty);
+  });
+
   test('combining transactions makes a composite, a transfer leg becomes an item', () async {
     await db.into(db.transactions).insert(TransactionsCompanion.insert(
           transactionPk: Value("lunch"),

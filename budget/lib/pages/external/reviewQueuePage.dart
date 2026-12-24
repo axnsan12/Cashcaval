@@ -147,16 +147,24 @@ Future<ReviewQueues> loadReviewQueues(
           ExternalSourceKind.statement,
         )
         .first;
-    Map<String, String?> kindHints = {};
-    for (SuggestionCard card in queue.suggested) {
-      if (card.kind != ExternalMatchKind.refundSuggested) continue;
-      ExternalSourceRow? primary =
-          await (db.select(db.externalSourceRows)..where(
-                (r) => r.externalSourceRowPk.equals(card.row.x.primaryRowFk),
-              ))
-              .getSingleOrNull();
-      kindHints[card.row.pk] = primary?.kindHint;
-    }
+    Map<String, String> refundRows = {
+      for (SuggestionCard card in queue.suggested)
+        if (card.kind == ExternalMatchKind.refundSuggested)
+          card.row.pk: card.row.x.primaryRowFk,
+    };
+    Map<String, String?> hints = {
+      if (refundRows.isNotEmpty)
+        for (ExternalSourceRow row
+            in await (db.select(db.externalSourceRows)..where(
+                  (r) => r.externalSourceRowPk.isIn(refundRows.values),
+                ))
+                .get())
+          row.externalSourceRowPk: row.kindHint,
+    };
+    Map<String, String?> kindHints = {
+      for (MapEntry<String, String> refund in refundRows.entries)
+        refund.key: hints[refund.value],
+    };
     queues.add(
       ReviewAccountQueue(
         account: account,
