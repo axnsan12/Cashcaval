@@ -57,6 +57,8 @@ class _KindState {
   HashtagDraft draft;
   // The keys that were selected when the selection was last read.
   Set<String> saved = {};
+  // The labels of the database, and all labels of the page: these and the unsaved ones.
+  List<Label> stored = [];
   List<Label> labels = [];
   Map<String, Label> byPk = {};
   // The keys of the labels to suggest, best first.
@@ -68,22 +70,21 @@ class _KindState {
   bool ready = false;
 
   void setLabels(List<Label> next) {
-    ready = true;
     labels = next;
     byPk = {for (Label label in next) label.pk: label};
-    draft.updateMatcher(
-      HashtagMatcher([
-        for (Label label in next)
-          HashtagLabel(
-            id: label.pk,
-            name: label.name,
-            archived: label.archived,
-            order: label.order,
-          ),
-      ]),
-    );
+    draft.updateMatcher(_matcherOf(next));
   }
 }
+
+HashtagMatcher _matcherOf(List<Label> labels) => HashtagMatcher([
+  for (Label label in labels)
+    HashtagLabel(
+      id: label.pk,
+      name: label.name,
+      archived: label.archived,
+      order: label.order,
+    ),
+]);
 
 // The tags and the people of the transaction that one note box edits, kept in step with the note
 // (docs/features/tags-and-people.md §4.3 and §6.3). The page reads the selection from here, shows
@@ -100,8 +101,10 @@ class NoteLabels extends ChangeNotifier {
     Iterable<String> dismissedTags = const [],
     Iterable<String> dismissedPeople = const [],
     this.onSelectionChanged,
+    UnsavedLabels? unsaved,
+    this.follower,
     bool watchLabels = true,
-  }) {
+  }) : unsaved = unsaved ?? UnsavedLabels() {
     _kinds = {
       LabelKind.tag: _KindState(tagSpec),
       LabelKind.person: _KindState(personSpec),
@@ -109,11 +112,11 @@ class NoteLabels extends ChangeNotifier {
     _setSelection(tagPks, personPks, dismissedTags, dismissedPeople);
     _lastText = noteController.text;
     noteController.addListener(_onNoteChanged);
+    this.unsaved.addListener(_onUnsavedChanged);
     if (watchLabels) {
       for (_KindState kind in _kinds.values) {
         kind.subscription = kind.spec.store.watchAll().listen((labels) {
-          kind.setLabels(labels);
-          _reconcile();
+          _refreshLabels(kind, stored: labels);
         });
         kind.spec.store.suggestedPks().then((pks) {
           kind.suggested = pks;
@@ -135,6 +138,13 @@ class NoteLabels extends ChangeNotifier {
 
   // Called after the selection of a kind changed, from a tap or from the text.
   final VoidCallback? onSelectionChanged;
+
+  // The labels made on this page. `save` creates the ones that are selected.
+  final UnsavedLabels unsaved;
+
+  // The holder that takes over the selection of this note: the items of a composite, for its shared
+  // labels. It has a selected label only because of this note.
+  final LabelHolder? follower;
 
   late final Map<LabelKind, _KindState> _kinds;
   // The appends that no edit of the note has followed yet, the latest last.
@@ -169,15 +179,21 @@ class NoteLabels extends ChangeNotifier {
   }
   bool isSelected(LabelKind kind, String pk) => draftOf(kind).isSelected(pk);
 
+  // Whether the label was made on this page and is not in the database yet.
+  bool isUnsaved(LabelKind kind, String pk) =>
+      unsaved.contains(pk) && !_kinds[kind]!.stored.any((label) => label.pk == pk);
+
   // Whether taps left another selection than the saved one, in any order. A label that the words of
-  // the note selected does not count: the note changed with it, or a new page opened with that note.
+  // the note selected does not count: the note changed with it, or a new page opened with that note. An
+  // unsaved label counts, because a tap made it.
   bool get selectionChanged {
     for (_KindState kind in _kinds.values) {
       List<String> selected = kind.draft.selectedIds;
       if (!selected.toSet().containsAll(kind.saved)) return true;
       for (String pk in selected) {
         if (!kind.saved.contains(pk) &&
-            kind.draft.sourceOf(pk) != HashtagSource.text) return true;
+            (kind.draft.sourceOf(pk) != HashtagSource.text ||
+                isUnsaved(kind.spec.kind, pk))) return true;
       }
     }
     return false;
@@ -217,11 +233,75 @@ class NoteLabels extends ChangeNotifier {
     _reconcile();
   }
 
-  // Replaces the labels of a kind without the database, for tests and for pages that hold their
+  // Replaces the stored labels of a kind without the database, for tests and for pages that hold their
   // own list.
-  void setLabels(LabelKind kind, List<Label> labels) {
-    _kinds[kind]!.setLabels(labels);
+  void setLabels(LabelKind kind, List<Label> labels) =>
+      _refreshLabels(_kinds[kind]!, stored: labels);
+
+  // Takes a label off the page: one that was just deleted, without waiting for the list to be read
+  // again, or an unsaved one, which is then never created.
+  void removeLabel(LabelKind kind, String pk) {
+    unsaved.remove(pk);
+    List<Label> stored = _kinds[kind]!.stored;
+    if (!stored.any((label) => label.pk == pk)) return;
+    setLabels(kind, [
+      for (Label label in stored)
+        if (label.pk != pk) label,
+    ]);
+  }
+
+  void _onUnsavedChanged() {
+    for (_KindState kind in _kinds.values) {
+      _refreshLabels(kind);
+    }
+  }
+
+  // Shows the stored labels, which `stored` replaces, and the unsaved ones. A label that is in neither
+  // any more leaves the selection and every holder, so saving does not link it. The words that named it
+  // are dismissed when it was deleted from the database. The words of an unsaved one offer to create it
+  // again.
+  void _refreshLabels(_KindState kind, {List<Label>? stored}) {
+    if (_disposed) return;
+    LabelKind of = kind.spec.kind;
+    Set<String> wereStored = {for (Label label in kind.stored) label.pk};
+    if (stored != null) {
+      kind.stored = stored;
+      kind.ready = true;
+    }
+    Set<String> storedPks = {for (Label label in kind.stored) label.pk};
+    List<Label> next = [
+      ...kind.stored,
+      for (Label label in unsaved.of(of))
+        if (!storedPks.contains(label.pk)) label,
+    ];
+    Map<String, Label> nextByPk = {for (Label label in next) label.pk: label};
+    Set<String> gone = {
+      for (Label label in kind.labels)
+        if (!nextByPk.containsKey(label.pk)) label.pk,
+    };
+    bool wasSelected = gone.any(kind.draft.isSelected);
+    for (String pk in gone) {
+      _takeAppendedOut(of, pk);
+      unsaved.dropFromHolders(pk);
+      kind.draft.drop(pk);
+    }
+    // A label that the words selected stays selected under a new name, which they don't match.
+    for (Label label in kind.labels) {
+      Label? renamed = nextByPk[label.pk];
+      if (renamed != null &&
+          foldKey(renamed.name) != foldKey(label.name) &&
+          kind.draft.isSelected(label.pk)) {
+        kind.draft.select(label.pk);
+      }
+    }
+    Set<String> deleted = gone.intersection(wereStored);
+    if (deleted.isNotEmpty) {
+      kind.saved = kind.saved.difference(deleted);
+      kind.draft.dismissDeleted(deleted, _matcherOf(next), noteController.text);
+    }
+    kind.setLabels(next);
     _reconcile();
+    if (wasSelected) onSelectionChanged?.call();
   }
 
   void _setSelection(
@@ -238,15 +318,7 @@ class NoteLabels extends ChangeNotifier {
       kind.saved = entry.value.$1.toSet();
       kind.draft = HashtagDraft(
         sigil: kind.spec.sigil,
-        matcher: HashtagMatcher([
-          for (Label label in kind.labels)
-            HashtagLabel(
-              id: label.pk,
-              name: label.name,
-              archived: label.archived,
-              order: label.order,
-            ),
-        ]),
+        matcher: _matcherOf(kind.labels),
         selectedIds: entry.value.$1,
         dismissedKeys: entry.value.$2,
       );
@@ -297,8 +369,19 @@ class NoteLabels extends ChangeNotifier {
       if (!_sameList(before[e.key]!, e.value.draft.selectedIds)) changed = true;
     }
     if (changed) onSelectionChanged?.call();
+    // An unsaved label goes with the words that selected it.
+    for (MapEntry<LabelKind, List<String>> e in before.entries) {
+      for (String pk in e.value) {
+        if (!isSelected(e.key, pk) && _isLastUse(e.key, pk)) unsaved.remove(pk);
+      }
+    }
     notifyListeners();
   }
+
+  // Whether nothing but this note has the unsaved label. It is dropped once the note lets it go.
+  bool _isLastUse(LabelKind kind, String pk) =>
+      isUnsaved(kind, pk) &&
+      !unsaved.isHeld(pk, except: isSelected(kind, pk) ? follower : null);
 
   // Gives the note box the spans of the words that name a selected label.
   void _updateAccents() {
@@ -353,8 +436,21 @@ class NoteLabels extends ChangeNotifier {
   }
 
   // Unselects the label. The text that its own selecting appended goes first, so the words are not
-  // dismissed: that is the case while the label is the latest append and no edit followed.
+  // dismissed. An unsaved label that nothing else has is dropped, and its words offer to create it
+  // again.
   void _unselect(LabelKind kind, String pk) {
+    _takeAppendedOut(kind, pk);
+    if (_isLastUse(kind, pk)) {
+      draftOf(kind).drop(pk);
+      unsaved.remove(pk);
+    } else {
+      draftOf(kind).unselect(pk);
+    }
+  }
+
+  // Takes the text that selecting the label appended out of the note. That is possible while the label
+  // is the latest append and no edit followed.
+  void _takeAppendedOut(LabelKind kind, String pk) {
     int index = _appended.lastIndexWhere((a) => a.kind == kind && a.pk == pk);
     if (index >= 0) {
       _Appended appended = _appended.removeAt(index);
@@ -362,7 +458,6 @@ class NoteLabels extends ChangeNotifier {
         _writeNote(appended.before);
       }
     }
-    draftOf(kind).unselect(pk);
   }
 
   bool get _appendsNames => appStateSettings[appendLabelToNoteSetting] != false;
@@ -404,30 +499,30 @@ class NoteLabels extends ChangeNotifier {
     onSelectionChanged?.call();
   }
 
-  // Creates a label named `name`, selects it and returns it. A label that already has the name
-  // is selected instead.
-  Future<Label> createAndSelect(LabelKind kind, String name) async {
-    _KindState state = _kinds[kind]!;
+  // Selects the label named `name` and returns it. When there is none, it makes one on the page, which
+  // `save` creates. With `fromNote`, for a create chip, the words of the note selected it, and it goes
+  // when they go.
+  Label createAndSelect(LabelKind kind, String name, {bool fromNote = false}) {
     String key = foldKey(name);
-    for (Label label in state.labels) {
+    for (Label label in labelsOf(kind)) {
       if (foldKey(label.name) == key) {
         select(kind, label.pk);
         return label;
       }
     }
-    Label created = await state.spec.store.create(name.trim());
-    addLabel(kind, created);
-    return created;
+    Label made = labelSpecOf(kind).store.draft(name.trim());
+    addLabel(kind, made, fromNote: fromNote);
+    return made;
   }
 
-  // Adds a label that was just saved, and selects it.
-  void addLabel(LabelKind kind, Label label) {
-    _KindState state = _kinds[kind]!;
-    if (!state.byPk.containsKey(label.pk)) {
-      state.setLabels([...state.labels, label]);
+  // Adds a label that was made on the page, and selects it.
+  void addLabel(LabelKind kind, Label label, {bool fromNote = false}) {
+    unsaved.put(kind, label);
+    if (fromNote) {
+      draftOf(kind).selectFromText(label.pk);
+    } else {
+      _select(kind, label.pk);
     }
-    draftOf(kind).selectCreated(label.pk);
-    _appendName(kind, label.pk);
     _afterTap();
   }
 
@@ -516,15 +611,19 @@ class NoteLabels extends ChangeNotifier {
     return next;
   }
 
-  // Writes the links and the dismissals of both kinds for `transactionPk`, in one database
-  // transaction. It does nothing before the saved selection was read.
+  // Writes the links and the dismissals of both kinds for `transactionPk`, and creates the unsaved
+  // labels among them, in one database transaction. It does nothing before the saved selection was
+  // read.
   Future<void> save(String transactionPk) async {
     if (!loaded) return;
     await database.transaction(() async {
+      Map<String, String> created = await unsaved.insert({
+        for (_KindState kind in _kinds.values) ...kind.draft.selectedIds,
+      });
       for (_KindState kind in _kinds.values) {
         await kind.spec.store.setTransactionLinks(
           transactionPk,
-          kind.draft.selectedIds,
+          [for (String pk in kind.draft.selectedIds) created[pk] ?? pk],
         );
         await database.setDismissedHashtags(
           transactionPk,
@@ -539,6 +638,7 @@ class NoteLabels extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     noteController.removeListener(_onNoteChanged);
+    unsaved.removeListener(_onUnsavedChanged);
     for (_KindState kind in _kinds.values) {
       kind.subscription?.cancel();
     }

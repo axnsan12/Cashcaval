@@ -432,19 +432,19 @@ void main() {
       expect(r.createChips, isEmpty);
     });
 
-    test('selects a label made from a chip and ends the chip', () {
+    test('selects a label made from a chip until its word goes', () {
       HashtagDraft draft = _tagDraft();
       draft.reconcile('#kfc ');
       draft.updateMatcher(
         _matcher([..._tags, const HashtagLabel(id: 'kfc', name: 'kfc')]),
       );
-      draft.selectCreated('kfc');
+      draft.selectFromText('kfc');
       HashtagReadout r = draft.reconcile('#kfc ');
       expect(draft.selectedIds, ['kfc']);
-      expect(draft.sourceOf('kfc'), HashtagSource.manual);
+      expect(draft.sourceOf('kfc'), HashtagSource.text);
       expect(r.createChips, isEmpty);
       draft.reconcile('');
-      expect(draft.selectedIds, ['kfc']);
+      expect(draft.selectedIds, isEmpty);
     });
 
     test('matches a renamed tag by its new case without touching the text', () {

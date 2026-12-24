@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:budget/colors.dart';
 import 'package:budget/struct/hashtags.dart' show SearchHit, searchItems;
 import 'package:budget/struct/settings.dart';
@@ -83,7 +85,9 @@ class ItemPickerConfig<T> {
   // Tells the row that stands for an empty selection, such as "All". "Selected" and "Select all shown" of a
   // multi-select list leave it out.
   final bool Function(T item)? standsForNone;
-  final void Function(T item)? onLongPress;
+  // The sheet reads its items again once the returned future completes, so a long press can change or
+  // remove the item.
+  final FutureOr<void> Function(T item)? onLongPress;
   // Creates an item from the text of the search field. Null hides the create row.
   final Future<void> Function(String text)? onCreate;
   final String Function(String text)? createLabel;
@@ -176,6 +180,11 @@ class _ItemPickerSheetState<T> extends State<ItemPickerSheet<T>> {
     } else {
       popRoute(context, item);
     }
+  }
+
+  Future<void> longPress(ItemPickerConfig<T> c, T item) async {
+    await c.onLongPress!(item);
+    refreshAfterFrame();
   }
 
   @override
@@ -572,7 +581,7 @@ class _ItemPickerSheetState<T> extends State<ItemPickerSheet<T>> {
     Widget row = Tappable(
       key: ValueKey("picker-row-" + label),
       onTap: () => select(c, item),
-      onLongPress: c.onLongPress == null ? null : () => c.onLongPress!(item),
+      onLongPress: c.onLongPress == null ? null : () => longPress(c, item),
       borderRadius: getPlatform() == PlatformOS.isIOS ? 10 : 15,
       color: filled
           ? markColor?.withValues(alpha: 0.25) ?? scheme.secondaryContainer

@@ -3300,5 +3300,14 @@
   "changelog-guide-pictures": "Imagini în instrucțiuni",
   "changelog-guide-pictures-description": "Ghidul de mutare din Cashew arată ce rând îți exportă datele, iar ajutorul pentru un comutator inactiv arată unde se află în Android opțiunea Permite setările restricționate",
   "changelog-account-picker": "O singură listă de conturi",
-  "changelog-account-picker-description": "Tranzacțiile, transferurile, bugetele, filtrele și legăturile cu banca folosesc aceeași listă de conturi, cu culorile și soldurile lor. Listele din care alegi un singur element au butoane radio, iar cele din care alegi mai multe au casete de bifat."
+  "changelog-account-picker-description": "Tranzacțiile, transferurile, bugetele, filtrele și legăturile cu banca folosesc aceeași listă de conturi, cu culorile și soldurile lor. Listele din care alegi un singur element au butoane radio, iar cele din care alegi mai multe au casete de bifat.",
+  "label-delete-usage-tag-one": "O tranzacție pierde această etichetă.",
+  "label-delete-usage-person-one": "O tranzacție pierde această persoană.",
+  "label-delete-unused-tag": "Nicio tranzacție salvată nu folosește această etichetă.",
+  "label-delete-unused-person": "Nicio tranzacție salvată nu folosește această persoană.",
+  "label-created-on-save": "Se creează când salvezi tranzacția.",
+  "label-delete-on-tags-page": "Ca să o ștergi, deschide pagina Etichete.",
+  "label-delete-on-people-page": "Ca să o ștergi, deschide pagina Persoane.",
+  "changelog-new-labels": "Etichete create la salvare",
+  "changelog-new-labels-description": "O etichetă sau o persoană pe care o adaugi când editezi o tranzacție este creată când salvezi tranzacția, așa că una adăugată din greșeală nu lasă nimic în urmă. Editorul de etichete are un buton de ștergere."
 }

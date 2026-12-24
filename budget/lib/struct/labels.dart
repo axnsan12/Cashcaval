@@ -2,7 +2,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/hashtags.dart';
 import 'package:drift/drift.dart';
-import 'package:flutter/material.dart' show IconData, Icons;
+import 'package:flutter/material.dart' show ChangeNotifier, IconData, Icons;
 
 // The two kinds of label that a note can name: tags with `#` and people with `@`. Everything that
 // differs between them sits behind `LabelKind`, `Label` and `LabelStore`. The widgets for both are written
@@ -87,8 +87,14 @@ class LabelChanges {
 abstract class LabelStore {
   Stream<List<Label>> watchAll();
   Future<List<Label>> getAll();
+  // Returns a new label named `name` that is not in the database yet.
+  Label draft(String name);
+  // Writes a label that `draft` made after the last one, and returns it.
+  Future<Label> insert(Label label);
   // Creates a label named `name` after the last one, and returns it.
   Future<Label> create(String name);
+  // Returns the label with the changes, without writing it.
+  Label changed(Label label, LabelChanges changes);
   Future<void> update(Label label, LabelChanges changes);
   Future<void> delete(String pk);
   Future<Map<String, List<String>>> pksOfTransactions(Iterable<String> transactionPks);
@@ -214,6 +220,10 @@ LabelNameProblem? labelNameProblem(
   return null;
 }
 
+// The order of a label that is not in the database yet, past the ones that are. Writing it gives it the
+// order after the last one.
+const int _afterStored = 1 << 30;
+
 // Applies the editor's changes to a data class's fields.
 String? _changedColour(String? current, LabelChanges changes) =>
     changes.clearColour ? null : (changes.colour ?? current);
@@ -249,14 +259,22 @@ class TagStore implements LabelStore {
   ];
 
   @override
-  Future<Label> create(String name) async {
-    Tag tag = Tag(
+  Label draft(String name) => TagLabel(
+    Tag(
       tagPk: uuid.v4(),
       name: name,
       dateCreated: DateTime.now(),
-      order: 0,
+      order: _afterStored,
       archived: false,
-    );
+    ),
+  );
+
+  @override
+  Future<Label> create(String name) => insert(draft(name));
+
+  @override
+  Future<Label> insert(Label label) async {
+    Tag tag = (label as TagLabel).tag;
     await database.createOrUpdateTag(tag, insert: true);
     return TagLabel(
       await (database.select(database.tags)
@@ -266,10 +284,14 @@ class TagStore implements LabelStore {
   }
 
   @override
-  Future<void> update(Label label, LabelChanges changes) async {
+  Future<void> update(Label label, LabelChanges changes) =>
+      database.createOrUpdateTag((changed(label, changes) as TagLabel).tag);
+
+  @override
+  Label changed(Label label, LabelChanges changes) {
     Tag tag = (label as TagLabel).tag;
     var (iconName, emoji) = _changedIcon(tag.iconName, tag.emojiIconName, changes);
-    await database.createOrUpdateTag(
+    return TagLabel(
       tag.copyWith(
         name: changes.name ?? tag.name,
         colour: Value(_changedColour(tag.colour, changes)),
@@ -329,14 +351,22 @@ class PersonStore implements LabelStore {
   ];
 
   @override
-  Future<Label> create(String name) async {
-    Person person = Person(
+  Label draft(String name) => PersonLabel(
+    Person(
       personPk: uuid.v4(),
       name: name,
       dateCreated: DateTime.now(),
-      order: 0,
+      order: _afterStored,
       archived: false,
-    );
+    ),
+  );
+
+  @override
+  Future<Label> create(String name) => insert(draft(name));
+
+  @override
+  Future<Label> insert(Label label) async {
+    Person person = (label as PersonLabel).person;
     await database.createOrUpdatePerson(person, insert: true);
     return PersonLabel(
       await (database.select(database.people)
@@ -346,11 +376,15 @@ class PersonStore implements LabelStore {
   }
 
   @override
-  Future<void> update(Label label, LabelChanges changes) async {
+  Future<void> update(Label label, LabelChanges changes) =>
+      database.createOrUpdatePerson((changed(label, changes) as PersonLabel).person);
+
+  @override
+  Label changed(Label label, LabelChanges changes) {
     Person person = (label as PersonLabel).person;
     var (iconName, emoji) =
         _changedIcon(person.iconName, person.emojiIconName, changes);
-    await database.createOrUpdatePerson(
+    return PersonLabel(
       person.copyWith(
         name: changes.name ?? person.name,
         colour: Value(_changedColour(person.colour, changes)),
@@ -391,6 +425,91 @@ class PersonStore implements LabelStore {
     'person_pk',
     database.transactionToPersonLinks,
   );
+}
+
+// A place that has labels while they can still go, apart from the selection of a note: the items of a
+// composite, or the lines of a receipt under review.
+class LabelHolder {
+  const LabelHolder({required this.has, required this.drop});
+  final bool Function(String pk) has;
+  // Takes a label that is gone off everything here.
+  final void Function(String pk) drop;
+}
+
+// The tags and people that the user made on a page and that are not in the database yet. Saving a
+// transaction creates the ones it has, and leaving the page without saving creates none. The editor of
+// a composite shares its own with the sheets of its items and with the review of a receipt scan. Each
+// place that keeps item drafts of its own adds a holder.
+class UnsavedLabels extends ChangeNotifier {
+  final List<LabelHolder> _holders = [];
+
+  void addHolder(LabelHolder holder) => _holders.add(holder);
+  void removeHolder(LabelHolder holder) => _holders.remove(holder);
+
+  // Whether a holder other than `except` has the label.
+  bool isHeld(String pk, {LabelHolder? except}) =>
+      _holders.any((holder) => holder != except && holder.has(pk));
+
+  // Takes a label that is gone off every holder. It can be a stored one that was deleted.
+  void dropFromHolders(String pk) {
+    for (LabelHolder holder in [..._holders]) {
+      holder.drop(pk);
+    }
+  }
+
+  final Map<LabelKind, Map<String, Label>> _labels = {
+    for (LabelKind kind in LabelKind.values) kind: {},
+  };
+
+  List<Label> of(LabelKind kind) => _labels[kind]!.values.toList();
+
+  bool contains(String pk) => _labels.values.any((labels) => labels.containsKey(pk));
+
+  // Adds a label, or replaces the one with its key.
+  void put(LabelKind kind, Label label) {
+    _labels[kind]![label.pk] = label;
+    notifyListeners();
+  }
+
+  void remove(String pk) => _removeWhere((other) => other == pk);
+
+  // Drops the labels that no holder has.
+  void dropUnheld() => _removeWhere((pk) => !isHeld(pk));
+
+  void _removeWhere(bool Function(String pk) test) {
+    int before = _count;
+    for (Map<String, Label> labels in _labels.values) {
+      labels.removeWhere((pk, _) => test(pk));
+    }
+    if (_count != before) notifyListeners();
+  }
+
+  int get _count =>
+      _labels.values.fold(0, (count, labels) => count + labels.length);
+
+  // Writes the labels among `pks`, and returns the key in the database for the key of each. A label
+  // that got the same name in the meantime, such as from a sync, takes the place of the new one.
+  Future<Map<String, String>> insert(Set<String> pks) async {
+    Map<String, String> written = {};
+    for (LabelKind kind in LabelKind.values) {
+      List<Label> wanted = [
+        for (Label label in of(kind))
+          if (pks.contains(label.pk)) label,
+      ];
+      if (wanted.isEmpty) continue;
+      LabelStore store = labelSpecOf(kind).store;
+      List<Label> stored = await store.getAll();
+      for (Label label in wanted) {
+        String key = foldKey(label.name);
+        Label? same;
+        for (Label other in stored) {
+          if (other.pk == label.pk || foldKey(other.name) == key) same = other;
+        }
+        written[label.pk] = (same ?? await store.insert(label)).pk;
+      }
+    }
+    return written;
+  }
 }
 
 const TagStore tagStore = TagStore();

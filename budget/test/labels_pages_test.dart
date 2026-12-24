@@ -205,6 +205,71 @@ void main() {
     expect(find.text("Used by 2 transactions"), findsOneWidget);
   });
 
+  testWidgets('the editor deletes a tag that transactions use, after a question', (tester) async {
+    phoneScreen(tester);
+    FinanceDatabase db = await openTestDatabase(tester);
+    await addTag(db, tester, "g1", "trip");
+    await dbRun(tester, () async {
+      await db.into(db.transactions).insert(TransactionsCompanion.insert(
+          transactionPk: Value("t1"), name: "t1", amount: -1, note: "", categoryFk: "food"));
+      await db.setTransactionTags("t1", ["g1"]);
+    });
+    await pumpExternalApp(tester, const EditTagsPage());
+    await tester.tap(find.text("#trip"));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey("label-delete")));
+    await settle(tester);
+    expect(find.text("1 transaction loses this tag."), findsOneWidget);
+    await tester.tap(find.text("Delete"));
+    await settle(tester);
+    expect(find.byKey(const ValueKey("label-name")), findsNothing);
+    expect(await dbRun(tester, () => db.select(db.tags).get()), isEmpty);
+    expect(await dbRun(tester, () => db.select(db.transactionToTagLinks).get()), isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (double scale in [1.0, 1.3]) {
+    testWidgets('the delete button sits level with the title and in line with the content (scale $scale)',
+        (tester) async {
+      await tester.runAsync(loadAppFonts);
+      phoneScreen(tester, width: 360, height: 900);
+      FinanceDatabase db = await openTestDatabase(tester);
+      await addTag(db, tester, "g1", "trip");
+      await pumpExternalApp(tester, const EditTagsPage(), textScale: scale);
+      await tester.tap(find.text("#trip"));
+      await settle(tester);
+      Finder button = find.byKey(const ValueKey("label-delete"));
+      Rect icon = tester.getRect(find.descendant(of: button, matching: find.byType(Icon)));
+      Rect title = tester.getRect(find.text("Edit Tag"));
+      expect(icon.center.dy, moreOrLessEquals(title.center.dy, epsilon: 1));
+      expect(icon.height, greaterThanOrEqualTo(30));
+      // The bin is drawn 5 / 24 of the icon's width inside its edge. "Save Changes" ends at 342.
+      expect(icon.right - icon.width * 5 / 24, moreOrLessEquals(342, epsilon: 4));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('on a wide screen the close button is level with the delete button, and closes the editor',
+      (tester) async {
+    phoneScreen(tester, width: 1200, height: 900);
+    FinanceDatabase db = await openTestDatabase(tester);
+    await addTag(db, tester, "g1", "trip");
+    await pumpExternalApp(tester, const EditTagsPage());
+    await tester.tap(find.text("#trip"));
+    await settle(tester);
+    Rect delete = tester.getRect(find.byKey(const ValueKey("label-delete")));
+    Finder close = find.byTooltip("Close");
+    expect(close, findsOneWidget);
+    expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+    expect(tester.getRect(close).center.dy, moreOrLessEquals(delete.center.dy, epsilon: 1));
+    expect(tester.getRect(close).left, greaterThanOrEqualTo(delete.right));
+    await tester.tap(close);
+    await settle(tester);
+    expect(find.byKey(const ValueKey("label-name")), findsNothing);
+    expect(await dbRun(tester, () => db.select(db.tags).get()), hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the pages fit a 360 dp screen at text scale 1.3 and 1.5', (tester) async {
     phoneScreen(tester, width: 360, height: 900);
     FinanceDatabase db = await openTestDatabase(tester);

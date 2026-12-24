@@ -21,6 +21,7 @@ class PopupFramework extends StatelessWidget {
     this.showCloseButton = false,
     this.icon,
     this.outsideExtraWidget,
+    this.titleAction,
     this.heading,
   }) : super(key: key);
   final Widget child;
@@ -34,8 +35,34 @@ class PopupFramework extends StatelessWidget {
   final bool showCloseButton;
   final Widget? icon;
   final Widget? outsideExtraWidget;
+  // A button at the end of the title's line, such as a `PopupTitleButton`. The close button joins it
+  // there.
+  final Widget? titleAction;
   // Takes the place of the title, the subtitle and the icon, across the full width of the sheet.
   final Widget? heading;
+
+  bool hasCloseButton(BuildContext context) =>
+      getIsFullScreen(context) || showCloseButton;
+
+  // The buttons at the end of the title's line.
+  Widget titleButtons(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          titleAction!,
+          if (hasCloseButton(context))
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 5),
+              child: PopupTitleButton(
+                iconData: appStateSettings["outlinedIcons"]
+                    ? Icons.close_outlined
+                    : Icons.close_rounded,
+                tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                onPressed: () => popRoute(context),
+              ),
+            ),
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
     return Stack(
@@ -103,14 +130,25 @@ class PopupFramework extends StatelessWidget {
                             start: 10,
                           ),
                           child: icon ?? SizedBox.shrink(),
-                        )
+                        ),
+                        if (titleAction != null)
+                          PositionedDirectional(
+                            top: 0,
+                            end: 10,
+                            child: titleButtons(context),
+                          ),
                       ],
                     )
                   : Padding(
                       padding: EdgeInsetsDirectional.only(
-                          start: 18, end: 18, top: 5),
+                          start: 18,
+                          // The icon of the button lines up with the content below it.
+                          end: titleAction == null ? 18 : 10,
+                          top: 5),
                       child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: titleAction == null
+                            ? CrossAxisAlignment.start
+                            : CrossAxisAlignment.center,
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Expanded(
@@ -141,7 +179,8 @@ class PopupFramework extends StatelessWidget {
                               ],
                             ),
                           ),
-                          icon ?? SizedBox.shrink()
+                          icon ?? SizedBox.shrink(),
+                          if (titleAction != null) titleButtons(context),
                         ],
                       ),
                     ),
@@ -178,7 +217,7 @@ class PopupFramework extends StatelessWidget {
                       0),
                   child: outsideExtraWidget!,
                 ),
-              if (getIsFullScreen(context) || showCloseButton)
+              if (hasCloseButton(context) && titleAction == null)
                 IconButton(
                   iconSize: 25,
                   padding: EdgeInsetsDirectional.all(
@@ -198,6 +237,31 @@ class PopupFramework extends StatelessWidget {
       ],
     );
   }
+}
+
+// A button for `PopupFramework.titleAction`. Its icon is as tall as the letters of the title.
+class PopupTitleButton extends StatelessWidget {
+  const PopupTitleButton({
+    required this.iconData,
+    required this.tooltip,
+    required this.onPressed,
+    super.key,
+  });
+  final IconData iconData;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        iconSize: 30,
+        padding: const EdgeInsetsDirectional.all(5),
+        constraints: const BoxConstraints(),
+        style: const ButtonStyle(
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+        icon: Icon(iconData),
+        tooltip: tooltip,
+        onPressed: onPressed,
+      );
 }
 
 class OutsideExtraWidgetIconButton extends StatelessWidget {

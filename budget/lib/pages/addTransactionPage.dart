@@ -1015,7 +1015,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         refund: row,
         type: type,
         tagPks: noteLabels.selectedPks(LabelKind.tag),
-        personPks: noteLabels.selectedPks(LabelKind.person));
+        personPks: noteLabels.selectedPks(LabelKind.person))
+      ..unsavedLabels = noteLabels.unsaved;
     if (!mounted) return;
     bool splitting = widget.transaction != null;
     popRoute(context);

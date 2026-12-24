@@ -614,10 +614,33 @@ class HashtagDraft {
     }
   }
 
-  // Selects the label made from a create chip.
-  void selectCreated(String id) {
-    if (!_selected.contains(id)) _selected.add(id);
-    _source[id] = HashtagSource.manual;
+  // Selects the label made from the words of a create chip. It leaves the selection with them.
+  void selectFromText(String id) {
+    select(id);
+    _source[id] = HashtagSource.text;
+  }
+
+  // Takes `id` out of the selection without dismissing the words that name it.
+  void drop(String id) {
+    _selected.remove(id);
+    _source.remove(id);
+  }
+
+  // Dismisses the words of `text` that name the deleted labels `ids`, so they neither offer to create the
+  // label again nor select one with a shorter name, as "#road trip" would select "road". `matcher` is
+  // the one without those labels, and replaces the old one.
+  void dismissDeleted(Set<String> ids, HashtagMatcher matcher, String text) {
+    Set<int> starts = {
+      for (HashtagHit hit in reconcile(text, applyText: false).hits)
+        if (ids.contains(hit.label?.id)) hit.start,
+    };
+    _matcher = matcher;
+    for (HashtagHit hit in reconcile(text, applyText: false).hits) {
+      bool offers = hit.label == null
+          ? hit.token.isCandidate
+          : !_selected.contains(hit.label!.id);
+      if (starts.contains(hit.start) && offers) _dismissed.add(hit.key);
+    }
   }
 
   // Dismisses a create chip: the words stay and no label is offered for them.

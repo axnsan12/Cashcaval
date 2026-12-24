@@ -11,6 +11,7 @@ import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/labels.dart' show LabelHolder;
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/bottomButtonBar.dart';
@@ -132,6 +133,43 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   // The category the user picked for the whole receipt. Without it, the receipt follows its lines.
   CategoryChoice? pickedCategory;
 
+  // The page's route, which says whether the review is still open while the page animates away.
+  ModalRoute<dynamic>? route;
+
+  // The tags and people of the edited lines, until the review closes. The editor below holds those of
+  // its own items, which the lines have become by then.
+  late final LabelHolder labelHolder = LabelHolder(
+    has: (pk) =>
+        route?.isActive != false &&
+        edited.values.any((item) => itemHasLabel(item, pk)),
+    drop: (pk) {
+      if (!mounted) return;
+      setState(() {
+        for (CompositeItemDraft item in edited.values) {
+          dropLabelOfItem(item, pk);
+        }
+      });
+    },
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    widget.draft.unsavedLabels.addHolder(labelHolder);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    route = ModalRoute.of(context);
+  }
+
+  @override
+  void dispose() {
+    widget.draft.unsavedLabels.removeHolder(labelHolder);
+    super.dispose();
+  }
+
   bool get existing =>
       widget.draft.compositePk != null || widget.draft.adoptPk != null;
 
@@ -235,6 +273,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
       walletPk: widget.draft.walletPk,
       date: date,
       items: [for (ReceiptItemLine r in lineRows(wallets)) r.item],
+      unsavedLabels: widget.draft.unsavedLabels,
     )..setRootCategory(pickedCategory);
     CompositeItemSheetResult? result = await openCompositeItemSheet(
       context,
@@ -242,22 +281,27 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
       draft: scratch,
       isNew: false,
     );
-    if (result == null || !mounted) return;
-    setState(() {
-      if (result.deleted) {
-        removed.add(row.sourceIndex);
-        edited.remove(row.sourceIndex);
-        return;
-      }
-      CompositeItemDraft item = result.item!;
-      if (item.categoryPk != null &&
-          (item.categoryPk != row.item.categoryPk ||
-              item.subCategoryPk != row.item.subCategoryPk)) {
-        categoryOverrides[row.sourceIndex] =
-            ReceiptCategoryChoice(item.categoryPk!, item.subCategoryPk);
-      }
-      edited[row.sourceIndex] = item;
-    });
+    if (!mounted) return;
+    if (result != null) setState(() => applyEdit(row, result));
+    // The sheet may have made a label that no line has.
+    widget.draft.unsavedLabels.dropUnheld();
+  }
+
+  // Takes over what the sheet of a line returned.
+  void applyEdit(ReceiptItemLine row, CompositeItemSheetResult result) {
+    if (result.deleted) {
+      removed.add(row.sourceIndex);
+      edited.remove(row.sourceIndex);
+      return;
+    }
+    CompositeItemDraft item = result.item!;
+    if (item.categoryPk != null &&
+        (item.categoryPk != row.item.categoryPk ||
+            item.subCategoryPk != row.item.subCategoryPk)) {
+      categoryOverrides[row.sourceIndex] =
+          ReceiptCategoryChoice(item.categoryPk!, item.subCategoryPk);
+    }
+    edited[row.sourceIndex] = item;
   }
 
   void setMergeDiscounts(bool merge) {

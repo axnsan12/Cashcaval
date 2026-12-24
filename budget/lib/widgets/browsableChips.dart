@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:budget/colors.dart';
 import 'package:budget/widgets/itemPickerSheet.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -69,7 +71,7 @@ class BrowsableChips<T> extends StatefulWidget {
   final String Function(T item)? getSearchText;
   final String? Function(T item)? getGroup;
   final bool Function(T item)? isArchived;
-  final void Function(T item)? onLongPress;
+  final FutureOr<void> Function(T item)? onLongPress;
   final Future<void> Function(String text)? onCreate;
   final String Function(String text)? createLabel;
   final String? Function(String text)? getCreateProblem;

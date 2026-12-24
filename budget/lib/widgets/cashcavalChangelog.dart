@@ -53,6 +53,11 @@ const List<CashcavalChange> nextVersionChanges = [
     "changelog-account-picker-description",
     Icons.account_balance_wallet_rounded,
   ),
+  CashcavalChange(
+    "changelog-new-labels",
+    "changelog-new-labels-description",
+    Icons.new_label_rounded,
+  ),
 ];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.

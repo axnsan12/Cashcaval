@@ -105,14 +105,10 @@ class NoteLabelRow extends StatelessWidget {
             isArchived: (label) => label.archived,
             getSelected: (label) => labels.isSelected(kind, label.pk),
             onSelected: (label) => labels.toggle(kind, label.pk),
-            onLongPress: (label) => openEditLabelPopup(
-              context,
-              kind,
-              label: label,
-            ),
+            onLongPress: (label) => _openEditor(context, label: label),
             getEndInfo: (label) =>
                 usage[label.pk] == null ? null : usage[label.pk].toString(),
-            onCreate: (text) => labels.createAndSelect(kind, text),
+            onCreate: (text) async => labels.createAndSelect(kind, text),
             createLabel: (text) => "create-label-named".tr(
               args: [spec.sigil + text],
             ),
@@ -126,15 +122,24 @@ class NoteLabelRow extends StatelessWidget {
               key: ValueKey("new-label-${kind.name}"),
               kind: kind,
               empty: isEmpty,
-              onTap: () async {
-                Label? saved = await openEditLabelPopup(context, kind);
-                if (saved != null) labels.addLabel(kind, saved);
-              },
+              onTap: () => _openEditor(context),
             ),
           ),
         );
       },
     );
+  }
+
+  // Opens the editor of a label, or of a new one. A new label, and the changes of an unsaved one, stay
+  // on the page until the transaction is saved.
+  Future<void> _openEditor(BuildContext context, {Label? label}) async {
+    Label? saved = await openEditLabelPopup(context, kind, label: label, page: labels);
+    if (saved == null) return;
+    if (label == null) {
+      labels.addLabel(kind, saved);
+    } else if (labels.isUnsaved(kind, label.pk)) {
+      labels.unsaved.put(kind, saved);
+    }
   }
 
   String? _createProblem(LabelKind kind, String text, List<Label> all) {
@@ -285,7 +290,8 @@ class NoteHashtagChips extends StatelessWidget {
                 key: ValueKey("create-chip-${kind.name}-${hit.key}"),
                 text: "+ ${spec.sigil}${hit.token.name}",
                 dashed: true,
-                onTap: () => labels.createAndSelect(kind, hit.token.name),
+                onTap: () =>
+                    labels.createAndSelect(kind, hit.token.name, fromNote: true),
                 onDismiss: () => labels.dismiss(kind, hit.key),
               ),
             );

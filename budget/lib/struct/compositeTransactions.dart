@@ -11,6 +11,7 @@ import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
 import 'package:budget/struct/balanceTransfer.dart';
 import 'package:budget/struct/compositeCategory.dart';
+import 'package:budget/struct/labels.dart' show UnsavedLabels;
 import 'package:drift/drift.dart' hide Column;
 
 // Composite transactions: one payment split into items. Each item is a row in `transactions` whose
@@ -160,9 +161,11 @@ class CompositeDraft {
     this.exchangeRateOrigin,
     List<String>? newItemTagPks,
     List<String>? newItemPersonPks,
+    UnsavedLabels? unsavedLabels,
   })  : items = items ?? [],
         newItemTagPks = newItemTagPks ?? [],
-        newItemPersonPks = newItemPersonPks ?? [];
+        newItemPersonPks = newItemPersonPks ?? [],
+        unsavedLabels = unsavedLabels ?? UnsavedLabels();
 
   String? compositePk;
   String name;
@@ -197,6 +200,8 @@ class CompositeDraft {
   List<String> newItemTagPks;
   // People that every new item gets.
   List<String> newItemPersonPks;
+  // The tags and people made while editing. `saveComposite` creates the ones that its items have.
+  UnsavedLabels unsavedLabels;
   // The rows of items that the app took off the draft because nothing was left in them. The user didn't
   // delete them, so the activity log doesn't offer them.
   Set<String> emptiedPks = {};
@@ -550,6 +555,36 @@ void setSharedPeopleOf(CompositeDraft draft, List<String> personPks) {
     draft.newItemPersonPks = draft.newItemPersonPks.where(kept).toList();
   }
 }
+
+bool itemHasLabel(CompositeItemDraft item, String pk) =>
+    item.tagPks.contains(pk) || item.personPks.contains(pk);
+
+// Whether an item of the draft has the tag or person with the key `pk`, or new items get it.
+bool draftHasLabel(CompositeDraft draft, String pk) =>
+    draft.newItemTagPks.contains(pk) ||
+    draft.newItemPersonPks.contains(pk) ||
+    draft.items.any((item) => itemHasLabel(item, pk));
+
+// Takes the tag or person with the key `pk`, which is gone, off an item.
+void dropLabelOfItem(CompositeItemDraft item, String pk) {
+  item.tagPks = _without(item.tagPks, pk);
+  item.personPks = _without(item.personPks, pk);
+}
+
+// Takes the tag or person with the key `pk`, which is gone, off every item and off the ones that new
+// items get.
+void dropDeletedLabel(CompositeDraft draft, String pk) {
+  for (CompositeItemDraft item in draft.items) {
+    dropLabelOfItem(item, pk);
+  }
+  draft.newItemTagPks = _without(draft.newItemTagPks, pk);
+  draft.newItemPersonPks = _without(draft.newItemPersonPks, pk);
+}
+
+List<String> _without(List<String> pks, String pk) => [
+      for (String other in pks)
+        if (other != pk) other
+    ];
 
 // Folds expense and income items into one per category, in the order each category first appears.
 // Transfer items and linked items stay as they are.
@@ -1080,7 +1115,13 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
           .into(db.transactions)
           .insert(row.toCompanion(true), mode: InsertMode.insertOrReplace);
     }
+    Map<String, String> created = await draft.unsavedLabels.insert({
+      for (CompositeItemDraft item in items) ...item.tagPks,
+      for (CompositeItemDraft item in items) ...item.personPks,
+    });
     for (CompositeItemDraft item in items) {
+      item.tagPks = [for (String pk in item.tagPks) created[pk] ?? pk];
+      item.personPks = [for (String pk in item.personPks) created[pk] ?? pk];
       await db.setTransactionTags(item.transactionPk!, item.tagPks);
       await db.setTransactionPeople(item.transactionPk!, item.personPks);
     }

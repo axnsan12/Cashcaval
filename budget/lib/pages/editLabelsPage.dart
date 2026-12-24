@@ -5,6 +5,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/addCategoryPage.dart' show IconPreview;
 import 'package:budget/struct/hashtags.dart';
 import 'package:budget/struct/labels.dart';
+import 'package:budget/struct/noteLabels.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/fab.dart';
@@ -265,10 +266,7 @@ Future<DeletePopupAction?> deleteLabelPopup(
     context,
     title: spec.deleteQuestionKey.tr(),
     subtitle: spec.sigil + label.name,
-    description: usageCount == 0
-        ? null
-        : (kind == LabelKind.tag ? "label-delete-usage-tags" : "label-delete-usage-people")
-            .tr(args: [usageCount.toString()]),
+    description: labelDeleteEffect(kind, usageCount),
   );
   if (action == DeletePopupAction.Delete) {
     await spec.store.delete(label.pk);
@@ -276,17 +274,38 @@ Future<DeletePopupAction?> deleteLabelPopup(
   return action;
 }
 
-// Opens the editor of a label, or of a new one. Returns the saved label.
+// What deleting a label that `usageCount` saved transactions use does to them.
+String labelDeleteEffect(LabelKind kind, int usageCount) {
+  bool tag = kind == LabelKind.tag;
+  if (usageCount == 0) {
+    return (tag ? "label-delete-unused-tag" : "label-delete-unused-person").tr();
+  }
+  if (usageCount == 1) {
+    return (tag ? "label-delete-usage-tag-one" : "label-delete-usage-person-one").tr();
+  }
+  return (tag ? "label-delete-usage-tags" : "label-delete-usage-people")
+      .tr(args: [usageCount.toString()]);
+}
+
+// Opens the editor of a label, or of a new one. Returns the saved label, or null when the user closed
+// the editor or deleted the label. From a transaction page, `page`, a new label and an unsaved one are
+// returned without being written.
 Future<Label?> openEditLabelPopup(
   BuildContext context,
   LabelKind kind, {
   Label? label,
   String? initialName,
+  NoteLabels? page,
 }) async {
   return await openBottomSheet(
     context,
     popupWithKeyboard: true,
-    EditLabelPopup(kind: kind, label: label, initialName: initialName),
+    EditLabelPopup(
+      kind: kind,
+      label: label,
+      initialName: initialName,
+      page: page,
+    ),
   ) as Label?;
 }
 
@@ -297,11 +316,15 @@ class EditLabelPopup extends StatefulWidget {
     required this.kind,
     this.label,
     this.initialName,
+    this.page,
     super.key,
   });
   final LabelKind kind;
   final Label? label;
   final String? initialName;
+  // The tags and people of the transaction that the editor was opened from. There, a label can only be
+  // deleted while no saved transaction uses it.
+  final NoteLabels? page;
 
   @override
   State<EditLabelPopup> createState() => _EditLabelPopupState();
@@ -314,9 +337,19 @@ class _EditLabelPopupState extends State<EditLabelPopup> {
       widget.label?.colour == null ? null : HexColor(widget.label!.colour);
   late String? iconName = widget.label?.iconName;
   late String? emojiIconName = widget.label?.emojiIconName;
-  List<Label> others = [];
-  int usageCount = 0;
+  late List<Label> others = widget.page?.labelsOf(widget.kind) ?? [];
+  // Null until the transactions are counted.
+  int? usageCount;
   bool submitted = false;
+
+  // Whether the label is only on the transaction page, or will be once it is added.
+  late final bool unsaved = widget.page != null &&
+      (widget.label == null ||
+          widget.page!.isUnsaved(widget.kind, widget.label!.pk));
+
+  bool get canDelete =>
+      widget.label != null &&
+      (unsaved || usageCount != null && (widget.page == null || usageCount == 0));
 
   @override
   void initState() {
@@ -326,7 +359,10 @@ class _EditLabelPopupState extends State<EditLabelPopup> {
       Map<String, int> counts = await spec.store.usageCounts();
       if (!mounted) return;
       setState(() {
-        others = all;
+        others = [
+          ...all,
+          ...?widget.page?.unsaved.of(widget.kind),
+        ];
         usageCount = counts[widget.label?.pk] ?? 0;
       });
     }();
@@ -365,6 +401,13 @@ class _EditLabelPopupState extends State<EditLabelPopup> {
       iconName: iconName ?? (emojiIconName == null ? "" : null),
       emojiIconName: emojiIconName,
     );
+    if (unsaved) {
+      popRoute(
+        context,
+        spec.store.changed(widget.label ?? spec.store.draft(trimmed), changes),
+      );
+      return;
+    }
     String pk;
     if (widget.label == null) {
       Label created = await spec.store.create(trimmed);
@@ -377,6 +420,38 @@ class _EditLabelPopupState extends State<EditLabelPopup> {
     Label saved = (await spec.store.getAll()).firstWhere((l) => l.pk == pk);
     if (!mounted) return;
     popRoute(context, saved);
+  }
+
+  // Deletes the label. An unsaved one leaves the page without a question, because nothing was created.
+  Future<void> deleteLabel() async {
+    Label label = widget.label!;
+    if (!unsaved) {
+      int count = (await spec.store.usageCounts())[label.pk] ?? 0;
+      if (!mounted) return;
+      setState(() => usageCount = count);
+      if (!canDelete) return;
+      DeletePopupAction? action =
+          await deleteLabelPopup(context, widget.kind, label, count);
+      if (action != DeletePopupAction.Delete || !mounted) return;
+    }
+    widget.page?.removeLabel(widget.kind, label.pk);
+    popRoute(context);
+  }
+
+  // The lines about where the label is used, and why it can't be deleted here.
+  String? get usageText {
+    if (unsaved) return "label-created-on-save".tr();
+    int count = usageCount ?? 0;
+    if (widget.label == null || count == 0) return null;
+    String used = (count == 1 ? "label-used-by-one" : "label-used-by")
+        .tr(args: [count.toString()]);
+    if (widget.page == null) return used;
+    return used +
+        "\n" +
+        (widget.kind == LabelKind.tag
+                ? "label-delete-on-tags-page"
+                : "label-delete-on-people-page")
+            .tr();
   }
 
   void pickIcon() {
@@ -407,6 +482,16 @@ class _EditLabelPopupState extends State<EditLabelPopup> {
     bool canSave = problem == null;
     return PopupFramework(
       title: widget.label == null ? spec.addKey.tr() : spec.editKey.tr(),
+      titleAction: canDelete
+          ? PopupTitleButton(
+              key: const ValueKey("label-delete"),
+              iconData: appStateSettings["outlinedIcons"]
+                  ? Icons.delete_outlined
+                  : Icons.delete_rounded,
+              tooltip: "delete".tr(),
+              onPressed: deleteLabel,
+            )
+          : null,
       child: Column(
         children: [
           TextInput(
@@ -464,13 +549,14 @@ class _EditLabelPopupState extends State<EditLabelPopup> {
               ),
             ],
           ),
-          if (widget.label != null && usageCount > 0)
+          if (usageText != null)
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: 8),
               child: TextFont(
                 key: const ValueKey("label-usage"),
-                text: (usageCount == 1 ? "label-used-by-one" : "label-used-by")
-                    .tr(args: [usageCount.toString()]),
+                text: usageText!,
+                textAlign: TextAlign.center,
+                maxLines: 5,
                 fontSize: 13,
                 textColor: getColor(context, "textLight"),
               ),

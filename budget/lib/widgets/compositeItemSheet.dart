@@ -116,6 +116,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
       item.tagPks = noteLabels.selectedPks(LabelKind.tag);
       item.personPks = noteLabels.selectedPks(LabelKind.person);
     },
+    unsaved: widget.draft.unsavedLabels,
   );
   late TransactionCategory? category = widget.category;
   late TransactionCategory? subCategory = widget.subCategory;

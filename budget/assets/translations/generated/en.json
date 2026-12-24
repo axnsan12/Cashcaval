@@ -3300,5 +3300,14 @@
   "changelog-guide-pictures": "Pictures in the Instructions",
   "changelog-guide-pictures-description": "The guide for moving from Cashew shows which row exports your data, and the help for a greyed out switch shows where Android keeps Allow restricted settings",
   "changelog-account-picker": "One List of Accounts",
-  "changelog-account-picker-description": "Transactions, transfers, budgets, filters and bank links pick accounts from the same list, which shows their colors and balances. Lists that pick one item have radio buttons, and lists that pick several have checkboxes."
+  "changelog-account-picker-description": "Transactions, transfers, budgets, filters and bank links pick accounts from the same list, which shows their colors and balances. Lists that pick one item have radio buttons, and lists that pick several have checkboxes.",
+  "label-delete-usage-tag-one": "1 transaction loses this tag.",
+  "label-delete-usage-person-one": "1 transaction loses this person.",
+  "label-delete-unused-tag": "No saved transaction uses this tag.",
+  "label-delete-unused-person": "No saved transaction uses this person.",
+  "label-created-on-save": "It is created when you save the transaction.",
+  "label-delete-on-tags-page": "To delete it, open the Tags page.",
+  "label-delete-on-people-page": "To delete it, open the People page.",
+  "changelog-new-labels": "Tags Created on Save",
+  "changelog-new-labels-description": "A tag or a person that you add while editing a transaction is created when you save the transaction, so one added by mistake leaves nothing behind. The tag editor has a delete button."
 }

@@ -190,7 +190,12 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
         ? draft.newItemPersonPks
         : sharedPeople(draft.items),
     onSelectionChanged: sharedLabelsChanged,
+    unsaved: draft.unsavedLabels,
+    follower: labelHolder,
   );
+  // The items of the draft.
+  late final LabelHolder labelHolder =
+      LabelHolder(has: (pk) => draftHasLabel(draft, pk), drop: labelGone);
   bool saving = false;
   // Receipt photos that upload to Drive when the composite is saved, their links going in the note.
   List<GeminiAttachment> receiptPhotos = [];
@@ -227,6 +232,8 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   void initState() {
     super.initState();
     savedSignature = draftSignature(draft);
+    draft.unsavedLabels.addListener(unsavedLabelsChanged);
+    draft.unsavedLabels.addHolder(labelHolder);
     openedExcluded = !draft.paid;
     loadLinkTargets();
     if (widget.openItemPk != null) {
@@ -250,6 +257,21 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     });
   }
 
+  // Takes a tag or person that is gone off the items, also those that don't share it. A deletion already
+  // took it off the saved items, so leaving doesn't ask about it.
+  void labelGone(String pk) {
+    if (!mounted) return;
+    draft.note = noteController.text;
+    bool unchanged = draftSignature(draft) == savedSignature;
+    setState(() => dropDeletedLabel(draft, pk));
+    if (unchanged) savedSignature = draftSignature(draft);
+  }
+
+  // Shows a new name or color of an unsaved tag on the items.
+  void unsavedLabelsChanged() {
+    if (mounted) setState(() {});
+  }
+
   // Shows the tags and people that the items share, after the items changed.
   void showSharedLabels() {
     noteLabels.showSelection(
@@ -260,10 +282,13 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
           ? draft.newItemPersonPks
           : sharedPeople(draft.items),
     );
+    draft.unsavedLabels.dropUnheld();
   }
 
   @override
   void dispose() {
+    draft.unsavedLabels.removeListener(unsavedLabelsChanged);
+    draft.unsavedLabels.removeHolder(labelHolder);
     titleController.dispose();
     noteLabels.dispose();
     noteController.dispose();
@@ -434,7 +459,12 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       isNew: isNewItem,
       canDelete: index != draft.notItemizedIndex,
     );
-    if (result == null || !mounted) return;
+    if (!mounted) return;
+    if (result == null) {
+      // The closed sheet may have made a label that no item has.
+      draft.unsavedLabels.dropUnheld();
+      return;
+    }
     int? rest;
     setState(() {
       if (result.deleted) {
@@ -567,7 +597,10 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     }
     ReceiptScanOutcome? outcome = await scanReceiptInto(context, draft,
         onPicked: () => scannedReceipt = true);
-    if (outcome == null || !mounted) return;
+    if (!mounted) return;
+    // The review may have made a label that no item has.
+    draft.unsavedLabels.dropUnheld();
+    if (outcome == null) return;
     setState(() {
       titleController.text = draft.name;
       receiptPhotos = outcome.photos;
@@ -1079,6 +1112,10 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                   key: ValueKey("item-$i-${draft.items[i].transactionPk}"),
                   index: i,
                   item: draft.items[i],
+                  unsavedTags: [
+                    for (Label label in draft.unsavedLabels.of(LabelKind.tag))
+                      if (noteLabels.isUnsaved(LabelKind.tag, label.pk)) label,
+                  ],
                   category: categories[draft.items[i].categoryPk ??
                       balanceCorrectionCategoryPk],
                   mainCategoryPk: mainCategoryPk,
@@ -1242,6 +1279,7 @@ class _EditorItemRow extends StatelessWidget {
     required this.isRest,
     required this.account,
     required this.onTap,
+    this.unsavedTags = const [],
     this.linkTarget,
     this.back,
     super.key,
@@ -1252,6 +1290,8 @@ class _EditorItemRow extends StatelessWidget {
   // The money that came back for the item, signed, when rows are linked to it.
   final double? back;
   final CompositeItemDraft item;
+  // The tags made in the editor, which the list of all tags lacks until the composite is saved.
+  final List<Label> unsavedTags;
   final TransactionCategory? category;
   final String? mainCategoryPk;
   final bool isRest;
@@ -1323,6 +1363,9 @@ class _EditorItemRow extends StatelessWidget {
           .list
           .where((t) => item.tagPks.contains(t.tagPk)))
         UserTagChip(tag: tag),
+      for (Label label in unsavedTags)
+        if (item.tagPks.contains(label.pk))
+          UserTagChip(tag: (label as TagLabel).tag),
     ];
     return Tappable(
       color: Colors.transparent,

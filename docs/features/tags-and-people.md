@@ -134,7 +134,7 @@ Under the notes box, in this order:
    attachment row, so the notes box and its attachment row stay one block.
 2. **The tags row.** A box with the label icon and a chevron at its left, then the selected tags
    (selection order), then the suggested tags (§6.5), then a "New tag" chip at the end. The box opens the
-   tag list (§4.2). Tapping a chip toggles it. A long press opens the tag editor (as today).
+   tag list (§4.2). Tapping a chip toggles it. A long press opens the tag editor (TP-26).
 3. **The people row**, the same, with the person icon in the box and "New person" at its end.
 
 Both rows are the same widget, `BrowsableChips` (§4.8), with a different `LabelKind` (§8). Nothing else
@@ -148,14 +148,27 @@ labels the rows: the icon in the box says which is which, and the chips of a per
   tag never pushes the box or the add chip out of the row.
 - **Leaving the page** with another selection than the saved one asks "Discard Changes?", as for any other
   field. Selecting a tag or a person and unselecting it again is no change.
+- **A new tag** is on this page only until the transaction is saved, however it was made: from a create chip
+  (§4.3), with "New tag" or in the list (§4.2). Saving creates it, together with the transaction and its
+  link. Leaving without saving creates nothing. A new tag that is unselected again is gone, and when the
+  note names it, the create chip is back. The editor says "It is created when you save the transaction."
+  and changes the tag on the page.
+- **Deleting a tag** from its editor is possible here only while no saved transaction uses it. The editor then
+  has a delete button. For a tag in use, it says how many transactions use it, and that the Tags page
+  deletes it. A new tag goes without a question, because nothing was created.
+- **A tag deleted while the page is open**, here or elsewhere, leaves the row and the selection, and every item of
+  a composite. Saving does not link it again. The note keeps its text, and the words that named the tag
+  count as dismissed (§6.3). The deletion is no change to discard.
 
 In the build, the suggestion bar of §4.3 sits directly under the notes box instead of above the keyboard, and
 the people row has no switch yet (§12, question 8). The composite editor shows the same two rows for the
 tags and people that every item shares, with the composite's note parsed like a transaction's note. The
 item sheet has a note of its own and its own rows: the words select for that item only. A tag or person
 that one item drops stops being shared, and the composite's note that names it counts as dismissed, so the
-text does not put it back on every item. The dismissals of
-a composite and of its items last while the editor is open and are not stored.
+text does not put it back on every item. The editor, the sheets of its items and the review of a receipt scan
+share the new tags and people. One that an item or a line still has stays when another item drops it. A new
+one that nothing has any more is gone, such as one made in a sheet that was closed without Done. A deleted tag
+leaves all of them, the edited lines of an open review too. The dismissals of a composite and of its items last while the editor is open and are not stored.
 
 ### 4.2 The tag and people list (TP-13 … TP-19)
 
@@ -173,14 +186,14 @@ A bottom sheet, `ItemPickerSheet` (§4.8), titled "Tags" or "People". From top t
 - **Search** (§6.6): matches ignore case and diacritics, words that start with the text come first,
   then other substrings, with the match highlighted. The count in the header becomes "5 of 132" (TP-14).
 - **No result** (TP-15): "No tag matches 'roadtrip'" and one row, "Create #roadtrip", at the top. A tap
-  creates the tag with the text as typed (trimmed, inner spaces collapsed), selects it and keeps the list
-  open (TP-16). If a tag already has that name, ignoring case, that tag is the first result and no create
+  makes a new tag (§4.1) with the text as typed (trimmed, inner spaces collapsed), selects it and keeps the
+  list open (TP-16). If a tag already has that name, ignoring case, that tag is the first result and no create
   row shows. A name must start with a letter or a number (§6.1): when the text starts with anything else,
   no create row shows and the list says why (TP-40).
 - Taps apply at once to the transaction's draft, like chips do, so the row behind the sheet already shows
   the result. **Done**, a tap outside the sheet or back all close it the same way: there is no Cancel,
   and the row and the list share one state (§4.8).
-- A long press on a row opens the tag editor (TP-26).
+- A long press on a row opens the tag editor (TP-26), like one on its chip (§4.1). The list shows what changed.
 
 On a wide layout the list opens as a popup with the same content.
 
@@ -207,9 +220,10 @@ the user sees what was read. A dismissed token and a token that matches nothing 
 
 **Chips under the notes** (TP-09, TP-10), one wrapped row, only the ones that exist:
 
-- **Create** chips, dashed: "+ #kfc" for a `#word` that matches no tag, "+ @dan" for a person. A tap creates
-  it, selects it and removes the chip. An × on the chip dismisses it for this transaction (§6.3). Nothing
-  is ever created without the tap.
+- **Create** chips, dashed: "+ #kfc" for a `#word` that matches no tag, "+ @dan" for a person. A tap makes a new
+  tag (§4.1), selects it and removes the chip. The tag goes when its word goes, and the chip is back when the
+  tag is unselected. An × on the chip dismisses it for this transaction (§6.3). Nothing is ever created
+  without the tap and before the transaction is saved.
 - **Not tagged** chips, outlined, for a token that matches a tag the user unselected on this transaction:
   "#pebble burger · off". A tap selects the tag again.
 - **Archived** matches show as "#old (archived)" and need a tap, like a create chip.
@@ -227,7 +241,7 @@ or the chip removes the dismissal. §6.3 has the rules for editing the note afte
 | unselects a text tag | the token is dismissed; the note is unchanged |
 | deletes a dismissed token from the note | the dismissal goes; typing it again selects the tag again |
 | edits the case of a dismissed token (`#KFC` for `#kfc`) | still dismissed: the key ignores case |
-| renames the tag so that the token no longer matches | the token stops being a tag; the dismissal stays until the text goes |
+| renames the tag so that the token no longer matches | the token stops being a tag, and a selected tag stays selected; the dismissal stays until the text goes |
 
 **Tapping a chip writes the name** (TP5). A tap on an unselected tag or person, in the row or in the sheet,
 appends its name to the end of the note: `#road trip` or `@dan`, after a space unless the note is empty
@@ -306,7 +320,7 @@ People behave as tags do, with `@`:
   archived* and *Sort: order, name A–Z, most used*. The People page has the same menu without the two
   note entries: its people were read by the update (§4.7).
 - **Tag editor** (TP-26): name, colour, icon or emoji (as the account editor has), "Used by 31
-  transactions". The name field accepts any case edit. A name equal to another tag's ignoring case, after
+  transactions", and a delete button. From a transaction, the button is limited (§4.1). The name field accepts any case edit. A name equal to another tag's ignoring case, after
   trimming, is refused with "A tag with this name already exists". Existing duplicates keep working.
   A name that does not start with a letter or a number is refused with "A name starts with a letter or a
   number" (TP-41 shows it for a person), so "@dan" and "#kfc" cannot be typed into the field. The check
@@ -669,17 +683,25 @@ On a tap in the row or the sheet:
   `selected`.
 - **Select** tag T: add it with source `manual`, and remove from `dismissed` every key of a token that
   resolves to T.
-- **Create from a chip**: insert the tag (name as the token spells it, with `_` read as a space), select
-  it with source `manual`.
+- **Create from a chip**: make an unsaved tag (name as the token spells it, with `_` read as a space), select
+  it with source `text`. A tag made in the list or with "New tag" has source `manual`.
+- **Unselect an unsaved tag**: drop it, and dismiss nothing, so its token is a create chip again. In a
+  composite it is dropped once no holder has it (§8).
 - **× on a create chip**: add the key to `dismissed`.
+
+When a tag is deleted while the page is open, there or on another page, it leaves `selected`. The tokens that
+named it are read again without it, and the keys they have now go to `dismissed`: no chip offers to create
+the tag again, and "#road trip" does not select "road" instead.
 
 On opening a saved transaction, `selected` is its links with source `manual`, `dismissed` is loaded,
 and `reconcile` runs once without selecting anything the user did not touch: tokens that match unlinked,
 undismissed tags are offered by the first edit of the note, which is when the user is typing there. (A
 transaction opened and saved without touching its note changes nothing.)
 
-On save, the transaction's links become `selected` and its dismissals become `dismissed`, in one database
-transaction with the transaction row. A kind that is switched off (§12, question 8) is skipped.
+On save, the transaction's links become `selected` and its dismissals become `dismissed`, and the unsaved
+tags among `selected` are created, all in one database transaction. An unsaved tag whose name a stored tag
+has by then, such as one from a sync, is not created: the stored one is linked. A kind that is switched
+off (§12, question 8) is skipped.
 
 ### 6.4 Reading old notes
 
@@ -870,7 +892,10 @@ class LabelKindSpec { … }
 abstract class LabelStore {
   Stream<List<Label>> watchAll();
   Future<List<Label>> getAll();
+  Label draft(String name);
+  Future<Label> insert(Label label);
   Future<Label> create(String name);
+  Label changed(Label label, LabelChanges changes);
   Future<void> update(Label label, LabelChanges changes);
   Future<void> delete(String pk);
   Future<Map<String, List<String>>> pksOfTransactions(Iterable<String> transactionPks);
@@ -880,7 +905,10 @@ abstract class LabelStore {
 }
 ```
 
-The code is in `struct/labels.dart`. The widgets take a `LabelKind`: `NoteLabelRow`, `LabelFilterRow`,
+The code is in `struct/labels.dart`. `UnsavedLabels` there holds the new tags and people of a page (§4.1).
+`NoteLabels` has one, and `CompositeDraft.unsavedLabels` is the one that a composite's editor, its item
+sheets and the receipt review share. A page that keeps item drafts of its own adds a `LabelHolder` to it, which
+says which labels the drafts have and takes a label off them when it is gone. The widgets take a `LabelKind`: `NoteLabelRow`, `LabelFilterRow`,
 `EditLabelsPage`, `EditLabelPopup`, and the entry chips (`UserTagChip` for tags, the same drawing with `@`
 for people). The parser (§6) and the bulk scan (§6.4) take a sigil and a list of labels.
 
@@ -901,7 +929,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | TP2 Tables, migration, sync, export | `database/tables.dart`, `struct/sharedSync.dart`, `struct/cashewExport.dart` | `test/migration_test.dart`, `test/people_sync_test.dart`, `test/copied_labels_test.dart`, `test/cashew_export_test.dart` |
 | TP3 Shared label layer, the tags and people pages | `struct/labels.dart`, `pages/editLabelsPage.dart`, `pages/editTagsPage.dart`, `pages/editPeoplePage.dart` | `test/labels_pages_test.dart`, `test/tags_test.dart` |
 | TP4 Browsable lists | `widgets/browsableChips.dart`, `widgets/itemPickerSheet.dart`, `widgets/accountPicker.dart`, `widgets/selectCategory.dart`, `widgets/selectChips.dart` | `test/browsable_chips_test.dart`, `test/account_picker_test.dart`, `test/chip_highlight_test.dart` |
-| TP5 Transaction page | `struct/noteLabels.dart`, `widgets/noteLabelWidgets.dart`, `pages/addTransactionPage.dart`, `pages/compositeTransactionPage.dart` | `test/note_labels_test.dart`, `test/note_labels_pages_test.dart` |
+| TP5 Transaction page | `struct/noteLabels.dart`, `widgets/noteLabelWidgets.dart`, `pages/addTransactionPage.dart`, `pages/compositeTransactionPage.dart` | `test/note_labels_test.dart`, `test/note_labels_pages_test.dart`, `test/receipt_review_labels_test.dart` |
 | TP6 Old notes, the CSV switch | `struct/tagsFromNotes.dart`, `pages/tagsFromNotesPage.dart`, `struct/csvNoteLabels.dart`, `widgets/importCSVNoteLabels.dart` | `test/tags_from_notes_test.dart`, `test/tags_from_notes_pages_test.dart` |
 | TP7 Filters, chips in lists | `pages/transactionFilters.dart`, `widgets/transactionEntry/transactionEntryTag.dart` | `test/people_filters_test.dart` |
 
@@ -977,6 +1005,9 @@ backups, in the export only as text in the notes, and nowhere else. Nothing here
     in any script, and nothing else. The editors refuse other starts, the list offers no create row for them,
     and the parser reads no token that starts with a symbol (§6.1). Old names that start with a symbol keep
     working and are checked only when changed.
+21. **When a new tag is created [TP5].** **Decision:** with the transaction, not with the tap that made it,
+    so a tag accepted by mistake needs no deleting. A tag that saved transactions use can't be deleted from a
+    transaction, only from the Tags page.
 
 ## 13. Out of scope
 

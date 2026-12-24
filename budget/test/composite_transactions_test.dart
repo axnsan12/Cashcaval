@@ -2,6 +2,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/exchangeRateHistory.dart';
+import 'package:budget/struct/labels.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:budget/struct/datedRates.dart';
@@ -298,6 +299,48 @@ void main() {
           await (db.select(db.compositeTransactions)).getSingle();
       expect([header.name, header.note, header.source],
           ["Supermarket", "weekly shop", CompositeSource.split]);
+    });
+
+    test('creates the new tags and people that its items have, each of them once', () async {
+      CompositeDraft draft = bistro();
+      Label picnic = tagStore.draft("picnic");
+      Label zoe = personStore.draft("zoe");
+      draft.unsavedLabels
+        ..put(LabelKind.tag, picnic)
+        ..put(LabelKind.tag, tagStore.draft("unused"))
+        ..put(LabelKind.person, zoe);
+      for (CompositeItemDraft item in draft.items) {
+        item.tagPks = [picnic.pk];
+      }
+      draft.items.first.personPks = [zoe.pk];
+      await saveComposite(db, draft);
+      expect((await db.select(db.tags).get()).map((t) => t.name), contains("picnic"));
+      expect((await db.select(db.tags).get()).map((t) => t.name), isNot(contains("unused")));
+      expect((await tagStore.usageCounts())[picnic.pk], 2);
+      expect((await personStore.usageCounts())[zoe.pk], 1);
+    });
+
+    test('links a stored tag or person that got the name of a new one', () async {
+      CompositeDraft draft = bistro();
+      Label tag = tagStore.draft("picnic");
+      Label person = personStore.draft("zoe");
+      draft.unsavedLabels
+        ..put(LabelKind.tag, tag)
+        ..put(LabelKind.person, person);
+      for (CompositeItemDraft item in draft.items) {
+        item
+          ..tagPks = [tag.pk]
+          ..personPks = [person.pk];
+      }
+      Label storedTag = await tagStore.create("Picnic");
+      Label storedPerson = await personStore.create("Zoe");
+      await saveComposite(db, draft);
+      for (CompositeItemDraft item in draft.items) {
+        expect(await db.getTagPksOfTransaction(item.transactionPk!), [storedTag.pk]);
+        expect(await db.getPersonPksOfTransaction(item.transactionPk!), [storedPerson.pk]);
+      }
+      expect((await tagStore.getAll()).where((l) => l.pk == tag.pk), isEmpty);
+      expect((await personStore.getAll()).where((l) => l.pk == person.pk), isEmpty);
     });
 
     test('items, transfers and composites cannot be split', () async {
