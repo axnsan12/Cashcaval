@@ -6740,8 +6740,11 @@ class FinanceDatabase extends _$FinanceDatabase {
     return totalDoubleStream(mergedStreams);
   }
 
-  Future<double?> getTotalTowardsObjective(AllWallets allWallets,
-      String objectivePk, ObjectiveType objectiveType) async {
+  // Returns the paid total of a goal or loan in the primary currency. With `income`, only counts the
+  // transactions of that direction.
+  Future<double> getTotalTowardsObjective(AllWallets allWallets,
+      String objectivePk, ObjectiveType objectiveType,
+      {bool? income}) async {
     double totalAmount = 0;
     for (TransactionWallet wallet in allWallets.list) {
       final totalAmt =
@@ -6753,7 +6756,10 @@ class FinanceDatabase extends _$FinanceDatabase {
         ..where(
           (objectiveType == ObjectiveType.loan
                   ? transactions.objectiveLoanFk.equals(objectivePk)
-                  : transactions.objectiveLoanFk.equals(objectivePk)) &
+                  : transactions.objectiveFk.equals(objectivePk)) &
+              (income == null
+                  ? const Constant(true)
+                  : transactions.income.equals(income)) &
               transactions.walletFk.equals(wallet.walletPk),
         );
 
@@ -8966,7 +8972,7 @@ class FinanceDatabase extends _$FinanceDatabase {
         return pairedTransaction;
       }
 
-      return (await (select(transactions)
+      List<Transaction> sameTime = await (select(transactions)
                 ..where(
                   (t) =>
                       t.categoryFk.equals("0") &
@@ -8999,8 +9005,15 @@ class FinanceDatabase extends _$FinanceDatabase {
                         ),
                       ),
                 ))
-              .get())
-          .firstOrNull;
+              .get();
+      // Several transfers can share a minute. The other leg has the opposite amount.
+      return sameTime
+              .where((t) =>
+                  t.paid == originalBalanceCorrection.paid &&
+                  t.pairedTransactionFk == null &&
+                  t.amount == -originalBalanceCorrection.amount)
+              .firstOrNull ??
+          sameTime.firstOrNull;
     } catch (e) {
       print("No relating transfer transaction found");
     }

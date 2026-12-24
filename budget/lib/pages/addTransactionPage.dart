@@ -65,6 +65,7 @@ import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/radioItems.dart';
 import 'package:budget/widgets/repeatDayEntry.dart';
+import 'package:budget/widgets/repeatEndPlaceholder.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/selectCategory.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -2073,32 +2074,32 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                               ),
                             ),
                             Flexible(
-                              child: TappableTextEntry(
-                                title: (selectedEndDate == null
-                                    ? ""
-                                    : getWordedDateShort(
-                                        selectedEndDate!,
-                                        includeYear: selectedEndDate!.year !=
-                                            DateTime.now().year,
-                                      )),
-                                placeholder: selectedObjectiveLoanPk != null
-                                    ? "until-loan-reached".tr()
-                                    : selectedObjectivePk != null
-                                        ? "until-goal-reached".tr()
-                                        : "until-forever".tr(),
-                                showPlaceHolderWhenTextEquals: "",
-                                addTappableBackground: true,
-                                dimmed: selectedRepeatCount != null,
-                                onTap: () {
-                                  selectEndDate(context);
-                                },
-                                fontSize: 23,
-                                fontWeight: FontWeight.bold,
-                                internalPadding:
-                                    EdgeInsetsDirectional.symmetric(
-                                        vertical: 5, horizontal: 4),
-                                padding: EdgeInsetsDirectional.symmetric(
-                                    vertical: 0, horizontal: 5),
+                              child: RepeatEndPlaceholder(
+                                goalPk: selectedObjectivePk,
+                                loanPk: selectedObjectiveLoanPk,
+                                builder: (placeholder) => TappableTextEntry(
+                                  title: (selectedEndDate == null
+                                      ? ""
+                                      : getWordedDateShort(
+                                          selectedEndDate!,
+                                          includeYear: selectedEndDate!.year !=
+                                              DateTime.now().year,
+                                        )),
+                                  placeholder: placeholder,
+                                  showPlaceHolderWhenTextEquals: "",
+                                  addTappableBackground: true,
+                                  dimmed: selectedRepeatCount != null,
+                                  onTap: () {
+                                    selectEndDate(context);
+                                  },
+                                  fontSize: 23,
+                                  fontWeight: FontWeight.bold,
+                                  internalPadding:
+                                      EdgeInsetsDirectional.symmetric(
+                                          vertical: 5, horizontal: 4),
+                                  padding: EdgeInsetsDirectional.symmetric(
+                                      vertical: 0, horizontal: 5),
+                                ),
                               ),
                             ),
                             if (widget.transaction

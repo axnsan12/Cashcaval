@@ -26,7 +26,10 @@ void main() {
     await loadAppFonts();
   });
 
-  setUp(() => loadTestSettings({"selectedWalletPk": "card"}));
+  setUp(() => loadTestSettings({
+        "selectedWalletPk": "card",
+        "notificationsUpcomingTransactions": false,
+      }));
 
   Future<Transaction> seed(FinanceDatabase db, {TransactionSpecialType? type}) async {
     await db.into(db.tags).insert(TagsCompanion.insert(tagPk: Value("trip"), name: "trip", order: 0));
@@ -85,7 +88,7 @@ void main() {
     FinanceDatabase db = await openTestDatabase(tester);
     Transaction lunch =
         await dbRun(tester, () => seed(db, type: TransactionSpecialType.repetitive));
-    await pumpAndOpen(tester, (context) => createNewSubscriptionTransaction(context, lunch));
+    await pumpAndOpen(tester, (context) => markAsPaid(transaction: lunch));
     await settle(tester);
     await dbRun(tester, () async {
       List<Transaction> rows = await db.select(db.transactions).get();

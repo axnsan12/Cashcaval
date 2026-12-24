@@ -229,10 +229,14 @@ void main() {
     expect(snackbarTitles(), isEmpty);
   });
 
-  testWidgets("a second snackbar says that the other leg's series ended", (tester) async {
+  testWidgets("a transfer ends as a whole when the series of one leg ends", (tester) async {
     FinanceDatabase db = await openWithLegs(tester, incomingEnds: DateTime(2027, 1, 20));
-    await dbRun(tester, () async => markAsPaid(transaction: await db.getTransactionFromPk("out")));
-    expect(snackbarTitles(), ["Paid: Savings", "End Date Reached"]);
+    await dbRun(tester, () async {
+      await markAsPaid(transaction: await db.getTransactionFromPk("out"));
+      expect(await rows(db, paid: false), isEmpty);
+      expect(await rows(db, paid: true), hasLength(2));
+    });
+    expect(snackbarTitles(), ["End Date Reached"]);
     await dismissSnackbars(tester);
   });
 

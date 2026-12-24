@@ -3288,5 +3288,7 @@
   "changelog-unusual-dates": "Datele neobișnuite ies în evidență",
   "changelog-unusual-dates-description": "O dată de acum mai mult de o lună sau din viitor are un calendar portocaliu. Dacă a fost citită de pe bon, salvarea îți cere să o confirmi. Un mesaj arată ziua unei tranzacții noi când nu este azi.",
   "changelog-receipt-upload": "Bonurile se salvează întâi",
-  "changelog-receipt-upload-description": "Un bon scanat se salvează înainte de încărcarea fotografiei. Încărcarea își arată progresul și poate fi anulată sau reîncercată."
+  "changelog-receipt-upload-description": "Un bon scanat se salvează înainte de încărcarea fotografiei. Încărcarea își arată progresul și poate fi anulată sau reîncercată.",
+  "changelog-repeat-until-goal": "Repetare până la atingerea obiectivului",
+  "changelog-repeat-until-goal-description": "O tranzacție repetitivă fără dată de sfârșit se oprește când obiectivul sau împrumutul ei este atins. Dacă acesta este deja atins, se oprește după următoarea plată."
 }

@@ -3288,5 +3288,7 @@
   "changelog-unusual-dates": "Unusual Dates Stand Out",
   "changelog-unusual-dates-description": "A date more than a month ago or in the future has an orange calendar. If it was read from a receipt, saving asks you to confirm it. A message names the day of a new transaction when it isn't today.",
   "changelog-receipt-upload": "Receipts Are Saved First",
-  "changelog-receipt-upload-description": "A scanned receipt is saved before its photo uploads. The upload shows its progress, and you can cancel it or try again."
+  "changelog-receipt-upload-description": "A scanned receipt is saved before its photo uploads. The upload shows its progress, and you can cancel it or try again.",
+  "changelog-repeat-until-goal": "Repeating Until the Goal Is Reached",
+  "changelog-repeat-until-goal-description": "A repeating transaction without an end date ends when its goal or loan is reached. If that has already happened, it ends after its next payment."
 }
