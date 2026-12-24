@@ -632,25 +632,63 @@ class ResolvedEntry {
 }
 
 // Returns an entry's date, account, total and display name, or null when it no longer exists.
-Future<ResolvedEntry?> resolveEntry(FinanceDatabase db, CashcavalEntryRef ref) async {
-  if (ref.compositePk != null) {
-    CompositeTransaction? header = await (db.select(db.compositeTransactions)
-          ..where((c) => c.compositePk.equals(ref.compositePk!)))
-        .getSingleOrNull();
-    List<Transaction> items = await itemsOf(db, ref.compositePk!);
-    if (header == null || items.isEmpty) return null;
-    return ResolvedEntry(
-      date: items.first.dateCreated,
-      walletPk: items.first.walletFk,
-      total: header.total ?? sumOf(items.map((t) => t.amount)),
-      name: header.name,
-    );
+Future<ResolvedEntry?> resolveEntry(FinanceDatabase db, CashcavalEntryRef ref) async =>
+    (await resolveEntries(db, {ref}))[ref];
+
+// Resolves many entries as resolveEntry does, and leaves out the ones that no longer exist. Runs at
+// most three queries, however many entries there are.
+Future<Map<CashcavalEntryRef, ResolvedEntry>> resolveEntries(
+    FinanceDatabase db, Set<CashcavalEntryRef> refs) async {
+  Set<String> compositePks = {
+    for (CashcavalEntryRef ref in refs)
+      if (ref.compositePk != null) ref.compositePk!,
+  };
+  Set<String> transactionPks = {
+    for (CashcavalEntryRef ref in refs)
+      if (ref.compositePk == null) ref.transactionPk!,
+  };
+  Map<String, ResolvedEntry> composites = {};
+  if (compositePks.isNotEmpty) {
+    Map<String, List<Transaction>> items = {};
+    for (Transaction item in await (db.select(db.transactions)
+          ..where((t) => t.compositeFk.isIn(compositePks))
+          ..orderBy(_itemOrder))
+        .get()) {
+      items.putIfAbsent(item.compositeFk!, () => []).add(item);
+    }
+    for (CompositeTransaction header in await (db.select(db.compositeTransactions)
+          ..where((c) => c.compositePk.isIn(compositePks)))
+        .get()) {
+      List<Transaction>? own = items[header.compositePk];
+      if (own == null) continue;
+      composites[header.compositePk] = ResolvedEntry(
+        date: own.first.dateCreated,
+        walletPk: own.first.walletFk,
+        total: header.total ?? sumOf(own.map((t) => t.amount)),
+        name: header.name,
+      );
+    }
   }
-  Transaction? t = await db.tryGetTransactionFromPk(ref.transactionPk!);
-  if (t == null) return null;
-  return ResolvedEntry(
-      date: t.dateCreated, walletPk: t.walletFk, total: t.amount, name: t.name);
+  Map<String, ResolvedEntry> transactions = {
+    if (transactionPks.isNotEmpty)
+      for (Transaction t in await (db.select(db.transactions)
+            ..where((t) => t.transactionPk.isIn(transactionPks)))
+          .get())
+        t.transactionPk: resolvedTransaction(t),
+  };
+  Map<CashcavalEntryRef, ResolvedEntry> resolved = {};
+  for (CashcavalEntryRef ref in refs) {
+    ResolvedEntry? entry = ref.compositePk != null
+        ? composites[ref.compositePk]
+        : transactions[ref.transactionPk];
+    if (entry != null) resolved[ref] = entry;
+  }
+  return resolved;
 }
+
+// A transaction as the entry it is on its own.
+ResolvedEntry resolvedTransaction(Transaction t) => ResolvedEntry(
+    date: t.dateCreated, walletPk: t.walletFk, total: t.amount, name: t.name);
 
 // Hooks for features that keep references to entries; external accounts move their mappings here.
 // onSplit and onMerge run inside the database transaction of the split or merge, so the moved
@@ -669,12 +707,14 @@ class CompositeHooks {
 Future<List<Transaction>> itemsOf(FinanceDatabase db, String compositePk) {
   return (db.select(db.transactions)
         ..where((t) => t.compositeFk.equals(compositePk))
-        ..orderBy([
-          (t) => OrderingTerm.asc(t.compositeOrder),
-          (t) => OrderingTerm.asc(t.transactionPk),
-        ]))
+        ..orderBy(_itemOrder))
       .get();
 }
+
+final List<OrderingTerm Function($TransactionsTable t)> _itemOrder = [
+  (t) => OrderingTerm.asc(t.compositeOrder),
+  (t) => OrderingTerm.asc(t.transactionPk),
+];
 
 CompositeItemKind kindOf(Transaction t) => t.categoryFk ==
         balanceCorrectionCategoryPk

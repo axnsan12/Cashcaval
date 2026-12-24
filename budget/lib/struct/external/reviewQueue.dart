@@ -2,7 +2,8 @@ import 'dart:math';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart'
-    show CashcavalEntryRef, ResolvedEntry, resolveEntry;
+    show CashcavalEntryRef, ResolvedEntry, entryRefOf, resolveEntries, resolvedTransaction;
+import 'package:budget/struct/exchangeRateHistory.dart' show StatementAmounts;
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
@@ -121,43 +122,84 @@ class ReviewQueue {
 
 DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
 
-Future<ReviewEntry?> _entry(FinanceDatabase db, CashcavalEntryRef? ref, Map<String, ReviewEntry?> cache) async {
-  if (ref == null) return null;
-  String key = entryKey(ref);
-  if (cache.containsKey(key)) return cache[key];
-  ResolvedEntry? resolved = await resolveEntry(db, ref);
-  ReviewEntry? entry = resolved == null ? null : ReviewEntry(ref: ref, resolved: resolved);
-  cache[key] = entry;
-  return entry;
-}
+// The Cashcaval entries that a load of the queue reads. One batch of queries at the start reads all of
+// them, so the number of queries doesn't depend on the number of external transactions.
+class _Entries {
+  _Entries._(this._byRef, this._byDate);
 
-// Returns the Cashcaval entries of the wallet with the bank row's exact amount on its event day.
-Future<List<ReviewEntry>> _sameDayEntries(FinanceDatabase db,
-    {required ExternalAccount account,
-    required ExternalTransaction x,
-    required int decimals,
-    required Map<String, ReviewEntry?> cache}) async {
-  if (x.amount == null) return [];
-  DateTime day = _day(x.eventDate);
-  List<Transaction> rows = await (db.select(db.transactions)
-        ..where((t) =>
-            t.walletFk.equals(account.walletFk) &
-            t.paid.equals(true) &
-            t.dateCreated.isBiggerOrEqualValue(day) &
-            t.dateCreated.isSmallerThanValue(day.add(const Duration(days: 1)))))
-      .get();
-  double unit = 0.5 / pow(10, decimals);
-  List<ReviewEntry> found = [];
-  Set<String> seen = {};
-  for (Transaction t in rows) {
-    CashcavalEntryRef ref = t.compositeFk != null
-        ? CashcavalEntryRef(compositePk: t.compositeFk)
-        : CashcavalEntryRef(transactionPk: t.transactionPk);
-    if (!seen.add(entryKey(ref))) continue;
-    ReviewEntry? entry = await _entry(db, ref, cache);
-    if (entry != null && (entry.resolved.total - x.amount!).abs() < unit) found.add(entry);
+  final Map<CashcavalEntryRef, ReviewEntry> _byRef;
+  // The linked account's paid transactions on the days of the external transactions, by date.
+  final List<Transaction> _byDate;
+
+  // Reads the entries on the days of `current`, and the ones that links and matches name.
+  static Future<_Entries> load(
+      FinanceDatabase db, AccountLinkState state, List<ExternalTransaction> current) async {
+    List<Transaction> byDate = [];
+    if (current.isNotEmpty) {
+      Iterable<DateTime> days = current.map((x) => _day(x.eventDate));
+      DateTime first = days.reduce((a, b) => b.isBefore(a) ? b : a);
+      DateTime last = days.reduce((a, b) => b.isAfter(a) ? b : a);
+      byDate = await (db.select(db.transactions)
+            ..where((t) =>
+                t.walletFk.equals(state.account.walletFk) &
+                t.paid.equals(true) &
+                t.dateCreated.isBiggerOrEqualValue(first) &
+                t.dateCreated.isSmallerThanValue(_endOf(last)))
+            ..orderBy([(t) => OrderingTerm.asc(t.dateCreated)]))
+          .get();
+    }
+    Set<CashcavalEntryRef> refs = {
+      for (Transaction t in byDate)
+        if (t.compositeFk != null) entryRefOf(t),
+      for (EffectiveLink link in state.links.values) link.ref,
+      for (ExternalMatch m in state.matches.values) ...[
+        if (m.entryRef != null) m.entryRef!,
+        for (String key in m.entryRefs ?? const []) entryRefOfKey(key),
+      ],
+    };
+    Map<CashcavalEntryRef, ReviewEntry> byRef = {
+      for (MapEntry<CashcavalEntryRef, ResolvedEntry> e in (await resolveEntries(db, refs)).entries)
+        e.key: ReviewEntry(ref: e.key, resolved: e.value),
+    };
+    return _Entries._(byRef, byDate);
   }
-  return found;
+
+  static DateTime _endOf(DateTime day) => day.add(const Duration(days: 1));
+
+  // Returns the entry of `ref`, or null when it no longer exists.
+  ReviewEntry? of(CashcavalEntryRef? ref) => ref == null ? null : _byRef[ref];
+
+  // Returns the index of the first transaction dated `time` or later.
+  int _from(DateTime time) {
+    int low = 0;
+    int high = _byDate.length;
+    while (low < high) {
+      int mid = (low + high) >> 1;
+      if (_byDate[mid].dateCreated.isBefore(time)) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low;
+  }
+
+  // Returns the entries of the linked account with the external transaction's exact amount on its
+  // event day.
+  List<ReviewEntry> onDayOf(ExternalTransaction x, double unit) {
+    if (x.amount == null) return [];
+    DateTime day = _day(x.eventDate);
+    Set<ReviewEntry> found = {};
+    for (Transaction t in _byDate.getRange(_from(day), _from(_endOf(day)))) {
+      if (t.compositeFk == null && (t.amount - x.amount!).abs() >= unit) continue;
+      CashcavalEntryRef ref = entryRefOf(t);
+      ReviewEntry? entry = t.compositeFk != null
+          ? _byRef[ref]
+          : _byRef.putIfAbsent(ref, () => ReviewEntry(ref: ref, resolved: resolvedTransaction(t)));
+      if (entry != null && (entry.resolved.total - x.amount!).abs() < unit) found.add(entry);
+    }
+    return found.toList();
+  }
 }
 
 // How well the names of a match agree, from 0 to 1.
@@ -172,12 +214,8 @@ double _nameFit(ExternalMatch? match) {
 // partly agree, or agree as well as here. Identical payments on both sides therefore pair one to one,
 // and only the entries left over count. Each of those shows on one external transaction, the closest
 // in time.
-Future<Map<String, List<ReviewEntry>>> _possibleDuplicates(
-    FinanceDatabase db,
-    AccountLinkState state,
-    List<ExternalTransaction> current,
-    int decimals,
-    Map<String, ReviewEntry?> cache) async {
+Map<String, List<ReviewEntry>> _possibleDuplicates(
+    AccountLinkState state, List<ExternalTransaction> current, double unit, _Entries entries) {
   ExternalMatch? proposalOf(String pk) {
     ExternalMatch? m = state.matches[pk];
     if (m == null || !m.kind.isSuggestion || decisionSettles(state.decisions[pk])) return null;
@@ -222,9 +260,7 @@ Future<Map<String, List<ReviewEntry>>> _possibleDuplicates(
     bool takenElsewhere(String key) =>
         takers[key]?.entries.any((t) => t.key != pk && t.value >= fit) ?? false;
     Map<String, List<ReviewEntry>> byName = {};
-    List<ReviewEntry> sameDay = await _sameDayEntries(db,
-        account: state.account, x: x, decimals: decimals, cache: cache);
-    for (ReviewEntry e in sameDay) {
+    for (ReviewEntry e in entries.onDayOf(x, unit)) {
       if (e.key != ownKey && (rejected.contains(e.key) || takenElsewhere(e.key))) continue;
       byName.putIfAbsent(e.resolved.name.trim().toLowerCase(), () => []).add(e);
     }
@@ -251,15 +287,34 @@ Future<Map<String, List<ReviewEntry>>> _possibleDuplicates(
   return found;
 }
 
-// Loads the queue of an account.
+// Returns the other accounts' external transactions that the transfer suggestions name, by key.
+Future<Map<String, ExternalTransaction>> _transferLegsOf(
+    FinanceDatabase db, AccountLinkState state) async {
+  Set<String> pks = {
+    for (ExternalMatch m in state.matches.values)
+      if (m.kind == ExternalMatchKind.transferSuggested)
+        if (MatchReason.decode(m.reason).otherExternal case String pk) pk,
+  };
+  return {
+    if (pks.isNotEmpty)
+      for (ExternalTransaction x in await (db.select(db.externalTransactions)
+            ..where((x) => x.externalTransactionPk.isIn(pks)))
+          .get())
+        x.externalTransactionPk: x,
+  };
+}
+
+// Loads the queue of an account. The number of queries is fixed: it doesn't grow with the account's
+// external transactions or with the Cashcaval transactions near them.
 Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account, {DateTime? now}) async {
   now ??= DateTime.now();
   AccountLinkState state = await loadLinkState(db, account);
-  TransactionWallet? wallet = await db.getWalletInstanceOrNull(account.walletFk);
-  int decimals = wallet?.decimals ?? 2;
+  Map<String, TransactionWallet> wallets = {
+    for (TransactionWallet w in await db.select(db.wallets).get()) w.walletPk: w,
+  };
+  int decimals = wallets[account.walletFk]?.decimals ?? 2;
   double unit = 0.5 / pow(10, decimals);
   DateTime matchFrom = _day(account.matchFrom);
-  Map<String, ReviewEntry?> cache = {};
 
   Map<String, ExternalSourceRow> primary = {
     for (ExternalSourceRow r in await (db.select(db.externalSourceRows)
@@ -288,8 +343,17 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
       return byDate != 0 ? byDate : a.externalTransactionPk.compareTo(b.externalTransactionPk);
     });
 
+  _Entries entries = await _Entries.load(db, state, current);
+  Map<String, ExternalTransaction> transferLegs = await _transferLegsOf(db, state);
+  bool rateImplausible(ExternalTransaction x, ReviewEntry entry) {
+    StatementAmounts? amounts = statementAmountsOf(x);
+    return amounts != null &&
+        statementAmountsImplausible(amounts, entry.resolved.date,
+            wallets[entry.resolved.walletPk]?.currency ?? "");
+  }
+
   Map<String, List<ReviewEntry>> duplicates =
-      await _possibleDuplicates(db, state, current, decimals, cache);
+      _possibleDuplicates(state, current, unit, entries);
 
   // Conflicts first: a row with one leaves Suggested and Unmatched.
   List<ConflictCard> conflicts = [];
@@ -312,7 +376,7 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
       raise(ConflictCard(kind: ExternalConflict.entryDeleted, row: row));
     }
     if (ignored) continue;
-    ReviewEntry? linked = await _entry(db, row.link?.ref, cache);
+    ReviewEntry? linked = entries.of(row.link?.ref);
     // Amounts differ.
     if (linked != null &&
         x.amount != null &&
@@ -329,15 +393,15 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
       raise(ConflictCard(kind: ExternalConflict.sourcesDisagree, row: row, entry: linked));
     }
     // Possible duplicate in Cashcaval: more entries fit exactly than there are bank rows for them.
-    if (duplicates[row.pk] case List<ReviewEntry> entries) {
+    if (duplicates[row.pk] case List<ReviewEntry> found) {
       raise(ConflictCard(
-          kind: ExternalConflict.duplicateInCashcaval, row: row, duplicates: entries));
+          kind: ExternalConflict.duplicateInCashcaval, row: row, duplicates: found));
     }
   }
   // Group doesn't add up: several external transactions link one entry and their sum differs.
   for (MapEntry<String, List<String>> e in state.externalsByEntry.entries) {
     if (e.value.length < 2) continue;
-    ReviewEntry? entry = await _entry(db, entryRefOfKey(e.key), cache);
+    ReviewEntry? entry = entries.of(entryRefOfKey(e.key));
     if (entry == null) continue;
     List<ReviewRow> rows = [for (String pk in e.value) rowOf(state.transactions[pk]!)];
     double sum = rows.fold(0.0, (s, r) => s + r.amount);
@@ -367,10 +431,10 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
       groups.putIfAbsent(m.groupId!, () => []).add(row);
       continue;
     }
-    ReviewEntry? entry = await _entry(db, m.entryRef, cache);
+    ReviewEntry? entry = entries.of(m.entryRef);
     List<ReviewEntry> parts = [
       for (String key in m.entryRefs ?? const [])
-        if (await _entry(db, entryRefOfKey(key), cache) case ReviewEntry part) part,
+        if (entries.of(entryRefOfKey(key)) case ReviewEntry part) part,
     ];
     bool entryNeeded = m.kind != ExternalMatchKind.transferSuggested &&
         m.kind != ExternalMatchKind.splitSuggested;
@@ -381,8 +445,7 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
     }
     ExternalTransaction? other;
     if (m.kind == ExternalMatchKind.transferSuggested) {
-      String? otherPk = MatchReason.decode(m.reason).otherExternal;
-      other = otherPk == null ? null : await db.externalAccountsDao.getTransaction(otherPk);
+      other = transferLegs[MatchReason.decode(m.reason).otherExternal];
       if (other == null) {
         unmatched.add(row);
         continue;
@@ -394,11 +457,11 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
       entry: entry,
       entries: parts,
       otherExternal: other,
-      implausibleRate: entry != null && await statementRateImplausible(db, x, entry.ref),
+      implausibleRate: entry != null && rateImplausible(x, entry),
     ));
   }
   for (List<ReviewRow> rows in groups.values) {
-    ReviewEntry? entry = await _entry(db, rows.first.match!.entryRef, cache);
+    ReviewEntry? entry = entries.of(rows.first.match!.entryRef);
     if (entry == null || rows.length < 2) {
       unmatched.addAll(rows);
       continue;
@@ -416,7 +479,7 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
     if (row.link?.origin != LinkOrigin.automatic) continue;
     DateTime? when = row.match?.dateTimeModified;
     if (when == null || when.isBefore(since)) continue;
-    ReviewEntry? entry = await _entry(db, row.link!.ref, cache);
+    ReviewEntry? entry = entries.of(row.link!.ref);
     if (entry != null) matched.add((row, entry));
   }
   matched.sort((a, b) =>

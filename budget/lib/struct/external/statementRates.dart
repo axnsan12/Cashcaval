@@ -98,7 +98,12 @@ Future<bool> statementRateImplausible(FinanceDatabase db, ExternalTransaction x,
   Transaction? t = transactionPk == null ? null : await db.tryGetTransactionFromPk(transactionPk);
   if (t == null) return false;
   TransactionWallet? wallet = await db.getWalletInstanceOrNull(t.walletFk);
-  String accountCurrency = wallet?.currency ?? "";
+  return statementAmountsImplausible(amounts, t.dateCreated, wallet?.currency ?? "", rates: rates);
+}
+
+// The check of statementRateImplausible for a transaction of `date` in an account in `accountCurrency`.
+bool statementAmountsImplausible(StatementAmounts amounts, DateTime date, String accountCurrency,
+    {DatedRates? rates}) {
   if (amounts.originalCurrency == accountCurrency ||
       amounts.bookedAmount == 0 ||
       amounts.originalAmount == 0 ||
@@ -107,6 +112,6 @@ Future<bool> statementRateImplausible(FinanceDatabase db, ExternalTransaction x,
   }
   double rate = amounts.originalAmount / amounts.bookedAmount;
   double dayRate = (rates ?? currentDatedRates)
-      .rateOn(dayOf(t.dateCreated), accountCurrency, amounts.originalCurrency);
+      .rateOn(dayOf(date), accountCurrency, amounts.originalCurrency);
   return dayRate > 0 && (rate - dayRate).abs() / dayRate > 0.10;
 }
