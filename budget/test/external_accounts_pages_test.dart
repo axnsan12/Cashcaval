@@ -8,6 +8,7 @@ import 'package:budget/pages/external/linkExternalAccountSheet.dart';
 import 'package:budget/pages/external/statementSourcePage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/statementFiles.dart';
+import 'package:budget/widgets/balanceNumbersCard.dart' show AccountColorDot;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -146,7 +147,11 @@ void main() {
         ExternalAccountPage(externalAccountPk: account.externalAccountPk),
       );
 
-      expect(find.text("Card · Meridian · mirrors Card"), findsOneWidget);
+      Finder header = find.byKey(const ValueKey("external-account-header"));
+      for (String text in ["Card · Meridian · ", "mirrors ", "Card"]) {
+        expect(find.descendant(of: header, matching: find.text(text)), findsOneWidget);
+      }
+      expect(find.descendant(of: header, matching: find.byType(AccountColorDot)), findsOneWidget);
       expect(find.text("2 transactions"), findsOneWidget);
       expect(find.text("Statements"), findsOneWidget);
       expect(find.text("Oct 6 – Nov 5, 2026 · totals ✓"), findsOneWidget);

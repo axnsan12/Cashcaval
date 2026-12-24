@@ -30,6 +30,7 @@ ReconcileInput input({
   List<ReconcileRow> others = const [],
   List<String> people = const [],
   double? difference,
+  Map<String, double> newer = const {},
   int decimals = 2,
 }) =>
     ReconcileInput(
@@ -37,6 +38,7 @@ ReconcileInput input({
       currency: "ron",
       decimals: decimals,
       difference: difference,
+      newer: newer,
       banks: banks,
       cashcaval: own,
       linked: settled,
@@ -314,6 +316,48 @@ void main() {
         expect(outcome.breakdown.unexplained(sum(i.banks) - sum(i.cashcaval)), closeTo(0, 1e-9),
             reason: "certainty $certainty");
       }
+    });
+
+    test("an entry after the last balance waits, unless a suggestion uses it", () {
+      // The bank has a fee that Cashcaval lacks, and Cashcaval an old entry of 7.00 too many. After the
+      // last balance come the coffee, which the bank has too, 40.00 that it doesn't have yet, 9.00 that the
+      // request leaves out, and the second half of the rent.
+      ReconcileInput i = input(
+        difference: -12.50 + 7.00 + 40.00 + 9.00 + 300.00 + 200.00,
+        banks: [x("coffee", 8, -5.00), x("fee", 3, -12.50)],
+        own: [
+          c("c-coffee", 8, -5.00),
+          c("c-new", 9, -40.00),
+          c("c-rent", 9, -500.00),
+          c("c-old", 2, -7.00),
+        ],
+        newer: {"c-coffee": -5.00, "c-new": -40.00, "c-cut": -9.00, "c-rent": -300.00},
+      );
+      List<ReconcileCandidate> candidates = reconcileCandidates(i);
+      ReconcileOutcome paired = reconcileOutcome(candidates, {reconcileQuestionId(0): 0.9}, i);
+      expect(paired.suggestions.single.entryKeys, ["c-coffee"]);
+      // The headline and the shares: 12.50 is missing, the old entry and the rent's first half are extra.
+      expect(paired.difference, closeTo(194.50, 1e-9));
+      expect([paired.breakdown.missing.count, paired.breakdown.missing.amount], [1, -12.50]);
+      expect([paired.breakdown.extra.count, paired.breakdown.extra.amount], [2, 207.00]);
+      expect(paired.breakdown.unexplained(paired.difference!), closeTo(0, 1e-9));
+
+      // Without the suggestion the coffee waits too, and its bank row is missing.
+      ReconcileOutcome alone = reconcileOutcome(candidates, const {}, i);
+      expect(alone.difference, closeTo(189.50, 1e-9));
+      expect([alone.breakdown.missing.count, alone.breakdown.missing.amount], [2, -17.50]);
+      expect([alone.breakdown.extra.count, alone.breakdown.extra.amount], [2, 207.00]);
+      expect(alone.breakdown.unexplained(alone.difference!), closeTo(0, 1e-9));
+    });
+
+    test("no difference is left when only waiting entries make it up", () {
+      ReconcileInput i = input(
+        difference: 40.00,
+        banks: [x("coffee", 8, -5.00)],
+        own: [c("c-coffee", 8, -5.00), c("c-new", 9, -40.00)],
+        newer: {"c-coffee": -5.00, "c-new": -40.00},
+      );
+      expect(reconcileOutcome(reconcileCandidates(i), {reconcileQuestionId(0): 0.9}, i).difference, isNull);
     });
 
     test("the stored form reads back, and a percentage never says certain", () {

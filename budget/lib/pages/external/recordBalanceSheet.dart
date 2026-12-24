@@ -362,7 +362,7 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
     }
     String? cause;
     if (!agrees) {
-      BalanceCheck check = reconciler.check(basis: row, atBasis: true);
+      BalanceCheck check = reconciler.checkAt(row);
       if (check.explanations.length == 1 && check.explanations.single.length == 1) {
         BalanceCandidate c = check.explanations.single.single;
         ExternalTransaction? x =

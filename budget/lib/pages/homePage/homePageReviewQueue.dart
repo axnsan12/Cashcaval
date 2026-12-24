@@ -5,7 +5,6 @@ import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/homePage/homeExternalData.dart';
-import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/externalMatchCard.dart';
@@ -97,7 +96,7 @@ class _HomePageReviewQueueState extends State<HomePageReviewQueue>
     );
     if (loaded.badgeCount == 0) {
       int matching = home.checks!.values
-          .where((check) => check.kind == BalanceCheckKind.ok)
+          .where((check) => check.allMatch)
           .length;
       return _shortcut(
         key: const ValueKey("home-review-queue-clear"),

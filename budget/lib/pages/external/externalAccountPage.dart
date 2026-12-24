@@ -16,6 +16,7 @@ import 'package:budget/pages/renameRules/renameRulesPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
+import 'package:budget/widgets/balanceNumbersCard.dart' show AccountColorDot;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -92,7 +93,7 @@ class ExternalAccountDetails extends StatelessWidget {
 }
 
 // "Card · Northbank · •• 4821 · mirrors Card": the kind, the institution, the masked number and the
-// Cashcaval account.
+// Cashcaval account, with the circle in its color before its name.
 class _HeaderLine extends StatelessWidget {
   const _HeaderLine({required this.account});
 
@@ -100,24 +101,41 @@ class _HeaderLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    String? walletName = Provider.of<AllWallets>(context)
-        .indexedByPk[account.walletFk]
-        ?.name;
+    TransactionWallet? wallet =
+        Provider.of<AllWallets>(context).indexedByPk[account.walletFk];
     String line = [
       externalAccountKindName(account.kind),
       if ((account.institution ?? "").trim() != "") account.institution!.trim(),
       if ((account.maskedNumber ?? "").trim() != "")
         account.maskedNumber!.trim(),
-      if (walletName != null) "external-account-mirrors".tr(args: [walletName]),
+      if (wallet != null) "",
     ].join(" · ");
+    TextFont text(String text, {FontWeight weight = FontWeight.normal}) =>
+        TextFont(
+          text: text,
+          fontSize: 14,
+          maxLines: 4,
+          fontWeight: weight,
+          textColor: externalSecondaryText(context),
+        );
     return Padding(
+      key: const ValueKey("external-account-header"),
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
-      child: TextFont(
-        key: const ValueKey("external-account-header"),
-        text: line,
-        fontSize: 14,
-        maxLines: 4,
-        textColor: externalSecondaryText(context),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          text(line),
+          if (wallet != null)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                text("external-account-mirrors".tr() + " "),
+                AccountColorDot(wallet: wallet, size: 10),
+                SizedBox(width: 4),
+                Flexible(child: text(wallet.name, weight: FontWeight.bold)),
+              ],
+            ),
+        ],
       ),
     );
   }

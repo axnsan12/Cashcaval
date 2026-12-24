@@ -95,6 +95,7 @@ class ReconcileInput {
     required this.currency,
     required this.decimals,
     required this.difference,
+    this.newer = const {},
     this.banks = const [],
     this.cashcaval = const [],
     this.linked = const [],
@@ -109,6 +110,9 @@ class ReconcileInput {
   final int decimals;
   // The bank's balance minus Cashcaval's, or null when no balance difference is known.
   final double? difference;
+  // What each unlinked Cashcaval entry adds after the last balance, by the entry's key, also of entries
+  // that aren't in `cashcaval`.
+  final Map<String, double> newer;
   // The bank rows and the Cashcaval entries of the account that no link settles, and the unlinked
   // transactions of other accounts whose amount equals a bank row's. Each is nearest first.
   final List<ReconcileRow> banks;
@@ -392,9 +396,17 @@ class GeminiSuggestion {
 
 // What the device makes of Gemini's answers.
 class ReconcileOutcome {
-  const ReconcileOutcome({required this.suggestions, required this.breakdown, required this.missing});
+  const ReconcileOutcome({
+    required this.suggestions,
+    required this.breakdown,
+    required this.missing,
+    this.difference,
+  });
 
   final List<GeminiSuggestion> suggestions;
+  // The difference between the balances that `breakdown` explains. It leaves out what Cashcaval's entries
+  // add after the last balance, except the entries that a suggestion uses. Null when none is known.
+  final double? difference;
   final ReconcileBreakdown breakdown;
   // The keys of the bank rows that no suggestion finds an entry for.
   final List<String> missing;
@@ -419,7 +431,14 @@ ReconcileOutcome reconcileOutcome(
           if (row.side == side) row.key,
       ];
   Set<ReconcileRow> used = {for (JudgedCandidate p in picked) ...p.candidate.rows};
+  double? difference = input.difference == null
+      ? null
+      : input.difference! +
+          waitingEntries(input, [for (JudgedCandidate p in picked) p.candidate])
+              .values
+              .fold(0.0, (sum, amount) => sum + amount);
   return ReconcileOutcome(
+    difference: difference == null || difference.abs() < input.unit ? null : difference,
     suggestions: [
       for (JudgedCandidate p in picked)
         GeminiSuggestion(
@@ -576,6 +595,7 @@ Future<ReconcileInput> loadReconcileInput(
     currency: account.currency,
     decimals: data.input.decimals,
     difference: difference,
+    newer: check.newerEntries,
     banks: banks,
     cashcaval: cashcaval,
     linked: linked.take(limit).toList(),

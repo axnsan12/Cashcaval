@@ -168,6 +168,11 @@ String externalImportSummary(ExternalImport import) => [
 ExternalImport? latestImportOf(String sourcePk, List<ExternalImport> imports) =>
     imports.where((i) => i.externalSourceFk == sourcePk).firstOrNull;
 
+// Returns the fill of a card without an outline.
+Color externalCardFill(BuildContext context) => appStateSettings["materialYou"] == true
+    ? Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.5)
+    : getColor(context, "canvasContainer");
+
 // A rounded card on the external account pages. With `borderColor`, an outlined card for a
 // warning.
 class ExternalCard extends StatelessWidget {
@@ -180,11 +185,7 @@ class ExternalCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Color? fill = borderColor != null
-        ? null
-        : appStateSettings["materialYou"] == true
-        ? Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.5)
-        : getColor(context, "canvasContainer");
+    Color? fill = borderColor != null ? null : externalCardFill(context);
     Widget content = Container(
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 12),
       decoration: BoxDecoration(
@@ -209,12 +210,13 @@ class ExternalCard extends StatelessWidget {
 }
 
 // Formats an amount of an external account with every decimal of its Cashcaval account: "−84.00",
-// "+5,200.00". `plus` adds the sign to amounts above zero.
+// "+5,200.00". `plus` adds the sign to amounts above zero, and `symbol` the currency.
 String externalAmountText(
   BuildContext context,
   double amount, {
   required ExternalAccount account,
   bool plus = true,
+  bool symbol = true,
 }) {
   AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
   int decimals = wallets.indexedByPk[account.walletFk]?.decimals ?? 2;
@@ -226,7 +228,9 @@ String externalAmountText(
         currencyKey: account.currency,
         decimals: decimals,
         allDecimals: true,
-      );
+        forceHideCurrencyName: !symbol,
+        customSymbol: symbol ? null : "",
+      ).trim();
 }
 
 // Formats an amount in another currency, as a source stated it: "−12.00 EUR".

@@ -265,8 +265,8 @@ void main() {
     await seed(tester);
     await openAccountPage(tester);
     Finder card = find.byKey(const ValueKey("balance-check-card"));
-    expect(find.descendant(of: card, matching: find.textContaining("Balance differs by")),
-        findsOneWidget);
+    expect(find.descendant(of: card, matching: find.text("Difference")), findsOneWidget);
+    expect(find.textContaining("Last match "), findsOneWidget);
     expect(find.text("Balance in the Bank App"), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey("balance-open-check")));
@@ -308,6 +308,12 @@ void main() {
 
     await tester.tap(find.byKey(ValueKey("external-account-card-" + account.externalAccountPk)));
     await settle(tester);
-    expect(find.textContaining("Balance matches Meridian Card"), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey("balance-check-card")),
+        matching: find.text("Balance matches"),
+      ),
+      findsOneWidget,
+    );
   });
 }

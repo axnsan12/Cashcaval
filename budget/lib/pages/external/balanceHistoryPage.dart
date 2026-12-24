@@ -3,6 +3,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/recordBalanceSheet.dart';
+import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/button.dart';
@@ -14,8 +15,8 @@ import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-// The balance history (EA-40): the readings the user recorded and the balances sources reported,
-// the newest first, each with Cashcaval's balance at that time and ✓ or the difference. A tap on a
+// The balance history (EA-40): the readings the user recorded and the balances that sources reported, the
+// same ones that the list of external transactions shows as lines (EA-49), the newest first, each with Cashcaval's balance at that time and ✓ or the difference. A tap on a
 // reading opens it to change or delete; balances from sources are read-only.
 
 Future<void> openBalanceHistoryPage(BuildContext context, ExternalAccount account) async {
@@ -51,11 +52,10 @@ class _BalanceHistoryList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     BalanceCheck check = data.check;
-    List<BalanceRowInput> rows = [...data.input.balances]
-      ..sort((a, b) {
-        int byTime = b.time.compareTo(a.time);
-        return byTime != 0 ? byTime : a.key.compareTo(b.key);
-      });
+    // The balances of the balance lines: every reading, and at most one a day from the sources.
+    List<BalanceRowInput> rows = [
+      for (BalanceLine line in data.reconciler.lines.lines.reversed) line.row,
+    ];
     BalanceRowInput? basis = check.basis;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

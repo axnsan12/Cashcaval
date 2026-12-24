@@ -110,7 +110,8 @@ class HomeExternalAccountCard extends StatelessWidget {
       return (externalCount("review-count", queue.badgeCount), null);
     }
     if (check.kind == BalanceCheckKind.ok ||
-        check.kind == BalanceCheckKind.difference) {
+        check.kind == BalanceCheckKind.difference ||
+        !check.transactionsMatch) {
       return balanceCheckLineOf(context, account, check)!;
     }
     BalanceRowInput? last = check.basis;

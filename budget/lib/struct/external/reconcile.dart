@@ -1,10 +1,14 @@
 import 'dart:math';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/balanceTransfer.dart' show hasKnownExchangeRate;
 import 'package:budget/struct/compositeTransactions.dart' show entryRefOf;
+import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/postingDelay.dart';
+import 'package:budget/struct/settingsTables.dart' show dayOf;
 import 'package:drift/drift.dart';
 
 // Balance reconciliation of an external account (docs/features/external-accounts.md §7.5): the shown
@@ -24,8 +28,7 @@ const int balanceExplanationSetLimit = 12;
 // of them says anything, and the check reports no small explanation.
 const int balanceListedExplanations = 3;
 
-// How recent the unlinked rows of a timing result are, and how old a balance may be before the
-// days after it can't be checked without a complete source.
+// How recent the unlinked rows of a timing result are.
 const Duration balanceRecentWindow = Duration(days: 2);
 
 DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
@@ -35,6 +38,14 @@ DateTime endOfDay(DateTime d) =>
     DateTime(d.year, d.month, d.day + 1).subtract(const Duration(milliseconds: 1));
 
 DateTime _addDays(DateTime day, int days) => DateTime(day.year, day.month, day.day + days);
+
+DateTime dayOfTime(DateTime d) => _day(d);
+DateTime addDays(DateTime day, int days) => _addDays(day, days);
+
+// The number of a calendar day. Two of them differ by the days in between, also over a change of the
+// clocks.
+int dayNumber(DateTime d) =>
+    DateTime.utc(d.year, d.month, d.day).millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
 
 // Whether a balance of `type` holds a whole day: a booked closing or a statement's closing.
 bool isDayBalance(ExternalBalanceType type) =>
@@ -131,8 +142,13 @@ class BalanceRowInput {
   // A statement's first day.
   final DateTime? periodStart;
 
-  // When the value was true: the end of the day for a day balance, else its reference time.
-  DateTime get time => isDayBalance(type) ? endOfDay(referenceDate) : referenceDate;
+  // Whether it stands for the end of a day: a day balance, or one that a source gave with a date and no
+  // time.
+  bool get wholeDay =>
+      isDayBalance(type) || (!enteredByUser && referenceDate == _day(referenceDate));
+
+  // When the value was true.
+  DateTime get time => wholeDay ? endOfDay(referenceDate) : referenceDate;
 }
 
 // An external transaction as the check reads it.
@@ -146,12 +162,21 @@ class ExternalRowInput {
     this.confirmed = false,
     this.onlyNotified = false,
     this.linkKey,
+    this.estimate,
+    this.timeKnown = false,
+    this.dateFromBooking = false,
   });
 
   final String key;
   // In the account's currency. Null when only an amount in another currency is known.
   final double? amount;
+  // The amount at the day's rate, for a row without `amount`. Null when no rate is known either.
+  final double? estimate;
   final DateTime eventDate;
+  // Whether `eventDate` has the payment's time.
+  final bool timeKnown;
+  // Whether the sources gave only the day the bank booked it.
+  final bool dateFromBooking;
   final DateTime? bookingDate;
   final ExternalRowStatus status;
   // A statement row or a booked bank row confirms it.
@@ -163,7 +188,11 @@ class ExternalRowInput {
 
   // Whether the bank lists it as pending.
   bool get pending => status == ExternalRowStatus.pending && !onlyNotified;
-  bool get counts => status != ExternalRowStatus.voided && amount != null;
+  bool get voided => status == ExternalRowStatus.voided;
+  bool get counts => !voided && amount != null;
+  // What it adds to the sums of the balance lines.
+  double? get sumAmount => amount ?? estimate;
+  bool get estimated => amount == null && estimate != null;
 }
 
 // A Cashcaval transaction of the linked account.
@@ -310,17 +339,21 @@ class BalanceCheck {
     this.mayMissRows = false,
     this.unmatchedExternals = 0,
     this.unmatchedCashcaval = 0,
-    this.cantCheckSince,
+    this.lines,
+    this.newerEntries = const {},
   });
 
   final BalanceCheckKind kind;
   // The balance the check started from. Null when the account has none.
   final BalanceRowInput? basis;
   final double? basisBalance;
-  // Whether the basis was carried forward to now with the rows seen since.
+  // Whether the basis was carried forward to now with the external transactions seen since. Only the
+  // check of a value that isn't saved yet compares at the basis's own time.
   final bool carried;
+  // How many external transactions the basis doesn't hold.
   final int rowsSince;
   final DateTime? comparedAt;
+  // The expected balance: the basis with those transactions.
   final double? bank;
   final double? cashcaval;
   // The last moment both sides agreed. Null when they haven't since Match from.
@@ -335,10 +368,26 @@ class BalanceCheck {
   // The bank rows and Cashcaval entries after the anchor that nothing links.
   final int unmatchedExternals;
   final int unmatchedCashcaval;
-  // Can't check: the first day no complete source covers. Null when there is no balance at all.
-  final DateTime? cantCheckSince;
+  // The balance lines. Null for the check of a value that isn't saved yet.
+  final BalanceLines? lines;
+  // What each Cashcaval entry that no external transaction links adds after the basis, by the entry's
+  // key. No balance could confirm it yet.
+  final Map<String, double> newerEntries;
+  double get newerSum => newerEntries.values.fold(0.0, (sum, amount) => sum + amount);
 
   double get difference => (bank ?? 0) - (cashcaval ?? 0);
+
+  // The part of the difference that isn't only waiting for a newer balance.
+  double get differenceToExplain =>
+      kind == BalanceCheckKind.difference ? difference + newerSum : 0;
+
+  // Whether the external transactions add up to the balances, so that the lines that don't match, if
+  // any, cancel out.
+  bool get transactionsMatch => linesOffBy == 0;
+  double get linesOffBy => lines?.offBy ?? 0;
+
+  // Whether nothing is wrong or waiting on either side.
+  bool get allMatch => kind == BalanceCheckKind.ok && transactionsMatch;
 
   // The candidates of every explanation, each once, in the order found.
   List<BalanceCandidate> get explanationCandidates {
@@ -410,6 +459,10 @@ class BalanceReconciler {
   }
 
   int minorOf(double value) => (value * _scale).round();
+  double ofMinor(int value) => value / _scale;
+
+  // The balance lines, with the sums that the balance card shows.
+  late final BalanceLines lines = balanceLinesOf(this);
 
   bool agrees(double a, double b) => minorOf(a - b) == 0;
 
@@ -428,54 +481,54 @@ class BalanceReconciler {
     return low == 0 ? 0 : _paidSums[low - 1];
   }
 
-  // Returns the newest balance: on the newest day, a day balance first, then a reading, then the
-  // bank connection's balances, then an API's, then an app scan's. On a card with two bank balances
-  // of opposite sign, the negative one.
-  BalanceRowInput? newestBalance() {
-    if (input.balances.isEmpty) return null;
-    DateTime lastDay = input.balances
-        .map((b) => _day(b.referenceDate))
-        .reduce((a, b) => a.isAfter(b) ? a : b);
-    List<BalanceRowInput> sameDay = [
-      for (BalanceRowInput b in input.balances)
-        if (_day(b.referenceDate) == lastDay) b,
-    ];
-    sameDay.sort((a, b) {
-      int byPriority = _priority(a.type).compareTo(_priority(b.type));
-      if (byPriority != 0) return byPriority;
-      if (input.card && _priority(a.type) == 2 && (a.amount < 0) != (b.amount < 0)) {
-        return a.amount < 0 ? -1 : 1;
-      }
-      int byTime = b.time.compareTo(a.time);
-      return byTime != 0 ? byTime : a.key.compareTo(b.key);
-    });
-    return sameDay.first;
+  // Orders the balances of one day by which of them counts: a day balance first, then a reading, then
+  // the bank connection's balances, then an API's, then an app scan's. On a card with two bank
+  // balances of opposite sign, the negative one.
+  int compareOfDay(BalanceRowInput a, BalanceRowInput b) {
+    int byPriority = _priority(a.type).compareTo(_priority(b.type));
+    if (byPriority != 0) return byPriority;
+    if (input.card && _priority(a.type) == 2 && (a.amount < 0) != (b.amount < 0)) {
+      return a.amount < 0 ? -1 : 1;
+    }
+    int byTime = b.time.compareTo(a.time);
+    return byTime != 0 ? byTime : a.key.compareTo(b.key);
   }
 
-  // Whether a statement's closing leaves `x` for a later statement: it wasn't posted by the last
-  // day, either because a later row posted it after that day or because its posting window runs
-  // past that day.
-  bool _waitingFor(BalanceRowInput statement, ExternalRowInput x) {
-    DateTime end = _day(statement.referenceDate);
-    if (_day(x.eventDate).isAfter(end)) return false;
-    if (x.confirmed) {
-      return x.bookingDate != null && _day(x.bookingDate!).isAfter(end);
-    }
-    return _addDays(_day(x.eventDate), input.postingDelay).isAfter(end);
-  }
+  // Returns the balance that the check starts from: the last balance line.
+  BalanceRowInput? newestBalance() => lines.last?.row;
 
   // Whether `b` doesn't hold `x` yet although `x` happened by `b`'s time: a payment that waits for
   // a later statement, or a payment not booked by then when `b` holds booked payments only. A payment
   // that only notifications reported counts as booked once its posting delay has passed.
-  bool _notYetIn(BalanceRowInput b, ExternalRowInput x) {
-    if (!x.counts || x.eventDate.isAfter(b.time)) return false;
-    if (b.type == ExternalBalanceType.statementClosing) return _waitingFor(b, x);
-    if (shown.includesPending(b)) return false;
-    if (x.onlyNotified) {
-      return _addDays(_day(x.eventDate), input.postingDelay).isAfter(_day(b.time));
+  bool _notYetIn(BalanceRowInput b, ExternalRowInput x) =>
+      x.counts && !x.eventDate.isAfter(b.time) && notBookedBy(b, x);
+
+  // Whether `b` leaves out `x`, which happened by `b`'s day, because the bank hadn't booked it then.
+  bool notBookedBy(BalanceRowInput b, ExternalRowInput x) => notBookedOn(
+        dayNumber(b.time),
+        statement: b.type == ExternalBalanceType.statementClosing,
+        includesPending: shown.includesPending(b),
+        x: x,
+        eventDay: dayNumber(x.eventDate),
+        bookingDay: x.bookingDate == null ? null : dayNumber(x.bookingDate!),
+      );
+
+  // The same for a balance of `day`, with the days as numbers. A statement leaves a payment for a later
+  // one when a row posted it after `day`, or when nothing posted it yet and its posting window runs past
+  // `day`. A payment that only notifications reported counts as booked once that window has passed.
+  bool notBookedOn(
+    int day, {
+    required bool statement,
+    required bool includesPending,
+    required ExternalRowInput x,
+    required int eventDay,
+    required int? bookingDay,
+  }) {
+    if (statement ? !x.confirmed : x.onlyNotified && !includesPending) {
+      return eventDay <= day && eventDay + input.postingDelay > day;
     }
-    return x.pending ||
-        (x.bookingDate != null && _day(x.bookingDate!).isAfter(_day(b.time)));
+    if (!statement && includesPending) return false;
+    return (!statement && x.pending) || (bookingDay != null && bookingDay > day);
   }
 
   // The Cashcaval entries linked to payments that `b` doesn't hold yet, and those payments.
@@ -488,6 +541,18 @@ class BalanceReconciler {
       if (x.linkKey != null) entries.add(x.linkKey!);
     }
     return (entries, waiting);
+  }
+
+  // The entries with a paid transaction dated after `time`, up to now, that nothing links, and what those
+  // transactions add up to.
+  Map<String, double> _newerEntries(DateTime time) {
+    Map<String, double> newer = {};
+    for (CashcavalRowInput k in _paid) {
+      if (k.date.isAfter(time) && !k.date.isAfter(now) && !_linked.containsKey(k.entryKey)) {
+        newer[k.entryKey] = (newer[k.entryKey] ?? 0) + k.amount;
+      }
+    }
+    return newer;
   }
 
   double _entryTotal(String entryKey, DateTime until) {
@@ -532,36 +597,25 @@ class BalanceReconciler {
     return checkpoints;
   }
 
-  // Runs the check from the newest balance, or from `basis`. With `atBasis` the check compares at
-  // the basis's time only and never reports that it can't check, as the Record Balance sheet shows
-  // a value before it is saved.
-  BalanceCheck check({BalanceRowInput? basis, bool atBasis = false}) {
-    BalanceRowInput? b = basis ?? newestBalance();
-    if (b == null) return const BalanceCheck(kind: BalanceCheckKind.cantCheck);
-    DateTime t = b.time;
-    bool carried = !atBasis &&
-        (b.type == ExternalBalanceType.reading || periodsCover(input.periods, t, now));
-    DateTime comparedAt = carried ? now : t;
+  // Runs the check from the newest balance, carried forward to now with the external transactions it
+  // doesn't hold.
+  BalanceCheck check() {
+    BalanceRowInput? b = newestBalance();
+    if (b == null) return BalanceCheck(kind: BalanceCheckKind.cantCheck, lines: lines);
+    return _check(b, carried: true);
+  }
+
+  // Compares `b` with Cashcaval at `b`'s own time, as the Record Balance sheet does before it saves a
+  // value.
+  BalanceCheck checkAt(BalanceRowInput b) => _check(b, carried: false);
+
+  BalanceCheck _check(BalanceRowInput b, {required bool carried}) {
+    DateTime comparedAt = carried ? now : b.time;
     BalancePoint at = pointAt(b);
-    double bank;
-    double cashcaval;
-    int rowsSince = 0;
-    if (carried) {
-      bank = at.bank;
-      for (ExternalRowInput x in input.externals) {
-        if (!x.counts) continue;
-        if (x.eventDate.isAfter(t)) {
-          bank += x.amount!;
-          rowsSince++;
-        } else if (_notYetIn(b, x)) {
-          bank += x.amount!;
-        }
-      }
-      cashcaval = cashcavalAt(now);
-    } else {
-      bank = at.bank;
-      cashcaval = at.cashcaval;
-    }
+    double bank = carried ? lines.expected! : at.bank;
+    double cashcaval = carried ? cashcavalAt(now) : at.cashcaval;
+    Map<String, double> newer = carried ? _newerEntries(b.time) : const {};
+    double newerSum = newer.values.fold(0, (sum, amount) => sum + amount);
     BalanceCheck result(BalanceCheckKind kind, {
       DateTime? anchor,
       List<List<BalanceCandidate>> explanations = const [],
@@ -569,14 +623,14 @@ class BalanceReconciler {
       bool mayMissRows = false,
       int unmatchedExternals = 0,
       int unmatchedCashcaval = 0,
-      DateTime? cantCheckSince,
+      bool withNewer = true,
     }) =>
         BalanceCheck(
           kind: kind,
           basis: b,
           basisBalance: at.bank,
           carried: carried,
-          rowsSince: rowsSince,
+          rowsSince: carried ? lines.since.length : 0,
           comparedAt: comparedAt,
           bank: bank,
           cashcaval: cashcaval,
@@ -586,20 +640,19 @@ class BalanceReconciler {
           mayMissRows: mayMissRows,
           unmatchedExternals: unmatchedExternals,
           unmatchedCashcaval: unmatchedCashcaval,
-          cantCheckSince: cantCheckSince,
+          lines: carried ? lines : null,
+          newerEntries: withNewer ? newer : const {},
         );
 
-    if (!atBasis && !carried && now.difference(t) > balanceRecentWindow) {
-      return result(BalanceCheckKind.cantCheck, cantCheckSince: _day(t));
-    }
-    double d0 = bank - cashcaval;
-    int target = minorOf(d0);
-    if (target == 0) return result(BalanceCheckKind.ok);
+    int tolerance = carried ? minorOf(lines.expectedTolerance) : 0;
+    bool none(int minor) => minor.abs() <= tolerance;
+    int difference = minorOf(bank - cashcaval);
+    if (none(difference)) return result(BalanceCheckKind.ok);
 
     bool counted(ExternalRowInput x) =>
         x.counts && !x.eventDate.isAfter(comparedAt) && (carried || !_notYetIn(b, x));
 
-    // Timing: the recent bank rows that nothing links make up the whole difference.
+    // The recent bank rows that nothing links.
     DateTime recentFrom = comparedAt.subtract(balanceRecentWindow);
     DateTime firstDay = _day(input.matchFrom);
     List<ExternalRowInput> recent = [
@@ -610,9 +663,17 @@ class BalanceReconciler {
             !x.eventDate.isBefore(firstDay))
           x,
     ];
-    if (recent.isNotEmpty &&
-        minorOf(recent.fold<double>(0, (sum, x) => sum + x.amount!)) == target) {
-      return result(BalanceCheckKind.timing, timingRows: [for (ExternalRowInput x in recent) x.key]);
+    int recentSum = minorOf(recent.fold<double>(0, (sum, x) => sum + x.amount!));
+    // Waiting: what is too new for one of the two sides makes up the whole difference.
+    int target = difference + minorOf(newerSum);
+    if (newer.isNotEmpty && none(target)) return result(BalanceCheckKind.timing);
+    bool recentAlone = none(difference - recentSum);
+    if (recent.isNotEmpty && (recentAlone || none(target - recentSum))) {
+      return result(
+        BalanceCheckKind.timing,
+        timingRows: [for (ExternalRowInput x in recent) x.key],
+        withNewer: !recentAlone,
+      );
     }
 
     DateTime? anchor = _anchor(b, at, comparedAt);
@@ -626,6 +687,7 @@ class BalanceReconciler {
       inWindow: inWindow,
       until: comparedAt,
       leftOutEntries: leftOutEntries,
+      newerEntries: newer.keys.toSet(),
     );
     int unmatchedExternals =
         candidates.where((c) => c.kind == BalanceCandidateKind.missingInCashcaval).length;
@@ -721,6 +783,7 @@ class BalanceReconciler {
     required bool Function(DateTime d) inWindow,
     required DateTime until,
     required Set<String> leftOutEntries,
+    required Set<String> newerEntries,
   }) {
     List<BalanceCandidate> found = [];
     for (ExternalRowInput x in input.externals) {
@@ -736,7 +799,7 @@ class BalanceReconciler {
     }
     _entries.forEach((entryKey, rows) {
       List<ExternalRowInput>? links = _linked[entryKey];
-      if (links != null) return;
+      if (links != null || newerEntries.contains(entryKey)) return;
       List<CashcavalRowInput> paid = [
         for (CashcavalRowInput k in rows)
           if (k.paid && !k.date.isAfter(until)) k,
@@ -991,6 +1054,8 @@ Future<BalanceCheckData> loadBalanceCheck(
       .get();
   List<CompletePeriod> periods = await completePeriodsOf(db, accountPk);
 
+  Set<String> datedByBooking = await _datedByBooking(db, accountPk);
+
   Map<String, String> entryNames = await _entryNames(db, transactions);
   List<ExternalRowInput> externals = [
     for (ExternalTransaction x in state.transactions.values)
@@ -1003,6 +1068,9 @@ Future<BalanceCheckData> loadBalanceCheck(
         confirmed: confirmedByCompleteSource(x),
         onlyNotified: seenOnlyByNotifications(x),
         linkKey: state.links[x.externalTransactionPk]?.key,
+        estimate: x.amount == null ? _estimateOf(x, account.currency) : null,
+        timeKnown: x.eventTimeKnown,
+        dateFromBooking: datedByBooking.contains(x.externalTransactionPk),
       ),
   ];
   BalanceCheckInput input = BalanceCheckInput(
@@ -1054,6 +1122,36 @@ Future<BalanceCheckData> loadBalanceCheck(
     sourceKinds: sourceKinds,
     offsets: offsets,
   );
+}
+
+// Returns what an amount in another currency is worth in `currency` at the rate of the payment's day, or
+// null without a rate for both currencies.
+double? _estimateOf(ExternalTransaction x, String currency) {
+  String from = (x.originalCurrency ?? "").trim().toLowerCase();
+  String to = currency.toLowerCase();
+  if (x.originalAmount == null || from == "") return null;
+  bool known(String c) =>
+      currentDatedRates.hasSnapshots(c) ||
+      currentDatedRates.customChangesOf(c).isNotEmpty ||
+      hasKnownExchangeRate(c);
+  if (from != to && !(known(from) && known(to))) return null;
+  return x.originalAmount! * currentDatedRates.rateOn(dayOf(x.eventDate), from, to);
+}
+
+// Returns the external transactions of which no source gave the day of the payment, only the day the
+// bank booked it.
+Future<Set<String>> _datedByBooking(FinanceDatabase db, String accountPk) async {
+  $ExternalSourceRowsTable rows = db.externalSourceRows;
+  Expression<bool> all = rows.eventDateFromBooking.cast<int>().min().equals(1);
+  return {
+    for (TypedResult found in await (db.selectOnly(rows)
+          ..addColumns([rows.externalTransactionFk])
+          ..where(rows.externalAccountFk.equals(accountPk) &
+              rows.externalTransactionFk.isNotNull())
+          ..groupBy([rows.externalTransactionFk], having: all))
+        .get())
+      found.read(rows.externalTransactionFk)!,
+  };
 }
 
 // Returns the name of each entry of `transactions`: a composite's name, else the transaction's

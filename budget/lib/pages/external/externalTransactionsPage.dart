@@ -1,11 +1,14 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/balanceLineRow.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/linkState.dart' show pendingAtBank;
+import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/widgets/dateDivider.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -20,14 +23,16 @@ import 'package:budget/widgets/util/scrollToRow.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-// The filter chips of the list: every row, those the bank lists as pending when there are any, or
-// those that a source of one kind saw. Rows to review are the review queue's.
+// The filter chips of the list: every row, only the balances, the rows that the bank lists as pending
+// when there are any, or those that a source of one kind saw. Rows to review are the review queue's.
 const String _allFilter = "all";
+const String _balancesFilter = "balances";
 const String _pendingFilter = "pending";
 
 // Returns whether `transaction` passes the filter chip `filter`.
 bool externalFilterMatches(ExternalTransaction transaction, String filter) {
   if (filter == _allFilter) return true;
+  if (filter == _balancesFilter) return false;
   if (filter == _pendingFilter) return pendingAtBank(transaction);
   return externalSourceKindsOf(transaction.sourceKinds)
       .any((kind) => kind.name == filter);
@@ -70,14 +75,23 @@ bool externalSearchMatches(ExternalTransaction transaction, String query) {
 
 // The external transactions of one account, grouped by day (EA-22): the merchant name with the raw
 // text below it, the badges of the sources that saw it, a tag on a payment that the bank lists as
-// pending, voided rows struck through, and the amount with the match state below it. Rows before Match from are faint and carry no state. Filter chips and a
-// search narrow the list; a tap opens the detail.
+// pending, voided rows struck through, and the amount with the match state below it. Rows before Match
+// from are faint and carry no state. The balances stand among them as lines (EA-49), each checked
+// against the rows since the line before. Filter chips and a search narrow the list, which hides the
+// lines, because the rows left would not add up to them; a tap opens the detail.
 class ExternalTransactionsPage extends StatefulWidget {
-  const ExternalTransactionsPage({required this.account, this.scrollTo, super.key});
+  const ExternalTransactionsPage({
+    required this.account,
+    this.scrollTo,
+    this.scrollToBalance,
+    super.key,
+  });
 
   final ExternalAccount account;
   // The row the page opens at and highlights. Without it, the page opens at the newest row.
   final ExternalTransaction? scrollTo;
+  // The balance whose line the page opens at and highlights, instead of a row.
+  final BalanceRowInput? scrollToBalance;
 
   @override
   State<ExternalTransactionsPage> createState() =>
@@ -88,42 +102,60 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
   String search = "";
   String filter = _allFilter;
   ExternalMatchStates states = ExternalMatchStates.empty;
+  // Null until the first load.
+  BalanceCheckData? balances;
   // PageFramework disposes it.
   final ScrollController scroll = ScrollController();
   bool flashTarget = false;
 
   ExternalAccount get account => widget.account;
 
-  late final ExternalReviewWatch<ExternalMatchStates> watchStates =
+  late final ExternalReviewWatch<(ExternalMatchStates, BalanceCheckData)> watchStates =
       ExternalReviewWatch(
-        load: () async => matchStatesOf(
-          await loadReviewQueue(
-            database,
-            await database.externalAccountsDao.getAccount(
-                  account.externalAccountPk,
-                ) ??
-                account,
-          ),
-        ),
-        onData: (loaded) {
-          if (mounted) setState(() => states = loaded);
+        load: () async {
+          ExternalAccount current = await database.externalAccountsDao.getAccount(
+                account.externalAccountPk,
+              ) ??
+              account;
+          ReviewQueue queue = await loadReviewQueue(database, current);
+          return (
+            matchStatesOf(queue),
+            await loadBalanceCheck(database, current, linkState: queue.state),
+          );
         },
+        onData: (loaded) {
+          if (!mounted) return;
+          setState(() {
+            states = loaded.$1;
+            balances = loaded.$2;
+          });
+        },
+        alsoWatch: [database.externalBalances, database.externalBalanceOffsets],
       );
 
   @override
   void initState() {
     super.initState();
     watchStates.start();
-    if (widget.scrollTo != null) goToTarget(widget.scrollTo!);
+    if (widget.scrollTo != null) {
+      goToTarget(rowKey(widget.scrollTo!.externalTransactionPk), widget.scrollTo!.eventDate);
+    } else if (widget.scrollToBalance != null) {
+      goToTarget(lineKey(widget.scrollToBalance!.key), widget.scrollToBalance!.time);
+    }
   }
 
-  // Scrolls to the row the page opens at, then flashes it.
-  Future<void> goToTarget(ExternalTransaction target) async {
-    Key key = rowKey(target.externalTransactionPk);
+  // Scrolls to the row or the line that the page opens at, then flashes it.
+  Future<void> goToTarget(Key key, DateTime date) async {
+    // The lines load after the rows, and the search ends when it passes the day without them.
+    while (widget.scrollToBalance != null && balances == null) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
+    if (!mounted) return;
     bool found = await scrollToRow(
       page: context,
       controller: scroll,
-      date: target.eventDate,
+      date: date,
       isRow: (k) => k == key,
     );
     if (!found || !mounted) return;
@@ -134,6 +166,7 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
   }
 
   Key rowKey(String externalTransactionPk) => ValueKey("external-row-" + externalTransactionPk);
+  Key lineKey(String balanceKey) => ValueKey("external-balance-" + balanceKey);
 
   @override
   void dispose() {
@@ -167,8 +200,10 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
     List<ExternalSourceKind> kinds = externalSourceKindsOf(
       (all ?? const []).fold(0, (bits, t) => bits | t.sourceKinds),
     );
+    List<BalanceLine> lines = balances?.reconciler.lines.lines ?? const [];
     List<String> filters = [
       _allFilter,
+      if (lines.isNotEmpty) _balancesFilter,
       if ((all ?? const []).any(pendingAtBank)) _pendingFilter,
       for (ExternalSourceKind k in kinds) k.name,
     ];
@@ -178,6 +213,8 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
         if (externalFilterMatches(t, filter) && externalSearchMatches(t, search))
           t,
     ];
+    if (search.trim().isNotEmpty || (filter != _allFilter && filter != _balancesFilter)) lines = [];
+    bool empty = shown.isEmpty && lines.isEmpty;
     return PageFramework(
       title: account.name,
       capitalizeTitle: false,
@@ -187,16 +224,16 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
       slivers: [
         SliverToBoxAdapter(child: searchField()),
         SliverToBoxAdapter(child: filterChips(filters)),
-        if (all != null && shown.isEmpty)
+        if (all != null && empty)
           SliverToBoxAdapter(
             child: NoResults(
-              message: all.isEmpty
+              message: all.isEmpty && filter == _allFilter && search.trim().isEmpty
                   ? "external-transactions-none".tr()
                   : "external-transactions-no-match".tr(),
             ),
           )
         else
-          groupedList(shown, statementExtension),
+          groupedList(shown, lines, statementExtension),
       ],
     );
   }
@@ -224,27 +261,41 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
       onSelected: (item) => setState(() => filter = item),
       getLabel: (item) => switch (item) {
         _allFilter => "all".tr(),
+        _balancesFilter => "external-transactions-filter-balances".tr(),
         _pendingFilter => "external-transactions-filter-pending".tr(),
         _ => externalSourceKindName(ExternalSourceKind.values.byName(item)),
       },
     );
   }
 
-  // The rows under a date divider for each day, the newest day first.
+  // The rows and the balance lines under a date divider for each day, the newest first. A line stands
+  // above the rows of its day that happened before it, and above those without a time.
   Widget groupedList(
     List<ExternalTransaction> shown,
+    List<BalanceLine> lines,
     String? statementExtension,
   ) {
     DateTime matchFrom = account.matchFrom.justDay();
     List<Object> items = [];
     DateTime? day;
-    for (ExternalTransaction t in shown) {
-      DateTime rowDay = t.eventDate.justDay();
-      if (rowDay != day) {
-        items.add(rowDay);
-        day = rowDay;
+    void add(Object item, DateTime time) {
+      if (time.justDay() != day) {
+        day = time.justDay();
+        items.add(day!);
       }
-      items.add(t);
+      items.add(item);
+    }
+
+    int next = lines.length - 1;
+    for (ExternalTransaction t in shown) {
+      while (next >= 0 && !lines[next].time.isBefore(t.eventDate)) {
+        add(lines[next], lines[next].time);
+        next--;
+      }
+      add(t, t.eventDate);
+    }
+    for (; next >= 0; next--) {
+      add(lines[next], lines[next].time);
     }
     return SliverList.builder(
       itemCount: items.length,
@@ -259,6 +310,17 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
             afterDate: item.isBefore(matchFrom)
                 ? " · " + "external-transactions-before-match-from".tr()
                 : "",
+          );
+        }
+        if (item is BalanceLine) {
+          return flashing(
+            BalanceLineRow(
+              key: lineKey(item.row.key),
+              data: balances!,
+              line: item,
+              onTap: () => openBalanceLineSheet(context, balances!, item),
+            ),
+            item.row.key == widget.scrollToBalance?.key,
           );
         }
         ExternalTransaction t = item as ExternalTransaction;
@@ -280,16 +342,23 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
             ),
           ),
         );
-        if (t.externalTransactionPk != widget.scrollTo?.externalTransactionPk) return row;
-        return FlashingContainer(
+        return flashing(
+          row,
+          t.externalTransactionPk == widget.scrollTo?.externalTransactionPk,
+        );
+      },
+    );
+  }
+
+  // Flashes the row or the line that the page opened at.
+  Widget flashing(Widget row, bool target) => !target
+      ? row
+      : FlashingContainer(
           isAnimating: flashTarget,
           loopCount: 3,
           backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
           child: row,
         );
-      },
-    );
-  }
 }
 
 // Returns the name a list shows for an external transaction: the renamed merchant, else what the

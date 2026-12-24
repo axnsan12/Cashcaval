@@ -51,6 +51,7 @@ void main() {
         confirmed: confirmed,
         onlyNotified: onlyNotified,
         linkKey: link,
+        timeKnown: date.hour != 0 || date.minute != 0,
       );
 
   CashcavalRowInput k(
@@ -517,22 +518,27 @@ void main() {
       expect(on(DateTime(2026, 11, 20)).kind, BalanceCheckKind.ok);
     });
 
-    test('an old balance that nothing carries forward can\'t be checked', () {
-      BalanceCheck check = BalanceReconciler(
-        BalanceCheckInput(
-          shown: plain(),
-          matchFrom: DateTime(2026, 11, 1),
-          balances: [
-            balance("b", ExternalBalanceType.closingBooked, -1096.40, DateTime(2026, 11, 30)),
-          ],
-          periods: [
-            CompletePeriod(DateTime(2026, 11, 1), DateTime(2026, 11, 30), ExternalSourceKind.psd2),
-          ],
-        ),
-        now: DateTime(2026, 12, 14, 10),
-      ).check();
-      expect(check.kind, BalanceCheckKind.cantCheck);
-      expect(check.cantCheckSince, DateTime(2026, 11, 30));
+    test('an old balance is carried forward, and what the user entered since waits', () {
+      BalanceCheck check(List<CashcavalRowInput> cashcaval) => BalanceReconciler(
+            BalanceCheckInput(
+              shown: plain(),
+              matchFrom: DateTime(2026, 11, 1),
+              balances: [
+                balance("b", ExternalBalanceType.closingBooked, -1096.40, DateTime(2026, 11, 30)),
+              ],
+              cashcaval: cashcaval,
+            ),
+            now: DateTime(2026, 12, 14, 10),
+          ).check();
+      CashcavalRowInput until = k("a", -1096.40, DateTime(2026, 11, 20));
+      expect(check([until]).kind, BalanceCheckKind.ok);
+      BalanceCheck waiting = check([until, k("new", -40, DateTime(2026, 12, 3))]);
+      expect(waiting.kind, BalanceCheckKind.timing);
+      expect(waiting.newerEntries.keys, ["t:new"]);
+      expect(waiting.bank, closeTo(-1096.40, 1e-9));
+    });
+
+    test('an account without a balance has nothing to compare with', () {
       expect(
         BalanceReconciler(
           BalanceCheckInput(shown: plain(), matchFrom: DateTime(2026, 11, 1)),

@@ -225,7 +225,7 @@ void main() {
       expect(await states(), isEmpty);
     });
 
-    test("so the balance check does not carry a balance over the scanned days", () async {
+    test("so the balance check says that rows may be missing on the scanned days", () async {
       await import(twoWeeks());
       await f.db.externalAccountsDao.saveSourceBalance(
         accountPk: f.accountPk,
@@ -241,9 +241,10 @@ void main() {
           );
       BalanceCheckData scanned = await check();
       expect(scanned.input.periods, isEmpty);
-      expect(scanned.check.kind, BalanceCheckKind.cantCheck);
+      expect(scanned.check.kind, BalanceCheckKind.difference);
+      expect(scanned.check.mayMissRows, isTrue);
       await completeStatement();
-      expect((await check()).check.carried, true);
+      expect((await check()).input.periods, hasLength(1));
     });
   });
 

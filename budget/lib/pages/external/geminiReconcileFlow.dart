@@ -88,7 +88,7 @@ Future<void> _keep(
         asked: asked,
         missing: outcome.missing,
         breakdown: outcome.breakdown,
-        difference: input.difference,
+        difference: outcome.difference,
       ),
     );
 

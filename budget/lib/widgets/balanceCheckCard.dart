@@ -18,12 +18,14 @@ import 'package:budget/pages/external/reviewQueuePage.dart' show ReviewQueuePage
 import 'package:budget/pages/external/shownBalancePage.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart' show ReviewSegment;
-import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/balanceNumbersCard.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -31,8 +33,8 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-// The balance check of an external account (docs/features/external-accounts.md §5.7, EA-31 and
-// EA-32): the card on the external account page, the one-line state on the account's cards, the
+// The balance check of an external account (docs/features/external-accounts.md §5.7 and §5.11, EA-55 and
+// EA-59): the section on the external account page, the one-line state on the account's cards, the
 // Balance Check page, and the settings rows that open the shown balance and the balance history.
 
 // Opens the external transaction `externalTransactionPk`.
@@ -171,7 +173,7 @@ String balanceWhenText(BalanceRowInput row) => switch (row.type) {
       ExternalBalanceType.statementClosing => balanceDayText(row.referenceDate),
       ExternalBalanceType.closingBooked =>
         "balance-end-of-day".tr(args: [balanceDayText(row.referenceDate)]),
-      _ => balanceTimeText(row.referenceDate),
+      _ => row.wholeDay ? balanceDayText(row.referenceDate) : balanceTimeText(row.referenceDate),
     };
 
 String balanceTypeName(ExternalBalanceType type) => switch (type) {
@@ -185,36 +187,25 @@ String balanceTypeName(ExternalBalanceType type) => switch (type) {
       ExternalBalanceType.other => "balance-type-other".tr(),
     };
 
-// The faded "In bank app" row: what the bank's app shows for `balance` on `day`, such as the available
-// credit of a card. Shows nothing when the app shows the balance itself.
-Widget balanceInAppRow(
-  BuildContext context,
-  ExternalAccount account,
-  ShownBalance shown,
-  double balance,
-  DateTime day,
-) {
-  if (shown.mode == ExternalShownBalanceMode.balance) return SizedBox.shrink();
-  return BalanceValueRow(
-    key: const ValueKey("balance-in-app"),
-    label: "balance-in-bank-app".tr(),
-    value: balanceMoney(context, account, balance + shown.offsetAt(day)),
-    color: externalSecondaryText(context).withValues(alpha: 0.7),
-  );
-}
-
 // "Northbank shows 12.50 more spent." for a difference of bank − Cashcaval.
 String balanceSpentText(BuildContext context, ExternalAccount account, double difference) =>
     (difference < 0 ? "balance-more-spent" : "balance-less-spent").tr(
       args: [balanceBankName(account), balanceDifferenceMoney(context, account, difference)],
     );
 
-// When the check compared both sides: the time for a check carried to now, else when its basis was
-// true, which is a whole day for a booked closing or a statement.
-String balanceComparedText(BalanceCheck check) =>
-    check.carried || check.basis == null
-        ? balanceTimeText(check.comparedAt!)
-        : balanceWhenText(check.basis!);
+// What the card doesn't show about a balance that differs: "Last match Nov 30". With transactions newer
+// than the balance, also what is off without them, because no balance could confirm them yet: "8 newer
+// transactions • 12.50 without them • Last match Nov 30".
+String balanceDifferenceText(BuildContext context, ExternalAccount account, BalanceCheck check) => [
+      if (check.newerEntries.isNotEmpty) ...[
+        externalCount("balance-newer", check.newerEntries.length),
+        "balance-without-newer"
+            .tr(args: [balanceDifferenceMoney(context, account, check.differenceToExplain)]),
+      ],
+      check.anchor != null
+          ? "balance-agreed-on".tr(args: [balanceDayText(check.anchor!)])
+          : "balance-never-agreed".tr(args: [balanceDayText(account.matchFrom)]),
+    ].join(" • ");
 
 // Builds with the account's balance check, again whenever a table it reads changes. Without an
 // account, it builds with null.
@@ -306,9 +297,8 @@ Color _resultColor(BuildContext context, BalanceCheckKind kind) => switch (kind)
       _ => externalSecondaryText(context),
     };
 
-// The balance card of the external account page (EA-05): the result in a line or two, both values
-// when they differ, and Record Balance with Balance Check, or Upload a Statement when the account
-// can't be checked.
+// The balance section of the external account page (EA-59): the card, what is wrong in words, and Record
+// Balance with Balance Check, or Upload a Statement while the account has no balance.
 class BalanceCheckCard extends StatelessWidget {
   const BalanceCheckCard({
     required this.account,
@@ -325,161 +315,139 @@ class BalanceCheckCard extends StatelessWidget {
       accountPk: account.externalAccountPk,
       builder: (context, data) {
         if (data == null) return SizedBox.shrink();
-        return _BalanceCardBody(data: data, actions: actions);
+        ExternalAccount account = data.account;
+        bool none = data.check.kind == BalanceCheckKind.cantCheck;
+        void openCheck() => openBalanceCheckPage(context, account, actions: actions);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            BalanceNumbersCard(
+              data: data,
+              onRecordBalance: () => actions.recordBalance(context, account),
+              onTap: none ? null : openCheck,
+            ),
+            BalanceFindings(data: data),
+            Padding(
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 6),
+              child: ExternalButtonRow(
+                children: [
+                  Button(
+                    key: const ValueKey("balance-record"),
+                    label: "balance-record".tr(),
+                    expandedLayout: true,
+                    onTap: () => actions.recordBalance(context, account),
+                  ),
+                  if (none)
+                    Button(
+                      key: const ValueKey("balance-upload-statement"),
+                      label: "balance-upload-statement".tr(),
+                      expandedLayout: true,
+                      onTap: () => actions.uploadStatement(context, account),
+                    )
+                  else
+                    Button(
+                      key: const ValueKey("balance-open-check"),
+                      label: "balance-check-title".tr(),
+                      expandedLayout: true,
+                      onTap: openCheck,
+                    ),
+                ],
+              ),
+            ),
+          ],
+        );
       },
     );
   }
 }
 
-class _BalanceCardBody extends StatelessWidget {
-  const _BalanceCardBody({required this.data, required this.actions});
+// What the balance card leaves out: the last match of a balance that differs, and how many balances
+// don't match their transactions, which opens the list at the newest of them.
+class BalanceFindings extends StatelessWidget {
+  const BalanceFindings({required this.data, super.key});
 
   final BalanceCheckData data;
-  final BalanceCheckActions actions;
 
   @override
   Widget build(BuildContext context) {
     ExternalAccount account = data.account;
     BalanceCheck check = data.check;
-    bool canOpen = check.kind != BalanceCheckKind.cantCheck || data.checkpoints.isNotEmpty;
-    Widget body = Column(
+    List<BalanceLine> differing = check.lines!.differing.toList();
+    String? text = check.kind == BalanceCheckKind.difference
+        ? balanceDifferenceText(context, account, check)
+        : null;
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ...balanceResultLines(context, data),
-        SizedBox(height: 10),
-        ExternalButtonRow(
-          children: [
-            Button(
-              key: const ValueKey("balance-record"),
-              label: "balance-record".tr(),
-              expandedLayout: true,
-              onTap: () => actions.recordBalance(context, account),
+        if (text != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 4),
+            child: TextFont(
+              key: const ValueKey("balance-finding"),
+              text: text,
+              fontSize: 14,
+              maxLines: 8,
+              textColor: externalSecondaryText(context),
             ),
-            if (check.kind == BalanceCheckKind.cantCheck)
-              Button(
-                key: const ValueKey("balance-upload-statement"),
-                label: "balance-upload-statement".tr(),
-                expandedLayout: true,
-                onTap: () => actions.uploadStatement(context, account),
-              )
-            else
-              Button(
-                key: const ValueKey("balance-open-check"),
-                label: "balance-check-title".tr(),
-                expandedLayout: true,
-                onTap: () => openBalanceCheckPage(context, account, actions: actions),
+          ),
+        if (differing.isNotEmpty)
+          Tappable(
+            key: const ValueKey("balance-lines-off"),
+            color: Colors.transparent,
+            onTap: () => pushRoute(
+              context,
+              ExternalTransactionsPage(account: account, scrollToBalance: differing.last.row),
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    externalIcon(Icons.cancel_outlined, Icons.cancel_rounded),
+                    size: MediaQuery.textScalerOf(context).scale(20),
+                    color: getColor(context, "expenseAmount"),
+                  ),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: TextFont(
+                      text: externalCount("balance-lines-off", differing.length),
+                      fontSize: 14,
+                      maxLines: 3,
+                    ),
+                  ),
+                  Icon(
+                    externalIcon(Icons.chevron_right_outlined, Icons.chevron_right_rounded),
+                    color: Theme.of(context).colorScheme.secondary,
+                  ),
+                ],
               ),
-          ],
-        ),
+            ),
+          ),
       ],
     );
-    bool warning = check.kind == BalanceCheckKind.difference;
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
-      child: Tappable(
-        key: const ValueKey("balance-check-card"),
-        color: warning
-            ? Colors.transparent
-            : appStateSettings["materialYou"] == true
-                ? Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.5)
-                : getColor(context, "canvasContainer"),
-        borderRadius: 15,
-        onTap: canOpen ? () => openBalanceCheckPage(context, account, actions: actions) : null,
-        child: Container(
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 12),
-          decoration: warning
-              ? BoxDecoration(
-                  border: Border.all(color: getColor(context, "warningOrange"), width: 1.2),
-                  borderRadius: BorderRadius.circular(15),
-                )
-              : null,
-          child: body,
-        ),
-      ),
-    );
   }
 }
 
-// The result as the card states it: OK with the value and time; timing in grey; a difference with
-// both values; or why the account can't be checked.
-List<Widget> balanceResultLines(BuildContext context, BalanceCheckData data) {
-  ExternalAccount account = data.account;
-  BalanceCheck check = data.check;
-  Color color = _resultColor(context, check.kind);
-  Widget line(String text, {bool bold = false, Color? textColor, double fontSize = 15}) =>
-      TextFont(
-        text: text,
-        fontSize: fontSize,
-        maxLines: 6,
-        fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-        textColor: textColor ?? color,
-      );
-  switch (check.kind) {
-    case BalanceCheckKind.ok:
-      return [
-        line(
-          "✓ " +
-              "balance-matches".tr(args: [
-                balanceBankName(account),
-                balanceMoney(context, account, check.bank!),
-                balanceComparedText(check),
-              ]),
-        ),
-      ];
-    case BalanceCheckKind.timing:
-      return [
-        line(
-          balanceSpentText(context, account, check.difference) +
-              " " +
-              externalCount("balance-timing-rows", check.timingRows.length),
-        ),
-        SizedBox(height: 3),
-        line("balance-timing-note".tr(), fontSize: 13),
-      ];
-    case BalanceCheckKind.difference:
-      return [
-        line(
-          "⚠ " +
-              "balance-differs".tr(
-                args: [balanceDifferenceMoney(context, account, check.difference)],
-              ),
-          bold: true,
-        ),
-        SizedBox(height: 4),
-        BalanceValueRow(
-          label: balanceBankName(account),
-          value: balanceMoney(context, account, check.bank!),
-        ),
-        BalanceValueRow(label: "Cashcaval", value: balanceMoney(context, account, check.cashcaval!)),
-        balanceInAppRow(
-          context,
-          account,
-          data.input.shown,
-          check.bank!,
-          check.comparedAt ?? DateTime.now(),
-        ),
-      ];
-    case BalanceCheckKind.cantCheck:
-      return [
-        line(
-          check.cantCheckSince == null
-              ? "balance-cant-check-none".tr()
-              : "balance-cant-check-since".tr(args: [balanceDayText(check.cantCheckSince!)]),
-          textColor: externalSecondaryText(context),
-        ),
-      ];
-  }
-}
-
-// Returns the one-line state of a check with its color: matches, differs, or timing. Returns null while
-// the account can't be checked.
+// Returns the one-line state of a check with its color: matches, differs, timing, or how many balances
+// don't match their transactions when the Cashcaval account itself is right. Returns null while there
+// is no balance.
 (String, Color)? balanceCheckLineOf(
   BuildContext context,
   ExternalAccount account,
   BalanceCheck check,
 ) {
   if (check.kind == BalanceCheckKind.cantCheck) return null;
-  String amount = balanceDifferenceMoney(context, account, check.difference);
+  if (check.kind != BalanceCheckKind.difference && !check.transactionsMatch) {
+    return (
+      "⚠ " + externalCount("balance-lines-off", check.lines!.differing.length),
+      _resultColor(context, BalanceCheckKind.difference),
+    );
+  }
+  String amount = balanceDifferenceMoney(
+    context,
+    account,
+    check.kind == BalanceCheckKind.difference ? check.differenceToExplain : check.difference,
+  );
   String text = switch (check.kind) {
     BalanceCheckKind.ok => "balance-line-matches".tr(),
     BalanceCheckKind.timing => "balance-line-timing".tr(args: [amount]),
@@ -586,7 +554,7 @@ class _BalanceMismatchMarkState extends State<BalanceMismatchMark> {
         textFontCapOffset(context, widget.fontSize, fontWeight: FontWeight.bold) - size / 48;
     return Tooltip(
       message: "balance-line-differs".tr(
-        args: [balanceDifferenceMoney(context, linked, check.difference)],
+        args: [balanceDifferenceMoney(context, linked, check.differenceToExplain)],
       ),
       child: Transform.translate(
         offset: Offset(0, offset),
@@ -612,9 +580,9 @@ Future<void> openBalanceCheckPage(
   );
 }
 
-// The Balance Check page (EA-31, EA-32): both values with their times, the difference and the last
-// agreement, the most likely explanation with an action per item, the statement checkpoints, the
-// balance history and, as a last resort, Correct Balance.
+// The Balance Check page (EA-55): the balance card, what is wrong in words, the most likely explanation
+// with an action per item, the statement checkpoints, the balance history and, as a last resort, Correct
+// Balance.
 class BalanceCheckPage extends StatelessWidget {
   const BalanceCheckPage({
     required this.externalAccountPk,
@@ -633,6 +601,22 @@ class BalanceCheckPage extends StatelessWidget {
         title: "balance-check-title".tr(),
         dragDownToDismiss: true,
         horizontalPaddingConstrained: true,
+        actions: [
+          IconButton(
+            key: const ValueKey("balance-info"),
+            padding: const EdgeInsetsDirectional.all(15),
+            tooltip: "balance-info-title".tr(),
+            icon: Icon(externalIcon(Icons.info_outlined, Icons.info_outline_rounded)),
+            onPressed: () => openPopup(
+              context,
+              icon: externalIcon(Icons.info_outlined, Icons.info_outline_rounded),
+              title: "balance-info-title".tr(),
+              description: "balance-info-description".tr(),
+              onSubmitLabel: "ok".tr(),
+              onSubmit: () => popRoute(context),
+            ),
+          ),
+        ],
         listWidgets: [
           if (data != null) _BalanceCheckDetail(data: data, actions: actions),
         ],
@@ -655,7 +639,12 @@ class _BalanceCheckDetail extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _valuesCard(context),
+        BalanceNumbersCard(
+          data: data,
+          onRecordBalance: () => actions.recordBalance(context, account),
+        ),
+        BalanceFindings(data: data),
+        if (check.kind == BalanceCheckKind.cantCheck) _noBalanceButton(context),
         if (check.kind == BalanceCheckKind.difference) ..._explanation(context),
         if (data.checkpoints.isNotEmpty) ...[
           SettingsHeader(title: "balance-statements".tr()),
@@ -699,7 +688,7 @@ class _BalanceCheckDetail extends StatelessWidget {
               expandedLayout: true,
               color: Theme.of(context).colorScheme.secondaryContainer,
               textColor: Theme.of(context).colorScheme.onSecondaryContainer,
-              onTap: () => actions.correctBalance(context, account, check.difference),
+              onTap: () => actions.correctBalance(context, account, check.differenceToExplain),
             ),
           ),
         ],
@@ -708,108 +697,14 @@ class _BalanceCheckDetail extends StatelessWidget {
     );
   }
 
-  Widget _valuesCard(BuildContext context) {
-    if (check.kind == BalanceCheckKind.cantCheck && check.basis == null) {
-      return ExternalCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ...balanceResultLines(context, data),
-            SizedBox(height: 10),
-            _cantCheckButtons(context),
-          ],
+  Widget _noBalanceButton(BuildContext context) => Padding(
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
+        child: Button(
+          key: const ValueKey("balance-page-upload"),
+          label: "balance-upload-statement".tr(),
+          expandedLayout: true,
+          onTap: () => actions.uploadStatement(context, account),
         ),
-      );
-    }
-    BalanceRowInput basis = check.basis!;
-    String? walletName =
-        Provider.of<AllWallets>(context).indexedByPk[account.walletFk]?.name;
-    Color color = _resultColor(context, check.kind);
-    String basisLabel = basis.type == ExternalBalanceType.reading
-        ? "balance-your-reading".tr()
-        : balanceTypeName(basis.type);
-    return ExternalCard(
-      borderColor: check.kind == BalanceCheckKind.difference || check.kind == BalanceCheckKind.ok
-          ? color
-          : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          BalanceValueRow(
-            label: "balance-cashcaval-at".tr(args: [
-              walletName ?? account.name,
-              balanceComparedText(check),
-            ]),
-            value: balanceMoney(context, account, check.cashcaval!),
-            bold: true,
-          ),
-          BalanceValueRow(
-            label: balanceBankName(account) + " · " + basisLabel + ", " + balanceWhenText(basis),
-            value: balanceMoney(context, account, check.basisBalance!),
-            bold: true,
-          ),
-          balanceInAppRow(
-            context,
-            account,
-            data.input.shown,
-            check.basisBalance!,
-            basis.referenceDate,
-          ),
-          if (check.carried && check.rowsSince > 0)
-            BalanceValueRow(
-              label: "balance-expected-now".tr(),
-              value: balanceMoney(context, account, check.bank!),
-            ),
-          Divider(height: 18),
-          if (check.kind == BalanceCheckKind.ok || check.kind == BalanceCheckKind.cantCheck)
-            ...balanceResultLines(context, data)
-          else ...[
-            BalanceValueRow(
-              label: "balance-difference".tr(),
-              value: balanceDifferenceMoney(context, account, check.difference),
-              color: color,
-              bold: true,
-              fontSize: 16,
-            ),
-            SizedBox(height: 2),
-            TextFont(
-              text: balanceSpentText(context, account, check.difference) +
-                  " " +
-                  (check.kind == BalanceCheckKind.timing
-                      ? externalCount("balance-timing-rows", check.timingRows.length) +
-                          " " +
-                          "balance-timing-note".tr()
-                      : check.anchor != null
-                          ? "balance-agreed-on".tr(args: [balanceDayText(check.anchor!)])
-                          : "balance-never-agreed"
-                              .tr(args: [balanceDayText(account.matchFrom)])),
-              fontSize: 13,
-              maxLines: 6,
-              textColor: externalSecondaryText(context),
-            ),
-          ],
-          if (check.kind == BalanceCheckKind.cantCheck) ...[
-            SizedBox(height: 10),
-            _cantCheckButtons(context),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _cantCheckButtons(BuildContext context) => ExternalButtonRow(
-        children: [
-          Button(
-            label: "balance-record".tr(),
-            expandedLayout: true,
-            onTap: () => actions.recordBalance(context, account),
-          ),
-          Button(
-            label: "balance-upload-statement".tr(),
-            expandedLayout: true,
-            onTap: () => actions.uploadStatement(context, account),
-          ),
-        ],
       );
 
   List<Widget> _explanation(BuildContext context) {
@@ -834,7 +729,7 @@ class _BalanceCheckDetail extends StatelessWidget {
         onTap: () => pushRoute(context, ExternalTransactionsPage(account: account)),
       ),
     ];
-    String amount = balanceDifferenceMoney(context, account, check.difference);
+    String amount = balanceDifferenceMoney(context, account, check.differenceToExplain);
     if (check.explanations.length == 1) {
       return [
         SettingsHeader(title: "balance-most-likely".tr()),

@@ -6,8 +6,9 @@ scans, and matches it with the user's own transactions. Status: parts EA1–EA10
 - API sources, such as Splitwise and brokers (EA11, §5.4). Add Source lists them as "Coming later".
 - The renewal banner on the account card, and the notice that rows may be missing after a lapse (§5.4).
 - The conflict "Possible duplicate from the bank" (§7.3, §7.4.6): nothing raises it yet.
-- Keeping the external account accurate: balance lines, clean slates, deleting and inserting external
-  transactions, and one balance card (EA12 to EA16). Designed in §5.11, §6.8 and §7.9.
+- Keeping the external account accurate: clean slates, and deleting and inserting external transactions
+  (EA14 to EA16). Designed in §5.11, §6.8 and §7.9. The balance card and the balance lines of those sections
+  are built.
 - Fetches from Enable Banking are not marked as complete imports. "Not confirmed by the bank" (§7.7) therefore
   never shows, and the balance check doesn't rely on the days they cover.
 
@@ -87,7 +88,7 @@ Cashcaval's accounts and transactions stay as they are.
 16. When Cashcaval can't read the bank app's rows, or can't pair some rows, the user asks Gemini. The user
     sees exactly what will be sent before anything is, and confirms what comes back.
 17. A user scrolls the external transactions and sees each balance they recorded as a line, green when the
-    transactions before it add up to it and red when they don't. (Not built yet, as 18 to 22.)
+    transactions before it add up to it and red when they don't. (18 to 22 aren't built yet.)
 18. A notification arrives twice. The user deletes the extra row, on every synced device, and the balance
     after it matches again.
 19. The bank's app shows a payment that no source reported. The user inserts it by hand. When the bank lists it
@@ -175,7 +176,7 @@ of a statement, a period or a balance.
 | Pending reimbursements account | The Cashcaval account for pending reimbursements: what friends owe the user and what the user owes them, kept the way Splitwise keeps balances. Money between friends moves by transfers to and from it, never by reimbursement links (§5.6) |
 | Posting delay | Per account: how many days a payment usually takes to post. A statement lists payments by posting date, so the last days' payments may appear only on the next one (§7.7) |
 | Awaiting statement | A transaction from another source, made near the end of a statement's period, that the next statement should list (§7.7) |
-| Balance line | A balance in the list of external transactions, checked against the rows since the line before it (§5.11, not built) |
+| Balance line | A balance in the list of external transactions, checked against the rows since the line before it (§5.11) |
 | Clean slate | A balance the user vouches for, with a balance correction that brings the Cashcaval account to it. The checks and the review queue start from the newest one. It replaces Match from (§5.11, not built) |
 | Prompt Preview | The page that shows exactly what a Gemini request sends, built from the same request object that is sent (§7.8) |
 
@@ -199,8 +200,9 @@ of a statement, a period or a balance.
   - the bank's balance as the balance check has it (§5.7), so the same value as on the external account's
     page: the balance and not the available credit, with the rows seen after a reading counted in. "No
     balance yet" when no source reported one and the user recorded none;
-  - one status line: "3 to review" while rows wait for review; else "✓ Balance matches" or "⚠ Balance differs
-    by 12.50"; else the day of the last balance ("Balance from Nov 30"). Without a balance, "No transactions
+  - one status line: "3 to review" while rows wait for review; else "✓ Balance matches", "⚠ Balance differs by
+    12.50", or "⚠ 1 balance doesn't match" when only a balance line doesn't (§5.11); else, while the difference
+    is only waiting, the day of the last balance ("Balance from Nov 30"). Without a balance, "No transactions
     yet" or "Nothing to review".
 
   A tap opens the external account's page (EA-05). The row ends with Link External Account, which starts
@@ -259,10 +261,9 @@ Rules:
 
 ### 5.3 External account page (EA-05)
 
-1. **Header**: name, institution, masked number, the linked Cashcaval account.
-2. **Balance**: the balance check (§5.7) with both values, and the bank's shown value when an offset
-   applies ("Northbank (app: 3,715.40 available) −1,284.60 · Cashcaval −1,272.10"). Actions: "Record
-   balance" (EA-39) and "Balance check".
+1. **Header**: name, institution, masked number, the linked Cashcaval account with the circle in its color.
+2. **Balance** (EA-59): the balance card, and what is wrong in words (§5.11). Actions: "Record balance"
+   (EA-39) and "Balance check".
 3. **Review**: counts per section and a "Review" button (§5.6).
 4. **Sources**: one row per source with a status line, for example "Bank · updated 14:02 · access
    ends in 142 days", "Notifications · on Work phone · last 18:42", "Statements · Oct 6 – Nov 5 ·
@@ -758,11 +759,12 @@ A list per external account, grouped by day like the transactions list:
   a payment that only notifications reported carries no status.
 - **Right side**: the amount, and the match state: ✓ Linked, ✓ Added, ? Suggested, • Unmatched,
   ◷ Awaiting statement, ⚠ Conflict, – Ignored. Rows before Match from are faint and carry no state.
-- **Filters**: All, Pending while the bank lists any payment as pending, and one chip per source.
-  Search by merchant or amount.
+- **Balances** stand among the rows as lines (EA-49, §5.11).
+- **Filters**: All, Balances while there are any, Pending while the bank lists any payment as pending, and one
+  chip per source. Search by merchant or amount.
   Rows to review are the review queue's (§5.6), so the list has no filter for them.
 - **Opened at a row**: "Go to Transaction" of the review queue (§5.6) opens the list scrolled to one row,
-  which flashes. Without the row in the list, the list stops around its date.
+  which flashes. The account page opens it in the same way at a balance line that doesn't match. Without the row in the list, the list stops around its date.
 
 **Detail** (EA-23):
 
@@ -955,19 +957,21 @@ user changes the title.
 
 Shown on the external account page and as a line on the account card:
 
-- **OK**: "Balance matches Northbank: −1,284.60 · checked 14:02".
-- **Timing**: "Northbank shows 42.00 more spent. 2 recent payments aren't booked yet." Grey, not a
-  warning.
-- **Difference** (EA-31): both values with their times, and for a value the bank's app showed, the
-  shown value and the offset ("app showed 3,715.40 available − limit 5,000.00"). Then "Difference
-  12.50. Northbank shows 12.50 more spent. Both agreed on Nov 30." and "Most likely: Monthly card fee
-  −12.50 on Dec 1, bank row not in Cashcaval", with its own action (Add). Below: "All 9 rows since Nov
-  30" and "Balance history". When no small set explains the difference: "No single change explains
+Both pages open with the balance card, which §5.11 describes. Below it:
+
+- **Timing**: nothing more. The card says in grey what is too new: "2 newer transactions", or "1 recent bank
+  row not in Cashcaval".
+- **Difference** (EA-31, EA-55): "Last match Nov 30", because the card shows the difference itself, and "Most likely:
+  Monthly card fee −12.50 on Dec 1, bank row not in Cashcaval", with its own action (Add). Below: "All rows
+  since Nov 30" and "Balance history". When no small set explains the difference: "No single change explains
   the 31.80 difference. 9 scanned rows and 3 Cashcaval transactions since Nov 5 are unmatched." with
   "Review them" and "Ask Gemini" (EA-46). As a last resort, "Correct balance…" opens the existing
   Correct Balance page with the difference filled in.
-- **Can't check** (EA-32): "Can't check the days since Nov 30. Only notifications cover them, and
-  there's no balance reading since." with "Record balance" and "Upload a statement".
+- **An old balance**: what the user entered since then is named apart, because no balance could confirm it yet:
+  "8 newer transactions • 12.50 without them • Last match Nov 30". The
+  explanation, the amounts on the home page and Correct Balance use that rest.
+- **No balance** (EA-32): nothing more than "Record balance" and "Upload a statement", because the card says
+  that there is no balance yet.
 - **Statements**: each import shows Cashcaval's balance on the statement's last day next to the closing
   balance, leaving out the payments that wait for the next statement (§7.5.3).
 
@@ -1005,7 +1009,8 @@ the setting, asks "Did the app show available credit?" before saving.
 
 **Balance history (EA-40).** The readings the user recorded and the balances sources reported
 (booked balances, statement closings, app scan headers, API balances), newest first, each with
-Cashcaval's balance at that time and ✓ or the difference. A tap on one of the user's readings opens it
+Cashcaval's balance at that time and ✓ or the difference. It holds the balances that have a line in the list
+of external transactions (§5.11): every reading, and at most one a day from the sources. A tap on one of the user's readings opens it
 to change the value or time, or to delete it (with a confirmation). Balances from sources are
 read-only. Readings sync like other Cashcaval data. While a reading is the starting point, an outlined
 card at the top shows "As of" its time, the change since that balance, and the balance expected now.
@@ -1085,8 +1090,9 @@ the source; the rows below them go with the parent (§6.5).
 
 ### 5.11 Keeping the external account accurate (EA-48 to EA-57 and EA-59 to EA-61)
 
-> Designed, not built (parts EA12 to EA16, §10). The sections above describe the app as it is. The table
-> at the end of this section says what each part replaces in them.
+> The balance card (EA12) and the balance lines (EA13) are built, with Match from in the place of the clean
+> slate. The rest is designed, not built (EA14 to EA16, §10). The table at the end of this section says what
+> those parts replace in the sections above.
 
 The review queue compares an external account with Cashcaval's account. It says nothing about whether
 the external account itself is right: a source can miss a payment, or add one that never happened. This
@@ -1119,19 +1125,18 @@ every state:
 - **Date.** Amber with a clock icon when the balance is more than a day old. A tap on it opens Record
   balance.
 - **Transactions since the balance.** Expected balance then differs from the value the user typed. A
-  faded line under it says why: "−1,284.60 read, then 2 transactions".
+  faded line under it says why: "−1,284.60 + 2 transactions".
 - **Outline.** Green when both sums match, amber when either doesn't, grey while the difference is only
   waiting or there is no balance yet.
 - **Waiting.** When the whole difference comes from rows too new to be on both sides (§7.9.4), the
-  result row stays "Difference" in grey, and a line gives the reason: "1 transaction is newer than the
-  balance."
-- **No balance yet.** Expected balance shows "–" and "No balance yet", the result row reads "Nothing to
-  compare with", and Record balance is the main button.
-- **No clean slate.** Transactions ± adds up every external transaction from 0, and a faded line says
-  "from 0, no clean slate".
+  result row stays "Difference" in grey, and a line gives the reason: "1 newer transaction".
+- **No balance yet.** Expected balance shows "–", the result row reads "No balance yet", and Record balance is
+  the main button.
+- **No clean slate** (EA16). Transactions ± adds up every external transaction from 0, and a faded line says
+  "from 0, no clean slate". Until then, Transactions ± starts at the first balance after Match from.
 
-Under the card, both pages say what is wrong in words: "Northbank shows 12.50 more spent. Both agreed on
-Nov 30.", and "1 balance doesn't match its transactions", which opens the list at that line. The account
+Under the card, both pages show what the card leaves out: "Last match Nov 30", and "1 balance doesn't match",
+which opens the list at that line. The account
 page then has Record balance and Balance check, and the Balance check page goes on with "Most likely" as
 today (§5.7). An info button in the app bar of the Balance check page explains the three numbers in one
 sentence each.
@@ -1164,7 +1169,8 @@ the status:
 | Any other balance before the clean slate | Faint, no icon | "Before the clean slate" |
 
 - **Every line has the same height**, whoever reported the balance and whatever its status. The status has the
-  full width under the balance and stays on one line. It ends in "…" when even larger text leaves no room.
+  full width under the balance and stays on one line. It shrinks when large text leaves too little room, so
+  nothing is cut off.
 - **The amount on a red line** is what the transactions add up to minus what the balance moved. A payment of
   9.50 that is there twice gives "−9.50", and one that is missing gives "+9.50". The amounts of the red lines
   add up to what separates Transactions ± from Expected balance.
@@ -1191,7 +1197,7 @@ balance (EA-50), with the calculation: the balance before, the transactions sinc
 balance that was read, and the difference. A red line then offers, in this order:
 
 1. **Most likely**, when one change explains the whole gap:
-   - a row of exactly that amount is extra ("Café Luna −9.50 is in the list twice"), with Delete. Rows
+   - a row of exactly that amount is extra ("Café Luna −9.50 • twice on Dec 14"), with Delete. Rows
      that only notifications, scans or the user reported come first, then the ones with a twin on the
      same day;
    - the next line is off by the same amount the other way, so this balance is probably mistyped, with
@@ -1206,7 +1212,7 @@ balance that was read, and the difference. A red line then offers, in this order
 4. **Clean slate from here** (EA-51).
 
 When Cashcaval counted a row on the other side of the line because its time isn't known (§7.9.2), the
-sheet says so: "FreshMart −15.00 counts after this balance. The bank gave no time for it."
+sheet says so: "FreshMart −15.00 • no time from the bank, counted after".
 
 #### Clean slate (EA-51, EA-54, EA-56, EA-57, EA-60 and EA-61)
 
@@ -1365,10 +1371,6 @@ through, and no longer counts in the balances. The user can delete it.
 
 | Today | With this section | Part |
 |---|---|---|
-| Two different balance cards (§5.3, EA-05; §5.7, EA-31) | One card | EA12 |
-| The home card compares two values (§5.1, EA-58) | It also says when a balance line doesn't match | EA12, EA13 |
-| "Can't check the days since…" (§5.7, EA-32) | The amber date, and Waiting | EA12 |
-| Every balance in Balance history (EA-40), and only there | Also as lines in the list, and in both at most one a day from the sources. The history compares with Cashcaval's account, the lines with the rows | EA13 |
 | Mark void (§5.6) | Delete | EA14 |
 | Match from (§5.3, §5.5, §5.6) | Clean slate | EA16 |
 | Match from is 30 days ago, and says nothing about the balance (§5.2) | The last day the balance was right, with that balance | EA16 |
@@ -2359,9 +2361,10 @@ into `dismissedConflicts`.
 
 Inputs:
 
-- The newest balance row `b` at time `t`. On the same day, a `closingBooked` or `statementClosing`
-  row comes first, then `reading`, then `interimAvailable` or `expected`, then `apiBalance`, then
-  `appScreen`. On a card with two PSD2 balances of opposite sign, the negative one.
+- The newest balance `b` at time `t`: the last balance line (§7.9.3). A balance that a source gave with a date
+  and no time stands for the end of its day. Of the balances that sources reported on one day, one counts: a
+  `closingBooked` or `statementClosing` row first, then `interimAvailable` or `expected`, then `apiBalance`,
+  then `appScreen`. On a card with two PSD2 balances of opposite sign, the negative one.
 - `K(t)`: the sum of W's paid transactions dated up to `t`, without currency conversion (as
   `watchTotalOfWalletNoConversion` sums), balance corrections included. For day balances
   (`closingBooked`, `statementClosing`), `t` is the end of that day; for readings and fetched
@@ -2369,19 +2372,13 @@ Inputs:
 
 Steps:
 
-1. **What to compare.** With no balance row, the result is "Can't check". Otherwise:
-   - When `b` is a reading, or complete sources cover the days from `t` to now, Cashcaval carries `b`
-     forward: the bank value is `balanceOf(b)` plus the external transactions with an event time
-     after `t`, pending ones included (and, when `includesPending(b)` is false, the ones from before
-     `t` that `b` leaves out too), and the Cashcaval value is `K(now)`. When the rows after `t` change the value, the
-     card adds "Expected now" with the carried value. The reading stays the starting point until a
-     newer balance row arrives.
-   - Otherwise Cashcaval compares `balanceOf(b)` with `K(t)` at `t` only. When `t` is more than 2 days
-     ago, the card says "Can't check the days since Nov 30", with "Record balance" and "Upload a
-     statement" (EA-32).
-2. **Difference.** `d0` = the bank value − the Cashcaval value. Below half a minor unit, the result is OK.
-3. **Timing.** If the unlinked external transactions of the last 2 days before `t` sum to `d0`, the
-   result is Timing. Pending ones count when `includesPending(b)`.
+1. **What to compare.** With no balance row, there is nothing to compare with. Otherwise Cashcaval carries `b`
+   forward to now: the bank value is the expected balance `E` of §7.9.4, and the Cashcaval value is `K(now)`.
+   Record Balance compares a value that isn't saved yet at its own time, with `balanceOf(b)` and `K(t)`.
+2. **Difference.** `d0` = the bank value − the Cashcaval value. Below half a minor unit, or within the
+   tolerance of amounts at the day's rate, the result is OK.
+3. **Timing.** When what is too new for one of the two sides makes up `d0`, the result is Timing (Waiting,
+   §7.9.4). Otherwise the steps below explain `d0` without the entries newer than `b`.
 4. **Anchor.** Walk back day by day from `t` to Match from. `Bank(d)` is `balanceOf(b)` minus the
    external transactions that `b` includes and that were booked after `d` (booking date, else event
    date). The anchor is the latest `d` on which `Bank(d)` and `K(d)` agree. Every balance row is also
@@ -2393,7 +2390,7 @@ Steps:
      composite counts once, as one entry);
    - a linked pair whose amounts differ: `x.amount − total(k)`;
    - a past-due, unpaid recurring entry of W: `+amount` (marking it paid).
-6. **Smallest explanation.** The smallest set of up to 4 candidates whose effects sum to `d0`. Sizes
+6. **Smallest explanation.** The smallest set of up to 4 candidates whose effects sum to that rest. Sizes
    1 and 2 are searched directly, sizes 3 and 4 by meet-in-the-middle over pair sums keyed in minor
    units, over at most 150 candidates (the ones nearest to `t`).
    - One smallest set: "Most likely: …", with an action per item.
@@ -2755,15 +2752,17 @@ required, and a figure that the statement doesn't print is null.
 - **Explaining the difference.** The bank's balance less Cashcaval's is the sum of the bank rows that
   Cashcaval lacks less the entries that the bank lacks, when everything else agrees. The device splits it
   into the duplicates, the wrong accounts, the bank rows left over and the entries left over, each with its
-  effect on the balance (§7.5.2), and shows the rest as not explained.
+  effect on the balance (§7.5.2), and shows the rest as not explained. An entry dated after the last
+  balance (§7.9.4) counts only when a suggestion uses it. Otherwise neither the difference nor the entries
+  left over contain it.
 - The suggestions are shown in EA-46 and kept on the device (§6.6). Confirming one writes the same
   decision as the queue's own action, with the note "Suggested by Gemini". Rejecting one stores its
   fingerprint (kind and the rows' keys), so the same suggestion is not shown again.
 
 ### 7.9 Accuracy: lines, sums, corrections and typed or deleted rows
 
-> Designed, not built (parts EA12 to EA16). Until EA16, the clean slate below is Match from, as a start
-> without a balance (§7.9.5).
+> The rules of §7.9.1 to §7.9.4 are built (`balanceLines.dart`), with Match from as a start without a balance
+> (§7.9.5) in the place of the clean slate. The rest is designed, not built (EA14 to EA16).
 
 #### 7.9.1 What counts
 
@@ -2844,6 +2843,10 @@ Difference            E − A
 clean slate and the last one have gaps that don't cancel out, and a new payment can't make it amber. Without a
 clean slate, `T − E` also holds the money that was there before the first line. The examples below check it.
 
+A line that is grey, because nothing checks it or because an amount isn't known, adds nothing to `T − E`. With
+Match from as the start, `T` begins at the first line from that day on, which nothing checks. Without any
+balance, `T` is `K` on Match from plus the rows since.
+
 **The later balance wins.** Today a reading of 09:30 is preferred over a bank balance of 14:02 on the
 same day (§7.5.2). Here `b` is the later one, since otherwise the card would start from an older balance
 than the list ends with. The order of §7.5.2 only decides between balances of the same moment, and which
@@ -2852,11 +2855,11 @@ reported balance of a day gets the line.
 **Waiting.** `U` is the sum of the unlinked external transactions of the last 2 days (Timing, §7.5.2,
 step 3). `N` is the sum of the Cashcaval entries dated after `b` that no external transaction links: no
 balance could confirm them yet. When `E − A` equals `U`, `−N` or `U − N`, the result is waiting, and the
-reason names the rows.
+reason names the rows. Otherwise `E − A + N` is what is wrong. It is the amount that the sentence under the
+card, the home page and the search for an explanation (§7.5.2) use, and those newer entries are never
+candidates.
 
-This replaces the choice in step 1 of §7.5.2 between carrying a balance forward and comparing at its own
-time. Every balance is carried forward, and what the user entered since then can't raise a false
-difference. "Can't check" remains only for an account without a balance.
+Every balance is carried forward to now, so what the user entered since then can't raise a false difference.
 
 #### 7.9.5 The clean slate
 
@@ -2986,7 +2989,7 @@ limit 3,000.00). One row of −25.00 on Mar 1. Reading on Mar 2: app 3,815.00.
 
 **Example 13: newer than the balance.** After Example 10 is put right, `A` = `E` = −1,284.60. At 14:20
 the user enters "Parking" −9.50, which no source has reported. `A` = −1,294.10, `E − A` = 9.50 = `−N`:
-waiting, grey, "1 transaction is newer than the balance". When the notification arrives, `E` = −1,294.10
+waiting, grey, "1 newer transaction". When the notification arrives, `E` = −1,294.10
 and the card is green.
 
 **Example 14: rows without a time.** Clean slate on Dec 4 at −200.00, readings on Dec 5, 12:00 (−240.00)
@@ -3237,16 +3240,14 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA9a Sending a file to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/diagnostics/`, `widgets/diagnosticsSheet.dart`, `statementDiagnostics.dart` | `test/diagnostics_envelope_test.dart`, `test/diagnostics_sheet_test.dart` |
 | EA9b App scan | `scan/`; `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanDiagnosticsPage.dart`; `CashcavalScanService.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart` |
 | EA10 Gemini reconciliation | `reconcilePairs.dart`, `geminiReconcile.dart`, `geminiSuggestionStore.dart`, `geminiSuggestionActions.dart`, `geminiReconcileDiagnostics.dart`; `geminiReconcileFlow.dart`, `geminiSuggestionsPage.dart` | `test/reconcile_pairs_test.dart`, `test/gemini_reconcile_test.dart`, `test/gemini_suggestions_page_test.dart` |
+| EA12, EA13 The balance card and the balance lines | `balanceLines.dart`, `reconcile.dart`; `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart`, `balanceLineRow.dart`, `externalTransactionsPage.dart`, `balanceHistoryPage.dart` | `test/balance_lines_test.dart`, `test/reconcile_test.dart`, `test/balance_card_test.dart`, `test/record_balance_test.dart` |
 | EA11 Other APIs | Not built. §5.4 describes the adapter; the first service also needs the pages of EA-43 and EA-20 and the API fetch of §8.1 | — |
 
-**Planned: accuracy (§5.11).** Five parts in four pull requests that each leave `main` ready to release: EA12 and
-EA13 together, then one for each other part. EA14 and EA15 build on the first one, and EA16 on EA15. EA12, EA13
-and EA14 need no schema change, so they can ship without the other two.
+**Planned: accuracy (§5.11).** Three parts, each a pull request that leaves `main` ready to release. EA14 needs
+no schema change, so it can ship without the other two, and EA16 builds on EA15.
 
 | Part | What it delivers | Schema | Tests |
 |---|---|---|---|
-| EA12 One balance card | The card of EA-59 and EA-48 on both pages, Waiting, the account's dot in the subtitle, the status on the home page. Transactions ± starts from Match from, worked back (§7.9.5) | None | Examples 10 and 13 in `test/reconcile_test.dart`; every state of the card at text scale 1.0 and 1.5 |
-| EA13 Balance lines | The lines, the Balances filter, the sheet of a line with its likely causes, and the same choice of balances in Balance history. Delete and Insert join the sheet with EA14 and EA15 | None | Examples 10, 12 and 14 to 17; `T − E` equals the sum of the gaps, on random rows; every kind of line has the same height at text scale 1.0 and 1.5 |
 | EA14 Deleting | Selection, the popup with its checkbox, Delete in place of Mark void, rows marked void out of the balances, one row per source and reference | None | Example 18; the checkbox shows for every linked row and starts unticked; a deletion synced to a second device; one statement imported on two devices before they sync |
 | EA15 Inserting by hand | Schema 1008; the form, the "+" menu, the By hand source and its merge rule | 1008 | Example 19; the migration; two devices that each insert a first row; the form; backup round trip and Export to Cashew |
 | EA16 Clean slate | The sheet, the blue line, the balance correction, the last right day in the link sheet, how far back a scan should go, "Clean slate…" on the Balance check page, and every reader of Match from moved over | 1009 | Examples 11, 17, 20 and 21; the first clean slate set while linking and set later give the same result; several, changed and deleted clean slates; on random entries, nothing dated before the newest clean slate moves the account's balance; a correction and its clean slate deleted from either side and across a sync; unlinking keeps the balance; clean slates set on two accounts in one minute; automatic links before one stay |

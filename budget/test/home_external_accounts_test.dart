@@ -161,7 +161,7 @@ void main() {
     expect(textIn(card, "0"), findsNothing);
   });
 
-  testWidgets('an old balance shows its day', (tester) async {
+  testWidgets('a balance that only waits for a newer one shows its day', (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
     DateTime end = daysAgo(40);
     ExternalAccount savings = await dbWork(tester, () async {
@@ -172,6 +172,8 @@ void main() {
             amount: 640,
             referenceDate: end,
           ));
+      await f.cashcaval("salary", "Salary", 640, daysAgo(45), wallet: "savings");
+      await f.cashcaval("book", "Book", -40, daysAgo(3), wallet: "savings");
       return a;
     });
     await pumpSection(tester);

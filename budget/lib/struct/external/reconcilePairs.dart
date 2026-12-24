@@ -316,9 +316,26 @@ class ReconcileBreakdown {
         );
 }
 
+// Returns what the entries that no picked combination uses add after the last balance, by the entry's key.
+// They wait for a newer balance, so they explain nothing.
+Map<String, double> waitingEntries(ReconcileInput input, Iterable<ReconcileCandidate> picked) {
+  Set<String> used = {
+    for (ReconcileCandidate p in picked)
+      for (ReconcileRow row in p.rows)
+        if (row.side == ReconcileSide.cashcaval) row.key,
+  };
+  return {
+    for (MapEntry<String, double> e in input.newer.entries)
+      if (!used.contains(e.key)) e.key: e.value,
+  };
+}
+
 // Returns what the picked combinations and the rows they leave out explain.
 ReconcileBreakdown reconcileBreakdown(ReconcileInput input, Iterable<ReconcileCandidate> picked) {
   Set<ReconcileRow> used = {for (ReconcileCandidate p in picked) ...p.rows};
+  Map<String, double> waiting = waitingEntries(input, picked);
+  // What the entry adds up to the last balance.
+  double settled(ReconcileRow c) => c.amount - (waiting[c.key] ?? 0);
   Iterable<ReconcileCandidate> of(ReconcileKind kind) => picked.where((p) => p.kind == kind);
   ReconcileShare share(Iterable<double> amounts) =>
       ReconcileShare(amounts.length, amounts.fold(0.0, (sum, a) => sum + a));
@@ -331,7 +348,7 @@ ReconcileBreakdown reconcileBreakdown(ReconcileInput input, Iterable<ReconcileCa
     ]),
     extra: share([
       for (ReconcileRow c in input.cashcaval)
-        if (!used.contains(c)) -c.amount,
+        if (!used.contains(c) && settled(c).abs() >= input.unit) -settled(c),
       // The entry that stays of a duplicate without a bank row has no bank row either.
       for (ReconcileCandidate p in of(ReconcileKind.duplicate))
         if (!p.hasBankRow) -p.rows.last.amount,

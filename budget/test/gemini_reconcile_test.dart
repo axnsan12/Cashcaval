@@ -13,6 +13,7 @@ import 'package:budget/struct/external/geminiSuggestionStore.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/external/matching.dart' show amountDiffersPass;
+import 'package:budget/struct/external/reconcile.dart' show BalanceCheck, loadBalanceCheck;
 import 'package:budget/struct/external/reconcilePairs.dart';
 import 'package:budget/pages/external/geminiReconcileFlow.dart';
 import 'package:budget/struct/gemini/digitMask.dart';
@@ -675,6 +676,22 @@ void main() {
       expect(all, isNot(contains(DateTime.now().year.toString())));
       expect(all, isNot(contains("49.90")));
       expect(reconcileRequestLeaks(request, input.knownNames), isEmpty);
+    });
+
+    test('the difference leaves out what the user entered after the last balance', () async {
+      await f.notify([MatchingFixture.row(daysAgo(20), -12.50, "MONTHLY CARD FEE")]);
+      await f.db.externalAccountsDao.saveReading(
+          accountPk: f.accountPk, amount: -12.50, referenceDate: daysAgo(10));
+      await f.cashcaval("later", "Parking", -40, daysAgo(5));
+      ExternalAccount account = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
+      ReconcileInput input = await loadReconcileInput(f.db, account);
+      expect(input.difference, closeTo(27.50, 1e-9));
+      expect(input.newer, {"t:later": -40});
+      BalanceCheck check = (await loadBalanceCheck(f.db, account)).check;
+      ReconcileOutcome outcome = reconcileOutcome(reconcileCandidates(input), const {}, input);
+      expect(outcome.difference, closeTo(-12.50, 1e-9));
+      expect(outcome.difference, closeTo(check.differenceToExplain, 1e-9));
+      expect([outcome.breakdown.missing.amount, outcome.breakdown.extra.count], [-12.50, 0]);
     });
 
     test('nothing is written before a confirmation, and a confirmed link writes the decision with the note', () async {
