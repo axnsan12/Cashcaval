@@ -292,6 +292,11 @@ class CategoryEntry extends StatelessWidget {
                           height: 1,
                         ),
                         Row(
+                          // A share on two lines keeps the count beside its
+                          // first line.
+                          crossAxisAlignment: categoryBudgetLimit == null
+                              ? CrossAxisAlignment.start
+                              : CrossAxisAlignment.center,
                           children: [
                             Expanded(
                               child: categoryBudgetLimit != null
@@ -343,13 +348,19 @@ class CategoryEntry extends StatelessWidget {
                                                   : getPercentageAfterText!(
                                                       categorySpent));
 
-                                      return TextFont(
-                                        text: text,
-                                        fontSize: 14,
-                                        textColor: selected
-                                            ? getColor(context, "black")
-                                                .withOpacity(0.4)
-                                            : getColor(context, "textLight"),
+                                      return Padding(
+                                        padding:
+                                            const EdgeInsetsDirectional.only(
+                                                end: 10),
+                                        child: TextFont(
+                                          text: text,
+                                          fontSize: 14,
+                                          maxLines: 2,
+                                          textColor: selected
+                                              ? getColor(context, "black")
+                                                  .withOpacity(0.4)
+                                              : getColor(context, "textLight"),
+                                        ),
                                       );
                                     }),
                             ),

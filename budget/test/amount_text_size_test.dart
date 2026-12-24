@@ -10,6 +10,7 @@ import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
 import 'package:budget/widgets/walletEntry.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -259,6 +260,49 @@ void main() {
       if (textScale <= 1.3) expect(lineOf("short"), closeTo(0, 2));
       // Five digits share the line of the name at the normal text size.
       if (textScale <= 1) expect(lineOf("long"), closeTo(0, 2));
+    });
+  }
+
+  for (double textScale in textScales) {
+    testWidgets("a category's share stays apart from its count at text scale $textScale",
+        (tester) async {
+      await openReviewFixture(tester);
+      await pumpAndPush(
+        tester,
+        Scaffold(
+          body: ListView(children: [
+            CategoryEntry(
+              category: TransactionCategory(
+                categoryPk: "food",
+                name: "Food",
+                dateCreated: DateTime(2026),
+                order: 0,
+                income: false,
+                archived: false,
+              ),
+              transactionCount: 1,
+              categorySpent: -98.5,
+              totalSpent: -98.5,
+              onTap: (_, __) {},
+              selected: false,
+              allSelected: true,
+              showIncomeExpenseIcons: true,
+              getPercentageAfterText: (_) => "of outgoing",
+            ),
+          ]),
+        ),
+        textScale: textScale,
+        size: const Size(360, 900),
+      );
+      expect(tester.takeException(), isNull);
+      Finder share = find.text("100% of outgoing");
+      Rect count = tester.getRect(find.text("1 transaction"));
+      expect(count.left - tester.getRect(share).right, greaterThanOrEqualTo(9.5));
+      expect(count.top, closeTo(tester.getRect(share).top, 0.5));
+      // The whole share shows, on a second line when it doesn't fit on one.
+      RenderParagraph paragraph = tester.renderObject(
+          find.descendant(of: share, matching: find.byType(RichText)));
+      expect(paragraph.didExceedMaxLines, isFalse);
     });
   }
 
