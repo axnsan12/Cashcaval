@@ -302,6 +302,12 @@ class ScanTemplate implements ScanRowReader {
     int? mcc;
     RegExpMatch? cm = _fields["mcc"]?.firstMatch(joined);
     if (cm != null) mcc = int.tryParse(_group(cm, "mcc") ?? "");
+    // The tag is the same in every app, so a pattern that takes it for a part of the merchant does no harm.
+    mcc ??= readScanMcc(joined);
+    if (merchant != null && readScanMcc(merchant) != null) {
+      merchant = withoutScanMcc(merchant);
+      if (merchant.isEmpty) merchant = null;
+    }
 
     ExternalRowStatus status = ExternalRowStatus.booked;
     RegExpMatch? sm = _fields["status"]?.firstMatch(joined);
@@ -408,7 +414,7 @@ class ScanDisagreement {
 
 // Runs `template` on the sample rows and compares each with what Gemini said it is. Returns every
 // field that disagrees: the row's kind, then its date, amount, currency, merchant and status. A
-// date is compared by day, an amount to half a minor unit.
+// date is compared by day, an amount to half a minor unit, and a merchant without its category code.
 List<ScanDisagreement> checkScanTemplate(
   ScanTemplate template,
   List<List<String>> samples,
@@ -460,7 +466,7 @@ List<ScanDisagreement> checkScanTemplate(
           index: i, field: "currency", expected: want.currency!, actual: f.currency ?? "none"));
     }
     if (want.merchant != null &&
-        foldScanText(f.merchant ?? "") != foldScanText(want.merchant!)) {
+        foldScanText(withoutScanMcc(f.merchant ?? "")) != foldScanText(withoutScanMcc(want.merchant!))) {
       out.add(ScanDisagreement(
           index: i, field: "merchant", expected: want.merchant!, actual: f.merchant ?? "none"));
     }

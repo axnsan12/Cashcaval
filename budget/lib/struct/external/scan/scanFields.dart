@@ -267,6 +267,59 @@ ScanAmount? readScanAmount(String text, {int textIndex = 0}) {
   );
 }
 
+final RegExp _pieceSeparator = RegExp(r'\n|,\s+|;\s*| · | • | \| ');
+
+// Splits a text that names a whole payment, such as "Corner Shop, -12.34 RON, 23 dec. 2026", into its
+// amount, its date and the words around them. Returns null unless the text holds both an amount with a
+// currency and a date, because either one alone also appears in a merchant's name or a message.
+List<String>? splitScanPayment(String text, DateTime today, {bool dayFirst = true}) {
+  List<(int, int)> pieces = [];
+  int start = 0;
+  for (RegExpMatch cut in _pieceSeparator.allMatches(text)) {
+    pieces.add((start, cut.start));
+    start = cut.end;
+  }
+  pieces.add((start, text.length));
+
+  List<String> out = [];
+  // Where the words that are neither the amount nor the date begin.
+  int? words;
+  int wordsEnd = 0;
+  void closeWords() {
+    if (words != null && wordsEnd > words!) out.add(text.substring(words!, wordsEnd));
+    words = null;
+  }
+
+  bool amount = false;
+  bool date = false;
+  for (int i = 0; i < pieces.length;) {
+    int taken = 0;
+    if (!amount && readScanAmount(text.substring(pieces[i].$1, pieces[i].$2))?.currency != null) {
+      amount = true;
+      taken = 1;
+    }
+    // A date can hold commas of its own, as in "Wed, Dec 23, 2026, 18:42".
+    for (int n = 4; n > 0 && taken == 0 && !date; n--) {
+      if (i + n > pieces.length) continue;
+      String run = text.substring(pieces[i].$1, pieces[i + n - 1].$2);
+      if (readScanDate(run, today, dayFirst: dayFirst, wholeText: true) != null) taken = n;
+    }
+    if (taken == 0) {
+      words ??= pieces[i].$1;
+      wordsEnd = pieces[i].$2;
+      i++;
+      continue;
+    }
+    closeWords();
+    String found = text.substring(pieces[i].$1, pieces[i + taken - 1].$2);
+    if (readScanAmount(found) == null) date = true;
+    out.add(found);
+    i += taken;
+  }
+  closeWords();
+  return amount && date ? out : null;
+}
+
 final RegExp _balanceLabel =
     RegExp(r'^(sold(?:ul)?(?: disponibil| curent)?|balance|available(?: balance| credit)?|disponibil|credit disponibil)\s*[:\-]?\s*', caseSensitive: false);
 
@@ -310,6 +363,19 @@ final RegExp _mccPattern = RegExp(r'\bMCC\s*[=:]?\s*(\d{4})\b', caseSensitive: f
 int? readScanMcc(String text) {
   RegExpMatch? m = _mccPattern.firstMatch(text);
   return m == null ? null : int.parse(m[1]!);
+}
+
+final RegExp _bracketedMcc =
+    RegExp(r'\s*\(\s*MCC\s*[=:]?\s*\d{4}\b(?:[^()]|\([^()]*\))*\)\s*', caseSensitive: false);
+
+// Returns `text` without its merchant category code: without the brackets that hold the code and its
+// description, or else without everything from the code on. "Corner Shop (MCC=5411 Grocery Stores)" gives
+// "Corner Shop", and a text that only names the code gives an empty one.
+String withoutScanMcc(String text) {
+  String rest = text.replaceFirst(_bracketedMcc, " ");
+  RegExpMatch? open = _mccPattern.firstMatch(rest);
+  if (open != null) rest = rest.substring(0, open.start);
+  return rest.replaceAll(RegExp(r'[\s(\[,;:·|-]+$'), "").trim();
 }
 
 // Returns whether a text is only a card number's tail, such as "•• 1234" or "**** 1234".

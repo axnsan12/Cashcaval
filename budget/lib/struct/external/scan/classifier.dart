@@ -154,6 +154,9 @@ List<String> scanRowTexts(ScanNode row) {
   return out;
 }
 
+// A bracket that the text opens and doesn't close.
+final RegExp _openBracket = RegExp(r'\([^)]*$');
+
 // The rules by shape, the same for every app.
 class GenericScanRowReader implements ScanRowReader {
   const GenericScanRowReader();
@@ -161,8 +164,21 @@ class GenericScanRowReader implements ScanRowReader {
   @override
   ScanListHint? get listHint => null;
 
+  // Some apps join a payment's amount and date in one text, which is read as if its parts were texts of
+  // their own. The row keeps the app's texts: they identify it, and a template reads them.
   @override
   ScanRow readRow(List<String> texts, ScanContext context, {int? top}) {
+    if (texts.any((t) => readScanAmount(t) != null)) return _readTexts(texts, context, top);
+    List<String> parts = [
+      for (String t in texts)
+        ...splitScanPayment(t, context.today, dayFirst: context.dayFirst) ?? [t],
+    ];
+    ScanRow row = _readTexts(parts, context, top);
+    if (parts.length == texts.length) return row;
+    return ScanRow(texts: texts, kind: row.kind, fields: row.fields, reason: row.reason, top: top);
+  }
+
+  ScanRow _readTexts(List<String> texts, ScanContext context, int? top) {
     if (texts.isEmpty) return ScanRow(texts: texts, kind: ScanRowKind.noise, top: top);
 
     List<ScanDate?> dates = [
@@ -285,6 +301,8 @@ class GenericScanRowReader implements ScanRowReader {
     int? mcc;
     ExternalRowStatus status = ExternalRowStatus.booked;
     String? dateText;
+    // The texts without the merchant category code.
+    List<String> words = [...texts];
     for (int i = 0; i < texts.length; i++) {
       if (used.contains(i)) continue;
       if (dates[i] != null) {
@@ -298,7 +316,16 @@ class GenericScanRowReader implements ScanRowReader {
       int? tag = readScanMcc(texts[i]);
       if (tag != null) {
         mcc = tag;
-        used.add(i);
+        words[i] = withoutScanMcc(texts[i]);
+        if (words[i].isEmpty) used.add(i);
+        // A comma in the code's description splits it from its closing bracket.
+        if (_openBracket.hasMatch(texts[i])) {
+          int close = texts.indexWhere((t) => t.contains(")"), i + 1);
+          for (int j = i + 1; j <= close && dates[j] == null && amounts[j] == null; j++) {
+            used.add(j);
+            words[j] = "";
+          }
+        }
         continue;
       }
       ExternalRowStatus? stated = scanStatusOf(texts[i]);
@@ -312,13 +339,13 @@ class GenericScanRowReader implements ScanRowReader {
 
     List<String> rest = [
       for (int i = 0; i < texts.length; i++)
-        if (!used.contains(i)) texts[i],
+        if (!used.contains(i)) words[i],
     ];
     int merchantAt = rest.indexWhere((t) => t.contains(RegExp(r'\p{L}', unicode: true)));
     String? merchant = merchantAt == -1 ? null : rest[merchantAt];
     if (merchantAt != -1) rest.removeAt(merchantAt);
 
-    bool credit = !main.explicitSign && texts.any(hasCreditWord);
+    bool credit = !main.explicitSign && words.any(hasCreditWord);
     double signed = main.explicitSign ? main.signed : (credit ? main.value : -main.value);
     double? originalSigned = original == null
         ? null

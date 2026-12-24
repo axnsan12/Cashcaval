@@ -44,6 +44,31 @@ ScanSnapshot listScreen(
   );
 }
 
+// A PIN pad: ten digits and two keys with a description, as buttons of one container that doesn't scroll.
+ScanSnapshot pinPadScreen(int sequence, {String package = "ro.example.meridian"}) => ScanSnapshot(
+      sequence: sequence,
+      timeMs: DateTime(2026, 12, 14, 10).millisecondsSinceEpoch + sequence * 1000,
+      package: package,
+      root: ScanNode(children: [
+        for (String key in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "Fingerprint", "0", "Delete"])
+          ScanNode(cls: "android.view.View", children: [label(key), ScanNode(cls: "android.widget.Button")]),
+      ]),
+    );
+
+// A scrollable list whose rows are buttons with one content description each, as a Compose app builds
+// them. The list has no view id.
+ScanSnapshot describedScreen(int sequence, List<String> rows, {String package = "ro.example.meridian"}) =>
+    ScanSnapshot(
+      sequence: sequence,
+      timeMs: DateTime(2026, 12, 14, 10).millisecondsSinceEpoch + sequence * 1000,
+      package: package,
+      root: ScanNode(children: [
+        ScanNode(cls: "android.view.View", scrollable: true, children: [
+          for (String row in rows) ScanNode(cls: "android.widget.Button", description: row),
+        ]),
+      ]),
+    );
+
 // The scan's context: the app runs on 14 December 2026, for an account in lei.
 ScanContext testScanContext({String? accountCurrency = "ron"}) =>
     ScanContext(today: DateTime(2026, 12, 14), accountCurrency: accountCurrency);

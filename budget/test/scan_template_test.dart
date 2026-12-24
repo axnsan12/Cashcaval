@@ -56,6 +56,29 @@ void main() {
     expect(t.readRow(["Lidl", "Kaufland 22", "9.50 RON"], context).fields!.merchant, isNull);
   });
 
+  test("leaves the merchant category code out of the merchant, whatever the patterns say", () {
+    ScanTemplate t = ScanTemplate(fields: {
+      "amount": r"(?<sign>[-+])(?<amount>[\d.]+) (?<currency>[A-Z]{3})",
+      "date": r"(?<date>\d+ [^\d\s]+ \d{4})$",
+      "merchant": r"^(?<merchant>[^|]+)",
+    }, decimalSeparator: ".");
+    List<String> texts = ["Corner Shop (MCC=5411 Grocery Stores)", "-9.50 RON, 13 dec. 2026"];
+    ScanFields f = t.readRow(texts, context).fields!;
+    expect(f.merchant, "Corner Shop");
+    expect(f.mcc, 5411);
+    for (String merchant in ["Corner Shop", texts.first]) {
+      expect(
+        checkScanTemplate(
+          t,
+          [texts],
+          [ExpectedScanRow(index: 0, kind: "transaction", amount: -9.5, currency: "RON", merchant: merchant)],
+          context,
+        ),
+        isEmpty,
+      );
+    }
+  });
+
   test("reads signs, sign words, void statuses and the decimal separator", () {
     ScanTemplate t = meridianTemplate();
     expect(t.readRow(["Shop", "12 dec", "+1,234.50 RON"], context).fields!.amount, 1234.5);

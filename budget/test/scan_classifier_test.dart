@@ -61,6 +61,34 @@ void main() {
     });
   });
 
+  group("a payment in one text", () {
+    test("is split into its words, its amount and its date", () {
+      expect(splitScanPayment("-12.34 RON, 13 dec. 2026", today), ["-12.34 RON", "13 dec. 2026"]);
+      expect(splitScanPayment("Corner Shop, 12,34 RON, 13 dec. 2026", today),
+          ["Corner Shop", "12,34 RON", "13 dec. 2026"]);
+      // Commas of the merchant and of the date stay where they are.
+      expect(splitScanPayment("Example SRL, Cluj, Sun, Dec 13, 2026, 18:42, -5.00 EUR, Pending", today),
+          ["Example SRL, Cluj", "Sun, Dec 13, 2026, 18:42", "-5.00 EUR", "Pending"]);
+      expect(splitScanPayment("13.12.2026 · 45 lei", today), ["13.12.2026", "45 lei"]);
+    });
+
+    test("needs both an amount with a currency and a date", () {
+      expect(splitScanPayment("Corner Shop, 12.34 RON", today), isNull);
+      expect(splitScanPayment("Invoice, 13 dec. 2026", today), isNull);
+      expect(splitScanPayment("Table 4, 12.34, 13 dec. 2026", today), isNull);
+      expect(splitScanPayment("Win 100 RON, until 31 dec. 2026", today), isNull);
+      expect(splitScanPayment("-12.34 RON", today), isNull);
+    });
+  });
+
+  test("a text loses its merchant category code and keeps the merchant", () {
+    expect(withoutScanMcc("Corner Shop (MCC=5411 Grocery Stores)"), "Corner Shop");
+    expect(withoutScanMcc("Corner Shop (MCC=4812 Phones (mobile)) Cluj"), "Corner Shop Cluj");
+    expect(withoutScanMcc("Corner Shop (MCC=5814 Fast Food"), "Corner Shop");
+    expect(withoutScanMcc("Corner Shop · MCC 5411"), "Corner Shop");
+    expect(withoutScanMcc("MCC=5411 Grocery Stores"), "");
+  });
+
   group("classifier", () {
     ScanClassifier classifier() => ScanClassifier(context: testScanContext());
 
@@ -268,6 +296,31 @@ void main() {
       ScreenReading r = classifier().classify(s);
       expect(r.transactions.length, 2);
       expect(r.transactions.first.fields!.merchant, "Cafe Luna");
+    });
+
+    test("reads rows that join the amount and the date, and the merchant next to its MCC", () {
+      ScreenReading r = classifier().classify(describedScreen(1, [
+        "Corner Shop (MCC=5411 Grocery Stores), -12.34 RON, 13 dec. 2026",
+        "Burger Place 12 (MCC=5814 Fast Food, Restaurants), -45.00 RON, 13 dec. 2026",
+        "Books & Co, +99.90 RON, 12 dec. 2026",
+        "Taxi   *Trip (MCC=4121 Taxicabs/Limousines), -1,023.50 RON, 2 noi. 2026",
+      ]));
+      expect(r.verdict, ScanScreenVerdict.transactionList);
+      expect(r.rejected, isEmpty);
+      List<ScanFields> f = [for (ScanRow row in r.transactions) row.fields!];
+      expect(f.map((e) => e.merchant), ["Corner Shop", "Burger Place 12", "Books & Co", "Taxi   *Trip"]);
+      expect(f.map((e) => e.amount), [-12.34, -45, 99.9, -1023.5]);
+      expect(f.map((e) => e.date), [
+        DateTime(2026, 12, 13),
+        DateTime(2026, 12, 13),
+        DateTime(2026, 12, 12),
+        DateTime(2026, 11, 2),
+      ]);
+      expect(f.map((e) => e.mcc), [5411, 5814, null, 4121]);
+      expect(f.map((e) => e.note), everyElement(isNull));
+      // The row keeps the texts of the app.
+      expect(r.transactions.first.texts,
+          ["Corner Shop (MCC=5411 Grocery Stores)", "-12.34 RON, 13 dec. 2026"]);
     });
 
     test("a list whose heading scrolled away stays a transaction list", () {

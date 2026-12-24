@@ -587,8 +587,9 @@ down and back up. Then:
    scrolls out before its rows.
 3. **Fields by shape**, in code and the same for every app: an amount with a sign and a currency
    code or symbol, dates (numeric, Romanian and English month names, relative words), an
-   `MCC=NNNN` tag, status words ("Pending", "În procesare"). The first remaining text is the
-   merchant. Rows whose currency is not a known code or symbol are dropped, which keeps prices on
+   `MCC=NNNN` tag, status words ("Pending", "În procesare"). A text that joins an amount and a date,
+   such as "-12.34 RON, 23 dec. 2026", is read as its parts. The first remaining text is the
+   merchant, without the brackets that hold its MCC. Rows whose currency is not a known code or symbol are dropped, which keeps prices on
    non-transaction screens out.
 4. **The account header** (account name, IBAN, balance) is not a transaction. Its balance becomes an
    `appScreen` balance, shown in the balance history with the user's readings (EA-40): "Available
@@ -639,7 +640,8 @@ user's data, only to describe the app's row format:
    so plainly (§5.9).
 7. A template is a pattern per field, not one pattern per row: each of amount, original amount, date,
    merchant, note, status, MCC and balance after has its own expression with named groups, matched
-   against the texts of a row joined with " | ". The self-check compares the captured date text, not
+   against the texts of a row joined with " | ". An `MCC=NNNN` tag is left out of the merchant whatever
+   the pattern takes. The self-check compares the captured date text, not
    a parsed date, because masked digits make impossible dates. The repair round is a second request
    and goes through the Ask Gemini sheet like the first, so every call to Gemini starts with the
    user's tap on Send.
