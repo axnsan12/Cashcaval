@@ -153,6 +153,9 @@ class NoteLabels extends ChangeNotifier {
   String _lastText = "";
   bool _touched = false;
   bool _focused = false;
+  // Whether the keyboard closed while the note kept its focus, and nothing was typed since.
+  bool _keyboardClosed = false;
+  late TextSelection _lastSelection = noteController.selection;
   bool _disposed = false;
 
   HashtagDraft draftOf(LabelKind kind) => _kinds[kind]!.draft;
@@ -326,15 +329,31 @@ class NoteLabels extends ChangeNotifier {
   }
 
   // Tells whether the note box has the focus. The word under the caret is not applied while it
-  // has, and it is applied once the focus leaves.
+  // has, unless the keyboard closes, and it is applied once the focus leaves.
   void setNoteFocused(bool focused) {
     if (_focused == focused) return;
     _focused = focused;
+    _keyboardClosed = false;
+    _reconcile();
+  }
+
+  // Tells that the keyboard opened or closed under the focused note. Closing it applies the word under
+  // the caret, like a space typed after it, and leaves the text and the caret alone. The word is open
+  // again once the keyboard is back, or once the user types or moves the caret without it.
+  void setKeyboardShown(bool shown) {
+    bool closed = _focused && !shown;
+    if (_keyboardClosed == closed) return;
+    _keyboardClosed = closed;
     _reconcile();
   }
 
   void _onNoteChanged() {
     String text = noteController.text;
+    TextSelection selection = noteController.selection;
+    if (!_writing && (text != _lastText || selection != _lastSelection)) {
+      _keyboardClosed = false;
+    }
+    _lastSelection = selection;
     if (text != _lastText) {
       _lastText = text;
       _touched = true;
@@ -345,7 +364,8 @@ class NoteLabels extends ChangeNotifier {
 
   int? get _caret {
     TextSelection selection = noteController.selection;
-    if (!_focused || !selection.isValid || !selection.isCollapsed) return null;
+    if (!_focused || _keyboardClosed) return null;
+    if (!selection.isValid || !selection.isCollapsed) return null;
     return selection.baseOffset;
   }
 

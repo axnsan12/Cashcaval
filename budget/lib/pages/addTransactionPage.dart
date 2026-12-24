@@ -5406,7 +5406,8 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
           getPlatform() == PlatformOS.isIOS ? 8 : 15),
       child: Column(
         children: [
-          Focus(
+          NoteLabelsFocus(
+            labels: widget.labels,
             child: TextInput(
               // Allow the user to edit the notes and scroll freely
               // they have a check button to finish editing
@@ -5427,7 +5428,6 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
               },
             ),
             onFocusChange: (hasFocus) {
-              widget.labels?.setNoteFocused(hasFocus);
               if (hasFocus == false && notesInputFocused == true) {
                 notesInputFocused = false;
                 widget.setNotesInputFocused(false);

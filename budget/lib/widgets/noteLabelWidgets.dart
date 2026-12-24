@@ -1,3 +1,5 @@
+import 'dart:ui' show FlutterView;
+
 import 'package:budget/colors.dart';
 import 'package:budget/pages/editLabelsPage.dart';
 import 'package:budget/struct/hashtags.dart';
@@ -265,6 +267,70 @@ class NewLabelChip extends StatelessWidget {
       ),
     );
   }
+}
+
+// Wraps the text field of a note, and tells `labels` when the field gets or loses the focus and when the
+// keyboard opens or closes under it. The keyboard's own hide button and Android's back gesture close
+// it and leave the focus in the field.
+class NoteLabelsFocus extends StatefulWidget {
+  const NoteLabelsFocus({
+    required this.labels,
+    required this.child,
+    this.onFocusChange,
+    super.key,
+  });
+
+  final NoteLabels? labels;
+  final ValueChanged<bool>? onFocusChange;
+  final Widget child;
+
+  @override
+  State<NoteLabelsFocus> createState() => _NoteLabelsFocusState();
+}
+
+class _NoteLabelsFocusState extends State<NoteLabelsFocus>
+    with WidgetsBindingObserver {
+  late FlutterView view;
+  bool focused = false;
+  bool keyboardShown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    view = View.of(context);
+    keyboardShown = view.viewInsets.bottom > 0;
+  }
+
+  // A floating or hardware keyboard leaves no inset, so nothing changes here while the user types on it.
+  @override
+  void didChangeMetrics() {
+    bool shown = view.viewInsets.bottom > 0;
+    if (shown == keyboardShown) return;
+    keyboardShown = shown;
+    if (focused) widget.labels?.setKeyboardShown(shown);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    onFocusChange: (hasFocus) {
+      focused = hasFocus;
+      widget.labels?.setNoteFocused(hasFocus);
+      widget.onFocusChange?.call(hasFocus);
+    },
+    child: widget.child,
+  );
 }
 
 // The chips under the note (§4.3): a dashed one for a word that can become a new tag or person, an

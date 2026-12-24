@@ -444,6 +444,12 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // Shows the keyboard, or closes it, without touching the focus.
+  Future<void> showKeyboard(WidgetTester tester, bool shown) async {
+    tester.view.viewInsets = FakeViewPadding(bottom: shown ? 300 : 0);
+    await settle(tester);
+  }
+
   // Types `text` with the caret after it.
   Future<void> typeIn(WidgetTester tester, Finder field, String text) async {
     await tester.enterText(field, text);
@@ -709,6 +715,65 @@ void main() {
       [people.last.personPk],
     );
     expect(tester.takeException(), isNull);
+  });
+
+  group('closing the keyboard', () {
+    testWidgets('selects the tag of the word under the caret, and keeps the text, the caret and the focus',
+        (tester) async {
+      FinanceDatabase db = await openTestDatabase(tester);
+      await seedLabels(db, tester);
+      await openLunch(tester, db);
+      await tester.showKeyboard(noteField());
+      await showKeyboard(tester, true);
+      await typeIn(tester, noteField(), "Lunch #road trip");
+      TextEditingController note = tester.widget<TextField>(noteField()).controller!;
+      TextSelection caret = note.selection;
+      expect(labelsOfPage(tester).selectedPks(LabelKind.tag), isEmpty);
+      await showKeyboard(tester, false);
+      expect(labelsOfPage(tester).selectedPks(LabelKind.tag), ["t-road"]);
+      expect(note.text, "Lunch #road trip");
+      expect(note.selection, caret);
+      expect(tester.widget<EditableText>(
+        find.descendant(of: noteField(), matching: find.byType(EditableText)),
+      ).focusNode.hasFocus, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (double scale in [1.0, 1.3]) {
+      testWidgets('offers the create chip, and typing on takes it back (scale $scale)', (tester) async {
+        FinanceDatabase db = await openTestDatabase(tester);
+        await seedLabels(db, tester);
+        await openLunch(tester, db, textScale: scale, width: 360);
+        await tester.showKeyboard(noteField());
+        await showKeyboard(tester, true);
+        await typeIn(tester, noteField(), "Snack @zoe");
+        Finder chip = find.byKey(const ValueKey("create-chip-person-zoe"));
+        expect(chip, findsNothing);
+        await showKeyboard(tester, false);
+        expect(chip, findsOneWidget);
+        expect(tester.getRect(chip).right, lessThanOrEqualTo(360));
+        await showKeyboard(tester, true);
+        await typeIn(tester, noteField(), "Snack @zoey");
+        expect(find.byType(NoteHashtagChips), findsOneWidget);
+        expect(find.textContaining("+ @"), findsNothing);
+        await showKeyboard(tester, false);
+        expect(find.text("+ @zoey"), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('a keyboard without an inset leaves the word open while the user types', (tester) async {
+      FinanceDatabase db = await openTestDatabase(tester);
+      await seedLabels(db, tester);
+      await openLunch(tester, db);
+      await tester.showKeyboard(noteField());
+      await typeIn(tester, noteField(), "Lunch #fuel");
+      // Turning the screen changes the metrics and not the keyboard.
+      tester.view.physicalSize = const Size(2400, 1000);
+      await settle(tester);
+      expect(labelsOfPage(tester).selectedPks(LabelKind.tag), isEmpty);
+      expect(labelsOfPage(tester).caretQuery?.query, "fuel");
+    });
   });
 
   testWidgets('the tags sheet lists the tags A to Z and starts right under its count', (tester) async {
@@ -1059,6 +1124,46 @@ void main() {
         unorderedEquals(["t-fuel", "t-road", pk]),
       );
       expect(await dbRun(tester, () => db.select(db.tags).get()), hasLength(4));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('closing the keyboard applies the last word of the shared note and of an item', (tester) async {
+      FinanceDatabase db = await openTestDatabase(tester);
+      CompositeDraft draft = await openTagged(db, tester);
+      Finder shared = find.descendant(
+        of: find.byType(TransactionNotesTextInput),
+        matching: find.byType(TextField),
+      );
+      await tester.ensureVisible(shared);
+      await tester.showKeyboard(shared);
+      await showKeyboard(tester, true);
+      await typeIn(tester, shared, "Mall run @dan");
+      expect(draft.items.map((i) => i.personPks), [<String>[], <String>[]]);
+      await showKeyboard(tester, false);
+      expect(draft.items.map((i) => i.personPks), [
+        ["p-dan"],
+        ["p-dan"],
+      ]);
+
+      await tester.ensureVisible(find.text("Jacket"));
+      await settle(tester);
+      await tester.tap(find.text("Jacket"));
+      await settle(tester);
+      Finder sheet = find.byType(CompositeItemSheet);
+      Finder note = find.descendant(
+        of: find.descendant(of: sheet, matching: find.byType(NoteLabelsFocus)),
+        matching: find.byType(TextField),
+      );
+      await tester.ensureVisible(note);
+      await tester.showKeyboard(note);
+      await showKeyboard(tester, true);
+      await typeIn(tester, note, "Zip broke @maria");
+      NoteLabels labels = tester
+          .widget<NoteLabelRow>(find.descendant(of: sheet, matching: find.byType(NoteLabelRow)).first)
+          .labels;
+      expect(labels.selectedPks(LabelKind.person), ["p-dan"]);
+      await showKeyboard(tester, false);
+      expect(labels.selectedPks(LabelKind.person), ["p-dan", "p-maria"]);
       expect(tester.takeException(), isNull);
     });
 

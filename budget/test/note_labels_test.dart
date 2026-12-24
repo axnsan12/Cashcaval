@@ -285,6 +285,69 @@ void main() {
     expect(labels.dismissedKeys(LabelKind.tag), {"kfc"});
   });
 
+  group('closing the keyboard', () {
+    test('selects the label of the word under the caret, and leaves the text and the caret', () {
+      var (controller, labels) = open();
+      type(controller, labels, "Lunch #road trip");
+      expect(labels.selectedPks(LabelKind.tag), isEmpty);
+      TextEditingValue before = controller.value;
+      labels.setKeyboardShown(false);
+      expect(labels.selectedPks(LabelKind.tag), ["t-road"]);
+      expect(controller.value, before);
+      expect(labels.caretQuery, isNull);
+    });
+
+    test('offers the create chip for an unknown name', () {
+      var (controller, labels) = open();
+      type(controller, labels, "Lunch @zoe");
+      expect(labels.readoutOf(LabelKind.person).createChips, isEmpty);
+      labels.setKeyboardShown(false);
+      expect(labels.readoutOf(LabelKind.person).createChips.single.key, "zoe");
+    });
+
+    test('typing on in the same word opens it again, with and without the keyboard', () {
+      for (bool shown in [true, false]) {
+        var (controller, labels) = open();
+        type(controller, labels, "Lunch @dan");
+        labels.setKeyboardShown(false);
+        expect(labels.selectedPks(LabelKind.person), ["p-dan"]);
+        if (shown) {
+          labels.setKeyboardShown(true);
+          // The keyboard alone takes nothing back, and the bar has the word again.
+          expect(labels.selectedPks(LabelKind.person), ["p-dan"]);
+          expect(labels.caretQuery?.query, "dan");
+        }
+        type(controller, labels, "Lunch @dani");
+        expect(labels.selectedPks(LabelKind.person), isEmpty);
+        expect(labels.readoutOf(LabelKind.person).createChips, isEmpty);
+        type(controller, labels, "Lunch @dani ");
+        expect(labels.readoutOf(LabelKind.person).createChips.single.key, "dani");
+      }
+    });
+
+    test('keeps the word applied while the keyboard only finishes its composing text', () {
+      var (controller, labels) = open();
+      labels.setNoteFocused(true);
+      controller.value = const TextEditingValue(
+        text: "Lunch @dan",
+        selection: TextSelection.collapsed(offset: 10),
+        composing: TextRange(start: 6, end: 10),
+      );
+      labels.setKeyboardShown(false);
+      controller.value = controller.value.copyWith(composing: TextRange.empty);
+      expect(labels.selectedPks(LabelKind.person), ["p-dan"]);
+      expect(labels.caretQuery, isNull);
+    });
+
+    test('does nothing to a note that was not edited, or that has no focus', () {
+      var (_, labels) = open(text: "Lunch #road trip");
+      labels.setKeyboardShown(false);
+      labels.setNoteFocused(true);
+      labels.setKeyboardShown(false);
+      expect(labels.selectedPks(LabelKind.tag), isEmpty);
+    });
+  });
+
   test('a tag that the words selected stays selected under a new name', () {
     var (controller, labels) = open();
     type(controller, labels, "Lunch #road trip ");

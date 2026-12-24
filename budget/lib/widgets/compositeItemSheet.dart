@@ -453,8 +453,8 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
           if (!item.isTransfer) ...expenseFields(wallets),
           if (item.isTransfer) ...transferFields(wallets),
           SizedBox(height: 12),
-          Focus(
-            onFocusChange: noteLabels.setNoteFocused,
+          NoteLabelsFocus(
+            labels: noteLabels,
             child: TextInput(
               labelText: "notes-placeholder".tr(),
               controller: noteController,

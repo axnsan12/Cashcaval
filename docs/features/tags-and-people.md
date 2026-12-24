@@ -212,8 +212,14 @@ people (TP-08). The bar is hidden when nothing matches and the user keeps typing
 
 **Committed tokens**: the word under the caret is never applied while it is being typed, so `#k`, `#kf`,
 `#kfc` do not select a tag named "k" along the way. A token is applied when the caret leaves it (a space,
-a newline or punctuation typed after it, a tap elsewhere, the field losing focus) or when a suggestion is
-tapped.
+a newline or punctuation typed after it, a tap elsewhere, the field losing focus), when the keyboard closes,
+or when a suggestion is tapped.
+
+**Closing the keyboard** with its hide button or Android's back gesture leaves the focus and the caret in the
+note. It applies the word under the caret as a space would, and writes nothing. When the keyboard opens again,
+the user can go on typing in the same word: the word is open again, so a tag that only its first letters
+named is unselected. A floating or hardware keyboard takes no room on the screen, so nothing closes
+while the user types on it.
 
 A committed token that matches a tag or person is drawn in the accent colour inside the notes box (TP-09), so
 the user sees what was read. A dismissed token and a token that matches nothing stay plain text.
@@ -667,7 +673,8 @@ The add and edit pages keep, per kind:
 
 On every change of the note, `reconcile(draft, text, caret)`:
 
-1. `tokens = match(findHashtags(text))`, without the caret's token.
+1. `tokens = match(findHashtags(text))`, without the caret's token. There is no caret while the note has
+   no focus, and after the keyboard closed until it opens again or the user types.
 2. For each token with a tag T:
    - if its key is in `dismissed`, nothing;
    - else if T is archived, a chip "archived", nothing selected;
