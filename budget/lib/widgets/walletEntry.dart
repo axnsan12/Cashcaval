@@ -262,7 +262,7 @@ class WalletEntryRow extends StatelessWidget {
                       padding: const EdgeInsetsDirectional.only(end: 5),
                       child: BalanceMismatchMark(
                         walletPk: walletWithDetails.wallet.walletPk,
-                        size: 18,
+                        fontSize: 18,
                       ),
                     ),
                   AmountAccount(

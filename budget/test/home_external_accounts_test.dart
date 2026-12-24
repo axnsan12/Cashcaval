@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show getWordedDateShort;
 import 'package:budget/pages/addButton.dart';
@@ -8,13 +11,14 @@ import 'package:budget/pages/external/linkExternalAccountSheet.dart';
 import 'package:budget/pages/homePage/homeExternalData.dart';
 import 'package:budget/pages/homePage/homePageExternalAccounts.dart';
 import 'package:budget/pages/homePage/homePageReviewQueue.dart';
+import 'package:budget/pages/homePage/homePageWalletList.dart';
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/accountCard.dart';
 import 'package:budget/widgets/walletEntry.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/rendering.dart' show RenderParagraph, RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
@@ -430,6 +434,76 @@ void main() {
       expect(label.left, greaterThanOrEqualTo(link.left + 6));
       expect(label.right, lessThanOrEqualTo(link.right - 6));
       expect(label.bottom, lessThanOrEqualTo(link.bottom));
+    });
+  }
+
+  // 0.72 is 85 % in the app on top of 85 % in the system.
+  for (double textScale in [0.72, 0.85, 1.0, 1.3, 1.5]) {
+    testWidgets('the mark of a wrong balance lines up with the amount at text scale $textScale',
+        (tester) async {
+      MatchingFixture f = await openReviewFixture(tester);
+      await dbWork(tester, () async {
+        await f.db.update(f.db.wallets).write(const WalletsCompanion(
+            homePageWidgetDisplay: Value([
+          HomePageWidgetDisplay.WalletSwitcher,
+          HomePageWidgetDisplay.WalletList,
+        ])));
+        await f.cashcaval("salary", "Salary", 450, daysAgo(3));
+        await read(f, f.accountPk, 400);
+      });
+      GlobalKey picture = GlobalKey();
+      await pumpSection(
+        tester,
+        textScale: textScale,
+        size: const Size(500, 1200),
+        until: find.byKey(const ValueKey("balance-mismatch-mark-card")),
+        section: ListenableProvider<SelectedWalletPk>.value(
+          value: SelectedWalletPk(selectedWalletPk: "cash"),
+          child: RepaintBoundary(
+            key: picture,
+            child: Column(children: [HomePageWalletSwitcher(), HomePageWalletList()]),
+          ),
+        ),
+      );
+      Finder amounts = find.byWidgetPredicate(
+          (w) => w is Text && (w.data ?? "").replaceAll("\u00a0", " ").endsWith("450 RON"));
+      Finder marks = find.byKey(const ValueKey("balance-mismatch-mark-card"));
+      await settleIo(tester,
+          until: () async => amounts.evaluate().length == 2 && marks.evaluate().length == 2);
+
+      const double scale = 4;
+      RenderRepaintBoundary boundary =
+          picture.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      Offset origin = boundary.localToGlobal(Offset.zero);
+      (ByteData, int) pixels = await dbWork(tester, () async {
+        ui.Image image = await boundary.toImage(pixelRatio: scale);
+        return ((await image.toByteData())!, image.width);
+      });
+      // Returns the first and last row inside `area` that hold a pixel much darker than the card.
+      (double, double) inkRows(Rect area) {
+        Rect r = area.shift(-origin);
+        List<int> rows = [
+          for (int y = (r.top * scale).round(); y < (r.bottom * scale).round(); y++)
+            if ([
+              for (int x = (r.left * scale).round(); x < (r.right * scale).round(); x++)
+                pixels.$1.getUint8((y * pixels.$2 + x) * 4 + 2),
+            ].any((blue) => blue < 150))
+              y,
+        ];
+        return (rows.first / scale, (rows.last + 1) / scale);
+      }
+
+      // The card first, then the row of the accounts list.
+      for (int i = 0; i < 2; i++) {
+        Rect amount = tester.getRect(amounts.at(i));
+        // The end of the amount holds only the capitals of the currency.
+        var (double top, double bottom) =
+            inkRows(Rect.fromLTRB(amount.right - amount.width / 4, amount.top, amount.right, amount.bottom));
+        var (double markTop, double markBottom) = inkRows(tester.getRect(marks.at(i)).inflate(2));
+        // The mark has the height of the capitals at any text size, and stands on their baseline.
+        expect(markTop, closeTo(top, 0.5), reason: "top, place $i");
+        expect(markBottom, closeTo(bottom, 0.5), reason: "base, place $i");
+      }
     });
   }
 

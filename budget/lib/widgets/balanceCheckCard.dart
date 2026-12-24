@@ -514,10 +514,11 @@ class BalanceCheckLine extends StatelessWidget {
 // for the account cards and rows of the home page. Shows nothing for an account without an external
 // account, or whose balance matches or differs only by timing.
 class BalanceMismatchMark extends StatefulWidget {
-  const BalanceMismatchMark({required this.walletPk, this.size = 17, super.key});
+  const BalanceMismatchMark({required this.walletPk, this.fontSize = 17, super.key});
 
   final String walletPk;
-  final double size;
+  // The font size of the bold amount that the mark is centered beside.
+  final double fontSize;
 
   @override
   State<BalanceMismatchMark> createState() => _BalanceMismatchMarkState();
@@ -546,15 +547,24 @@ class _BalanceMismatchMarkState extends State<BalanceMismatchMark> {
             if (check == null || check.kind != BalanceCheckKind.difference) {
               return SizedBox.shrink();
             }
+            // Icons don't follow the text scale by themselves. At the amount's font size, the triangle
+            // is as tall as its capitals. The triangle's middle lies 1/48 of the size below the icon's.
+            double size = MediaQuery.textScalerOf(context).scale(widget.fontSize);
+            double offset =
+                textFontCapOffset(context, widget.fontSize, fontWeight: FontWeight.bold) -
+                    size / 48;
             return Tooltip(
               message: "balance-line-differs".tr(
                 args: [balanceDifferenceMoney(context, linked, check.difference)],
               ),
-              child: Icon(
-                key: ValueKey("balance-mismatch-mark-" + widget.walletPk),
-                Icons.warning_amber_rounded,
-                size: widget.size,
-                color: getColor(context, "warningOrange"),
+              child: Transform.translate(
+                offset: Offset(0, offset),
+                child: Icon(
+                  key: ValueKey("balance-mismatch-mark-" + widget.walletPk),
+                  Icons.warning_amber_rounded,
+                  size: size,
+                  color: getColor(context, "warningOrange"),
+                ),
               ),
             );
           },

@@ -122,7 +122,7 @@ String? _packageLib(String package) {
 String? _flutterMaterialIcons() {
   Directory dir = File(Platform.resolvedExecutable).parent;
   for (int i = 0; i < 6; i++) {
-    File font = File("${dir.path}/material_fonts/materialicons-regular.otf");
+    File font = File("${dir.path}/material_fonts/MaterialIcons-Regular.otf");
     if (font.existsSync()) return font.path;
     dir = dir.parent;
   }
