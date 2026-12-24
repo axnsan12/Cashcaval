@@ -7,6 +7,7 @@ import 'package:budget/widgets/unusualDatePopup.dart';
 import 'package:budget/struct/attachedReceipts.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/widgets/attachedReceiptSources.dart';
+import 'package:budget/widgets/platformDecodedPhoto.dart';
 import 'package:budget/pages/transferBalancePage.dart';
 import 'package:budget/database/generatePreviewData.dart';
 import 'package:budget/database/tables.dart';
@@ -5265,31 +5266,35 @@ class RenderImageData extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Uint8List bytes = Uint8List.fromList(imageData ?? []);
     return GestureDetector(
       onLongPress: () {
         openLinkOnError();
       },
       child: Image.memory(
-        Uint8List.fromList(imageData ?? []),
-        errorBuilder: (context, error, stackTrace) => Center(
-          child: Tappable(
-            onTap: openLinkOnError,
-            color: Colors.transparent,
-            borderRadius: 15,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 20, vertical: 25),
-              child: Column(
-                children: [
-                  TextFont(
-                    fontSize: 18,
-                    text: "failed-to-preview-image".tr(),
-                    textAlign: TextAlign.center,
-                    maxLines: 4,
-                  ),
-                  SizedBox(height: 15),
-                  LowKeyButton(onTap: openLinkOnError, text: "open-link".tr()),
-                ],
+        bytes,
+        errorBuilder: (context, error, stackTrace) => PlatformDecodedPhoto(
+          bytes: bytes,
+          failed: Center(
+            child: Tappable(
+              onTap: openLinkOnError,
+              color: Colors.transparent,
+              borderRadius: 15,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 20, vertical: 25),
+                child: Column(
+                  children: [
+                    TextFont(
+                      fontSize: 18,
+                      text: "failed-to-preview-image".tr(),
+                      textAlign: TextAlign.center,
+                      maxLines: 4,
+                    ),
+                    SizedBox(height: 15),
+                    LowKeyButton(onTap: openLinkOnError, text: "open-link".tr()),
+                  ],
+                ),
               ),
             ),
           ),

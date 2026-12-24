@@ -188,7 +188,10 @@ An invented receipt photo: 4000 × 3000 px stored sideways with EXIF orientation
 
 Speed 10 encodes in half the time of speed 8, and its file is still half the size of the JPEG and
 about 2 % of the photo. Flutter on Android 14 decodes the AVIF with the right colours, so the
-attachment preview (`RenderImageData`) shows it.
+attachment preview (`RenderImageData`) shows it. Flutter's web engine can't decode AVIF, although the
+browsers can. When Flutter fails on an AVIF or HEIC photo, the preview has Android or the browser decode it
+(`struct/platformPhotoDecoder.dart`), so an attachment from the phone shows in the web app too. The receipt
+scan reads such attachments the same way.
 
 ## Settings, backups and sync
 
@@ -211,6 +214,8 @@ The compressed files themselves live in Drive like any attachment; backups keep 
   Android 12 and later, JPEG elsewhere and whenever the AVIF encoder fails.
 - `widgets/attachmentCompressionWidgets.dart`: the Compress box and the settings row and sheet (AC-3), used
   by the Add attachment sheet (AC-1, `widgets/addAttachmentSheet.dart`) and the receipt review (AC-2).
+- `widgets/platformDecodedPhoto.dart`: the AVIF and HEIC photos of the attachment preview that Flutter can't
+  decode.
 
 ## Tests
 
@@ -224,6 +229,8 @@ The compressed files themselves live in Drive like any attachment; backups keep 
   goes into the choice; the summary names JPEG where AVIF can't be encoded; the settings row and
   sheet change the settings; the sheet and the settings at 360 dp wide, text scale 1.0 and 1.3, with no
   overflow.
+- `test/attachment_viewer_test.dart`: the preview shows an AVIF photo that Flutter can't decode, a JPEG
+  without the platform's decoder, and "Failed to Preview Image" with the link for anything else.
 - `test/receipt_scan_flow_test.dart`: the review page's box follows the setting, hides with "Attach the
   Photo", goes into the result, and fits 360 dp at text scale 1.0 and 1.3.
 

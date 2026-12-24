@@ -199,16 +199,6 @@ GeminiAttachment _receiptJpeg(img.Image upright, {required String name}) {
 GeminiAttachment _prepareInBackground(Map<String, Object> args) =>
     prepareReceiptImage(args["bytes"] as Uint8List, name: args["name"] as String);
 
-// Whether the bytes are an AVIF or HEIC photo. Both start with an "ftyp" box, and the image package decodes
-// neither.
-bool needsPlatformDecoder(Uint8List bytes) =>
-    bytes.length > 12 &&
-    String.fromCharCodes(bytes, 4, 8) == "ftyp";
-
-// The platform decoder that receipt photos use. Tests replace it.
-Future<PhotoPixels> Function(Uint8List bytes) platformPhotoDecoder =
-    decodePhotoOnPlatform;
-
 GeminiAttachment _preparePixelsInBackground(Map<String, Object> args) {
   Uint8List rgba = args["rgba"] as Uint8List;
   return _receiptJpeg(
