@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart';
+import 'helpers/widget_harness.dart';
 import 'helpers/statement_harness.dart' show setUpStatementTests;
 
 // Add and Edit on a bank row (EA-26): the add page shows the row's banner, keeps the linked account
@@ -94,6 +95,7 @@ void main() {
     expect(added.categoryFk, "fees");
     expect(added.dateCreated, daysAgo(3).add(const Duration(hours: 12)));
     expect(tester.takeException(), isNull);
+    await dismissSnackbars(tester);
   });
 
   testWidgets('a changed title still records the row as created', (tester) async {
@@ -118,5 +120,6 @@ void main() {
     ))!;
     expect(added.name, "Card fee");
     expect(tester.takeException(), isNull);
+    await dismissSnackbars(tester);
   });
 }

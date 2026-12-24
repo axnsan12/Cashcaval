@@ -37,6 +37,7 @@ class ReceiptScanOutcome {
     required this.photos,
     this.originals = const [],
     this.compress = false,
+    this.dateFromReceipt = false,
   });
 
   // Empty when the user turned "Attach the photo" off.
@@ -47,6 +48,9 @@ class ReceiptScanOutcome {
 
   // Whether the user ticked Compress on the review page.
   final bool compress;
+
+  // Whether the draft's day is the one read from the receipt, which the user hasn't changed.
+  final bool dateFromReceipt;
 }
 
 // Runs a receipt scan into `draft`. Fills the draft's items when the user takes them and returns
@@ -161,6 +165,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
       photos: review.attachPhotos ? photos : const [],
       originals: review.attachPhotos ? picked.files : const [],
       compress: review.compressPhotos,
+      dateFromReceipt: review.dateFromReceipt,
     );
   }
   return null;

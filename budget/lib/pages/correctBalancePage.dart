@@ -6,6 +6,7 @@ import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/unusualDate.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -294,6 +295,7 @@ class _CorrectBalancePageState extends State<CorrectBalancePage> {
             Padding(
               padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
               child: DateButton(
+                standsOut: (date) => unusualDate(date) != null,
                 internalPadding: EdgeInsetsDirectional.only(
                     start: 12, bottom: 6, top: 6, end: 8),
                 initialSelectedDate: selectedDate,

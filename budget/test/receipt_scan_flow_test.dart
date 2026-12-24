@@ -13,15 +13,19 @@ import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/gemini/geminiClient.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/gemini/geminiSettings.dart';
+import 'package:budget/struct/logging.dart';
+import 'package:budget/struct/receiptPhotoUpload.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/uploadAttachment.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/receiptScanFlow.dart';
+import 'package:budget/widgets/receiptUploadPopup.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -83,10 +87,12 @@ Map<String, Object?> line(String text, double amount,
     };
 
 // An invented receipt. Its lines add up to the total.
-Map<String, Object?> receiptAnswer({String currency = "USD", double total = 84.20}) => {
+Map<String, Object?> receiptAnswer(
+        {String currency = "USD", double total = 84.20, DateTime? date}) =>
+    {
       "is_receipt": true,
       "merchant": "Supermarket",
-      "date": "2026-03-03",
+      "date": DateFormat("yyyy-MM-dd").format(date ?? DateTime(2026, 3, 3)),
       "time": "18:12",
       "currency": currency,
       "total": total,
@@ -138,6 +144,9 @@ void main() {
 
   setUp(() {
     keptReceiptPhotos = null;
+    receiptPhotoUploader = (photo,
+            {required mayAskForAccess, required cancellation, required onSent}) =>
+        fail("a photo was uploaded");
     store = FakeSecretStore()..values[geminiApiKeySecret] = "fake-gemini-key-1234";
     secretStore = store;
     sent = [];
@@ -490,6 +499,9 @@ void main() {
   testWidgets('saving the transaction that a scan was started in drops its photo',
       (tester) async {
     await seed(tester);
+    answerWith([
+      http.Response(geminiBody(receiptAnswer(date: DateTime.now())), 200),
+    ]);
     await openScan(tester, settings: {"receiptScanAttachPhoto": false});
     await tester.tap(find.text("Send"));
     await settle(tester);
@@ -588,6 +600,267 @@ void main() {
     }
     await tester.tapAt(const Offset(180, 10));
     await settle(tester);
+  });
+
+  group('saving a scanned receipt', () {
+    const String link = "https://drive.google.com/file/d/invented/view";
+
+    // Scans a receipt with `date` and takes its items, which leaves the editor open before the save.
+    Future<void> scanDated(WidgetTester tester, DateTime date,
+        {bool attach = true}) async {
+      answerWith([http.Response(geminiBody(receiptAnswer(date: date)), 200)]);
+      await openScan(tester, settings: {"receiptScanAttachPhoto": attach});
+      await tester.tap(find.text("Send"));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+      await settle(tester);
+    }
+
+    Future<void> tapSave(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey("composite-save")));
+      await settle(tester);
+    }
+
+    Future<List<CompositeTransaction>> composites(WidgetTester tester) async =>
+        (await tester.runAsync(() => db.select(db.compositeTransactions).get()))!;
+
+    testWidgets('it is saved before its photo uploads, and gets the link after',
+        (tester) async {
+      await seed(tester);
+      Completer<String> answer = Completer();
+      late void Function(int bytes) sentBytes;
+      receiptPhotoUploader = (photo,
+          {required mayAskForAccess, required cancellation, required onSent}) {
+        expect(photo.bytes, pdf);
+        sentBytes = onSent;
+        return answer.future;
+      };
+      await scanDated(tester, DateTime.now());
+      await tapSave(tester);
+
+      expect(find.text("Uploading Receipt Photo"), findsOneWidget);
+      CompositeTransaction saved = (await composites(tester)).single;
+      expect(saved.note, "");
+      expect(
+          (await tester.runAsync(() => itemsOf(db, saved.compositePk)))!,
+          hasLength(5));
+      sentBytes((pdf.length / 2).ceil());
+      await tester.pump();
+      expect(find.text("52%"), findsOneWidget);
+      sentBytes(pdf.length);
+      await tester.pump();
+      expect(find.text("100%"), findsNothing,
+          reason: "all is sent, and Drive hasn't answered yet");
+      expect(
+          tester
+              .widget<LinearProgressIndicator>(
+                  find.byKey(const ValueKey("receipt-upload-progress")))
+              .value,
+          isNull);
+
+      answer.complete(link);
+      await settle(tester);
+      expect(find.text("Uploading Receipt Photo"), findsNothing);
+      expect(find.byType(CompositeTransactionPage), findsNothing);
+      expect((await composites(tester)).single.note, link);
+      expect(find.text("Added"), findsOneWidget);
+      await dismissSnackbars(tester);
+    });
+
+    for (double scale in [1.0, 1.5]) {
+      testWidgets('the upload popups fit a 360 dp screen at text scale $scale',
+          (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await loadAppFonts();
+        await seed(tester);
+        Completer<String> answer = Completer();
+        receiptPhotoUploader = (photo,
+            {required mayAskForAccess, required cancellation, required onSent}) {
+          onSent(5);
+          return answer.future;
+        };
+        await pumpAndOpen(tester, (context) async {
+          tester.view.physicalSize = const Size(360, 780);
+          await uploadReceiptPhotosInPopup(
+            context,
+            ReceiptPhotoUpload(
+              prepare: () async => [
+                for (int i = 1; i <= 3; i++)
+                  PreparedAttachment(name: "receipt-$i.jpg", bytes: Uint8List(10)),
+              ],
+              onUploaded: (_) async {},
+            ),
+          );
+        });
+        expect(tester.takeException(), isNull);
+        Rect count = tester.getRect(find.text("Photo 1 of 3"));
+        Rect percent = tester.getRect(find.text("16%"));
+        Rect bar =
+            tester.getRect(find.byKey(const ValueKey("receipt-upload-progress")));
+        expect(count.overlaps(percent), isFalse);
+        expect(count.top, greaterThanOrEqualTo(bar.bottom));
+        expect(percent.right, lessThanOrEqualTo(bar.right + 0.01));
+
+        answer.completeError("invented outage");
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        for (String label in ["Try Again", "Skip"]) {
+          Rect button = tester.getRect(find.text(label));
+          expect(button.left, greaterThanOrEqualTo(20));
+          expect(button.right, lessThanOrEqualTo(340));
+        }
+        await tester.tap(find.text("Skip"));
+        await settle(tester);
+      });
+    }
+
+    testWidgets('a failed upload says to add the photo again, and Try Again uploads it',
+        (tester) async {
+      await seed(tester);
+      int tries = 0;
+      receiptPhotoUploader = (photo,
+          {required mayAskForAccess,
+          required cancellation,
+          required onSent}) async {
+        if (++tries < 3) throw "invented outage $tries";
+        return link;
+      };
+      await scanDated(tester, DateTime.now());
+      await tapSave(tester);
+      for (int i = 1; i <= 2; i++) {
+        expect(find.text("Photo Upload Failed"), findsOneWidget);
+        expect(find.textContaining("add the photo again"), findsOneWidget);
+        expect(find.textContaining("invented outage $i"), findsOneWidget);
+        expect((await composites(tester)).single.note, "");
+        await tester.tap(find.text("Try Again"));
+        await settle(tester);
+      }
+      expect(tries, 3);
+      expect(find.byType(CompositeTransactionPage), findsNothing);
+      expect((await composites(tester)).single.note, link);
+      expect(find.text("Added"), findsOneWidget);
+      expect(find.text("The receipt photo wasn't attached"), findsNothing);
+      await dismissSnackbars(tester);
+    });
+
+    testWidgets('skipping a failed upload keeps the transaction', (tester) async {
+      await seed(tester);
+      receiptPhotoUploader = (photo,
+              {required mayAskForAccess,
+              required cancellation,
+              required onSent}) async =>
+          throw http.ClientException(
+              "invented outage", Uri.parse("https://example.com/upload?q=long"));
+      await scanDated(tester, DateTime.now());
+      await tapSave(tester);
+      expect(find.textContaining("invented outage"), findsOneWidget);
+      expect(find.textContaining("example.com"), findsNothing);
+      await tester.tap(find.text("Skip"));
+      await settle(tester);
+      expect(find.byType(CompositeTransactionPage), findsNothing);
+      expect(await composites(tester), hasLength(1));
+      expect(find.text("Added"), findsOneWidget);
+      expect(find.text("The receipt photo wasn't attached"), findsOneWidget);
+      await dismissSnackbars(tester);
+    });
+
+    testWidgets('Cancel ends an upload that never finishes, and the transaction stays',
+        (tester) async {
+      await seed(tester);
+      late UploadCancellation running;
+      receiptPhotoUploader = (photo,
+          {required mayAskForAccess, required cancellation, required onSent}) {
+        running = cancellation;
+        return Completer<String>().future;
+      };
+      await scanDated(tester, DateTime.now());
+      await tapSave(tester);
+      expect(running.isCancelled, isFalse);
+      await tester.tap(find.text("Cancel"));
+      await settle(tester);
+      expect(running.isCancelled, isTrue);
+      expect(find.byType(CompositeTransactionPage), findsNothing);
+      CompositeTransaction saved = (await composites(tester)).single;
+      expect(saved.note, "");
+      expect(find.text("The receipt photo wasn't attached"), findsOneWidget);
+      await dismissSnackbars(tester);
+    });
+
+    testWidgets('an error of the database is shown and logged, and a second save works',
+        (tester) async {
+      await seed(tester);
+      await scanDated(tester, DateTime.now(), attach: false);
+      await tester.runAsync(() => db.customStatement(
+          "CREATE TRIGGER invented_failure BEFORE INSERT ON transactions "
+          "BEGIN SELECT RAISE(ABORT, 'invented failure'); END"));
+      await tapSave(tester);
+      expect(find.text("Couldn't Save the Transaction"), findsOneWidget);
+      expect(find.textContaining("invented failure"), findsOneWidget);
+      expect(logService.getLogs().first, contains("invented failure"));
+      expect(await composites(tester), isEmpty);
+      await tester.tap(find.text("OK"));
+      await settle(tester);
+      expect(find.byType(CompositeTransactionPage), findsOneWidget);
+      expect(find.text("MILK 1.5% 1L"), findsOneWidget);
+
+      await tester.runAsync(
+          () => db.customStatement("DROP TRIGGER invented_failure"));
+      await tapSave(tester);
+      expect(find.byType(CompositeTransactionPage), findsNothing);
+      CompositeTransaction saved = (await composites(tester)).single;
+      expect(
+          (await tester.runAsync(() => itemsOf(db, saved.compositePk)))!,
+          hasLength(5));
+      await dismissSnackbars(tester);
+    });
+
+    testWidgets('a receipt dated far in the past asks before the save',
+        (tester) async {
+      await seed(tester);
+      await scanDated(tester, DateTime(2020, 12, 28), attach: false);
+      await tapSave(tester);
+      expect(find.text("Check the Date"), findsOneWidget);
+      expect(find.textContaining("Dec 28, 2020 is far in the past"), findsOneWidget);
+      expect(await composites(tester), isEmpty);
+
+      // A tap outside goes back to the editor, and the next save asks again.
+      await tester.tapAt(const Offset(5, 5));
+      await settle(tester);
+      expect(await composites(tester), isEmpty);
+      await tapSave(tester);
+      await tester.tap(find.text("Save"));
+      await settle(tester);
+      expect(find.byType(CompositeTransactionPage), findsNothing);
+      expect((await composites(tester)).single.dateCreated,
+          DateTime(2020, 12, 28, 18, 12));
+      expect(find.text("Added on Dec 28, 2020"), findsOneWidget);
+      await dismissSnackbars(tester);
+    });
+
+    testWidgets('Change Date sets another day, which the save takes without a question',
+        (tester) async {
+      await seed(tester);
+      DateTime tomorrow = DateTime.now().add(const Duration(days: 1));
+      await scanDated(tester, tomorrow, attach: false);
+      await tapSave(tester);
+      expect(find.textContaining("is in the future"), findsOneWidget);
+      await tester.tap(find.text("Change Date"));
+      await settle(tester);
+      DatePickerDialog picker = tester.widget(find.byType(DatePickerDialog));
+      expect(picker.initialDate, DateUtils.dateOnly(tomorrow));
+      Navigator.of(tester.element(find.byType(DatePickerDialog)))
+          .pop(DateTime(2020, 1, 2));
+      await settle(tester);
+      expect(await composites(tester), isEmpty);
+      expect(find.byType(CompositeTransactionPage), findsOneWidget);
+
+      await tapSave(tester);
+      expect(find.text("Check the Date"), findsNothing);
+      expect((await composites(tester)).single.dateCreated,
+          DateTime(2020, 1, 2, 18, 12));
+      await dismissSnackbars(tester);
+    });
   });
 
   group('review page', () {
@@ -789,6 +1062,58 @@ void main() {
       expect(items.first.note, "2 × 3.20 EUR");
       expect(result.date, when, reason: "the charge's own date stays");
     });
+
+    testWidgets('a day the user picks no longer counts as read from the receipt',
+        (tester) async {
+      await seed(tester);
+      for (bool pick in [false, true]) {
+        ReceiptReviewResult? result = await review(
+          tester,
+          CompositeDraft(walletPk: "card", date: when),
+          receiptAnswer(date: DateTime(2020, 12, 28)),
+          act: () async {
+            if (pick) {
+              await tester.tap(find.byKey(const ValueKey("receipt-date")));
+              await settle(tester);
+              await tester.tap(find.text("OK"));
+              await settle(tester);
+            }
+            await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
+            await settle(tester);
+          },
+        );
+        expect(result!.date, DateTime(2020, 12, 28, 18, 12));
+        expect(result.dateFromReceipt, !pick);
+      }
+    });
+
+    for (double scale in [1.0, 1.3, 1.5]) {
+      testWidgets('a date of another year shows its year and fits 360 dp at scale $scale',
+          (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await loadAppFonts();
+        await seed(tester);
+        await review(
+          tester,
+          CompositeDraft(walletPk: "card", date: when),
+          receiptAnswer(date: DateTime(2020, 12, 28)),
+          act: () async {
+            tester.view.physicalSize = const Size(360, 2400);
+            await settle(tester);
+            expect(tester.takeException(), isNull);
+            Finder date = find.text("Dec 28, 2020 · 18:12");
+            expect(date, findsOneWidget);
+            Rect dateBox = tester.getRect(date);
+            Rect merchant = tester.getRect(find.text("Supermarket").first);
+            expect(dateBox.right, lessThanOrEqualTo(360));
+            expect(dateBox.overlaps(merchant), isFalse);
+            // The merchant's name stays on whole lines, without breaking inside the word.
+            expect(merchant.height, lessThan(18 * scale * 2));
+          },
+        );
+      });
+    }
 
     Finder compressBox() => find.descendant(
         of: find.byKey(const ValueKey("receipt-compress-photo")),

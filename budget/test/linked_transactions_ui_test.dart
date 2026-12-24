@@ -755,6 +755,7 @@ void main() {
       expect(refunds.first.compositeFk, isNotNull);
       expect(refunds.first.compositeFk, refunds.last.compositeFk);
       expect(tester.takeException(), isNull);
+      await dismissSnackbars(tester);
     });
   });
 

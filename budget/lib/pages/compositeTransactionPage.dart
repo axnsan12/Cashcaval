@@ -7,15 +7,17 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/linkHighlighter.dart';
+import 'package:budget/struct/logging.dart';
 import 'package:budget/struct/noteLabels.dart';
 import 'package:budget/widgets/noteLabelWidgets.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/receiptPhotoUpload.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionLinks.dart' show refundItemsDraft;
-import 'package:budget/struct/uploadAttachment.dart';
+import 'package:budget/struct/unusualDate.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/categoryHeading.dart';
@@ -34,12 +36,14 @@ import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/receiptScanFlow.dart';
+import 'package:budget/widgets/receiptUploadPopup.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:budget/widgets/transactionExchangeRate.dart';
 import 'package:budget/widgets/transactionLinksSection.dart' show openAddRefund;
+import 'package:budget/widgets/unusualDatePopup.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart' show LowKeyButton;
 import 'package:budget/widgets/watchAllWallets.dart' show allLinksOf;
 import 'package:drift/drift.dart' show Value;
@@ -152,6 +156,7 @@ class CompositeTransactionPage extends StatefulWidget {
     this.openItemPk,
     this.splitting = false,
     this.startWithScan = false,
+    this.showAdded = true,
     super.key,
   });
   final CompositeDraft draft;
@@ -161,6 +166,8 @@ class CompositeTransactionPage extends StatefulWidget {
   final bool splitting;
   // Whether the page starts a receipt scan as it opens.
   final bool startWithScan;
+  // Whether a snackbar says that a new composite was added. False when the opener says so itself.
+  final bool showAdded;
 
   @override
   State<CompositeTransactionPage> createState() =>
@@ -187,6 +194,9 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   bool saving = false;
   // Receipt photos that upload to Drive when the composite is saved, their links going in the note.
   List<GeminiAttachment> receiptPhotos = [];
+  // Whether the day was read from a receipt and the user hasn't set it since. A day that stands out then
+  // needs the user's word before the save.
+  bool dateFromReceipt = false;
   // Whether a receipt scan with photos ran on this page.
   bool scannedReceipt = false;
   // The files as the user picked them, and whether to compress them before they upload.
@@ -460,14 +470,23 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   void setSharedPeople(List<String> personPks) =>
       setSharedPeopleOf(draft, personPks);
 
+  // Saves the composite, then uploads the receipt photos and closes the page. The photos come second, so
+  // an upload that fails or never ends can't keep the transaction from being saved.
   Future<void> save() async {
     if (saving) return;
     draft.name = titleController.text.trim();
     draft.note = noteController.text;
+    bool adding = isNew && !widget.splitting;
     setState(() => saving = true);
     try {
-      if (receiptPhotos.isNotEmpty) await attachReceiptPhotos();
-      String? compositePk = await saveComposite(database, draft);
+      if (!await confirmReceiptDate()) return;
+      String? compositePk;
+      try {
+        compositePk = await saveComposite(database, draft);
+      } catch (e, stackTrace) {
+        showSaveError(e, stackTrace);
+        return;
+      }
       if (scannedReceipt) keptReceiptPhotos = null;
       // Pops the saved entry: the composite, or the transaction it dissolved into.
       CashcavalEntryRef? saved = compositePk != null
@@ -475,17 +494,51 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
           : draft.items.length == 1
               ? CashcavalEntryRef(transactionPk: draft.items.single.transactionPk)
               : null;
+      bool attached = await attachReceiptPhotos(saved);
       if (mounted) popRoute(context, saved);
-    } on CompositeError catch (e) {
-      openSnackbar(SnackbarMessage(
-        title: e.reason.tr(),
-        icon: appStateSettings["outlinedIcons"]
-            ? Icons.warning_outlined
-            : Icons.warning_rounded,
-      ));
+      if (adding && widget.showAdded) {
+        showAddedSnackbar(draft.date,
+            description: attached ? null : "receipt-photo-not-attached".tr());
+      }
     } finally {
       if (mounted) setState(() => saving = false);
     }
+  }
+
+  // Asks about a day that stands out when it came from the receipt. Returns whether to save.
+  Future<bool> confirmReceiptDate() async {
+    if (!dateFromReceipt) return true;
+    UnusualDateAnswer answer = await confirmUnusualDate(context, draft.date);
+    if (!mounted) return false;
+    if (answer.save || answer.picked != null) {
+      setState(() {
+        dateFromReceipt = false;
+        draft.date = answer.picked ?? draft.date;
+      });
+    }
+    return answer.save;
+  }
+
+  // Says why nothing was saved. The page stays open with everything the user entered.
+  void showSaveError(Object error, StackTrace stackTrace) {
+    IconData icon = appStateSettings["outlinedIcons"]
+        ? Icons.warning_outlined
+        : Icons.warning_rounded;
+    if (error is CompositeError) {
+      openSnackbar(SnackbarMessage(title: error.reason.tr(), icon: icon));
+      return;
+    }
+    logService.logError(error, stackTrace);
+    openPopup(
+      context,
+      icon: icon,
+      title: "couldnt-save-transaction".tr(),
+      description: "couldnt-save-transaction-description".tr() +
+          "\n\n" +
+          error.toString(),
+      onSubmitLabel: "ok".tr(),
+      onSubmit: () => popRoute(context),
+    );
   }
 
   // Fills the items from a receipt scan. Items already there are replaced once the user agrees.
@@ -520,38 +573,20 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       receiptPhotos = outcome.photos;
       receiptOriginals = outcome.originals;
       compressReceiptPhotos = outcome.compress;
+      dateFromReceipt = outcome.dateFromReceipt;
     });
   }
 
-  // Uploads the receipt photos and adds their links to the note. A failed upload leaves the note as
-  // it is and says so; the composite still saves.
-  Future<void> attachReceiptPhotos() async {
-    List<GeminiAttachment> photos = receiptPhotos;
-    Object? failure;
-    dynamic links = await openLoadingPopupTryCatch(
-      () async => uploadReceiptPhotos(await receiptAttachments(
-          photos, receiptOriginals,
-          compress: compressReceiptPhotos)),
-      context: context,
-      onError: (e) => failure = e,
+  // Uploads the receipt photos and adds their links to the note of the saved entry. Returns false when a
+  // photo is missing because the upload failed or the user cancelled it.
+  Future<bool> attachReceiptPhotos(CashcavalEntryRef? saved) async {
+    if (receiptPhotos.isEmpty || saved == null || !mounted) return true;
+    ReceiptPhotoUpload upload = ReceiptPhotoUpload(
+      prepare: () => receiptAttachments(receiptPhotos, receiptOriginals,
+          compress: compressReceiptPhotos),
+      onUploaded: (link) => addLinkToEntryNote(database, saved, link),
     );
-    if (links is List<String> && links.isNotEmpty) {
-      draft.note = [
-        if (draft.note.trim().isNotEmpty) draft.note.trimRight(),
-        ...links,
-      ].join("\n");
-      noteController.text = draft.note;
-      receiptPhotos = [];
-      receiptOriginals = [];
-    } else if (failure != null) {
-      openSnackbar(SnackbarMessage(
-        title: "error-attaching-file".tr(),
-        description: failure.toString(),
-        icon: appStateSettings["outlinedIcons"]
-            ? Icons.warning_outlined
-            : Icons.warning_rounded,
-      ));
-    }
+    return await uploadReceiptPhotosInPopup(context, upload);
   }
 
   Future<void> mergeItems() async {
@@ -782,7 +817,12 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                   initialSelectedDate: draft.date,
                   initialSelectedTime:
                       TimeOfDay(hour: draft.date.hour, minute: draft.date.minute),
-                  setSelectedDate: (date) => setState(() => draft.date = date),
+                  standsOut: (date) => unusualDate(date) != null,
+                  setSelectedDate: (date) => setState(() {
+                    // The button also returns the day it has when the user closes the picker.
+                    if (date != draft.date) dateFromReceipt = false;
+                    draft.date = date;
+                  }),
                   setSelectedTime: (time) => setState(() => draft.date = draft
                       .date
                       .copyWith(hour: time.hour, minute: time.minute)),

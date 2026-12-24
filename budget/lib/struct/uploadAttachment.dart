@@ -79,40 +79,42 @@ Future<String?> _prepareAndUpload(Uint8List bytes,
   }
 }
 
-// Uploads prepared receipt photos to the user's Drive and returns their links, in order. When the
-// first upload is refused, signs in again with Drive access and retries once.
-Future<List<String>> uploadReceiptPhotos(List<PreparedAttachment> photos) async {
-  List<String> links = [];
-  for (PreparedAttachment photo in photos) {
-    Future<String?> upload() => uploadFileToDrive(
-          fileBytes: photo.bytes,
-          fileName: photo.name,
-          mediaStream: Stream.value(photo.bytes),
-        );
-    String? link;
-    try {
-      link = await upload();
-    } catch (e) {
-      if (links.isNotEmpty) rethrow;
-      await signOutGoogle(forgetAccount: false);
-      await signInGoogle(drivePermissionsAttachments: true);
-      link = await upload();
-    }
-    if (link != null) links.add(link);
+// Thrown by an upload that the user cancelled.
+class UploadCancelledException implements Exception {
+  const UploadCancelledException();
+
+  @override
+  String toString() => "UploadCancelledException";
+}
+
+// Lets the user stop an upload that is running.
+class UploadCancellation {
+  final Completer<void> _cancelled = Completer<void>();
+
+  bool get isCancelled => _cancelled.isCompleted;
+  Future<void> get whenCancelled => _cancelled.future;
+
+  void cancel() {
+    if (!isCancelled) _cancelled.complete();
   }
-  return links;
+
+  void throwIfCancelled() {
+    if (isCancelled) throw const UploadCancelledException();
+  }
 }
 
 // Cashcaval: signs in with Drive access when the user hasn't granted it yet, and returns a Drive client
-// for the files Cashcaval creates (the drive.file scope).
-Future<drive.DriveApi> driveFileApi() async {
+// for the files Cashcaval creates (the drive.file scope). A cancellation closes the client's connections.
+Future<drive.DriveApi> driveFileApi({UploadCancellation? cancellation}) async {
   if (googleUser == null ||
       !googleScopes.contains(drive.DriveApi.driveFileScope)) {
     await signInGoogle(drivePermissionsAttachments: true);
   }
 
   final authHeaders = await googleAuthHeaders();
+  cancellation?.throwIfCancelled();
   final authenticateClient = GoogleAuthClient(authHeaders);
+  cancellation?.whenCancelled.then((_) => authenticateClient.close());
   return drive.DriveApi(authenticateClient);
 }
 
@@ -122,8 +124,9 @@ Future<String?> uploadFileToDrive({
   required String fileName,
   // Cashcaval: the chain of folders under My Drive that holds the file, created when missing.
   List<String> folderPath = const [cashcavalDriveFolderName],
+  UploadCancellation? cancellation,
 }) async {
-  final driveApi = await driveFileApi();
+  final driveApi = await driveFileApi(cancellation: cancellation);
 
   String folderId =
       await findOrCreateDriveFolderPath(DriveApiFiles(driveApi), folderPath);

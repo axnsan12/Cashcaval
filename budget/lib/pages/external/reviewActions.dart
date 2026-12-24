@@ -856,7 +856,7 @@ Future<bool> _openCompositeFor(
 ) async {
   dynamic saved = await pushRoute(
     context,
-    CompositeTransactionPage(draft: draft),
+    CompositeTransactionPage(draft: draft, showAdded: false),
   );
   if (saved is! CashcavalEntryRef) return false;
   await recordCreated(database, x.externalTransactionPk, saved);

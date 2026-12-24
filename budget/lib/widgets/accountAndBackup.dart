@@ -79,6 +79,10 @@ class GoogleAuthClient extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) {
     return _client.send(request..headers.addAll(_headers));
   }
+
+  // Cashcaval: ends the requests that are still running.
+  @override
+  void close() => _client.close();
 }
 
 // The iOS OAuth client id of the Cashcaval Google Cloud project (see docs/google-cloud-setup.md). It stays
