@@ -3335,5 +3335,5 @@
   "example-tag-home": "Casă",
   "example-tag-gift": "Cadou",
   "changelog-label-line": "Etichete și persoane pe rândul lor",
-  "changelog-label-line-description": "Listele de tranzacții nu mai arată implicit etichetele și persoanele. Al treilea aspect din Setări › Temă și stil › Aspectul listei le arată pe un al doilea rând. Un rând cuprinde cel mult patru, iar +N le numără pe celelalte."
+  "changelog-label-line-description": "Listele de tranzacții nu mai arată implicit etichetele și persoanele. Al treilea aspect din Setări › Temă și stil › Aspectul listei le arată pe un al doilea rând, cu # sau @ când nu au pictogramă. Un rând cuprinde cel mult patru, iar +N le numără pe celelalte."
 }

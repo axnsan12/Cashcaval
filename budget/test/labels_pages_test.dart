@@ -344,11 +344,11 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 300));
-    // The chips show with `#` and `@` when icons are off.
-    expect(find.text("trip"), findsOneWidget);
-    expect(find.text("Ana"), findsOneWidget);
-    expect(tester.getTopLeft(find.text("trip")).dx,
-        lessThan(tester.getTopLeft(find.text("Ana")).dx));
+    // Neither has an icon, so the chips show with `#` and `@`.
+    expect(find.text("#trip"), findsOneWidget);
+    expect(find.text("@Ana"), findsOneWidget);
+    expect(tester.getTopLeft(find.text("#trip")).dx,
+        lessThan(tester.getTopLeft(find.text("@Ana")).dx));
   });
 
   for (LabelKind kind in LabelKind.values) {

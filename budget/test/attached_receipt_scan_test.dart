@@ -394,7 +394,7 @@ void main() {
       // The items show the tag, which only the editor has so far.
       expect(
           find.descendant(
-              of: find.byType(UserTagChip), matching: find.textContaining("kfc")),
+              of: find.byType(UserTagChip), matching: find.text("#kfc")),
           findsNWidgets(2));
       expect(await dbRun(tester, () => db.select(db.tags).get()), isEmpty);
       if (saved) {

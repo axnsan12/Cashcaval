@@ -3,17 +3,18 @@ import 'dart:convert';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/cashewExport.dart';
 import 'package:budget/struct/defaultPreferences.dart';
+import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'helpers/widget_harness.dart';
 
-Tag tag({String? emoji}) => Tag(
+Tag tag({String? emoji, String? iconName}) => Tag(
       tagPk: "t",
       name: "Trip",
       colour: null,
-      iconName: null,
+      iconName: iconName,
       emojiIconName: emoji,
       order: 0,
       archived: false,
@@ -75,6 +76,18 @@ void main() {
       await loadTestSettings({"transactionEntryShowTagIcon": true});
       await tester.pumpWidget(cashcavalTestApp(UserTagChip(tag: tag(emoji: "✈"))));
       expect(find.text("✈ Trip"), findsOneWidget);
+    });
+    testWidgets('shows a hash and the name when the tag has no icon', (tester) async {
+      await loadTestSettings({"transactionEntryShowTagIcon": true});
+      await tester.pumpWidget(cashcavalTestApp(UserTagChip(tag: tag())));
+      expect(find.text("#Trip"), findsOneWidget);
+    });
+    testWidgets('shows the icon in place of the hash', (tester) async {
+      await loadTestSettings({"transactionEntryShowTagIcon": true});
+      await tester
+          .pumpWidget(cashcavalTestApp(UserTagChip(tag: tag(iconName: "plane.png"))));
+      expect(find.text("Trip"), findsOneWidget);
+      expect(find.byType(CategoryIcon), findsOneWidget);
     });
     testWidgets('shows a hash and the name when tag icons are off',
         (tester) async {

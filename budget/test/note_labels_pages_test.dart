@@ -14,6 +14,7 @@ import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/noteLabelWidgets.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -993,7 +994,10 @@ void main() {
         ["t-fuel", pk],
       ]);
       // The chips of the two item rows.
-      expect(find.text("kfc"), findsNWidgets(2));
+      expect(
+        find.descendant(of: find.byType(UserTagChip), matching: find.text("#kfc")),
+        findsNWidgets(2),
+      );
       expect(await dbRun(tester, () => db.select(db.tags).get()), hasLength(3));
       Finder save = find.byKey(const ValueKey("composite-save"));
       await tester.ensureVisible(save);

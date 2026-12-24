@@ -39,11 +39,13 @@ Person person(String name) => Person(
 // The labels of each test transaction, by its key.
 final Map<String, List<Tag>> tags = {
   "labelled": [tag("trip"), tag("gift")],
+  "pair": [tag("trip")],
   "many": [for (String c in "stuvwx".split("")) tag(c)],
   "long": [tag(longName), tag("work"), tag("gift")],
 };
 final Map<String, List<Person>> people = {
   "labelled": [person("Ana")],
+  "pair": [person("Ana")],
   "many": [person("y"), person("z")],
   "long": [person("Ana")],
 };
@@ -196,7 +198,7 @@ void main() {
         await pumpRows(tester, 2, scale, [entry("labelled")]);
         Rect account = chipRect(tester, "labelled", "Card");
         List<Rect> labels = [
-          for (String text in ["trip", "gift", "Ana"]) chipRect(tester, "labelled", text)
+          for (String text in ["#trip", "#gift", "@Ana"]) chipRect(tester, "labelled", text)
         ];
         expect(labels.first.top, closeTo(account.bottom + chipLineGap, 0.1));
         expect(labels.first.left, account.left);
@@ -230,11 +232,12 @@ void main() {
       testWidgets('the line shows four labels and counts the others', (tester) async {
         await pumpRows(tester, 2, scale, [entry("many"), item("many", mainCategory: "Home")]);
         for (String row in ["many", "item many"]) {
-          // Six tags and two people.
-          for (String text in ["s", "t", "u", "v", "+4"]) {
+          // Six tags and two people. Larger text may leave room for three beside the counter.
+          int shown = tester.widgetList(inRow(row, find.byType(LabelChip))).length;
+          expect(shown, scale == 1 ? maxChipsPerLine : inInclusiveRange(3, maxChipsPerLine));
+          for (String text in [...["#s", "#t", "#u", "#v"].take(shown), "+${8 - shown}"]) {
             expect(inRow(row, find.text(text)), findsOneWidget, reason: "$text in $row");
           }
-          expect(inRow(row, find.byType(LabelChip)), findsNWidgets(maxChipsPerLine));
         }
         expect(tester.takeException(), isNull);
       });
@@ -296,17 +299,22 @@ void main() {
             transferLegRow: true,
           ),
         ]);
-        expect(chipRect(tester, "labelled", "trip").top,
+        expect(chipRect(tester, "labelled", "#trip").top,
             greaterThan(chipRect(tester, "labelled", "Card").bottom));
         expect(rowHeight(tester, "plain"), greaterThanOrEqualTo(transferLegContentHeight));
         expect(tester.takeException(), isNull);
       });
 
       testWidgets('receipt items show their labels on a second line in layout 2', (tester) async {
-        await pumpRows(tester, 2, scale, [item("labelled", mainCategory: "Home"), item("long")]);
-        expect(chipRect(tester, "item labelled", "trip").top,
+        await pumpRows(tester, 2, scale, [
+          item("labelled", mainCategory: "Home"),
+          item("pair", mainCategory: "Home"),
+          item("long"),
+        ]);
+        expect(chipRect(tester, "item labelled", "#trip").top,
             closeTo(chipRect(tester, "item labelled", "Food").bottom + chipLineGap, 0.1));
-        expect(inRow("item labelled", find.text("Ana")), findsOneWidget);
+        expect(chipRect(tester, "item pair", "@Ana").left,
+            closeTo(chipRect(tester, "item pair", "#trip").right, 0.1));
         // An item without other chips shows its labels in the line that stays empty otherwise.
         expect(inRow("item long", find.byType(ChipLine)), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -317,7 +325,7 @@ void main() {
   testWidgets('layout 2 leaves out the people when Show people is off', (tester) async {
     await pumpRows(tester, 2, 1, [entry("labelled"), item("many")],
         settings: {"transactionEntryShowPeople": false});
-    expect(inRow("labelled", find.text("trip")), findsOneWidget);
+    expect(inRow("labelled", find.text("#trip")), findsOneWidget);
     expect(find.byType(UserPersonChip), findsNothing);
   });
 
@@ -333,7 +341,7 @@ void main() {
           expect(find.descendant(of: card(layout), matching: find.byType(LabelChip)), findsNothing);
         }
         // Larger text may leave the last labels to the counter.
-        List<String> labels = ["Home", if (scale == 1) ...["Gift", "Ana"]];
+        List<String> labels = ["#Home", if (scale == 1) ...["#Gift", "@Ana"]];
         for (String text in labels) {
           expect(find.descendant(of: card(2), matching: find.text(text)), findsOneWidget);
         }

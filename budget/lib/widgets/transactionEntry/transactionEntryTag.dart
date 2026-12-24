@@ -315,8 +315,7 @@ extension on TransactionEntryTag {
   }
 }
 
-/// Shows one of the user's tags in its colour, led by its icon or emoji when
-/// tag icons are on.
+/// Shows one of the user's tags in its colour, led by its icon, its emoji or `#`.
 class UserTagChip extends StatelessWidget {
   const UserTagChip({required this.tag, super.key});
   final Tag tag;
@@ -336,8 +335,9 @@ class UserPersonChip extends StatelessWidget {
       LabelChip(label: PersonLabel(person), sigil: personSigil);
 }
 
-/// The chip of a tag or a person on a transaction entry: the label's colour, led by its icon or emoji when
-/// tag icons are on, and by the sigil when they are off.
+/// The chip of a tag or a person on a transaction entry, in the label's colour. Its icon or emoji leads it
+/// while tag icons are on. The sigil leads it otherwise, so a label without an icon doesn't look like the
+/// chip of a category or an account.
 class LabelChip extends StatelessWidget {
   const LabelChip({required this.label, required this.sigil, super.key});
   final Label label;
@@ -352,7 +352,7 @@ class LabelChip extends StatelessWidget {
       color: HexColor(label.colour,
           defaultColor: Theme.of(context).colorScheme.secondary),
       name: (hasEmoji ? label.emojiIconName! + " " : "") +
-          (showIcon ? "" : sigil) +
+          (hasEmoji || hasIcon ? "" : sigil) +
           label.name,
       leading: hasIcon
           ? Padding(

@@ -82,7 +82,7 @@ The starting point of the design in §4. File and widget names are those of that
   for links found in the text (`extractLinks`). The text is a plain string in `transactions.note`
   (`NOTE_LIMIT` 500). Nothing reads `#`.
 - **Entries**: `UserTagChip` in `transactionEntryTag.dart` draws a tag in its colour, with its icon or emoji
-  when "tag icons" is on, else as `#name`. §4.6 says which list layout shows them.
+  when it has one and "tag icons" is on, else as `#name`. §4.6 says which list layout shows them.
 - **Filters** (`transactionFilters.dart`, `TransactionFiltersSelection`, used by Transactions search,
   Calendar and account details): the tags row is a `SelectChips` of all tags, multi-select. The same
   file has rows for accounts, budgets (included and excluded), goals, loans and categories, plus the
@@ -309,8 +309,8 @@ People behave as tags do, with `@`:
 - **People page** (a `morePagePeople` tile next to Tags on the More page, TP-20): the tags page of §4.5 for people. TP-21 is its empty state.
   Its editor (TP-22) has the name, colour and icon or emoji, like a tag's. People have no extra fields
   yet (§8 explains where they would go).
-- **In the app**: entries show people as chips with an `@` after the tags (TP-23, in the list layout that
-  §4.6 names); the filter sheet gets a People row (TP-32); the transaction list and the other places that
+- **In the app**: entries show people as chips after the tags, with their icon or an `@` (TP-23, in the list
+  layout that §4.6 names); the filter sheet gets a People row (TP-32); the transaction list and the other places that
   group by tag gain the same for people (§4.6).
 - **Number of people**: a household has tens of them. The same widgets cope with hundreds.
 - **Old notes**: the update reads the `@words` of existing notes by itself (§4.7). `@` and `#` stay apart: a
@@ -341,7 +341,7 @@ People behave as tags do, with `@`:
 |---|---|---|
 | Transaction page | row (§4.1) | row (§4.1) |
 | Composite editor and item sheet | shared tags row, per-item tags | the same, TP-24 |
-| Transaction entries and receipt item rows, in the third list layout only | chips on a second line | chips with `@`, after the tags (TP-23) |
+| Transaction entries and receipt item rows, in the third list layout only | chips on a second line | the same, after the tags (TP-23) |
 | Filter sheet and Transactions search | row (TP-32) | row (TP-32) |
 | Transactions list header | none | none |
 | Summary and totals | the filter sheet's tags (`searchFilters.tagPks`) | `personPks` the same way |
@@ -355,6 +355,10 @@ the default), 1 (with a note line) or 2 (compact, with a second chip line). Only
 the tags, then the people, on a line of their own under the other chips. TP-23 shows them on one line with the
 other chips, which leaves too little room for each. A row without tags or people has no second line. The items of
 a receipt follow the same layout. The chips of the editors and of other pages don't depend on it.
+
+A tag or a person without an icon shows `#` or `@` before its name, so it doesn't look like the chip of an
+account or a category. With an icon or emoji, that takes the place of the `#` or `@`, unless "Tag Icons" is off.
+The item rows of the receipt editor draw their tags the same way.
 
 Each chip line (`ChipLine` in `widgets/transactionEntry/chipLine.dart`) shows at most four chips, or fewer when
 they don't fit, and then a grey "+N" chip that counts the others. Chips keep their natural width. Only a chip that is
