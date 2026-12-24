@@ -1,6 +1,9 @@
 import 'package:budget/pages/editBudgetPage.dart';
 import 'package:budget/pages/editObjectivesPage.dart';
 import 'package:budget/struct/addTransactionPrompts.dart';
+import 'package:budget/struct/logging.dart';
+import 'package:budget/struct/unusualDate.dart';
+import 'package:budget/widgets/unusualDatePopup.dart';
 import 'package:budget/pages/transferBalancePage.dart';
 import 'package:budget/database/generatePreviewData.dart';
 import 'package:budget/database/tables.dart';
@@ -133,6 +136,7 @@ class AddTransactionPage extends StatefulWidget {
     this.selectedSubCategory,
     this.selectedWallet,
     this.selectedDate,
+    this.dateFromLink = false,
     this.selectedNotes,
     this.startInitialAddTransactionSequence = true,
     this.templateTransaction,
@@ -166,6 +170,9 @@ class AddTransactionPage extends StatefulWidget {
   final TransactionCategory? selectedSubCategory;
   final TransactionWallet? selectedWallet;
   final DateTime? selectedDate;
+  // Cashcaval: whether selectedDate comes from an app link. Saving then asks about a day that stands out,
+  // unless the user sets the date on the page.
+  final bool dateFromLink;
   final String? selectedNotes;
   final bool startInitialAddTransactionSequence;
   // A transaction to copy. The page fills its fields from it but saves a new
@@ -194,6 +201,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   late NoteLabels noteLabels;
   TransactionSpecialType? selectedType = null;
   DateTime selectedDate = DateTime.now();
+  // Cashcaval: whether the date is still the one from an app link.
+  late bool dateFromLink = widget.dateFromLink;
   DateTime? selectedEndDate = null;
   int selectedPeriodLength = 1;
   String selectedRecurrence = "Monthly";
@@ -549,7 +558,35 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     return result;
   }
 
+  // Cashcaval: asks about a day that stands out when it came from an app link. Returns whether to save.
+  Future<bool> confirmLinkDate() async {
+    if (!dateFromLink || !dateStandsOut(selectedDate)) return true;
+    UnusualDateAnswer answer = await confirmUnusualDate(context, selectedDate);
+    if (!mounted) return false;
+    if (answer.save || answer.picked != null) {
+      setState(() {
+        dateFromLink = false;
+        selectedDate = answer.picked ?? selectedDate;
+        refreshRepeatEndFromCount();
+      });
+    }
+    return answer.save;
+  }
+
+  // Cashcaval: whether the date button marks a day. A payment that is scheduled has its day in the future.
+  bool dateStandsOut(DateTime date) {
+    UnusualDate? unusual = unusualDate(date);
+    bool scheduled = [
+      TransactionSpecialType.upcoming,
+      TransactionSpecialType.subscription,
+      TransactionSpecialType.repetitive,
+    ].contains(selectedType);
+    return unusual == UnusualDate.past ||
+        (unusual == UnusualDate.future && !scheduled);
+  }
+
   Future<bool> addTransactionLocked() async {
+    if (!await confirmLinkDate()) return false;
     if (appStateSettings["canShowTransactionActionButtonTip"] == true &&
         selectedType != null) {
       await openBottomSheet(
@@ -713,6 +750,11 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         await afterTargetSaved(transactionJustAdded);
         if (widget.transaction == null) {
           offerLinkSuggestion(transactionJustAdded);
+          // Cashcaval: names the day of a transaction that the lists of today don't show.
+          if (transactionJustAdded.dateCreated.justDay() !=
+              DateTime.now().justDay()) {
+            showAddedSnackbar(transactionJustAdded.dateCreated);
+          }
         }
         // Cashcaval: records the bank row's decision and offers a rename rule (EA-26, RR-02).
         if (widget.transaction == null &&
@@ -764,7 +806,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       // recentlyAddedTransactionID.value =
 
       return true;
-    } catch (e) {
+    } catch (e, stackTrace) {
       if (e.toString() == "category-no-longer-exists") {
         openSnackbar(SnackbarMessage(
           title: "cannot-create-transaction".tr(),
@@ -775,6 +817,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         ));
         clearSelectedCategory();
       } else {
+        logService.logError(e, stackTrace);
         openSnackbar(SnackbarMessage(
           title: "cannot-create-transaction".tr(),
           description: e.toString(),
@@ -1452,6 +1495,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             noteLabels: noteLabels,
             setSelectedDateTime: (DateTime date) {
               setState(() {
+                if (date != selectedDate) dateFromLink = false;
                 selectedDate = date;
               });
             },
@@ -1492,6 +1536,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             confirmText: nextLabel);
         if (date == null) return false;
         setState(() {
+          dateFromLink = false;
           selectedDate = date.copyWith(
               hour: selectedDate.hour, minute: selectedDate.minute);
         });
@@ -1800,8 +1845,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                     initialSelectedDate: selectedDate,
                     initialSelectedTime: TimeOfDay(
                         hour: selectedDate.hour, minute: selectedDate.minute),
+                    standsOut: dateStandsOut,
                     setSelectedDate: (date) {
                       setState(() {
+                        if (date != selectedDate) dateFromLink = false;
                         selectedDate = date;
                         // A new date moves the whole series.
                         if (repeatDayOn(date, selectedRepeatDay) !=
@@ -3086,7 +3133,10 @@ class DateButton extends StatefulWidget {
     this.internalPadding =
         const EdgeInsetsDirectional.only(start: 20, top: 6, bottom: 6, end: 4),
     this.timeBackgroundColor,
+    this.standsOut,
   }) : super(key: key);
+  // Cashcaval: returns whether to mark a day with an orange calendar. Null marks none.
+  final bool Function(DateTime date)? standsOut;
   final DateTime initialSelectedDate;
   final TimeOfDay initialSelectedTime;
   final Function(DateTime) setSelectedDate;
@@ -3108,6 +3158,7 @@ class _DateButtonState extends State<DateButton> {
         includeYear: selectedDate.year != DateTime.now().year);
     String wordedDateShort = getWordedDateShort(selectedDate,
         includeYear: selectedDate.year != DateTime.now().year);
+    bool marked = widget.standsOut?.call(selectedDate) == true;
 
     return Tappable(
       color: Colors.transparent,
@@ -3169,6 +3220,8 @@ class _DateButtonState extends State<DateButton> {
                     ? Icons.calendar_month_outlined
                     : Icons.calendar_month_rounded,
                 size: 41,
+                color: marked ? getColor(context, "warningOrange") : null,
+                iconColor: marked ? Colors.black : null,
               ),
             ),
             SizedBox(width: 15),
@@ -3440,6 +3493,7 @@ class _SelectTitleState extends State<SelectTitle> {
                   initialSelectedTime: TimeOfDay(
                       hour: selectedDateTime.hour,
                       minute: selectedDateTime.minute),
+                  standsOut: (date) => unusualDate(date) != null,
                   setSelectedDate: (date) {
                     selectedDateTime = date;
                     widget.setSelectedDateTime(selectedDateTime);

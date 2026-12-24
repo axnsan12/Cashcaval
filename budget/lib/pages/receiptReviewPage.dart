@@ -29,6 +29,8 @@ import 'package:budget/widgets/util/showDatePicker.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:budget/struct/unusualDate.dart';
+import 'package:budget/widgets/unusualDatePopup.dart';
 
 // Settings keys of the review step. Each one keeps the user's last choice.
 const String receiptScanDetailSetting = "receiptScanDetail";
@@ -43,6 +45,7 @@ class ReceiptReviewResult {
     required DateTime this.date,
     required this.attachPhotos,
     required this.learned,
+    this.dateFromReceipt = false,
     this.compressPhotos = false,
     this.category,
   }) : rescan = false;
@@ -51,6 +54,7 @@ class ReceiptReviewResult {
       : rescan = true,
         items = null,
         date = null,
+        dateFromReceipt = false,
         attachPhotos = false,
         compressPhotos = false,
         learned = const {},
@@ -59,6 +63,8 @@ class ReceiptReviewResult {
   final bool rescan;
   final List<CompositeItemDraft>? items;
   final DateTime? date;
+  // Whether the day is the one read from the receipt, which the user left as it is.
+  final bool dateFromReceipt;
   final bool attachPhotos;
   // Whether the attached photos are compressed by the compression settings.
   final bool compressPhotos;
@@ -113,6 +119,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   late DateTime date = existing
       ? widget.draft.date
       : widget.result.dateTime(widget.draft.date);
+  late bool dateFromReceipt = !existing && widget.result.date != null;
 
   // The user's changes, by printed line. Category corrections and deleted lines survive a change of
   // the discount setting; other edits are dropped then, since the rows are read again.
@@ -294,6 +301,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
       ReceiptReviewResult.useItems(
         items: items,
         date: date,
+        dateFromReceipt: dateFromReceipt,
         attachPhotos: attachPhoto,
         compressPhotos: attachPhoto && compressPhoto,
         learned: learned,
@@ -520,9 +528,6 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
     bool showReceiptCurrency = currencyDiffers(wallets) && !scaleToCharged;
     String? currency =
         showReceiptCurrency ? widget.result.currency?.toLowerCase() : null;
-    String timeText = DateFormat.MMMd(context.locale.toString()).format(date) +
-        " · " +
-        DateFormat.Hm(context.locale.toString()).format(date);
     return Container(
       margin: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 12),
@@ -553,33 +558,23 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFont(
+                    // A date that doesn't fit beside the merchant goes under it.
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        spacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          TextFont(
                             text: widget.result.merchant ?? "receipt".tr(),
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
                             maxLines: 2,
                           ),
-                        ),
-                        SizedBox(width: 8),
-                        Tappable(
-                          key: const ValueKey("receipt-date"),
-                          color: Colors.transparent,
-                          borderRadius: 8,
-                          onTap: pickDate,
-                          child: Padding(
-                            padding: const EdgeInsetsDirectional.symmetric(
-                                horizontal: 4, vertical: 2),
-                            child: TextFont(
-                              text: timeText,
-                              fontSize: 14,
-                              textColor: getColor(context, "textLight"),
-                            ),
-                          ),
-                        ),
-                      ],
+                          receiptDate(),
+                        ],
+                      ),
                     ),
                     Tappable(
                       key: const ValueKey("receipt-category-name"),
@@ -637,11 +632,37 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
     );
   }
 
+  // The purchase's date and time, which a tap changes. A day that is far in the past or in the future is
+  // orange.
+  Widget receiptDate() {
+    bool standsOut = !existing && unusualDate(date) != null;
+    return Tappable(
+      key: const ValueKey("receipt-date"),
+      color: Colors.transparent,
+      borderRadius: 8,
+      onTap: pickDate,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
+        child: TextFont(
+          text: dateWithOtherYear(date) +
+              " · " +
+              DateFormat.Hm(context.locale.toString()).format(date),
+          fontSize: 14,
+          fontWeight: standsOut ? FontWeight.bold : FontWeight.normal,
+          textColor:
+              getColor(context, standsOut ? "warningOrange" : "textLight"),
+        ),
+      ),
+    );
+  }
+
   Future<void> pickDate() async {
     DateTime? day = await showCustomDatePicker(context, date);
     if (day == null || !mounted) return;
-    setState(() =>
-        date = DateTime(day.year, day.month, day.day, date.hour, date.minute));
+    setState(() {
+      date = DateTime(day.year, day.month, day.day, date.hour, date.minute);
+      dateFromReceipt = false;
+    });
   }
 
   // Says how much the receipt takes off the whole purchase and lets the user choose where it goes.

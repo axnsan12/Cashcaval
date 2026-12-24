@@ -14,6 +14,7 @@ import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/struct/unusualDate.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/pages/settingsPage.dart';
@@ -499,6 +500,7 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
           child: DateButton(
+            standsOut: (date) => unusualDate(date) != null,
             internalPadding:
                 EdgeInsetsDirectional.only(start: 12, bottom: 6, top: 6, end: 8),
             initialSelectedDate: selectedDate,

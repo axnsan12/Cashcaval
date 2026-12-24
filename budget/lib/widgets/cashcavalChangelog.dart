@@ -27,7 +27,18 @@ class CashcavalRelease {
 /// The changes that are on their way to the next release. A pull request adds its card at the
 /// end. The commit that bumps the version moves the cards to a new [CashcavalRelease] and
 /// leaves this list empty, as `[]` on one line: the Deploy site workflow checks for that line.
-const List<CashcavalChange> nextVersionChanges = [];
+const List<CashcavalChange> nextVersionChanges = [
+  CashcavalChange(
+    "changelog-unusual-dates",
+    "changelog-unusual-dates-description",
+    Icons.calendar_month_rounded,
+  ),
+  CashcavalChange(
+    "changelog-receipt-upload",
+    "changelog-receipt-upload-description",
+    Icons.cloud_upload_rounded,
+  ),
+];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.
 const List<CashcavalRelease> cashcavalReleases = [

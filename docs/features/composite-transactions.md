@@ -272,7 +272,10 @@ Top to bottom:
    the add page. Merchant rename rules apply here.
 4. Date and time chips and the account chips, shared by all items. The "Include Amount" switch, shared
    too, is under More Options at the end of the page, as on the add page. A composite that opens with
-   its amount left out shows the switch here instead.
+   its amount left out shows the switch here instead. The calendar of the date is orange when the day
+   stands out: more than one month in the past, or in the future (`struct/unusualDate.dart`). The add
+   page and the transfer and balance pages mark such a day too, except a future day of a scheduled
+   payment.
 5. **Items** card:
    - A header line: "Items", the counts under it ("7 items · 3 categories", plus "· 1 transfer" when
      there is one), and the "Keep Total" switch at the right (`total` is stored when on; see
@@ -297,7 +300,9 @@ Top to bottom:
 9. Bottom button: "Save Changes" / "Add Transaction". It is disabled with a reason while an expense or
    income item has no category, while a transfer item has no account or names the composite's own
    account ("A transfer item can't go to the receipt's own account"), or while Keep Total is on and the
-   difference is negative.
+   difference is negative. After a new composite is saved, a snackbar says "Added", or "Added on Dec 28,
+   2020" when the day isn't today; the year shows when it isn't the current one. When the save fails, a
+   popup shows the error, and the page stays open with everything in it.
 
 Back with unsaved changes shows the existing discard popup.
 
@@ -466,7 +471,8 @@ Flow:
    - Header card: the icon and the name of the receipt's category, which follows the lines until a tap
      picks another one; merchant (becomes the title), date and time read from the receipt (editable;
      default to the existing transaction's date when scanning into one), the account, and the check
-     line: "Items 84.20 = receipt total 84.20 ✓".
+     line: "Items 84.20 = receipt total 84.20 ✓". The date shows its year when that isn't the current
+     one, and it is orange when the day stands out.
    - A segmented control: "Every line" / "By category" (`receiptScanDetail`). "By category" folds the
      lines into one item per category, named after the category, and keeps the line texts in the
      item's note.
@@ -505,7 +511,16 @@ Flow:
      settings (`receiptScanAttachPhoto`, default on); the switch changes that scan only.
    - Buttons: "Rescan" and "Use Items".
 5. "Use Items" returns to the composite editor with the items filled in. Nothing is saved until the
-   user saves the editor; the photos upload on that save.
+   user saves the editor.
+6. On that save:
+   - A day that was read from the receipt and stands out needs the user's word first: "Check the Date:
+     Dec 28, 2020 is far in the past. Are you sure it is correct?", with "Save" and "Change Date". A day
+     that the user set, here or in the review, is saved without the question.
+   - The transaction is saved before its photos upload, so an upload that fails, never ends or is cut
+     off by Android can't lose it. A popup then shows the upload's progress, and Cancel ends it. The
+     percentage shows only while part of the photos is sent: the system takes a small photo at once, and a
+     browser takes every file whole.
+     Each photo's link goes in the note as soon as that photo is uploaded.
 
 States (screen 8):
 
@@ -526,6 +541,9 @@ States (screen 8):
 - **A scan that was closed:** the photos stay in memory, and the next scan offers them again. They go
   once a receipt uses them ("Use Items"), once the transaction that the scan was started in is saved,
   with items from the scan or typed by hand, or when a new scan replaces them.
+- **A failed photo upload:** "Photo Upload Failed" says that the transaction is saved without the photo
+  and how to add it later, and shows the error. "Try Again" uploads the photos that are left; "Skip"
+  closes the editor.
 - **Android ended the app while the camera or the gallery was open:** at the next startup Cashcaval reads
   the photo that came in, says "Your receipt photo is still here", and a tap goes on with the scan in
   a new composite. The unsaved draft that the scan started from is lost.
@@ -967,6 +985,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | C6 Selection, bulk edit, duplicate, delete | `struct/compositeSelection.dart`, `struct/bulkEdit.dart`, `widgets/selectedTransactionsAppBar.dart` | `test/composite_selection_test.dart`, `test/kept_total_test.dart`, `test/bulk_edit_test.dart` |
 | C7 CSV and Export to Cashew | `struct/compositeExport.dart`, `widgets/exportCSV.dart`, `widgets/importCSV.dart` | `test/composite_export_test.dart` |
 | C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptPhotos.dart`, `widgets/receiptScanFlow.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_scan_flow_test.dart` |
+| C8 Saving a scanned receipt: the photo upload, the date question | `struct/receiptPhotoUpload.dart`, `widgets/receiptUploadPopup.dart`, `struct/unusualDate.dart`, `widgets/unusualDatePopup.dart` | `test/receipt_photo_upload_test.dart`, `test/unusual_date_test.dart`, `test/receipt_scan_flow_test.dart` |
 | C8 Gemini requests, shared with external accounts | `struct/gemini/`, `widgets/askGeminiSheet.dart`, `pages/promptPreviewPage.dart`, `pages/geminiSettingsPage.dart` | `test/gemini_client_test.dart`, `test/gemini_ui_test.dart` |
 | C10 The receipt's category: the rule, editing categories, sync | `struct/compositeCategory.dart`, `struct/syncRegistry.dart`, `struct/sharedSync.dart` | `test/composite_category_test.dart`, `test/shared_sync_test.dart` |
 

@@ -852,6 +852,7 @@ Future<void> _openAddTransactionPage(
         selectedSubCategory: resolved.category.sub,
         selectedWallet: resolved.wallet,
         selectedDate: fields.date,
+        dateFromLink: fields.date != null,
         selectedTitle: fields.title,
         selectedNotes: fields.note,
         selectedBudget: resolved.budget,

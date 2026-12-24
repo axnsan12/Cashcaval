@@ -27,18 +27,29 @@ class LogService {
     if (appStateSettings["logging"] == true) {
       bool shouldLog =
           !filterKeywords.any((keyword) => message.contains(keyword));
-      if (shouldLog) {
-        _logs.insert(0, "[${DateTime.now()}] : $message");
-      }
-
-      if (_logs.length > maxLogSize) {
-        _logs.removeRange(minLogSize, _logs.length);
-      }
+      if (shouldLog) _add(message);
     }
 
     Zone.root.run(() {
       print(message);
     });
+  }
+
+  // Records an error that nothing else shows. The log keeps errors also while Debug Logging is off, so one
+  // that has just happened can still be looked up.
+  void logError(Object error, StackTrace? stackTrace) {
+    String message = "Error: $error" + (stackTrace == null ? "" : "\n$stackTrace");
+    _add(message);
+    Zone.root.run(() {
+      print(message);
+    });
+  }
+
+  void _add(String message) {
+    _logs.insert(0, "[${DateTime.now()}] : $message");
+    if (_logs.length > maxLogSize) {
+      _logs.removeRange(minLogSize, _logs.length);
+    }
   }
 
   String exportLogs() {
@@ -53,7 +64,7 @@ captureLogs(Function body) {
     () async {
       await body();
     },
-    (error, stackTrace) {},
+    logService.logError,
     zoneSpecification: ZoneSpecification(
       print: (Zone self, ZoneDelegate parent, Zone zone, String message) {
         logService.log(message);

@@ -26,8 +26,9 @@ Paths are relative to `budget/`.
 ## 2. Startup
 
 `lib/main.dart`. Everything runs inside `captureLogs()` (`lib/struct/logging.dart`), a
-`runZonedGuarded` that sends `print` to an in-memory log. The log only records when the `logging`
-setting is on.
+`runZonedGuarded` that sends `print` to an in-memory log. The log records `print` lines only when the
+`logging` setting is on. It always records errors that nothing caught, and errors passed to
+`logService.logError`.
 
 In 5.4.3:
 

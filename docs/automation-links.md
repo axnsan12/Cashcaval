@@ -66,6 +66,9 @@ Same parameters as `/addTransaction`, plus:
 |---|---|
 | `prompt` | `false` skips the input prompts set in Settings → Transactions → Add Transaction Steps |
 
+Saving the page asks about a `date` that is more than a month in the past or in the future, unless the
+user sets the date on the page.
+
 ```
 https://cashcaval.cvjd.me/addTransactionRoute?amount=-987&title=Shopping&category=Shopping&prompt=false
 ```
