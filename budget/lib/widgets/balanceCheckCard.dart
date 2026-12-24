@@ -216,11 +216,12 @@ String balanceComparedText(BalanceCheck check) =>
         ? balanceTimeText(check.comparedAt!)
         : balanceWhenText(check.basis!);
 
-// Builds with the account's balance check, again whenever a table it reads changes.
+// Builds with the account's balance check, again whenever a table it reads changes. Without an
+// account, it builds with null.
 class BalanceCheckWatch extends StatefulWidget {
   const BalanceCheckWatch({required this.accountPk, required this.builder, super.key});
 
-  final String accountPk;
+  final String? accountPk;
   final Widget Function(BuildContext context, BalanceCheckData? data) builder;
 
   @override
@@ -228,21 +229,31 @@ class BalanceCheckWatch extends StatefulWidget {
 }
 
 class _BalanceCheckWatchState extends State<BalanceCheckWatch> {
-  late Stream<BalanceCheckData?> data = watchBalanceCheck(database, widget.accountPk);
+  late Stream<BalanceCheckData?>? data = watch();
+
+  Stream<BalanceCheckData?>? watch() => widget.accountPk == null
+      ? null
+      : watchBalanceCheck(database, widget.accountPk!);
 
   @override
   void didUpdateWidget(BalanceCheckWatch oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.accountPk != widget.accountPk) {
-      data = watchBalanceCheck(database, widget.accountPk);
-    }
+    if (oldWidget.accountPk != widget.accountPk) data = watch();
   }
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<BalanceCheckData?>(
       stream: data,
-      builder: (context, snapshot) => widget.builder(context, snapshot.data),
+      builder: (context, snapshot) {
+        // After a change of account, the last check of the account before it stays until the first one
+        // of the new account.
+        BalanceCheckData? check = snapshot.data;
+        return widget.builder(
+          context,
+          check?.account.externalAccountPk == widget.accountPk ? check : null,
+        );
+      },
     );
   }
 }
@@ -514,11 +525,23 @@ class BalanceCheckLine extends StatelessWidget {
 // for the account cards and rows of the home page. Shows nothing for an account without an external
 // account, or whose balance matches or differs only by timing.
 class BalanceMismatchMark extends StatefulWidget {
-  const BalanceMismatchMark({required this.walletPk, this.fontSize = 17, super.key});
+  const BalanceMismatchMark({
+    required this.walletPk,
+    this.fontSize = 17,
+    this.builder,
+    super.key,
+  });
 
   final String walletPk;
   // The font size of the bold amount that the mark is centered beside.
   final double fontSize;
+  // Builds what surrounds the mark, for a place whose layout depends on it. `mark` is null while the
+  // account needs none. What it returns keeps its state when the mark comes or goes.
+  final Widget Function(BuildContext context, Widget? mark)? builder;
+
+  // Returns the width of a mark beside an amount of `fontSize`.
+  static double widthOf(BuildContext context, double fontSize) =>
+      MediaQuery.textScalerOf(context).scale(fontSize);
 
   @override
   State<BalanceMismatchMark> createState() => _BalanceMismatchMarkState();
@@ -535,41 +558,45 @@ class _BalanceMismatchMarkState extends State<BalanceMismatchMark> {
 
   @override
   Widget build(BuildContext context) {
+    // The same widgets surround the builder with and without a mark, so it keeps its state.
     return StreamBuilder<ExternalAccount?>(
       stream: account,
       builder: (context, snapshot) {
         ExternalAccount? linked = snapshot.data;
-        if (linked == null) return SizedBox.shrink();
         return BalanceCheckWatch(
-          accountPk: linked.externalAccountPk,
+          accountPk: linked?.externalAccountPk,
           builder: (context, data) {
             BalanceCheck? check = data?.check;
-            if (check == null || check.kind != BalanceCheckKind.difference) {
-              return SizedBox.shrink();
-            }
-            // Icons don't follow the text scale by themselves. At the amount's font size, the triangle
-            // is as tall as its capitals. The triangle's middle lies 1/48 of the size below the icon's.
-            double size = MediaQuery.textScalerOf(context).scale(widget.fontSize);
-            double offset =
-                textFontCapOffset(context, widget.fontSize, fontWeight: FontWeight.bold) -
-                    size / 48;
-            return Tooltip(
-              message: "balance-line-differs".tr(
-                args: [balanceDifferenceMoney(context, linked, check.difference)],
-              ),
-              child: Transform.translate(
-                offset: Offset(0, offset),
-                child: Icon(
-                  key: ValueKey("balance-mismatch-mark-" + widget.walletPk),
-                  Icons.warning_amber_rounded,
-                  size: size,
-                  color: getColor(context, "warningOrange"),
-                ),
-              ),
-            );
+            Widget? mark =
+                linked == null || check == null || check.kind != BalanceCheckKind.difference
+                    ? null
+                    : buildMark(context, linked, check);
+            return widget.builder?.call(context, mark) ?? mark ?? SizedBox.shrink();
           },
         );
       },
+    );
+  }
+
+  Widget buildMark(BuildContext context, ExternalAccount linked, BalanceCheck check) {
+    // Icons don't follow the text scale by themselves. At the amount's font size, the triangle is as
+    // tall as its capitals. The triangle's middle lies 1/48 of the size below the icon's.
+    double size = BalanceMismatchMark.widthOf(context, widget.fontSize);
+    double offset =
+        textFontCapOffset(context, widget.fontSize, fontWeight: FontWeight.bold) - size / 48;
+    return Tooltip(
+      message: "balance-line-differs".tr(
+        args: [balanceDifferenceMoney(context, linked, check.difference)],
+      ),
+      child: Transform.translate(
+        offset: Offset(0, offset),
+        child: Icon(
+          key: ValueKey("balance-mismatch-mark-" + widget.walletPk),
+          Icons.warning_amber_rounded,
+          size: size,
+          color: getColor(context, "warningOrange"),
+        ),
+      ),
     );
   }
 }

@@ -12,6 +12,7 @@ import 'package:budget/widgets/accountCard.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/balanceCheckCard.dart' show BalanceMismatchMark;
 import 'package:budget/widgets/fadeIn.dart';
+import 'package:budget/widgets/nameAmountRow.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openContainerNavigation.dart';
@@ -130,6 +131,115 @@ class WalletEntryRow extends StatelessWidget {
   // walletWithDetails as given and opens the details of these accounts.
   final List<String>? colorGroupWalletPks;
 
+  static const double _dotSize = 20;
+  // Where the name starts, after the dot, and the space between the name and the amount.
+  static const double _nameStart = _dotSize + 10;
+  static const double _nameEnd = 17;
+  // The space between the warning mark and the amount.
+  static const double _markEnd = 5;
+
+  String get nameText => isCurrencyRow
+      ? (walletWithDetails.wallet.currency ?? "").toString().allCaps
+      : walletWithDetails.wallet.name;
+
+  // The share of the total, after the name.
+  String get percentText =>
+      "  " + "(" + convertToPercent(percent ?? 0, useLessThanZero: true) + ")";
+
+  double nameWidth(BuildContext context) =>
+      textFontWidth(context, nameText, 18, fontWeight: FontWeight.bold) +
+      (percent == null ? 0 : textFontWidth(context, percentText, 15));
+
+  // Builds the dot in the account's color, filled for the selected account.
+  Widget buildDot(BuildContext context) {
+    Color color = HexColor(
+      walletWithDetails.wallet.colour,
+      defaultColor: Theme.of(context).colorScheme.primary,
+    ).withOpacity(0.7);
+    Widget dot = Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadiusDirectional.circular(100),
+        color: selected ? color : null,
+        border: selected ? null : Border.all(width: 2, color: color),
+      ),
+      width: _dotSize,
+      height: _dotSize,
+    );
+    return ScaledAnimatedSwitcher(
+      keyToWatch: selected.toString(),
+      child: selected ? dot : Transform.scale(scale: 0.9, child: dot),
+    );
+  }
+
+  // Builds the row's content, with the warning mark of a wrong balance before the amount.
+  Widget buildNameAndAmount(BuildContext context, Widget? mark) {
+    AmountAccount amount = AmountAccount(
+      walletWithDetails: walletWithDetails,
+      textAlign: TextAlign.end,
+      fontSize: 18,
+    );
+    return NameAmountRow(
+      nameWidth: nameWidth(context),
+      nameFontSize: 18,
+      nameInset: _nameStart + _nameEnd,
+      name: Row(
+        children: [
+          buildDot(context),
+          Flexible(
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(
+                start: _nameStart - _dotSize,
+                end: _nameEnd,
+              ),
+              child: TextFont(
+                textAlign: TextAlign.start,
+                text: "",
+                maxLines: 1,
+                richTextSpan: [
+                  TextSpan(
+                    text: nameText,
+                    style: TextStyle(
+                      fontSize: 18,
+                      color: getColor(context, "black"),
+                      fontFamily: textFontFamily(),
+                      fontFamilyFallback: ['Inter'],
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  if (percent != null)
+                    TextSpan(
+                      text: percentText,
+                      style: TextStyle(
+                        fontSize: 15,
+                        color: getColor(context, "textLight"),
+                        fontFamily: textFontFamily(),
+                        fontFamilyFallback: ['Inter'],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+      amountWidth: amount.finalWidth(context) +
+          (mark == null
+              ? 0
+              : BalanceMismatchMark.widthOf(context, 18) + _markEnd),
+      amount: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (mark != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: _markEnd),
+              child: mark,
+            ),
+          amount,
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     bool isSummaryRow = isCurrencyRow || colorGroupWalletPks != null;
@@ -164,115 +274,13 @@ class WalletEntryRow extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsetsDirectional.symmetric(
                 horizontal: 18, vertical: 8),
-            child: Container(
-              child: Row(
-                mainAxisSize: MainAxisSize.max,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        ScaledAnimatedSwitcher(
-                          keyToWatch: selected.toString(),
-                          child: selected
-                              ? Container(
-                                  decoration: BoxDecoration(
-                                    borderRadius:
-                                        BorderRadiusDirectional.circular(100),
-                                    color: HexColor(
-                                      walletWithDetails.wallet.colour,
-                                      defaultColor:
-                                          Theme.of(context).colorScheme.primary,
-                                    ).withOpacity(0.7),
-                                  ),
-                                  width: 20,
-                                  height: 20,
-                                )
-                              : Transform.scale(
-                                  scale: 0.9,
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      borderRadius:
-                                          BorderRadiusDirectional.circular(100),
-                                      border: Border.all(
-                                        width: 2,
-                                        color: HexColor(
-                                          walletWithDetails.wallet.colour,
-                                          defaultColor: Theme.of(context)
-                                              .colorScheme
-                                              .primary,
-                                        ).withOpacity(0.7),
-                                      ),
-                                    ),
-                                    width: 20,
-                                    height: 20,
-                                  ),
-                                ),
-                        ),
-                        Flexible(
-                          child: Padding(
-                            padding: const EdgeInsetsDirectional.only(
-                              end: 17,
-                              start: 10,
-                            ),
-                            child: TextFont(
-                              textAlign: TextAlign.start,
-                              text: "",
-                              maxLines: 1,
-                              richTextSpan: [
-                                TextSpan(
-                                  text: isCurrencyRow
-                                      ? (walletWithDetails.wallet.currency ??
-                                              "")
-                                          .toString()
-                                          .allCaps
-                                      : walletWithDetails.wallet.name,
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    color: getColor(context, "black"),
-                                    fontFamily: textFontFamily(),
-                                    fontFamilyFallback: ['Inter'],
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                if (percent != null)
-                                  TextSpan(
-                                    text: "  " +
-                                        "(" +
-                                        convertToPercent(percent ?? 0,
-                                            useLessThanZero: true) +
-                                        ")",
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      color: getColor(context, "textLight"),
-                                      fontFamily: textFontFamily(),
-                                      fontFamilyFallback: ['Inter'],
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (!isSummaryRow)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.only(end: 5),
-                      child: BalanceMismatchMark(
-                        walletPk: walletWithDetails.wallet.walletPk,
-                        fontSize: 18,
-                      ),
-                    ),
-                  AmountAccount(
-                    walletWithDetails: walletWithDetails,
-                    textAlign: TextAlign.end,
+            child: isSummaryRow
+                ? buildNameAndAmount(context, null)
+                : BalanceMismatchMark(
+                    walletPk: walletWithDetails.wallet.walletPk,
                     fontSize: 18,
-                  )
-                ],
-              ),
-            ),
+                    builder: buildNameAndAmount,
+                  ),
           ),
           onTap: () {
             if (isSummaryRow) {
@@ -325,11 +333,38 @@ class AmountAccount extends StatelessWidget {
   final TextAlign textAlign;
   final double fontSize;
 
+  static const double _arrowWidth = 14;
+
+  // The total as the account's decimals round it.
+  double? get _roundedTotal => double.tryParse(
+      absoluteZero(walletWithDetails.totalSpent ?? 0)
+          .toStringAsFixed(walletWithDetails.wallet.decimals));
+
+  double get _finalTotal => colorfulTotals()
+      ? (walletWithDetails.totalSpent ?? 0).abs()
+      : (absoluteZero(walletWithDetails.totalSpent ?? 0));
+
+  String _textOf(BuildContext context, double number) => convertToMoney(
+        Provider.of<AllWallets>(context),
+        number,
+        finalNumber: _finalTotal,
+        currencyKey: walletWithDetails.wallet.currency,
+        decimals: walletWithDetails.wallet.decimals,
+        addCurrencyName:
+            Provider.of<AllWallets>(context).allContainSameCurrency() == false,
+      );
+
+  // Returns the width of the arrow and the amount once the amount has counted up.
+  double finalWidth(BuildContext context) {
+    bool hasArrow = colorfulTotals() && _roundedTotal != 0;
+    return textFontWidth(context, _textOf(context, _finalTotal), fontSize,
+            fontWeight: FontWeight.bold) +
+        (hasArrow ? MediaQuery.textScalerOf(context).scale(_arrowWidth) : 0);
+  }
+
   @override
   Widget build(BuildContext context) {
-    double? roundedWalletWithTotal = (double.tryParse(
-        absoluteZero(walletWithDetails.totalSpent ?? 0)
-            .toStringAsFixed(walletWithDetails.wallet.decimals)));
+    double? roundedWalletWithTotal = _roundedTotal;
     Color textColor =
         colorfulTotals()
             ? roundedWalletWithTotal == 0
@@ -338,10 +373,6 @@ class AmountAccount extends StatelessWidget {
                     ? getColor(context, "incomeAmount")
                     : getColor(context, "expenseAmount")
             : getColor(context, "black");
-    double finalTotal =
-        colorfulTotals()
-            ? (walletWithDetails.totalSpent ?? 0).abs()
-            : (absoluteZero(walletWithDetails.totalSpent ?? 0));
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -355,29 +386,20 @@ class AmountAccount extends StatelessWidget {
                     key: ValueKey(2),
                     isIncome: (walletWithDetails.totalSpent ?? 0) > 0,
                     iconSize: 24,
-                    width: 14,
+                    width: _arrowWidth,
                     height: 10,
                   ),
           ),
         CountNumber(
           lazyFirstRender: false,
-          count: finalTotal,
+          count: _finalTotal,
           duration: Duration(milliseconds: 1000),
           decimals: walletWithDetails.wallet.decimals,
           initialCount: 0,
           textBuilder: (number) {
             return TextFont(
               textAlign: textAlign,
-              text: convertToMoney(
-                Provider.of<AllWallets>(context),
-                number,
-                finalNumber: finalTotal,
-                currencyKey: walletWithDetails.wallet.currency,
-                decimals: walletWithDetails.wallet.decimals,
-                addCurrencyName:
-                    Provider.of<AllWallets>(context).allContainSameCurrency() ==
-                        false,
-              ),
+              text: _textOf(context, number),
               textColor: textColor,
               fontSize: fontSize,
               fontWeight: FontWeight.bold,

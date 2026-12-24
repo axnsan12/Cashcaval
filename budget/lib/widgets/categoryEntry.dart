@@ -9,6 +9,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/categoryLimits.dart';
+import 'package:budget/widgets/nameAmountRow.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -169,6 +170,9 @@ class CategoryEntry extends StatelessWidget {
                 convertToMoney(
                     currencyKey: currencyKey,
                     Provider.of<AllWallets>(context), spendingLimit);
+    String amountText = convertToMoney(
+        currencyKey: currencyKey, Provider.of<AllWallets>(context), shownAmount);
+    bool showArrow = showIncomeExpenseIcons && categorySpent != 0;
     double arrowSize = MediaQuery.textScalerOf(context).scale(24);
     component = Padding(
       padding: EdgeInsetsDirectional.symmetric(
@@ -210,80 +214,79 @@ class CategoryEntry extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFont(
-                                text: category.name,
-                                fontSize: 17,
-                                maxLines: 1,
-                              ),
-                            ),
-                            SizedBox(width: 10),
-                            categorySpent == 0 ||
-                                    showIncomeExpenseIcons == false
-                                ? SizedBox.shrink()
-                                : Transform.translate(
-                                    offset: Offset(arrowSize / 8, 0),
-                                    child: Transform.rotate(
-                                      angle: categorySpent >= 0 ? pi : 0,
-                                      child: Icon(
-                                        appStateSettings["outlinedIcons"]
-                                            ? Icons.arrow_drop_down_outlined
-                                            : Icons.arrow_drop_down_rounded,
-                                        size: arrowSize,
-                                        color: showIncomeExpenseIcons
+                        NameAmountRow(
+                          name: TextFont(
+                            text: category.name,
+                            fontSize: 17,
+                            maxLines: 1,
+                          ),
+                          nameWidth: textFontWidth(context, category.name, 17),
+                          nameFontSize: 17,
+                          nameInset: 10,
+                          amountWidth: textFontWidth(context, amountText, 20,
+                                  fontWeight: FontWeight.bold) +
+                              textFontWidth(context, limitText, 14) +
+                              (showArrow ? arrowSize : 0),
+                          amount: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(width: 10),
+                              if (showArrow)
+                                Transform.translate(
+                                  offset: Offset(arrowSize / 8, 0),
+                                  child: Transform.rotate(
+                                    angle: categorySpent >= 0 ? pi : 0,
+                                    child: Icon(
+                                      appStateSettings["outlinedIcons"]
+                                          ? Icons.arrow_drop_down_outlined
+                                          : Icons.arrow_drop_down_rounded,
+                                      size: arrowSize,
+                                      color: categorySpent > 0
+                                          ? getColor(context, "incomeAmount")
+                                          : getColor(context, "expenseAmount"),
+                                    ),
+                                  ),
+                                ),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  TextFont(
+                                    fontWeight: FontWeight.bold,
+                                    text: amountText,
+                                    fontSize: 20,
+                                    textColor: isOverspent
+                                        ? overSpentColor ??
+                                            getColor(context, "expenseAmount")
+                                        : showIncomeExpenseIcons &&
+                                                categorySpent != 0
                                             ? categorySpent > 0
                                                 ? getColor(
                                                     context, "incomeAmount")
                                                 : getColor(
                                                     context, "expenseAmount")
                                             : getColor(context, "black"),
-                                      ),
-                                    ),
                                   ),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                TextFont(
-                                  fontWeight: FontWeight.bold,
-                                  text: convertToMoney(
-                                      currencyKey: currencyKey,
-                                      Provider.of<AllWallets>(context),
-                                      shownAmount),
-                                  fontSize: 20,
-                                  textColor: isOverspent
-                                      ? overSpentColor ??
-                                          getColor(context, "expenseAmount")
-                                      : showIncomeExpenseIcons &&
-                                              categorySpent != 0
-                                          ? categorySpent > 0
-                                              ? getColor(
-                                                  context, "incomeAmount")
-                                              : getColor(
-                                                  context, "expenseAmount")
-                                          : getColor(context, "black"),
-                                ),
-                                categoryBudgetLimit == null
-                                    ? SizedBox.shrink()
-                                    : Padding(
-                                        padding:
-                                            const EdgeInsetsDirectional.only(
-                                                bottom: 1),
-                                        child: TextFont(
-                                          text: limitText,
-                                          fontSize: 14,
-                                          textColor: isOverspent
-                                              ? overSpentColor ??
-                                                  getColor(
-                                                      context, "expenseAmount")
-                                              : getColor(context, "black")
-                                                  .withOpacity(0.3),
+                                  categoryBudgetLimit == null
+                                      ? SizedBox.shrink()
+                                      : Padding(
+                                          padding:
+                                              const EdgeInsetsDirectional.only(
+                                                  bottom: 1),
+                                          child: TextFont(
+                                            text: limitText,
+                                            fontSize: 14,
+                                            textColor: isOverspent
+                                                ? overSpentColor ??
+                                                    getColor(context,
+                                                        "expenseAmount")
+                                                : getColor(context, "black")
+                                                    .withOpacity(0.3),
+                                          ),
                                         ),
-                                      ),
-                              ],
-                            ),
-                          ],
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                         SizedBox(
                           height: 1,
