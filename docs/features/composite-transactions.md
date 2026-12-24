@@ -588,8 +588,9 @@ when the user starts a scan. Other links, Google Docs among them, get no icon.
   "Use Selected" reads them. The rows show the file names and the days they were attached when Cashcaval
   is signed in to Drive already, and "Attachment 1", "Attachment 2" otherwise. A file that is neither an
   image nor a PDF can't be ticked.
-- A file goes through the same steps as a new photo: the same size, JPEG, no EXIF data, a PDF as it is,
-  and nothing is sent to Gemini before Send. AVIF and HEIC photos are decoded by Android or the browser
+- A file goes through the same steps as a new photo: the same size, JPEG, no EXIF data, a screenshot
+  without this phone's bars, a PDF as it is, and nothing is sent to Gemini before Send. The file in Drive
+  doesn't change. AVIF and HEIC photos are decoded by Android or the browser
   (`struct/platformPhotoDecoder.dart`).
 - The file stays in memory like any photo of a scan. A rescan or a failed request reads it from there, and
   the sheet shows its picture and starts with it ticked. When the photo is used in another transaction,
@@ -631,6 +632,16 @@ months ago or more, the digits of the printed date are read in the other orders:
 first. A reading that falls in the last month then replaces it, so "26.12.19" read as 2019 becomes 19
 December 2026. When no reading is recent, or the receipt prints the year with four digits, an old
 receipt keeps its date.
+
+Screenshots: a picked image that is a screenshot of this phone loses its status bar and its navigation
+bar before anything else happens to it (`cutPhoneBars`), so Gemini gets neither the clock nor the
+notification icons, and the attached photo doesn't show them. The app knows the height of both bars
+from its own window. An image counts as a screenshot when it has the proportions of the phone's screen,
+also when it was scaled down. Each bar is cut only when its strip looks like one: a plain background,
+with the clock on one side of a status bar, the battery on the other and nothing in the middle. A
+picture that fills the whole screen, a scrolling screenshot, a screenshot of another phone and text
+behind the gesture handle stay as they are. The web build doesn't know the phone's bars, so it cuts
+nothing.
 
 Layouts the prompt covers, each checked on real receipts: the quantity, unit price and amount on the
 line above or below the name, or inline; a count column before the name; names that wrap onto a second

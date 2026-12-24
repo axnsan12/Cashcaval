@@ -40,6 +40,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/category_picker.dart';
+import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
 class FakeSecretStore implements SecretStore {
@@ -383,7 +384,7 @@ void main() {
 
   // Opens a new composite that starts with a scan, and picks the file on the source sheet.
   Future<void> openScan(WidgetTester tester,
-      {Map<String, dynamic> settings = const {}}) async {
+      {Map<String, dynamic> settings = const {}, void Function()? beforePicking}) async {
     await pumpAndOpen(
       tester,
       (context) => pushRoute(
@@ -398,6 +399,8 @@ void main() {
         ...settings,
       },
     );
+    beforePicking?.call();
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey("receipt-source-file")));
     await settle(tester);
   }
@@ -436,6 +439,39 @@ void main() {
     expect(sent, hasLength(1), reason: "Cancel on the sheet sends nothing");
     expect(find.text("Add Transaction"), findsOneWidget);
     expect(find.text("0 items"), findsOneWidget);
+  });
+
+  testWidgets("a screenshot of this phone goes out and is kept without the phone's bars",
+      (tester) async {
+    await seed(tester);
+    // The test window is 500 x 2400.
+    img.Image shot = img.Image(width: 500, height: 2400);
+    img.fill(shot, color: img.ColorRgb8(255, 255, 255));
+    // The clock and the battery, a line of the page below them, and one navigation button.
+    for (var (int x, int y) in [(30, 40), (440, 40), (240, 300), (240, 2320)]) {
+      img.fillRect(shot, x1: x, y1: y, x2: x + 20, y2: y + 30, color: img.ColorRgb8(0, 0, 0));
+    }
+    Uint8List png = img.encodePng(shot);
+    receiptFilesPicker =
+        (_) async => [PickedReceiptFile(name: "Screenshot.png", bytes: png)];
+    await openScan(tester, beforePicking: () {
+      tester.view.viewPadding = const FakeViewPadding(top: 100, bottom: 120);
+    });
+    await settleIo(tester,
+        until: () async => find.text("Send").evaluate().isNotEmpty);
+    await tester.tap(find.text("Send"));
+    await settle(tester);
+
+    img.Image bytesOf(Uint8List bytes) => img.decodeImage(bytes)!;
+    List parts = jsonDecode(sent.single.body)["contents"][0]["parts"];
+    img.Image out = bytesOf(base64Decode(parts.last["inlineData"]["data"]));
+    expect(out.height, receiptPhotoMaxSide);
+    expect(out.width / out.height, closeTo(500 / 2180, 0.002));
+    // The kept file, which a compressed attachment starts from, has no bars either.
+    img.Image kept = bytesOf(keptReceiptPhotos!.files.single.bytes);
+    expect([kept.width, kept.height], [500, 2180]);
+    expect(kept.getPixel(250, 215).luminanceNormalized, lessThan(0.2));
+    await tester.pumpWidget(Container());
   });
 
   testWidgets('a failed scan keeps the photo and the choices, and Send tries again',

@@ -4,6 +4,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/struct/attachedReceipts.dart';
 import 'package:budget/struct/cashewAttachments.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/phoneBars.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
@@ -22,7 +23,8 @@ IconData _icon(IconData outlined, IconData rounded) =>
     appStateSettings["outlinedIcons"] == true ? outlined : rounded;
 
 // Reads the attachments behind the links and prepares them for a scan, behind a loading popup. The photos
-// become the kept photos, as new ones do. When a file can't be read, says why and tries again if the user
+// become the kept photos, as new ones do. Gemini gets a screenshot without this phone's bars, and the kept
+// file stays as it is in Drive. When a file can't be read, says why and tries again if the user
 // can fix it. Returns null when the user stops.
 Future<ReceiptPhotoSet?> loadAttachedReceipts(
     BuildContext context, List<String> links) async {
@@ -39,7 +41,7 @@ Future<ReceiptPhotoSet?> loadAttachedReceipts(
         );
         return ReceiptPhotoSet(
           files: files,
-          photos: await prepareReceiptFiles(files),
+          photos: await prepareReceiptFiles(await cutPhoneBars(files)),
           links: links,
         );
       },

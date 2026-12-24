@@ -3377,5 +3377,7 @@
   "changelog-gemini-decisions-description": "Gemini evaluează acum doar dacă două texte pot fi aceeași plată și spune cât e de sigur. Cashcaval compară singur sumele și datele, nu le trimite, și adună ce explică o diferență de sold. Modelul de decizie se alege în setările Gemini.",
   "changelog-date-order": "Datele urmează regiunea ta",
   "changelog-date-order-description": "Cu aplicația în engleză, formatul implicit al datei pune ziua prima, dacă regiunea telefonului nu scrie luna prima. Ordinea pe care ai ales-o la Formatul datei rămâne.",
-  "gemini-todays-date": "Data de azi"
+  "gemini-todays-date": "Data de azi",
+  "changelog-receipt-screenshots": "Bonuri din capturi de ecran",
+  "changelog-receipt-screenshots-description": "Când scanezi captura de ecran a unei comenzi, data livrării nu mai este luată drept data cumpărării. Bara de stare și bara de navigare ale telefonului sunt tăiate înainte ca Gemini să primească imaginea."
 }

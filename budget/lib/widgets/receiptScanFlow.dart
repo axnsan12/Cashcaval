@@ -11,6 +11,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/dateFormats.dart';
 import 'package:budget/struct/gemini/geminiClient.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/phoneBars.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/settings.dart';
@@ -225,9 +226,9 @@ Future<ReceiptPhotoSet?> pickReceiptPhotos(BuildContext context,
   }
   if (files.isEmpty || !context.mounted) return null;
 
-  List<GeminiAttachment>? photos = await _preparePhotos(context, files);
+  ReceiptPhotoSet? photos = await _preparePhotos(context, files);
   if (photos == null) return null;
-  return keptReceiptPhotos = ReceiptPhotoSet(files: files, photos: photos);
+  return keptReceiptPhotos = photos;
 }
 
 // After Android ended the app while the camera or the gallery was open for a receipt, keeps the photos
@@ -236,8 +237,7 @@ Future<void> offerLostReceiptPhotos() async {
   try {
     List<PickedReceiptFile> files = await lostReceiptFilesReader();
     if (files.isEmpty) return;
-    keptReceiptPhotos = ReceiptPhotoSet(
-        files: files, photos: await prepareReceiptFiles(files));
+    keptReceiptPhotos = await _photoSet(files);
   } catch (e) {
     print("Error reading a receipt photo from before the restart: " +
         e.toString());
@@ -366,17 +366,23 @@ class _SourceButton extends StatelessWidget {
   }
 }
 
+// Cuts this phone's bars off the screenshots among `files`, and prepares the result.
+Future<ReceiptPhotoSet> _photoSet(List<PickedReceiptFile> files) async {
+  files = await cutPhoneBars(files);
+  return ReceiptPhotoSet(files: files, photos: await prepareReceiptFiles(files));
+}
+
 // Prepares the photos behind a loading popup. Returns null after telling the user when one can't be
 // read.
-Future<List<GeminiAttachment>?> _preparePhotos(
+Future<ReceiptPhotoSet?> _preparePhotos(
     BuildContext context, List<PickedReceiptFile> files) async {
   Object? failure;
   dynamic prepared = await openLoadingPopupTryCatch(
-    () => prepareReceiptFiles(files),
+    () => _photoSet(files),
     context: context,
     onError: (e) => failure = e,
   );
-  if (prepared is List<GeminiAttachment>) return prepared;
+  if (prepared is ReceiptPhotoSet) return prepared;
   if (context.mounted) {
     await openPopup(
       context,

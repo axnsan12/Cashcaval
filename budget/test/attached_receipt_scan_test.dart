@@ -289,6 +289,32 @@ void main() {
     await closeAll(tester);
   });
 
+  testWidgets("an attached screenshot goes out without the phone's bars", (tester) async {
+    // The test window is 400 x 2400.
+    img.Image shot = img.Image(width: 400, height: 2400);
+    img.fill(shot, color: img.ColorRgb8(255, 255, 255));
+    // The clock and the battery, a line of the page below them, and one navigation button.
+    for (var (int x, int y) in [(30, 40), (340, 40), (190, 300), (190, 2320)]) {
+      img.fillRect(shot, x1: x, y1: y, x2: x + 20, y2: y + 30, color: img.ColorRgb8(0, 0, 0));
+    }
+    Uint8List png = img.encodePng(shot);
+    FinanceDatabase db = await openTestDatabase(tester);
+    String link = linkTo(files.addContent("Screenshot.png", png, mimeType: "image/png"));
+    await addShop(db, tester, "$link ");
+    await openShop(tester, db);
+    tester.view.viewPadding = const FakeViewPadding(top: 100, bottom: 120);
+    addTearDown(tester.view.resetViewPadding);
+    await tap(tester, scanButton(link));
+    await waitFor(tester, find.text("Ask Gemini"));
+    await tap(tester, find.text("Send"));
+    await waitFor(tester, find.text("Review Receipt"));
+
+    img.Image out = img.decodeImage(filesOf(sent.single).single.$2)!;
+    expect(out.width / out.height, closeTo(400 / 2180, 0.002));
+    expect(keptReceiptPhotos!.files.single.bytes, png);
+    await closeAll(tester);
+  });
+
   testWidgets('cancelling half way keeps the edits and does not split', (tester) async {
     FinanceDatabase db = await openTestDatabase(tester);
     String link = attachPdf();
