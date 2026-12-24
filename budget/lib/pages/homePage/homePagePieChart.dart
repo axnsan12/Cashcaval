@@ -180,6 +180,7 @@ class IncomeOutcomeArrowPageIndicator extends StatelessWidget {
             child: IncomeOutcomeArrow(
               iconSize: 30,
               width: 30,
+              scaleWithText: false,
               isIncome: isIncome,
               color: isIncome
                   ? getColor(context, "incomeAmount")

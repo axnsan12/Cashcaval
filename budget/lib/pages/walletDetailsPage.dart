@@ -2036,12 +2036,14 @@ class _WalletCategoryPieChartState extends State<WalletCategoryPieChart> {
     List<StackedBarRow> rows = [
       StackedBarRow(
         key: summaryStackedBarOutgoingKey,
-        leading: IncomeOutcomeArrow(isIncome: false, iconSize: 28),
+        leading: IncomeOutcomeArrow(
+            isIncome: false, iconSize: 28, scaleWithText: false),
         segments: categoryStackedBarSegments(context, expenseSections),
       ),
       StackedBarRow(
         key: summaryStackedBarIncomingKey,
-        leading: IncomeOutcomeArrow(isIncome: true, iconSize: 28),
+        leading: IncomeOutcomeArrow(
+            isIncome: true, iconSize: 28, scaleWithText: false),
         segments: categoryStackedBarSegments(context, incomeSections),
       ),
     ];

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
@@ -15,22 +17,34 @@ class IncomeOutcomeArrow extends StatelessWidget {
     this.iconSize,
     this.width,
     this.height,
+    this.scaleWithText = true,
     super.key,
   });
   final bool isIncome;
   final Color? color;
+  // The sizes at text scale 1. The arrow takes up [width] and [height], less than the icon's empty
+  // border.
   final double? iconSize;
   final double? width;
   final double? height;
+  // Keeps the arrow in proportion to the amount beside it at every text size. Off for an arrow that
+  // stands beside a graph instead of text.
+  final bool scaleWithText;
   @override
   Widget build(BuildContext context) {
+    double size = iconSize ?? IconTheme.of(context).size ?? 24;
+    double scale = scaleWithText
+        ? MediaQuery.textScalerOf(context).scale(size) / size
+        : 1;
     return AnimatedRotation(
       duration: Duration(milliseconds: 1700),
       curve: ElasticOutCurve(0.5),
       turns: isIncome ? 0.5 : 0,
       child: Container(
-        width: width,
-        height: height,
+        width: width == null ? null : width! * scale,
+        // Without a height, the icon's empty border could make a row of large text taller than its
+        // text, so the arrow never takes up more height than at text scale 1.
+        height: height == null ? size * min(1, scale) : height! * scale,
         child: UnconstrainedBox(
           clipBehavior: Clip.hardEdge,
           alignment: AlignmentDirectional.center,
@@ -43,7 +57,7 @@ class IncomeOutcomeArrow extends StatelessWidget {
                     ? getColor(context, "incomeAmount")
                     : getColor(context, "expenseAmount"))
                 : color,
-            size: iconSize,
+            size: size * scale,
           ),
         ),
       ),

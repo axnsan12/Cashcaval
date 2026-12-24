@@ -169,6 +169,7 @@ class CategoryEntry extends StatelessWidget {
                 convertToMoney(
                     currencyKey: currencyKey,
                     Provider.of<AllWallets>(context), spendingLimit);
+    double arrowSize = MediaQuery.textScalerOf(context).scale(24);
     component = Padding(
       padding: EdgeInsetsDirectional.symmetric(
         horizontal: isSubcategory == false
@@ -223,13 +224,14 @@ class CategoryEntry extends StatelessWidget {
                                     showIncomeExpenseIcons == false
                                 ? SizedBox.shrink()
                                 : Transform.translate(
-                                    offset: Offset(3, 0),
+                                    offset: Offset(arrowSize / 8, 0),
                                     child: Transform.rotate(
                                       angle: categorySpent >= 0 ? pi : 0,
                                       child: Icon(
                                         appStateSettings["outlinedIcons"]
                                             ? Icons.arrow_drop_down_outlined
                                             : Icons.arrow_drop_down_rounded,
+                                        size: arrowSize,
                                         color: showIncomeExpenseIcons
                                             ? categorySpent > 0
                                                 ? getColor(

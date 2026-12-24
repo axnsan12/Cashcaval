@@ -679,6 +679,7 @@ class TransferAccountCard extends StatelessWidget {
                                 ? Icons.arrow_drop_down_rounded
                                 : Icons.arrow_drop_up_rounded,
                             color: amountColor,
+                            applyTextScaling: true,
                           ),
                         TextFont(
                           text: money(signedAmount.abs()),

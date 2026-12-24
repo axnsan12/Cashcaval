@@ -77,12 +77,14 @@ class _HomePageStackedBarGraphState extends State<HomePageStackedBarGraph> {
     List<StackedBarRow> rows = [
       StackedBarRow(
         key: homeStackedBarOutgoingKey,
-        leading: IncomeOutcomeArrow(isIncome: false, iconSize: 28),
+        leading: IncomeOutcomeArrow(
+            isIncome: false, iconSize: 28, scaleWithText: false),
         segments: categoryStackedBarSegments(context, expenseSections),
       ),
       StackedBarRow(
         key: homeStackedBarIncomingKey,
-        leading: IncomeOutcomeArrow(isIncome: true, iconSize: 28),
+        leading: IncomeOutcomeArrow(
+            isIncome: true, iconSize: 28, scaleWithText: false),
         segments: categoryStackedBarSegments(context, incomeSections),
       ),
     ];
