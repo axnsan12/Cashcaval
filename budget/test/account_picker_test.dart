@@ -411,6 +411,50 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (double scale in [1.0, 1.5]) {
+    testWidgets('the account row of the transaction page shows the picked account, text scale $scale',
+        (tester) async {
+      List<TransactionWallet> many = [
+        ..._accounts,
+        for (int i = 0; i < 10; i++) _account("more-$i", "Savings $i", 10 + i),
+      ];
+      await seed(tester, many);
+      phoneScreen(tester, width: 360, height: 2600);
+      await pumpExternalApp(
+        tester,
+        AddTransactionPage(
+          startInitialAddTransactionSequence: false,
+          routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+        ),
+        allWallets: _all(many),
+        textScale: scale,
+      );
+      Finder chips = find.byType(AccountChips);
+      Finder boxOfRow = find.descendant(of: chips, matching: box);
+      Finder chip(String name) => find
+          .descendant(of: chips, matching: find.widgetWithText(ChoiceChip, name))
+          .hitTestable();
+      // "Old card" gets its chip with the pick, so the chips after it move.
+      for (String name in ["Savings 4", "Cash", "Old card", "Savings 7"]) {
+        await tester.tap(boxOfRow);
+        await settle(tester);
+        if (name == "Old card") {
+          await tester.tap(find.byKey(const ValueKey("picker-archived")));
+          await settle(tester);
+        }
+        await tester.ensureVisible(row(name));
+        await settle(tester);
+        await tester.tap(row(name));
+        await settle(tester);
+        Rect picked = tester.getRect(chip(name));
+        expect(tester.widget<ChoiceChip>(chip(name)).selected, isTrue, reason: name);
+        expect(picked.left - tester.getRect(boxOfRow).right, closeTo(10, 0.5), reason: name);
+        expect(picked.right, lessThan(360), reason: name);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('the filter sheet ticks several accounts, archived ones too', (tester) async {
     await seed(tester);
     phoneScreen(tester, width: 360, height: 2600);

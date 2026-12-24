@@ -61,10 +61,10 @@ class SelectChips<T> extends StatefulWidget {
   final bool compact;
 
   @override
-  State<SelectChips<T>> createState() => _SelectChipsState<T>();
+  State<SelectChips<T>> createState() => SelectChipsState<T>();
 }
 
-class _SelectChipsState<T> extends State<SelectChips<T>> {
+class SelectChipsState<T> extends State<SelectChips<T>> {
   double heightOfScroll = 0;
   final ItemScrollController itemScrollController = ItemScrollController();
   final ScrollOffsetController scrollOffsetController =
@@ -80,34 +80,15 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
   void initState() {
     if (widget.wrapped == false) {
       Future.delayed(Duration(milliseconds: 0), () {
-        int? scrollToIndex = null;
-        int currentIndex = 0;
-        for (T item in widget.items) {
-          if (widget.getSelected(item)) {
-            scrollToIndex = currentIndex;
-            break;
-          }
-          currentIndex++;
-        }
-        // A non-sticky leading widget is the first item of the list.
-        if (widget.extraWidgetBefore != null &&
-            widget.extraWidgetBeforeSticky == false &&
-            scrollToIndex != null &&
-            scrollToIndex > 0) {
-          scrollToIndex = scrollToIndex + 1;
-        }
-        if (scrollToIndex != null && scrollToIndex != 0) {
-          itemScrollController.scrollTo(
-            index: scrollToIndex,
-            duration: Duration(milliseconds: 500),
-            curve: Curves.easeInOutCubicEmphasized,
-            // A sticky leading widget sits outside the list. The selected chip
-            // stops as far from it as the first chip does before any scroll.
-            alignment: _hasStickyBox
-                ? _chipMargin / (_listKey.currentContext?.size?.width ?? 330)
-                : 0.06,
-          );
-        }
+        int index = _firstSelected;
+        // The row starts at its first chip.
+        if (index <= 0 || !itemScrollController.isAttached) return;
+        itemScrollController.scrollTo(
+          index: _listIndexOf(index),
+          duration: Duration(milliseconds: 500),
+          curve: Curves.easeInOutCubicEmphasized,
+          alignment: _alignmentOf(index),
+        );
       });
       Future.delayed(Duration(milliseconds: 1000), () {
         if (mounted)
@@ -117,6 +98,35 @@ class _SelectChipsState<T> extends State<SelectChips<T>> {
       });
     }
     super.initState();
+  }
+
+  int get _firstSelected => widget.items.indexWhere(widget.getSelected);
+
+  // The place of the chip at `index` in the list. A non-sticky leading widget is the first item of the list.
+  int _listIndexOf(int index) =>
+      index > 0 && widget.extraWidgetBefore != null && !_hasStickyBox
+          ? index + 1
+          : index;
+
+  // Where the chip at `index` stops, as a part of the list's width. A sticky leading widget sits outside the
+  // list, and the chip stops as far from it as the first chip does before any scroll. The first chip holds
+  // that space itself.
+  double _alignmentOf(int index) => index == 0
+      ? 0
+      : _hasStickyBox
+          ? _chipMargin / (_listKey.currentContext?.size?.width ?? 330)
+          : 0.06;
+
+  // Moves the row to its first selected chip. A row without one stays where it is, and so does a wrapped row.
+  // This jumps, because an animated scroll stops at the wrong place after the user has dragged the row: the
+  // list then reports wrong positions for the chips before those in view.
+  void showSelected() {
+    int index = _firstSelected;
+    if (index < 0 || !itemScrollController.isAttached) return;
+    itemScrollController.jumpTo(
+      index: _listIndexOf(index),
+      alignment: _alignmentOf(index),
+    );
   }
 
   @override

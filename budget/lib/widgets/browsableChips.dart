@@ -74,8 +74,9 @@ class BrowsableChips<T> extends StatefulWidget {
   final String Function(String text)? createLabel;
   final String? Function(String text)? getCreateProblem;
   final VoidCallback? onClear;
-  // Opens the list of the chevron box, in place of the sheet of these items.
-  final VoidCallback? onBrowse;
+  // Opens the list of the chevron box, in place of the sheet of these items. The future completes when the
+  // list closes.
+  final Future<void> Function()? onBrowse;
   final List<T> suggested;
   final String? suggestedTitle;
   final String? listTitle;
@@ -120,6 +121,17 @@ class _BrowsableChipsState<T> extends State<BrowsableChips<T>> {
     autofocusSearch: widget.autofocusSearch,
   );
 
+  final GlobalKey<SelectChipsState<T>> _chips = GlobalKey();
+
+  // Opens the list. The row stays in place while the list is open, and shows the first selected chip once it
+  // has closed.
+  Future<void> openList() async {
+    await (widget.onBrowse?.call() ?? openItemPickerSheet<T>(context, config));
+    // The row has the chips of the new selection after the next frame.
+    await WidgetsBinding.instance.endOfFrame;
+    _chips.currentState?.showSelected();
+  }
+
   @override
   Widget build(BuildContext context) {
     bool browse = showsBrowseBox(
@@ -129,6 +141,7 @@ class _BrowsableChipsState<T> extends State<BrowsableChips<T>> {
     );
     bool outlined = appStateSettings["outlinedIcons"] == true;
     return SelectChips<T>(
+      key: _chips,
       items: widget.items,
       getLabel: widget.getLabel,
       getSelected: widget.getSelected,
@@ -154,8 +167,7 @@ class _BrowsableChipsState<T> extends State<BrowsableChips<T>> {
               margin: const EdgeInsetsDirectional.only(start: 5),
               expandIcon:
                   outlined ? Icons.expand_more_outlined : Icons.expand_more_rounded,
-              onTap: widget.onBrowse ??
-                  () => openItemPickerSheet<T>(context, config),
+              onTap: openList,
             )
           : null,
     );

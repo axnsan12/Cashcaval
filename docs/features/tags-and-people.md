@@ -425,10 +425,11 @@ where the user has scrolled it. While the on-screen keyboard is up, a search tha
 doesn't move while the user types. Accounts have a list of their own (Select account, below).
 
 **One state.** The chip row and the sheet read and write the same state (the draft of the page, or
-`searchFilters`) through the same callbacks, so the row behind the sheet already shows each tap. When a
-multi-select sheet closes, the row scrolls to the first selected item, as `SelectChips` does on opening. Tags and
-people, which can number hundreds, show selected items first (§6.5). The other lists keep their order
-and scroll to the selection.
+`searchFilters`) through the same callbacks, so the row behind the sheet already shows each tap. The row stays in
+place while the sheet is open. When the sheet closes, the row shows its first selected item beside the box, as when
+the row opens, so a user sees what they picked. An item near the end of the row stops where the row ends. A row with
+nothing selected stays where it is, and a tap on a chip doesn't scroll the row. The category strip does the same.
+Tags and people, which can number hundreds, show selected items first (§6.5). The other lists keep their order.
 
 **Select account** (`openAccountPicker` in `widgets/accountPicker.dart`, TP-34): the one list that accounts
 are picked from. Each row has a radio button in the account's colour, the name, and the balance with its

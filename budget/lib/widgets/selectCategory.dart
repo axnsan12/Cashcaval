@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:budget/widgets/linearGradientFadedEdges.dart';
 import 'package:budget/widgets/browsableChips.dart';
 import 'package:budget/widgets/itemPickerSheet.dart';
@@ -189,6 +191,24 @@ class _SelectCategoryState extends State<SelectCategory> {
     );
   }
 
+  // Opens the sheet of `categories`, the categories of the strip. The strip stays in place while the sheet is
+  // open, and shows the first selected icon once it has closed.
+  Future<void> openList(List<TransactionCategory> categories) async {
+    await openItemPickerSheet<TransactionCategory>(
+        context, () => categorySheetConfig(categories));
+    if (!mounted || _scrollController.positions.length != 1) return;
+    int category = categories
+        .indexWhere((c) => selectedCategories.contains(c.categoryPk));
+    bool hasAll = widget.showSelectedAllCategoriesIfNoneSelected;
+    // "All" is the first icon, and is selected when no category is.
+    if (category < 0 && !hasAll) return;
+    int icon = category < 0
+        ? 0
+        : category + (hasAll ? 1 : 0) + (widget.header?.length ?? 0);
+    _scrollController.jumpTo(
+        min(icon * _iconExtent, _scrollController.position.maxScrollExtent));
+  }
+
   //find the selected category using selectedCategory
   @override
   Widget build(BuildContext context) {
@@ -277,27 +297,25 @@ class _SelectCategoryState extends State<SelectCategory> {
                           expandIcon: appStateSettings["outlinedIcons"]
                               ? Icons.expand_more_outlined
                               : Icons.expand_more_rounded,
-                          onTap: () => openItemPickerSheet<TransactionCategory>(
-                            context,
-                            () => categorySheetConfig(
-                              [
-                                for (TransactionCategory category
-                                    in snapshot.data!)
-                                  if ((widget.categoryFks == null ||
-                                          widget.categoryFks!
-                                              .contains(category.categoryPk)) &&
-                                      (widget.hideCategoryFks == null ||
-                                          !widget.hideCategoryFks!
-                                              .contains(category.categoryPk)))
-                                    category,
-                              ],
-                            ),
+                          onTap: () => openList(
+                            [
+                              for (TransactionCategory category
+                                  in snapshot.data!)
+                                if ((widget.categoryFks == null ||
+                                        widget.categoryFks!
+                                            .contains(category.categoryPk)) &&
+                                    (widget.hideCategoryFks == null ||
+                                        !widget.hideCategoryFks!
+                                            .contains(category.categoryPk)))
+                                  category,
+                            ],
                           ),
                         ),
                       Expanded(
                         child: _FadeAfterBox(
                           enabled: hasBox,
                           child: ListView(
+                    controller: _scrollController,
                     addAutomaticKeepAlives: true,
                     clipBehavior: Clip.none,
                     scrollDirection: Axis.horizontal,
@@ -632,6 +650,9 @@ class _SelectCategoryState extends State<SelectCategory> {
 
 // The space on each side of a category's icon, half of the gap between two icons.
 const double _iconMargin = 8;
+
+// The width that an icon of the strip takes up. "All" and the buttons of the header are as wide.
+const double _iconExtent = 70 + 2 * _iconMargin;
 
 // Fades the icons out in the gap after the chevron box, so that they don't slide over it. Their outlines
 // and labels may still reach past the top and the bottom.

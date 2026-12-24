@@ -8,6 +8,7 @@ import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/itemPickerSheet.dart';
 import 'package:budget/widgets/radioItems.dart' show RadioMark;
 import 'package:budget/widgets/selectCategory.dart';
+import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:easy_localization/easy_localization.dart' hide TextDirection;
@@ -277,6 +278,70 @@ void main() {
     });
   }
 
+  for (double scale in [1.0, 1.5]) {
+    testWidgets('the category strip shows what its sheet selected (text scale $scale)', (tester) async {
+      phoneScreen(tester, width: 360, height: 900);
+      FinanceDatabase db = await openTestDatabase(tester);
+      await dbRun(tester, () async {
+        for (int i = 0; i < 14; i++) {
+          await db.into(db.categories).insert(CategoriesCompanion.insert(
+              categoryPk: Value("c$i"), name: "Category $i", order: i + 1));
+        }
+      });
+      await pumpExternalApp(
+        tester,
+        Scaffold(
+          body: SelectCategory(
+            horizontalList: true,
+            addButton: false,
+            showSelectedAllCategoriesIfNoneSelected: true,
+            setSelectedCategories: (List<String>? pks) {},
+          ),
+        ),
+        textScale: scale,
+      );
+      // The icon of the strip with its margin of 8.
+      Finder icon(String pk) => find
+          .byWidgetPredicate((w) => w is CategoryIcon && w.categoryPk == pk && w.size == 42)
+          .hitTestable();
+      double boxEnd =
+          tester.getRect(find.descendant(of: box, matching: find.byType(Container)).first).right;
+      Finder all = find.text("All").hitTestable();
+      double allLeft = tester.getRect(all).left;
+
+      // Toggles the categories in the sheet and closes it.
+      Future<void> toggle(List<int> categories) async {
+        await tester.tap(box);
+        await settle(tester);
+        for (int i in categories) {
+          Finder row = find.byKey(ValueKey("picker-row-Category $i"));
+          await tester.scrollUntilVisible(
+            row,
+            100,
+            scrollable: find.descendant(
+                of: find.byKey(const ValueKey("picker-list")), matching: find.byType(Scrollable)),
+          );
+          await settle(tester);
+          await tester.tap(row);
+          await settle(tester);
+        }
+        await tester.tap(find.byKey(const ValueKey("picker-done")));
+        await settle(tester);
+      }
+
+      await toggle([8, 10]);
+      // The picture is as far from the box as two pictures are from each other.
+      expect(tester.getRect(icon("c8")).left - boxEnd, closeTo(8, 0.5));
+      // The last one stops at the end of the strip.
+      await toggle([8, 10, 13]);
+      expect(tester.getRect(icon("c13")).right, closeTo(360 - 20, 0.5));
+      // "All" is selected when no category is.
+      await toggle([13]);
+      expect(tester.getRect(all).left, allLeft);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   // Returns the top and bottom of what is drawn in `area`, in logical pixels, on a white background.
   Future<(double, double)> inkOf(WidgetTester tester, GlobalKey boundary, Rect area) async {
     const double ratio = 4;
@@ -428,6 +493,112 @@ void main() {
         expect(gap(boxRect, chip(selected)), closeTo(10, 0.5));
       });
     }
+  }
+
+  // After the sheet closes, the row shows what is selected, beside the box.
+  for (double scale in [1.0, 1.5]) {
+    group('a row whose sheet closes (text scale $scale)', () {
+      Finder chip(int i) => find.widgetWithText(ChoiceChip, "Thing $i").hitTestable();
+      Rect chipRect(WidgetTester tester, int i) => tester.getRect(chip(i));
+      double boxEnd(WidgetTester tester) => tester
+          .getRect(find.descendant(of: box, matching: find.byType(Container)).first)
+          .right;
+      void expectBesideBox(WidgetTester tester, int i) {
+        expect(chipRect(tester, i).left - boxEnd(tester), closeTo(10, 0.5));
+        expect(chipRect(tester, i).right, lessThan(360));
+      }
+
+      Future<void> openRow(WidgetTester tester, {bool multi = false}) async {
+        phoneScreen(tester, width: 360, height: 900);
+        await pumpExternalApp(
+          tester,
+          _Row(items: [for (int i = 0; i < 16; i++) "Thing $i"], multi: multi),
+          textScale: scale,
+        );
+        expect(chip(0), findsOneWidget);
+        expect(chip(9), findsNothing);
+      }
+
+      Future<void> tapRow(WidgetTester tester, int i) async {
+        Finder row = find.byKey(ValueKey("picker-row-Thing $i"));
+        await tester.scrollUntilVisible(
+          row,
+          i == 0 ? -100 : 100,
+          scrollable: find.descendant(
+              of: find.byKey(const ValueKey("picker-list")), matching: find.byType(Scrollable)),
+        );
+        await settle(tester);
+        await tester.tap(row);
+        await settle(tester);
+      }
+
+      testWidgets('shows the pick beside the box, wherever the row was', (tester) async {
+        await openRow(tester);
+        for (int i in [9, 2, 3, 0, 9, 7]) {
+          // Leaves the row somewhere else, as a user who looks for the item does.
+          if (i == 7) {
+            await tester.drag(find.byType(SelectChips<String>), const Offset(-150, 0));
+            await settle(tester);
+          }
+          await tester.tap(box);
+          await settle(tester);
+          await tapRow(tester, i);
+          expect(find.text("selected: Thing $i"), findsOneWidget);
+          expectBesideBox(tester, i);
+        }
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('shows a pick at the end of the row, and leaves no gap after it', (tester) async {
+        await openRow(tester);
+        await tester.tap(box);
+        await settle(tester);
+        await tapRow(tester, 15);
+        expect(chipRect(tester, 15).left, greaterThan(boxEnd(tester)));
+        // The row ends 18 dp from the edge of the screen, after the margin of the last chip.
+        expect(chipRect(tester, 15).right, closeTo(360 - 18 - 5, 0.5));
+      });
+
+      testWidgets('stays in place at a tap on a chip', (tester) async {
+        await openRow(tester);
+        Rect before = chipRect(tester, 1);
+        await tester.tap(chip(1));
+        await tester.pump(const Duration(seconds: 1));
+        await settle(tester);
+        expect(find.text("selected: Thing 1"), findsOneWidget);
+        expect(chipRect(tester, 1), before);
+      });
+
+      testWidgets('with several selected, stays at each tick and then shows the first one',
+          (tester) async {
+        await openRow(tester, multi: true);
+        // The other chip with this label is the hidden one that sizes the row.
+        Finder firstChip = find.widgetWithText(ChoiceChip, "Thing 0").last;
+        Rect first = tester.getRect(firstChip);
+        await tester.tap(box);
+        await settle(tester);
+        for (int i in [12, 8]) {
+          await tapRow(tester, i);
+          expect(tester.getRect(firstChip), first);
+        }
+        await tester.tap(find.byKey(const ValueKey("picker-done")));
+        await settle(tester);
+        expect(find.text("selected: Thing 12,Thing 8"), findsOneWidget);
+        expectBesideBox(tester, 8);
+
+        // With nothing selected, the row has no chip to show and stays.
+        Rect last = chipRect(tester, 8);
+        await tester.tap(box);
+        await settle(tester);
+        for (int i in [12, 8]) {
+          await tapRow(tester, i);
+        }
+        await tester.tap(find.byKey(const ValueKey("picker-done")));
+        await settle(tester);
+        expect(find.text("selected: "), findsOneWidget);
+        expect(chipRect(tester, 8).left, last.left);
+      });
+    });
   }
 
   group('a sheet taller than its space', () {
