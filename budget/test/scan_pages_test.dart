@@ -316,6 +316,7 @@ void main() {
     expect(find.text("No rows read"), findsOneWidget);
     expect(find.byKey(const ValueKey("scan-preview-send-diagnostics")), findsOneWidget);
     expect(find.byKey(const ValueKey("scan-preview-diagnostics")), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-preview-ask-gemini")), findsNothing);
     await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-import")));
     expect(tester.widget<Button>(find.byKey(const ValueKey("scan-preview-import"))).disabled, true);
     expect(tester.takeException(), isNull);
@@ -538,6 +539,34 @@ void main() {
     expect(find.byKey(const ValueKey("scan-preview-edit-template")), findsOneWidget);
     expect(find.textContaining("did not parse"), findsOneWidget);
     expect(find.byKey(const ValueKey("scan-preview-unparsed-noAmount")), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a scan that read no row of a list offers Gemini', (tester) async {
+    phoneScreen(tester, width: 360, height: 2800);
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    var (ScanRunResult result, ExternalSource source) = await finishedScan(tester, db, account, [
+      [
+        ["Plata Alfa", "numai text 12"],
+        ["Plata Beta", "ceva 7"],
+      ],
+    ]);
+    expect(result.outcome.rejected, isEmpty);
+    await pumpExternalApp(
+      tester,
+      ScanPreviewPage(
+        account: account,
+        source: source,
+        result: result,
+        scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+        store: store,
+      ),
+      textScale: 1.5,
+    );
+    expect(find.text("No rows read"), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-preview-ask-gemini")), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-preview-send-diagnostics")), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

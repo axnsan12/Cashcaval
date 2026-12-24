@@ -5,6 +5,7 @@ import 'package:budget/struct/external/postingDelay.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/external/scan/scanSession.dart';
+import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -388,6 +389,34 @@ void main() {
       expect(offerScanTemplateRefresh(bad.outcome, stored, "4.1.0"), false);
       expect(offerScanTemplateRefresh(bad.outcome, null, "4.2.0"), false);
       expect(offerScanTemplate(bad.outcome), true);
+    });
+
+    test("a template is offered when no screen reads as a list and one looks like it", () {
+      ScanOutcome read(List<ScanSnapshot> screens) {
+        ScanSession session = ScanSession(context: testScanContext());
+        screens.forEach(session.add);
+        return session.outcome;
+      }
+
+      ScanSnapshot unreadable = describedScreen(2, [
+        "Corner Shop paid 12.34 on 13 dec. 2026",
+        "Books & Co paid 99.90 on 12 dec. 2026",
+      ]);
+      ScanOutcome none = read([pinPadScreen(1), unreadable]);
+      expect(none.transactions, isEmpty);
+      expect(none.rejected, isEmpty);
+      expect(offerScanTemplate(none), true);
+      expect(offerScanTemplate(read([pinPadScreen(1)])), false);
+      // A list that reads needs no template, whatever the other screens show.
+      expect(
+          offerScanTemplate(read([
+            unreadable,
+            describedScreen(3, [
+              "Corner Shop, -12.34 RON, 13 dec. 2026",
+              "Books & Co, +99.90 RON, 12 dec. 2026",
+            ]),
+          ])),
+          false);
     });
   });
 }

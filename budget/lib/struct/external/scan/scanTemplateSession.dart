@@ -24,25 +24,25 @@ import 'package:budget/struct/gemini/schemaValidator.dart';
 const int scanSampleLimit = 10;
 
 // Picks the rows of the screen that parsed worst, to ask about: the screen with the most rejected
-// rows that hold a digit, and from it up to `limit` rows around the first of them, headings and noise
-// rows included. Returns an empty list when no screen had a rejected row.
+// rows that may be payments, and from it up to `limit` rows around the first of them, headings and noise
+// rows included. Returns an empty list when no screen had such a row.
 List<List<String>> pickScanSamples(Iterable<ScreenReading> readings, {int limit = scanSampleLimit}) {
   ScreenReading? worst = pickWorstScanScreen(readings);
   if (worst == null) return [];
   List<ScanRow> rows = worst.rows;
-  int first = rows.indexWhere((r) => r.kind == ScanRowKind.rejected);
+  int first = rows.indexWhere((r) => r.isUnreadPayment);
   int start = (first - 3).clamp(0, rows.length);
   int end = (start + limit).clamp(0, rows.length);
   if (end - start < limit) start = (end - limit).clamp(0, rows.length);
   return [for (ScanRow row in rows.sublist(start, end)) row.texts];
 }
 
-// Returns the screen with the most rejected rows that hold a digit, or null when no screen had one.
+// Returns the screen with the most rejected rows that may be payments, or null when no screen had one.
 ScreenReading? pickWorstScanScreen(Iterable<ScreenReading> readings) {
   ScreenReading? worst;
   int worstScore = 0;
   for (ScreenReading reading in readings) {
-    int score = reading.rejected.where((r) => r.texts.any((t) => t.contains(RegExp(r'\d')))).length;
+    int score = reading.unreadPayments.length;
     if (score > worstScore) {
       worst = reading;
       worstScore = score;

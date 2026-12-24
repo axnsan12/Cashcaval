@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanRows.dart';
@@ -29,6 +31,7 @@ class ScanOutcome {
     required this.transactionScreens,
     required this.otherScreens,
     required this.gaps,
+    this.unreadListRows = 0,
     this.balance,
     this.balanceAt,
     this.iban,
@@ -47,6 +50,9 @@ class ScanOutcome {
   final int otherScreens;
   // Places where rows may have been skipped, as after a fast fling.
   final int gaps;
+  // The most rows with a word and a number that failed on one screen that was not taken for a
+  // transaction list. `rejected` leaves these rows out.
+  final int unreadListRows;
   final ScanBalance? balance;
   final DateTime? balanceAt;
   final String? iban;
@@ -153,6 +159,7 @@ class ScanSession {
   int _snapshots = 0;
   int _listScreens = 0;
   int _otherScreens = 0;
+  int _unreadListRows = 0;
   bool _hidden = false;
   ScanBalance? _balance;
   DateTime? _balanceAt;
@@ -175,6 +182,7 @@ class ScanSession {
     if (reading.verdict == ScanScreenVerdict.hidden) _hidden = true;
     if (!reading.isTransactionList) {
       _otherScreens++;
+      _unreadListRows = max(_unreadListRows, reading.unreadPayments.length);
       return reading;
     }
     _listScreens++;
@@ -239,6 +247,7 @@ class ScanSession {
       transactionScreens: _listScreens,
       otherScreens: _otherScreens,
       gaps: _aligner.gaps,
+      unreadListRows: _unreadListRows,
       balance: _balance,
       balanceAt: _balanceAt,
       iban: _iban,

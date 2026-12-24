@@ -115,9 +115,11 @@ bool offerScanTemplateRefresh(ScanOutcome outcome, StoredScanTemplate? template,
     outcome.unparsedShare > 0.2;
 
 // Whether the preview offers a template from Gemini: more than 20 % of the rows of the transaction
-// lists did not parse, or the scan read screens that look like lists and got no row.
-bool offerScanTemplate(ScanOutcome outcome) =>
-    outcome.rejected.isNotEmpty && (outcome.unparsedShare > 0.2 || outcome.transactions.isEmpty);
+// lists did not parse, or the scan got no row and saw a screen that looks like a list. Such a screen has
+// two rows that may be payments, as many as the classifier wants of a transaction list.
+bool offerScanTemplate(ScanOutcome outcome) => outcome.transactions.isEmpty
+    ? outcome.rejected.isNotEmpty || outcome.unreadListRows >= 2
+    : outcome.unparsedShare > 0.2;
 
 // What the preview shows of a finished scan.
 class ScanPreview {

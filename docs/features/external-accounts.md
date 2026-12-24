@@ -610,10 +610,12 @@ replaced either. A list that is not in date order (pending rows printed on top) 
 rows replaces nothing. The preview's "Replaces" line counts the stored rows of the replaced days, and is
 left out when there are none.
 
-**When the shape rules fail: a template from Gemini (EA-44, EA-45).** When more than 20 % of a
-screen's rows don't parse (no amount, two amounts, an unknown date format, status words that change
-the meaning), the preview offers "Ask Gemini for a template". Gemini is never asked to parse the
-user's data, only to describe the app's row format:
+**When the shape rules fail: a template from Gemini (EA-44, EA-45).** When more than 20 % of the
+transaction lists' rows don't parse (no amount, two amounts, an unknown date format, status words that
+change the meaning), the preview offers "Ask Gemini for a template". It also offers it when the scan
+read no row at all and a screen shows at least two rows that may be payments: a row that holds a word
+and a number, which leaves out the keys of a PIN pad. The samples come from the screen with the most
+such rows. Gemini is never asked to parse the user's data, only to describe the app's row format:
 
 1. The sheet shows exactly which sample rows go out, as text: up to 10 rows of the failing screen,
    headings and noise rows included. "Mask digits" is on by default: every digit is replaced by

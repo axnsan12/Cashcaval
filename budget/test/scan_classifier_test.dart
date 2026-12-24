@@ -323,6 +323,18 @@ void main() {
           ["Corner Shop (MCC=5411 Grocery Stores)", "-12.34 RON, 13 dec. 2026"]);
     });
 
+    test("tells a row that may be a payment from the keys of a PIN pad", () {
+      ScreenReading pad = classifier().classify(pinPadScreen(1));
+      expect(pad.isTransactionList, false);
+      expect(pad.rejected, isNotEmpty);
+      expect(pad.unreadPayments, isEmpty);
+      ScreenReading list = classifier().classify(describedScreen(1, [
+        "Corner Shop paid 12.34 on 13 dec. 2026",
+        "Books & Co paid 99.90 on 12 dec. 2026",
+      ]));
+      expect(list.unreadPayments.length, 2);
+    });
+
     test("a list whose heading scrolled away stays a transaction list", () {
       ScanClassifier c = classifier();
       c.classify(listScreen(1, [

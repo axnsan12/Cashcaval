@@ -140,6 +140,21 @@ void main() {
       expect(picked.length, 5);
     });
 
+    test("passes over a PIN pad with more rejected rows than the list", () {
+      ScreenReading pad = reading(
+        rows: [for (int i = 0; i < 10; i++) rejectedRow(["$i"], ScanRejectReason.noAmount)],
+      );
+      ScreenReading list = reading(
+        rows: [
+          for (int i = 0; i < 3; i++) rejectedRow(["Shop $i", "paid 1$i.50"], ScanRejectReason.noAmount),
+        ],
+      );
+      expect(pickWorstScanScreen([pad, list]), same(list));
+      expect(pickScanSamples([pad, list]), hasLength(3));
+      expect(pickWorstScanScreen([pad]), isNull);
+      expect(pickScanSamples([pad]), isEmpty);
+    });
+
     test("returns nothing when no row was rejected", () {
       expect(pickScanSamples([reading(rows: [noiseRow(["x"])])]), isEmpty);
     });

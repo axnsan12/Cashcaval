@@ -77,6 +77,9 @@ class ScanFields {
       };
 }
 
+final RegExp _word = RegExp(r'\p{L}{2}', unicode: true);
+final RegExp _digit = RegExp(r'\d');
+
 // One row of a list: the child of the scrollable node, with the texts it holds.
 class ScanRow {
   ScanRow({
@@ -101,6 +104,13 @@ class ScanRow {
   final int? top;
 
   bool get isTransaction => kind == ScanRowKind.transaction;
+
+  // Whether the row failed and can still be a payment: it holds a word and a number. The keys of a PIN
+  // pad hold one or the other.
+  bool get isUnreadPayment =>
+      kind == ScanRowKind.rejected &&
+      texts.any((t) => t.contains(_word)) &&
+      texts.any((t) => t.contains(_digit));
 
   // The date the row takes effect on: its own, else the heading's.
   DateTime? get date => fields?.date ?? headingDate;
@@ -209,6 +219,7 @@ class ScreenReading {
 
   Iterable<ScanRow> get transactions => rows.where((r) => r.kind == ScanRowKind.transaction);
   Iterable<ScanRow> get rejected => rows.where((r) => r.kind == ScanRowKind.rejected);
+  Iterable<ScanRow> get unreadPayments => rows.where((r) => r.isUnreadPayment);
 
   Map<String, Object?> toJson() => {
         "seq": sequence,
