@@ -146,8 +146,8 @@ labels the rows: the icon in the box says which is which, and the chips of a per
   always shown for tags and people, so that the search and creation are one tap away.
 - **Text scale 1.3** (TP-12): chips keep one line with an ellipsis past 60 % of the row's width, so a long
   tag never pushes the box or the add chip out of the row.
-- **Leaving the page** with another selection than the saved one asks "Discard Changes?", as for any other
-  field. Selecting a tag or a person and unselecting it again is no change.
+- **Leaving the page**, with Back or with Escape on a keyboard, while the selection differs from the saved one
+  asks "Discard Changes?", as for any other field. Selecting a tag or a person and unselecting it again is no change.
 - **A new tag** is on this page only until the transaction is saved, however it was made: from a create chip
   (§4.3), with "New tag" or in the list (§4.2). Saving creates it, together with the transaction and its
   link. Leaving without saving creates nothing. A new tag that is unselected again is gone, and when the

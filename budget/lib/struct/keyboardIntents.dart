@@ -4,10 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 Map<Type, Action<Intent>> keyboardIntents = {
+  // Escape does what Back does: a page with unsaved changes asks before it closes.
   EscapeIntent: CallbackAction<EscapeIntent>(
     onInvoke: (EscapeIntent intent) => {
       if (navigatorKey.currentState!.canPop())
-        navigatorKey.currentState!.pop()
+        navigatorKey.currentState!.maybePop()
       else
         pageNavigationFrameworkKey.currentState!
             .changePage(0, switchNavbar: true)

@@ -4,9 +4,10 @@ import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/keyboardIntents.dart';
 import 'package:budget/struct/labels.dart';
 import 'package:budget/widgets/browsableChips.dart';
-import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
+import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete, openPopup;
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:easy_localization/easy_localization.dart';
@@ -128,6 +129,49 @@ void main() {
     }
     expect(tester.takeException(), isNull);
   }
+
+  group('Escape does what Back does', () {
+    Future<void> pressEscape(WidgetTester tester) async {
+      await tester.runAsync(() async => (keyboardIntents[EscapeIntent]!
+              as CallbackAction<EscapeIntent>)
+          .invoke(const EscapeIntent()));
+      await settle(tester);
+    }
+
+    testWidgets('on a page with a change it asks, and in the question it cancels', (tester) async {
+      await openLunch(tester, await seed(tester));
+      await tapAll(tester, [labelChip(LabelKind.tag, "#fuel")]);
+      await pressEscape(tester);
+      expect(find.text("Discard Changes?"), findsOneWidget);
+      await pressEscape(tester);
+      expect(find.text("Discard Changes?"), findsNothing);
+      expect(find.byType(AddTransactionPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('on a page without a change it closes the page', (tester) async {
+      await openLunch(tester, await seed(tester));
+      await pressEscape(tester);
+      expect(find.text("Discard Changes?"), findsNothing);
+      expect(find.byType(AddTransactionPage), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a question that needs an answer stays open', (tester) async {
+      phoneScreen(tester);
+      await pumpAndOpen(
+        tester,
+        (context) => openPopup(
+          context,
+          title: "Pick one",
+          barrierDismissible: false,
+          onSubmitLabel: "OK",
+        ),
+      );
+      await pressEscape(tester);
+      expect(find.text("Pick one"), findsOneWidget);
+    });
+  });
 
   group('editing a transaction', () {
     testWidgets('without a change the page closes', (tester) async {
