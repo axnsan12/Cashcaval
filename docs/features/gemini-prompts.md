@@ -41,10 +41,10 @@ Reconciliation (`reconcile`) has no prompt on the page. It asks a decision model
 their wording decides what a probability means ([external-accounts.md](external-accounts.md) §7.8). A
 prompt that a user saved for it in an earlier version is ignored.
 
-Only the system prompt is editable. The data parts (category names, sample rows), the attachments, the
-response schema and the temperature stay Cashcaval's. The model is a choice of its own (§3.1). The
-schema still constrains the answer, and Cashcaval still validates every answer before it uses it, so a
-prompt that confuses Gemini yields an error or a poor read, never data in the wrong shape.
+Only the system prompt is editable. The data parts (today's date, category names, sample rows), the
+attachments, the response schema and the temperature stay Cashcaval's. The model is a choice of its own
+(§3.1). The schema still constrains the answer, and Cashcaval still validates every answer before it uses
+it, so a prompt that confuses Gemini yields an error or a poor read, never data in the wrong shape.
 
 ## 3. Screens
 

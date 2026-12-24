@@ -3376,5 +3376,6 @@
   "changelog-gemini-decisions": "Sharper Reconciliation",
   "changelog-gemini-decisions-description": "Gemini now only judges whether two texts can be the same payment, and says how sure it is. Cashcaval compares the amounts and dates itself, sends neither, and adds up what explains a balance difference. The decision model is picked in Gemini settings.",
   "changelog-date-order": "Dates Follow Your Region",
-  "changelog-date-order-description": "With the app in English, the default date format puts the day first, unless your phone's region writes the month first. An order that you picked under Date Format stays."
+  "changelog-date-order-description": "With the app in English, the default date format puts the day first, unless your phone's region writes the month first. An order that you picked under Date Format stays.",
+  "gemini-todays-date": "Today's date"
 }

@@ -458,17 +458,18 @@ Flow:
    sent as it is. The files attached to the transaction come first in the sheet. When an earlier scan
    left photos that no receipt used, the sheet offers them next, with small pictures of them: "Use the
    Last Photo".
-2. **Ask Gemini** sheet (screen 12): what will be sent (the photos, Cashcaval's instructions, and the
-   category names when "Share category names" is on, switchable here), the model, which a tap on its row
-   changes for this scan ([gemini-prompts.md](gemini-prompts.md) §3.1), and the privacy line "With a
-   free-tier key, Google may use what you send to improve its products, and Google's human reviewers may
-   read it." Photos are sent resized to 1600 px on the long side, with their EXIF data (location,
-   device) removed. A blue "See prompt" link ends the privacy line. Buttons: "Cancel" and "Send". A
-   check box "Don't ask again for receipts" turns the sheet off; Intelligence settings turn it back on.
-   - **Prompt Preview** (screen 13) shows the exact request: the instructions text, the data part
-     (category names), the attachments with their file names and the size they are sent at, and the
-     response format. A Copy button copies the text parts. The preview renders the same request
-     object that Send serializes, so it cannot differ from what is sent.
+2. **Ask Gemini** sheet (screen 12): what will be sent (the photos, Cashcaval's instructions, today's
+   date, and the category names when "Share category names" is on, switchable here), the model, which a
+   tap on its row changes for this scan ([gemini-prompts.md](gemini-prompts.md) §3.1), and the privacy
+   line "With a free-tier key, Google may use what you send to improve its products, and Google's human
+   reviewers may read it." Photos are sent resized to 1600 px on the long side, with their EXIF data
+   (location, device) removed. A blue "See prompt" link ends the privacy line. Buttons: "Cancel" and
+   "Send". A check box "Don't ask again for receipts" turns the sheet off; Intelligence settings turn it
+   back on.
+   - **Prompt Preview** (screen 13) shows the exact request: the instructions text, the data parts
+     (today's date and the category names), the attachments with their file names and the size they
+     are sent at, and the response format. A Copy button copies the text parts. The preview renders
+     the same request object that Send serializes, so it cannot differ from what is sent.
    - When the sheet is off, a scan sends as soon as the photos are picked; the review page's ⋮ →
      "Show Prompt" still shows the request that was sent.
 3. "Reading receipt…" with a progress indicator and Cancel, on the same sheet. Nothing leaves the device
@@ -613,19 +614,39 @@ review, Cashcaval adds an associated title for that line text (`addAssociatedTit
 it right without sending names. A correction survives "Keep Discounts as Separate Lines"; other edits
 to a line are read again from the scan when that setting changes.
 
+Dates: Gemini doesn't know the current date, so every scan request says which day it is, with the
+weekday. It also says whether the user writes the day or the month first, as the likely order of a date
+such as 05/12/26, and that a receipt can print dates in another order. The user's order is the field
+order of the Date Format setting, and by default the order of the language or, in English, of the
+phone's region (`prefersDayFirst`). The prompt asks for the day of the purchase or the order, and for
+its date as printed. A printed year stays, however old. A day without a year is the last time that it
+came by.
+A delivery date, a due date or an expiry date isn't the purchase date: a screenshot of an order e-mail
+that prints only "Monday, 28 December" as its delivery has no purchase date, and the review then starts
+from the draft's own date. The phone's clock in a screenshot isn't the purchase time either. A user's
+own receipt prompt still gets today's date and the order, because they are a data part.
+
+Cashcaval checks the date that comes back (`likelyReceiptDate`). When it lies in the future, or eleven
+months ago or more, the digits of the printed date are read in the other orders: day, month or year
+first. A reading that falls in the last month then replaces it, so "26.12.19" read as 2019 becomes 19
+December 2026. When no reading is recent, or the receipt prints the year with four digits, an old
+receipt keeps its date.
+
 Layouts the prompt covers, each checked on real receipts: the quantity, unit price and amount on the
 line above or below the name, or inline; a count column before the name; names that wrap onto a second
-line; weights ("0.836 KG X 32.90"); a correction that cancels an earlier line; amounts with decimal
-commas and thousands separators; a pre-bill with a table of suggested tips; and a card slip or an
-invoice without product lines, which becomes one line. Subtotals, VAT summaries, payment lines, points,
-tip suggestions and savings summaries are left out. The merchant is the place's own name, not the group
-that runs it. A correction comes back as a line of kind "correction", and the parser removes one earlier
-line it cancels: the latest item with the same amount, one with the same text first, or else it lowers
-an item with the same text and more pieces. A correction that matches nothing becomes a discount on the
-whole receipt. Lines without a name of their own keep an empty name, and the prompt asks never to make
-up a name, an amount or a total, so a photo of part of a receipt shows its gap. A quantity printed without a unit price gets one from the amount. An answer that writes a
-category as "c9: Home" keeps the key; with names shared, the response schema lists the keys as an
-enum.
+line; weights ("0.836 KG X 32.90"); a correction that cancels an earlier line; a deposit printed under
+its drink as a count and an amount alone ("6 x 0,50   3,00 D"); amounts with decimal commas and
+thousands separators; one receipt across overlapping screenshots; an order confirmation; a pre-bill
+with a table of suggested tips; and a card slip or an invoice without product lines, which becomes one
+line. Subtotals, VAT summaries, payment lines, points, tip suggestions and savings summaries are left
+out. The merchant is the place's own name, not the group that runs it. A correction comes back as a
+line of kind "correction", and the parser removes one earlier line it cancels: the latest item with the
+same amount, one with the same text first, or else it lowers an item with the same text and more
+pieces. A correction that matches nothing becomes a discount on the whole receipt. Lines without a name
+of their own keep an empty name, and the prompt asks never to make up a name, an amount or a total, so
+a photo of part of a receipt shows its gap. A quantity printed without a unit price gets one from the
+amount. An answer that writes a category as "c9: Home" keeps the key; with names shared, the response
+schema lists the keys as an enum.
 
 The review shows the merchant read from the receipt; the editor's title field changes it after "Use
 Items". Deposit lines go to the Deposits category when the user has one (the `cashcaval-deposits` key
@@ -1040,7 +1061,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | C5 Editor and item sheet | `pages/compositeTransactionPage.dart`, `widgets/compositeItemSheet.dart`, `widgets/categoryHeading.dart` | `test/composite_editor_test.dart`, `test/category_heading_test.dart` |
 | C6 Selection, bulk edit, duplicate, delete | `struct/compositeSelection.dart`, `struct/bulkEdit.dart`, `widgets/selectedTransactionsAppBar.dart` | `test/composite_selection_test.dart`, `test/kept_total_test.dart`, `test/bulk_edit_test.dart` |
 | C7 CSV and Export to Cashew | `struct/compositeExport.dart`, `widgets/exportCSV.dart`, `widgets/importCSV.dart` | `test/composite_export_test.dart` |
-| C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptPhotos.dart`, `widgets/receiptScanFlow.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_scan_flow_test.dart` |
+| C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptDate.dart`, `struct/receiptPhotos.dart`, `widgets/receiptScanFlow.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_date_test.dart`, `test/receipt_scan_flow_test.dart` |
 | C8 Saving a scanned receipt: the photo upload, the date question | `struct/receiptPhotoUpload.dart`, `widgets/receiptUploadPopup.dart`, `struct/unusualDate.dart`, `widgets/unusualDatePopup.dart` | `test/receipt_photo_upload_test.dart`, `test/unusual_date_test.dart`, `test/receipt_scan_flow_test.dart` |
 | C8 Scanning an attachment | `struct/attachedReceipts.dart`, `widgets/attachedReceiptSources.dart` | `test/attached_receipts_test.dart`, `test/attached_receipt_scan_test.dart` |
 | C8 Gemini requests, shared with external accounts | `struct/gemini/`, `widgets/askGeminiSheet.dart`, `pages/promptPreviewPage.dart`, `pages/geminiSettingsPage.dart` | `test/gemini_client_test.dart`, `test/gemini_ui_test.dart` |

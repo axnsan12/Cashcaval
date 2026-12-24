@@ -96,26 +96,44 @@ void main() {
           mimeType: "image/jpeg",
           bytes: Uint8List.fromList([1, 2, 3]));
       GeminiRequest without =
-          buildReceiptRequest([photo], model: "gemini-flash-latest");
+          buildReceiptRequest([photo], model: "gemini-flash-latest", dayFirst: true);
       expect(without.purpose, GeminiPurpose.receipt);
-      expect(without.data, isEmpty);
+      expect(without.dataLabels, ["Today's date"]);
+      expect(without.data, [receiptTodayDataPart(DateTime.now(), dayFirst: true)]);
       expect(without.responseSchema, receiptResponseSchema());
       Map lineProps(GeminiRequest r) =>
           ((r.responseSchema!["properties"] as Map)["lines"] as Map)["items"]["properties"];
       expect((lineProps(without)["category"] as Map).containsKey("enum"), isFalse);
 
       GeminiRequest shared = buildReceiptRequest([photo],
-          categories: keys, model: "gemini-flash-latest", categoriesLabel: "Category names");
-      expect(shared.dataLabels, ["Category names"]);
+          categories: keys,
+          model: "gemini-flash-latest",
+          dayFirst: true,
+          categoriesLabel: "Category names");
+      expect(shared.dataLabels, ["Today's date", "Category names"]);
       Map<String, Object?> body = GeminiClient.encodeBody(shared);
       List parts = (body["contents"] as List).first["parts"] as List;
       expect((body["systemInstruction"] as Map)["parts"][0]["text"], receiptInstructions);
-      expect(parts.first["text"], shared.data.single);
-      expect(parts.first["text"], contains("c2: Household"));
+      expect(parts, hasLength(3));
+      expect(parts[0]["text"], shared.data[0]);
+      expect(parts[1]["text"], shared.data[1]);
+      expect(parts[1]["text"], contains("c2: Household"));
       expect(parts.last["inlineData"]["mimeType"], "image/jpeg");
       expect((body["generationConfig"] as Map)["responseSchema"], shared.responseSchema);
       // With names shared, the answer can only name a listed key.
       expect(lineProps(shared)["category"]["enum"], ["c1", "c1.1", "c2", "c3", "c4"]);
+    });
+
+    test("names today's weekday and date, and the order in which the user writes dates", () {
+      expect(receiptTodayDataPart(DateTime(2026, 12, 24, 23, 59), dayFirst: true),
+          "Today is Thursday, 2026-12-24.\n"
+          "The user writes dates as dd/mm/yyyy. A receipt can print them in another order.");
+      expect(
+          buildReceiptRequest([], model: "m", dayFirst: false, today: DateTime(2027, 1, 3)).data,
+          [
+            "Today is Sunday, 2027-01-03.\n"
+                "The user writes dates as mm/dd/yyyy. A receipt can print them in another order.",
+          ]);
     });
   });
 
@@ -160,6 +178,18 @@ void main() {
       // One unit at the line's own price says nothing the amount doesn't.
       expect(r.lines[3].quantity, isNull);
       expect(r.lines[3].unit, isNull);
+    });
+
+    test("reads a printed date again when the answer's date can't be right", () {
+      DateTime? dateOf(String date, String? printed, {bool dayFirst = true}) => parseReceipt(
+            {...supermarket(), "date": date, "date_printed": printed},
+            dayFirst: dayFirst,
+            now: DateTime(2026, 12, 24, 22, 41),
+          ).date;
+      expect(dateOf("2019-12-26", "26.12.19."), DateTime(2026, 12, 19));
+      expect(dateOf("2023-12-26", null), DateTime(2026, 12, 23));
+      expect(dateOf("2023-12-26", "26.12.2023"), DateTime(2023, 12, 26));
+      expect(dateOf("2026-11-12", "11/12/26", dayFirst: false), DateTime(2026, 11, 12));
     });
 
     test('tells a photo without a receipt from a broken answer', () {

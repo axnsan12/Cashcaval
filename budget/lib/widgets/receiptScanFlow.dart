@@ -8,6 +8,7 @@ import 'package:budget/struct/attachedReceipts.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/dateFormats.dart';
 import 'package:budget/struct/gemini/geminiClient.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/receiptPhotos.dart';
@@ -77,6 +78,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
         await database.getAllCategories(includeSubCategories: true);
     ReceiptCategoryKeys keys = ReceiptCategoryKeys.of(categories);
     if (!context.mounted) return null;
+    bool dayFirst = prefersDayFirst(appStateSettings, context.locale.toString());
     bool otherPhoto = false;
     GeminiAnswer<ReceiptScanResult>? answer = await askGemini(
       context,
@@ -103,13 +105,15 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
         photos,
         categories: options[_shareCategoriesOption] == true ? keys : null,
         model: model,
+        dayFirst: dayFirst,
+        todayLabel: "gemini-todays-date".tr(),
         categoriesLabel: "gemini-category-names".tr(),
       ),
       send: (request, cancellation) async {
         lastModel = request.model;
         GeminiResponse response =
             await geminiClient.send(request, cancellation: cancellation);
-        return parseReceipt(response.json);
+        return parseReceipt(response.json, dayFirst: dayFirst);
       },
       describeError: (error, request) => error is ReceiptParseException
           ? GeminiSheetError(
@@ -128,7 +132,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
     if (answer == null) return null;
     GeminiRequest request = answer.request;
     ReceiptScanResult result = answer.value;
-    bool shared = request.data.isNotEmpty;
+    bool shared = request.data.contains(receiptCategoriesDataPart(keys));
     if (!keys.isEmpty &&
         shared != (appStateSettings[receiptScanShareCategoriesSetting] != false)) {
       await updateSettings(receiptScanShareCategoriesSetting, shared,

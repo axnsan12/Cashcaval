@@ -38,6 +38,7 @@ class MemorySecretStore implements SecretStore {
 }
 
 GeminiRequest receiptRequest() => buildReceiptRequest(
+      dayFirst: true,
       [
         GeminiAttachment(
           name: "receipt-1.jpg",

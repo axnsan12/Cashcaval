@@ -14,13 +14,15 @@ const String geminiPromptsSetting = "geminiPrompts";
 // parseReceipt reads. Each paragraph and bullet is one line, so the prompt editor wraps it to the
 // field's width.
 const String receiptInstructions = """
-You read photos of one shop receipt, restaurant bill or invoice and return its lines as JSON.
+You read photos of one shop receipt, restaurant bill, invoice or order confirmation and return its lines as JSON.
 
 The photos can show one long receipt in parts, in order. A line that appears in two photos counts once.
 
-- is_receipt: false when the photos show no receipt, bill or invoice. Then leave the other fields empty.
+- is_receipt: false when the photos show no receipt, bill, invoice or order. Then leave the other fields empty.
 - merchant: the name of the shop, restaurant or venue as a customer knows it. A receipt can print the group or company that runs the place above the place's own name: take the place's own name.
-- date: the purchase date as YYYY-MM-DD. time: the purchase time as HH:MM, 24-hour. Null when not printed.
+- date_printed: the date of the purchase or the order exactly as printed, without the time. Null when not printed.
+- date: that date as YYYY-MM-DD. Null when not printed. The data starts with today's date, and the purchase is never later than today. A delivery date, a due date or an expiry date is not the purchase date: when nothing else is printed, the date is null. Keep a printed year, however old it is. When no year is printed, take the last time that this day came by, today included. Receipts print a date in digits in many orders, such as dd/mm/yy, mm/dd/yy or yy.mm.dd. The data gives the user's own order, which is the likely one, but not the only one. When a date can be read in more than one way and one reading is only days ago while the other is in the future or years ago, take the recent one.
+- time: the purchase time as HH:MM, 24-hour. Null when not printed. The clock of the phone in a screenshot is not the purchase time.
 - currency: the ISO 4217 code of the amounts, from the symbols or the shop's country. Null when unsure.
 - total: the amount to pay, as printed, positive. Null when the photos don't show it.
 - lines: every printed line that makes up the total, in printed order.
@@ -29,6 +31,7 @@ How receipts print their lines:
 - A product takes one or two printed lines: the name with its amount, or the name on one line and its quantity, unit price and amount on the line just above or just below. Pair each amount with its own product and return one entry per product, never a separate entry for a quantity line or a name line.
 - A long name can wrap onto a second line: join the parts.
 - When a product's name is cut off or unreadable, use what is readable, or "", with confidence "low". A line with its own amount but no name of its own has "" as text. Never make up a name and never use a product code or a barcode as one.
+- A deposit is a line of its own, of kind "deposit". Keep the name printed for it, such as "Garantie 1 buc.". It can also be printed under its drink without a name, as a count and an amount alone, such as "6 x 0,50   3,00 D".
 - A correction that cancels an earlier line (a negative quantity, STORNO, ANULARE) is a line of its own, of kind "correction", with the product's text and a negative amount. Keep the line it cancels.
 - Leave out subtotals, VAT summaries, payment lines (card, cash, change), loyalty points, item counts, savings summaries and any line that repeats an amount already counted. Count each discount once, even when its description is printed twice, and keep a discount that makes an item free.
 - A deposit voucher is a line even when it is printed under the total as a payment. Return it once, with kind "deposit_refund", and keep the total as printed.

@@ -271,10 +271,14 @@ void main() {
     await tester.tap(find.byKey(const ValueKey("receipt-source-file")));
     await settle(tester);
 
-    // The Ask Gemini sheet lists the file and the category names; nothing has gone out yet.
+    // The Ask Gemini sheet lists the file, the date and the category names; nothing has gone out yet.
     expect(find.text("Ask Gemini"), findsOneWidget);
     expect(find.text("Share Category Names"), findsOneWidget);
     expect(find.text("Category names"), findsOneWidget);
+    expect(find.text("Today's date"), findsOneWidget);
+    // The row shows the first line of the data part.
+    String today = receiptTodayDataPart(DateTime.now(), dayFirst: false);
+    expect(find.text(today.split("\n").first), findsOneWidget);
     expect(sent, isEmpty);
     await tester.tap(find.text("Agree and Send"));
     await settle(tester);
@@ -282,8 +286,9 @@ void main() {
     expect(sent, hasLength(1));
     Map body = jsonDecode(sent.single.body);
     List parts = body["contents"][0]["parts"];
-    expect(parts.first["text"], contains("c1: Groceries"));
-    expect(parts.first["text"], contains("c2: Household"));
+    expect(parts.first["text"], today);
+    expect(parts[1]["text"], contains("c1: Groceries"));
+    expect(parts[1]["text"], contains("c2: Household"));
     expect(parts.last["inlineData"]["mimeType"], "application/pdf");
     expect(base64Decode(parts.last["inlineData"]["data"]), pdf);
     expect(sent.single.headers["x-goog-api-key"], "fake-gemini-key-1234");
@@ -1056,7 +1061,8 @@ void main() {
             context,
             ReceiptReviewPage(
               result: parseReceipt(answer),
-              request: buildReceiptRequest([], categories: keys, model: "m"),
+              request: buildReceiptRequest([],
+                  categories: keys, model: "m", dayFirst: true),
               draft: draft,
               keys: keys,
               fallback: const ReceiptCategoryChoice("food"),

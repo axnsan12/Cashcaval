@@ -5,6 +5,7 @@ import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/depositWords.dart';
 import 'package:budget/struct/gemini/geminiPrompts.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/receiptDate.dart';
 
 // Receipt scan: the request Cashcaval sends Gemini with receipt photos, how its answer is read, and how
 // the receipt's lines become the items of a composite. Nothing here touches the database or the
@@ -59,6 +60,7 @@ Map<String, Object?> receiptResponseSchema({Iterable<String>? categoryKeys}) => 
       "properties": {
         "is_receipt": {"type": "BOOLEAN"},
         "merchant": {"type": "STRING", "nullable": true},
+        "date_printed": {"type": "STRING", "nullable": true},
         "date": {"type": "STRING", "nullable": true},
         "time": {"type": "STRING", "nullable": true},
         "currency": {"type": "STRING", "nullable": true},
@@ -116,6 +118,7 @@ Map<String, Object?> receiptResponseSchema({Iterable<String>? categoryKeys}) => 
       "propertyOrdering": [
         "is_receipt",
         "merchant",
+        "date_printed",
         "date",
         "time",
         "currency",
@@ -187,20 +190,46 @@ class ReceiptCategoryKeys {
 String receiptCategoriesDataPart(ReceiptCategoryKeys keys) =>
     "${keys.byKey.length} categories, as key: name\n" + keys.listing;
 
-// Returns the request for `photos`, with the receipt prompt that geminiPrompt returns. With
-// `categories`, the request shares the category names.
+const List<String> _weekdays = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+];
+
+// The data part with today's date and the order in which the user writes dates. Gemini doesn't know the
+// date, and it needs it to complete a printed day that has no year, such as "Monday, 28 December". The
+// order is the likely one for a date in digits that can be read in more than one way.
+String receiptTodayDataPart(DateTime today, {required bool dayFirst}) =>
+    "Today is ${_weekdays[today.weekday - 1]}, "
+    "${today.toIso8601String().substring(0, 10)}.\n"
+    "The user writes dates as ${dayFirst ? "dd/mm/yyyy" : "mm/dd/yyyy"}. "
+    "A receipt can print them in another order.";
+
+// Returns the request for `photos`, with the receipt prompt that geminiPrompt returns. The data starts
+// with today's date, and with whether the user writes the day or the month first. With `categories`, the
+// request shares the category names.
 GeminiRequest buildReceiptRequest(
   List<GeminiAttachment> photos, {
   ReceiptCategoryKeys? categories,
   required String model,
+  required bool dayFirst,
+  String todayLabel = "Today's date",
   String categoriesLabel = "Category names",
+  DateTime? today,
 }) {
   bool share = categories != null && !categories.isEmpty;
   return GeminiRequest(
     purpose: GeminiPurpose.receipt,
     instructions: geminiPrompt(GeminiPurpose.receipt),
-    data: [if (share) receiptCategoriesDataPart(categories)],
-    dataLabels: [if (share) categoriesLabel],
+    data: [
+      receiptTodayDataPart(today ?? DateTime.now(), dayFirst: dayFirst),
+      if (share) receiptCategoriesDataPart(categories),
+    ],
+    dataLabels: [todayLabel, if (share) categoriesLabel],
     attachments: photos,
     responseSchema: receiptResponseSchema(
         categoryKeys: share ? categories.byKey.keys : null),
@@ -413,9 +442,10 @@ List<ReceiptLine> _sharesOfRepeatedDiscounts(List<ReceiptLine> lines) {
   ];
 }
 
-// Reads Gemini's decoded answer. Throws a ReceiptParseException when the photos show no receipt or
-// the answer has no line with an amount.
-ReceiptScanResult parseReceipt(Object? json) {
+// Reads Gemini's decoded answer. `dayFirst` says whether the user writes the day before the month, and
+// `now` is the moment of the scan: likelyReceiptDate uses both to check the date. Throws a
+// ReceiptParseException when the photos show no receipt or the answer has no line with an amount.
+ReceiptScanResult parseReceipt(Object? json, {bool dayFirst = true, DateTime? now}) {
   if (json is! Map) {
     throw const ReceiptParseException(detail: "not an object");
   }
@@ -483,7 +513,14 @@ ReceiptScanResult parseReceipt(Object? json) {
   String? dateText = _text(json["date"]);
   if (dateText != null) {
     DateTime? parsed = DateTime.tryParse(dateText);
-    if (parsed != null) date = DateTime(parsed.year, parsed.month, parsed.day);
+    if (parsed != null) {
+      date = likelyReceiptDate(
+        DateTime(parsed.year, parsed.month, parsed.day),
+        printed: _text(json["date_printed"]),
+        dayFirst: dayFirst,
+        now: now ?? DateTime.now(),
+      );
+    }
   }
   int? hour;
   int? minute;
