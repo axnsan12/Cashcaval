@@ -5,9 +5,6 @@ Cashcaval is a budget and expense tracker for Android and the web. It is a fork 
 version published as source. Cashcaval is an independent project, not affiliated with or endorsed
 by Cashew or its author.
 
-The name comes from the Romanian *cașcaval*, a yellow cheese and slang for money, with "cash" in
-front.
-
 - App id: `me.cvjd.cashcaval`
 - Website: <https://cashcaval.cvjd.me>, with the web app at <https://cashcaval.cvjd.me/app/>
 - Android APK: [Releases](https://github.com/axnsan12/Cashcaval/releases). Each tag `v<version>` on
