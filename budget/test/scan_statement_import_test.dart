@@ -73,6 +73,83 @@ void main() {
         ["Book Corner", "-70,00 RON"],
       ];
 
+  // The counts of new, matched, changed and deleted transactions that the preview shows.
+  Future<List<int>> counts(ScanOutcome outcome) async {
+    ImportEffect effect = (await preview(outcome)).effect;
+    return [for (ImportChange change in ImportChange.values) effect.count(change)];
+  }
+
+  group("the preview counts what the import does", () {
+    test("and writes nothing", () async {
+      await statement(fourDays());
+      List<ExternalTransaction> before = await externals();
+      int logs = await deleteLogs();
+      ScanPreview p = await preview(scan([appDays(pharmacy: false)]));
+      expect(p.effect.rows, hasLength(4));
+      expect(await externals(), before);
+      expect(await f.db.externalAccountsDao.rowsOfSource(source.externalSourcePk), isEmpty);
+      expect(await f.db.select(f.db.externalImports).get(), hasLength(1));
+      expect(await deleteLogs(), logs);
+    });
+
+    test("for a first scan, a second one and one over a statement", () async {
+      // Nothing is stored yet.
+      expect(await counts(scan([appDays()])), [4, 0, 0, 0]);
+      await import(scan([appDays()]));
+      // The same list again.
+      expect(await counts(scan([appDays()])), [0, 4, 0, 0]);
+      // A payment that only the first scan saw is gone, and another is new.
+      ImportEffect effect = (await preview(scan([appDays(pharmacy: false)]))).effect;
+      expect([for (ImportChange c in ImportChange.values) effect.count(c)], [1, 3, 0, 1]);
+      expect(effect.others.single.before!.displayName, "Pharmacy Nova");
+      // With the statement it stays, and looks the same: both sources give the name Pharmacy Nova.
+      await statement(fourDays());
+      expect(await counts(scan([appDays(pharmacy: false)])), [1, 3, 0, 0]);
+      await import(scan([appDays(pharmacy: false)]));
+      expect(await externals(), hasLength(5));
+    });
+
+    test("for a scan over a statement that it knows more about", () async {
+      await statement([
+        MatchingFixture.row(d(13), -140, "NORDWIND RETAIL SRL"),
+        MatchingFixture.row(d(12), -30, "Pharmacy Nova"),
+      ]);
+      ImportEffect effect = (await preview(scan([
+        [
+          ["Azi"],
+          ["Book Corner", "-70,00 RON"],
+          ["Ieri"],
+          ["Green Market", "-140,00 RON"],
+          ["12 decembrie"],
+          ["Pharmacy Nova", "-30,00 RON"],
+          ["Bakery", "-4,00 RON"],
+        ],
+      ]))).effect;
+      expect(effect.rows.map((r) => r.change),
+          [ImportChange.added, ImportChange.changed, ImportChange.matched, ImportChange.added]);
+      expect(effect.rows[1].after!.displayName, "Green Market");
+      expect(effect.others, isEmpty);
+    });
+
+    test("for two stored transactions that the scan shows to be one", () async {
+      // A notification and a statement named the payment differently.
+      await f.notify([MatchingFixture.row(d(13), -140, "GREEN MARKET")]);
+      await statement([MatchingFixture.row(d(13), -140, "NORDWIND RETAIL SRL")]);
+      expect(await externals(), hasLength(2));
+      ScanOutcome outcome = scan([
+        [
+          ["Ieri"],
+          ["Green Market", "-140,00 RON"],
+          ["Bakery", "-4,00 RON"],
+        ],
+      ]);
+      List<int> said = await counts(outcome);
+      expect(said.last, 0);
+      await import(outcome);
+      expect(await statementRows(), 1);
+    });
+  });
+
   group("a scan never deletes what a statement lists", () {
     test("on a day that it read in full without the payment", () async {
       await statement(fourDays());
@@ -120,6 +197,7 @@ void main() {
       for (int i = 0; i < 2; i++) {
         ScanOutcome outcome = scan([app(null)]);
         expect(outcome.readDays, contains(d(12)));
+        expect((await preview(outcome)).effect.others, isEmpty);
         expect((await import(outcome)).changedNothing, true);
       }
       expect(await externals(), before);
@@ -172,6 +250,7 @@ void main() {
       ]));
       expect(await externals(), hasLength(4));
       ScanOutcome next = scan([with12th([["Corner Shop", "-30,00 RON"]], more: true)]);
+      expect(await counts(next), [1, 3, 0, 0]);
       await import(next);
       expect(await externals(), hasLength(5));
       expect((await externals()).where((x) => x.amount == -30).map((x) => x.displayName),
@@ -216,6 +295,8 @@ void main() {
       await f.notify([hold]);
       await import(scan([app("Green Market")]));
       expect((await externals()).singleWhere((x) => x.amount == -30).status, ExternalRowStatus.booked);
+      ImportEffect effect = (await preview(scan([app(null)]))).effect;
+      expect(effect.others.single.change, ImportChange.changed);
       await import(scan([app(null)]));
       expect((await externals()).singleWhere((x) => x.amount == -30).status, ExternalRowStatus.pending);
     });

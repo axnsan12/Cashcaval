@@ -301,15 +301,6 @@ void main() {
         {"Cafe Luna", "Sushi Bar", "Mega Image", "Kaufland", "Bolt"});
   });
 
-  test("the preview counts the rows on the days that the import replaces", () async {
-    await import(scan([fourDays()]));
-    Future<int> replaced(List<List<String>> screen) async =>
-        (await previewScan(f.db, account: f.account, source: source, outcome: scan([screen]).outcome)).replacedRows;
-    expect(await replaced(fourDays()), 4);
-    // Two days, both at an end of the scan.
-    expect(await replaced(fourDays().sublist(0, 6)), 0);
-  });
-
   test("saves the balance a screen showed as an app-screen balance", () async {
     await import(scan([
       [

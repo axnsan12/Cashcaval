@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/fake_scan_bridge.dart';
 import 'helpers/scan_fixtures.dart';
+import 'helpers/scan_preview.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
@@ -211,6 +212,7 @@ void main() {
       ),
     );
     await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-ask-gemini"))));
+    await settleScanPreview(tester);
   }
 
   Finder sheetShown() => find.text("Agree and Send");
@@ -260,6 +262,7 @@ void main() {
     await settleIo(tester, until: appears(sheetShown()));
     await tester.tap(find.text("Agree and Send"));
     await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-candidate"))));
+    await settleScanPreview(tester);
 
     expect(sent, hasLength(1));
     String body = sent.single.body;
@@ -275,6 +278,7 @@ void main() {
     FinanceDatabase db = global.database;
     // The candidate card closes once the template is stored.
     await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-preview-candidate"))));
+    await settleScanPreview(tester);
     List<ExternalParseTemplate> stored = await dbRun(tester, () => db.externalAccountsDao.scanTemplatesOf("ro.example.meridian"));
     expect(stored, hasLength(1));
     expect(find.byKey(const ValueKey("scan-preview-candidate")), findsNothing);
@@ -300,6 +304,7 @@ void main() {
     await settleIo(tester, rounds: 5);
     await tester.tap(find.text("Send"));
     await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-candidate"))));
+    await settleScanPreview(tester);
     expect(sent, hasLength(2));
     expect(sent.last.body, sent.first.body);
     Map<String, Object?>? session = await dbRun(tester, () => store.read("s1"));

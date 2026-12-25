@@ -620,16 +620,27 @@ down and back up. Then:
    both hold then counts as often as in the part with more of it. Two equal payments of one day, one on each
    side of such a gap, therefore count once; the preview warns that the scan may have skipped rows.
 
-Done returns to Cashcaval with a preview like the statement's: the days covered, the rows, "Replaces scan
-rows for Nov 29 – Dec 12", and the rows that did not parse.
+Done returns to Cashcaval with a preview: the days covered, how many transactions of the external account
+are **new, matched, changed and deleted**, the rows, and the rows that did not parse. The four counts always
+show, a zero too.
+
+- A row that is new or changed says so, and a changed one says what it was: "Changed · was Kaufland". A
+  transaction counts as changed when its name, amount, day or status will differ. "Matched" ones were there
+  before and look the same afterwards, and their rows are faded.
+- "Deleted" lists the transactions that go. Only earlier scans listed them.
+- A second "Changed" list holds those that the scan doesn't show and that lose what an earlier scan said, such
+  as a hold that only a notification reports now. One that a statement or the bank connection confirms is never
+  among them: it stays as it is (§7.3).
+- The counts come from the import itself: the preview applies it in a database transaction, compares the
+  account before and after, and takes it back (`ExternalImporter.tryOut`). When that fails, the preview says so
+  and offers to try again, and Import stays off.
 
 A scan replaces stored rows only on the days it read in full: the days strictly between the oldest and
 the newest day it shows. The user may have started or stopped scrolling partway into those two days, so
 on them the import only adds and updates rows. A row that did not parse may belong to the day above it,
 or be a day heading that was not understood, so the days from there to the next different one are not
 replaced either. A list that is not in date order (pending rows printed on top) or a scan that skipped
-rows replaces nothing. The preview's "Replaces" line counts the stored rows of the replaced days, and is
-left out when there are none.
+rows replaces nothing.
 
 A scan never deletes what a statement or another source reported: its import only reaches the rows of
 earlier scans, and a transaction goes only when no row is left (§7.3). It doesn't change a payment either that

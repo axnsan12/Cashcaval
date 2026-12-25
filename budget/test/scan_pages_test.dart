@@ -7,6 +7,8 @@ import 'package:budget/pages/external/scanDiagnosticsPage.dart';
 import 'package:budget/pages/external/scanPreviewPage.dart';
 import 'package:budget/pages/external/scanSourcePage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/externalImporter.dart';
+import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanBridge.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
@@ -25,6 +27,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/fake_scan_bridge.dart';
 import 'helpers/scan_fixtures.dart';
+import 'helpers/scan_preview.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
@@ -288,6 +291,7 @@ void main() {
     expect(bridge.stops, 1);
     expect((await dbRun(tester, store.list)).single.rows, 3);
 
+    await settleScanPreview(tester);
     await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-import")));
     await tester.tap(find.byKey(const ValueKey("scan-preview-import")));
     // The preview closes once the rows are stored.
@@ -365,7 +369,130 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the preview says which days an import replaces, and only when it replaces rows', (tester) async {
+  for (double scale in [1.0, 1.3, 1.5]) {
+    testWidgets('the preview counts what the import adds, matches, changes and deletes, at text scale $scale',
+        (tester) async {
+      phoneScreen(tester, width: 360, height: 2600);
+      FinanceDatabase db = await openTestDatabase(tester);
+      ExternalAccount account = await seed(tester, db);
+      var (ScanRunResult first, ExternalSource source) = await finishedScan(tester, db, account, [
+        [
+          ["Azi"],
+          ["Cafe Luna", "-9,50 RON"],
+          ["Ieri"],
+          ["Kaufland", "-140,00 RON"],
+          ["Bolt", "-18,00 RON"],
+          ["12 decembrie"],
+          ["Pharmacy", "-20,00 RON"],
+        ],
+      ]);
+      Future<void> open(ScanRunResult result) => pumpExternalApp(
+            tester,
+            ScanPreviewPage(
+              key: UniqueKey(),
+              account: account,
+              source: source,
+              result: result,
+              scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+              store: store,
+            ),
+            textScale: scale,
+          );
+      Finder count(String change, int number) =>
+          find.descendant(of: find.byKey(ValueKey("scan-preview-count-$change")), matching: find.text("$number"));
+      Future<void> expectCounts(int added, int matched, int changed, int deleted) async {
+        await settleIo(tester, until: appears(count("added", added)));
+        expect(count("added", added), findsOneWidget);
+        expect(count("matched", matched), findsOneWidget);
+        expect(count("changed", changed), findsOneWidget);
+        expect(count("deleted", deleted), findsOneWidget);
+      }
+
+      await open(first);
+      await expectCounts(4, 0, 0, 0);
+      expect(find.text("Only earlier scans listed them"), findsNothing);
+      await dbRun(tester, () async {
+        ScanPreview ready = await previewScan(db, account: account, source: source, outcome: first.outcome);
+        await importScan(db, account: account, source: source, preview: ready);
+        // The statement knows the payment at Kaufland under another name.
+        ExternalSource statements = await db.externalAccountsDao
+            .sourceOfKind(account.externalAccountPk, ExternalSourceKind.statement, label: "Statements");
+        await ExternalImporter(db).apply(ExternalImportRequest(
+          accountPk: account.externalAccountPk,
+          sourcePk: statements.externalSourcePk,
+          rows: [
+            ParsedRow(
+              eventDate: DateTime(2026, 12, 13),
+              status: ExternalRowStatus.booked,
+              amount: -140,
+              counterparty: "NORDWIND RETAIL SRL",
+              lineText: "NORDWIND RETAIL SRL",
+            ),
+          ],
+          periodStart: DateTime(2026, 12, 1),
+          periodEnd: DateTime(2026, 12, 14),
+        ));
+      });
+      await open(first);
+      await expectCounts(0, 4, 0, 0);
+
+      // The next scan lacks two payments of a day that it reads in full. The statement confirms one of them,
+      // so only the other goes.
+      var (ScanRunResult second, _) = await finishedScan(tester, db, account, [
+        [
+          ["Azi"],
+          ["Cafe Luna", "-9,50 RON"],
+          ["Ieri"],
+          ["Bakery", "-4,00 RON"],
+          ["12 decembrie"],
+          ["Pharmacy", "-20,00 RON"],
+        ],
+      ], id: "s2");
+      await open(second);
+      await expectCounts(1, 2, 0, 1);
+      expect(find.text("Only earlier scans listed them"), findsOneWidget);
+      expect(find.text("The app no longer lists them"), findsNothing);
+      expect(find.text("Bolt"), findsOneWidget);
+      expect(find.text("Kaufland"), findsNothing);
+      // Only the matched rows are faded.
+      double visibility(String name) => tester
+          .widgetList<Opacity>(find.ancestor(of: find.text(name), matching: find.byType(Opacity)))
+          .fold(1.0, (all, o) => all * o.opacity);
+      expect(visibility("Pharmacy"), lessThan(0.8));
+      for (String name in ["Bakery", "Bolt"]) {
+        expect(visibility(name), 1, reason: name);
+      }
+      expect(tester.getRect(find.byKey(const ValueKey("scan-preview-count-deleted"))).right, lessThanOrEqualTo(347));
+      expect(tester.takeException(), isNull);
+
+      // A payment that only a notification confirms is pending again when the app no longer lists it.
+      await dbRun(tester, () async {
+        ExternalSource notifications = await db.externalAccountsDao
+            .sourceOfKind(account.externalAccountPk, ExternalSourceKind.notification, label: "Notifications");
+        await ExternalImporter(db).apply(ExternalImportRequest(
+          accountPk: account.externalAccountPk,
+          sourcePk: notifications.externalSourcePk,
+          rows: [
+            ParsedRow(
+              eventDate: DateTime(2026, 12, 13),
+              status: ExternalRowStatus.pending,
+              amount: -18,
+              counterparty: "BOLT",
+              sourceId: "n1",
+            ),
+          ],
+        ));
+      });
+      await open(second);
+      await expectCounts(1, 2, 1, 0);
+      expect(find.text("Only earlier scans listed them"), findsNothing);
+      expect(find.text("The app no longer lists them"), findsOneWidget);
+      expect(find.textContaining("Changed · was "), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('a preview that cannot be worked out says so, and Import stays off until it can', (tester) async {
     phoneScreen(tester, width: 360, height: 2600);
     FinanceDatabase db = await openTestDatabase(tester);
     ExternalAccount account = await seed(tester, db);
@@ -373,34 +500,32 @@ void main() {
       [
         ["Azi"],
         ["Cafe Luna", "-9,50 RON"],
-        ["Ieri"],
-        ["Kaufland", "-140,00 RON"],
-        ["Bolt", "-18,00 RON"],
-        ["12 decembrie"],
-        ["Pharmacy", "-20,00 RON"],
+        ["Sushi Bar", "-61,00 RON"],
       ],
     ]);
-    Widget preview() => ScanPreviewPage(
-          key: UniqueKey(),
-          account: account,
-          source: source,
-          result: result,
-          scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
-          store: store,
-        );
-    await pumpExternalApp(tester, preview(), textScale: 1.5);
-    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-summary"))));
-    expect(find.byKey(const ValueKey("scan-preview-replaces")), findsNothing);
+    await dbRun(tester, () => db.delete(db.externalSources).delete(source));
+    await pumpExternalApp(
+      tester,
+      ScanPreviewPage(
+        account: account,
+        source: source,
+        result: result,
+        scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+        store: store,
+      ),
+      textScale: 1.3,
+    );
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-failed"))));
+    expect(find.byKey(const ValueKey("scan-preview-failed")), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-preview-count-added")), findsNothing);
+    Button import() => tester.widget<Button>(find.byKey(const ValueKey("scan-preview-import")));
+    expect(import().disabled, true);
 
-    await dbRun(tester, () async {
-      ScanPreview ready = await previewScan(db, account: account, source: source, outcome: result.outcome);
-      await importScan(db, account: account, source: source, preview: ready);
-    });
-    await pumpExternalApp(tester, preview(), textScale: 1.5);
-    Finder line = find.byKey(const ValueKey("scan-preview-replaces"));
-    await settleIo(tester, until: appears(line));
-    expect(find.descendant(of: line, matching: find.textContaining("Replaces 2 scan rows")), findsOneWidget);
-    expect(find.descendant(of: line, matching: find.textContaining("13")), findsOneWidget);
+    await dbRun(tester, () => db.into(db.externalSources).insert(source));
+    await tester.tap(find.byKey(const ValueKey("scan-preview-try-again")));
+    await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-preview-failed"))));
+    expect(find.byKey(const ValueKey("scan-preview-count-added")), findsOneWidget);
+    expect(import().disabled, false);
     expect(tester.takeException(), isNull);
   });
 

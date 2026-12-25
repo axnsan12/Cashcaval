@@ -137,18 +137,36 @@ class ScanPreview {
   const ScanPreview({
     required this.outcome,
     required this.rows,
-    required this.replacedRows,
+    required this.effect,
     this.template,
   });
 
   final ScanOutcome outcome;
   final List<ParsedRow> rows;
-  // How many of the source's rows lie on the days the scan read in full: the import replaces them.
-  final int replacedRows;
+  // What the import does to the account's external transactions, with one entry per row in `rows`.
+  final ImportEffect effect;
   final StoredScanTemplate? template;
 }
 
-// Builds the preview of a scan for the account.
+// Returns the import of a scan's `rows`: they replace the source's rows on the days the scan read in full.
+ExternalImportRequest _scanRequest(
+  ExternalAccount account,
+  ExternalSource source,
+  ScanOutcome outcome,
+  List<ParsedRow> rows,
+  StoredScanTemplate? template,
+) =>
+    ExternalImportRequest(
+      accountPk: account.externalAccountPk,
+      sourcePk: source.externalSourcePk,
+      rows: rows,
+      periodStart: outcome.firstDay,
+      periodEnd: outcome.lastDay,
+      readDays: outcome.readDays,
+      parserId: template?.pk ?? scanClassifierVersion,
+    );
+
+// Builds the preview of a scan for the account. Nothing is written.
 Future<ScanPreview> previewScan(
   FinanceDatabase db, {
   required ExternalAccount account,
@@ -161,9 +179,12 @@ Future<ScanPreview> previewScan(
     accountCurrency: account.currency,
     parserVersion: template?.pk ?? scanClassifierVersion,
   );
-  int replaced =
-      await db.externalAccountsDao.sourceRowsPostedOn(source.externalSourcePk, outcome.readDays);
-  return ScanPreview(outcome: outcome, rows: rows, replacedRows: replaced, template: template);
+  // A scan without rows can't be imported.
+  ImportEffect effect = rows.isEmpty
+      ? const ImportEffect(rows: [], others: [])
+      : await ExternalImporter(db, convert: datedConverter(account.currency))
+          .tryOut(_scanRequest(account, source, outcome, rows, template));
+  return ScanPreview(outcome: outcome, rows: rows, effect: effect, template: template);
 }
 
 // Imports a previewed scan: the rows replace the source's rows on the days the scan read in full, and
@@ -178,17 +199,7 @@ Future<ExternalImportResult> importScan(
 }) async {
   ScanOutcome outcome = preview.outcome;
   ExternalImportResult result = await (importer ?? ExternalImporter(db, convert: datedConverter(account.currency)))
-      .apply(
-    ExternalImportRequest(
-      accountPk: account.externalAccountPk,
-      sourcePk: source.externalSourcePk,
-      rows: preview.rows,
-      periodStart: outcome.firstDay,
-      periodEnd: outcome.lastDay,
-      readDays: outcome.readDays,
-      parserId: preview.template?.pk ?? scanClassifierVersion,
-    ),
-  );
+      .apply(_scanRequest(account, source, outcome, preview.rows, preview.template));
   ScanBalance? balance = outcome.balance;
   if (balance != null && balance.currency == account.currency.toLowerCase()) {
     await db.externalAccountsDao.saveSourceBalance(

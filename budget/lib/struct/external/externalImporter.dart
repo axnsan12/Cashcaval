@@ -90,6 +90,43 @@ class ExternalImportResult {
   bool get changedNothing => inserted == 0 && updated == 0 && deleted == 0;
 }
 
+// What an import does to one external transaction. `matched` was there before and shows the same values
+// afterwards.
+enum ImportChange { added, matched, changed, deleted }
+
+// An external transaction before and after an import. `before` is null for a new one, `after` for a deleted
+// one.
+class ImportedTransaction {
+  const ImportedTransaction({required this.change, this.before, this.after});
+  final ImportChange change;
+  final ExternalTransaction? before;
+  final ExternalTransaction? after;
+}
+
+// What an import does to the account's external transactions.
+class ImportEffect {
+  const ImportEffect({required this.rows, required this.others});
+  // One per row of the import, in order.
+  final List<ImportedTransaction> rows;
+  // The changed and deleted transactions that no row of the import belongs to, by date.
+  final List<ImportedTransaction> others;
+
+  int count(ImportChange change) => [...rows, ...others].where((t) => t.change == change).length;
+}
+
+class _RolledBack implements Exception {
+  const _RolledBack();
+}
+
+// Whether two versions of an external transaction look the same in a list: their name, amount, day and status.
+bool _looksSame(ExternalTransaction a, ExternalTransaction b) =>
+    a.displayName == b.displayName &&
+    a.amount == b.amount &&
+    a.originalAmount == b.originalAmount &&
+    a.originalCurrency == b.originalCurrency &&
+    dayGap(a.eventDate, b.eventDate) == 0 &&
+    a.status == b.status;
+
 // Returns the rule engine's view of a stored rename rule.
 RenameRule renameRuleOf(MerchantRenameRule r) => RenameRule(
       pk: r.merchantRenameRulePk,
@@ -486,6 +523,78 @@ class ExternalImporter {
           return places.length == 1 && !rival ? MergeAssignment(a.row, places.single, isNew: false) : a;
         }(),
     ];
+  }
+
+  // Returns what `apply` would do to the account's external transactions. It applies the import and takes it
+  // back, so the answer is what the import does, and nothing is written.
+  Future<ImportEffect> tryOut(ExternalImportRequest request) async {
+    late ImportEffect effect;
+    Future<Map<String, ExternalTransaction>> transactions() async => {
+          for (ExternalTransaction t in await (db.select(db.externalTransactions)
+                ..where((t) => t.externalAccountFk.equals(request.accountPk)))
+              .get())
+            t.externalTransactionPk: t,
+        };
+    Future<List<ExternalSourceRow>> sourceRows() => (db.select(db.externalSourceRows)
+          ..where((r) => r.externalAccountFk.equals(request.accountPk)))
+        .get();
+    try {
+      await db.transaction(() async {
+        Map<String, ExternalTransaction> before = await transactions();
+        Map<String, String?> transactionBefore = {
+          for (ExternalSourceRow r in await sourceRows()) r.externalSourceRowPk: r.externalTransactionFk,
+        };
+        await apply(request);
+        Map<String, ExternalTransaction> after = await transactions();
+        List<ExternalSourceRow> rowsAfter = await sourceRows();
+
+        ExternalAccount account = (await dao.getAccount(request.accountPk))!;
+        ExternalSource source = (await dao.getSource(request.sourcePk))!;
+        Map<String, String?> byRef = {
+          for (ExternalSourceRow r in rowsAfter)
+            if (r.externalSourceFk == source.externalSourcePk) r.sourceRef: r.externalTransactionFk,
+        };
+        ImportedTransaction existing(ExternalTransaction old, ExternalTransaction now) => ImportedTransaction(
+            change: _looksSame(old, now) ? ImportChange.matched : ImportChange.changed, before: old, after: now);
+        // The transactions whose rows went to another one, by the one that has them now. They live on in it,
+        // so they are not gone, and it is not new.
+        Map<String?, String> joined = {
+          for (ExternalSourceRow r in rowsAfter)
+            if (transactionBefore[r.externalSourceRowPk] case String old when old != r.externalTransactionFk)
+              r.externalTransactionFk: old,
+        };
+        Set<String> seen = {};
+        List<ImportedTransaction> rows = [];
+        for (String ref in sourceRefs(source.kind, request.rows, decimals: await _decimalsOf(account))) {
+          ExternalTransaction? now = after[byRef[ref]];
+          ExternalTransaction? old =
+              before[now?.externalTransactionPk] ?? before[joined[now?.externalTransactionPk]];
+          if (now != null) seen.add(now.externalTransactionPk);
+          rows.add(old == null
+              ? ImportedTransaction(change: ImportChange.added, after: now)
+              : existing(old, now!));
+        }
+        Set<String> living = {
+          for (ExternalSourceRow r in rowsAfter) ?transactionBefore[r.externalSourceRowPk],
+        };
+        List<ImportedTransaction> others = [
+          for (MapEntry<String, ExternalTransaction> e in before.entries)
+            if (after[e.key] case ExternalTransaction now)
+              if (!seen.contains(e.key)) existing(e.value, now) else ...[]
+            else if (!living.contains(e.key))
+              ImportedTransaction(change: ImportChange.deleted, before: e.value),
+        ];
+        effect = ImportEffect(
+          rows: rows,
+          others: others.where((t) => t.change != ImportChange.matched).toList()
+            ..sort((a, b) => b.before!.eventDate.compareTo(a.before!.eventDate)),
+        );
+        throw const _RolledBack();
+      });
+    } on _RolledBack {
+      // The transaction took everything back, as it should.
+    }
+    return effect;
   }
 
   // Inserts a transaction that the user typed (EA-52) as an external transaction of its own. Returns its
