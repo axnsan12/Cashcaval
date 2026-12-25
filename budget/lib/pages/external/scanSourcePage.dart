@@ -8,9 +8,9 @@ import 'package:budget/pages/external/externalTransactionPage.dart' show externa
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/restrictedSettingsHint.dart';
 import 'package:budget/pages/external/scanAppIcon.dart';
-import 'package:budget/pages/external/scanTemplateEditorPage.dart';
 import 'package:budget/pages/external/scanDiagnosticsPage.dart';
 import 'package:budget/pages/external/scanPreviewPage.dart';
+import 'package:budget/pages/external/scanTemplateEditing.dart';
 import 'package:budget/pages/external/unlinkSheets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/cleanSlates.dart' show dayToScanBackTo;
@@ -18,10 +18,7 @@ import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanBridge.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/external/scan/scanRun.dart';
-import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
-import 'package:budget/struct/external/scan/templateInterpreter.dart';
-import 'package:budget/struct/dateFormats.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -178,11 +175,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
     }
   }
 
-  ScanContext scanContext() => ScanContext(
-        today: DateTime.now(),
-        dayFirst: prefersDayFirst(appStateSettings, context.locale.toString()),
-        accountCurrency: widget.account.currency.toLowerCase(),
-      );
+  ScanContext scanContext() => scanContextOfAccount(context, widget.account);
 
   Future<void> startScan() async {
     ExternalSource? current = source;
@@ -273,43 +266,19 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
     if (mounted) setState(() => source = updated);
   }
 
-  // Opens the template editor on the latest recorded scan of this source's app. A saved template becomes the one this
-  // source reads with.
+  // Opens the template editor on the latest recorded scan of this source's app.
   Future<void> editTemplate() async {
     ExternalSource? current = source;
     if (current == null) return;
     ScanDiagnosticsStore diagnostics = store ?? await openScanDiagnosticsStore();
-    ScanSessionMeta? latest = (await diagnostics.list()).where((s) => s.package == config.package).firstOrNull;
-    Map<String, Object?>? recorded = latest == null ? null : await diagnostics.read(latest.id);
-    List<ScanSnapshot> snapshots = recorded == null ? const [] : scanSnapshotsOfSession(recorded);
     if (!mounted) return;
-    StoredScanTemplate? stored = template;
-    ScanTemplate? edited = await openScanTemplateEditor(
-      context,
-      scanContext: scanContext(),
-      snapshots: snapshots,
-      template: stored?.template,
-      onRemove: stored == null ? null : forgetTemplate,
-    );
-    if (edited != null) {
-      await useScanTemplate(
-        database,
-        current,
-        template: edited,
-        appVersion: latest?.appVersion ?? stored?.appVersion,
-        samples: const [],
-        origin: ExternalTemplateOrigin.user,
-      );
-    }
+    await editScanTemplateOfSource(context, account: widget.account, source: current, store: diagnostics);
     await load();
   }
 
-  Future<void> forgetTemplate() async {
-    StoredScanTemplate? stored = template;
-    ExternalSource? current = source;
-    if (stored == null || current == null) return;
-    await dao.setSourceConfig(current.externalSourcePk, "templatePk", null);
-    await dao.deleteTemplate(stored.pk);
+  // Opens the recorded scans. The template can change there.
+  Future<void> openDiagnostics() async {
+    await pushRoute(context, ScanDiagnosticsPage(store: store!, source: source));
     await load();
   }
 
@@ -519,7 +488,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
           title: "scan-diagnostics".tr(),
           description: "scan-diagnostics-description".tr(),
           icon: Icons.bug_report_outlined,
-          onTap: store == null ? null : () => pushRoute(context, ScanDiagnosticsPage(store: store!)),
+          onTap: store == null ? null : openDiagnostics,
         ),
         if (source != null) ...[
           SettingsContainerSwitch(

@@ -1,10 +1,15 @@
+import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/scanScreensPage.dart';
+import 'package:budget/pages/external/scanTemplateEditing.dart';
+import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/diagnostics/diagnosticsBundle.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/external/scan/scanDiagnosticsBundle.dart';
 import 'package:budget/struct/external/scan/scanRows.dart';
+import 'package:budget/struct/external/scan/scanSource.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/settingsContainers.dart';
@@ -50,8 +55,16 @@ String scanScreenVerdictText(String verdict) => switch (verdict) {
       _ => verdict,
     };
 
-String _when(BuildContext context, DateTime at) =>
+// Returns when a scan ran: "Dec 14, 10:02".
+String scanSessionTime(BuildContext context, DateTime at) =>
     getWordedDateShort(at, includeYear: false) + ", " + getWordedTime(context.locale.toString(), at);
+
+// Returns the app of a session, its version and when the scan ran.
+String _sessionName(BuildContext context, ScanSessionMeta meta) =>
+    (meta.appLabel ?? meta.package) +
+    (meta.appVersion == null ? "" : " " + meta.appVersion!) +
+    " · " +
+    scanSessionTime(context, meta.startedAt);
 
 // The warning the confirmation sheet shows before a scan bundle can be sent, and the line to tick.
 String scanDiagnosticsWarning() => "scan-diagnostics-warning".tr();
@@ -77,9 +90,11 @@ Future<bool> sendScanDiagnostics(
 }
 
 class ScanDiagnosticsPage extends StatefulWidget {
-  const ScanDiagnosticsPage({required this.store, super.key});
+  const ScanDiagnosticsPage({required this.store, this.source, super.key});
 
   final ScanDiagnosticsStore store;
+  // The scan source whose page this one was opened from.
+  final ExternalSource? source;
 
   @override
   State<ScanDiagnosticsPage> createState() => _ScanDiagnosticsPageState();
@@ -100,7 +115,7 @@ class _ScanDiagnosticsPageState extends State<ScanDiagnosticsPage> {
   }
 
   Future<void> open(ScanSessionMeta meta) async {
-    await pushRoute(context, ScanSessionPage(store: widget.store, meta: meta));
+    await pushRoute(context, ScanSessionPage(store: widget.store, meta: meta, source: widget.source));
     await load();
   }
 
@@ -137,10 +152,7 @@ class _ScanDiagnosticsPageState extends State<ScanDiagnosticsPage> {
         for (ScanSessionMeta meta in list)
           SettingsContainer(
             key: ValueKey("scan-session-" + meta.id),
-            title: (meta.appLabel ?? meta.package) +
-                (meta.appVersion == null ? "" : " " + meta.appVersion!) +
-                " · " +
-                _when(context, meta.startedAt),
+            title: _sessionName(context, meta),
             description: scanVerdictLine(meta),
             descriptionColor: meta.verdict == ScanSessionVerdict.ok ? null : Theme.of(context).colorScheme.error,
             icon: meta.flagged ? Icons.flag : Icons.bug_report_outlined,
@@ -151,13 +163,15 @@ class _ScanDiagnosticsPageState extends State<ScanDiagnosticsPage> {
   }
 }
 
-// One recorded scan: why rows were left out, what each screen was taken for and what Gemini's
-// template attempts came to, with the actions that hand it to the developers.
+// One recorded scan: its screens, the template editor on it, why rows were left out, what each screen was
+// taken for and what Gemini's template attempts came to, with the actions that hand it to the developers.
 class ScanSessionPage extends StatefulWidget {
-  const ScanSessionPage({required this.store, required this.meta, super.key});
+  const ScanSessionPage({required this.store, required this.meta, this.source, super.key});
 
   final ScanDiagnosticsStore store;
   final ScanSessionMeta meta;
+  // The scan source to prefer when several read the app of this scan.
+  final ExternalSource? source;
 
   @override
   State<ScanSessionPage> createState() => _ScanSessionPageState();
@@ -165,6 +179,10 @@ class ScanSessionPage extends StatefulWidget {
 
 class _ScanSessionPageState extends State<ScanSessionPage> {
   Map<String, Object?>? session;
+  // The recording was read, or turned out to be gone or cut off.
+  bool loaded = false;
+  // The sources that read the app of this scan, whose template can be tried on it.
+  List<(ExternalSource, ExternalAccount)> sources = const [];
   bool flagged = false;
 
   @override
@@ -176,7 +194,56 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
 
   Future<void> load() async {
     Map<String, Object?>? read = await widget.store.read(widget.meta.id);
-    if (mounted) setState(() => session = read);
+    List<(ExternalSource, ExternalAccount)> found = await scanSourcesOfApp(database, widget.meta.package);
+    if (!mounted) return;
+    setState(() {
+      session = read;
+      sources = [
+        for (var entry in found)
+          if (entry.$1.externalSourcePk == widget.source?.externalSourcePk) entry,
+      ];
+      if (sources.isEmpty) sources = found;
+      loaded = true;
+    });
+  }
+
+  Future<void> openScreens(Map<String, Object?> data) => openScanScreens(
+        context,
+        snapshots: scanSnapshotsOfSession(data),
+        readings: scanReadingsOfSession(data),
+        source: _sessionName(context, widget.meta),
+        dropped: scanScreenCounts(data).dropped,
+      );
+
+  Future<void> editTemplate(ExternalSource source, ExternalAccount account) => editScanTemplateOfSource(
+        context,
+        account: account,
+        source: source,
+        store: widget.store,
+        sessionId: widget.meta.id,
+      );
+
+  // The screens of the recording, and the template editor for each source that reads the app.
+  List<Widget> tools(Map<String, Object?> data) {
+    int screens = scanScreenCounts(data).kept;
+    return [
+      SettingsContainer(
+        key: const ValueKey("scan-session-screens"),
+        title: "scan-screens".tr(),
+        description: screens == 0 ? "scan-screens-none".tr() : externalCount("scan-screens-count", screens),
+        icon: externalIcon(Icons.account_tree_outlined, Icons.account_tree_rounded),
+        onTap: screens == 0 ? null : () => openScreens(data),
+      ),
+      if (screens > 0)
+        for (var (ExternalSource source, ExternalAccount account) in sources)
+          SettingsContainer(
+            key: ValueKey("scan-session-template-" + source.externalSourcePk),
+            title: "scan-diagnostics-template".tr(),
+            description: account.name,
+            icon: externalIcon(Icons.rule_outlined, Icons.rule_rounded),
+            onTap: () => editTemplate(source, account),
+          ),
+    ];
   }
 
   Future<void> setFlag(bool value) async {
@@ -286,10 +353,7 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
           child: TextFont(
-            text: (meta.appLabel ?? meta.package) +
-                (meta.appVersion == null ? "" : " " + meta.appVersion!) +
-                " · " +
-                _when(context, meta.startedAt),
+            text: _sessionName(context, meta),
             fontSize: 14,
             maxLines: 3,
             textColor: externalSecondaryText(context),
@@ -300,37 +364,52 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
           borderColor: meta.verdict == ScanSessionVerdict.ok ? null : Theme.of(context).colorScheme.error,
           child: TextFont(text: scanVerdictLine(meta), fontSize: 16, fontWeight: FontWeight.bold, maxLines: 4),
         ),
+        if (loaded && data == null)
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
+            child: TextFont(
+              key: const ValueKey("scan-session-unreadable"),
+              text: "scan-diagnostics-unreadable".tr(),
+              fontSize: 14,
+              maxLines: 4,
+              textColor: externalSecondaryText(context),
+            ),
+          ),
         if (data != null) ...[
+          ...tools(data),
           ...reasons(data),
           ...screens(data),
           ...geminiAttempts(data),
         ],
-        SettingsHeader(title: "scan-diagnostics-share".tr()),
-        SettingsContainerSwitch(
-          key: const ValueKey("scan-session-flag"),
-          title: "scan-diagnostics-flag".tr(),
-          description: "scan-diagnostics-flag-description".tr(),
-          icon: Icons.flag_outlined,
-          initialValue: flagged,
-          syncWithInitialValue: false,
-          onSwitched: setFlag,
-        ),
-        SettingsContainer(
-          key: const ValueKey("scan-session-send"),
-          title: "diagnostics-send-to-developers".tr(),
-          description: "scan-diagnostics-send-description".tr(),
-          icon: Icons.send_outlined,
-          onTap: () => sendScanDiagnostics(context, widget.store, meta.id),
-        ),
-        Builder(
-          builder: (boxContext) => SettingsContainer(
-            key: const ValueKey("scan-session-export"),
-            title: "scan-diagnostics-export".tr(),
-            description: "scan-diagnostics-export-description".tr(),
-            icon: Icons.folder_open_outlined,
-            onTap: data == null ? null : () => exportPlain(boxContext),
+        // A recording that can't be read can only be deleted.
+        if (!loaded || data != null) ...[
+          SettingsHeader(title: "scan-diagnostics-share".tr()),
+          SettingsContainerSwitch(
+            key: const ValueKey("scan-session-flag"),
+            title: "scan-diagnostics-flag".tr(),
+            description: "scan-diagnostics-flag-description".tr(),
+            icon: Icons.flag_outlined,
+            initialValue: flagged,
+            syncWithInitialValue: false,
+            onSwitched: setFlag,
           ),
-        ),
+          SettingsContainer(
+            key: const ValueKey("scan-session-send"),
+            title: "diagnostics-send-to-developers".tr(),
+            description: "scan-diagnostics-send-description".tr(),
+            icon: Icons.send_outlined,
+            onTap: data == null ? null : () => sendScanDiagnostics(context, widget.store, meta.id),
+          ),
+          Builder(
+            builder: (boxContext) => SettingsContainer(
+              key: const ValueKey("scan-session-export"),
+              title: "scan-diagnostics-export".tr(),
+              description: "scan-diagnostics-export-description".tr(),
+              icon: Icons.folder_open_outlined,
+              onTap: data == null ? null : () => exportPlain(boxContext),
+            ),
+          ),
+        ],
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 20, vertical: 6),
           child: SettingsContainer(

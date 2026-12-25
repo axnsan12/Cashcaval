@@ -40,7 +40,8 @@ A bundle is a kind (such as `statement`), the app version, the build number and 
 
 The `scan` kind adds `scan-session.json`, one recorded scan: the raw accessibility snapshots, what the
 classifier and the aligner decided, the template results and the Gemini attempts. The snapshots hold
-what the bank's app showed. `struct/external/scan/scanDiagnosticsBundle.dart` builds it.
+what the bank's app showed. The user can look at them in the app before sending anything, under "Recorded
+screens" of the recording (EA-69). `struct/external/scan/scanDiagnosticsBundle.dart` builds the bundle.
 
 The `reconcile` kind (EA10) adds `request.txt`, the questions of a reconciliation exactly as they were sent to
 Gemini (names replaced and long numbers masked, unless the user turned that off for the request; the

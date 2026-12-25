@@ -26,6 +26,14 @@ class ScanContext {
   // True when the rows are samples whose digits were masked: a date can then be impossible, such as
   // day 37, and a template is checked on its patterns without needing a valid date.
   final bool maskedSamples;
+
+  // Returns this context for a scan that ran on `day`, so that "Today" on its screens is that day.
+  ScanContext on(DateTime day) => ScanContext(
+        today: day,
+        dayFirst: dayFirst,
+        accountCurrency: accountCurrency,
+        maskedSamples: maskedSamples,
+      );
 }
 
 // Turns the texts of one row into a ScanRow. The generic reader works by shape; a template reader

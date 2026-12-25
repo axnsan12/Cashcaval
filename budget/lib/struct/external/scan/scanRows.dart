@@ -75,7 +75,26 @@ class ScanFields {
         if (signAssumed) "signAssumed": true,
         if (balanceAfter != null) "balanceAfter": balanceAfter,
       };
+
+  // Reads the fields of a recorded row.
+  static ScanFields fromJson(Map json) => ScanFields(
+        date: _recordedDate(json["date"]),
+        dateText: json["dateText"] as String?,
+        timeKnown: json["timeKnown"] == true,
+        amount: (json["amount"] as num?)?.toDouble(),
+        currency: json["currency"] as String?,
+        originalAmount: (json["originalAmount"] as num?)?.toDouble(),
+        originalCurrency: json["originalCurrency"] as String?,
+        merchant: json["merchant"] as String?,
+        note: json["note"] as String?,
+        mcc: (json["mcc"] as num?)?.toInt(),
+        status: ExternalRowStatus.values.asNameMap()[json["status"]] ?? ExternalRowStatus.booked,
+        signAssumed: json["signAssumed"] == true,
+        balanceAfter: (json["balanceAfter"] as num?)?.toDouble(),
+      );
 }
+
+DateTime? _recordedDate(Object? value) => value is String ? DateTime.tryParse(value) : null;
 
 final RegExp _word = RegExp(r'\p{L}{2}', unicode: true);
 final RegExp _digit = RegExp(r'\d');
@@ -146,6 +165,19 @@ class ScanRow {
         if (headingDate != null) "heading": headingDate!.toIso8601String(),
         if (top != null) "top": top,
       };
+
+  // Reads a recorded row. A kind that this version doesn't know counts as noise.
+  static ScanRow fromJson(Map json) {
+    Object? fields = json["fields"];
+    return ScanRow(
+      texts: [for (Object? text in (json["texts"] as List?) ?? const []) "$text"],
+      kind: ScanRowKind.values.asNameMap()[json["kind"]] ?? ScanRowKind.noise,
+      fields: fields is Map ? ScanFields.fromJson(fields) : null,
+      reason: ScanRejectReason.values.asNameMap()[json["reason"]],
+      headingDate: _recordedDate(json["heading"]),
+      top: (json["top"] as num?)?.toInt(),
+    );
+  }
 }
 
 // Why a screen was or was not read as a transaction list.
@@ -233,4 +265,24 @@ class ScreenReading {
         if (iban != null) "iban": iban,
         "rows": [for (ScanRow row in rows) row.toJson()],
       };
+
+  // Reads a recorded reading, without the balance and the IBAN. Returns null when its verdict is one that
+  // this version doesn't know.
+  static ScreenReading? fromJson(Map json) {
+    ScanScreenVerdict? verdict = ScanScreenVerdict.values.asNameMap()[json["verdict"]];
+    if (verdict == null) return null;
+    return ScreenReading(
+      sequence: (json["seq"] as num?)?.toInt() ?? 0,
+      verdict: verdict,
+      verdictDetail: json["detail"] as String? ?? "",
+      listClass: json["listClass"] as String?,
+      listViewId: json["listViewId"] as String?,
+      listChildren: (json["listChildren"] as num?)?.toInt() ?? 0,
+      elapsedMicros: (json["micros"] as num?)?.toInt() ?? 0,
+      rows: [
+        for (Object? row in (json["rows"] as List?) ?? const [])
+          if (row is Map) ScanRow.fromJson(row),
+      ],
+    );
+  }
 }

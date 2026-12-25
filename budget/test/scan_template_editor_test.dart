@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:budget/pages/external/scanTemplateEditorPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
@@ -11,6 +12,7 @@ import 'package:budget/struct/external/scan/scanTemplateSession.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:budget/struct/gemini/geminiClient.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/widgets/radioItems.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/external_pages_harness.dart';
 import 'helpers/scan_fixtures.dart';
+import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 import 'scan_template_session_test.dart' show answerFor, invented, templateJson;
 
@@ -227,7 +230,7 @@ void main() {
 
     testWidgets('shows the scan read with the typed patterns, row by row, and saves the template', (tester) async {
       phoneScreen(tester, width: 360, height: 2600);
-      ScanTemplate? saved;
+      EditedScanTemplate? saved;
       await pumpExternalApp(
         tester,
         Builder(
@@ -299,7 +302,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey("scan-editor-save")));
       await tester.pumpAndSettle();
       expect(saved, isNotNull);
-      expect(saved!.fields["amount"], contains("(?<amount>"));
+      expect(saved!.template.fields["amount"], contains("(?<amount>"));
       expect(tester.takeException(), isNull);
     });
 
@@ -325,6 +328,201 @@ void main() {
             .text,
         r"(?<amount>\d+)",
       );
+    });
+
+    // Saves a scan of `rows` that ran on `at`, and returns what the list shows of it.
+    Future<ScanSessionMeta> saveScan(
+      ScanDiagnosticsStore store,
+      String id,
+      DateTime at,
+      List<List<String>>? rows, {
+      String appVersion = "5.2.0",
+    }) async {
+      List<ScanSnapshot> screens = rows == null ? const [] : [listScreen(1, rows)];
+      ScanDiagnosticsRecorder recorder = ScanDiagnosticsRecorder(
+        id: id,
+        package: "ro.example.meridian",
+        appVersion: appVersion,
+        startedAt: at,
+      );
+      for (ScanSnapshot screen in screens) {
+        recorder.snapshot(screen);
+      }
+      ScanOutcome outcome = readScanSnapshots(screens, testScanContext().on(at));
+      await store.save(recorder, outcome);
+      return recorder.meta(outcome);
+    }
+
+    for (double scale in [1.0, 1.3]) {
+      testWidgets('tries the template on another saved scan and keeps what was typed, at text scale $scale', (
+        tester,
+      ) async {
+        phoneScreen(tester, width: 360, height: 3200);
+        Directory dir = Directory.systemTemp.createTempSync("scan_editor");
+        addTearDown(() => dir.deleteSync(recursive: true));
+        ScanDiagnosticsStore store = ScanDiagnosticsStore(dir, now: () => DateTime(2026, 12, 14, 12));
+        List<ScanSessionMeta> sessions = (await tester.runAsync(
+          () async => [
+            await saveScan(store, "new", DateTime(2026, 12, 14, 10), [
+              ["Azi"],
+              ["Cafe Luna", "-9,50 RON"],
+              ["Sushi Bar", "-61,00 RON"],
+            ]),
+            await saveScan(store, "old", DateTime(2026, 12, 11, 9), [
+              ["Azi"],
+              ["Kaufland", "-140,00 RON"],
+              ["Pharmacy", "-20,00 RON"],
+              ["Bolt", "-18,00 RON"],
+              ["Plata Alfa", "numai text 12"],
+            ], appVersion: "5.1.0"),
+            await saveScan(store, "empty", DateTime(2026, 12, 11, 8), null),
+            await saveScan(store, "cut", DateTime(2026, 12, 11, 7), [
+              ["Azi"],
+            ]),
+          ],
+        ))!;
+        // The list keeps the latest three, so the cut-off recording is written after it was pruned.
+        await tester.runAsync(() => File("${dir.path}/cut.json").writeAsString('{"format":1,"events":[{"t":0,'));
+
+        EditedScanTemplate? saved;
+        await pumpAndOpen(
+          tester,
+          (context) async => saved = await openScanTemplateEditor(
+            context,
+            scanContext: testScanContext(),
+            snapshots: [
+              listScreen(1, [
+                ["Azi"],
+                ["Cafe Luna", "-9,50 RON"],
+                ["Sushi Bar", "-61,00 RON"],
+              ]),
+            ],
+            session: sessions.first,
+            sessions: sessions,
+            store: store,
+          ),
+          textScale: scale,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey("scan-editor-scan")),
+            matching: find.textContaining("2 rows read"),
+          ),
+          findsOneWidget,
+        );
+        await typeInto(
+          tester,
+          "scan-editor-scan-editor-amount",
+          r"(?<sign>[-+])?(?<amount>[\d.,]+) (?<currency>[A-Z]{3})",
+        );
+        await typeInto(tester, "scan-editor-scan-editor-heading", r"^(?<date>Azi)$");
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text("2 rows read, 0 left out"), findsOneWidget);
+
+        Future<void> choose(int index, Future<bool> Function() until) async {
+          await tester.ensureVisible(find.byKey(const ValueKey("scan-editor-scan")));
+          await tester.tap(find.byKey(const ValueKey("scan-editor-scan")));
+          await tester.pumpAndSettle();
+          Finder items = find.descendant(
+            of: find.byKey(const ValueKey("scan-editor-scans")),
+            matching: find.byType(RadioMark),
+          );
+          expect(items, findsNWidgets(4));
+          await tester.tap(items.at(index));
+          await settleIo(tester, until: until);
+        }
+
+        // The other scan is read at once, and its "Azi" is the day it ran on.
+        await choose(1, appears(find.text("3 rows read, 1 left out")));
+        expect(find.text("3 rows read, 1 left out"), findsOneWidget);
+        expect(find.text("Kaufland | -140,00 RON"), findsOneWidget);
+        expect(find.text("Cafe Luna | -9,50 RON"), findsNothing);
+        expect(find.text("Dec 11"), findsWidgets);
+        expect(find.text(r"^(?<date>Azi)$"), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await choose(2, appears(find.text("This scan recorded no screens.")));
+        expect(find.text("This scan recorded no screens."), findsOneWidget);
+        expect(find.byKey(const ValueKey("scan-editor-screens")), findsNothing);
+        await choose(3, appears(find.text("This recording can't be read.")));
+        expect(find.text("This recording can't be read."), findsOneWidget);
+        expect(find.text(r"^(?<date>Azi)$"), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await choose(1, appears(find.text("3 rows read, 1 left out")));
+        await tester.ensureVisible(find.byKey(const ValueKey("scan-editor-save")));
+        await tester.tap(find.byKey(const ValueKey("scan-editor-save")));
+        await tester.pumpAndSettle();
+        // The template is for the app version of the newest scan it was tried on, not of the last one.
+        expect(saved!.session!.appVersion, "5.2.0");
+        expect(saved!.template.headingPattern, r"^(?<date>Azi)$");
+      });
+    }
+
+    testWidgets('a template tried only on an older scan is for the version of that scan', (tester) async {
+      phoneScreen(tester, width: 360, height: 3200);
+      ScanSessionMeta meta(String id, DateTime at, String version) =>
+          ScanSessionMeta(id: id, startedAt: at, package: "ro.example.meridian", appVersion: version);
+      ScanSessionMeta old = meta("old", DateTime(2026, 12, 11), "5.1.0");
+      EditedScanTemplate? saved;
+      await pumpAndOpen(
+        tester,
+        (context) async => saved = await openScanTemplateEditor(
+          context,
+          scanContext: testScanContext(),
+          snapshots: recorded(),
+          session: old,
+          sessions: [meta("new", DateTime(2026, 12, 14), "5.2.0"), old],
+          template: ScanTemplate(fields: {"amount": r"(?<amount>[\d.,]+) RON"}),
+        ),
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey("scan-editor-save")));
+      await tester.tap(find.byKey(const ValueKey("scan-editor-save")));
+      await tester.pumpAndSettle();
+      expect(saved!.session!.appVersion, "5.1.0");
+    });
+
+    testWidgets('the recorded screens show what the template makes of them and fill in the list', (tester) async {
+      phoneScreen(tester, width: 360, height: 3200);
+      await pumpExternalApp(
+        tester,
+        ScanTemplateEditorPage(scanContext: testScanContext(), snapshots: [twoLists()]),
+      );
+      Future<void> openScreens() async {
+        await tester.ensureVisible(find.byKey(const ValueKey("scan-editor-screens")));
+        await tester.tap(find.byKey(const ValueKey("scan-editor-screens")));
+        await tester.pumpAndSettle();
+      }
+
+      // Without an amount pattern the template reads nothing, and the built-in rules stand in. They take the
+      // offers for the list.
+      await openScreens();
+      expect(find.text("built-in rules"), findsOneWidget);
+      expect(find.text("No amount in the row"), findsNWidgets(8));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      await typeInto(
+        tester,
+        "scan-editor-scan-editor-amount",
+        r"(?<sign>[-+])?(?<amount>[\d.,]+) (?<currency>[A-Z]{3})",
+      );
+      await typeInto(tester, "scan-editor-scan-editor-heading", r"^(?<date>Azi)$");
+      await openScreens();
+      expect(find.text("template as typed"), findsOneWidget);
+      expect(find.text("The template's patterns didn't match"), findsNWidgets(8));
+
+      await tester.tap(find.text("All nodes"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining("#history"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey("scan-node-use-id")));
+      await tester.pumpAndSettle();
+      await dismissSnackbars(tester);
+      expect(find.text("ro.example.meridian:id/history"), findsOneWidget);
+      expect(find.text("2 rows read, 0 left out"), findsOneWidget);
+      expect(find.text(r"^(?<date>Azi)$"), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('a stored template can be removed from the editor', (tester) async {

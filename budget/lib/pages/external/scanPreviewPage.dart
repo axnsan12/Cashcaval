@@ -170,20 +170,29 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
   // once and the scan is read with it.
   Future<void> editTemplate() async {
     if (busy) return;
-    ScanTemplate? edited = await openScanTemplateEditor(
+    List<ScanSessionMeta> sessions = [
+      for (ScanSessionMeta s in await widget.store.list())
+        if (s.package == widget.result.recorder.package) s,
+    ];
+    if (!mounted) return;
+    EditedScanTemplate? saved = await openScanTemplateEditor(
       context,
       scanContext: widget.scanContext,
       snapshots: widget.result.snapshots,
+      session: sessions.where((s) => s.id == sessionId).firstOrNull,
+      sessions: sessions,
+      store: widget.store,
       template: template?.template,
       saveLabel: "scan-preview-use-template".tr(),
     );
-    if (edited == null || !mounted) return;
+    if (saved == null || !mounted) return;
+    ScanTemplate edited = saved.template;
     setState(() => busy = true);
     String pk = await useScanTemplate(
       database,
       widget.source,
       template: edited,
-      appVersion: widget.appVersion,
+      appVersion: saved.session?.appVersion ?? widget.appVersion,
       samples: const [],
       origin: ExternalTemplateOrigin.user,
     );
@@ -233,8 +242,19 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     popRoute(context, true);
   }
 
+  // Opens the recorded scans. The template can change there, and the scan is then read with the new one.
   Future<void> openDiagnostics() async {
-    await pushRoute(context, ScanDiagnosticsPage(store: widget.store));
+    await pushRoute(context, ScanDiagnosticsPage(store: widget.store, source: widget.source));
+    ExternalSource? source = await database.externalAccountsDao.getSource(widget.source.externalSourcePk);
+    StoredScanTemplate? stored = source == null ? null : await scanTemplateOfSource(database, source);
+    if (!mounted || source == null || stored?.pk == template?.pk) return;
+    setState(() {
+      template = stored;
+      candidate = null;
+      askFailed = false;
+      outcome = readScanSnapshots(widget.result.snapshots, widget.scanContext, stored?.template);
+    });
+    await loadPreview();
   }
 
   // The days between the clean slate and the oldest day of the scan, which it read only in part. Null when the

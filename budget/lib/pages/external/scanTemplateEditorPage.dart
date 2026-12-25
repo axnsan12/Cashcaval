@@ -4,8 +4,11 @@ import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/pages/external/externalWidgets.dart';
-import 'package:budget/pages/external/scanDiagnosticsPage.dart' show scanRejectReasonText, scanScreenVerdictText;
+import 'package:budget/pages/external/scanDiagnosticsPage.dart'
+    show scanRejectReasonText, scanScreenVerdictText, scanSessionTime, scanVerdictLine;
+import 'package:budget/pages/external/scanScreensPage.dart';
 import 'package:budget/struct/external/scan/classifier.dart';
+import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/external/scan/scanRows.dart';
 import 'package:budget/struct/external/scan/scanRun.dart';
 import 'package:budget/struct/external/scan/scanSession.dart';
@@ -13,6 +16,11 @@ import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/framework/popupFramework.dart';
+import 'package:budget/widgets/globalSnackbar.dart';
+import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/openSnackbar.dart';
+import 'package:budget/widgets/radioItems.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -20,9 +28,10 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 // The template editor (docs/features/external-accounts.md §5.4): the fields of a scan template as
-// text, and under them the latest scan read again with the template as it stands, so the user can
-// change a pattern and watch rows turn up or drop out. Nothing leaves the phone: the scan is the
-// recording the diagnostics keep, or the scan on the preview.
+// text, and above them a saved scan read again with the template as it stands, so the user can
+// change a pattern and watch rows turn up or drop out. The user picks which saved scan of the app that is
+// (EA-68) and can open its screens (EA-69). Nothing leaves the phone: the scan is the recording the
+// diagnostics keep, or the scan on the preview.
 
 // The pattern fields of a template, in the order the editor lists them.
 const List<String> _patternFields = [
@@ -39,13 +48,27 @@ const List<String> _patternFields = [
 // How many rows of each kind the result shows.
 const int _shownRows = 6;
 
+// A template that the user saved, and the newest saved scan it was tried on, whose app version it is for. The
+// scan is null when there was none.
+class EditedScanTemplate {
+  const EditedScanTemplate({required this.template, this.session});
+
+  final ScanTemplate template;
+  final ScanSessionMeta? session;
+}
+
 // Opens the editor and returns the template the user saved, or null when they leave. `snapshots` are
-// the screens to test on: an empty list leaves the result out. `onRemove`, when given, adds a button
-// that removes the stored template; the editor closes after it.
-Future<ScanTemplate?> openScanTemplateEditor(
+// the screens to test on, null when their recording can't be read, and `session` is the saved scan they come
+// from. `sessions` are the saved scans of the app, which the user can pick from when there is a `store` to
+// read them. `onRemove`, when given, adds a button that removes the stored template; the editor closes after
+// it.
+Future<EditedScanTemplate?> openScanTemplateEditor(
   BuildContext context, {
   required ScanContext scanContext,
-  required List<ScanSnapshot> snapshots,
+  required List<ScanSnapshot>? snapshots,
+  ScanSessionMeta? session,
+  List<ScanSessionMeta> sessions = const [],
+  ScanDiagnosticsStore? store,
   ScanTemplate? template,
   String? saveLabel,
   Future<void> Function()? onRemove,
@@ -55,18 +78,24 @@ Future<ScanTemplate?> openScanTemplateEditor(
     ScanTemplateEditorPage(
       scanContext: scanContext,
       snapshots: snapshots,
+      session: session,
+      sessions: sessions,
+      store: store,
       template: template,
       saveLabel: saveLabel,
       onRemove: onRemove,
     ),
   );
-  return saved is ScanTemplate ? saved : null;
+  return saved is EditedScanTemplate ? saved : null;
 }
 
 class ScanTemplateEditorPage extends StatefulWidget {
   const ScanTemplateEditorPage({
     required this.scanContext,
     this.snapshots = const [],
+    this.session,
+    this.sessions = const [],
+    this.store,
     this.template,
     this.saveLabel,
     this.onRemove,
@@ -74,7 +103,10 @@ class ScanTemplateEditorPage extends StatefulWidget {
   });
 
   final ScanContext scanContext;
-  final List<ScanSnapshot> snapshots;
+  final List<ScanSnapshot>? snapshots;
+  final ScanSessionMeta? session;
+  final List<ScanSessionMeta> sessions;
+  final ScanDiagnosticsStore? store;
   final ScanTemplate? template;
   final String? saveLabel;
   final Future<void> Function()? onRemove;
@@ -96,6 +128,12 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
   late String decimal;
   late bool unsignedIsCredit;
   Timer? timer;
+  // The saved scan that the template is tried on, and its screens. The screens are null when the recording
+  // can't be read.
+  late ScanSessionMeta? session = widget.session;
+  // The newest of the scans that the template was tried on.
+  late ScanSessionMeta? newest = widget.session;
+  late List<ScanSnapshot>? snapshots = widget.snapshots;
   List<String> problems = const [];
   ScanOutcome? outcome;
   List<ScreenReading> readings = const [];
@@ -168,11 +206,15 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
     });
   }
 
+  // The context of the scan's own day, so that "Today" on its screens isn't the day of the edit.
+  ScanContext get scanContext =>
+      session == null ? widget.scanContext : widget.scanContext.on(session!.startedAt);
+
   void read() {
     ScanTemplate template = draft();
     problems = template.problems();
-    ScanReadback? readback = problems.isEmpty && widget.snapshots.isNotEmpty
-        ? readScanDetailed(widget.snapshots, widget.scanContext, template)
+    ScanReadback? readback = problems.isEmpty && (snapshots ?? const []).isNotEmpty
+        ? readScanDetailed(snapshots!, scanContext, template)
         : null;
     outcome = readback?.outcome;
     readings = readback?.readings ?? const [];
@@ -182,8 +224,97 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
   void save() {
     timer?.cancel();
     setState(read);
-    if (problems.isEmpty) popRoute(context, draft());
+    if (problems.isEmpty) popRoute(context, EditedScanTemplate(template: draft(), session: newest));
   }
+
+  // Lets the user pick the saved scan to try the template on, and reads that one with the fields as typed.
+  Future<void> chooseScan() async {
+    dynamic picked = await openBottomSheet(context, _SavedScanSheet(sessions: widget.sessions, selected: session));
+    if (picked is! ScanSessionMeta || picked.id == session?.id) return;
+    List<ScanSnapshot>? screens;
+    // The page may hold more screens of its own scan than the recording kept.
+    if (picked.id == widget.session?.id) {
+      screens = widget.snapshots;
+    } else {
+      Map<String, Object?>? recorded = await widget.store?.read(picked.id);
+      screens = recorded == null ? null : scanSnapshotsOfSession(recorded);
+    }
+    if (!mounted) return;
+    timer?.cancel();
+    setState(() {
+      session = picked;
+      snapshots = screens;
+      bool tried = (screens ?? const []).isNotEmpty;
+      if (tried && (newest == null || picked.startedAt.isAfter(newest!.startedAt))) newest = picked;
+      read();
+    });
+  }
+
+  // Opens the screens of the scan with what the template made of them. While the template can't be used, they
+  // show what the built-in rules make of them.
+  Future<void> openScreens() async {
+    timer?.cancel();
+    setState(read);
+    bool usable = problems.isEmpty;
+    List<ScreenReading> made = usable ? readings : readScanDetailed(snapshots!, scanContext).readings;
+    ScanListHint? picked = await openScanScreens(
+      context,
+      snapshots: snapshots!,
+      readings: {for (ScreenReading reading in made) reading.sequence: reading},
+      source: [
+        if (session != null) scanSessionTime(context, session!.startedAt),
+        (usable ? "scan-screens-by-template" : "scan-screens-by-rules").tr(),
+      ].join(" · "),
+      pickList: true,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      if (picked.viewId != null) listViewId.text = picked.viewId!;
+      if (picked.cls != null) listClass.text = picked.cls!;
+      read();
+    });
+    openSnackbar(SnackbarMessage(
+      title: (picked.viewId != null ? "scan-editor-list-id-set" : "scan-editor-list-class-set").tr(),
+      icon: externalIcon(Icons.list_alt_outlined, Icons.list_alt_rounded),
+    ));
+  }
+
+  // Which saved scan the template is tried on, and the way to its screens.
+  List<Widget> scanRows(BuildContext context) {
+    ScanSessionMeta? current = session;
+    bool several = widget.store != null && widget.sessions.length > 1;
+    int screens = snapshots?.length ?? 0;
+    return [
+      if (current != null)
+        SettingsContainer(
+          key: const ValueKey("scan-editor-scan"),
+          title: "scan-editor-scan".tr(),
+          description: scanSessionTime(context, current.startedAt) + " · " + scanVerdictLine(current),
+          icon: externalIcon(Icons.history_outlined, Icons.history_rounded),
+          onTap: several ? chooseScan : null,
+          afterWidget: several
+              ? Icon(
+                  externalIcon(Icons.unfold_more_outlined, Icons.unfold_more_rounded),
+                  size: 20,
+                  color: externalSecondaryText(context),
+                )
+              : null,
+        ),
+      if (screens > 0)
+        SettingsContainer(
+          key: const ValueKey("scan-editor-screens"),
+          title: "scan-screens".tr(),
+          description: externalCount("scan-screens-count", screens),
+          icon: externalIcon(Icons.account_tree_outlined, Icons.account_tree_rounded),
+          onTap: openScreens,
+        ),
+    ];
+  }
+
+  // Why there is nothing to try the template on.
+  String get noScanText => snapshots == null
+      ? "scan-diagnostics-unreadable".tr()
+      : (session == null ? "scan-editor-no-scan" : "scan-screens-none").tr();
 
   Widget input(TextEditingController controller, String labelKey, {int lines = 1}) => TextInput(
     key: ValueKey("scan-editor-$labelKey"),
@@ -269,10 +400,10 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
                 padding: const EdgeInsetsDirectional.only(top: 3),
                 child: TextFont(text: problem, fontSize: 13, maxLines: 3, textColor: externalSecondaryText(context)),
               ),
-          ] else if (widget.snapshots.isEmpty)
+          ] else if ((snapshots ?? const []).isEmpty)
             TextFont(
               key: const ValueKey("scan-editor-no-scan"),
-              text: "scan-editor-no-scan".tr(),
+              text: noScanText,
               fontSize: 14,
               maxLines: 6,
               textColor: externalSecondaryText(context),
@@ -311,6 +442,7 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
             textColor: externalSecondaryText(context),
           ),
         ),
+        ...scanRows(context),
         result(context),
         SettingsHeader(title: "scan-editor-fields".tr()),
         input(patterns["amount"]!, "scan-editor-amount"),
@@ -392,6 +524,34 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
   }
 }
 
+// Lists the saved scans of the app (EA-68), the newest first, each with its verdict. Pops the chosen one.
+class _SavedScanSheet extends StatelessWidget {
+  const _SavedScanSheet({required this.sessions, required this.selected});
+
+  final List<ScanSessionMeta> sessions;
+  final ScanSessionMeta? selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupFramework(
+      title: "scan-editor-scan".tr(),
+      child: RadioItems<String>(
+        key: const ValueKey("scan-editor-scans"),
+        initial: selected?.id ?? "",
+        items: [for (ScanSessionMeta s in sessions) s.id],
+        displayFilter: (id) => scanSessionTime(context, _of(id).startedAt),
+        getDescription: (id) => [
+          scanVerdictLine(_of(id)),
+          if (_of(id).appVersion != null) _of(id).appVersion!,
+        ].join(" · "),
+        onChanged: (id) => popRoute(context, _of(id)),
+      ),
+    );
+  }
+
+  ScanSessionMeta _of(String id) => sessions.firstWhere((s) => s.id == id);
+}
+
 // One row the template read: merchant, day and amount.
 class _ReadRow extends StatelessWidget {
   const _ReadRow({required this.row});
@@ -425,9 +585,7 @@ class _ReadRow extends StatelessWidget {
           ),
           SizedBox(width: 8),
           TextFont(
-            text:
-                "${amount < 0 ? "\u2212" : "+"}${amount.abs().toStringAsFixed(2)}" +
-                (f.currency == null ? "" : " ${f.currency!.toUpperCase()}"),
+            text: scanAmountText(amount, f.currency),
             fontSize: 14,
             fontWeight: FontWeight.bold,
             textColor: getColor(context, amount < 0 ? "expenseAmount" : "incomeAmount"),

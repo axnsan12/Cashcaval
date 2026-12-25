@@ -556,7 +556,7 @@ holds; and what it did with new rows. Each log keeps between 1 and 2 MB in the a
 notification sources and templates, their rows of the last 60 days, the external transactions,
 matches and decisions behind them, and the linked transactions.
 
-#### Scan of the bank's app (EA-18, EA-19, EA-44, EA-45)
+#### Scan of the bank's app (EA-18, EA-19, EA-44, EA-45, EA-68 to EA-70)
 
 Android only, opt-in, best effort. It ships in every build (§11.5).
 
@@ -573,7 +573,9 @@ out of the accessibility tree gives the scan nothing to read (see Blockers below
 - where the data goes: it stays on the phone as rows of this external account, and syncs like other
   Cashcaval data.
 
-Buttons: "Turn on in Settings" (Android's accessibility settings) and "Not now". On Android 13 and
+Buttons: "Turn on in Settings" (Android's accessibility settings) and "Not now". Once the user agreed,
+"What the scan reads" on the source page shows the same text in a sheet, without the buttons. While the
+service is off, the page has a card of its own that leads to Android's settings. On Android 13 and
 later, an app installed from outside an app store, as the APK from GitHub is, also needs "Allow
 restricted settings" before the switch works; the screen explains where it is, with a drawn picture
 of Android's App info page: an arrow leads from the three dots to the open menu, where the entry is
@@ -670,12 +672,20 @@ such rows. Gemini is never asked to parse the user's data, only to describe the 
    structure, and when the search finds the same list without it.
 9. The user can write or edit a template by hand (EA-19 and the source page's Template row). The
    editor lists the fields as text (the eight patterns, the heading and ignore patterns, the list
-   hint, the decimal separator, the words and the unsigned rule) and reads the latest scan again
+   hint, the decimal separator, the words and the unsigned rule) and reads a saved scan again
    with the template as it stands, a moment after each change: the rows it reads, and the rows it
    leaves out with their reasons. When no screen reads as a transaction list, it says what the
    closest screen reads as, for example that rows lack a date. Nothing leaves the phone. Saving
-   stores the template with origin `user`; the editor can also remove the stored template. The
-   latest scan is the newest recording of the source's own app in the scan diagnostics.
+   stores the template with origin `user`; the editor can also remove the stored template.
+   - **Saved scan** (EA-68). The editor shows which recording it reads, with its date and verdict. It
+     starts on the newest one of the source's own app, or on the scan of the preview. A sheet lists
+     the other recordings of that app. The result follows at once, and the fields stay as typed.
+     "Today" on a screen is the day of its scan. The template is stored for the app version of the
+     newest scan it was tried on.
+   - **Recorded screens** open from here too (EA-69), with what the template makes of each row. While
+     the template can't be used yet, they show what the built-in rules make of it. A node with
+     children has "Use as list view ID" and "Use as list class", which fill in the list hint and
+     return to the editor.
 10. A pattern that repeats a group with another unbounded repeat inside makes the template unusable,
    whether Gemini or the user wrote it (`patternSafety.dart`, §7.8). The prompt says so.
 
@@ -689,12 +699,27 @@ sessions are kept; a fourth scan deletes the oldest. Android's backup rules
 (`data_extraction_rules.xml`, and `backup_rules.xml` up to Android 11) leave out `scan_diagnostics/` and
 the notification diagnostics in `diagnostics/`, both from the cloud backup and from the transfer to a new
 phone. "Scan diagnostics" (from the scan source page and from the preview)
-shows the session with a one-line verdict, shows why rows were left out,
+shows the session with a one-line verdict, shows why rows were left out, opens its recorded screens,
+opens the template editor on it when a scan source reads that app,
 flags a session as "didn't parse properly", and offers "Send to the developers" (the shared
 encrypted-bundle sheet, `cashcaval@cvjd.me`, with a plain-words warning that real names, amounts and
 account numbers are in the bundle and that a person reads it), the encrypted file, and an
 unencrypted JSON export for the user's own inspection. A preview with no rows, or a template that
 failed its check, shows "Send diagnostics" inline: three taps from a bad scan to the mail.
+
+**Recorded screens** (EA-69) shows the screens of a recording one at a time, each as a tree of nodes that
+open and close. It starts on the screen with the most rows. A node shows its text or its class, its view ID,
+and what the scan made of it: the list, a row with its amount, day and merchant, a date heading, a row that
+is not a payment, or a row that was left out with the reason. "With text" lists only the nodes that hold a
+text, under their row and list, and "All nodes" lists the whole tree. A search looks at every node's text,
+content description, view ID and class. The indent shrinks for a deep tree, so the text keeps its room. From
+the diagnostics, the rows are those that the scan itself read. The page says when the tree was cut off at the
+service's limit of 2,500 nodes, and how many earlier screens the recording no longer holds. A recording that
+is cut off says that it can't be read, and can only be deleted.
+
+A tap on a node opens its values (EA-70): for a row the joined text that the patterns read, then the text,
+content description, view ID, class, position and properties. A tap on a value copies it. Nothing else
+copies, sends or stores what the screens hold.
 
 **Blockers**: an app can mark views `accessibilityDataSensitive`, which hides
 them from services that are not accessibility tools, and Cashcaval cannot claim to be one; sideloaded
@@ -3222,7 +3247,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA8 Enable Banking | `enableBanking/`; `enableBankingSetupPage.dart`, `bankConsentPage.dart`, `bankAccountsMappingPage.dart`, `bankAccountPicker.dart`, `bankSourcePage.dart`; `KeystoreSigner.kt`; the callback page and the IP echo in `server/cashcaval-site/` | `test/enable_banking_client_test.dart`, `test/enable_banking_fetch_test.dart`, `test/psd2_rows_test.dart`, `test/bank_pages_test.dart` |
 | EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `statementTemplateChecks.dart`, `printedDates.dart`, `patternSafety.dart`, `struct/gemini/digitMask.dart`, `struct/gemini/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/printed_dates_test.dart`, `test/pattern_safety_test.dart` |
 | EA9a Sending a file to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/diagnostics/`, `widgets/diagnosticsSheet.dart`, `statementDiagnostics.dart` | `test/diagnostics_envelope_test.dart`, `test/diagnostics_sheet_test.dart` |
-| EA9b App scan | `scan/`; `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanDiagnosticsPage.dart`; `CashcavalScanService.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart` |
+| EA9b App scan | `scan/`; `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanTemplateEditing.dart` (the editor on a source's saved scans), `scanDiagnosticsPage.dart`, `scanScreensPage.dart`; `CashcavalScanService.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart`, `test/scan_screen_tree_test.dart`, `test/scan_screens_page_test.dart` |
 | EA10 Gemini reconciliation | `reconcilePairs.dart`, `geminiReconcile.dart`, `geminiSuggestionStore.dart`, `geminiSuggestionActions.dart`, `geminiReconcileDiagnostics.dart`; `geminiReconcileFlow.dart`, `geminiSuggestionsPage.dart` | `test/reconcile_pairs_test.dart`, `test/gemini_reconcile_test.dart`, `test/gemini_suggestions_page_test.dart` |
 | EA12, EA13 The balance card and the balance lines | `balanceLines.dart`, `reconcile.dart`; `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart`, `balanceLineRow.dart`, `externalTransactionsPage.dart`, `balanceHistoryPage.dart` | `test/balance_lines_test.dart`, `test/reconcile_test.dart`, `test/balance_card_test.dart`, `test/record_balance_test.dart` |
 | EA14 Deleting | `deletion.dart`, `externalImporter.dart` (rows stored twice), `decisions.dart` (`markedVoid`); `deleteExternalSheet.dart`, `reviewSelectionBar.dart`, `externalTransactionsPage.dart` | `test/external_delete_test.dart`, `test/external_delete_sheet_test.dart`, `test/external_consolidation_test.dart` |
@@ -3236,6 +3261,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
   instead of sentences (§5.11). In EA-56, the day shows once the user picks a balance.
 - **EA-58 has no mockup.** It copies the row of accounts on the home page, and both are built from the same
   widgets.
+- **EA-68 to EA-70 have no mockup.** They are built from the app's sheets, chips and rows.
 - **EA-46 departs from its mockup.** Its footer has no "See prompt" link, because the request is not kept
   after the sheet and the preview open before it is sent; the page offers "Ask Gemini again" instead. The
   cards for a duplicate and a row in the wrong account use the layout of the link card. A card gives how

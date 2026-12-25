@@ -724,6 +724,176 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // Returns the template that `source` reads with now.
+  Future<StoredScanTemplate?> templateOf(FinanceDatabase db, ExternalSource source) async =>
+      scanTemplateOfSource(db, (await db.externalAccountsDao.getSource(source.externalSourcePk))!);
+
+  // Opens the recording `id` from the list of the diagnostics page.
+  Future<void> openRecording(WidgetTester tester, String id) async {
+    await settleIo(tester, until: appears(find.byKey(ValueKey("scan-session-$id"))));
+    await tester.tap(find.byKey(ValueKey("scan-session-$id")));
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-session-verdict"))));
+  }
+
+  testWidgets('a recording opens its screens, and the template editor for the source of its app', (tester) async {
+    phoneScreen(tester, width: 360, height: 3000);
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    var (_, source) = await finishedScan(tester, db, account, [
+      [
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON"],
+        ["Sushi Bar", "-61,00 RON"],
+        ["Plata Alfa", "numai text 12"],
+      ],
+    ]);
+    await finishedScan(tester, db, account, [
+      [
+        ["Azi"],
+        ["Kaufland", "-140,00 RON"],
+        ["Bolt", "-18,00 RON"],
+      ],
+    ], id: "s2");
+    await pumpExternalApp(tester, ScanDiagnosticsPage(store: store), textScale: 1.3);
+
+    // No source reads the app yet, so there is no template to edit.
+    Finder template = find.byKey(ValueKey("scan-session-template-" + source.externalSourcePk));
+    await openRecording(tester, "s1");
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-session-screens"))));
+    expect(template, findsNothing);
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-session-screens")));
+    await tester.tap(find.byKey(const ValueKey("scan-session-screens")));
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-screens-bar"))));
+    expect(find.text("No amount in the row"), findsOneWidget);
+    expect(find.textContaining("Cafe Luna"), findsWidgets);
+    expect(tester.takeException(), isNull);
+    await tester.binding.handlePopRoute();
+    await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-screens-bar"))));
+    await tester.binding.handlePopRoute();
+    await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-session-verdict"))));
+
+    await dbRun(tester, () => db.externalAccountsDao.setSourceConfig(source.externalSourcePk, "package", "ro.example.meridian"));
+    await openRecording(tester, "s1");
+    await settleIo(tester, until: appears(template));
+    expect(find.descendant(of: template, matching: find.text("Meridian Card")), findsOneWidget);
+    await tester.ensureVisible(template);
+    await tester.tap(template);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-editor-save"))));
+    // The editor is on this recording, not on the latest one.
+    expect(
+      find.descendant(of: find.byKey(const ValueKey("scan-editor-scan")), matching: find.textContaining("1 of 3 rows did not parse")),
+      findsOneWidget,
+    );
+    await tester.enterText(
+      find.descendant(of: find.byKey(const ValueKey("scan-editor-scan-editor-amount")), matching: find.byType(EditableText)),
+      r"(?<sign>-)?(?<amount>[\d,]+) (?<currency>RON)",
+    );
+    // Save is on once the editor has read the new pattern.
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-editor-save")));
+    await tester.tap(find.byKey(const ValueKey("scan-editor-save")));
+    await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-editor-save"))));
+    await settleIo(tester, until: () async => await dbRun(tester, () => templateOf(db, source)) != null);
+    StoredScanTemplate stored = (await dbRun(tester, () => templateOf(db, source)))!;
+    expect(stored.appVersion, "5.2.0");
+    expect(stored.origin, ExternalTemplateOrigin.user);
+    expect(find.byKey(const ValueKey("scan-session-verdict")), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('recordings that are cut off or without screens open with what is known', (tester) async {
+    phoneScreen(tester, width: 360, height: 3000);
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    var (_, source) = await finishedScan(tester, db, account, [
+      [
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON"],
+        ["Sushi Bar", "-61,00 RON"],
+      ],
+    ]);
+    await finishedScan(tester, db, account, const [], id: "s2");
+    await dbRun(tester, () => db.externalAccountsDao.setSourceConfig(source.externalSourcePk, "package", "ro.example.meridian"));
+    await dbRun(tester, () async {
+      File file = File("${store.directory.path}/s1.json");
+      String json = await file.readAsString();
+      await file.writeAsString(json.substring(0, json.length ~/ 2));
+    });
+    await pumpExternalApp(tester, ScanDiagnosticsPage(store: store), textScale: 1.3);
+
+    await openRecording(tester, "s1");
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-session-unreadable"))));
+    expect(find.byKey(const ValueKey("scan-session-unreadable")), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-session-screens")), findsNothing);
+    expect(find.byKey(const ValueKey("scan-session-send")), findsNothing);
+    expect(find.byKey(const ValueKey("scan-session-export")), findsNothing);
+    expect(find.text("2 rows read"), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-session-delete")), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.binding.handlePopRoute();
+    await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-session-verdict"))));
+
+    await openRecording(tester, "s2");
+    await settleIo(tester, until: appears(find.text("This scan recorded no screens.")));
+    expect(find.text("This scan recorded no screens."), findsOneWidget);
+    expect(find.byKey(ValueKey("scan-session-template-" + source.externalSourcePk)), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the preview reads the scan with a template that was saved in the diagnostics', (tester) async {
+    phoneScreen(tester, width: 360, height: 3000);
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    var (ScanRunResult result, ExternalSource source) = await finishedScan(tester, db, account, [
+      [
+        ["Azi"],
+        ["Cafe Luna", "9,50 lei noi"],
+        ["Sushi Bar", "61,00 lei noi"],
+      ],
+    ]);
+    await dbRun(tester, () => db.externalAccountsDao.setSourceConfig(source.externalSourcePk, "package", "ro.example.meridian"));
+    await pumpExternalApp(
+      tester,
+      ScanPreviewPage(
+        account: account,
+        source: source,
+        result: result,
+        scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+        store: store,
+      ),
+    );
+    expect(find.text("No rows read"), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-diagnostics")));
+    await tester.tap(find.byKey(const ValueKey("scan-preview-diagnostics")));
+    await openRecording(tester, "s1");
+    Finder template = find.byKey(ValueKey("scan-session-template-" + source.externalSourcePk));
+    await settleIo(tester, until: appears(template));
+    await tester.ensureVisible(template);
+    await tester.tap(template);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-editor-save"))));
+    for (var (String field, String pattern) in [
+      ("scan-editor-amount", r"(?<amount>[\d,]+) lei noi"),
+      ("scan-editor-heading", r"^(?<date>Azi)$"),
+    ]) {
+      await tester.enterText(
+        find.descendant(of: find.byKey(ValueKey("scan-editor-$field")), matching: find.byType(EditableText)),
+        pattern,
+      );
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-editor-save")));
+    await tester.tap(find.byKey(const ValueKey("scan-editor-save")));
+    await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-editor-save"))));
+    await settleIo(tester, until: () async => await dbRun(tester, () => templateOf(db, source)) != null);
+    await tester.binding.handlePopRoute();
+    await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-session-verdict"))));
+    await tester.binding.handlePopRoute();
+    await settleIo(tester, until: appears(find.textContaining("2 rows ·")));
+    expect(find.textContaining("2 rows ·"), findsOneWidget);
+    expect(find.text("No rows read"), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('starting a scan keeps the recordings of the scans before', (tester) async {
     phoneScreen(tester, width: 360, height: 2800);
     await accept();

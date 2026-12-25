@@ -123,6 +123,11 @@ const List<CashcavalChange> nextVersionChanges = [
     "changelog-rename-words-description",
     Icons.drive_file_rename_outline_rounded,
   ),
+  CashcavalChange(
+    "changelog-scan-screens",
+    "changelog-scan-screens-description",
+    Icons.account_tree_rounded,
+  ),
 ];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.

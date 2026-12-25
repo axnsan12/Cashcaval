@@ -391,11 +391,16 @@ class ScanDiagnosticsStore {
     return out;
   }
 
-  // Returns a session's full JSON, or null when it is gone.
+  // Returns a session's full JSON, or null when it is gone or its file is cut off, as after a write that
+  // the system stopped.
   Future<Map<String, Object?>?> read(String id) async {
     File file = _session(id);
     if (!await file.exists()) return null;
-    return (jsonDecode(await file.readAsString()) as Map).cast<String, Object?>();
+    try {
+      return (jsonDecode(await file.readAsString()) as Map).cast<String, Object?>();
+    } catch (_) {
+      return null;
+    }
   }
 
   // Marks a session as one that did not parse properly, or clears the mark.
@@ -495,6 +500,32 @@ List<ScanSnapshot> scanSnapshotsOfSession(Map<String, Object?> session) {
   }
   out.sort((a, b) => a.sequence.compareTo(b.sequence));
   return out;
+}
+
+// Returns what the classifier made of the screens of a stored session, by the sequence of the screen. It can
+// name screens whose snapshot the ring buffer dropped.
+Map<int, ScreenReading> scanReadingsOfSession(Map<String, Object?> session) {
+  Map<int, ScreenReading> out = {};
+  for (Object? event in (session["events"] as List?) ?? const []) {
+    if (event is! Map || event["type"] != "reading") continue;
+    Object? data = event["data"];
+    ScreenReading? reading = data is Map ? ScreenReading.fromJson(data) : null;
+    if (reading != null) out[reading.sequence] = reading;
+  }
+  return out;
+}
+
+// Counts the screens of a stored session: those it still holds, and those that only left a reading because
+// the ring buffer dropped their snapshot.
+({int kept, int dropped}) scanScreenCounts(Map<String, Object?> session) {
+  int kept = 0;
+  int readings = 0;
+  for (Object? event in (session["events"] as List?) ?? const []) {
+    if (event is! Map) continue;
+    if (event["type"] == "snapshot") kept++;
+    if (event["type"] == "reading") readings++;
+  }
+  return (kept: kept, dropped: readings > kept ? readings - kept : 0);
 }
 
 // A group of rejected rows that share a reason, for the page that explains why rows were left out.
