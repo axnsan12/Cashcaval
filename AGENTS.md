@@ -152,8 +152,9 @@ flutter test
   (`external_pages_harness.dart`, `review_harness.dart`, `statement_harness.dart`) open whole screens
   on a test database, and `sync_harness.dart` simulates several devices syncing through one remote.
   Fakes for Drive, PDF reading and secure storage are in `test/fakes/`.
-- CI runs the test files in three jobs, sorted by what each file uses: `logic` for files without
-  `testWidgets`, `pages` for files that import a page harness, and `widgets` for the rest.
+- CI runs the test files in four jobs of similar length. `scripts/split_tests.py` estimates each file's
+  time from its content, so a new test file needs no entry anywhere. A file that takes much longer than
+  the others holds up its whole job, so split it by topic.
 - Run calls that write settings or do real I/O, such as sign-in, inside `tester.runAsync`. Under fake
   async they hang.
 - Never sleep in wall time to let a timer run out, such as a snackbar's timeout or a debounce. Cancel
