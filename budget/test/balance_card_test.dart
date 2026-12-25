@@ -3,8 +3,8 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/external/balanceHistoryPage.dart';
 import 'package:budget/pages/external/balanceLineRow.dart';
+import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/externalAccountPage.dart';
-import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/recordBalanceSheet.dart';
 import 'package:budget/pages/external/shownBalancePage.dart';
@@ -388,8 +388,8 @@ void main() {
       await tester.tap(byKey("balance-line-cause-action"));
       await settle(tester);
       // The one that only a notification reported is the extra one.
-      ExternalTransactionPage page = tester.widget(find.byType(ExternalTransactionPage));
-      expect(page.externalTransactionPk, "luna2");
+      DeleteExternalSheet asked = tester.widget(find.byType(DeleteExternalSheet));
+      expect(asked.rows.single.$1.externalTransactionPk, "luna2");
     });
 
     testWidgets("a typed balance can be changed from its sheet", (tester) async {

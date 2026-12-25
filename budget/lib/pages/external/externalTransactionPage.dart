@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart'
     show ExternalButtonRow;
 import 'package:budget/pages/external/externalTransactionsPage.dart';
@@ -25,6 +26,7 @@ import 'package:budget/struct/external/statementRates.dart';
 import 'package:budget/struct/merchantNames.dart' show normalizeMerchant;
 import 'package:budget/struct/renameRules.dart' show learnPattern, looksLikePerson;
 import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/externalMatchCard.dart' show matchReasonWords;
 import 'package:budget/widgets/externalTransactionChip.dart'
     show watchExternalLinks;
@@ -170,21 +172,7 @@ class _ExternalTransactionDetailState
             horizontalPaddingConstrained: true,
             actions: [
               if (details?.account != null)
-                IconButton(
-                  key: const ValueKey("external-transaction-rename"),
-                  padding: const EdgeInsetsDirectional.all(15),
-                  tooltip: "rename-prompt-rename-merchant".tr(),
-                  icon: Icon(externalIcon(
-                    Icons.drive_file_rename_outline_outlined,
-                    Icons.drive_file_rename_outline_rounded,
-                  )),
-                  onPressed: () => renameMerchant(
-                    context,
-                    externalTransactionPk: widget.transaction.externalTransactionPk,
-                  ),
-                ),
-              if (details?.account != null)
-                _IgnoreAction(
+                _DetailActions(
                   transaction: widget.transaction,
                   account: details!.account!,
                 ),
@@ -987,56 +975,71 @@ class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection>
   );
 }
 
-// The menu of the detail: Ignore, or Stop Ignoring for an ignored row.
-class _IgnoreAction extends StatefulWidget {
-  const _IgnoreAction({required this.transaction, required this.account});
+// The actions of the detail: Rename merchant, Ignore or Stop ignoring, and Delete.
+class _DetailActions extends StatefulWidget {
+  const _DetailActions({required this.transaction, required this.account});
 
   final ExternalTransaction transaction;
   final ExternalAccount account;
 
   @override
-  State<_IgnoreAction> createState() => _IgnoreActionState();
+  State<_DetailActions> createState() => _DetailActionsState();
 }
 
-class _IgnoreActionState extends State<_IgnoreAction> {
+class _DetailActionsState extends State<_DetailActions> {
   late final Stream<ExternalMatchDecision?> decision = watchExternalLinks(
     database,
-    () => database.externalAccountsDao.decisionOf(
-      widget.transaction.externalTransactionPk,
-    ),
+    () => database.externalAccountsDao.decisionOf(pk),
   );
+
+  String get pk => widget.transaction.externalTransactionPk;
+
+  // Closes the page once its transaction is gone. This widget can go before that, because the page then has
+  // nothing to show.
+  Future<void> delete() async {
+    NavigatorState navigator = Navigator.of(context);
+    ModalRoute<Object?>? page = ModalRoute.of(context);
+    bool deleted = await openDeleteExternals(context, [(widget.transaction, widget.account)]);
+    if (deleted && navigator.mounted && (page?.isCurrent ?? false)) navigator.pop();
+  }
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<ExternalMatchDecision?>(
       stream: decision,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return SizedBox.shrink();
-        }
+        if (snapshot.connectionState == ConnectionState.waiting) return SizedBox.shrink();
         bool ignored = snapshot.data?.kind == ExternalDecisionKind.ignored;
-        return IconButton(
-          key: const ValueKey("external-transaction-ignore"),
-          padding: const EdgeInsetsDirectional.all(15),
-          tooltip: ignored
-              ? "external-transaction-stop-ignoring".tr()
-              : "review-ignore".tr(),
-          icon: Icon(
-            ignored
-                ? externalIcon(Icons.visibility_outlined, Icons.visibility_rounded)
-                : externalIcon(
-                    Icons.visibility_off_outlined,
-                    Icons.visibility_off_rounded,
-                  ),
-          ),
-          onPressed: () => runReviewAction(
-            () => ignored
-                ? unignoreExternal(
-                    database,
-                    widget.transaction.externalTransactionPk,
-                  )
-                : reviewIgnore(context, widget.transaction, widget.account),
-          ),
+        return CustomPopupMenuButton(
+          items: [
+            DropdownItemMenu(
+              id: "rename",
+              label: "rename-prompt-rename-merchant".tr(),
+              icon: externalIcon(
+                Icons.drive_file_rename_outline_outlined,
+                Icons.drive_file_rename_outline_rounded,
+              ),
+              action: () => renameMerchant(this.context, externalTransactionPk: pk),
+            ),
+            DropdownItemMenu(
+              id: "ignore",
+              label: ignored ? "external-transaction-stop-ignoring".tr() : "review-ignore".tr(),
+              icon: ignored
+                  ? externalIcon(Icons.visibility_outlined, Icons.visibility_rounded)
+                  : externalIcon(Icons.visibility_off_outlined, Icons.visibility_off_rounded),
+              action: () => runReviewAction(
+                () => ignored
+                    ? unignoreExternal(database, pk)
+                    : reviewIgnore(this.context, widget.transaction, widget.account),
+              ),
+            ),
+            DropdownItemMenu(
+              id: "delete",
+              label: "delete".tr(),
+              icon: externalIcon(Icons.delete_outlined, Icons.delete_rounded),
+              action: () => runReviewAction(delete),
+            ),
+          ],
         );
       },
     );

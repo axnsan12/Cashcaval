@@ -1,8 +1,8 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
-import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/recordBalanceSheet.dart';
@@ -446,8 +446,11 @@ class BalanceLineSheet extends StatelessWidget {
             externalAmountText(context, x.sumAmount!, account: account),
             balanceDayText(x.eventDate),
           ]),
-          "balance-line-open-transaction".tr(),
-          () => pushRoute(page, ExternalTransactionPage(externalTransactionPk: x.key)),
+          "delete".tr(),
+          () async {
+            ExternalTransaction? row = data.external(x.key);
+            if (row != null) await openDeleteExternals(page, [(row, account)]);
+          },
         );
       case BalanceLineCauseKind.mistyped:
         return card(

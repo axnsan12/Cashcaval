@@ -251,4 +251,40 @@ void main() {
       await b.db.close();
     });
   }
+
+  test("one statement imported on two devices before they sync leaves each payment once", () async {
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    global.database = a.db;
+    String accountPk = (await a.db.externalAccountsDao.createAccount(
+      walletPk: "0",
+      currency: "ron",
+      name: "Northbank card",
+      kind: ExternalAccountKind.card,
+      matchFrom: DateTime(2026, 10, 1),
+    )).externalAccountPk;
+    await a.db.externalAccountsDao
+        .sourceOfKind(accountPk, ExternalSourceKind.statement, label: "Statements");
+    await sync(a);
+    await sync(b);
+
+    // Two equal purchases of one day are two rows on every device.
+    List<ParsedRow> rows = [...statement(), statement()[1]];
+    await importInto(a, accountPk, ExternalSourceKind.statement, rows);
+    await importInto(b, accountPk, ExternalSourceKind.statement, rows);
+    for (Device device in [a, b, a, b]) {
+      await sync(device);
+    }
+    for (Device device in [a, b]) {
+      expect(await device.db.select(device.db.externalSourceRows).get(), hasLength(4));
+      expect(await device.db.select(device.db.externalTransactions).get(), hasLength(4));
+    }
+    expect(await state(a), await state(b));
+
+    // The statement updates the rows that are left, and adds none.
+    await importInto(b, accountPk, ExternalSourceKind.statement, rows);
+    expect(await b.db.select(b.db.externalSourceRows).get(), hasLength(4));
+    await a.db.close();
+    await b.db.close();
+  });
 }

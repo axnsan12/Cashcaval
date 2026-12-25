@@ -846,6 +846,28 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
     return touched;
   }
 
+  // Deletes external transactions for good, with what every source reported about them. The rows leave
+  // delete logs of their own, because the sync removes a row only with its source or its account.
+  // Nothing remembers the deletion, so a source that reports one again adds it as a new one.
+  Future<void> deleteTransactions(Iterable<String> externalTransactionPks) =>
+      transaction(() async {
+        for (String pk in externalTransactionPks) {
+          for (ExternalSourceRow row in await (select(externalSourceRows)
+                ..where((r) => r.externalTransactionFk.equals(pk)))
+              .get()) {
+            await deleteRow(row.externalSourceRowPk);
+          }
+        }
+        await deleteEmptyTransactions(externalTransactionPks);
+      });
+
+  // Deletes one row of a source with a delete log.
+  Future<void> deleteRow(String sourceRowPk) async {
+    await db.createDeleteLog(DeleteLogType.ExternalSourceRow, sourceRowPk);
+    await (delete(externalSourceRows)..where((r) => r.externalSourceRowPk.equals(sourceRowPk)))
+        .go();
+  }
+
   // Deletes those of `externalTransactionPks` that have no rows left, each with a delete log, and
   // their matches and decisions without logs. Returns the deleted keys.
   Future<Set<String>> deleteEmptyTransactions(Iterable<String> externalTransactionPks) async {

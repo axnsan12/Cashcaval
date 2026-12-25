@@ -176,8 +176,8 @@ Future<EbFetchOutcome> _fetchSource(
   ExternalAccount? account = await db.externalAccountsDao.getAccount(source.externalAccountFk);
   if (account == null) return EbFetchOutcome(sourcePk: pk, skipped: true);
 
-  DateTime? newest = await _newestBooked(db, pk);
-  DateTime? dateFrom = newest?.subtract(const Duration(days: 10));
+  DateTime? newest = await newestBookedRow(db, pk);
+  DateTime? dateFrom = newest?.subtract(const Duration(days: bankRereadDays));
   String? strategy = newest == null ? "longest" : null;
   List<Map<String, dynamic>> transactions;
   try {
@@ -192,8 +192,8 @@ Future<EbFetchOutcome> _fetchSource(
       if (!e.wrongPeriod) rethrow;
       // The bank keeps less history than asked for: start inside its window.
       dateFrom = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 89));
-      if (newest != null && newest.subtract(const Duration(days: 10)).isAfter(dateFrom)) {
-        dateFrom = newest.subtract(const Duration(days: 10));
+      if (newest != null && newest.subtract(const Duration(days: bankRereadDays)).isAfter(dateFrom)) {
+        dateFrom = newest.subtract(const Duration(days: bankRereadDays));
       }
       transactions = await api.allTransactions(
         session.accountUid,
@@ -267,7 +267,10 @@ DateTime? _earliest(List<ParsedRow> rows) => rows.isEmpty
     ? null
     : rows.map((r) => r.eventDate).reduce((a, b) => a.isBefore(b) ? a : b);
 
-Future<DateTime?> _newestBooked(FinanceDatabase db, String sourcePk) async {
+// How many days before the newest booked row a fetch starts, because banks change recent rows.
+const int bankRereadDays = 10;
+
+Future<DateTime?> newestBookedRow(FinanceDatabase db, String sourcePk) async {
   Expression<DateTime> newest = db.externalSourceRows.eventDate.max();
   return (await (db.selectOnly(db.externalSourceRows)
             ..addColumns([newest])

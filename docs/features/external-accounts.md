@@ -6,8 +6,8 @@ scans, and matches it with the user's own transactions. Status: parts EA1–EA10
 - API sources, such as Splitwise and brokers (EA11, §5.4). Add Source lists them as "Coming later".
 - The renewal banner on the account card, and the notice that rows may be missing after a lapse (§5.4).
 - The conflict "Possible duplicate from the bank" (§7.3, §7.4.6): nothing raises it yet.
-- Keeping the external account accurate: clean slates, and deleting and inserting external transactions
-  (EA14 to EA16). Designed in §5.11, §6.8 and §7.9. The balance card and the balance lines of those sections
+- Keeping the external account accurate: clean slates, and inserting external transactions by hand (EA15 and
+  EA16). Designed in §5.11, §6.8 and §7.9. The balance card, the balance lines and deleting from those sections
   are built.
 - Fetches from Enable Banking are not marked as complete imports. "Not confirmed by the bank" (§7.7) therefore
   never shows, and the balance check doesn't rely on the days they cover.
@@ -88,7 +88,7 @@ Cashcaval's accounts and transactions stay as they are.
 16. When Cashcaval can't read the bank app's rows, or can't pair some rows, the user asks Gemini. The user
     sees exactly what will be sent before anything is, and confirms what comes back.
 17. A user scrolls the external transactions and sees each balance they recorded as a line, green when the
-    transactions before it add up to it and red when they don't. (18 to 22 aren't built yet.)
+    transactions before it add up to it and red when they don't. (19 to 22 aren't built yet.)
 18. A notification arrives twice. The user deletes the extra row, on every synced device, and the balance
     after it matches again.
 19. The bank's app shows a payment that no source reported. The user inserts it by hand. When the bank lists it
@@ -385,7 +385,7 @@ the next statement. Cashcaval handles this as follows (§7.7 has the rules):
 - When the next statement arrives, its row for such a payment merges into the waiting external
   transaction as any row does (§7.2), using the account's posting delay as the date window.
 - Only when a complete statement that covers the payment's whole posting window lacks it does the
-  queue show "Not on the statements" (EA-27, §5.6), with Merge with…, Mark void and Keep.
+  queue show "Not on the statements" (EA-27, §5.6), with Merge with…, Delete and Keep.
 
 #### Bank connection through Enable Banking (EA-12 to EA-14, EA-21, EA-33, EA-34)
 
@@ -777,7 +777,7 @@ A list per external account, grouped by day like the transactions list:
   items (a tap opens it), and how it was linked: "Linked automatically: same amount, same day, names
   agree" or "You linked it on Dec 3". Actions: Change, Unlink. A row without a link shows its
   suggestion card from the review queue, when it has one, above Add or Link….
-- **Menu**: Ignore; Split sources (move rows that were merged by mistake into a new external
+- **Menu**: Ignore; Delete (§5.11); Split sources (move rows that were merged by mistake into a new external
   transaction); Merge with… (another external transaction that is the same purchase); Rename
   merchant (rename plan).
 
@@ -826,11 +826,12 @@ offers:
 - Ask Gemini: about this row and the other unmatched ones (EA-46, below).
 - Go to Transaction (below).
 - Ignore, with an optional reason. "Ignore everything before this date" moves Match from.
+- Delete (§5.11).
 
 **Selecting several rows** works as in a list of transactions: a long press selects the first one, and
 taps add or remove others while any is selected. The selected rows are tinted, without check boxes. A bar
 slides over the top of the page, on one row like the bar over a list of transactions: an arrow, the count,
-the total, + for Add, and ⋮ with Link to existing and Ignore. Rows in several currencies add up in the
+the total, + for Add, and ⋮ with Link to existing, Ignore and Delete. Rows in several currencies add up in the
 primary one. The arrow, Back and another tab clear the selection.
 
 - **Add** takes the rows whose category is known at once. It asks about the others in the sheet of EA-47,
@@ -878,7 +879,7 @@ the transfer's title and note.
 | Conflict | Meaning | Actions |
 |---|---|---|
 | Amounts differ | A linked pair whose amounts no longer agree: FX settlement, a tip, an edit | Use bank amount; Keep mine (stored as an accepted difference); Unlink |
-| Not confirmed by the bank, or Not on the statements | A transaction that only notifications or scans saw, which no complete source confirmed, although complete sources now cover its whole posting window: the payment day plus the account's posting delay (§7.7). The title names the source that covers it | Merge with… a booked row; Mark void (offers to delete the Cashcaval transaction created from it, and asks first); Keep |
+| Not confirmed by the bank, or Not on the statements | A transaction that only notifications or scans saw, which no complete source confirmed, although complete sources now cover its whole posting window: the payment day plus the account's posting delay (§7.7). The title names the source that covers it | Merge with… a booked row; Delete (§5.11); Keep |
 | Sources disagree | Two source rows of one external transaction differ beyond rounding. Booked data wins | Dismiss; Split sources |
 | Cashcaval transaction deleted | The linked entry is gone: a deleted transaction or composite | Add again; Link to another; Ignore |
 | Group doesn't add up | Several external transactions link to one Cashcaval entry, and their sum differs from its total | Edit the amount; Unlink one |
@@ -892,8 +893,7 @@ either one.
 runs the engine for the account. Link, Link all and Move… write `confirmed`; Add,
 Settle-up, Transfer…, Split… and the refund actions write `created` with the new entry. Undo, Change
 and Unlink add the entry to `rejectedEntryRefs`; when it was the link, the kind becomes
-`rejected` and the row returns to the queue. Ignore writes `ignored` with the optional reason, and
-Mark void writes `ignored` with the note "void". Keep mine sets `acceptedDifference`; Keep and
+`rejected` and the row returns to the queue. Ignore writes `ignored` with the optional reason. Keep mine sets `acceptedDifference`; Keep and
 Dismiss set the conflict's bit in `dismissedConflicts`; keeping an automatic link's conflict turns
 the link into a `confirmed` decision, so the dismissal stays with it. Link one and keep both writes
 `confirmed` and sets the bit too, so the kept entry doesn't move on to another equal bank row. "Ignore everything before this
@@ -1090,9 +1090,9 @@ the source; the rows below them go with the parent (§6.5).
 
 ### 5.11 Keeping the external account accurate (EA-48 to EA-57 and EA-59 to EA-61)
 
-> The balance card (EA12) and the balance lines (EA13) are built, with Match from in the place of the clean
-> slate. The rest is designed, not built (EA14 to EA16, §10). The table at the end of this section says what
-> those parts replace in the sections above.
+> The balance card (EA12), the balance lines (EA13) and deleting (EA14) are built, with Match from in the place
+> of the clean slate. The rest is designed, not built (EA15 and EA16, §10). The table at the end of this section
+> says what those parts replace in the sections above.
 
 The review queue compares an external account with Cashcaval's account. It says nothing about whether
 the external account itself is right: a source can miss a payment, or add one that never happened. This
@@ -1323,20 +1323,18 @@ line.
 - **Where:** a long press on a row selects it, as in the review queue. A tap then selects more, and the bar
   over the page shows the count, the sum and Delete. Delete is also in the detail's menu (EA-23),
   in the row actions of the queue (EA-25), under ⋮ in its bar of selected rows, and on the sheet of a red line.
-- **It asks first** (EA-53). The popup names the row and says what changes: "The balance of Dec 14 will then
-  match its transactions", or "Northbank reports this row. The balance of Dec 14 will then be off by
-  84.00."
-- **The Cashcaval transaction.** Whenever the row is linked, the popup has the checkbox "Delete it from
-  Cashcaval too". It shows whether the user entered the transaction or Cashcaval added it, and it is never
-  ticked beforehand. Left unticked, the transaction stays without its link, and can match another row at
-  once. When other external transactions link to it as well, the checkbox says so.
+- **It asks first** (EA-53). The sheet names the row and says what changes: "Balance Dec 14 • matches
+  afterwards", or "Balance Dec 14 • +84.00 afterwards", with the amount that the line will show.
+- **The Cashcaval transaction.** Whenever a row is linked, the sheet has the checkbox "Delete from Cashcaval
+  Too". It says whether the user entered the transaction or Cashcaval added it, and it is never ticked
+  beforehand. Left unticked, the transaction stays without its link, and can match another row at once. When
+  other external transactions link to it as well, the checkbox says how many.
 - **For good.** Cashcaval removes the row, with what every source said about it, on every synced device, and
   keeps nothing of it. There is no list of deleted rows. A Cashcaval transaction deleted with it can be
   restored from the activity page, as after any deletion.
 - **A source that reports it again brings it back**, as a new row: the bank connection, which reads the last
   10 days again at every update, a statement that is imported again, or a new app scan. For a row that the
-  bank connection still reads, the popup says so: "The bank connection reports this payment again at the next
-  update. To keep it out of Cashcaval, use Ignore." A notification usually isn't read again.
+  bank connection still reads, the sheet says so and names Ignore. A notification usually isn't read again.
 
 How the three ways to dismiss a row differ:
 
@@ -1346,8 +1344,8 @@ How the three ways to dismiss a row differ:
 | Delete | It never happened, or is there twice | Gone | Doesn't count |
 | Clean slate | Everything before it is left for later, or for good | Stays, faint | Part of the starting balance |
 
-**Mark void** in the queue (§5.6) becomes Delete. A row that was marked void before stays in the list, struck
-through, and no longer counts in the balances. The user can delete it.
+Up to version 7.1.1, the queue offered **Mark void** instead. A row that was marked void then stays in the list,
+struck through, and counts in no balance. The user can delete it.
 
 #### Inserting by hand (EA-52)
 
@@ -1371,7 +1369,6 @@ through, and no longer counts in the balances. The user can delete it.
 
 | Today | With this section | Part |
 |---|---|---|
-| Mark void (§5.6) | Delete | EA14 |
 | Match from (§5.3, §5.5, §5.6) | Clean slate | EA16 |
 | Match from is 30 days ago, and says nothing about the balance (§5.2) | The last day the balance was right, with that balance | EA16 |
 | A scan doesn't say how far back it should go (§5.4) | It names the clean slate, and the days that are missing | EA16 |
@@ -2162,7 +2159,8 @@ The rows of one import come from one source.
 
 Runs after each import, and after each sync that brought external rows, on whichever device did it.
 
-1. Delete external transactions without rows, with their match and decision. During an import,
+1. Keep one row per source and reference, for rows that two devices stored each on its own (§7.9.6). Then
+   delete external transactions without rows, with their match and decision. During an import,
    emptied external transactions wait until the import's new rows have tried them (§7.3), so links
    survive a re-upload.
 2. Find pairs of external transactions in one account that are not merge-locked, share no source,
@@ -2548,7 +2546,7 @@ interimAvailable}.
   fits its waiting external transaction (booking minus event: 2 and 3 days, within D) and joins it.
 - It does not list Café Luna. Its posting window, Nov 5 to Nov 8, lies inside the new statement's
   period, so the queue now shows "Not on the statements · Café Luna −12.00, Nov 5", with Merge with…,
-  Mark void and Keep.
+  Delete and Keep.
 
 ### 7.7 Posting delay and statements
 
@@ -2762,7 +2760,7 @@ required, and a figure that the statement doesn't print is null.
 ### 7.9 Accuracy: lines, sums, corrections and typed or deleted rows
 
 > The rules of §7.9.1 to §7.9.4 are built (`balanceLines.dart`), with Match from as a start without a balance
-> (§7.9.5) in the place of the clean slate. The rest is designed, not built (EA14 to EA16).
+> (§7.9.5) in the place of the clean slate. The rest is designed, not built (EA15 and EA16), apart from deleting (§7.9.6).
 
 #### 7.9.1 What counts
 
@@ -2922,11 +2920,10 @@ minute can look like that, so the search for transfer legs skips the keys that s
   within the days that the next update reads again (10 days before the newest booked row).
 - **One reference stored twice.** Two devices that import the same statement before they sync store each
   row twice, under one source and one `sourceRef`. The pair search skips them, because they share a
-  source, and a later import updates only one of the two. A new step of consolidation, before the pair
-  search, keeps one row per source and reference: the one seen first, then the smaller key. The other row
-  goes, with a delete log. When its external transaction is left empty, that one goes too, and its decision
-  moves if the kept one has none. Equal purchases of one day are safe, because their references differ in
-  `#n`.
+  source, and a later import updates only one of the two. Consolidation (§7.2.3) therefore first keeps one row
+  per source and reference: the one seen first, then the one with the smaller key. The other row goes, with a
+  delete log. When its external transaction is left empty, that one goes too, and its decision moves if the kept
+  one has none. Equal purchases of one day are safe, because their references differ in `#n`.
 
 #### 7.9.7 Rows typed by hand
 
@@ -3241,14 +3238,14 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA9b App scan | `scan/`; `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanDiagnosticsPage.dart`; `CashcavalScanService.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart` |
 | EA10 Gemini reconciliation | `reconcilePairs.dart`, `geminiReconcile.dart`, `geminiSuggestionStore.dart`, `geminiSuggestionActions.dart`, `geminiReconcileDiagnostics.dart`; `geminiReconcileFlow.dart`, `geminiSuggestionsPage.dart` | `test/reconcile_pairs_test.dart`, `test/gemini_reconcile_test.dart`, `test/gemini_suggestions_page_test.dart` |
 | EA12, EA13 The balance card and the balance lines | `balanceLines.dart`, `reconcile.dart`; `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart`, `balanceLineRow.dart`, `externalTransactionsPage.dart`, `balanceHistoryPage.dart` | `test/balance_lines_test.dart`, `test/reconcile_test.dart`, `test/balance_card_test.dart`, `test/record_balance_test.dart` |
+| EA14 Deleting | `deletion.dart`, `externalImporter.dart` (rows stored twice), `decisions.dart` (`markedVoid`); `deleteExternalSheet.dart`, `reviewSelectionBar.dart`, `externalTransactionsPage.dart` | `test/external_delete_test.dart`, `test/external_delete_sheet_test.dart`, `test/external_consolidation_test.dart` |
 | EA11 Other APIs | Not built. §5.4 describes the adapter; the first service also needs the pages of EA-43 and EA-20 and the API fetch of §8.1 | — |
 
-**Planned: accuracy (§5.11).** Three parts, each a pull request that leaves `main` ready to release. EA14 needs
-no schema change, so it can ship without the other two, and EA16 builds on EA15.
+**Planned: accuracy (§5.11).** Two parts, each a pull request that leaves `main` ready to release. EA16 builds on
+EA15.
 
 | Part | What it delivers | Schema | Tests |
 |---|---|---|---|
-| EA14 Deleting | Selection, the popup with its checkbox, Delete in place of Mark void, rows marked void out of the balances, one row per source and reference | None | Example 18; the checkbox shows for every linked row and starts unticked; a deletion synced to a second device; one statement imported on two devices before they sync |
 | EA15 Inserting by hand | Schema 1008; the form, the "+" menu, the By hand source and its merge rule | 1008 | Example 19; the migration; two devices that each insert a first row; the form; backup round trip and Export to Cashew |
 | EA16 Clean slate | The sheet, the blue line, the balance correction, the last right day in the link sheet, how far back a scan should go, "Clean slate…" on the Balance check page, and every reader of Match from moved over | 1009 | Examples 11, 17, 20 and 21; the first clean slate set while linking and set later give the same result; several, changed and deleted clean slates; on random entries, nothing dated before the newest clean slate moves the account's balance; a correction and its clean slate deleted from either side and across a sync; unlinking keeps the balance; clean slates set on two accounts in one minute; automatic links before one stay |
 

@@ -479,13 +479,7 @@ class ExternalImporter {
         externalTransactionFk: Value(survivorPk),
         dateTimeModified: Value(now),
       ));
-      ExternalMatchDecision? kept = await dao.decisionOf(survivorPk);
-      ExternalMatchDecision? moving = await dao.decisionOf(absorbedPk);
-      if (kept == null && moving != null) {
-        await db.into(db.externalMatchDecisions).insert(
-              moving.copyWith(externalTransactionFk: survivorPk, dateTimeModified: Value(now)),
-            );
-      }
+      await _moveDecision(absorbedPk, survivorPk);
       await (db.update(db.externalTransactions)
             ..where((t) => t.externalTransactionPk.equals(survivorPk)))
           .write(ExternalTransactionsCompanion(
@@ -547,9 +541,49 @@ class ExternalImporter {
     });
   }
 
-  // Consolidates an account (§7.2.3): deletes external transactions without rows, then merges the
-  // pairs that describe one purchase, repeating until none is left. A decision moves only when the
-  // survivor has none. With `refreshValues`, it then rewrites the merged values that differ from the
+  // Keeps one row per source and reference (§7.9.6). Two devices that import the same file before they
+  // sync store each of its rows twice, and an import updates only one of the two. The one seen first
+  // stays, then the one with the smaller key. An external transaction that loses its last row goes, and
+  // its decision moves to the kept row's when that has none. Returns how many rows went.
+  Future<int> _dropRepeatedRows(String accountPk) async {
+    Map<(String, String), List<ExternalSourceRow>> byReference = {};
+    for (ExternalSourceRow r in await (db.select(db.externalSourceRows)
+          ..where((r) => r.externalAccountFk.equals(accountPk)))
+        .get()) {
+      byReference.putIfAbsent((r.externalSourceFk, r.sourceRef), () => []).add(r);
+    }
+    int dropped = 0;
+    for (List<ExternalSourceRow> rows in byReference.values) {
+      if (rows.length < 2) continue;
+      rows.sort((a, b) {
+        int bySeen = a.firstSeen.compareTo(b.firstSeen);
+        return bySeen != 0 ? bySeen : a.externalSourceRowPk.compareTo(b.externalSourceRowPk);
+      });
+      String? kept = rows.first.externalTransactionFk;
+      for (ExternalSourceRow row in rows.skip(1)) {
+        await dao.deleteRow(row.externalSourceRowPk);
+        dropped++;
+        String? emptied = row.externalTransactionFk;
+        if (emptied == null || emptied == kept || (await _rowsOf(emptied)).isNotEmpty) continue;
+        if (kept != null) await _moveDecision(emptied, kept);
+        await dao.deleteEmptyTransactions([emptied]);
+      }
+    }
+    return dropped;
+  }
+
+  // Gives `to` the decision of `from`, unless it has one.
+  Future<void> _moveDecision(String from, String to) async {
+    ExternalMatchDecision? moving = await dao.decisionOf(from);
+    if (moving == null || await dao.decisionOf(to) != null) return;
+    await db.into(db.externalMatchDecisions).insert(
+          moving.copyWith(externalTransactionFk: to, dateTimeModified: Value(DateTime.now())),
+        );
+  }
+
+  // Consolidates an account (§7.2.3): drops rows that are stored twice, deletes external transactions
+  // without rows, then merges the pairs that describe one purchase, repeating until none is left. A
+  // decision moves only when the survivor has none. With `refreshValues`, it then rewrites the merged values that differ from the
   // rows, as after a sync. Returns how many external transactions it wrote or deleted.
   Future<int> consolidateAccount(
     String accountPk, {
@@ -561,7 +595,7 @@ class ExternalImporter {
     if (account == null) return 0;
     context ??= await contextFor(account);
     kinds ??= await _sourceKinds(accountPk);
-    int writes = 0;
+    int writes = await _dropRepeatedRows(accountPk);
     for (int round = 0; round < 10; round++) {
       List<ExternalTransaction> all = await (db.select(db.externalTransactions)
             ..where((t) => t.externalAccountFk.equals(accountPk)))
@@ -611,13 +645,7 @@ class ExternalImporter {
           externalTransactionFk: Value(m.survivor),
           dateTimeModified: Value(now),
         ));
-        ExternalMatchDecision? kept = await dao.decisionOf(m.survivor);
-        ExternalMatchDecision? moving = await dao.decisionOf(m.absorbed);
-        if (kept == null && moving != null) {
-          await db.into(db.externalMatchDecisions).insert(
-                moving.copyWith(externalTransactionFk: m.survivor, dateTimeModified: Value(now)),
-              );
-        }
+        await _moveDecision(m.absorbed, m.survivor);
         await dao.deleteEmptyTransactions([m.absorbed]);
         await recompute(m.survivor, context, kinds: kinds);
         writes += 2;

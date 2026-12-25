@@ -6,6 +6,7 @@ import 'package:budget/struct/compositeTransactions.dart' show entryRefOf;
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/linkState.dart';
+import 'package:budget/struct/external/decisions.dart' show markedVoid;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:budget/struct/settingsTables.dart' show dayOf;
@@ -244,14 +245,18 @@ class BalanceCheckInput {
   final List<CompletePeriod> periods;
   final int postingDelay;
 
-  BalanceCheckInput copyWith({List<BalanceRowInput>? balances, ShownBalance? shown}) =>
+  BalanceCheckInput copyWith({
+    List<BalanceRowInput>? balances,
+    ShownBalance? shown,
+    List<ExternalRowInput>? externals,
+  }) =>
       BalanceCheckInput(
         shown: shown ?? this.shown,
         matchFrom: matchFrom,
         decimals: decimals,
         card: card,
         balances: balances ?? this.balances,
-        externals: externals,
+        externals: externals ?? this.externals,
         cashcaval: cashcaval,
         periods: periods,
         postingDelay: postingDelay,
@@ -1064,7 +1069,9 @@ Future<BalanceCheckData> loadBalanceCheck(
         amount: x.amount,
         eventDate: x.eventDate,
         bookingDate: x.bookingDate,
-        status: x.status,
+        status: markedVoid(state.decisions[x.externalTransactionPk])
+            ? ExternalRowStatus.voided
+            : x.status,
         confirmed: confirmedByCompleteSource(x),
         onlyNotified: seenOnlyByNotifications(x),
         linkKey: state.links[x.externalTransactionPk]?.key,

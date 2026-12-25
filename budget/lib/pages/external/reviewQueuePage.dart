@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart'
     show externalDateText;
@@ -20,6 +21,7 @@ import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason;
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/settings.dart' show appStateSettings;
+import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/externalMatchCard.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -450,12 +452,30 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
           : convertToMoney(wallets, total),
       busy: busy,
       onClear: () => setState(() => selected = {}),
-      onAdd: () => run(() async {
-        await reviewAddSeveral(context, rows);
-        return true;
-      }),
-      onLink: () => run(() => reviewLinkSeveral(context, rows)),
-      onIgnore: () => run(() => reviewIgnoreSeveral(context, rows)),
+      actions: [
+        DropdownItemMenu(
+          id: "add",
+          label: "review-action-add".tr(),
+          icon: externalIcon(Icons.add_outlined, Icons.add_rounded),
+          action: () => run(() async {
+            await reviewAddSeveral(context, rows);
+            return true;
+          }),
+        ),
+        DropdownItemMenu(
+          id: "link",
+          label: "review-link-to-existing".tr(),
+          icon: externalLinkIcon(),
+          action: () => run(() => reviewLinkSeveral(context, rows)),
+        ),
+        DropdownItemMenu(
+          id: "ignore",
+          label: "review-ignore".tr(),
+          icon: externalIcon(Icons.visibility_off_outlined, Icons.visibility_off_rounded),
+          action: () => run(() => reviewIgnoreSeveral(context, rows)),
+        ),
+        ReviewSelectionBar.deleteAction(() => run(() => openDeleteExternals(context, rows))),
+      ],
     );
   }
 

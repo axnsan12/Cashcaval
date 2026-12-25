@@ -139,8 +139,7 @@ Future<void> unlinkExternal(FinanceDatabase db, String externalTransactionPk) as
   if (link != null) await rejectCandidate(db, externalTransactionPk, link.ref);
 }
 
-// Ignores an external transaction, with an optional reason. "Mark void" ignores it with the note
-// "void".
+// Ignores an external transaction, with an optional reason.
 Future<void> ignoreExternal(FinanceDatabase db, String externalTransactionPk, {String? note}) =>
     ignoreSeveral(db, [externalTransactionPk], note: note);
 
@@ -163,7 +162,12 @@ Future<void> ignoreSeveral(FinanceDatabase db, List<String> externalTransactionP
   }
 }
 
+// The note of the rows that Cashcaval up to 7.1.1 marked void: ignored ones that never happened.
 const String voidDecisionNote = "void";
+
+// Whether the user marked an external transaction void. It stays in the list and counts in no balance.
+bool markedVoid(ExternalMatchDecision? decision) =>
+    decision?.kind == ExternalDecisionKind.ignored && decision?.note == voidDecisionNote;
 
 // Takes an ignored external transaction back into the queue.
 Future<void> unignoreExternal(FinanceDatabase db, String externalTransactionPk) =>

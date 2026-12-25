@@ -5,6 +5,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/compositeTransactionPage.dart'
     show openCompositeEditor, openStoredTransaction;
+import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart'
     show externalDateText;
@@ -15,7 +16,6 @@ import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/linkState.dart' show confirmedByCompleteSource;
-import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason;
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
@@ -1220,14 +1220,12 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
           (key("unlink"), "review-unlink".tr(), () => act(() => unlink(card.row))),
         ];
       case ExternalConflict.notConfirmed:
-        ReviewEntry? created =
-            card.row.link?.origin == LinkOrigin.created ? card.entry : null;
         return [
           (key("merge-with"), "review-merge-with".tr(), () => act(mergeWith)),
           (
-            key("mark-void"),
-            "review-mark-void".tr(),
-            () => act(() => reviewMarkVoid(context, x, account, created: created)),
+            key("delete"),
+            "delete".tr(),
+            () => act(() => openDeleteExternals(context, [(x, account)])),
           ),
           (key("keep"), "review-keep".tr(), () => act(() => dismiss("review-kept".tr()))),
         ];

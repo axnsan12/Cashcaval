@@ -2,14 +2,19 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/balanceLineRow.dart';
+import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/reviewActions.dart' show runReviewAction, sumOfRows;
 import 'package:budget/pages/external/reviewQueuePage.dart';
+import 'package:budget/pages/external/reviewSelectionBar.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/balanceLines.dart';
+import 'package:budget/struct/external/decisions.dart' show markedVoid;
 import 'package:budget/struct/external/linkState.dart' show pendingAtBank;
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/dateDivider.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/noResults.dart';
@@ -78,7 +83,8 @@ bool externalSearchMatches(ExternalTransaction transaction, String query) {
 // pending, voided rows struck through, and the amount with the match state below it. Rows before Match
 // from are faint and carry no state. The balances stand among them as lines (EA-49), each checked
 // against the rows since the line before. Filter chips and a search narrow the list, which hides the
-// lines, because the rows left would not add up to them; a tap opens the detail.
+// lines, because the rows left would not add up to them. A tap opens the detail; a long press selects
+// rows to delete (EA-53).
 class ExternalTransactionsPage extends StatefulWidget {
   const ExternalTransactionsPage({
     required this.account,
@@ -104,6 +110,8 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
   ExternalMatchStates states = ExternalMatchStates.empty;
   // Null until the first load.
   BalanceCheckData? balances;
+  // The selected rows, by key.
+  Set<String> selected = {};
   // PageFramework disposes it.
   final ScrollController scroll = ScrollController();
   bool flashTarget = false;
@@ -215,28 +223,63 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
     ];
     if (search.trim().isNotEmpty || (filter != _allFilter && filter != _balancesFilter)) lines = [];
     bool empty = shown.isEmpty && lines.isEmpty;
-    return PageFramework(
-      title: account.name,
-      capitalizeTitle: false,
-      scrollController: scroll,
-      dragDownToDismiss: true,
-      horizontalPaddingConstrained: true,
-      slivers: [
-        SliverToBoxAdapter(child: searchField()),
-        SliverToBoxAdapter(child: filterChips(filters)),
-        if (all != null && empty)
-          SliverToBoxAdapter(
-            child: NoResults(
-              message: all.isEmpty && filter == _allFilter && search.trim().isEmpty
-                  ? "external-transactions-none".tr()
-                  : "external-transactions-no-match".tr(),
-            ),
-          )
-        else
-          groupedList(shown, lines, statementExtension),
-      ],
+    List<ExternalTransaction> chosen = [
+      for (ExternalTransaction t in shown)
+        if (selected.contains(t.externalTransactionPk)) t,
+    ];
+    // Back clears the selection first, as in a list of transactions.
+    return PopScope(
+      canPop: chosen.isEmpty,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) setState(() => selected = {});
+      },
+      child: PageFramework(
+        title: account.name,
+        capitalizeTitle: false,
+        scrollController: scroll,
+        dragDownToDismiss: true,
+        horizontalPaddingConstrained: true,
+        selectedTransactionsAppBar: selectionBar(chosen),
+        slivers: [
+          SliverToBoxAdapter(child: searchField()),
+          SliverToBoxAdapter(child: filterChips(filters)),
+          if (all != null && empty)
+            SliverToBoxAdapter(
+              child: NoResults(
+                message: all.isEmpty && filter == _allFilter && search.trim().isEmpty
+                    ? "external-transactions-none".tr()
+                    : "external-transactions-no-match".tr(),
+              ),
+            )
+          else
+            groupedList(shown, lines, statementExtension, selecting: chosen.isNotEmpty),
+        ],
+      ),
     );
   }
+
+  Widget selectionBar(List<ExternalTransaction> chosen) => ReviewSelectionBar(
+        count: chosen.length,
+        total: sumOfRows(chosen),
+        formatTotal: (total) => externalAmountText(context, total, account: account, plus: false),
+        busy: false,
+        onClear: () => setState(() => selected = {}),
+        actions: [
+          ReviewSelectionBar.deleteAction(
+            () => runReviewAction(() async {
+              bool deleted = await openDeleteExternals(
+                context,
+                [for (ExternalTransaction t in chosen) (t, account)],
+              );
+              if (deleted && mounted) setState(() => selected = {});
+            }),
+          ),
+        ],
+      );
+
+  void toggle(String pk) => setState(() {
+        if (!selected.remove(pk)) selected.add(pk);
+      });
 
   Widget searchField() {
     return Padding(
@@ -273,8 +316,9 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
   Widget groupedList(
     List<ExternalTransaction> shown,
     List<BalanceLine> lines,
-    String? statementExtension,
-  ) {
+    String? statementExtension, {
+    required bool selecting,
+  }) {
     DateTime matchFrom = account.matchFrom.justDay();
     List<Object> items = [];
     DateTime? day;
@@ -335,12 +379,20 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
               states.states[t.externalTransactionPk] ==
                   ExternalMatchState.awaiting &&
               states.linked.contains(t.externalTransactionPk),
-          onTap: () => pushRoute(
-            context,
-            ExternalTransactionPage(
-              externalTransactionPk: t.externalTransactionPk,
-            ),
+          markedVoid: markedVoid(
+            balances?.linkState.decisions[t.externalTransactionPk],
           ),
+          selected: selected.contains(t.externalTransactionPk),
+          onLongPress: () => toggle(t.externalTransactionPk),
+          // While rows are selected, a tap adds or removes the row.
+          onTap: () => selecting
+              ? toggle(t.externalTransactionPk)
+              : pushRoute(
+                  context,
+                  ExternalTransactionPage(
+                    externalTransactionPk: t.externalTransactionPk,
+                  ),
+                ),
         );
         return flashing(
           row,
@@ -442,6 +494,9 @@ class ExternalTransactionRow extends StatelessWidget {
     this.beforeMatchFrom = false,
     this.state,
     this.inCashcaval = false,
+    this.markedVoid = false,
+    this.selected = false,
+    this.onLongPress,
     super.key,
   });
 
@@ -454,12 +509,16 @@ class ExternalTransactionRow extends StatelessWidget {
   final ExternalMatchState? state;
   // Whether a row that awaits the next statement is linked to a Cashcaval entry already.
   final bool inCashcaval;
+  // Whether the user marked it void, which Cashcaval up to 7.1.1 offered.
+  final bool markedVoid;
+  final bool selected;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     ExternalTransaction t = transaction;
     Color faint = getColor(context, "textLight");
-    bool voided = t.status == ExternalRowStatus.voided;
+    bool voided = t.status == ExternalRowStatus.voided || markedVoid;
     String name = externalTransactionName(t);
     String raw = (t.counterparty ?? "").trim();
     double value = t.amount ?? t.originalAmount ?? 0;
@@ -479,8 +538,14 @@ class ExternalTransactionRow extends StatelessWidget {
     return Opacity(
       opacity: beforeMatchFrom ? 0.5 : 1,
       child: Tappable(
-        color: Colors.transparent,
+        // The tint of a selected transaction in a list.
+        color: !selected
+            ? Colors.transparent
+            : appStateSettings["materialYou"] == true
+            ? Theme.of(context).colorScheme.secondaryContainer.withValues(alpha: 0.8)
+            : getColor(context, "black").withValues(alpha: 0.1),
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsetsDirectional.symmetric(
             horizontal: 18,

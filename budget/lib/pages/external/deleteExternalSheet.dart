@@ -1,0 +1,202 @@
+import 'package:budget/colors.dart';
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart';
+import 'package:budget/pages/external/externalAccountCards.dart';
+import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/externalTransactionPage.dart' show externalDateText;
+import 'package:budget/pages/external/reviewActions.dart';
+import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/deletion.dart';
+import 'package:budget/widgets/balanceCheckCard.dart' show balanceDayText;
+import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/framework/popupFramework.dart';
+import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/tappable.dart';
+import 'package:budget/widgets/textWidgets.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+
+// Deletes external transactions after asking (EA-53). Returns whether it deleted them.
+Future<bool> openDeleteExternals(
+  BuildContext context,
+  List<(ExternalTransaction, ExternalAccount)> rows,
+) async {
+  ExternalDeletePlan plan = await planExternalDelete(
+    database,
+    [for ((ExternalTransaction, ExternalAccount) r in rows) r.$1.externalTransactionPk],
+  );
+  if (!context.mounted) return false;
+  String title = reviewRowsTitle(context, rows);
+  dynamic choice = await openBottomSheet(
+    context,
+    fullSnap: true,
+    DeleteExternalSheet(rows: rows, plan: plan),
+  );
+  if (choice is! DeleteExternalChoice) return false;
+  await deleteExternals(database, plan, entries: choice.entries);
+  reviewSnackbar(
+    externalCount("external-deleted", rows.length),
+    description: title,
+    icon: externalIcon(Icons.delete_outlined, Icons.delete_rounded),
+  );
+  return true;
+}
+
+class DeleteExternalChoice {
+  const DeleteExternalChoice({required this.entries});
+  // Whether the linked Cashcaval transactions go too.
+  final bool entries;
+}
+
+// Asks before external transactions are deleted: which ones, what that does to the balances, whether the
+// linked Cashcaval transactions go too, and whether the bank connection brings them back.
+class DeleteExternalSheet extends StatefulWidget {
+  const DeleteExternalSheet({required this.rows, required this.plan, super.key});
+
+  final List<(ExternalTransaction, ExternalAccount)> rows;
+  final ExternalDeletePlan plan;
+
+  @override
+  State<DeleteExternalSheet> createState() => _DeleteExternalSheetState();
+}
+
+class _DeleteExternalSheetState extends State<DeleteExternalSheet> {
+  // Never ticked beforehand: the Cashcaval transaction stays unless the user says so.
+  bool entries = false;
+
+  ExternalDeletePlan get plan => widget.plan;
+
+  @override
+  Widget build(BuildContext context) {
+    List<(ExternalTransaction, ExternalAccount)> rows = widget.rows;
+    Color green = getColor(context, "incomeAmount");
+    Color red = getColor(context, "expenseAmount");
+    return PopupFramework(
+      title: externalCount("external-delete-title", rows.length),
+      subtitle: [
+        reviewRowsTitle(context, rows),
+        if (rows.length == 1)
+          externalDateText(rows.single.$1.eventDate, timeKnown: rows.single.$1.eventTimeKnown),
+      ].join(" · "),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (DeletedLineEffect e in plan.effects)
+            _fact(
+              key: ValueKey("external-delete-effect-" + e.row.key),
+              icon: e.matches
+                  ? externalIcon(Icons.check_circle_outlined, Icons.check_circle_rounded)
+                  : externalIcon(Icons.cancel_outlined, Icons.cancel_rounded),
+              color: e.matches ? green : red,
+              text: [
+                if (plan.effects.length > 1) e.account.name,
+                "external-delete-balance".tr(args: [balanceDayText(e.row.time)]),
+                e.matches
+                    ? "external-delete-matches".tr()
+                    : "external-delete-off".tr(args: [
+                        externalAmountText(context, e.gapAfter, account: e.account, symbol: false),
+                      ]),
+              ].join(" • "),
+            ),
+          if (plan.returning > 0)
+            _fact(
+              key: const ValueKey("external-delete-returning"),
+              icon: externalIcon(Icons.sync_outlined, Icons.sync_rounded),
+              color: externalSecondaryText(context),
+              // Of several rows, one that returns is "1 of them".
+              text: rows.length == 1
+                  ? "external-delete-returning-one".tr()
+                  : "external-delete-returning".tr(args: [plan.returning.toString()]),
+            ),
+          if (plan.links.isNotEmpty) _entriesChoice(context),
+          SizedBox(height: 14),
+          ExternalButtonRow(
+            children: [
+              Button(
+                key: const ValueKey("external-delete-cancel"),
+                label: "cancel".tr(),
+                expandedLayout: true,
+                color: Theme.of(context).colorScheme.secondaryContainer,
+                textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+                onTap: () => popRoute(context),
+              ),
+              Button(
+                key: const ValueKey("external-delete-confirm"),
+                label: "delete".tr(),
+                expandedLayout: true,
+                color: Theme.of(context).colorScheme.errorContainer,
+                textColor: Theme.of(context).colorScheme.onErrorContainer,
+                onTap: () => popRoute(context, DeleteExternalChoice(entries: entries)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _fact({
+    required Key key,
+    required IconData icon,
+    required Color color,
+    required String text,
+  }) =>
+      Padding(
+        key: key,
+        padding: const EdgeInsetsDirectional.only(bottom: 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: MediaQuery.textScalerOf(context).scale(20), color: color),
+            SizedBox(width: 10),
+            Expanded(child: TextFont(text: text, fontSize: 15, maxLines: 6)),
+          ],
+        ),
+      );
+
+  Widget _entriesChoice(BuildContext context) {
+    DeletedLink first = plan.links.first;
+    ExternalAccount account = widget.rows.first.$2;
+    int others = plan.links.fold(0, (sum, l) => sum + l.others);
+    String what = [
+      if (plan.links.length == 1) ...[
+        first.entry.name,
+        externalAmountText(context, first.entry.total, account: account),
+        balanceDayText(first.entry.date),
+        (first.addedFromRow ? "external-delete-added" : "external-delete-entered").tr(),
+      ] else
+        "external-delete-entries".tr(args: [plan.links.length.toString()]),
+      if (others > 0) externalCount("external-delete-others", others),
+    ].join(" • ");
+    void toggle() => setState(() => entries = !entries);
+    return Tappable(
+      key: const ValueKey("external-delete-entries"),
+      color: Colors.transparent,
+      borderRadius: 12,
+      onTap: toggle,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Checkbox(value: entries, onChanged: (_) => toggle()),
+            SizedBox(width: 4),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextFont(text: "external-delete-too".tr(), fontSize: 16, maxLines: 3),
+                  TextFont(
+                    text: what,
+                    fontSize: 13,
+                    maxLines: 4,
+                    textColor: externalSecondaryText(context),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

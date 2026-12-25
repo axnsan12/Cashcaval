@@ -11,6 +11,7 @@ import 'package:budget/pages/addTransactionPage.dart'
         selectCategorySequence;
 import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/pages/editWalletsPage.dart' show selectWalletPopup;
+import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/addFromExternal.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart'
@@ -1137,7 +1138,7 @@ class _IgnoreSheetState extends State<_IgnoreSheet> {
   }
 }
 
-// Mark void and deletes.
+// Deletes.
 
 // Deletes a Cashcaval entry after asking: a transaction through the app's delete, which asks about its
 // composite, linked refunds and transfer pair; a composite with every item.
@@ -1168,45 +1169,6 @@ Future<void> reviewDeleteEntry(BuildContext context, ReviewEntry entry) async {
   await deleteComposite(database, entry.ref.compositePk!);
 }
 
-// Marks a bank row void after asking, then offers to delete the Cashcaval transaction added from it.
-Future<bool> reviewMarkVoid(
-  BuildContext context,
-  ExternalTransaction x,
-  ExternalAccount account, {
-  ReviewEntry? created,
-}) async {
-  bool confirmed = false;
-  await openPopup(
-    context,
-    icon: externalIcon(Icons.block_outlined, Icons.block_rounded),
-    title: "review-mark-void-question".tr(),
-    subtitle: reviewRowTitle(context, x, account),
-    description: "review-mark-void-description".tr(),
-    onSubmitLabel: "review-mark-void".tr(),
-    onSubmit: () {
-      confirmed = true;
-      popRoute(context);
-    },
-    onCancelLabel: "cancel".tr(),
-    onCancel: () => popRoute(context),
-  );
-  if (!confirmed) return false;
-  await ignoreExternal(
-    database,
-    x.externalTransactionPk,
-    note: voidDecisionNote,
-  );
-  reviewSnackbar(
-    "review-marked-void".tr(),
-    description: externalTransactionName(x),
-    icon: externalIcon(Icons.block_outlined, Icons.block_rounded),
-  );
-  if (created != null && context.mounted) {
-    await reviewDeleteEntry(context, created);
-  }
-  return true;
-}
-
 // The row actions sheet of Unmatched (EA-25).
 
 enum ReviewRowAction {
@@ -1220,6 +1182,7 @@ enum ReviewRowAction {
   askGemini,
   goTo,
   ignore,
+  delete,
 }
 
 // Opens the actions of an unmatched bank row and runs the one the user picks. `offerGoTo` leaves out
@@ -1273,6 +1236,8 @@ Future<void> runReviewRowAction(
       await goToBankRow(context, x);
     case ReviewRowAction.ignore:
       await reviewIgnore(context, x, account);
+    case ReviewRowAction.delete:
+      await openDeleteExternals(context, [(x, account)]);
   }
 }
 
@@ -1389,6 +1354,12 @@ class ReviewRowActionsSheet extends StatelessWidget {
                   )
                 : null,
             onTap: () => pick(ReviewRowAction.ignore),
+          ),
+          ReviewOption(
+            key: const ValueKey("review-action-delete"),
+            icon: externalIcon(Icons.delete_outlined, Icons.delete_rounded),
+            title: "delete".tr(),
+            onTap: () => pick(ReviewRowAction.delete),
           ),
           SizedBox(height: 6),
         ],

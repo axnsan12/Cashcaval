@@ -1,5 +1,4 @@
 import 'package:budget/functions.dart';
-import 'package:budget/pages/external/externalAccountCards.dart' show externalLinkIcon;
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/widgets/countNumber.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
@@ -8,9 +7,10 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-// The bar that slides over the top of the review queue while unmatched rows are selected (EA-25). It
-// has the layout of SelectedTransactionsAppBar, the bar over a list of transactions: an arrow that
-// clears the selection, the count, the total, the first action as an icon, and the others under ⋮.
+// The bar that slides over the top of a page while bank rows are selected: unmatched rows of the review
+// queue (EA-25), or rows of an account's list (EA-53). It has the layout of SelectedTransactionsAppBar,
+// the bar over a list of transactions: an arrow that clears the selection, the count, the total, the
+// first action as an icon, and the others under ⋮.
 class ReviewSelectionBar extends StatelessWidget {
   const ReviewSelectionBar({
     required this.count,
@@ -18,9 +18,7 @@ class ReviewSelectionBar extends StatelessWidget {
     required this.formatTotal,
     required this.busy,
     required this.onClear,
-    required this.onAdd,
-    required this.onLink,
-    required this.onIgnore,
+    required this.actions,
     super.key,
   });
 
@@ -30,9 +28,14 @@ class ReviewSelectionBar extends StatelessWidget {
   // Whether an action on the selection is running, which holds back the others.
   final bool busy;
   final VoidCallback onClear;
-  final VoidCallback onAdd;
-  final VoidCallback onLink;
-  final VoidCallback onIgnore;
+  final List<DropdownItemMenu> actions;
+
+  static DropdownItemMenu deleteAction(VoidCallback onDelete) => DropdownItemMenu(
+        id: "delete",
+        label: "delete".tr(),
+        icon: externalIcon(Icons.delete_outlined, Icons.delete_rounded),
+        action: onDelete,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -88,29 +91,7 @@ class ReviewSelectionBar extends StatelessWidget {
                 showButtons: enableDoubleColumn(context),
                 keepOutFirst: true,
                 forceKeepOutFirst: true,
-                items: [
-                  DropdownItemMenu(
-                    id: "add",
-                    label: "review-action-add".tr(),
-                    icon: externalIcon(Icons.add_outlined, Icons.add_rounded),
-                    action: onAdd,
-                  ),
-                  DropdownItemMenu(
-                    id: "link",
-                    label: "review-link-to-existing".tr(),
-                    icon: externalLinkIcon(),
-                    action: onLink,
-                  ),
-                  DropdownItemMenu(
-                    id: "ignore",
-                    label: "review-ignore".tr(),
-                    icon: externalIcon(
-                      Icons.visibility_off_outlined,
-                      Icons.visibility_off_rounded,
-                    ),
-                    action: onIgnore,
-                  ),
-                ],
+                items: actions,
               ),
             ],
           ),
