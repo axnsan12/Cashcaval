@@ -115,6 +115,49 @@ void main() {
     expect(bridge.openedSettings, 0);
   });
 
+  testWidgets('What the scan reads only shows the text again once the user agreed', (tester) async {
+    phoneScreen(tester, width: 360, height: 2400);
+    await accept();
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, enabled: true, sdk: 34, installer: "com.android.vending");
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    await pumpAndOpen(tester, (context) => openScanSetup(context, account), textScale: 1.3);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-disclosure-again"))));
+
+    await tester.ensureVisible(find.byKey(const ValueKey("scan-disclosure-again")));
+    await tester.tap(find.byKey(const ValueKey("scan-disclosure-again")));
+    await settleIo(tester, until: appears(find.text("What Cashcaval reads")));
+    expect(find.text("What Cashcaval reads"), findsOneWidget);
+    expect(find.text("What it does not read"), findsOneWidget);
+    expect(find.text("Where the data goes"), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-disclosure-turn-on")), findsNothing);
+    expect(find.byKey(const ValueKey("scan-disclosure-not-now")), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // Going back closes the text and leaves the source page as it was.
+    await tester.binding.handlePopRoute();
+    await settleIo(tester, until: disappears(find.text("What Cashcaval reads")));
+    expect(find.text("What Cashcaval reads"), findsNothing);
+    expect(find.byKey(const ValueKey("scan-start")), findsOneWidget);
+    expect(find.byKey(const ValueKey("scan-disclosure")), findsNothing);
+    expect(hasScanConsent(), true);
+    expect(bridge.openedSettings, 0);
+  });
+
+  testWidgets('with consent and the service off, the page offers the way to Settings', (tester) async {
+    phoneScreen(tester, width: 360, height: 2400);
+    await accept();
+    bridge.serviceStatus = const ScanServiceStatus(supported: true, sdk: 34, installer: "com.android.vending");
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    await pumpExternalApp(tester, page(account));
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-open-accessibility"))));
+    expect(find.byKey(const ValueKey("scan-disclosure")), findsNothing);
+    await tester.tap(find.byKey(const ValueKey("scan-open-accessibility")));
+    await tester.pump();
+    expect(bridge.openedSettings, 1);
+  });
+
   testWidgets('an opened APK explains Allow restricted settings until the service is on', (tester) async {
     phoneScreen(tester, width: 360, height: 2400);
     await accept();

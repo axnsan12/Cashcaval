@@ -330,21 +330,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
         children: [
           TextFont(text: "scan-disclosure-title".tr(), fontSize: 17, fontWeight: FontWeight.bold, maxLines: 3),
           SizedBox(height: 8),
-          _DisclosureLine(
-            icon: Icons.visibility_outlined,
-            title: "scan-disclosure-reads".tr(),
-            text: "scan-disclosure-reads-description".tr(),
-          ),
-          _DisclosureLine(
-            icon: Icons.visibility_off_outlined,
-            title: "scan-disclosure-not-reads".tr(),
-            text: "scan-disclosure-not-reads-description".tr(),
-          ),
-          _DisclosureLine(
-            icon: Icons.phone_android_outlined,
-            title: "scan-disclosure-goes".tr(),
-            text: "scan-disclosure-goes-description".tr(),
-          ),
+          const _DisclosureText(),
           SizedBox(height: 12),
           Button(
             key: const ValueKey("scan-disclosure-turn-on"),
@@ -365,6 +351,12 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
       ),
     );
   }
+
+  // Shows the text of the disclosure again, to a user who agreed to it. It asks for nothing.
+  Future<void> readDisclosure() => openBottomSheet(
+        context,
+        PopupFramework(title: "scan-disclosure-title".tr(), child: const _DisclosureText()),
+      );
 
   // Shown once the user accepted the disclosure and the service is still off: where to switch it on,
   // and on Android 13 and later where "Allow restricted settings" is.
@@ -520,7 +512,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
           title: "scan-disclosure-title".tr(),
           description: "scan-disclosure-again-description".tr(),
           icon: Icons.privacy_tip_outlined,
-          onTap: () => setState(() => consent = false),
+          onTap: readDisclosure,
         ),
         SettingsContainer(
           key: const ValueKey("scan-diagnostics-link"),
@@ -572,6 +564,33 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
       ],
     );
   }
+}
+
+// What the scan reads, what it does not read and where the data goes.
+class _DisclosureText extends StatelessWidget {
+  const _DisclosureText();
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _DisclosureLine(
+            icon: Icons.visibility_outlined,
+            title: "scan-disclosure-reads".tr(),
+            text: "scan-disclosure-reads-description".tr(),
+          ),
+          _DisclosureLine(
+            icon: Icons.visibility_off_outlined,
+            title: "scan-disclosure-not-reads".tr(),
+            text: "scan-disclosure-not-reads-description".tr(),
+          ),
+          _DisclosureLine(
+            icon: Icons.phone_android_outlined,
+            title: "scan-disclosure-goes".tr(),
+            text: "scan-disclosure-goes-description".tr(),
+          ),
+        ],
+      );
 }
 
 class _DisclosureLine extends StatelessWidget {
