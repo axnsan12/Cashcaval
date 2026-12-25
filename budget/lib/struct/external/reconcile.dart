@@ -1327,7 +1327,8 @@ Future<Map<String, String>> _entryNames(
 Stream<BalanceCheckData?> watchBalanceCheck(FinanceDatabase db, String accountPk) {
   return db
       .customSelect(
-        "SELECT 1",
+        // Queries with the same text share one stream, which watches only the tables of the first of them.
+        "SELECT 1 AS balance_check",
         readsFrom: {
           db.externalAccounts,
           db.externalSources,
