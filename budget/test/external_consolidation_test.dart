@@ -255,6 +255,45 @@ void main() {
     });
   }
 
+  // A sync takes the other device's version of a row only when it is newer, in whole seconds.
+  test('a merge makes a newer version of what it changes, also within the same second', () async {
+    Device phone = Device("phone", folder);
+    global.database = phone.db;
+    FinanceDatabase db = phone.db;
+    String accountPk = (await db.externalAccountsDao.createAccount(
+      walletPk: "0",
+      currency: "ron",
+      name: "Northbank card",
+      kind: ExternalAccountKind.card,
+      matchFrom: DateTime(2026, 10, 1),
+    )).externalAccountPk;
+    for (ExternalSourceKind kind in [ExternalSourceKind.scan, ExternalSourceKind.statement]) {
+      await db.externalAccountsDao.sourceOfKind(accountPk, kind, label: kind.name);
+    }
+    ParsedRow row(String name) =>
+        ParsedRow(eventDate: DateTime(2026, 11, 4), amount: -50, counterparty: name, lineText: name);
+    await importInto(phone, accountPk, ExternalSourceKind.scan, [row("Green Market")]);
+    await importInto(phone, accountPk, ExternalSourceKind.statement, [row("NORDWIND RETAIL SRL")]);
+    expect(await db.select(db.externalTransactions).get(), hasLength(2));
+
+    // Versions from a moment that the merge can't be later than.
+    DateTime before = DateTime.fromMillisecondsSinceEpoch(
+        (DateTime.now().millisecondsSinceEpoch ~/ 1000 + 60) * 1000);
+    await db.update(db.externalSourceRows).write(ExternalSourceRowsCompanion(dateTimeModified: Value(before)));
+    await db.update(db.externalTransactions).write(ExternalTransactionsCompanion(dateTimeModified: Value(before)));
+
+    // The scan read the day in full, which proves that both are one payment.
+    await importInto(phone, accountPk, ExternalSourceKind.scan, [row("Green Market")],
+        readDays: {DateTime(2026, 11, 4)});
+    ExternalTransaction merged = await db.select(db.externalTransactions).getSingle();
+    expect(merged.dateTimeModified!.isAfter(before), isTrue);
+    List<ExternalSourceRow> rows = await db.select(db.externalSourceRows).get();
+    expect(rows.map((r) => r.externalTransactionFk).toSet(), {merged.externalTransactionPk});
+    ExternalSourceRow moved = rows.firstWhere((r) => "e-" + r.externalSourceRowPk != merged.externalTransactionPk);
+    expect(moved.dateTimeModified!.isAfter(before), isTrue);
+    await db.close();
+  });
+
   // A phone scans the bank's app, a computer reads the statement, and the app names two payments differently.
   for (bool statementFirst in [false, true]) {
     test(

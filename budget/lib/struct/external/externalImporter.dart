@@ -118,6 +118,15 @@ class _RolledBack implements Exception {
   const _RolledBack();
 }
 
+// Returns the modified time of a new version of a row whose last one is from `previous`: now, or a second after
+// `previous` when that is later. Times are stored in whole seconds, and a sync keeps the version it has unless
+// the other one is newer.
+DateTime _newerThan(DateTime? previous) {
+  DateTime now = DateTime.now();
+  DateTime? next = previous?.add(const Duration(seconds: 1));
+  return next != null && next.isAfter(now) ? next : now;
+}
+
 // Whether two versions of an external transaction look the same in a list: their name, amount, day and status.
 bool _looksSame(ExternalTransaction a, ExternalTransaction b) =>
     a.displayName == b.displayName &&
@@ -738,7 +747,7 @@ class ExternalImporter {
     if (_sameTransaction(stored, next)) return false;
     await (db.update(db.externalTransactions)
           ..where((t) => t.externalTransactionPk.equals(stored.externalTransactionPk)))
-        .write(next.copyWith(dateTimeModified: Value(DateTime.now())));
+        .write(next.copyWith(dateTimeModified: Value(_newerThan(stored.dateTimeModified))));
     return true;
   }
 
@@ -864,7 +873,8 @@ class ExternalImporter {
     ExternalMatchDecision? kept = await dao.decisionOf(to);
     if (moving == null || (kept != null && (links(kept) || !links(moving)))) return;
     await db.into(db.externalMatchDecisions).insertOnConflictUpdate(
-          moving.copyWith(externalTransactionFk: to, dateTimeModified: Value(DateTime.now())),
+          moving.copyWith(
+              externalTransactionFk: to, dateTimeModified: Value(_newerThan(kept?.dateTimeModified))),
         );
   }
 
@@ -946,14 +956,15 @@ class ExternalImporter {
         }
         break;
       }
-      DateTime now = DateTime.now();
       for (ConsolidationMerge m in merges) {
-        await (db.update(db.externalSourceRows)
-              ..where((r) => r.externalTransactionFk.equals(m.absorbed)))
-            .write(ExternalSourceRowsCompanion(
-          externalTransactionFk: Value(m.survivor),
-          dateTimeModified: Value(now),
-        ));
+        for (ExternalSourceRow row in await _rowsOf(m.absorbed)) {
+          await (db.update(db.externalSourceRows)
+                ..where((r) => r.externalSourceRowPk.equals(row.externalSourceRowPk)))
+              .write(ExternalSourceRowsCompanion(
+            externalTransactionFk: Value(m.survivor),
+            dateTimeModified: Value(_newerThan(row.dateTimeModified)),
+          ));
+        }
         await _moveDecision(m.absorbed, m.survivor);
         await dao.deleteEmptyTransactions([m.absorbed]);
         await recompute(m.survivor, context, kinds: kinds);
