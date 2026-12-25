@@ -1,9 +1,17 @@
 name: CI
 
+# A change to docs/ and Markdown files alone starts no run, because no test reads them. The tests do read
+# files of server/ and scripts/.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - docs/**
+      - "**/*.md"
   pull_request:
+    paths-ignore:
+      - docs/**
+      - "**/*.md"
   workflow_dispatch:
 
 concurrency:
