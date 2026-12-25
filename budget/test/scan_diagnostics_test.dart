@@ -184,6 +184,41 @@ void main() {
       expect(list.first.id, "s5");
     });
 
+    test("keeps a marked session past the age and the count", () async {
+      DateTime now = DateTime(2026, 12, 20);
+      ScanDiagnosticsStore st = store(now: now);
+      await save(st, "marked", now.subtract(const Duration(days: 4)));
+      await st.flag("marked", true);
+      st = store(now: now.add(const Duration(days: 30)));
+      for (int i = 0; i < 5; i++) {
+        await save(st, "s$i", now.add(Duration(days: 29, minutes: i)));
+      }
+      expect((await st.list()).map((m) => m.id), ["s4", "s3", "s2", "marked"]);
+      expect(await st.read("marked"), isNotNull);
+
+      await st.flag("marked", false);
+      expect((await st.list()).map((m) => m.id), ["s4", "s3", "s2"]);
+      expect(File("${dir.path}/marked.json").existsSync(), false);
+    });
+
+    test("over the total size, drops the oldest unmarked session first and never the newest", () async {
+      ScanDiagnosticsStore st = store();
+      DateTime now = DateTime.now();
+      for (int i = 0; i < 3; i++) {
+        await save(st, "s$i", now.subtract(Duration(minutes: 10 - i)));
+      }
+      await st.flag("s0", true);
+      int size = (await st.list()).first.sizeBytes;
+      Future<List<String>> listWithin(int bytes) async => [
+            for (ScanSessionMeta m in await store(limits: ScanDiagnosticsLimits(maxTotalBytes: bytes)).list()) m.id,
+          ];
+      expect(await listWithin(size * 5 ~/ 2), ["s2", "s0"]);
+      await st.flag("s2", true);
+      await save(st, "s3", now);
+      expect(await listWithin(size * 5 ~/ 2), ["s3", "s2"]);
+      expect(await listWithin(1), ["s3"]);
+    });
+
     test("flags a session and clears everything", () async {
       ScanDiagnosticsStore st = store();
       await save(st, "a", DateTime.now());

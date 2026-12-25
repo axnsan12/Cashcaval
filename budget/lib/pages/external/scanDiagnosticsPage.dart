@@ -20,8 +20,8 @@ import 'package:flutter/material.dart';
 
 // The scan diagnostics (docs/diagnostics.md): the scans this phone recorded while they ran, with
 // why rows were left out, and the ways to hand one to the developers. Nothing is recorded outside a
-// scan, sessions are deleted after a few days, and nothing leaves the phone unless the user sends or
-// saves a file from here.
+// scan, sessions are deleted after a few days unless the user marks them, and nothing leaves the phone
+// unless the user sends or saves a file from here.
 
 // Returns the one-line verdict of a session for the list.
 String scanVerdictLine(ScanSessionMeta meta) => switch (meta.verdict) {
@@ -133,7 +133,7 @@ class _ScanDiagnosticsPageState extends State<ScanDiagnosticsPage> {
             key: const ValueKey("scan-diagnostics-intro"),
             text: "scan-diagnostics-intro".tr(args: [widget.store.limits.maxAge.inDays.toString()]),
             fontSize: 14,
-            maxLines: 8,
+            maxLines: 14,
             textColor: externalSecondaryText(context),
           ),
         ),
@@ -387,7 +387,10 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
           SettingsContainerSwitch(
             key: const ValueKey("scan-session-flag"),
             title: "scan-diagnostics-flag".tr(),
-            description: "scan-diagnostics-flag-description".tr(),
+            description: "scan-diagnostics-flag-description".tr(args: [
+              widget.store.limits.maxAge.inDays.toString(),
+              (widget.store.limits.maxTotalBytes >> 20).toString(),
+            ]),
             icon: Icons.flag_outlined,
             initialValue: flagged,
             syncWithInitialValue: false,

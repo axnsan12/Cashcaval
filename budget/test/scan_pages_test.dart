@@ -19,6 +19,7 @@ import 'package:budget/widgets/guidePictures/restrictedSettingsPicture.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -805,6 +806,7 @@ void main() {
   });
 
   testWidgets('the diagnostics list shows the verdicts, and a session explains the rejected rows', (tester) async {
+    await loadAppFonts();
     phoneScreen(tester, width: 360, height: 2800);
     FinanceDatabase db = await openTestDatabase(tester);
     ExternalAccount account = await seed(tester, db);
@@ -825,6 +827,11 @@ void main() {
     expect(find.byKey(const ValueKey("scan-session-s1")), findsOneWidget);
     expect(find.textContaining("did not parse"), findsOneWidget);
     expect(find.textContaining("Meridian Pay"), findsWidgets);
+    // Whether a text of `parent` is cut off at its last line.
+    bool cut(Key parent) => tester
+        .renderObjectList<RenderParagraph>(find.descendant(of: find.byKey(parent), matching: find.byType(RichText)))
+        .any((p) => p.didExceedMaxLines);
+    expect(cut(const ValueKey("scan-diagnostics-intro")), false);
 
     await tester.tap(find.byKey(const ValueKey("scan-session-s1")));
     await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-reason-noAmount"))));
@@ -833,6 +840,8 @@ void main() {
     expect(find.textContaining("a transaction list"), findsOneWidget);
 
     await tester.ensureVisible(find.byKey(const ValueKey("scan-session-flag")));
+    expect(find.textContaining("Kept after 5 days and newer scans. Above 20 MB in total"), findsOneWidget);
+    expect(cut(const ValueKey("scan-session-flag")), false);
     Finder flagSwitch = find.descendant(of: find.byKey(const ValueKey("scan-session-flag")), matching: find.byType(Switch));
     expect(tester.widget<Switch>(flagSwitch).value, false);
     await tester.tap(flagSwitch);

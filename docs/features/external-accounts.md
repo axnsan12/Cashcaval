@@ -718,7 +718,9 @@ bounds, view id, flags, scroll state), the classifier's decision for each screen
 aligner's decisions, the template results, the Gemini attempts, timings, the app's package and
 version and Cashcaval's version. It lives in `scan_diagnostics/` in the app's support directory as
 one JSON file each, capped at 80 snapshots and 3 MB and deleted after 5 days. The latest three
-sessions are kept; a fourth scan deletes the oldest. Android's backup rules
+sessions are kept; a fourth scan deletes the oldest. A session flagged as "didn't parse properly" stays
+past both limits. When all sessions together take up more than 20 MB, the oldest go, the flagged ones
+last, but never the latest scan. Android's backup rules
 (`data_extraction_rules.xml`, and `backup_rules.xml` up to Android 11) leave out `scan_diagnostics/` and
 the notification diagnostics in `diagnostics/`, both from the cloud backup and from the transfer to a new
 phone. "Scan diagnostics" (from the scan source page and from the preview)

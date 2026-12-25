@@ -16,8 +16,9 @@ import 'package:path_provider/path_provider.dart';
 // for each screen and row, what the aligner did, how a template fared and how long it took.
 //
 // Recording starts with the scan and ends with it: nothing is recorded outside a scan session. The
-// latest three sessions are kept, on the device, capped by size and by age. Nothing leaves the
-// device unless the user sends or saves a bundle.
+// latest three sessions are kept, on the device, capped by size and by age. A session that the user marked
+// as not parsed properly stays past the count and the age. Nothing leaves the device unless the user sends
+// or saves a bundle.
 
 const int scanDiagnosticsFormat = 1;
 
@@ -50,9 +51,11 @@ class ScanDiagnosticsLimits {
   // Raw snapshots kept in one session; the oldest go first.
   final int maxSnapshotsPerSession;
   final int maxBytesPerSession;
+  // The latest sessions that are kept. Older ones stay only when they are marked.
   final int maxSessions;
+  // The size of all sessions together, the marked ones included.
   final int maxTotalBytes;
-  // Sessions older than this are deleted.
+  // Unmarked sessions older than this are deleted.
   final Duration maxAge;
 }
 
@@ -457,8 +460,9 @@ class ScanDiagnosticsStore {
     }
   }
 
-  // Applies the limits: sessions past the age cap go, then the oldest until the count and the total
-  // size fit.
+  // Applies the limits. Sessions past the age or the count go, unless the user marked them. When the rest is
+  // larger than the total size, the oldest go until it fits, the marked ones last. The latest session always
+  // stays.
   Future<void> prune() async {
     if (!await directory.exists()) return;
     List<ScanSessionMeta> metas = [];
@@ -472,19 +476,22 @@ class ScanDiagnosticsStore {
       }
     }
     DateTime cutoff = _now().subtract(limits.maxAge);
-    for (ScanSessionMeta m in List.of(metas)) {
-      if (m.startedAt.isBefore(cutoff)) {
+    // Newest first.
+    metas.sort((a, b) => b.startedAt.compareTo(a.startedAt));
+    List<ScanSessionMeta> kept = [];
+    for (ScanSessionMeta m in metas) {
+      if (m.flagged || (kept.length < limits.maxSessions && !m.startedAt.isBefore(cutoff))) {
+        kept.add(m);
+      } else {
         await delete(m.id);
-        metas.remove(m);
       }
     }
-    // Oldest first.
-    metas.sort((a, b) => a.startedAt.compareTo(b.startedAt));
-    int total = metas.fold(0, (sum, m) => sum + m.sizeBytes);
-    while (metas.length > limits.maxSessions || (total > limits.maxTotalBytes && metas.length > 1)) {
-      ScanSessionMeta victim = metas.removeAt(0);
-      total -= victim.sizeBytes;
-      await delete(victim.id);
+    int total = kept.fold(0, (sum, m) => sum + m.sizeBytes);
+    List<ScanSessionMeta> oldestFirst = kept.skip(1).toList().reversed.toList();
+    for (ScanSessionMeta m in [...oldestFirst.where((m) => !m.flagged), ...oldestFirst.where((m) => m.flagged)]) {
+      if (total <= limits.maxTotalBytes) break;
+      total -= m.sizeBytes;
+      await delete(m.id);
     }
   }
 }
