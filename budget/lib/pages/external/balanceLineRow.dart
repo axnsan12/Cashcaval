@@ -297,6 +297,11 @@ class BalanceLineSheet extends StatelessWidget {
     bool differs = line.status == BalanceLineStatus.differs;
     ExternalBalance? stored = data.balanceRows[line.row.key];
     bool typed = stored != null && stored.enteredByUser;
+    // In the stretch before a clean slate, the clean slate is the last balance.
+    bool slate = stored?.cleanSlate ?? false;
+    Future<void> change() => slate
+        ? openCleanSlateSheet(page, account, editing: line.row.key)
+        : openRecordBalanceSheet(page, account, reading: stored);
     BalanceLineCause? cause = balanceLineCause(
       data.reconciler,
       line,
@@ -331,7 +336,7 @@ class BalanceLineSheet extends StatelessWidget {
               textColor: Theme.of(context).colorScheme.primary,
             ),
             SizedBox(height: 6),
-            _cause(context, cause, stored),
+            _cause(context, cause, change),
           ],
           if (differs) ...[
             SizedBox(height: 10),
@@ -350,31 +355,27 @@ class BalanceLineSheet extends StatelessWidget {
               key: const ValueKey("balance-line-change"),
               title: "balance-line-change".tr(),
               icon: externalIcon(Icons.edit_outlined, Icons.edit_rounded),
-              onTap: () => leaveTo(
-                context,
-                () => openRecordBalanceSheet(page, account, reading: stored),
-              ),
+              onTap: () => leaveTo(context, change),
             ),
           ] else if (offerChange) ...[
             SizedBox(height: 14),
             Button(
               key: const ValueKey("balance-line-change"),
               label: "balance-line-change".tr(),
-              onTap: () => leaveTo(
-                context,
-                () => openRecordBalanceSheet(page, account, reading: stored),
-              ),
+              expandedLayout: true,
+              onTap: () => leaveTo(context, change),
             ),
           ],
-          SettingsContainer(
-            key: const ValueKey("balance-line-slate"),
-            title: "slate-from-here".tr(),
-            icon: externalIcon(Icons.flag_outlined, Icons.flag_rounded),
-            onTap: () => leaveTo(
-              context,
-              () => openCleanSlateSheet(page, account, from: line.row),
+          if (!slate)
+            SettingsContainer(
+              key: const ValueKey("balance-line-slate"),
+              title: "slate-from-here".tr(),
+              icon: externalIcon(Icons.flag_outlined, Icons.flag_rounded),
+              onTap: () => leaveTo(
+                context,
+                () => openCleanSlateSheet(page, account, from: line.row),
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -410,7 +411,11 @@ class BalanceLineSheet extends StatelessWidget {
           value: balanceMoney(context, account, amount),
           bold: bold,
         );
-    String read = line.row.enteredByUser ? "balance-line-read".tr() : "balance-line-reported".tr();
+    String read = !line.row.enteredByUser
+        ? "balance-line-reported".tr()
+        : line.row.type == ExternalBalanceType.reading
+        ? "balance-line-read".tr()
+        : balanceTypeName(line.row.type);
     if (previous == null) {
       return ExternalCardFill(
         child: Column(
@@ -492,7 +497,7 @@ class BalanceLineSheet extends StatelessWidget {
     );
   }
 
-  Widget _cause(BuildContext context, BalanceLineCause cause, ExternalBalance? stored) {
+  Widget _cause(BuildContext context, BalanceLineCause cause, Future<void> Function() change) {
     Widget card(String text, String button, Future<void> Function() open) => ExternalCardFill(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -532,7 +537,7 @@ class BalanceLineSheet extends StatelessWidget {
         return card(
           "balance-line-mistyped".tr(),
           "balance-line-change".tr(),
-          () => openRecordBalanceSheet(page, account, reading: stored),
+          change,
         );
       case BalanceLineCauseKind.offsetChanged:
         return card(

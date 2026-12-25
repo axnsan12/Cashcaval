@@ -8,6 +8,7 @@ import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/slateKeys.dart';
+import 'package:budget/struct/external/slateStretch.dart';
 import 'package:budget/struct/external/statementRates.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show compute;
@@ -134,12 +135,14 @@ class MatchRunResult {
 
 // Loads the inputs of one account. Returns null when the account or its wallet is gone. Leaves out the
 // external transactions that the account's clean slate holds; `balances` is its balance check when the
-// caller has it.
+// caller has it. `only` limits the search to some external transactions, for which the engine then proposes
+// and never links.
 Future<MatchInput?> loadMatchInput(
   FinanceDatabase db,
   String accountPk, {
   DateTime? now,
   BalanceCheckData? balances,
+  Set<String>? only,
 }) async {
   DateTime today = _day(now ?? DateTime.now());
   ExternalAccount? account = await db.externalAccountsDao.getAccount(accountPk);
@@ -149,6 +152,7 @@ Future<MatchInput?> loadMatchInput(
   balances ??= await loadBalanceCheck(db, account, now: now);
   Set<String> beforeSlate = balances.reconciler.lines.beforeSlate;
   BalanceRowInput? slate = balances.input.slate;
+  bool leftOut(String pk) => beforeSlate.contains(pk) || !(only?.contains(pk) ?? true);
 
   Map<String, ExternalMatchDecision> decisions = {
     for (ExternalMatchDecision d in await (db.select(db.externalMatchDecisions)
@@ -163,7 +167,7 @@ Future<MatchInput?> loadMatchInput(
   List<MatchExternal> externals = [
     for (ExternalTransaction x in all)
       if (x.status != ExternalRowStatus.voided &&
-          !beforeSlate.contains(x.externalTransactionPk) &&
+          !leftOut(x.externalTransactionPk) &&
           !decisionSettles(decisions[x.externalTransactionPk]))
         MatchExternal(
           pk: x.externalTransactionPk,
@@ -193,7 +197,7 @@ Future<MatchInput?> loadMatchInput(
     pk: accountPk,
     walletPk: wallet.walletPk,
     currency: wallet.currency ?? account.currency,
-    autoLink: account.autoLink,
+    autoLink: account.autoLink && only == null,
     decimals: wallet.decimals,
   );
   if (externals.isEmpty) {
@@ -212,11 +216,10 @@ Future<MatchInput?> loadMatchInput(
   if (to.isAfter(tomorrowEnd)) to = tomorrowEnd;
 
   // Cashcaval entries that other external transactions link stay out; this account's automatic links
-  // go through pass 0 instead, apart from those before the clean slate, which keep their entries.
+  // go through pass 0 instead, apart from those of the rows left out, which keep their entries.
   Set<String> linked = await linkedEntryKeys(db, exceptAccountPk: accountPk);
-  for (String pk in beforeSlate) {
-    EffectiveLink? link = balances.linkState.links[pk];
-    if (link != null) linked.add(link.key);
+  for (MapEntry<String, EffectiveLink> link in balances.linkState.links.entries) {
+    if (leftOut(link.key)) linked.add(link.value.key);
   }
   for (MapEntry<String, ExternalMatchDecision> d in decisions.entries) {
     if (d.value.entryRef != null &&
@@ -403,6 +406,41 @@ MatchOutcome _outcomeOf(ExternalMatch m) => MatchOutcome(
       reason: m.reason,
     );
 
+// Runs the engine, for many external transactions on a background isolate. On the web, compute runs in place.
+Future<Map<String, MatchOutcome>> _run(MatchInput input) async =>
+    input.externals.length > matchingIsolateThreshold
+        ? await compute(runMatching, input)
+        : runMatching(input);
+
+// Returns what the engine proposes for the external transactions of a stretch before a clean slate that
+// nothing links yet, by their keys. Writes nothing: the match run leaves these rows alone, and only the user
+// links them.
+Future<Map<String, ExternalMatch>> proposalsFor(FinanceDatabase db, SlateStretch stretch) async {
+  String accountPk = stretch.data.account.externalAccountPk;
+  MatchInput? input = await loadMatchInput(
+    db,
+    accountPk,
+    balances: stretch.data,
+    only: stretch.rows.difference(stretch.data.linkState.links.keys.toSet()),
+  );
+  if (input == null) return const {};
+  return {
+    for (MapEntry<String, MatchOutcome> o in (await _run(input)).entries)
+      if (o.value.kind.isSuggestion)
+        o.key: ExternalMatch(
+          externalTransactionFk: o.key,
+          externalAccountFk: accountPk,
+          kind: o.value.kind,
+          entryRef: o.value.entryKey == null ? null : entryRefOfKey(o.value.entryKey!),
+          entryRefs: o.value.entryKeys,
+          groupId: o.value.groupId,
+          pass: o.value.pass,
+          cost: o.value.cost,
+          reason: o.value.reason,
+        ),
+  };
+}
+
 // Runs the engine for one account and writes the rows that changed, then keeps the statement rates
 // of automatic links and the balance corrections of the clean slates in step. Returns what it wrote.
 Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountPk,
@@ -413,10 +451,7 @@ Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountP
   MatchInput? input = await loadMatchInput(db, accountPk, now: now, balances: balances);
   if (input == null) return const MatchRunResult(writes: 0, changedExternals: {});
   Set<String> beforeSlate = balances.reconciler.lines.beforeSlate;
-  // compute runs on a background isolate where there are isolates, and in place on the web.
-  Map<String, MatchOutcome> outcomes = input.externals.length > matchingIsolateThreshold
-      ? await compute(runMatching, input)
-      : runMatching(input);
+  Map<String, MatchOutcome> outcomes = await _run(input);
   Map<String, ExternalMatch> stored = {
     for (ExternalMatch m in await (db.select(db.externalMatches)
           ..where((m) => m.externalAccountFk.equals(accountPk)))

@@ -186,6 +186,9 @@ class SlateOutcome {
   final int checkedRows;
   final int checkedBalances;
   final int checkedDiffering;
+
+  // Whether the Cashcaval account changes with it.
+  bool changesAccount(BalanceCheckData data) => data.reconciler.minorOf(accountAfter - accountBefore) != 0;
 }
 
 // Works out what saving `slate` would do. `editing` is the key of the clean slate that it replaces.
@@ -216,6 +219,58 @@ SlateOutcome previewSlateDelete(BalanceCheckData data, String key) {
     now: data.now,
   );
   return _outcome(data, then, key);
+}
+
+// What a clean slate leaves behind when the user removes it and its balance stays: null when the balance that it
+// was made from is still there and shows again, and otherwise the same balance without the clean slate. It keeps
+// its type, which tells what it holds, so the other lines stay as they are.
+BalanceRowInput? _balanceLeft(BalanceCheckData data, BalanceRowInput slate) {
+  ShownBalance shown = data.input.shown;
+  // The database keeps whole seconds.
+  int moment(BalanceRowInput b) => b.time.millisecondsSinceEpoch ~/ 1000;
+  bool same(BalanceRowInput b) =>
+      !b.cleanSlate &&
+      moment(b) == moment(slate) &&
+      data.reconciler.agrees(shown.balanceOf(b), shown.balanceOf(slate));
+  if (data.input.balances.any(same)) return null;
+  return BalanceRowInput(
+    key: slate.key,
+    type: slate.type,
+    amount: slate.amount,
+    referenceDate: slate.referenceDate,
+    enteredByUser: true,
+  );
+}
+
+// Whether a clean slate has a balance of the bank's, which can stay without it.
+bool hasBankBalance(BalanceRowInput slate) => !slate.startOnly && !slate.ofCashcaval;
+
+// Works out what removing the clean slate `key` would do when its balance stays.
+SlateOutcome previewSlateRemoval(BalanceCheckData data, String key) {
+  BalanceRowInput slate = data.input.balances.firstWhere((b) => b.key == key);
+  if (!hasBankBalance(slate)) return previewSlateDelete(data, key);
+  BalanceReconciler then = BalanceReconciler(
+    data.input.copyWith(balances: [
+      for (BalanceRowInput b in data.input.balances)
+        if (b.key != key) b,
+      ?_balanceLeft(data, slate),
+    ]),
+    now: data.now,
+  );
+  return _outcome(data, then, key);
+}
+
+// Removes a clean slate with its balance correction. Its balance stays (§7.9.5): as the one that it was made
+// from, with the source that reported it, or else as one of the user's.
+Future<void> removeSlate(FinanceDatabase db, BalanceCheckData data, String key) async {
+  ExternalBalance? stored = await db.externalAccountsDao.getBalance(key);
+  if (stored == null || !stored.cleanSlate) return;
+  BalanceRowInput slate = balanceRowOf(stored);
+  if (hasBankBalance(slate) && _balanceLeft(data, slate) != null) {
+    await db.externalAccountsDao.slateToBalance(key);
+  } else {
+    await db.externalAccountsDao.deleteSlate(key);
+  }
 }
 
 SlateOutcome _outcome(BalanceCheckData data, BalanceReconciler then, String key) {

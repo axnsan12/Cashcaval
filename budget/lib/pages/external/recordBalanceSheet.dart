@@ -53,8 +53,8 @@ double? parseTypedAmount(String text) {
   return negative ? -value : value;
 }
 
-// Opens Record Balance for a new reading, or for `reading` to change its value or time or to delete
-// it.
+// Opens Record Balance for a new reading, or for `reading`, a balance that the user entered, to change its
+// value or time or to delete it.
 Future<void> openRecordBalanceSheet(
   BuildContext context,
   ExternalAccount account, {
@@ -80,7 +80,8 @@ class RecordBalanceSheet extends StatefulWidget {
   const RecordBalanceSheet({required this.data, this.reading, super.key});
 
   final BalanceCheckData data;
-  // The reading to change. Null for a new one.
+  // The balance to change. Null for a new reading. One that was a clean slate may be of another type, which it
+  // keeps: the bank's own amount for the end of a day, and not what the app shows.
   final ExternalBalance? reading;
 
   @override
@@ -100,6 +101,11 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
 
   ExternalAccount get account => data.account;
   ShownBalance get shown => data.input.shown;
+  ExternalBalanceType get type => widget.reading?.type ?? ExternalBalanceType.reading;
+  bool get isReading => type == ExternalBalanceType.reading;
+  // Whether it stands for the end of a day.
+  bool get wholeDay => isDayBalance(type);
+  String get when => wholeDay ? "balance-end-of-day".tr(args: [balanceDayText(time)]) : balanceTimeText(time);
 
   static DateTime _thisMinute() {
     DateTime now = DateTime.now();
@@ -126,10 +132,9 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
     super.dispose();
   }
 
-  // Whether the account converts readings: its app shows something other than the balance.
+  // Whether the account converts the value: its app shows something other than the balance.
   bool get readingIsShown =>
-      shown.mode != ExternalShownBalanceMode.balance &&
-      shown.isShownType(ExternalBalanceType.reading);
+      shown.mode != ExternalShownBalanceMode.balance && shown.isShownType(type);
 
   bool get convertsTyped => readingIsShown && shownAs == shown.mode;
 
@@ -142,13 +147,14 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
 
   BalanceRowInput rowFor(double value) => BalanceRowInput(
         key: widget.reading?.externalBalancePk ?? "new-reading",
-        type: ExternalBalanceType.reading,
+        type: type,
         amount: storedAmount(value),
         referenceDate: time,
         enteredByUser: true,
       );
 
   String fieldLabel() {
+    if (!isReading) return balanceTypeName(type);
     if (!convertsTyped) return "balance-field-balance".tr();
     return shown.mode == ExternalShownBalanceMode.availableCredit
         ? "balance-field-available".tr()
@@ -162,6 +168,11 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
       };
 
   Future<void> pickTime() async {
+    if (wholeDay) {
+      DateTime? day = await showCustomDatePicker(context, time);
+      if (day != null && mounted) setState(() => time = slateTimeOn(day));
+      return;
+    }
     DateTime? picked = await selectDateAndTimeSequence(context, time);
     if (picked == null || !mounted) return;
     DateTime now = _thisMinute();
@@ -171,6 +182,7 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
   // Whether the value looks typed in the wrong form: available credit below zero, a balance further
   // from Cashcaval than the offset itself, or a card balance with the other sign than Cashcaval's.
   bool looksWrong(double value, BalancePoint point) {
+    if (!isReading) return false;
     if (convertsTyped) {
       double offset = shown.offsetAt(time);
       if (shown.mode == ExternalShownBalanceMode.availableCredit && value < 0) return true;
@@ -236,6 +248,7 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
       accountPk: account.externalAccountPk,
       amount: storedAmount(value),
       referenceDate: time,
+      type: type,
     );
     if (mounted) popRoute(context);
   }
@@ -245,7 +258,7 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
     if (reading == null) return;
     DeletePopupAction? action = await openDeletePopup(
       context,
-      title: "balance-delete-reading-title".tr(),
+      title: (isReading ? "balance-delete-reading-title" : "balance-delete-title").tr(),
       description: "balance-delete-reading-description".tr(),
     );
     if (action != DeletePopupAction.Delete || !mounted) return;
@@ -257,8 +270,10 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
   Widget build(BuildContext context) {
     double? value = typed;
     return PopupFramework(
-      title: widget.reading == null ? "balance-record".tr() : "balance-edit-reading".tr(),
-      subtitle: "balance-record-subtitle".tr(),
+      title: widget.reading == null
+          ? "balance-record".tr()
+          : (isReading ? "balance-edit-reading" : "balance-line-change").tr(),
+      subtitle: isReading ? "balance-record-subtitle".tr() : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -280,7 +295,7 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
               ExternalSheetChip(
                 key: const ValueKey("balance-reading-time"),
                 icon: externalIcon(Icons.schedule_outlined, Icons.schedule_rounded),
-                label: balanceTimeText(time),
+                label: when,
                 onTap: pickTime,
               ),
               if (readingIsShown)
@@ -322,7 +337,7 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
               ),
               Button(
                 key: const ValueKey("balance-reading-save"),
-                label: "balance-save-reading".tr(),
+                label: (isReading ? "balance-save-reading" : "save").tr(),
                 expandedLayout: true,
                 disabled: value == null,
                 onTap: save,
@@ -333,7 +348,7 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
             SizedBox(height: 8),
             Button(
               key: const ValueKey("balance-reading-delete"),
-              label: "balance-delete-reading".tr(),
+              label: (isReading ? "balance-delete-reading" : "delete").tr(),
               expandedLayout: true,
               color: Theme.of(context).colorScheme.errorContainer,
               textColor: Theme.of(context).colorScheme.onErrorContainer,
@@ -393,7 +408,7 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
             bold: true,
           ),
           BalanceValueRow(
-            label: "balance-cashcaval-at-time".tr(args: [balanceTimeText(time)]),
+            label: "balance-cashcaval-at-time".tr(args: [when]),
             value: balanceMoney(context, account, point.cashcaval),
           ),
           Divider(height: 14),

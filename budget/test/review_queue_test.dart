@@ -10,6 +10,7 @@ import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/notificationRuntime.dart' show newRowNotifier;
 import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/struct/external/slateHints.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -141,6 +142,7 @@ void main() {
   testWidgets('Ignore everything before a date sets a clean slate and ignores the row',
       (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
+    appStateSettings[slateIntroSeenSetting] = true;
     await dbWork(tester, () async {
       await f.statement(
         [

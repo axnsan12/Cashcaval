@@ -5,6 +5,7 @@ import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAcco
 import 'package:budget/struct/external/merge.dart' show dayGap;
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/slateStretch.dart';
 import 'package:budget/struct/external/statementRates.dart' show linkOf;
 
 // Transactions that the user inserts into an external account by hand (docs/features/external-accounts.md
@@ -105,16 +106,21 @@ List<ExternalTransaction> alreadyListed(
 // Returns the transaction that a line needs to match its balance: its amount, and a date between the two
 // balances. The date is the last day that lies wholly between them, or without one the middle of the time
 // between them.
-TypedTransaction missingFrom(BalanceLine line) {
-  DateTime start = line.previous!.time;
-  DateTime end = line.time;
-  int last = dayNumber(end) - (line.row.wholeDay ? 0 : 1);
-  bool dayBetween = last > dayNumber(start);
+TypedTransaction missingFrom(BalanceLine line) =>
+    _between(line.previous!.time, line.row, amount: -line.gap);
+
+// Returns where a transaction starts that the user inserts into the stretch before a clean slate when no balance
+// tells what is missing: without an amount, on a day of the stretch.
+TypedTransaction insertedInto(SlateStretch stretch) => _between(stretch.start?.time, stretch.slate.row);
+
+TypedTransaction _between(DateTime? start, BalanceRowInput end, {double amount = 0}) {
+  int last = dayNumber(end.time) - (end.wholeDay ? 0 : 1);
+  bool dayBetween = start == null || last > dayNumber(start);
   return TypedTransaction(
-    amount: -line.gap,
+    amount: amount,
     date: dayBetween
-        ? DateTime(end.year, end.month, end.day - (line.row.wholeDay ? 0 : 1))
-        : start.add(end.difference(start) ~/ 2),
+        ? DateTime(end.time.year, end.time.month, end.time.day - (end.wholeDay ? 0 : 1))
+        : start.add(end.time.difference(start) ~/ 2),
     timeKnown: !dayBetween,
   );
 }

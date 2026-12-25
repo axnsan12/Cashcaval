@@ -10,7 +10,7 @@ code comments also call them plans, as in "rename plan §6.1".
 | Composite transactions (items, quantities, transfer items, receipt scan) | [composite-transactions.md](composite-transactions.md) | 17 screens |
 | Linked transactions (refunds, cashback, reimbursements; the Deposits category) | [linked-transactions.md](linked-transactions.md) | 8 screens |
 | Historical exchange rates | [historical-exchange-rates.md](historical-exchange-rates.md) | 9 screens |
-| External accounts (statements, balance readings, notifications, Enable Banking, app scan, other APIs) | [external-accounts.md](external-accounts.md) | 60 screens |
+| External accounts (statements, balance readings, notifications, Enable Banking, app scan, other APIs) | [external-accounts.md](external-accounts.md) | 66 screens |
 | Merchant rename rules | [merchant-rename-rules.md](merchant-rename-rules.md) | 12 screens |
 | Tags and people (tag picker for hundreds of tags, `#` and `@` read from the notes, People, searchable lists behind long chip rows) | [tags-and-people.md](tags-and-people.md) | 42 screens |
 | Backup and sync (data settings in synced tables, visible cloud backups, tiered retention, safety snapshots) | [backup-and-sync.md](backup-and-sync.md) | — |

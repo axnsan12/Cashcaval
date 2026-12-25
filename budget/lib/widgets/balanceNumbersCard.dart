@@ -1,9 +1,12 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/external/balanceLineRow.dart' show slateBlue;
+import 'package:budget/pages/external/cleanSlateSheet.dart' show slateWhenText;
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/slateStretch.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -114,14 +117,18 @@ class LinkedAccountName extends StatelessWidget {
 class BalanceNumbersCard extends StatelessWidget {
   const BalanceNumbersCard({
     required this.data,
-    required this.onRecordBalance,
+    this.stretch,
+    this.onRecordBalance,
     this.onTap,
     super.key,
   });
 
   final BalanceCheckData data;
+  // The stretch before a clean slate that `data` is about (EA-65). The clean slate then takes the place of
+  // Expected balance, and its correction the place of the difference.
+  final SlateStretch? stretch;
   // Opens Record Balance, from the date of an old balance.
-  final VoidCallback onRecordBalance;
+  final VoidCallback? onRecordBalance;
   final VoidCallback? onTap;
 
   @override
@@ -173,8 +180,10 @@ class BalanceNumbersCard extends StatelessWidget {
           textColor: faint,
         );
 
+    // What comes from before a start without a balance can't be explained here, so it is no warning.
     bool warn = basis != null &&
-        (check.kind == BalanceCheckKind.difference || !check.transactionsMatch);
+        (check.kind == BalanceCheckKind.difference || !check.transactionsMatch) &&
+        !(stretch?.explained ?? false);
     Color border = check.allMatch
         ? green
         : warn
@@ -209,8 +218,11 @@ class BalanceNumbersCard extends StatelessWidget {
             ],
           ),
           _NumberRow(
-            icon: icon(externalIcon(
-                Icons.account_balance_outlined, Icons.account_balance_rounded)),
+            icon: stretch != null
+                ? icon(externalIcon(Icons.flag_outlined, Icons.flag_rounded),
+                    color: slateBlue(context))
+                : icon(externalIcon(
+                    Icons.account_balance_outlined, Icons.account_balance_rounded)),
             lines: [
               _NumberLine(
                 // The date goes under the label where both don't fit, and the amount stays beside the label.
@@ -219,7 +231,7 @@ class BalanceNumbersCard extends StatelessWidget {
                   spacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    name("balance-expected".tr()),
+                    name((stretch != null ? "clean-slate" : "balance-expected").tr()),
                     if (basis != null) _date(context, basis, grey, amber),
                   ],
                 ),
@@ -289,7 +301,7 @@ class BalanceNumbersCard extends StatelessWidget {
 
   // When the last balance was true. An old one is amber, and a tap on it records a new one.
   Widget _date(BuildContext context, BalanceRowInput basis, Color grey, Color amber) {
-    bool old = data.now.difference(basis.time) > balanceFreshFor;
+    bool old = stretch == null && data.now.difference(basis.time) > balanceFreshFor;
     Widget date = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -304,7 +316,7 @@ class BalanceNumbersCard extends StatelessWidget {
         Flexible(
           child: TextFont(
             key: const ValueKey("balance-card-date"),
-            text: balanceWhenText(basis),
+            text: stretch != null ? slateWhenText(stretch!.slate.row) : balanceWhenText(basis),
             fontSize: 13,
             maxLines: 2,
             textColor: old ? amber : grey,
@@ -339,6 +351,17 @@ class BalanceNumbersCard extends StatelessWidget {
         );
     Widget mark(IconData data, Color color) =>
         Icon(data, size: MediaQuery.textScalerOf(context).scale(20), color: color);
+    if (stretch != null) {
+      return check.allMatch
+          ? [
+              _NumberRow(
+                icon: mark(
+                    externalIcon(Icons.check_circle_outlined, Icons.check_circle_rounded), green),
+                lines: [_NumberLine(label: label("slate-nothing-left".tr(), green))],
+              ),
+            ]
+          : [_correction(context, stretch!, label, small, amber: amber, grey: grey)];
+    }
     switch (check.kind) {
       case BalanceCheckKind.cantCheck:
         return [
@@ -379,6 +402,46 @@ class BalanceNumbersCard extends StatelessWidget {
           ),
         ];
     }
+  }
+
+  // The correction of the clean slate, and the part of it from before a start without a balance. Grey when it
+  // is 0, or when the transactions of the stretch can't explain more of it.
+  Widget _correction(
+    BuildContext context,
+    SlateStretch stretch,
+    Widget Function(String text, Color color) label,
+    TextFont Function(String key, String text) small, {
+    required Color amber,
+    required Color grey,
+  }) {
+    String money(double amount) => externalAmountText(context, amount, account: data.account);
+    bool open = data.reconciler.minorOf(stretch.correction - stretch.beforeStart) != 0;
+    Color color = open ? amber : grey;
+    return _NumberRow(
+      lines: [
+        _NumberLine(
+          label: label("slate-correction-label".tr(), color),
+          value: TextFont(
+            key: const ValueKey("balance-card-difference"),
+            text: money(stretch.correction),
+            fontSize: _labelSize,
+            maxLines: 2,
+            textAlign: TextAlign.end,
+            fontWeight: FontWeight.bold,
+            textColor: color,
+          ),
+        ),
+        if (stretch.beforeStart != 0)
+          _NumberLine(
+            label: small(
+              "balance-card-before-start",
+              money(stretch.beforeStart) +
+                  " " +
+                  "slate-before-start".tr(args: [balanceDayText(stretch.start!.time)]),
+            ),
+          ),
+      ],
+    );
   }
 }
 

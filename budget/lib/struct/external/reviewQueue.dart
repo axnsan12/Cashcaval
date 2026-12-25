@@ -8,8 +8,10 @@ import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason, autoLinkSimilarity;
+import 'package:budget/struct/external/matchRunner.dart' show proposalsFor;
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/slateStretch.dart';
 import 'package:budget/struct/external/statementRates.dart';
 import 'package:budget/struct/renameRules.dart' show looksLikePerson;
 import 'package:drift/drift.dart';
@@ -100,14 +102,21 @@ class ReviewQueue {
     required this.conflicts,
     required this.matched,
     required this.balances,
+    required this.covers,
+    this.stretch,
   });
   final AccountLinkState state;
-  // The account's balance check, which the queue reads to leave out the rows before the clean slate.
+  // The account's balance check, which the queue reads to leave out the rows before the clean slate. For the
+  // stretch before a clean slate, the check as of that clean slate.
   final BalanceCheckData balances;
+  // Whether the queue is about an external transaction of the account.
+  final bool Function(String externalTransactionPk) covers;
+  // The stretch before a clean slate that the queue is about. Null for what comes after the clean slate.
+  final SlateStretch? stretch;
   final List<SuggestionCard> suggested;
   final List<ReviewRow> unmatched;
   final List<ConflictCard> conflicts;
-  // Automatic links of the last 14 days, newest first.
+  // Automatic links of the last 14 days, newest first. In a stretch before a clean slate, all of them.
   final List<(ReviewRow, ReviewEntry)> matched;
 
   int get suggestedCount => suggested.fold(0, (n, card) => n + card.rows.length);
@@ -308,18 +317,66 @@ Future<Map<String, ExternalTransaction>> _transferLegsOf(
   };
 }
 
-// Loads the queue of an account, without the rows that its clean slate holds. The number of queries is fixed: it doesn't grow with the account's
-// external transactions or with the Cashcaval transactions near them.
+// Loads the queue of an account, without the rows that its clean slate holds. The number of queries is
+// fixed: it doesn't grow with the account's external transactions or with the Cashcaval transactions near
+// them.
 Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account, {DateTime? now}) async {
   now ??= DateTime.now();
   AccountLinkState state = await loadLinkState(db, account);
+  BalanceCheckData balances = await loadBalanceCheck(db, account, now: now, linkState: state);
+  Set<String> beforeSlate = balances.reconciler.lines.beforeSlate;
+  return _queueOf(
+    db,
+    account,
+    state,
+    balances,
+    covers: (pk) => !beforeSlate.contains(pk),
+    matchedSince: now.subtract(matchedWindow),
+  );
+}
+
+// Loads the queue of the stretch before the clean slate `slateKey` (§7.9.9). Null when that clean slate is
+// gone or has no balance.
+Future<ReviewQueue?> loadStretchQueue(
+  FinanceDatabase db,
+  ExternalAccount account,
+  String slateKey, {
+  DateTime? now,
+}) async {
+  AccountLinkState state = await loadLinkState(db, account);
+  SlateStretch? stretch =
+      stretchBefore(await loadBalanceCheck(db, account, now: now, linkState: state), slateKey);
+  if (stretch == null) return null;
+  // What was stored for these rows dates from before the clean slate.
+  Map<String, ExternalMatch> matches = {
+    for (MapEntry<String, ExternalMatch> m in state.matches.entries)
+      if (!stretch.rows.contains(m.key) || state.links.containsKey(m.key)) m.key: m.value,
+    ...await proposalsFor(db, stretch),
+  };
+  return _queueOf(
+    db,
+    account,
+    state.withMatches(matches),
+    stretch.data,
+    covers: stretch.rows.contains,
+    stretch: stretch,
+  );
+}
+
+Future<ReviewQueue> _queueOf(
+  FinanceDatabase db,
+  ExternalAccount account,
+  AccountLinkState state,
+  BalanceCheckData balances, {
+  required bool Function(String externalTransactionPk) covers,
+  DateTime? matchedSince,
+  SlateStretch? stretch,
+}) async {
   Map<String, TransactionWallet> wallets = {
     for (TransactionWallet w in await db.select(db.wallets).get()) w.walletPk: w,
   };
   int decimals = wallets[account.walletFk]?.decimals ?? 2;
   double unit = 0.5 / pow(10, decimals);
-  BalanceCheckData balances = await loadBalanceCheck(db, account, now: now, linkState: state);
-  Set<String> beforeSlate = balances.reconciler.lines.beforeSlate;
 
   Map<String, ExternalSourceRow> primary = {
     for (ExternalSourceRow r in await (db.select(db.externalSourceRows)
@@ -342,7 +399,7 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
 
   List<ExternalTransaction> current = [
     for (ExternalTransaction x in state.transactions.values)
-      if (x.status != ExternalRowStatus.voided && !beforeSlate.contains(x.externalTransactionPk)) x,
+      if (x.status != ExternalRowStatus.voided && covers(x.externalTransactionPk)) x,
   ]..sort((a, b) {
       int byDate = b.eventDate.compareTo(a.eventDate);
       return byDate != 0 ? byDate : a.externalTransactionPk.compareTo(b.externalTransactionPk);
@@ -405,7 +462,7 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
   }
   // Group doesn't add up: several external transactions link one entry and their sum differs.
   for (MapEntry<String, List<String>> e in state.externalsByEntry.entries) {
-    if (e.value.length < 2 || e.value.every(beforeSlate.contains)) continue;
+    if (e.value.length < 2 || !e.value.any(covers)) continue;
     ReviewEntry? entry = entries.of(entryRefOfKey(e.key));
     if (entry == null) continue;
     List<ReviewRow> rows = [for (String pk in e.value) rowOf(state.transactions[pk]!)];
@@ -476,14 +533,13 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
   }
   suggested.sort((a, b) => b.row.x.eventDate.compareTo(a.row.x.eventDate));
 
-  // Matched: automatic links made in the last 14 days, newest first.
+  // Matched: automatic links made since `matchedSince`, newest first.
   List<(ReviewRow, ReviewEntry)> matched = [];
-  DateTime since = now.subtract(matchedWindow);
   for (ExternalTransaction x in current) {
     ReviewRow row = rowOf(x);
     if (row.link?.origin != LinkOrigin.automatic) continue;
     DateTime? when = row.match?.dateTimeModified;
-    if (when == null || when.isBefore(since)) continue;
+    if (when == null || (matchedSince != null && when.isBefore(matchedSince))) continue;
     ReviewEntry? entry = entries.of(row.link!.ref);
     if (entry != null) matched.add((row, entry));
   }
@@ -497,6 +553,8 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
     conflicts: conflicts,
     matched: matched,
     balances: balances,
+    covers: covers,
+    stretch: stretch,
   );
 }
 

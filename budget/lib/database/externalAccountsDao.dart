@@ -613,6 +613,7 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
     required String accountPk,
     required double amount,
     required DateTime referenceDate,
+    ExternalBalanceType type = ExternalBalanceType.reading,
   }) async {
     String pk = balancePk ?? uuid.v4();
     await into(externalBalances).insertOnConflictUpdate(
@@ -620,7 +621,7 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
         externalBalancePk: Value(pk),
         externalAccountFk: accountPk,
         externalSourceFk: const Value(null),
-        type: ExternalBalanceType.reading,
+        type: type,
         amount: amount,
         referenceDate: referenceDate,
         enteredByUser: const Value(true),
@@ -696,6 +697,18 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
   // Deletes a clean slate and its balance correction, each with a delete log.
   Future<void> deleteSlate(String balancePk) => transaction(() async {
         await _deleteBalance(balancePk);
+        await db.deleteTransaction(correctionKey(balancePk), keepSlate: true);
+      });
+
+  // Turns a clean slate into an ordinary balance of the user's, of the same type and amount, and deletes its
+  // balance correction.
+  Future<void> slateToBalance(String balancePk) => transaction(() async {
+        await (update(externalBalances)..where((b) => b.externalBalancePk.equals(balancePk))).write(
+          ExternalBalancesCompanion(
+            cleanSlate: const Value(false),
+            dateTimeModified: Value(DateTime.now()),
+          ),
+        );
         await db.deleteTransaction(correctionKey(balancePk), keepSlate: true);
       });
 

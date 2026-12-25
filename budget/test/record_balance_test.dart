@@ -7,6 +7,8 @@ import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/external/recordBalanceSheet.dart';
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/slateHints.dart';
+import 'package:budget/struct/settings.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -234,6 +236,53 @@ void main() {
     expect(readingRow, findsNothing);
   });
 
+  // One that was a clean slate for an earlier day. The bank's amount has no limit in it, although the app shows
+  // the available credit.
+  testWidgets('a balance for the end of a day keeps its kind when it is changed', (tester) async {
+    phoneScreen(tester, width: 360, height: 2400);
+    await seed(tester);
+    late String pk;
+    DateTime end = slateTimeOn(daysAgo(7));
+    await run(tester, () async {
+      pk = await db.externalAccountsDao.saveReading(
+        accountPk: account.externalAccountPk,
+        amount: -1000,
+        referenceDate: end,
+        type: ExternalBalanceType.closingBooked,
+      );
+    });
+    await pumpAndOpen(
+      tester,
+      (context) => pushRoute(
+        context,
+        BalanceHistoryPage(externalAccountPk: account.externalAccountPk),
+      ),
+      textScale: 1.3,
+    );
+    Finder row = find.byKey(ValueKey("balance-history-" + pk));
+    expect(find.descendant(of: row, matching: find.text("You")), findsOneWidget);
+    expect(find.descendant(of: row, matching: find.textContaining("1,000.00")), findsWidgets);
+    await tester.tap(row);
+    await settle(tester);
+    expect(find.text("Booked balance"), findsWidgets);
+    expect(find.text("Your reading"), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey("balance-line-change")));
+    await settle(tester);
+    expect(find.text("Available credit in the app"), findsNothing);
+    expect(find.byKey(const ValueKey("balance-reading-shown-as")), findsNothing);
+    expect(find.descendant(of: valueField(), matching: find.textContaining("1000")), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.enterText(valueField(), "-990");
+    await settle(tester);
+    await tapInSheet(tester, find.byKey(const ValueKey("balance-reading-save")));
+    ExternalBalance saved = (await run(tester, readings)).single;
+    expect(
+      [saved.externalBalancePk, saved.type, saved.amount, saved.referenceDate, saved.cleanSlate],
+      [pk, ExternalBalanceType.closingBooked, -990.0, end, false],
+    );
+  });
+
   Future<void> openAccountPage(WidgetTester tester, {double textScale = 1}) async {
     await run(
       tester,
@@ -272,6 +321,7 @@ void main() {
   testWidgets('the check names the card fee and offers a clean slate', (tester) async {
     phoneScreen(tester, height: 2400);
     await seed(tester);
+    appStateSettings[slateIntroSeenSetting] = true;
     await openAccountPage(tester);
     Finder card = find.byKey(const ValueKey("balance-check-card"));
     expect(find.descendant(of: card, matching: find.text("Difference")), findsOneWidget);

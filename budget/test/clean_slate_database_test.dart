@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/cleanSlates.dart';
 import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/external/reconcile.dart';
@@ -146,6 +147,118 @@ void main() {
       await f.run();
       await f.db.externalAccountsDao.deleteSlate(slate);
       expect(await correction(slate), isNull);
+    });
+
+    group("removed with its balance kept,", () {
+      Future<void> remove(String slate) async {
+        await removeSlate(f.db, await loadBalanceCheck(f.db, f.account, now: dec(20)), slate);
+        await f.run();
+        expect(await correction(slate), isNull);
+      }
+
+      // The balances but the start of the account: key, type, amount, time, source and whether the user entered it.
+      Future<List<Object?>> stored() async => [
+            for (ExternalBalance b in await f.db.select(f.db.externalBalances).get())
+              if (b.externalBalancePk != firstSlateKey(f.accountPk))
+                [
+                  b.externalBalancePk,
+                  b.type,
+                  b.amount,
+                  b.referenceDate,
+                  b.externalSourceFk,
+                  b.enteredByUser,
+                  b.cleanSlate,
+                ],
+          ];
+
+      test("a clean slate that the user typed becomes a reading of theirs", () async {
+        await f.cashcaval("opening", "Opening", 500, dec(1));
+        String slate = await setSlate(450, dec(5, 9));
+        await f.run();
+        expect(await account(), 450);
+        await remove(slate);
+        expect(await stored(), [
+          [slate, ExternalBalanceType.reading, 450, dec(5, 9), null, true, false],
+        ]);
+        // The account is what its transactions come to, and the balance tells the difference.
+        expect(await account(), 500);
+        expect((await loadBalanceCheck(f.db, f.account, now: dec(20))).check.difference, -50);
+      });
+
+      test("the balance that it was made from shows again, with its source", () async {
+        await f.db.externalAccountsDao.saveSourceBalance(
+          accountPk: f.accountPk,
+          sourcePk: f.notifications.externalSourcePk,
+          type: ExternalBalanceType.interimAvailable,
+          amount: 450,
+          referenceDate: dec(5, 9),
+        );
+        List<Object?> before = await stored();
+        // As "Clean slate from here" on the line of that balance saves it.
+        String slate =
+            await setSlate(450, dec(5, 9), type: ExternalBalanceType.interimAvailable);
+        await f.run();
+        expect(await stored(), hasLength(2));
+        await remove(slate);
+        expect(await stored(), before);
+      });
+
+      test("a balance for the end of a day stays one, also where the app shows available credit", () async {
+        // The bank's own amount has no limit in it, unlike what the app shows.
+        await f.db.externalAccountsDao.updateAccount(
+            f.account.copyWith(shownBalanceMode: ExternalShownBalanceMode.availableCredit));
+        await f.db.externalAccountsDao.saveOffset(
+            accountPk: f.accountPk, effectiveFrom: DateTime(2026, 10, 1), amount: 5000);
+        f.account = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
+        DateTime end = DateTime(2026, 12, 5, 23, 59, 59);
+        String slate = await setSlate(-1284.60, end, type: ExternalBalanceType.closingBooked);
+        await remove(slate);
+        expect(await stored(), [
+          [slate, ExternalBalanceType.closingBooked, -1284.60, end, null, true, false],
+        ]);
+        BalanceCheckData data = await loadBalanceCheck(f.db, f.account, now: dec(20));
+        expect(data.reconciler.lines.last!.balance, closeTo(-1284.60, 1e-9));
+      });
+
+      // The bank books a payment of Dec 4 on Dec 7, so its balance for the end of Dec 5 doesn't have it. What
+      // the app shows may.
+      for (bool appHoldsPending in [true, false]) {
+        test("the other lines stay, with a payment booked later (app holds pending: $appHoldsPending)", () async {
+          await f.db.externalAccountsDao
+              .updateAccount(f.account.copyWith(shownIncludesPending: appHoldsPending));
+          f.account = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
+          await f.cashcaval("opening", "Opening", 1000, DateTime(2026, 11, 1));
+          await f.cashcaval("shop", "Freshmart", -50, dec(2));
+          await f.cashcaval("late", "Booknook", -30, dec(4));
+          await f.statement([
+            MatchingFixture.row(dec(2, 0), -50, "FRESHMART", booked: dec(3, 0)),
+            MatchingFixture.row(dec(4, 0), -30, "BOOKNOOK", booked: dec(7, 0)),
+          ], DateTime(2026, 11, 20), dec(10, 0));
+          await setSlate(1000, dec(1, 9));
+          String slate = await setSlate(950, DateTime(2026, 12, 5, 23, 59, 59),
+              type: ExternalBalanceType.closingBooked);
+          await f.db.externalAccountsDao
+              .saveReading(accountPk: f.accountPk, amount: 920, referenceDate: dec(12, 9));
+          await f.run();
+          Future<List<(DateTime, double)>> lines() async => [
+                for (BalanceLine line
+                    in (await loadBalanceCheck(f.db, f.account, now: dec(20))).reconciler.lines.lines)
+                  (dayOfTime(line.time), line.gap),
+              ];
+          List<(DateTime, double)> before = await lines();
+          expect(before.map((l) => l.$2), everyElement(0));
+          await remove(slate);
+          expect(await lines(), before);
+          expect(await account(), 920);
+        });
+      }
+
+      test("one that took Cashcaval's own balance goes, because the bank never gave it", () async {
+        await f.cashcaval("opening", "Opening", 500, dec(1));
+        String slate = await setSlate(500, dec(5, 9), type: ExternalBalanceType.cashcaval);
+        await remove(slate);
+        expect(await stored(), isEmpty);
+      });
     });
 
     test("one that loses its balance loses its correction", () async {

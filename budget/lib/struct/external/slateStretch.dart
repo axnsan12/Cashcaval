@@ -1,0 +1,138 @@
+import 'package:budget/database/tables.dart' show ExternalBalanceType;
+import 'package:budget/struct/external/balanceLines.dart';
+import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/slateKeys.dart';
+
+// The stretch before a clean slate (docs/features/external-accounts.md §5.11 and §7.9.9): what lies between it
+// and the clean slate before it. The review of the older mismatches works on one stretch at a time, while the
+// clean slate stays in place. It is worked out from the account's balance check on each read, and nothing of it
+// is stored.
+
+class SlateStretch {
+  const SlateStretch({
+    required this.slate,
+    required this.start,
+    required this.data,
+    required this.rows,
+    required this.correction,
+    required this.beforeStart,
+  });
+
+  // The clean slate that ends the stretch.
+  final BalanceLine slate;
+  // The clean slate that it starts from. Null when there is none, and the stretch starts with the first
+  // external transaction.
+  final BalanceLine? start;
+  // The balance check as it was at `slate`, which counts here as an ordinary balance. Its difference is the
+  // correction.
+  final BalanceCheckData data;
+  // The keys of the external transactions in the stretch.
+  final Set<String> rows;
+  // The balance correction of `slate`: what no transaction explains.
+  final double correction;
+  // The part of the correction that comes from before a start without a balance, whose value is worked back.
+  // No transaction of the stretch can explain it.
+  final double beforeStart;
+
+  String get key => slate.row.key;
+
+  BalanceCheck get check => data.check;
+
+  // How many balances in the stretch don't match their transactions.
+  int get differing => data.reconciler.lines.differing.length;
+
+  // Whether the transactions of the stretch explain all that they can.
+  bool get explained =>
+      check.transactionsMatch &&
+      data.reconciler.minorOf(correction) == data.reconciler.minorOf(beforeStart);
+}
+
+// Returns the stretch that ends at the clean slate `slateKey`, or null when the account has no such clean slate
+// with a balance.
+SlateStretch? stretchBefore(BalanceCheckData data, String slateKey) {
+  BalanceReconciler reconciler = data.reconciler;
+  BalanceLine? slate = reconciler.lines.lines
+      .where((line) => line.row.key == slateKey && line.row.cleanSlate && !line.row.startOnly)
+      .firstOrNull;
+  if (slate == null) return null;
+  DateTime end = slate.time;
+  Map<String, Set<String>> bySlate = reconciler.lines.heldBySlates;
+  Set<String> held = bySlate[slateKey]!;
+  DateTime until(DateTime date) => date.isAfter(end) ? end : date;
+  // The database keeps whole seconds.
+  int moment(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
+  List<BalanceRowInput> older = [
+    for (BalanceRowInput b in data.input.balances)
+      if (b.cleanSlate ? compareSlates(b, slate.row) < 0 : moment(b.time) < moment(end)) b,
+  ];
+  Map<String, Set<String>> settled = {
+    slateKey: held,
+    for (BalanceRowInput b in older)
+      if (b.cleanSlate) b.key: ?bySlate[b.key],
+  };
+  Map<String, double> corrections = reconciler.slateCorrections();
+  BalanceCheckInput input = BalanceCheckInput(
+    shown: data.input.shown,
+    decimals: data.input.decimals,
+    card: data.input.card,
+    balances: [
+      ...older,
+      BalanceRowInput(
+        key: slateKey,
+        type: slate.row.type == ExternalBalanceType.statementClosing
+            ? ExternalBalanceType.closingBooked
+            : slate.row.type,
+        amount: slate.row.amount,
+        referenceDate: slate.row.referenceDate,
+        enteredByUser: true,
+      ),
+    ],
+    externals: [
+      // Also those that only an older clean slate holds: the balances after it have to leave them out.
+      for (ExternalRowInput x in data.input.externals)
+        if (held.contains(x.key))
+          x.on(until(x.eventDate))
+        else if (settled.values.any((keys) => keys.contains(x.key)))
+          x,
+    ],
+    cashcaval: [
+      // What the clean slate holds, and the pending entries, which may be paid by one of its rows. The older
+      // corrections come as they should be: a stored one follows a change only after the next match run.
+      for (CashcavalRowInput k in data.input.cashcaval)
+        if (!k.correction && (!k.paid || reconciler.slateHolds(slate, k.entryKey)))
+          k.paid ? k.on(until(k.date)) : k,
+      for (BalanceRowInput b in older)
+        if (corrections[b.key] case double amount when amount != 0)
+          CashcavalRowInput(
+            key: correctionKey(b.key),
+            entryKey: "t:" + correctionKey(b.key),
+            amount: amount,
+            date: b.time,
+          ),
+    ],
+    periods: data.input.periods,
+    postingDelay: data.input.postingDelay,
+    closing: slateKey,
+    held: settled,
+  );
+  BalanceCheckData then = data.asOf(end, input);
+  BalanceLine? start = then.reconciler.lines.slate;
+  return SlateStretch(
+    slate: slate,
+    start: start,
+    data: then,
+    rows: reconciler.lines.stretchOf(slateKey),
+    correction: corrections[slateKey]!,
+    beforeStart: start != null && start.row.startOnly
+        ? reconciler.ofMinor(reconciler.minorOf(start.balance) -
+            reconciler.minorOf(then.reconciler.heldBySlate(start)) -
+            // The older corrections are in Cashcaval's balance at the start.
+            older.fold(0, (sum, b) => sum + reconciler.minorOf(corrections[b.key] ?? 0)))
+        : 0,
+  );
+}
+
+// Returns the stretch before the clean slate that applies, or null while the account has only a start without
+// a balance.
+SlateStretch? newestStretch(BalanceCheckData data) =>
+    data.input.slate == null ? null : stretchBefore(data, data.input.slate!.key);

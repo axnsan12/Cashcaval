@@ -13,6 +13,7 @@ import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/goToTransaction.dart';
 import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/pages/external/reviewSelectionBar.dart';
+import 'package:budget/pages/external/slateReview.dart';
 import 'package:budget/pages/renameRules/historySuggestionsPage.dart' show HistorySuggestionsCard;
 import 'package:budget/struct/currencyFunctions.dart' show amountRatioToPrimaryCurrency;
 import 'package:budget/struct/databaseGlobal.dart';
@@ -137,15 +138,21 @@ class ReviewQueues {
   int get badgeCount => queues.fold(0, (n, q) => n + q.queue.badgeCount);
 }
 
+// Loads the queues of `accountPk`, or of every account. With `beforeSlate`, the queue of the stretch before
+// that clean slate, and none once it is gone.
 Future<ReviewQueues> loadReviewQueues(
   FinanceDatabase db, {
   String? accountPk,
+  String? beforeSlate,
 }) async {
   List<ExternalAccount> all = await db.externalAccountsDao.getAccounts();
   List<ReviewAccountQueue> queues = [];
   for (ExternalAccount account in all) {
     if (accountPk != null && account.externalAccountPk != accountPk) continue;
-    ReviewQueue queue = await loadReviewQueue(db, account);
+    ReviewQueue? queue = beforeSlate == null
+        ? await loadReviewQueue(db, account)
+        : await loadStretchQueue(db, account, beforeSlate);
+    if (queue == null) continue;
     ExternalImport? statement = await db.externalAccountsDao
         .watchLastImportOfKind(
           account.externalAccountPk,
@@ -197,7 +204,7 @@ enum ExternalMatchState {
   ignored,
 }
 
-// The match state of each external transaction of an account. Rows before Match from have no state.
+// The match state of each external transaction that a queue is about. The others have none.
 class ExternalMatchStates {
   const ExternalMatchStates({required this.states, required this.linked});
 
@@ -217,10 +224,9 @@ ExternalMatchStates matchStatesOf(ReviewQueue queue) {
   Map<String, ExternalMatchState> states = {};
   Set<String> awaiting = {};
   Set<String> linked = {};
-  Set<String> beforeSlate = queue.balances.reconciler.lines.beforeSlate;
   for (ExternalTransaction x in queue.state.transactions.values) {
     String pk = x.externalTransactionPk;
-    if (beforeSlate.contains(pk)) continue;
+    if (!queue.covers(pk)) continue;
     if (queue.state.isAwaiting(pk)) awaiting.add(pk);
     EffectiveLink? link = queue.state.links[pk];
     if (link != null) linked.add(pk);
@@ -279,10 +285,18 @@ Color externalMatchStateColor(BuildContext context, ExternalMatchState state) =>
 // The page.
 
 class ReviewQueuePage extends StatefulWidget {
-  const ReviewQueuePage({this.externalAccountPk, this.initialSegment, super.key});
+  const ReviewQueuePage({
+    this.externalAccountPk,
+    this.initialSegment,
+    this.beforeSlate,
+    super.key,
+  });
 
   // The account whose queue the page shows, or null for every account.
   final String? externalAccountPk;
+  // The clean slate whose stretch before it the page reviews (EA-65). Null for what comes after the clean
+  // slate that applies.
+  final String? beforeSlate;
   // The segment the page opens on. Without it, the first segment with rows.
   final ReviewSegment? initialSegment;
 
@@ -299,9 +313,14 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
   bool busy = false;
 
   late final ExternalReviewWatch<ReviewQueues> watch = ExternalReviewWatch(
-    load: () => loadReviewQueues(database, accountPk: widget.externalAccountPk),
+    load: () => loadReviewQueues(
+      database,
+      accountPk: widget.externalAccountPk,
+      beforeSlate: widget.beforeSlate,
+    ),
     onData: (loaded) {
       if (!mounted) return;
+      if (widget.beforeSlate != null && loaded.queues.isEmpty) return leave();
       setState(() {
         data = loaded;
         segment ??= ReviewSegment.values.firstWhere(
@@ -329,6 +348,18 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
     super.dispose();
   }
 
+  // Closes the page once its clean slate is gone, also from under another page.
+  void leave() {
+    watch.dispose();
+    ModalRoute<Object?>? route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    if (route.isCurrent) {
+      popRoute(context);
+    } else {
+      Navigator.of(context).removeRoute(route);
+    }
+  }
+
   ReviewSegment get current => segment ?? ReviewSegment.suggested;
 
   @override
@@ -353,12 +384,14 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
   }
 
   Widget queuePage(BuildContext context, ReviewQueues? loaded) {
+    ReviewAccountQueue? past = widget.beforeSlate == null ? null : loaded?.queues.firstOrNull;
     return PageFramework(
-      title: "review-title".tr(),
+      title: past == null ? "review-title".tr() : stretchTitle(past.queue.stretch!),
       dragDownToDismiss: true,
       horizontalPaddingConstrained: true,
       selectedTransactionsAppBar: selectionBar(loaded),
       listWidgets: [
+        if (past != null) StretchHeader(account: past.account, queue: past.queue),
         ReviewSegmentTabs(
           counts: {
             for (ReviewSegment s in ReviewSegment.values)
@@ -371,6 +404,8 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
           }),
         ),
         SizedBox(height: 6),
+        if (loaded != null && widget.beforeSlate == null)
+          SlateHintCard(queues: loaded.queues, named: widget.externalAccountPk == null),
         if (loaded != null) ...switch (current) {
           ReviewSegment.suggested => suggestedList(loaded),
           ReviewSegment.unmatched => unmatchedList(loaded),
@@ -541,12 +576,14 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
     ]..sort((a, b) => (b.$2.match?.dateTimeModified ?? DateTime(0)).compareTo(
         a.$2.match?.dateTimeModified ?? DateTime(0),
       ));
-    if (rows.isEmpty) return [empty("review-empty-matched")];
+    if (rows.isEmpty) {
+      return [empty(widget.beforeSlate == null ? "review-empty-matched" : "review-empty-matched-all")];
+    }
     return [
       Padding(
         padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 4),
         child: TextFont(
-          text: "review-matched-header".tr(),
+          text: (widget.beforeSlate == null ? "review-matched-header" : "review-matched-header-all").tr(),
           fontSize: 14,
           maxLines: 4,
           textColor: externalSecondaryText(context),

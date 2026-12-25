@@ -8,6 +8,7 @@ import 'package:budget/struct/cashewAttachments.dart';
 import 'package:budget/struct/cashewSupport.dart';
 import 'package:budget/struct/morePageEntries.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/slateHints.dart';
 import 'package:budget/struct/fonts.dart';
 import 'package:budget/struct/gemini/geminiPrompts.dart';
 import 'package:budget/struct/gemini/geminiSettings.dart';
@@ -326,6 +327,10 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "customCurrencyAmounts": {},
     // Converts flows at the rate of the day they count on, and budgets in their own currency.
     "exchangeRatesByDate": true,
+    // Whether the introduction to clean slates was read, and the external accounts whose review queues
+    // suggest none any more, by key.
+    slateIntroSeenSetting: false,
+    slateHintHiddenSetting: [],
     // Set when the one-time card that explains rates by date is dismissed.
     "exchangeRatesByDateExplained": false,
     // Gemini, with the user's own key (kept in the secret store, not here). The IDs of the text model and

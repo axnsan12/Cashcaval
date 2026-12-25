@@ -9,6 +9,7 @@ import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/reviewActions.dart' show runReviewAction, sumOfRows;
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/external/reviewSelectionBar.dart';
+import 'package:budget/pages/external/slateReview.dart' show stretchTitle;
 import 'package:budget/pages/external/typedTransactionSheet.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/balanceLines.dart';
@@ -16,6 +17,7 @@ import 'package:budget/struct/external/decisions.dart' show markedVoid;
 import 'package:budget/struct/external/linkState.dart' show pendingAtBank;
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/struct/external/slateStretch.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/dateDivider.dart';
 import 'package:budget/widgets/fab.dart';
@@ -95,10 +97,14 @@ class ExternalTransactionsPage extends StatefulWidget {
     required this.account,
     this.scrollTo,
     this.scrollToBalance,
+    this.beforeSlate,
     super.key,
   });
 
   final ExternalAccount account;
+  // The clean slate whose stretch before it the page shows, with the balances checked in it. Null for the
+  // whole list, in which nothing before the clean slate that applies is checked.
+  final String? beforeSlate;
   // The row the page opens at and highlights. Without it, the page opens at the newest row.
   final ExternalTransaction? scrollTo;
   // The balance whose line the page opens at and highlights, instead of a row.
@@ -115,6 +121,8 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
   ExternalMatchStates states = ExternalMatchStates.empty;
   // Null until the first load.
   BalanceCheckData? balances;
+  // The stretch that the page shows, for a page about one.
+  SlateStretch? stretch;
   // The selected rows, by key.
   Set<String> selected = {};
   // PageFramework disposes it.
@@ -123,21 +131,25 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
 
   ExternalAccount get account => widget.account;
 
-  late final ExternalReviewWatch<(ExternalMatchStates, BalanceCheckData)> watchStates =
+  late final ExternalReviewWatch<ReviewQueue?> watchStates =
       ExternalReviewWatch(
         load: () async {
           ExternalAccount current = await database.externalAccountsDao.getAccount(
                 account.externalAccountPk,
               ) ??
               account;
-          ReviewQueue queue = await loadReviewQueue(database, current);
-          return (matchStatesOf(queue), queue.balances);
+          return widget.beforeSlate == null
+              ? loadReviewQueue(database, current)
+              : loadStretchQueue(database, current, widget.beforeSlate!);
         },
         onData: (loaded) {
           if (!mounted) return;
+          // Without its clean slate the page has nothing to show.
+          if (loaded == null) return popRoute(context);
           setState(() {
-            states = loaded.$1;
-            balances = loaded.$2;
+            states = matchStatesOf(loaded);
+            balances = loaded.balances;
+            stretch = loaded.stretch;
           });
         },
       );
@@ -210,6 +222,16 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
       (all ?? const []).fold(0, (bits, t) => bits | t.sourceKinds),
     );
     List<BalanceLine> lines = balances?.reconciler.lines.lines ?? const [];
+    if (widget.beforeSlate != null) {
+      all = [
+        for (ExternalTransaction t in all ?? const [])
+          if (stretch?.rows.contains(t.externalTransactionPk) ?? false) t,
+      ];
+      lines = [
+        for (BalanceLine line in lines)
+          if (line.status != BalanceLineStatus.before) line,
+      ];
+    }
     List<String> filters = [
       _allFilter,
       if (lines.isNotEmpty) _balancesFilter,
@@ -235,7 +257,7 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
         if (!popped) setState(() => selected = {});
       },
       child: PageFramework(
-        title: account.name,
+        title: stretch == null ? account.name : stretchTitle(stretch!),
         capitalizeTitle: false,
         scrollController: scroll,
         dragDownToDismiss: true,

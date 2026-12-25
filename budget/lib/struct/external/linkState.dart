@@ -203,6 +203,18 @@ class AccountLinkState {
 
   bool isAwaiting(String externalTransactionPk) =>
       posting[externalTransactionPk]?.state == PostingState.awaiting;
+
+  // The same state with other matches, which change none of the links.
+  AccountLinkState withMatches(Map<String, ExternalMatch> matches) => AccountLinkState(
+        account: account,
+        transactions: transactions,
+        matches: matches,
+        decisions: decisions,
+        links: links,
+        existingKeys: existingKeys,
+        postingDelay: postingDelay,
+        posting: posting,
+      );
 }
 
 // Loads the link state of an account.

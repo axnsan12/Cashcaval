@@ -411,4 +411,73 @@ void main() {
       expect(without.lines.transactions, closeTo(transactions, 0.005), reason: "run $run");
     }
   });
+
+  test("without its clean slate, a balance of any type leaves the other lines as they are", () {
+    Random random = Random(5);
+    for (int run = 0; run < 300; run++) {
+      ShownBalance shown = ShownBalance(
+        mode: ExternalShownBalanceMode.balance,
+        appliesTo: defaultOffsetAppliesTo(card: false),
+        includesPendingSetting: random.nextBool(),
+      );
+      List<ExternalRowInput> bank = [];
+      for (int i = 0; i < 14; i++) {
+        DateTime date = dec(1).add(Duration(minutes: 1 + random.nextInt(20 * 1440 - 1)));
+        bank.add(ExternalRowInput(
+          key: "x$i",
+          amount: -(random.nextInt(9000) + 100) / 100,
+          eventDate: date,
+          bookingDate: dec(date.day + random.nextInt(4)),
+          timeKnown: true,
+        ));
+      }
+      // A balance that the bank had at `at`: one with the payments that it booked later, or without them.
+      BalanceRowInput balance(String key, ExternalBalanceType type, DateTime at,
+          {bool cleanSlate = false, double off = 0}) {
+        BalanceRowInput of(double amount) => BalanceRowInput(
+              key: key,
+              type: type,
+              amount: amount,
+              referenceDate: at,
+              enteredByUser: true,
+              cleanSlate: cleanSlate,
+            );
+        double amount = 1000 + off;
+        for (ExternalRowInput row in bank) {
+          if (row.eventDate.isAfter(of(0).time)) continue;
+          if (!shown.includesPending(of(0)) && row.bookingDate!.isAfter(at)) continue;
+          amount += row.amount!;
+        }
+        return of((amount * 100).round() / 100);
+      }
+
+      DateTime at() => dec(2 + random.nextInt(18), 8 + random.nextInt(12), random.nextInt(60));
+      ExternalBalanceType type = const [
+        ExternalBalanceType.reading,
+        ExternalBalanceType.closingBooked,
+        ExternalBalanceType.statementClosing,
+        ExternalBalanceType.interimAvailable,
+        ExternalBalanceType.expected,
+      ][random.nextInt(5)];
+      DateTime day = at();
+      DateTime when = [day, dayOfTime(day), endOf(day)][random.nextInt(3)];
+      List<BalanceRowInput> others = [
+        balance("first", ExternalBalanceType.reading, dec(1), off: random.nextInt(2) * 77.77),
+        for (int i = 0; i < 3; i++) balance("r$i", ExternalBalanceType.reading, at()),
+      ];
+      Map<String, double> gaps({required bool cleanSlate}) => {
+            for (BalanceLine line in BalanceReconciler(
+              BalanceCheckInput(
+                shown: shown,
+                balances: [...others, balance("s", type, when, cleanSlate: cleanSlate)],
+                externals: bank,
+                cashcaval: const [],
+              ),
+              now: dec(31),
+            ).lines.lines)
+              if (line.row.key != "s") line.row.key: line.gap,
+          };
+      expect(gaps(cleanSlate: false), gaps(cleanSlate: true), reason: "run $run, ${type.name} at $when");
+    }
+  });
 }

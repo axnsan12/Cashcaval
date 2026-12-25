@@ -11,7 +11,9 @@ import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/slateHints.dart';
 import 'package:budget/struct/external/slateKeys.dart';
+import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/balanceCheckCard.dart' show balanceDayText;
 import 'package:budget/widgets/button.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
@@ -47,6 +49,7 @@ void main() {
   // A card with a limit of 5,000.00: a fee that Cashcaval lacks, and a payment that is there twice.
   Future<void> seed(WidgetTester tester) async {
     (db, account) = await openStatementDatabase(tester);
+    appStateSettings[slateIntroSeenSetting] = true;
     await run(tester, () async {
       ExternalAccountsDao dao = db.externalAccountsDao;
       for (String pk in ["0", "food"]) {
