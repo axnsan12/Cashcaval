@@ -167,7 +167,7 @@ void main() {
     expect(find.text("Entered twice in Cashcaval"), findsOneWidget);
     expect(find.text("In the wrong account"), findsOneWidget);
     expect(find.text("Ask Gemini again"), findsOneWidget);
-    expect(find.textContaining("Gemini judged the texts of 6 possible matches"), findsOneWidget);
+    expect(find.textContaining(" transactions · 6 possible matches"), findsOneWidget);
     expect(await decisions(tester, f), isEmpty);
     expect(tester.takeException(), isNull);
     await dismissSnackbars(tester);
@@ -611,6 +611,21 @@ void main() {
     await dismissSnackbars(tester);
   });
 
+  testWidgets('when Gemini is sure of nothing, the counts end with that', (tester) async {
+    MatchingFixture f = await seeded(tester);
+    yes = (_) => 0.1;
+    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+        size: const Size(400, 3200));
+    await tapKey(tester, "gemini-ask-again");
+    await tester.tap(find.text("Agree and Send"));
+    await settleLong(tester, rounds: 30);
+    expect(sent, hasLength(1));
+    expect(find.textContaining(" · 6 possible matches · no sure match"), findsOneWidget);
+    expect(find.text("Link"), findsNothing);
+    expect(tester.takeException(), isNull);
+    await dismissSnackbars(tester);
+  });
+
   testWidgets('without rows whose amounts fit, nothing is sent and the page says what is left over',
       (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
@@ -624,7 +639,7 @@ void main() {
     await settleLong(tester);
     expect(find.text("Ask Gemini"), findsNothing);
     expect(sent, isEmpty);
-    expect(find.textContaining("there was nothing to ask Gemini"), findsOneWidget);
+    expect(find.text("1 bank row · 1 transaction · no possible matches"), findsOneWidget);
     expect(find.textContaining("1 bank row has no sure match"), findsOneWidget);
     expect(tester.takeException(), isNull);
     await dismissSnackbars(tester);

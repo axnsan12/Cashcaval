@@ -291,6 +291,7 @@ class _GeminiSuggestionsPageState extends State<GeminiSuggestionsPage> {
   }
 }
 
+// What the suggestions come from: "7 bank rows · 7 transactions · 10 possible matches".
 class _Header extends StatelessWidget {
   const _Header({required this.account, required this.run, required this.cards});
 
@@ -305,18 +306,16 @@ class _Header extends StatelessWidget {
     if (r == null) {
       text = (cards.isEmpty ? "gemini-suggestions-not-asked" : "gemini-suggestions-saved")
           .tr(args: [account.name]);
-    } else if (r.asked == 0) {
-      text = "gemini-suggestions-nothing-fits".tr();
     } else {
       text = [
-        "gemini-suggestions-intro".tr(namedArgs: {
-          "bank": r.bankRows.toString(),
-          "cashcaval": r.cashcavalRows.toString(),
-          "account": account.name,
-          "questions": externalCount("gemini-suggestions-questions", r.asked),
-        }),
-        if (cards.isEmpty) "gemini-suggestions-none".tr(),
-      ].join(" ");
+        externalCount("gemini-suggestions-bank-rows", r.bankRows),
+        externalCount("gemini-suggestions-transactions", r.cashcavalRows),
+        if (r.asked == 0)
+          "gemini-suggestions-nothing-fits".tr()
+        else
+          externalCount("gemini-suggestions-matches", r.asked),
+        if (r.asked > 0 && cards.isEmpty) "gemini-suggestions-none".tr(),
+      ].join(" · ");
     }
     return ExternalCard(
       child: TextFont(

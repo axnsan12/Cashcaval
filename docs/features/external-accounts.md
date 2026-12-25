@@ -899,6 +899,9 @@ small set explains (EA-32), the user can ask Gemini about the rows that no link 
   worse, above all for nicknames. When no amounts fit, nothing is sent, and the page opens at once.
 - When suggestions from an earlier request are still on the device, "Ask Gemini" first offers to open
   them or to ask again. The page has an "Ask Gemini again" button as well.
+- The page opens with the counts it works from: "7 bank rows · 7 transactions · 10 possible matches". They
+  count the rows that aren't linked yet. When no card follows, the line ends with "no sure match" or "no
+  possible matches".
 - The page has a card for each combination that Gemini is at least 50% sure of, marked "Gemini". The
   number is in small text at the top right ("Confidence 94%"), and below the rows is what fits between
   them, in the words of the review queue ("Same amount · 2 days apart"). The kinds are links ("same
