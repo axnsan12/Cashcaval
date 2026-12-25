@@ -1,9 +1,12 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/postingDelay.dart';
-import 'package:budget/struct/external/previewMatches.dart';
+import 'package:budget/struct/external/statementImport.dart';
+import 'package:budget/struct/external/statementTableParser.dart' show StatementParseResult;
+import 'package:budget/struct/external/statementTotals.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -127,9 +130,20 @@ void main() {
         MatchingFixture.row(DateTime(2026, 10, 20), -100, "GROCER", booked: DateTime(2026, 10, 21)),
       ];
       ExternalAccount withDelay = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
-      StatementPreviewMatches preview =
-          await previewMatches(f.db, withDelay, october, DateTime(2026, 11, 5));
-      expect(preview.states, [PreviewMatchState.newRow]);
+      Future<StatementEffect> trial(List<ParsedRow> rows, DateTime start, DateTime end) => tryStatement(
+            f.db,
+            account: withDelay,
+            source: f.statements,
+            preview: StatementPreview(
+              parse: StatementParseResult(rows: rows),
+              totals: checkStatementTotals(rows, periodStart: start, periodEnd: end, decimals: 2),
+              periodStart: start,
+              periodEnd: end,
+            ),
+          );
+      StatementEffect preview =
+          await trial(october, DateTime(2026, 10, 6), DateTime(2026, 11, 5));
+      expect(preview.effect.rows.single.change, ImportChange.added);
       expect(preview.awaiting, hasLength(3));
       expect(totalOfRows(preview.awaiting), closeTo(-71.5, 1e-9));
       await f.statement(october, DateTime(2026, 10, 6), DateTime(2026, 11, 5));
@@ -151,8 +165,8 @@ void main() {
         MatchingFixture.row(nov(4), -18.2, "ZIPRIDE *TRIP", booked: nov(6)),
         MatchingFixture.row(nov(3), -41.3, "BOOKNOOK", booked: nov(6)),
       ];
-      preview = await previewMatches(f.db, withDelay, november, DateTime(2026, 12, 5));
-      expect(preview.states, [PreviewMatchState.inCashcaval, PreviewMatchState.inCashcaval]);
+      preview = await trial(november, DateTime(2026, 11, 6), DateTime(2026, 12, 5));
+      expect(preview.effect.rows.map((t) => t.before?.counterparty), ["ZIPRIDE *TRIP", "BOOKNOOK"]);
       expect(preview.awaiting, isEmpty);
       await f.statement(november, DateTime(2026, 11, 6), DateTime(2026, 12, 5));
       await f.run();

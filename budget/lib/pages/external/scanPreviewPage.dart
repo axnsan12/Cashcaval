@@ -4,8 +4,9 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
-import 'package:budget/pages/external/externalTransactionPage.dart' show externalDateText, externalStatusName;
+import 'package:budget/pages/external/externalTransactionPage.dart' show externalDateText;
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/importPreview.dart';
 import 'package:budget/pages/external/recordBalanceSheet.dart' show openRecordBalanceSheet;
 import 'package:budget/pages/external/scanDiagnosticsPage.dart';
 import 'package:budget/pages/external/scanScreensPage.dart' show scanAmountText;
@@ -13,7 +14,6 @@ import 'package:budget/pages/external/scanTemplateEditorPage.dart';
 import 'package:budget/pages/external/scanTemplateFlow.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/externalImporter.dart';
-import 'package:budget/struct/external/merge.dart' show dayGap;
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/external/scan/scanRows.dart';
@@ -256,7 +256,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
       description: result.changedNothing
           ? null
           : [
-              for (ImportChange change in ImportChange.values) "${_changeName(change)} ${ready.effect.count(change)}",
+              for (ImportChange change in ImportChange.values) "${importChangeName(change)} ${ready.effect.count(change)}",
             ].join(" · "),
       icon: Icons.check_circle_outline,
     ));
@@ -319,25 +319,8 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
                 textColor: externalSecondaryText(context),
               ),
             ),
-          if (!empty && !previewFailed) _ChangeCounts(effect: effect),
-          if (!empty && previewFailed) ...[
-            Padding(
-              padding: const EdgeInsetsDirectional.only(top: 6, bottom: 8),
-              child: TextFont(
-                key: const ValueKey("scan-preview-failed"),
-                text: "scan-preview-failed".tr(),
-                fontSize: 14,
-                maxLines: 4,
-                textColor: Theme.of(context).colorScheme.error,
-              ),
-            ),
-            Button(
-              key: const ValueKey("scan-preview-try-again"),
-              label: "scan-template-repair-button".tr(),
-              expandedLayout: true,
-              onTap: loadPreview,
-            ),
-          ],
+          if (!empty && !previewFailed) ImportChangeCounts(effect: effect),
+          if (!empty && previewFailed) ImportPreviewFailed(onRetry: loadPreview),
           if (!empty && outcome.gaps > 0)
             Padding(
               padding: const EdgeInsetsDirectional.only(top: 4),
@@ -448,9 +431,9 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     List<ScanRow> rows = outcome.transactions;
     List<ImportedTransaction>? changes = effect?.rows;
     return [
-      SettingsHeader(title: "scan-preview-rows-title".tr()),
+      ImportPreviewHeader(title: "scan-preview-rows-title".tr()),
       for (int i = 0; i < min(rows.length, scanPreviewRowLimit); i++)
-        _PreviewRow.scanned(rows[i], change: changes?[i]),
+        scannedRow(rows[i], changes?[i]),
       if (rows.length > scanPreviewRowLimit)
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
@@ -463,38 +446,47 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     ];
   }
 
+  Widget scannedRow(ScanRow row, ImportedTransaction? change) {
+    ScanFields f = row.fields!;
+    return ImportPreviewRow(
+      name: f.merchant ?? row.texts.join(" | "),
+      day: f.date!,
+      amount: f.amount ?? 0,
+      amountText: scanAmountText(f.amount ?? 0, f.currency),
+      status: f.status,
+      change: change,
+    );
+  }
+
+  Widget storedRow(ImportedTransaction other) {
+    ExternalTransaction t = other.after ?? other.before!;
+    double amount = t.amount ?? t.originalAmount ?? 0;
+    return ImportPreviewRow(
+      name: t.displayName ?? t.counterparty ?? "\u2013",
+      day: t.eventDate,
+      amount: amount,
+      amountText: scanAmountText(amount, t.amount == null ? t.originalCurrency : widget.account.currency),
+      status: t.status,
+      change: other,
+    );
+  }
+
   // The transactions that the scan doesn't list and the import deletes, and those that it changes because the
   // app no longer lists them.
   List<Widget> others(BuildContext context) => [
-        for (var (ImportChange change, String title, String reason) in const [
-          (ImportChange.deleted, "scan-count-deleted", "scan-preview-deleted-reason"),
-          (ImportChange.changed, "scan-count-changed", "scan-preview-changed-reason"),
+        for (var (ImportChange change, String reason) in const [
+          (ImportChange.deleted, "scan-preview-deleted-reason"),
+          (ImportChange.changed, "scan-preview-changed-reason"),
         ])
-          ...othersOf(context, change, title, reason),
+          ...importOthers(
+            context,
+            effect,
+            change,
+            reason: reason.tr(),
+            row: storedRow,
+            limit: scanPreviewRowLimit,
+          ),
       ];
-
-  List<Widget> othersOf(BuildContext context, ImportChange change, String title, String reason) {
-    List<ImportedTransaction> others = [
-      for (ImportedTransaction t in effect?.others ?? const [])
-        if (t.change == change) t,
-    ];
-    if (others.isEmpty) return const [];
-    return [
-      SettingsHeader(title: title.tr()),
-      Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(18, 0, 18, 4),
-        child: TextFont(
-          key: ValueKey("scan-preview-others-" + change.name),
-          text: reason.tr(),
-          fontSize: 13,
-          maxLines: 3,
-          textColor: externalSecondaryText(context),
-        ),
-      ),
-      for (ImportedTransaction other in others.take(scanPreviewRowLimit))
-        _PreviewRow.stored(other, widget.account.currency),
-    ];
-  }
 
   List<Widget> unparsed(BuildContext context) {
     if (outcome.rejected.isEmpty) return const [];
@@ -503,7 +495,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
       by.putIfAbsent(row.reason ?? ScanRejectReason.noAmount, () => []).add(row);
     }
     return [
-      SettingsHeader(title: "scan-preview-unparsed".tr(args: [outcome.rejected.length.toString()])),
+      ImportPreviewHeader(title: "scan-preview-unparsed".tr(args: [outcome.rejected.length.toString()])),
       for (MapEntry<ScanRejectReason, List<ScanRow>> entry in by.entries)
         ExternalCard(
           key: ValueKey("scan-preview-unparsed-" + entry.key.name),
@@ -612,174 +604,5 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
         ),
       ],
     );
-  }
-}
-
-String _changeName(ImportChange change) => switch (change) {
-      ImportChange.added => "scan-count-added".tr(),
-      ImportChange.matched => "scan-count-matched".tr(),
-      ImportChange.changed => "scan-count-changed".tr(),
-      ImportChange.deleted => "scan-count-deleted".tr(),
-    };
-
-Color _changeColor(BuildContext context, ImportChange change) => switch (change) {
-      ImportChange.added => Theme.of(context).colorScheme.primary,
-      ImportChange.matched => externalSecondaryText(context),
-      ImportChange.changed => getColor(context, "warningOrange"),
-      ImportChange.deleted => Theme.of(context).colorScheme.error,
-    };
-
-// How many external transactions the import adds, matches, changes and deletes. Shows dashes until `effect` is
-// known.
-class _ChangeCounts extends StatelessWidget {
-  const _ChangeCounts({required this.effect});
-
-  final ImportEffect? effect;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(top: 10, bottom: 4),
-      child: Row(
-        children: [
-          for (ImportChange change in ImportChange.values)
-            Expanded(
-              child: Column(
-                key: ValueKey("scan-preview-count-" + change.name),
-                children: [
-                  TextFont(
-                    text: effect == null ? "\u2013" : effect!.count(change).toString(),
-                    fontSize: 21,
-                    fontWeight: FontWeight.bold,
-                    textColor: effect == null || effect!.count(change) == 0
-                        ? externalSecondaryText(context)
-                        : _changeColor(context, change),
-                  ),
-                  // Four labels share the width, so a long one in large text gets smaller.
-                  Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: TextFont(
-                        text: _changeName(change),
-                        fontSize: 13,
-                        maxLines: 1,
-                        textColor: externalSecondaryText(context),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-// Returns what a changed transaction showed before, for each value that is another now.
-String _before(BuildContext context, ExternalTransaction before, ExternalTransaction after) => [
-      if (before.displayName != after.displayName) before.displayName ?? before.counterparty ?? "\u2013",
-      if (dayGap(before.eventDate, after.eventDate) != 0) getWordedDateShort(before.eventDate, includeYear: false),
-      if (before.amount != after.amount && before.amount != null) scanAmountText(before.amount!, null),
-      if (before.originalAmount != after.originalAmount && before.originalAmount != null)
-        scanAmountText(before.originalAmount!, before.originalCurrency),
-      if (before.status != after.status) externalStatusName(before.status),
-    ].join(" · ");
-
-// How visible a row is that the import only matches.
-const double _matchedOpacity = 0.55;
-
-// A row of the preview: a transaction's name, its day and what the import does to it, and its amount in the
-// income or expense color. A matched one is faded, so the rows that the import does something to stand out.
-class _PreviewRow extends StatelessWidget {
-  const _PreviewRow({
-    required this.name,
-    required this.day,
-    required this.amount,
-    required this.currency,
-    required this.status,
-    required this.change,
-  });
-
-  // A row that the scan read.
-  factory _PreviewRow.scanned(ScanRow row, {ImportedTransaction? change}) {
-    ScanFields f = row.fields!;
-    return _PreviewRow(
-      name: f.merchant ?? row.texts.join(" | "),
-      day: f.date!,
-      amount: f.amount ?? 0,
-      currency: f.currency,
-      status: f.status,
-      change: change,
-    );
-  }
-
-  // A stored transaction that the scan doesn't list.
-  factory _PreviewRow.stored(ImportedTransaction change, String accountCurrency) {
-    ExternalTransaction t = change.after ?? change.before!;
-    return _PreviewRow(
-      name: t.displayName ?? t.counterparty ?? "\u2013",
-      day: t.eventDate,
-      amount: t.amount ?? t.originalAmount ?? 0,
-      currency: t.amount == null ? t.originalCurrency : accountCurrency,
-      status: t.status,
-      change: change,
-    );
-  }
-
-  final String name;
-  final DateTime day;
-  final double amount;
-  final String? currency;
-  final ExternalRowStatus status;
-  final ImportedTransaction? change;
-
-  @override
-  Widget build(BuildContext context) {
-    ImportedTransaction? c = change;
-    String? label = switch (c?.change) {
-      ImportChange.added => "scan-preview-new".tr(),
-      ImportChange.changed => "scan-preview-changed".tr(args: [_before(context, c!.before!, c.after!)]),
-      // Its section says that it is deleted.
-      ImportChange.deleted || ImportChange.matched || null => null,
-    };
-    Widget row = Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 5),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextFont(text: name, fontSize: 15, maxLines: 2),
-                TextFont(
-                  text: getWordedDateShort(day, includeYear: false) +
-                      (status == ExternalRowStatus.booked ? "" : " · " + externalStatusName(status)),
-                  fontSize: 12.5,
-                  maxLines: 1,
-                  textColor: externalSecondaryText(context),
-                ),
-                if (label != null)
-                  TextFont(
-                    text: label,
-                    fontSize: 12.5,
-                    maxLines: 3,
-                    textColor: _changeColor(context, c!.change),
-                  ),
-              ],
-            ),
-          ),
-          SizedBox(width: 10),
-          TextFont(
-            text: scanAmountText(amount, currency),
-            fontSize: 15,
-            fontWeight: FontWeight.bold,
-            textColor: getColor(context, amount < 0 ? "expenseAmount" : "incomeAmount"),
-          ),
-        ],
-      ),
-    );
-    return c?.change == ImportChange.matched ? Opacity(opacity: _matchedOpacity, child: row) : row;
   }
 }

@@ -513,19 +513,6 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
             ..limit(1))
           .getSingleOrNull();
 
-  // Counts a source's rows posted from `start` to `end`, both days included: the rows a statement
-  // of that period replaces.
-  Future<int> sourceRowsPostedIn(String sourcePk, DateTime start, DateTime end) async {
-    DateTime from = DateTime(start.year, start.month, start.day);
-    DateTime until = DateTime(end.year, end.month, end.day + 1);
-    return [
-      for (ExternalSourceRow r in await rowsOfSource(sourcePk))
-        if (!(r.bookingDate ?? r.eventDate).isBefore(from) &&
-            (r.bookingDate ?? r.eventDate).isBefore(until))
-          r,
-    ].length;
-  }
-
   // External transactions
 
   Stream<List<ExternalTransaction>> watchTransactions(String accountPk) =>

@@ -105,11 +105,13 @@ class ImportedTransaction {
 
 // What an import does to the account's external transactions.
 class ImportEffect {
-  const ImportEffect({required this.rows, required this.others});
+  const ImportEffect({required this.rows, required this.others, this.listed = const {}});
   // One per row of the import, in order.
   final List<ImportedTransaction> rows;
   // The changed and deleted transactions that no row of the import belongs to, by date.
   final List<ImportedTransaction> others;
+  // The keys of the transactions that were there before and that a row of the import belongs to.
+  final Set<String> listed;
 
   int count(ImportChange change) => [...rows, ...others].where((t) => t.change == change).length;
 }
@@ -597,6 +599,10 @@ class ExternalImporter {
           rows: rows,
           others: others.where((t) => t.change != ImportChange.matched).toList()
             ..sort((a, b) => b.before!.eventDate.compareTo(a.before!.eventDate)),
+          listed: {
+            for (ExternalSourceRow r in rowsAfter)
+              if (seen.contains(r.externalTransactionFk)) ?transactionBefore[r.externalSourceRowPk],
+          },
         );
         throw const _RolledBack();
       });

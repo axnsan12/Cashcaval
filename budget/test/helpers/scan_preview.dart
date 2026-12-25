@@ -9,7 +9,7 @@ import 'settle_io.dart';
 Future<void> settleScanPreview(WidgetTester tester) => settleIo(
       tester,
       until: () async {
-        Finder counts = find.byKey(const ValueKey("scan-preview-count-added"));
+        Finder counts = find.byKey(const ValueKey("import-count-added"));
         return counts.evaluate().isNotEmpty &&
             find.descendant(of: counts, matching: find.text("\u2013")).evaluate().isEmpty;
       },

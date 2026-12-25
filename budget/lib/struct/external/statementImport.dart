@@ -5,6 +5,8 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/driveFolders.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/issuers/issuers.dart';
+import 'package:budget/struct/external/linkState.dart';
+import 'package:budget/struct/external/merge.dart' show dayGap;
 import 'package:budget/struct/external/pdfText.dart';
 import 'package:budget/struct/external/pdfiumText.dart';
 import 'package:budget/struct/external/statementFiles.dart';
@@ -264,7 +266,6 @@ class StatementPreview {
     required this.totals,
     required this.periodStart,
     required this.periodEnd,
-    required this.replacedRows,
     this.sameFile,
     this.chain,
     this.pdfIssues = const [],
@@ -274,8 +275,6 @@ class StatementPreview {
   final StatementTotalsResult totals;
   final DateTime periodStart;
   final DateTime periodEnd;
-  // How many of the source's rows the import replaces: those posted in the period.
-  final int replacedRows;
   // An earlier import of the same file, by its SHA-256.
   final ExternalImport? sameFile;
   // The check against the previous statement. Null when there is none with a closing balance, or
@@ -375,10 +374,58 @@ Future<StatementPreview> previewStatement(
     totals: totals,
     periodStart: start,
     periodEnd: end,
-    replacedRows: await dao.sourceRowsPostedIn(source.externalSourcePk, start, end),
     sameFile: await dao.importWithFile(source.externalSourcePk, file.sha256),
     chain: chain,
     pdfIssues: pdf?.issues ?? const [],
+  );
+}
+
+// What importing a previewed statement does.
+class StatementEffect {
+  const StatementEffect({required this.effect, required this.awaiting});
+
+  // What it does to the account's external transactions, with one entry per row of the statement.
+  final ImportEffect effect;
+  // The payments that other sources saw near the end of the period, that the statement doesn't list and that
+  // may still post after it (EA-42), by date.
+  final List<ExternalTransaction> awaiting;
+}
+
+// Returns what importing a previewed statement would do. Nothing is written.
+Future<StatementEffect> tryStatement(
+  FinanceDatabase db, {
+  required ExternalAccount account,
+  required ExternalSource source,
+  required StatementPreview preview,
+}) async {
+  // A statement without rows can't be imported.
+  ImportEffect effect = preview.hasRows
+      ? await ExternalImporter(db, convert: datedConverter(account.currency)).tryOut(
+          ExternalImportRequest(
+            accountPk: account.externalAccountPk,
+            sourcePk: source.externalSourcePk,
+            rows: preview.parse.rows,
+            periodStart: preview.periodStart,
+            periodEnd: preview.periodEnd,
+            complete: true,
+          ),
+        )
+      : const ImportEffect(rows: [], others: []);
+  AccountLinkState state = await loadLinkState(db, account);
+  DateTime end = preview.periodEnd;
+  bool mayPostLater(ExternalTransaction x) =>
+      dayGap(x.eventDate, end) >= 0 &&
+      dayGap(end, x.eventDate.add(Duration(days: state.postingDelay))) > 0;
+  return StatementEffect(
+    effect: effect,
+    awaiting: [
+      for (ExternalTransaction x in state.transactions.values)
+        if (x.status != ExternalRowStatus.voided &&
+            !confirmedByCompleteSource(x) &&
+            !effect.listed.contains(x.externalTransactionPk) &&
+            mayPostLater(x))
+          x,
+    ]..sort((a, b) => a.eventDate.compareTo(b.eventDate)),
   );
 }
 

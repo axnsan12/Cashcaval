@@ -399,7 +399,7 @@ void main() {
             textScale: scale,
           );
       Finder count(String change, int number) =>
-          find.descendant(of: find.byKey(ValueKey("scan-preview-count-$change")), matching: find.text("$number"));
+          find.descendant(of: find.byKey(ValueKey("import-count-$change")), matching: find.text("$number"));
       Future<void> expectCounts(int added, int matched, int changed, int deleted) async {
         await settleIo(tester, until: appears(count("added", added)));
         expect(count("added", added), findsOneWidget);
@@ -462,7 +462,7 @@ void main() {
       for (String name in ["Bakery", "Bolt"]) {
         expect(visibility(name), 1, reason: name);
       }
-      expect(tester.getRect(find.byKey(const ValueKey("scan-preview-count-deleted"))).right, lessThanOrEqualTo(347));
+      expect(tester.getRect(find.byKey(const ValueKey("import-count-deleted"))).right, lessThanOrEqualTo(347));
       expect(tester.takeException(), isNull);
 
       // A payment that only a notification confirms is pending again when the app no longer lists it.
@@ -515,16 +515,16 @@ void main() {
       ),
       textScale: 1.3,
     );
-    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-failed"))));
-    expect(find.byKey(const ValueKey("scan-preview-failed")), findsOneWidget);
-    expect(find.byKey(const ValueKey("scan-preview-count-added")), findsNothing);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("import-preview-failed"))));
+    expect(find.byKey(const ValueKey("import-preview-failed")), findsOneWidget);
+    expect(find.byKey(const ValueKey("import-count-added")), findsNothing);
     Button import() => tester.widget<Button>(find.byKey(const ValueKey("scan-preview-import")));
     expect(import().disabled, true);
 
     await dbRun(tester, () => db.into(db.externalSources).insert(source));
-    await tester.tap(find.byKey(const ValueKey("scan-preview-try-again")));
-    await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-preview-failed"))));
-    expect(find.byKey(const ValueKey("scan-preview-count-added")), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey("import-preview-try-again")));
+    await settleIo(tester, until: disappears(find.byKey(const ValueKey("import-preview-failed"))));
+    expect(find.byKey(const ValueKey("import-count-added")), findsOneWidget);
     expect(import().disabled, false);
     expect(tester.takeException(), isNull);
   });

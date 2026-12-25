@@ -302,12 +302,14 @@ Works on every platform and needs no external service. It is the first source to
      goes back to the picker. Without a Gemini key the sheet says so and cannot send.
    - A password-protected XLSX file or an old binary `.xls` file is refused with the reason and
      what to do instead (§5.9).
-5. **Preview** (EA-08): the period (taken from the statement, editable), the parser, the totals check
-   (opening, debits, credits, closing, each ✓ or ✗), and the rows with a match preview: ✓ already
-   in Cashcaval, + new, ? to check. When rows that other sources saw near the end of the period are
-   missing, a row says so: "3 payments from Nov 3–5 (−71.50) aren't on this statement yet. They
-   stay, and wait for the next one." (EA-42, below). A note above Import: "Replaces 31 statement rows
-   from Oct 6 – Nov 5. Rows from other sources stay."
+5. **Preview** (EA-08): how many external transactions are **new, matched, changed and deleted**, as in the
+   preview of an app scan (below), the period (taken from the statement, editable), the parser, the totals
+   check (opening, debits, credits, closing, each ✓ or ✗), and the rows. "New" and "Changed · was …" stand on
+   the rows, and matched ones are faded. The transactions that only earlier statements listed, which the import
+   deletes, and those that it changes without listing them have sections of their own. When payments that
+   other sources saw near the end of the period are missing, a row says so: "3 payments from Nov 3–5 (−71.50)
+   aren't on this statement yet. They stay, and wait for the next one." (EA-42, below). The preview says what
+   happens in the external account. What Cashcaval has of it is up to the review afterwards.
 6. **Totals do not add up** (EA-09): "The rows don't add up to the statement: debits 1,262.30 on the
    statement, 1,240.10 in the rows. 22.20 is missing." Actions: Review rows (edit a row, add a
    missing one), Import anyway (the import is marked "totals not verified"), Cancel. When a stored
@@ -320,8 +322,8 @@ Works on every platform and needs no external service. It is the first source to
 8. **Chained statements**: when the opening balance differs from the previous statement's closing
    balance, the preview shows a warning line.
 
-After the import the rows merge (§7.2) and the engine runs (§7.4). A result line reads "31 rows ·
-24 already in Cashcaval · 5 to add · 2 to check", with "Review".
+After the import the rows merge (§7.2) and the engine runs (§7.4). The page keeps the counts and the rows
+under "Statement Imported".
 
 The statement source's page (EA-41) lists the imports: period, file name, totals check and row count.
 "Remove this import" deletes its rows. External transactions left without rows go too, with their
@@ -3463,7 +3465,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA3 The external account screens | `externalAccountsPage.dart`, `externalAccountPage.dart`, `externalAccountCards.dart`, `linkExternalAccountSheet.dart`, `addSourceSheet.dart`, `externalTransactionsPage.dart`, `externalTransactionPage.dart`, `unlinkSheets.dart` | `test/external_accounts_pages_test.dart`, `test/external_link_flow_test.dart`, `test/external_transactions_page_test.dart`, `test/external_unlink_test.dart` |
 | EA3 The home section (EA-58) | `pages/homePage/homePageExternalAccounts.dart`, `pages/homePage/homeExternalData.dart` (one load for this section and the review queue's), `widgets/accountCard.dart` (the card shared with the accounts), `struct/homeLayoutDefaults.dart` | `test/home_external_accounts_test.dart`, `test/home_layout_update_test.dart` |
 | EA4 PDF statements and saved passwords | `pdfText.dart`, `pdfiumText.dart`, `issuers/`, `statementPasswords.dart`; `statementPasswordSheet.dart` | `test/statement_pdf_parsers_test.dart`, `test/statement_pdf_import_test.dart`, `test/statement_pdfium_test.dart`, `test/statement_passwords_test.dart`, `test/statement_password_sheet_test.dart` |
-| EA5 Matching | `matching.dart`, `matchRunner.dart`, `links.dart`, `linkState.dart`, `decisions.dart`, `entryCallbacks.dart`, `postingDelay.dart`, `previewMatches.dart`, `statementRates.dart` | `test/external_matching_test.dart`, `test/pending_entry_matching_test.dart`, `test/external_match_runner_test.dart`, `test/posting_delay_test.dart`, `test/statement_rates_test.dart` |
+| EA5 Matching | `matching.dart`, `matchRunner.dart`, `links.dart`, `linkState.dart`, `decisions.dart`, `entryCallbacks.dart`, `postingDelay.dart`, `statementRates.dart` | `test/external_matching_test.dart`, `test/pending_entry_matching_test.dart`, `test/external_match_runner_test.dart`, `test/posting_delay_test.dart`, `test/statement_rates_test.dart` |
 | EA5 The review queue | `reviewQueue.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart`, `widgets/externalTransactionChip.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/add_from_external_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/pending_entry_links_test.dart`, `test/home_review_queue_test.dart` |
 | EA5 The link in transaction lists | `linkState.dart` (`watchLinkedEntries`); `widgets/watchAllWallets.dart`, `widgets/transactionEntry/transactionEntryTag.dart` (`AccountTag`), `widgets/transactionEntry/compositeRows.dart` | `test/linked_icon_test.dart` |
 | EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart` |
@@ -3491,6 +3493,8 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 - **EA-58 has no mockup.** It copies the row of accounts on the home page, and both are built from the same
   widgets.
 - **EA-68 to EA-70 have no mockup.** They are built from the app's sheets, chips and rows.
+- **EA-08 departs from its mockup.** It has the counts and the rows of the scan's preview (EA-19), built from the
+  same widgets (`importPreview.dart`), instead of a match with Cashcaval on each row.
 - **EA-46 departs from its mockup.** Its footer has no "See prompt" link, because the request is not kept
   after the sheet and the preview open before it is sent; the page offers "Ask Gemini again" instead. The
   cards for a duplicate and a row in the wrong account use the layout of the link card. A card gives how

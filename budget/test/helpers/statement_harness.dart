@@ -158,6 +158,22 @@ Future<void> pumpAndOpen(
   await settle(tester);
 }
 
+// Checks how many transactions the preview on screen says its import adds, matches, changes and deletes.
+void expectImportCounts({int added = 0, int matched = 0, int changed = 0, int deleted = 0}) {
+  for (var (String name, int count) in [
+    ("added", added),
+    ("matched", matched),
+    ("changed", changed),
+    ("deleted", deleted),
+  ]) {
+    expect(
+      find.descendant(of: find.byKey(ValueKey("import-count-" + name)), matching: find.text("$count")),
+      findsOneWidget,
+      reason: name,
+    );
+  }
+}
+
 // Scrolls the page until `finder` is built and visible, then taps it.
 Future<void> scrollAndTap(WidgetTester tester, Finder finder) async {
   await tester.scrollUntilVisible(

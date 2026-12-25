@@ -108,16 +108,16 @@ void main() {
         find.byKey(const ValueKey("statement-preview-same-file")),
         findsNothing,
       );
-      expect(
-        find.byKey(const ValueKey("statement-preview-replaces")),
-        findsNothing,
-      );
+      expect(find.text("3 rows"), findsOneWidget);
+      expectImportCounts(added: 3);
+      expect(find.text("New"), findsNWidgets(4));
       expect(find.text("Keep the Statement in Drive"), findsOneWidget);
 
       await tester.tap(find.text("Import 3 Rows"));
       await settle(tester);
 
-      expect(find.text("3 rows · 3 new"), findsOneWidget);
+      expect(find.text("Statement Imported"), findsOneWidget);
+      expectImportCounts(added: 3);
       expect(
         await run(tester, () => db.select(db.externalTransactions).get()),
         hasLength(3),
@@ -178,9 +178,126 @@ void main() {
       ExternalImport stored = (await imports(tester)).single;
       expect(stored.totalsCheck, ExternalTotalsCheck.acceptedByUser);
       expect(stored.rowCount, 3);
-      expect(find.text("3 rows · 3 new"), findsOneWidget);
+      expect(find.text("Statement Imported"), findsOneWidget);
+      expectImportCounts(added: 3);
     },
   );
+
+  // Imports a statement without the page.
+  Future<void> importNow(WidgetTester tester, StatementFile file) async {
+    StatementUploadFlow flow = await flowFor(tester, file);
+    await run(tester, () async {
+      StatementPreview preview = await previewStatement(
+        db,
+        account: account,
+        source: source,
+        file: file,
+        setup: flow.setup,
+        locale: "en",
+      );
+      await importStatement(
+        db,
+        account: account,
+        source: source,
+        file: file,
+        setup: flow.setup,
+        preview: preview,
+      );
+    });
+  }
+
+  for (double scale in [1.0, 1.3]) {
+    testWidgets('a corrected statement says what it adds, matches, changes and deletes at text scale $scale',
+        (tester) async {
+      phoneScreen(tester, width: 360, height: 2600);
+      await seed(tester);
+      await importNow(tester, novemberStatement());
+      // The shop's payment is at another amount, the salary is gone and a fee is new. A notification knows the
+      // salary, so it stays without its booking.
+      await run(tester, () async {
+        ExternalSource notifications = await db.externalAccountsDao.sourceOfKind(
+          account.externalAccountPk,
+          ExternalSourceKind.notification,
+          label: "Notifications",
+        );
+        await ExternalImporter(db).apply(ExternalImportRequest(
+          accountPk: account.externalAccountPk,
+          sourcePk: notifications.externalSourcePk,
+          rows: [
+            ParsedRow(
+              eventDate: DateTime(2026, 11, 5),
+              amount: 5200,
+              counterparty: "SALARY ACME",
+              status: ExternalRowStatus.pending,
+              sourceId: "salary",
+            ),
+          ],
+        ));
+      });
+      await openPreview(
+        tester,
+        csvStatement("meridian-nov-2.csv", [
+          "Date;Details;Debit;Credit;Balance",
+          "03.11.2026;ZIPRIDE*TRIP;23,40;;1.204,50",
+          "04.11.2026;CARD FEE;12,50;;1.192,00",
+          "05.11.2026;BOOKNOOK;10,00;;1.182,00",
+        ]),
+        textScale: scale,
+      );
+      expectImportCounts(added: 2, matched: 1, changed: 1, deleted: 1);
+      expect(find.text("Only earlier statements listed them"), findsOneWidget);
+      expect(find.text("This statement no longer lists them"), findsOneWidget);
+      // Only the matched row is faded.
+      double visibility(String name) => tester
+          .widgetList<Opacity>(
+            find.ancestor(of: find.text(name).first, matching: find.byType(Opacity)),
+          )
+          .fold(1.0, (all, o) => all * o.opacity);
+      expect(visibility("ZIPRIDE*TRIP"), lessThan(0.8));
+      expect(visibility("CARD FEE"), 1);
+      // The headers stand in line with the rows.
+      for (String header in ["Rows", "Deleted"]) {
+        expect(
+          tester.getTopLeft(find.text(header).last).dx,
+          tester.getTopLeft(find.text("ZIPRIDE*TRIP").first).dx,
+          reason: header,
+        );
+      }
+      expect(tester.takeException(), isNull);
+      // Looking changed nothing.
+      expect((await imports(tester)).where((i) => i.externalSourceFk == source.externalSourcePk), hasLength(1));
+
+      await tester.tap(find.text("Import 3 Rows"));
+      await settle(tester);
+      expect(find.text("Statement Imported"), findsOneWidget);
+      expectImportCounts(added: 2, matched: 1, changed: 1, deleted: 1);
+      expect(
+        await run(tester, () => db.select(db.externalTransactions).get()),
+        hasLength(4),
+      );
+    });
+  }
+
+  testWidgets('a preview that cannot be worked out keeps Import off until it can', (tester) async {
+    phoneScreen(tester);
+    await seed(tester);
+    StatementUploadFlow flow = await flowFor(tester, novemberStatement());
+    await run(tester, () => db.delete(db.externalSources).delete(source));
+    await pumpAndOpen(
+      tester,
+      (context) => pushRoute(context, StatementPreviewPage(flow: flow)),
+    );
+    expect(find.byKey(const ValueKey("import-preview-failed")), findsOneWidget);
+    await tester.tap(find.text("Import 3 Rows"));
+    await settle(tester);
+    expect(await imports(tester), isEmpty);
+
+    await run(tester, () => db.into(db.externalSources).insert(source));
+    await tester.tap(find.byKey(const ValueKey("import-preview-try-again")));
+    await settle(tester);
+    expect(find.byKey(const ValueKey("import-preview-failed")), findsNothing);
+    expectImportCounts(added: 3);
+  });
 
   testWidgets('a payment that the statement lacks shows its original amount', (tester) async {
     phoneScreen(tester);
@@ -255,10 +372,7 @@ void main() {
       endsWith("Importing it again changes nothing."),
     );
     expect(find.text("Read with your saved format"), findsOneWidget);
-    expect(
-      textOf(tester, find.byKey(const ValueKey("statement-preview-replaces"))),
-      "Replaces 3 statement rows from Nov 3 – Nov 5, 2026. Rows from other sources stay.",
-    );
+    expectImportCounts(matched: 3);
     // The keep choice was made at the first upload.
     expect(find.text("Keep the Statement in Drive"), findsNothing);
   });
@@ -308,7 +422,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.text("Import 3 Rows"));
     await settle(tester);
-    expect(find.text("3 rows · 3 new"), findsOneWidget);
+    expect(find.text("Statement Imported"), findsOneWidget);
+    expectImportCounts(added: 3);
     expect(drive.files, isEmpty);
     ExternalImport stored = (await imports(tester)).single;
     expect(stored.keptCopy, ExternalKeptCopy.none);

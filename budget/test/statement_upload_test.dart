@@ -137,7 +137,8 @@ void main() {
       expect(find.text("Nov 13 – Nov 15, 2026"), findsOneWidget);
       await tester.tap(find.text("Import 3 Rows"));
       await settle(tester);
-      expect(find.text("3 rows · 3 new"), findsOneWidget);
+      expect(find.text("Statement Imported"), findsOneWidget);
+      expectImportCounts(added: 3);
 
       List<ExternalTransaction> rows = await run(
         tester,
@@ -336,7 +337,8 @@ void main() {
       expect(find.text("Import 2 Rows"), findsOneWidget);
       await tester.tap(find.text("Import 2 Rows"));
       await settle(tester);
-      expect(find.text("2 rows · 2 new"), findsOneWidget);
+      expect(find.text("Statement Imported"), findsOneWidget);
+      expectImportCounts(added: 2);
       expect(await imports(tester), hasLength(2));
 
       // See Transactions closes the upload and opens the account's external transactions.

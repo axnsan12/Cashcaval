@@ -86,7 +86,11 @@ void main() {
     expect(first.$2.periodStart, DateTime(2026, 11, 3));
     expect(first.$2.periodEnd, DateTime(2026, 11, 5));
     expect(first.$2.totals.check, ExternalTotalsCheck.passed);
-    expect(first.$2.replacedRows, 0);
+    List<ImportChange> changes(StatementEffect e) => [for (ImportedTransaction t in e.effect.rows) t.change];
+    Future<StatementEffect> trial(StatementPreview preview) =>
+        tryStatement(db, account: account, source: source, preview: preview);
+    expect(changes(await trial(first.$2)), List.filled(3, ImportChange.added));
+    expect(await db.select(db.externalTransactions).get(), isEmpty);
     expect(first.$2.sameFile, isNull);
 
     ExternalImportResult result = await importFile(november());
@@ -97,7 +101,7 @@ void main() {
     (StatementSetup, StatementPreview) again = await read(november());
     expect(again.$1.fromSavedTemplate, isTrue);
     expect(again.$2.sameFile?.externalImportPk, result.importPk);
-    expect(again.$2.replacedRows, 3);
+    expect(changes(await trial(again.$2)), List.filled(3, ImportChange.matched));
     expect((await importFile(november())).changedNothing, isTrue);
   });
 

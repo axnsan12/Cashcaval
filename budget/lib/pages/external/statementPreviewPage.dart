@@ -1,7 +1,10 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/externalTransactionsPage.dart'
+    show externalTransactionName;
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/importPreview.dart';
 import 'package:budget/pages/external/statementPasswordSheet.dart'
     show StatementKeepChoice;
 import 'package:budget/pages/external/statementTemplateFlow.dart';
@@ -16,7 +19,6 @@ import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/pdfText.dart' show PdfStatementText;
 import 'package:budget/struct/external/statementDiagnostics.dart';
 import 'package:budget/struct/external/statementFiles.dart';
-import 'package:budget/struct/external/previewMatches.dart';
 import 'package:budget/struct/external/statementImport.dart';
 import 'package:budget/widgets/externalMatchCard.dart' show reviewDateRange;
 import 'package:budget/struct/external/statementTableParser.dart';
@@ -43,9 +45,10 @@ Future<DriveFiles> Function() statementDriveFiles = () async =>
 // Where the statement file stands after the import.
 enum _FileState { idle, saving, saved, failed }
 
-// The statement preview (EA-08, EA-09): the period, how the file was read, the totals check, the
-// notices, the rows and the rows left out, then Import. After the import the page shows the result
-// line and saves the file to Drive. Pops a StatementPreviewExit.
+// The statement preview (EA-08, EA-09): how many transactions the import adds, matches, changes and deletes,
+// the period, how the file was read, the totals check, the notices, the rows with what the import does to
+// each, then Import. After the import the page keeps showing what it did, and saves the file to Drive. Pops a
+// StatementPreviewExit.
 class StatementPreviewPage extends StatefulWidget {
   const StatementPreviewPage({required this.flow, super.key});
 
@@ -66,8 +69,9 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
   // The password prompt may have asked for the copy to keep already.
   late ExternalKeptCopy keep = flow.keepChoice ?? ExternalKeptCopy.original;
   bool importing = false;
-  // What the rows would match, and the payments that wait for the next statement (EA-08, EA-42).
-  StatementPreviewMatches? matches;
+  // What the import does, and the payments that wait for the next statement (EA-08, EA-42). Null when the
+  // import could not be tried out.
+  StatementEffect? effect;
   String? importError;
   ExternalImportResult? result;
   _FileState fileState = _FileState.idle;
@@ -103,16 +107,16 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
         .toList();
     ExternalSource source =
         await dao.getSource(flow.source.externalSourcePk) ?? flow.source;
-    StatementPreviewMatches nextMatches = await previewMatches(
-      database,
-      account,
-      next.parse.rows,
-      next.periodEnd,
-    );
+    StatementEffect? nextEffect;
+    try {
+      nextEffect = await tryStatement(database, account: account, source: source, preview: next);
+    } catch (e) {
+      debugPrint("Statement preview: ${e.runtimeType}");
+    }
     if (!mounted) return;
     setState(() {
       preview = next;
-      matches = nextMatches;
+      effect = nextEffect;
       rules = loadedRules;
       firstUpload = !dao.configOf(source).containsKey("keepFiles");
     });
@@ -277,7 +281,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
       periodStart = null;
       periodEnd = null;
       preview = null;
-      matches = null;
+      effect = null;
     });
     await load();
   }
@@ -345,24 +349,18 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
                 ),
               ]
             : [
-                if (result != null) resultCard(current, result!),
+                summaryCard(current),
                 periodTile(current),
                 parserTile(),
                 totalsCard(current),
                 ...notices(current),
                 if (firstUpload && flow.keepChoice == null && !done)
                   keepFileCard(),
-                rowsHeader(current),
+                if (current.hasRows)
+                  ImportPreviewHeader(key: rowsKey, title: "statement-preview-rows".tr()),
                 for (int i = 0; i < current.parse.rows.length; i++)
-                  StatementPreviewRow(
-                    key: ValueKey("statement-preview-row-$i"),
-                    state: result == null ? matches?.states.elementAtOrNull(i) : null,
-                    row: current.parse.rows[i],
-                    name: rowName(current.parse.rows[i]),
-                    amount: current.parse.rows[i].amount == null
-                        ? null
-                        : money(current.parse.rows[i].amount!, plus: true),
-                  ),
+                  statementRow(i, current.parse.rows[i]),
+                ...others(),
                 SizedBox(
                   height: 130 * MediaQuery.textScalerOf(context).scale(1),
                 ),
@@ -634,39 +632,21 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
           text: "statement-preview-no-rows".tr(),
           color: warning,
         ),
-      if (result == null && (matches?.awaiting.isNotEmpty ?? false))
+      if (result == null && (effect?.awaiting.isNotEmpty ?? false))
         StatementNotice(
           key: ValueKey("statement-preview-awaiting"),
-          text: (matches!.awaiting.length == 1
+          text: (effect!.awaiting.length == 1
                   ? "statement-preview-awaiting-one"
                   : "statement-preview-awaiting")
               .tr(namedArgs: {
-            "count": matches!.awaiting.length.toString(),
-            "days": reviewDateRange(matches!.awaiting.map((x) => x.eventDate)),
+            "count": effect!.awaiting.length.toString(),
+            "days": reviewDateRange(effect!.awaiting.map((x) => x.eventDate)),
             "amount": externalRowsTotal(
                   context,
-                  [for (ExternalTransaction x in matches!.awaiting) (x, account)],
+                  [for (ExternalTransaction x in effect!.awaiting) (x, account)],
                 )?.text ??
                 "–",
           }),
-          color: faint,
-        ),
-      if (current.replacedRows > 0 && result == null)
-        StatementNotice(
-          key: ValueKey("statement-preview-replaces"),
-          text:
-              (current.replacedRows == 1
-                      ? "statement-preview-replaces-one"
-                      : "statement-preview-replaces")
-                  .tr(
-                    namedArgs: {
-                      "count": current.replacedRows.toString(),
-                      "period": formatExternalPeriod(
-                        current.periodStart,
-                        current.periodEnd,
-                      ),
-                    },
-                  ),
           color: faint,
         ),
       if (importError != null)
@@ -795,75 +775,74 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
     );
   }
 
-  Widget rowsHeader(StatementPreview current) {
-    return Padding(
-      key: rowsKey,
-      padding: const EdgeInsetsDirectional.only(
-        start: 18,
-        end: 18,
-        top: 14,
-        bottom: 4,
-      ),
-      child: TextFont(
-        text: [
-          "statement-preview-rows".tr(),
-          current.parse.rows.length.toString(),
-          if (result == null && matches != null) ...[
-            "statement-preview-count-in-cashcaval".tr(
-                args: [matches!.count(PreviewMatchState.inCashcaval).toString()]),
-            "statement-preview-count-new".tr(
-                args: [matches!.count(PreviewMatchState.newRow).toString()]),
-            if (matches!.count(PreviewMatchState.check) > 0)
-              "statement-preview-count-check".tr(
-                  args: [matches!.count(PreviewMatchState.check).toString()]),
-          ],
-        ].join(" · "),
-        maxLines: 3,
-        fontSize: 15,
-        fontWeight: FontWeight.bold,
-        textColor: Theme.of(context).colorScheme.primary,
-      ),
-    );
-  }
-
-  // The result of the import: "31 rows · 5 new", and where the file stands in Drive.
-  Widget resultCard(StatementPreview current, ExternalImportResult imported) {
-    int rows = current.parse.rows.length;
-    String newCount = imported.newTransactions.toString();
+  // What the import does, or what it did once it ran, and then where the file stands in Drive.
+  Widget summaryCard(StatementPreview current) {
+    ExternalImportResult? imported = result;
     return ExternalCard(
-      key: ValueKey("statement-preview-result"),
+      key: ValueKey(imported == null ? "statement-preview-summary" : "statement-preview-result"),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           TextFont(
-            text: "statement-preview-imported".tr(),
+            text: imported == null
+                ? externalCount("statement-source-rows", current.parse.rows.length)
+                : "statement-preview-imported".tr(),
             fontSize: 17,
             fontWeight: FontWeight.bold,
             maxLines: 2,
           ),
-          SizedBox(height: 2),
-          TextFont(
-            key: ValueKey("statement-preview-result-line"),
-            text: rows == 1
-                ? "statement-preview-result-one".tr(
-                    namedArgs: {"new": newCount},
-                  )
-                : "statement-preview-result".tr(
-                    namedArgs: {"rows": rows.toString(), "new": newCount},
-                  ),
-            fontSize: 15,
-            maxLines: 2,
-          ),
-          if (imported.changedNothing)
-            TextFont(
-              text: "statement-preview-nothing-changed".tr(),
-              fontSize: 13,
-              maxLines: 3,
-              textColor: getColor(context, "textLight"),
-            ),
-          fileStatus(),
+          if (effect == null)
+            ImportPreviewFailed(onRetry: load)
+          else
+            ImportChangeCounts(effect: effect!.effect),
+          if (imported != null) fileStatus(),
         ],
       ),
+    );
+  }
+
+  Widget statementRow(int index, ParsedRow row) => ImportPreviewRow(
+        key: ValueKey("statement-preview-row-$index"),
+        name: rowName(row),
+        printed: [
+          row.counterparty,
+          row.note,
+        ].whereType<String>().where((text) => text.trim().isNotEmpty).join(" · "),
+        day: statementRowDay(row),
+        amount: row.amount ?? row.originalAmount ?? 0,
+        amountText: row.amount != null
+            ? money(row.amount!, plus: true)
+            : row.originalAmount == null || row.originalCurrency == null
+            ? "–"
+            : externalOriginalAmountText(context, row.originalAmount!, row.originalCurrency!),
+        change: effect?.effect.rows.elementAtOrNull(index),
+      );
+
+  // The transactions that only earlier statements listed and the import deletes, and those that it changes
+  // because this one doesn't list them.
+  List<Widget> others() => [
+        for (var (ImportChange change, String reason) in const [
+          (ImportChange.deleted, "statement-preview-deleted-reason"),
+          (ImportChange.changed, "statement-preview-changed-reason"),
+        ])
+          ...importOthers(
+            context,
+            effect?.effect,
+            change,
+            reason: reason.tr(),
+            row: storedRow,
+          ),
+      ];
+
+  Widget storedRow(ImportedTransaction other) {
+    ExternalTransaction x = other.after ?? other.before!;
+    return ImportPreviewRow(
+      name: externalTransactionName(x),
+      day: x.eventDate,
+      amount: x.amount ?? x.originalAmount ?? 0,
+      amountText: externalRowAmountText(context, x, account: account),
+      status: x.status,
+      change: other,
     );
   }
 
@@ -946,7 +925,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
         main: BottomButton(
           key: ValueKey("statement-preview-import-anyway"),
           label: "statement-preview-import-anyway".tr(),
-          disabled: importing || !current.hasRows,
+          disabled: importing || !current.hasRows || effect == null,
           onTap: () => runImport(accepted: true),
         ),
       );
@@ -960,7 +939,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
               : "statement-preview-import".tr(
                   namedArgs: {"count": count.toString()},
                 ),
-          disabled: importing || !current.hasRows,
+          disabled: importing || !current.hasRows || effect == null,
           onTap: runImport,
         ),
       );
@@ -1066,98 +1045,6 @@ class StatementNotice extends StatelessWidget {
         vertical: 6,
       ),
       child: TextFont(text: text, fontSize: 14, maxLines: 8, textColor: color),
-    );
-  }
-}
-
-// One row of the statement as the import will read it: the merchant name, the text the statement
-// printed when it differs, the posting day, and the amount.
-class StatementPreviewRow extends StatelessWidget {
-  const StatementPreviewRow({
-    required this.row,
-    required this.name,
-    required this.amount,
-    this.state,
-    super.key,
-  });
-
-  // What the row would match before the import, or null.
-  final PreviewMatchState? state;
-  final ParsedRow row;
-  final String name;
-  // The amount in the account's currency. Null for a row in another currency.
-  final String? amount;
-
-  @override
-  Widget build(BuildContext context) {
-    Color faint = getColor(context, "textLight");
-    String raw = [
-      row.counterparty,
-      row.note,
-    ].whereType<String>().where((text) => text.trim().isNotEmpty).join(" · ");
-    double value = row.amount ?? row.originalAmount ?? 0;
-    String amountText =
-        amount ??
-        (row.originalAmount == null || row.originalCurrency == null
-            ? "–"
-            : externalOriginalAmountText(
-                context,
-                row.originalAmount!,
-                row.originalCurrency!,
-              ));
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(
-        horizontal: 18,
-        vertical: 5,
-      ),
-      child: ExternalAmountRow(
-        leading: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextFont(text: name, fontSize: 15, maxLines: 2),
-            if (raw.isNotEmpty && raw != name)
-              TextFont(text: raw, fontSize: 12, maxLines: 2, textColor: faint),
-            TextFont(
-              text: getWordedDateShort(
-                statementRowDay(row),
-                includeYear: statementRowDay(row).year != DateTime.now().year,
-                showTodayTomorrow: false,
-              ),
-              fontSize: 12,
-              textColor: faint,
-            ),
-          ],
-        ),
-        trailing: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            TextFont(
-              text: amountText,
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              textAlign: TextAlign.end,
-              maxLines: 2,
-              textColor: value < 0
-                  ? getColor(context, "expenseAmount")
-                  : getColor(context, "incomeAmount"),
-            ),
-            if (state != null)
-              TextFont(
-                key: ValueKey("statement-preview-state-" + state!.name),
-                text: switch (state!) {
-                  PreviewMatchState.inCashcaval => "statement-preview-state-in-cashcaval".tr(),
-                  PreviewMatchState.newRow => "statement-preview-state-new".tr(),
-                  PreviewMatchState.check => "statement-preview-state-check".tr(),
-                },
-                fontSize: 12,
-                textAlign: TextAlign.end,
-                textColor: state == PreviewMatchState.check
-                    ? getColor(context, "warningOrange")
-                    : faint,
-              ),
-          ],
-        ),
-      ),
     );
   }
 }

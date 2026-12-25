@@ -107,7 +107,8 @@ void main() {
     expect(find.text("Statement Preview"), findsOneWidget);
     await tester.tap(find.text("Import $rows Rows"));
     await settle(tester);
-    expect(find.text("$rows rows · $rows new"), findsOneWidget);
+    expect(find.text("Statement Imported"), findsOneWidget);
+    expectImportCounts(added: rows);
     await tester.tap(find.text("See Transactions"));
     await settle(tester);
   }
