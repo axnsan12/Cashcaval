@@ -235,6 +235,7 @@ class CashcavalRowInput {
     this.paid = true,
     this.recurring = false,
     this.skipPaid = false,
+    this.leftBehind = false,
   });
 
   final String key;
@@ -246,10 +247,13 @@ class CashcavalRowInput {
   // An upcoming, subscription or repetitive transaction.
   final bool recurring;
   final bool skipPaid;
+  // Whether it corrected a clean slate of an external account that was unlinked since. Unlinking keeps it as
+  // an ordinary balance correction.
+  final bool leftBehind;
   // Whether it waits to be paid, as isPendingEntry in links.dart.
   bool get pending => !paid && recurring && !skipPaid;
   // Whether it is the balance correction of a clean slate.
-  bool get correction => isSlateCorrection(key);
+  bool get correction => isSlateCorrection(key) && !leftBehind;
 }
 
 class BalanceCheckInput {
@@ -1186,6 +1190,7 @@ Future<BalanceCheckData> loadBalanceCheck(
 
   Set<String> datedByBooking = await _datedByBooking(db, accountPk);
 
+  Set<String> leftBehind = await _leftBehindCorrections(db, transactions);
   Map<String, String> entryNames = await _entryNames(db, transactions);
   List<ExternalRowInput> externals = [
     for (ExternalTransaction x in state.transactions.values)
@@ -1232,6 +1237,7 @@ Future<BalanceCheckData> loadBalanceCheck(
           paid: t.paid,
           recurring: pendingTypes.contains(t.type),
           skipPaid: t.skipPaid,
+          leftBehind: leftBehind.contains(t.transactionPk),
         ),
     ],
     periods: periods,
@@ -1249,6 +1255,29 @@ Future<BalanceCheckData> loadBalanceCheck(
     sourceKinds: sourceKinds,
     offsets: offsets,
   );
+}
+
+// Returns the balance corrections among `transactions` whose clean slate went with an account that was
+// unlinked: it isn't stored any more, and unlinking writes no delete log for it.
+Future<Set<String>> _leftBehindCorrections(FinanceDatabase db, List<Transaction> transactions) async {
+  Map<String, String> bySlate = {
+    for (Transaction t in transactions)
+      if (isSlateCorrection(t.transactionPk)) slateOfCorrection(t.transactionPk): t.transactionPk,
+  };
+  if (bySlate.isEmpty) return const {};
+  for (ExternalBalance b in await (db.select(db.externalBalances)
+        ..where((b) => b.externalBalancePk.isIn(bySlate.keys)))
+      .get()) {
+    bySlate.remove(b.externalBalancePk);
+  }
+  if (bySlate.isEmpty) return const {};
+  for (DeleteLog l in await (db.select(db.deleteLogs)
+        ..where((l) =>
+            l.type.equalsValue(DeleteLogType.ExternalBalance) & l.entryPk.isIn(bySlate.keys)))
+      .get()) {
+    bySlate.remove(l.entryPk);
+  }
+  return bySlate.values.toSet();
 }
 
 // Returns the pending transaction that a match proposes to mark paid.

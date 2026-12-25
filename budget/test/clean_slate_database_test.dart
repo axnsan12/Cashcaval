@@ -176,6 +176,29 @@ void main() {
       expect(await correction(slate), isNotNull);
     });
 
+    test("a correction that an unlinked account left behind counts like any other transaction", () async {
+      await f.cashcaval("opening", "Opening", 500, dec(1));
+      String old = await setSlate(450, dec(5));
+      await f.run();
+      await f.db.externalAccountsDao.unlinkAccount(f.accountPk);
+      ExternalAccount again = await f.db.externalAccountsDao.createAccount(
+          walletPk: "card",
+          currency: "ron",
+          name: "Card",
+          kind: ExternalAccountKind.bankAccount,
+          matchFrom: DateTime(2026, 11, 1));
+      String slate = await f.db.externalAccountsDao.saveSlate(
+          accountPk: again.externalAccountPk,
+          type: ExternalBalanceType.reading,
+          amount: 430,
+          referenceDate: dec(10));
+      await runMatchingForAccount(f.db, again.externalAccountPk);
+      expect((await correction(old))!.amount, -50);
+      expect((await correction(slate))!.amount, -20);
+      expect(await account(), 430);
+      expect((await loadBalanceCheck(f.db, again)).check.kind, BalanceCheckKind.ok);
+    });
+
     test("clean slates set on two accounts in one minute are no transfer", () async {
       await f.notify([MatchingFixture.row(dec(5), -50, "TO SAVINGS", kindHint: "transfer")]);
       ExternalAccount other = await f.db.externalAccountsDao.createAccount(
