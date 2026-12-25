@@ -71,6 +71,22 @@ changing a pull request in one, or merging one.
 - Keep the analyzer free of new warnings and infos. CI fails on errors only, because the inherited code
   still carries warnings.
 
+### Text in the app
+
+These rules cover all the text on a screen: titles, subtitles, buttons, chips, hints and messages.
+
+- State facts as short labels and values, not as sentences: "Confidence 95%", not "Gemini is 95% sure of
+  the match." A subtitle with several facts separates them with dots: "3 rows · since May 2".
+- Don't repeat the same sentence on every item of a list. A secondary value, such as a confidence, goes in
+  small text at the edge of the card, usually the top right corner.
+- Leave out what the screen already shows, such as in another row, an icon, a colour or greyed text. Don't
+  add text that explains how a feature works when a user can do without it.
+- Keep the tone matter-of-fact, not conversational: "As of 14:05", not "This is the balance you read at
+  14:05."
+- Keep button labels to a few words, without account names or other text of unpredictable length.
+- Where a user needs an explanation to decide, such as before data is sent or replaced, write one plain
+  sentence that states the consequence: "Existing transactions will not be deleted."
+
 ### Comments
 
 - Comments describe the code as it stands. Leave out its history: no "used to", "previously" or
