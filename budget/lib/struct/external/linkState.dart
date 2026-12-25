@@ -84,9 +84,11 @@ class LinkedEntries {
 }
 
 // Emits the linked entries at once, and again when a link is made or removed. Listens to the links alone,
-// so an edit of a transaction costs nothing: a list never shows an entry that was deleted.
+// so an edit of a transaction costs nothing: a list never shows an entry that was deleted. The query has a
+// text of its own, because queries with the same text share the watch of the first one's tables.
 Stream<LinkedEntries> watchLinkedEntries(FinanceDatabase db) => db
-    .customSelect("SELECT 1", readsFrom: {db.externalMatches, db.externalMatchDecisions})
+    .customSelect("SELECT 1 AS linked_entries",
+        readsFrom: {db.externalMatches, db.externalMatchDecisions})
     .watch()
     .asyncMap((_) => linkedEntryKeys(db, checkExisting: false))
     .distinct(setEquals)

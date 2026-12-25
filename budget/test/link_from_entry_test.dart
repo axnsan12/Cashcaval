@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/entryCallbacks.dart';
+import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/widgets/externalTransactionChip.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -50,6 +53,23 @@ void main() {
     // Zipride is linked already, and the far shop is more than 31 days away.
     expect(names.first, "REFUND DESK");
     expect(names.skip(1), unorderedEquals(["INTEREST CREDIT", "INTEREST TAX"]));
+  });
+
+  test("the linked entries follow a link while another query of the same kind is watched", () async {
+    await f.notify([MatchingFixture.row(nov(27), -30, "PAYPOINT")]);
+    await f.cashcaval("zip", "Zipride", -30, nov(27));
+    // Drift gives queries with the same text one stream, which watches the tables of the first one.
+    StreamSubscription<Object?> other =
+        f.db.customSelect("SELECT 1", readsFrom: {f.db.wallets}).watch().listen((_) {});
+    addTearDown(other.cancel);
+    StreamIterator<LinkedEntries> linked = StreamIterator(watchLinkedEntries(f.db));
+    addTearDown(linked.cancel);
+    expect(await linked.moveNext(), isTrue);
+    expect(linked.current.keys, isEmpty);
+    await linkExternal(f.db, (await f.external("PAYPOINT")).externalTransactionPk,
+        const CashcavalEntryRef(transactionPk: "zip"));
+    expect(await linked.moveNext().timeout(const Duration(seconds: 5)), isTrue);
+    expect(linked.current.keys, {"t:zip"});
   });
 
   test("several picked rows link to the entry as a group", () async {
