@@ -10,6 +10,7 @@ import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart' show ExternalRowSuggestion;
 import 'package:budget/pages/external/reviewActions.dart';
+import 'package:budget/pages/external/typedTransactionSheet.dart' show openEditTypedTransaction;
 import 'package:budget/pages/compositeTransactionPage.dart'
     show openCompositeEditor, openStoredTransaction;
 import 'package:budget/pages/renameRules/editRenameRulePage.dart';
@@ -18,7 +19,7 @@ import 'package:budget/struct/compositeTransactions.dart'
     show CashcavalEntryRef, ResolvedEntry, itemsOf, resolveEntry;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
-import 'package:budget/struct/external/linkState.dart' show pendingAtBank;
+import 'package:budget/struct/external/linkState.dart' show pendingAtBank, typedOnly;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason;
 import 'package:budget/struct/external/reviewQueue.dart' show ReviewEntry;
@@ -214,7 +215,8 @@ class _ExternalTransactionDetailState
 
 // The merged values of an external transaction: the merchant and the amount, the original amount
 // in another currency, the dates, the sources' badges, the status, the raw text, and where the name
-// comes from. A payment that only notifications reported has no status.
+// comes from. A payment that only notifications or the user reported has no status, and a name that only
+// the user typed comes from no merchant text.
 class ExternalMergedCard extends StatelessWidget {
   const ExternalMergedCard({
     required this.transaction,
@@ -347,7 +349,7 @@ class ExternalMergedCard extends StatelessWidget {
                 textColor: faint,
               ),
             ),
-          if (raw.isNotEmpty)
+          if (raw.isNotEmpty && !typedOnly(t))
             Padding(
               padding: const EdgeInsetsDirectional.only(top: 8),
               child: ExternalNameSource(transaction: t),
@@ -443,7 +445,7 @@ class _ExternalNameSourceState extends State<ExternalNameSource> {
 
 // One source row of an external transaction: its badge, dates, status and amount, the values that
 // disagree with the merged ones, its raw text with the full payload behind Show Raw Data, and when
-// it arrived.
+// it arrived. A row that the user inserted can be changed until a source reports the payment.
 class ExternalSeenByCard extends StatefulWidget {
   const ExternalSeenByCard({
     required this.row,
@@ -477,8 +479,9 @@ class _ExternalSeenByCardState extends State<ExternalSeenByCard> {
       merged.amount != null &&
       (row.amount! - merged.amount!).abs() >= 0.005;
   bool get dateDiffers => row.eventDate.justDay() != merged.eventDate.justDay();
-  // A notification doesn't tell a payment's status, so its card shows none.
-  bool get hasStatus => widget.kind != ExternalSourceKind.notification;
+  bool get typed => widget.kind == ExternalSourceKind.manual;
+  // Neither a notification nor the user tells a payment's status, so their cards show none.
+  bool get hasStatus => widget.kind != ExternalSourceKind.notification && !typed;
   bool get statusDiffers => hasStatus && row.status != merged.status;
 
   // The payload as indented JSON, or as it is when it isn't JSON.
@@ -490,6 +493,22 @@ class _ExternalSeenByCardState extends State<ExternalSeenByCard> {
       return text;
     }
   }
+
+  Widget textLink({required Key key, required String label, required VoidCallback onTap}) => Tappable(
+        key: key,
+        color: Colors.transparent,
+        borderRadius: 8,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 4, vertical: 4),
+          child: TextFont(
+            text: label,
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+            textColor: Theme.of(context).colorScheme.primary,
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -610,7 +629,7 @@ class _ExternalSeenByCardState extends State<ExternalSeenByCard> {
             children: [
               TextFont(
                 text:
-                    "external-transaction-arrived".tr(
+                    (typed ? "external-transaction-inserted" : "external-transaction-arrived").tr(
                       namedArgs: {
                         "date": externalDateText(
                           row.firstSeen,
@@ -629,25 +648,18 @@ class _ExternalSeenByCardState extends State<ExternalSeenByCard> {
                 textColor: faint,
               ),
               if ((row.rawPayload ?? "").isNotEmpty)
-                Tappable(
+                textLink(
                   key: ValueKey("seen-by-toggle-raw"),
-                  color: Colors.transparent,
-                  borderRadius: 8,
+                  label: showRaw
+                      ? "external-transaction-hide-raw".tr()
+                      : "external-transaction-show-raw".tr(),
                   onTap: () => setState(() => showRaw = !showRaw),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 4,
-                      vertical: 4,
-                    ),
-                    child: TextFont(
-                      text: showRaw
-                          ? "external-transaction-hide-raw".tr()
-                          : "external-transaction-show-raw".tr(),
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      textColor: Theme.of(context).colorScheme.primary,
-                    ),
-                  ),
+                ),
+              if (typed && typedOnly(merged))
+                textLink(
+                  key: ValueKey("seen-by-edit"),
+                  label: "edit".tr(),
+                  onTap: () => openEditTypedTransaction(context, widget.account, row),
                 ),
             ],
           ),
@@ -1012,15 +1024,17 @@ class _DetailActionsState extends State<_DetailActions> {
         bool ignored = snapshot.data?.kind == ExternalDecisionKind.ignored;
         return CustomPopupMenuButton(
           items: [
-            DropdownItemMenu(
-              id: "rename",
-              label: "rename-prompt-rename-merchant".tr(),
-              icon: externalIcon(
-                Icons.drive_file_rename_outline_outlined,
-                Icons.drive_file_rename_outline_rounded,
+            // A name that only the user typed is no merchant's.
+            if (!typedOnly(widget.transaction))
+              DropdownItemMenu(
+                id: "rename",
+                label: "rename-prompt-rename-merchant".tr(),
+                icon: externalIcon(
+                  Icons.drive_file_rename_outline_outlined,
+                  Icons.drive_file_rename_outline_rounded,
+                ),
+                action: () => renameMerchant(this.context, externalTransactionPk: pk),
               ),
-              action: () => renameMerchant(this.context, externalTransactionPk: pk),
-            ),
             DropdownItemMenu(
               id: "ignore",
               label: ignored ? "external-transaction-stop-ignoring".tr() : "review-ignore".tr(),

@@ -7,9 +7,11 @@ import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/recordBalanceSheet.dart';
 import 'package:budget/pages/external/shownBalancePage.dart';
+import 'package:budget/pages/external/typedTransactionSheet.dart' show openInsertTransaction;
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/linkState.dart' show confirmedByCompleteSource;
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/typedRows.dart' show missingFrom;
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -281,8 +283,19 @@ class BalanceLineSheet extends StatelessWidget {
             SizedBox(height: 6),
             _cause(context, cause, stored),
           ],
-          if (differs && offerChange) ...[
+          if (differs) ...[
             SizedBox(height: 10),
+            SettingsContainer(
+              key: const ValueKey("balance-line-insert"),
+              title: "balance-line-insert".tr(),
+              icon: externalIcon(Icons.playlist_add_outlined, Icons.playlist_add_rounded),
+              onTap: () => leaveTo(
+                context,
+                () => openInsertTransaction(page, account, initial: missingFrom(line)),
+              ),
+            ),
+          ],
+          if (differs && offerChange) ...[
             SettingsContainer(
               key: const ValueKey("balance-line-change"),
               title: "balance-line-change".tr(),

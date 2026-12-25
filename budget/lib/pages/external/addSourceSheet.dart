@@ -56,6 +56,8 @@ String externalSourceOptionDescription(ExternalSourceKind kind) {
       "external-add-source-notifications-description".tr(),
     ExternalSourceKind.scan => "external-add-source-scan-description".tr(),
     ExternalSourceKind.api => "external-add-source-api-description".tr(),
+    // Never offered: the user has nothing to set up for it.
+    ExternalSourceKind.manual => "",
   };
   if (externalSourceAvailable(kind)) return description;
   return description + " · " + "external-add-source-coming-later".tr();

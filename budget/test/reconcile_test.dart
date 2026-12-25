@@ -40,7 +40,7 @@ void main() {
     ExternalRowStatus status = ExternalRowStatus.booked,
     DateTime? booked,
     bool confirmed = false,
-    bool onlyNotified = false,
+    bool statusUnknown = false,
   }) =>
       ExternalRowInput(
         key: key,
@@ -49,7 +49,7 @@ void main() {
         bookingDate: booked,
         status: status,
         confirmed: confirmed,
-        onlyNotified: onlyNotified,
+        statusUnknown: statusUnknown,
         linkKey: link,
         timeKnown: date.hour != 0 || date.minute != 0,
       );
@@ -505,7 +505,7 @@ void main() {
               externals: [
                 x("x0", -1275.10, DateTime(2026, 11, 3), link: "t:t0"),
                 x("n1", -9.5, paidOn,
-                    link: "t:t1", status: ExternalRowStatus.pending, onlyNotified: true),
+                    link: "t:t1", status: ExternalRowStatus.pending, statusUnknown: true),
               ],
               cashcaval: [k("t0", -1275.10, DateTime(2026, 11, 3)), k("t1", -9.5, paidOn)],
             ),

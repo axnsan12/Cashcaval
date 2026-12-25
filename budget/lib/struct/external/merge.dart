@@ -21,7 +21,7 @@ const double softAmountTolerance = 0.03;
 const double merchantSimilarityThreshold = 0.5;
 
 // The order in which sources give a merged amount: bank booked, statement, API, bank pending, scan,
-// notification (§7.2.4).
+// notification, the user (§7.2.4).
 int amountRank(MergeRow row) {
   switch (row.sourceKind) {
     case ExternalSourceKind.psd2:
@@ -34,26 +34,30 @@ int amountRank(MergeRow row) {
       return 4;
     case ExternalSourceKind.notification:
       return 5;
+    case ExternalSourceKind.manual:
+      return 6;
   }
 }
 
-// The order in which sources give a merged counterparty: scan, bank, statement, notification, API.
-// Scans carry the bank app's cleaned names.
+// The order in which sources give a merged counterparty: scan, bank, statement, notification, API, the
+// user. Scans carry the bank app's cleaned names.
 int counterpartyRank(ExternalSourceKind kind) => const {
       ExternalSourceKind.scan: 0,
       ExternalSourceKind.psd2: 1,
       ExternalSourceKind.statement: 2,
       ExternalSourceKind.notification: 3,
       ExternalSourceKind.api: 4,
+      ExternalSourceKind.manual: 5,
     }[kind]!;
 
-// The order in which sources give a true event date: scan, bank, statement, API.
+// The order in which sources give a true event date: scan, bank, statement, API, notification, the user.
 int eventDateRank(ExternalSourceKind kind) => const {
       ExternalSourceKind.scan: 0,
       ExternalSourceKind.psd2: 1,
       ExternalSourceKind.statement: 2,
       ExternalSourceKind.api: 3,
       ExternalSourceKind.notification: 4,
+      ExternalSourceKind.manual: 5,
     }[kind]!;
 
 // One source row as the merge sees it.
@@ -94,9 +98,21 @@ class MergeRow {
   final int? mcc;
   final DateTime firstSeen;
 
+  // Whether the user inserted it.
+  bool get typed => sourceKind == ExternalSourceKind.manual;
+
   // The signed amount that tells the direction: the account amount, else the original one.
   double get directionAmount => amount ?? originalAmount ?? 0;
 }
+
+// Returns when the user inserted one of `rows`, or null when no row is the user's.
+DateTime? typedAtOf(Iterable<MergeRow> rows) =>
+    rows.where((r) => r.typed).map((r) => r.firstSeen).firstOrNull;
+
+// Returns when Cashcaval first saw a transaction that was created at `dateCreated` and has `rows`. Its
+// rows can be newer than the transaction, because a source may replace them.
+DateTime firstSeenOf(DateTime dateCreated, Iterable<MergeRow> rows) =>
+    rows.map((r) => r.firstSeen).fold(dateCreated, (a, b) => b.isBefore(a) ? b : a);
 
 // The name a merchant shows: a rename rule's name, or the fallback name of its counterparty.
 class MerchantName {
@@ -147,6 +163,9 @@ class MergedValues {
   // The row whose amount the transaction shows.
   final String primaryRowFk;
   final bool sourcesDisagree;
+
+  // Whether only the user reported it.
+  bool get onlyTyped => sourceKinds == 1 << ExternalSourceKind.manual.index;
 
   double get directionAmount => amount ?? originalAmount ?? 0;
 }
@@ -277,13 +296,16 @@ class MergeCandidate {
     required this.values,
     required this.sourcePks,
     this.mergeLocked = false,
-    required this.dateCreated,
+    required this.firstSeen,
+    this.typedAt,
   });
   final String pk;
   MergedValues values;
   final Set<String> sourcePks;
   final bool mergeLocked;
-  final DateTime dateCreated;
+  final DateTime firstSeen;
+  // When the user inserted one of its rows. Null when no row is the user's.
+  final DateTime? typedAt;
 }
 
 // What the merge needs to know about the account.
@@ -326,12 +348,16 @@ int dayGap(DateTime a, DateTime b) => _dayOf(b) - _dayOf(a);
 
 // Returns how a row fits an external transaction (§7.2.1), or null when it doesn't: same direction,
 // no row of the row's source yet, amounts and dates that agree, merchants that agree, and not
-// merge-locked.
+// merge-locked. A row that the user inserted fits only what Cashcaval saw later, whatever the merchants
+// say, when the amounts are equal and both event dates are true (§7.9.7).
 MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context) {
   MergedValues v = e.values;
   if (e.mergeLocked) return null;
   if (e.sourcePks.contains(r.sourcePk)) return null;
   if ((r.directionAmount < 0) != (v.directionAmount < 0)) return null;
+  if (_seenBeforeTyped(r.typed ? r.firstSeen : e.typedAt, r.typed ? e.firstSeen : r.firstSeen)) {
+    return null;
+  }
 
   // Amounts: equal account amounts, or equal original amounts in one currency, or, when one side has
   // only an original amount, that amount converted at the day's rate within 3 %.
@@ -383,7 +409,8 @@ MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context) {
     if (gap < -1 || gap > delay) return null;
   }
 
-  // Merchants: equal display names, similar keys, or one side without a merchant.
+  // Merchants: equal display names, similar keys, or one side without a merchant. Nobody types a merchant
+  // the way a bank prints it, so a typed row with true dates needs none.
   String rowName = (context.names(r).displayName ?? "").trim().toLowerCase();
   String txName = (v.displayName ?? "").trim().toLowerCase();
   double similarity = (r.merchantKey ?? "") == "" || (v.merchantKey ?? "") == ""
@@ -391,15 +418,23 @@ MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context) {
       : textSimilarity(r.merchantKey!, v.merchantKey!);
   bool namesEqual = rowName != "" && rowName == txName;
   bool noMerchant = (r.merchantKey ?? "") == "" || (v.merchantKey ?? "") == "";
+  bool anyMerchant = exact &&
+      (noMerchant ||
+          ((r.typed || v.onlyTyped) && !r.eventDateFromBooking && !v.eventDateFromBooking));
   if (soft) {
     if (similarity < merchantSimilarityThreshold) return null;
-  } else if (!namesEqual && similarity < merchantSimilarityThreshold && !(noMerchant && exact)) {
+  } else if (!namesEqual && similarity < merchantSimilarityThreshold && !anyMerchant) {
     return null;
   }
   if (namesEqual) similarity = max(similarity, 1.0);
 
   return MergeFit(cost: gap.abs() + amountGap / 100 - 3 * similarity, soft: soft);
 }
+
+// Whether something first seen at `seen` was already in the list when the user inserted a row at
+// `typedAt`. The user then saw it, so the inserted row is another payment.
+bool _seenBeforeTyped(DateTime? typedAt, DateTime seen) =>
+    typedAt != null && !seen.isAfter(typedAt);
 
 // Where one row of a batch goes: into an existing external transaction, or into a new one with the
 // key "e-" + the row's key.
@@ -483,6 +518,8 @@ class ConsolidationEntry {
   final DateTime dateCreated;
 
   Set<String> get sourcePks => rows.map((r) => r.sourcePk).toSet();
+  DateTime get firstSeen => firstSeenOf(dateCreated, rows);
+  DateTime? get typedAt => typedAtOf(rows);
 }
 
 // Two external transactions that are one: `absorbed` moves its rows into `survivor` and goes.
@@ -519,13 +556,17 @@ List<ConsolidationMerge> findConsolidations(
       if (a.mergeLocked || b.mergeLocked) continue;
       if (a.rows.isEmpty || b.rows.isEmpty) continue;
       if (a.sourcePks.intersection(b.sourcePks).isNotEmpty) continue;
+      if (_seenBeforeTyped(a.typedAt, b.firstSeen) || _seenBeforeTyped(b.typedAt, a.firstSeen)) {
+        continue;
+      }
       ConsolidationEntry fewer = a.rows.length <= b.rows.length ? a : b;
       ConsolidationEntry more = identical(fewer, a) ? b : a;
       MergeCandidate target = MergeCandidate(
         pk: more.pk,
         values: more.values,
         sourcePks: more.sourcePks,
-        dateCreated: more.dateCreated,
+        firstSeen: more.firstSeen,
+        typedAt: more.typedAt,
       );
       bool allFit = true;
       for (MergeRow row in fewer.rows) {

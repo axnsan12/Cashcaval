@@ -27,6 +27,7 @@ String externalSourceKindName(ExternalSourceKind kind) => switch (kind) {
   ExternalSourceKind.notification => "external-source-notifications".tr(),
   ExternalSourceKind.scan => "external-source-scan".tr(),
   ExternalSourceKind.api => "external-source-api".tr(),
+  ExternalSourceKind.manual => "external-source-manual".tr(),
 };
 
 IconData externalSourceKindIcon(ExternalSourceKind kind) => switch (kind) {
@@ -47,6 +48,7 @@ IconData externalSourceKindIcon(ExternalSourceKind kind) => switch (kind) {
     Icons.document_scanner_rounded,
   ),
   ExternalSourceKind.api => externalIcon(Icons.api_outlined, Icons.api_rounded),
+  ExternalSourceKind.manual => externalIcon(Icons.edit_outlined, Icons.edit_rounded),
 };
 
 // The short label of a source's badge. A statement source shows the file type of its statements:
@@ -65,6 +67,7 @@ String externalSourceBadgeLabel(
   ExternalSourceKind.notification => "external-badge-notification".tr(),
   ExternalSourceKind.scan => "external-badge-scan".tr(),
   ExternalSourceKind.api => "API",
+  ExternalSourceKind.manual => "external-source-manual".tr(),
 };
 
 Color externalSourceColor(ExternalSourceKind kind) => switch (kind) {
@@ -73,9 +76,10 @@ Color externalSourceColor(ExternalSourceKind kind) => switch (kind) {
   ExternalSourceKind.statement => const Color(0xFF4E9A5B),
   ExternalSourceKind.scan => const Color(0xFF8E63C9),
   ExternalSourceKind.api => const Color(0xFF3E9C9C),
+  ExternalSourceKind.manual => const Color(0xFF8A8F98),
 };
 
-// One source's badge: Bank, Notif, PDF, CSV, XLSX, Scan or API in the source's colour.
+// One source's badge: Bank, Notif, PDF, CSV, XLSX, Scan, API or By hand in the source's colour.
 class ExternalSourceBadge extends StatelessWidget {
   const ExternalSourceBadge({
     required this.kind,

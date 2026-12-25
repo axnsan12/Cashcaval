@@ -5,7 +5,9 @@
 
 enum ExternalAccountKind { bankAccount, card, other }
 
-enum ExternalSourceKind { psd2, notification, statement, scan, api }
+// The source of kind `manual` holds the rows that the user inserted. The sources that a user sets up are
+// the other kinds.
+enum ExternalSourceKind { psd2, notification, statement, scan, api, manual }
 
 // What the bank's app shows as the balance.
 enum ExternalShownBalanceMode { balance, availableCredit, balancePlusAmount }
@@ -15,9 +17,9 @@ enum ExternalKeptCopy { none, original, decrypted }
 
 enum ExternalSourceStatus { active, paused, needsSetup, needsAttention, expired }
 
-// A notification doesn't say whether the bank booked the payment, so its row is stored as pending
-// until a row of another source joins it. `pendingAtBank` in linkState.dart tells it apart from a
-// payment that the bank itself lists as pending.
+// Neither a notification nor the user says whether the bank booked the payment, so their rows are stored
+// as pending until a row of another source joins them. `pendingAtBank` in linkState.dart tells them apart
+// from a payment that the bank itself lists as pending.
 enum ExternalRowStatus { booked, pending, voided }
 
 enum ExternalImportStatus { applied, removed }

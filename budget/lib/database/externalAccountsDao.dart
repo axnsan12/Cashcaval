@@ -182,6 +182,23 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
     return (await getSource(pk))!;
   }
 
+  // Returns the source that holds the rows the user inserted, adding it when the account has none. Its key
+  // follows from the account's, so that two devices that each insert a first row share one source.
+  Future<ExternalSource> manualSource(String accountPk) async {
+    String pk = "manual-" + accountPk;
+    await into(externalSources).insert(
+      ExternalSourcesCompanion.insert(
+        externalSourcePk: Value(pk),
+        externalAccountFk: accountPk,
+        kind: ExternalSourceKind.manual,
+        label: "manual",
+        dateTimeModified: Value(DateTime.now()),
+      ),
+      mode: InsertMode.insertOrIgnore,
+    );
+    return (await getSource(pk))!;
+  }
+
   Future<void> updateSource(ExternalSource source) => into(externalSources)
       .insertOnConflictUpdate(source.copyWith(dateTimeModified: Value(DateTime.now())));
 
@@ -698,8 +715,11 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
                 .getSingle()) ??
         0;
     return ExternalUnlinkCounts(
+      // Those that the user set up.
       sources: await count(
-          externalSources, externalSources.externalAccountFk.equals(accountPk)),
+          externalSources,
+          externalSources.externalAccountFk.equals(accountPk) &
+              externalSources.kind.equalsValue(ExternalSourceKind.manual).not()),
       externalTransactions: await count(externalTransactions,
           externalTransactions.externalAccountFk.equals(accountPk)),
       readings: await count(

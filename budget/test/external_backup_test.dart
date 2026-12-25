@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/externalImporter.dart';
+import 'package:budget/struct/external/parsedRow.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -76,6 +78,9 @@ void main() {
           rawPayload: Value('{"row":3}'),
           externalTransactionFk: Value("e-r1"),
         ));
+    // One that the user inserted by hand, with a source of its own.
+    await ExternalImporter(db).insertTyped(
+        a, ParsedRow(eventDate: day, amount: -25, counterparty: "Phone credit", note: "By hand"));
     await db.into(db.externalMatches).insert(ExternalMatchesCompanion.insert(
           externalTransactionFk: "e-r1",
           externalAccountFk: a,

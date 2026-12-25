@@ -22,7 +22,7 @@ String _sha256(List<Object?> parts) =>
 // and no period, so an overlapping statement with the same text updates rows instead of adding
 // them. Scans use the date, amount and merchant key. Bank rows use the bank's entry reference when
 // it has one, else a hash of the values that survive booking. Notifications and API rows carry the
-// reference their parser made.
+// reference their parser made, and a row that the user inserted has one of its own.
 String baseSourceRef(ExternalSourceKind kind, ParsedRow row, {required int decimals}) {
   switch (kind) {
     case ExternalSourceKind.statement:
@@ -49,6 +49,7 @@ String baseSourceRef(ExternalSourceKind kind, ParsedRow row, {required int decim
           ]);
     case ExternalSourceKind.notification:
     case ExternalSourceKind.api:
+    case ExternalSourceKind.manual:
       return row.sourceId ??
           _sha256([_day(row.eventDate), _amount(row.amount, decimals), row.counterparty]);
   }

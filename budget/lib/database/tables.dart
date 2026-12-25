@@ -35,7 +35,7 @@ import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 1007;
+int schemaVersionGlobal = 1008;
 
 // Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
 // is linked to: on that transaction's date and side ("Count with the Purchase").
@@ -1690,6 +1690,9 @@ class FinanceDatabase extends _$FinanceDatabase {
               await _addColumnOnce(m, schema.compositeTransactions,
                   schema.compositeTransactions.subCategoryFk);
             },
+            // The source kind `manual`, for the rows that the user inserted. No table changes. The version
+            // makes older versions of the app refuse a file with a source kind that they don't know.
+            from1007To1008: (m, schema) async {},
           ),
         );
       },

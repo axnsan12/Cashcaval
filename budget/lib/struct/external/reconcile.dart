@@ -161,7 +161,7 @@ class ExternalRowInput {
     this.bookingDate,
     this.status = ExternalRowStatus.booked,
     this.confirmed = false,
-    this.onlyNotified = false,
+    this.statusUnknown = false,
     this.linkKey,
     this.estimate,
     this.timeKnown = false,
@@ -182,13 +182,13 @@ class ExternalRowInput {
   final ExternalRowStatus status;
   // A statement row or a booked bank row confirms it.
   final bool confirmed;
-  // Only notifications reported it, so its status says nothing about the bank.
-  final bool onlyNotified;
+  // Only notifications or the user reported it, so its status says nothing about the bank.
+  final bool statusUnknown;
   // The stored ref of the Cashcaval entry it is linked to.
   final String? linkKey;
 
   // Whether the bank lists it as pending.
-  bool get pending => status == ExternalRowStatus.pending && !onlyNotified;
+  bool get pending => status == ExternalRowStatus.pending && !statusUnknown;
   bool get voided => status == ExternalRowStatus.voided;
   bool get counts => !voided && amount != null;
   // What it adds to the sums of the balance lines.
@@ -504,7 +504,7 @@ class BalanceReconciler {
 
   // Whether `b` doesn't hold `x` yet although `x` happened by `b`'s time: a payment that waits for
   // a later statement, or a payment not booked by then when `b` holds booked payments only. A payment
-  // that only notifications reported counts as booked once its posting delay has passed.
+  // that only notifications or the user reported counts as booked once its posting delay has passed.
   bool _notYetIn(BalanceRowInput b, ExternalRowInput x) =>
       x.counts && !x.eventDate.isAfter(b.time) && notBookedBy(b, x);
 
@@ -520,7 +520,8 @@ class BalanceReconciler {
 
   // The same for a balance of `day`, with the days as numbers. A statement leaves a payment for a later
   // one when a row posted it after `day`, or when nothing posted it yet and its posting window runs past
-  // `day`. A payment that only notifications reported counts as booked once that window has passed.
+  // `day`. A payment that only notifications or the user reported counts as booked once that window has
+  // passed.
   bool notBookedOn(
     int day, {
     required bool statement,
@@ -529,7 +530,7 @@ class BalanceReconciler {
     required int eventDay,
     required int? bookingDay,
   }) {
-    if (statement ? !x.confirmed : x.onlyNotified && !includesPending) {
+    if (statement ? !x.confirmed : x.statusUnknown && !includesPending) {
       return eventDay <= day && eventDay + input.postingDelay > day;
     }
     if (!statement && includesPending) return false;
@@ -1073,7 +1074,7 @@ Future<BalanceCheckData> loadBalanceCheck(
             ? ExternalRowStatus.voided
             : x.status,
         confirmed: confirmedByCompleteSource(x),
-        onlyNotified: seenOnlyByNotifications(x),
+        statusUnknown: statusUnknown(x),
         linkKey: state.links[x.externalTransactionPk]?.key,
         estimate: x.amount == null ? _estimateOf(x, account.currency) : null,
         timeKnown: x.eventTimeKnown,

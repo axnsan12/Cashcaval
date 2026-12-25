@@ -101,7 +101,11 @@ Future<int> postingDelayOf(FinanceDatabase db, ExternalAccount account) async =>
 
 // The kinds of source that never hold every transaction of a period, whatever their imports say: a
 // payment that they lack, or that only they have, says nothing about the bank's own list.
-const Set<ExternalSourceKind> _neverComplete = {ExternalSourceKind.notification, ExternalSourceKind.scan};
+const Set<ExternalSourceKind> _neverComplete = {
+  ExternalSourceKind.notification,
+  ExternalSourceKind.scan,
+  ExternalSourceKind.manual,
+};
 
 // Returns the periods of the account's applied, complete imports with their source kinds. Leaves out
 // notifications and scans.
@@ -129,14 +133,19 @@ bool confirmedByCompleteSource(ExternalTransaction x) {
       (has(ExternalSourceKind.psd2) && x.status == ExternalRowStatus.booked);
 }
 
-// Whether only notifications reported a payment, so nothing says yet that the bank booked it.
-bool seenOnlyByNotifications(ExternalTransaction x) =>
-    x.sourceKinds == 1 << ExternalSourceKind.notification.index;
+// Whether only notifications or the user reported a payment, so nothing says yet that the bank booked it.
+bool statusUnknown(ExternalTransaction x) =>
+    x.sourceKinds &
+        ~(1 << ExternalSourceKind.notification.index | 1 << ExternalSourceKind.manual.index) ==
+    0;
+
+// Whether only the user reported a payment.
+bool typedOnly(ExternalTransaction x) => x.sourceKinds == 1 << ExternalSourceKind.manual.index;
 
 // Whether the bank lists a payment as pending, in its feed or in its app. A payment that only
-// notifications reported isn't pending: a notification doesn't tell its status.
+// notifications or the user reported isn't pending: neither tells its status.
 bool pendingAtBank(ExternalTransaction x) =>
-    x.status == ExternalRowStatus.pending && !seenOnlyByNotifications(x);
+    x.status == ExternalRowStatus.pending && !statusUnknown(x);
 
 class AccountLinkState {
   AccountLinkState({

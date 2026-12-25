@@ -14102,6 +14102,852 @@ i1.GeneratedColumn<int> _column_342(String aliasedName) =>
       $customConstraints: 'NOT NULL DEFAULT 1798025384',
       defaultValue: const i1.CustomExpression('1798025384'),
     );
+
+final class Schema1008 extends i0.VersionedSchema {
+  Schema1008({required super.database}) : super(version: 1008);
+  @override
+  late final List<i1.DatabaseSchemaEntity> entities = [
+    wallets,
+    categories,
+    objectives,
+    compositeTransactions,
+    transactions,
+    budgets,
+    categoryBudgetLimits,
+    associatedTitles,
+    appSettings,
+    scannerTemplates,
+    deleteLogs,
+    tags,
+    transactionToTagLinks,
+    people,
+    transactionToPersonLinks,
+    transactionDismissedHashtags,
+    customCurrencies,
+    customRates,
+    pinnedTransactions,
+    exchangeRates,
+    externalAccounts,
+    externalSources,
+    externalSourceStates,
+    externalImports,
+    externalTransactions,
+    externalSourceRows,
+    externalMatches,
+    externalMatchDecisions,
+    externalBalances,
+    externalBalanceOffsets,
+    externalParseTemplates,
+    merchantRenameRules,
+    transactionsCategoryDate,
+    transactionsSubcategoryDate,
+    transactionsDateTimeModified,
+    transactionsWalletDateTotals,
+    transactionsDateWalletTotals,
+    transactionsComposite,
+    transactionsLinked,
+    transactionToTagLinksTag,
+    transactionToPersonLinksPerson,
+    externalRowsSourceRef,
+    externalRowsAccountDate,
+    externalRowsTransaction,
+    externalTransactionsAccountDate,
+    externalMatchesEntry,
+    externalDecisionsEntry,
+  ];
+  late final Shape37 wallets = Shape37(
+    source: i0.VersionedTable(
+      entityName: 'wallets',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (wallet_pk)'],
+      columns: [
+        _column_99,
+        _column_100,
+        _column_101,
+        _column_102,
+        _column_103,
+        _column_343,
+        _column_105,
+        _column_106,
+        _column_107,
+        _column_108,
+        _column_109,
+        _column_110,
+        _column_111,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape38 categories = Shape38(
+    source: i0.VersionedTable(
+      entityName: 'categories',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (category_pk)'],
+      columns: [
+        _column_112,
+        _column_100,
+        _column_101,
+        _column_102,
+        _column_111,
+        _column_103,
+        _column_343,
+        _column_105,
+        _column_113,
+        _column_114,
+        _column_115,
+        _column_110,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape39 objectives = Shape39(
+    source: i0.VersionedTable(
+      entityName: 'objectives',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (objective_pk)'],
+      columns: [
+        _column_116,
+        _column_117,
+        _column_100,
+        _column_118,
+        _column_105,
+        _column_101,
+        _column_103,
+        _column_119,
+        _column_343,
+        _column_102,
+        _column_111,
+        _column_113,
+        _column_120,
+        _column_110,
+        _column_121,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape73 compositeTransactions = Shape73(
+    source: i0.VersionedTable(
+      entityName: 'composite_transactions',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (composite_pk)'],
+      columns: [
+        _column_208,
+        _column_100,
+        _column_209,
+        _column_210,
+        _column_211,
+        _column_103,
+        _column_182,
+        _column_323,
+        _column_324,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape72 transactions = Shape72(
+    source: i0.VersionedTable(
+      entityName: 'transactions',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (transaction_pk)'],
+      columns: [
+        _column_122,
+        _column_123,
+        _column_100,
+        _column_118,
+        _column_124,
+        _column_125,
+        _column_126,
+        _column_121,
+        _column_103,
+        _column_343,
+        _column_344,
+        _column_113,
+        _column_128,
+        _column_129,
+        _column_119,
+        _column_130,
+        _column_131,
+        _column_132,
+        _column_133,
+        _column_134,
+        _column_114,
+        _column_135,
+        _column_136,
+        _column_137,
+        _column_138,
+        _column_139,
+        _column_140,
+        _column_141,
+        _column_142,
+        _column_143,
+        _column_144,
+        _column_200,
+        _column_201,
+        _column_202,
+        _column_213,
+        _column_214,
+        _column_215,
+        _column_216,
+        _column_217,
+        _column_221,
+        _column_222,
+        _column_338,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape41 budgets = Shape41(
+    source: i0.VersionedTable(
+      entityName: 'budgets',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (budget_pk)'],
+      columns: [
+        _column_145,
+        _column_100,
+        _column_118,
+        _column_101,
+        _column_146,
+        _column_147,
+        _column_148,
+        _column_149,
+        _column_150,
+        _column_113,
+        _column_110,
+        _column_151,
+        _column_152,
+        _column_129,
+        _column_103,
+        _column_343,
+        _column_153,
+        _column_105,
+        _column_121,
+        _column_154,
+        _column_155,
+        _column_137,
+        _column_156,
+        _column_140,
+        _column_157,
+        _column_158,
+        _column_159,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape42 categoryBudgetLimits = Shape42(
+    source: i0.VersionedTable(
+      entityName: 'category_budget_limits',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (category_limit_pk)'],
+      columns: [
+        _column_160,
+        _column_125,
+        _column_161,
+        _column_118,
+        _column_343,
+        _column_121,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape43 associatedTitles = Shape43(
+    source: i0.VersionedTable(
+      entityName: 'associated_titles',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (associated_title_pk)'],
+      columns: [
+        _column_162,
+        _column_125,
+        _column_163,
+        _column_103,
+        _column_343,
+        _column_105,
+        _column_164,
+        _column_110,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape44 appSettings = Shape44(
+    source: i0.VersionedTable(
+      entityName: 'app_settings',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: [],
+      columns: [_column_165, _column_166, _column_167],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape45 scannerTemplates = Shape45(
+    source: i0.VersionedTable(
+      entityName: 'scanner_templates',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (scanner_template_pk)'],
+      columns: [
+        _column_168,
+        _column_103,
+        _column_343,
+        _column_169,
+        _column_170,
+        _column_171,
+        _column_172,
+        _column_173,
+        _column_174,
+        _column_175,
+        _column_121,
+        _column_176,
+        _column_188,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape46 deleteLogs = Shape46(
+    source: i0.VersionedTable(
+      entityName: 'delete_logs',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (delete_log_pk)'],
+      columns: [_column_178, _column_179, _column_180, _column_345],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape47 tags = Shape47(
+    source: i0.VersionedTable(
+      entityName: 'tags',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (tag_pk)'],
+      columns: [
+        _column_103,
+        _column_182,
+        _column_105,
+        _column_110,
+        _column_100,
+        _column_101,
+        _column_102,
+        _column_111,
+        _column_183,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape48 transactionToTagLinks = Shape48(
+    source: i0.VersionedTable(
+      entityName: 'transaction_to_tag_links',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (transaction_pk, tag_pk)'],
+      columns: [_column_184, _column_185],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape69 people = Shape69(
+    source: i0.VersionedTable(
+      entityName: 'people',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (person_pk)'],
+      columns: [
+        _column_103,
+        _column_182,
+        _column_105,
+        _column_110,
+        _column_100,
+        _column_101,
+        _column_102,
+        _column_111,
+        _column_333,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape70 transactionToPersonLinks = Shape70(
+    source: i0.VersionedTable(
+      entityName: 'transaction_to_person_links',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (transaction_pk, person_pk)'],
+      columns: [_column_184, _column_334],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape71 transactionDismissedHashtags = Shape71(
+    source: i0.VersionedTable(
+      entityName: 'transaction_dismissed_hashtags',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (transaction_pk, kind, token)'],
+      columns: [_column_197, _column_228, _column_335],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape49 customCurrencies = Shape49(
+    source: i0.VersionedTable(
+      entityName: 'custom_currencies',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (currency_code)'],
+      columns: [_column_193, _column_103, _column_182],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape50 customRates = Shape50(
+    source: i0.VersionedTable(
+      entityName: 'custom_rates',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (custom_rate_pk)'],
+      columns: [
+        _column_194,
+        _column_193,
+        _column_195,
+        _column_196,
+        _column_182,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape51 pinnedTransactions = Shape51(
+    source: i0.VersionedTable(
+      entityName: 'pinned_transactions',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (transaction_pk)'],
+      columns: [_column_197, _column_105, _column_182],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape53 exchangeRates = Shape53(
+    source: i0.VersionedTable(
+      entityName: 'exchange_rates',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (currency, day)'],
+      columns: [_column_204, _column_195, _column_205, _column_206],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape57 externalAccounts = Shape57(
+    source: i0.VersionedTable(
+      entityName: 'external_accounts',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (external_account_pk)'],
+      columns: [
+        _column_227,
+        _column_100,
+        _column_228,
+        _column_229,
+        _column_204,
+        _column_230,
+        _column_231,
+        _column_232,
+        _column_233,
+        _column_234,
+        _column_235,
+        _column_236,
+        _column_237,
+        _column_238,
+        _column_239,
+        _column_240,
+        _column_105,
+        _column_103,
+        _column_182,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape58 externalSources = Shape58(
+    source: i0.VersionedTable(
+      entityName: 'external_sources',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (external_source_pk)'],
+      columns: [
+        _column_241,
+        _column_242,
+        _column_228,
+        _column_243,
+        _column_244,
+        _column_245,
+        _column_246,
+        _column_103,
+        _column_182,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape59 externalSourceStates = Shape59(
+    source: i0.VersionedTable(
+      entityName: 'external_source_states',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (external_source_fk)'],
+      columns: [
+        _column_247,
+        _column_248,
+        _column_249,
+        _column_250,
+        _column_251,
+        _column_252,
+        _column_182,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape60 externalImports = Shape60(
+    source: i0.VersionedTable(
+      entityName: 'external_imports',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (external_import_pk)'],
+      columns: [
+        _column_253,
+        _column_247,
+        _column_242,
+        _column_254,
+        _column_255,
+        _column_256,
+        _column_248,
+        _column_257,
+        _column_258,
+        _column_259,
+        _column_260,
+        _column_261,
+        _column_262,
+        _column_263,
+        _column_264,
+        _column_265,
+        _column_266,
+        _column_267,
+        _column_103,
+        _column_182,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape61 externalTransactions = Shape61(
+    source: i0.VersionedTable(
+      entityName: 'external_transactions',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (external_transaction_pk)'],
+      columns: [
+        _column_268,
+        _column_242,
+        _column_248,
+        _column_269,
+        _column_270,
+        _column_271,
+        _column_272,
+        _column_273,
+        _column_274,
+        _column_275,
+        _column_276,
+        _column_277,
+        _column_278,
+        _column_279,
+        _column_280,
+        _column_281,
+        _column_282,
+        _column_283,
+        _column_284,
+        _column_103,
+        _column_182,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape62 externalSourceRows = Shape62(
+    source: i0.VersionedTable(
+      entityName: 'external_source_rows',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (external_source_row_pk)'],
+      columns: [
+        _column_285,
+        _column_247,
+        _column_242,
+        _column_286,
+        _column_287,
+        _column_248,
+        _column_269,
+        _column_270,
+        _column_288,
+        _column_271,
+        _column_272,
+        _column_273,
+        _column_274,
+        _column_200,
+        _column_275,
+        _column_276,
+        _column_279,
+        _column_280,
+        _column_289,
+        _column_290,
+        _column_291,
+        _column_292,
+        _column_293,
+        _column_294,
+        _column_295,
+        _column_182,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape63 externalMatches = Shape63(
+    source: i0.VersionedTable(
+      entityName: 'external_matches',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (external_transaction_fk)'],
+      columns: [
+        _column_296,
+        _column_242,
+        _column_228,
+        _column_297,
+        _column_298,
+        _column_299,
+        _column_300,
+        _column_301,
+        _column_302,
+        _column_182,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape64 externalMatchDecisions = Shape64(
+    source: i0.VersionedTable(
+      entityName: 'external_match_decisions',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (external_transaction_fk)'],
+      columns: [
+        _column_296,
+        _column_242,
+        _column_228,
+        _column_297,
+        _column_303,
+        _column_304,
+        _column_305,
+        _column_279,
+        _column_182,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape65 externalBalances = Shape65(
+    source: i0.VersionedTable(
+      entityName: 'external_balances',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (external_balance_pk)'],
+      columns: [
+        _column_306,
+        _column_242,
+        _column_307,
+        _column_180,
+        _column_118,
+        _column_308,
+        _column_309,
+        _column_279,
+        _column_182,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape66 externalBalanceOffsets = Shape66(
+    source: i0.VersionedTable(
+      entityName: 'external_balance_offsets',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (external_balance_offset_pk)'],
+      columns: [
+        _column_310,
+        _column_242,
+        _column_311,
+        _column_118,
+        _column_182,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape67 externalParseTemplates = Shape67(
+    source: i0.VersionedTable(
+      entityName: 'external_parse_templates',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (external_parse_template_pk)'],
+      columns: [
+        _column_312,
+        _column_228,
+        _column_100,
+        _column_313,
+        _column_314,
+        _column_315,
+        _column_316,
+        _column_317,
+        _column_318,
+        _column_319,
+        _column_103,
+        _column_182,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  late final Shape68 merchantRenameRules = Shape68(
+    source: i0.VersionedTable(
+      entityName: 'merchant_rename_rules',
+      withoutRowId: false,
+      isStrict: false,
+      tableConstraints: ['PRIMARY KEY (merchant_rename_rule_pk)'],
+      columns: [
+        _column_320,
+        _column_321,
+        _column_322,
+        _column_323,
+        _column_324,
+        _column_325,
+        _column_326,
+        _column_318,
+        _column_327,
+        _column_328,
+        _column_329,
+        _column_103,
+        _column_182,
+      ],
+      attachedDatabase: database,
+    ),
+    alias: null,
+  );
+  final i1.Index transactionsCategoryDate = i1.Index(
+    'transactions_category_date',
+    'CREATE INDEX transactions_category_date ON transactions (category_fk, date_created)',
+  );
+  final i1.Index transactionsSubcategoryDate = i1.Index(
+    'transactions_subcategory_date',
+    'CREATE INDEX transactions_subcategory_date ON transactions (sub_category_fk, date_created)',
+  );
+  final i1.Index transactionsDateTimeModified = i1.Index(
+    'transactions_date_time_modified',
+    'CREATE INDEX transactions_date_time_modified ON transactions (date_time_modified)',
+  );
+  final i1.Index transactionsWalletDateTotals = i1.Index(
+    'transactions_wallet_date_totals',
+    'CREATE INDEX transactions_wallet_date_totals ON transactions (wallet_fk, date_created, paid, amount, category_fk, sub_category_fk, income, type, skip_paid, objective_fk, objective_loan_fk, shared_reference_budget_pk, transaction_pk)',
+  );
+  final i1.Index transactionsDateWalletTotals = i1.Index(
+    'transactions_date_wallet_totals',
+    'CREATE INDEX transactions_date_wallet_totals ON transactions (date_created, wallet_fk, paid, amount, category_fk, sub_category_fk, income, type, skip_paid, objective_fk, objective_loan_fk, shared_reference_budget_pk, transaction_pk)',
+  );
+  final i1.Index transactionsComposite = i1.Index(
+    'transactions_composite',
+    'CREATE INDEX transactions_composite ON transactions (composite_fk)',
+  );
+  final i1.Index transactionsLinked = i1.Index(
+    'transactions_linked',
+    'CREATE INDEX transactions_linked ON transactions (linked_transaction_fk) WHERE linked_transaction_fk IS NOT NULL',
+  );
+  final i1.Index transactionToTagLinksTag = i1.Index(
+    'transaction_to_tag_links_tag',
+    'CREATE INDEX transaction_to_tag_links_tag ON transaction_to_tag_links (tag_pk, transaction_pk)',
+  );
+  final i1.Index transactionToPersonLinksPerson = i1.Index(
+    'transaction_to_person_links_person',
+    'CREATE INDEX transaction_to_person_links_person ON transaction_to_person_links (person_pk, transaction_pk)',
+  );
+  final i1.Index externalRowsSourceRef = i1.Index(
+    'external_rows_source_ref',
+    'CREATE INDEX external_rows_source_ref ON external_source_rows (external_source_fk, source_ref)',
+  );
+  final i1.Index externalRowsAccountDate = i1.Index(
+    'external_rows_account_date',
+    'CREATE INDEX external_rows_account_date ON external_source_rows (external_account_fk, event_date)',
+  );
+  final i1.Index externalRowsTransaction = i1.Index(
+    'external_rows_transaction',
+    'CREATE INDEX external_rows_transaction ON external_source_rows (external_transaction_fk)',
+  );
+  final i1.Index externalTransactionsAccountDate = i1.Index(
+    'external_transactions_account_date',
+    'CREATE INDEX external_transactions_account_date ON external_transactions (external_account_fk, event_date)',
+  );
+  final i1.Index externalMatchesEntry = i1.Index(
+    'external_matches_entry',
+    'CREATE INDEX external_matches_entry ON external_matches (entry_ref)',
+  );
+  final i1.Index externalDecisionsEntry = i1.Index(
+    'external_decisions_entry',
+    'CREATE INDEX external_decisions_entry ON external_match_decisions (entry_ref)',
+  );
+}
+
+i1.GeneratedColumn<int> _column_343(String aliasedName) =>
+    i1.GeneratedColumn<int>(
+      'date_time_modified',
+      aliasedName,
+      true,
+      type: i1.DriftSqlType.int,
+      $customConstraints: 'NULL DEFAULT 1798163067',
+      defaultValue: const i1.CustomExpression('1798163067'),
+    );
+i1.GeneratedColumn<int> _column_344(String aliasedName) =>
+    i1.GeneratedColumn<int>(
+      'original_date_due',
+      aliasedName,
+      true,
+      type: i1.DriftSqlType.int,
+      $customConstraints: 'NULL DEFAULT 1798163067',
+      defaultValue: const i1.CustomExpression('1798163067'),
+    );
+i1.GeneratedColumn<int> _column_345(String aliasedName) =>
+    i1.GeneratedColumn<int>(
+      'date_time_modified',
+      aliasedName,
+      false,
+      type: i1.DriftSqlType.int,
+      $customConstraints: 'NOT NULL DEFAULT 1798163067',
+      defaultValue: const i1.CustomExpression('1798163067'),
+    );
 i0.MigrationStepWithVersion migrationSteps({
   required Future<void> Function(i1.Migrator m, Schema34 schema) from33To34,
   required Future<void> Function(i1.Migrator m, Schema35 schema) from34To35,
@@ -14134,6 +14980,8 @@ i0.MigrationStepWithVersion migrationSteps({
   from1005To1006,
   required Future<void> Function(i1.Migrator m, Schema1007 schema)
   from1006To1007,
+  required Future<void> Function(i1.Migrator m, Schema1008 schema)
+  from1007To1008,
 }) {
   return (currentVersion, database) async {
     switch (currentVersion) {
@@ -14257,6 +15105,11 @@ i0.MigrationStepWithVersion migrationSteps({
         final migrator = i1.Migrator(database, schema);
         await from1006To1007(migrator, schema);
         return 1007;
+      case 1007:
+        final schema = Schema1008(database: database);
+        final migrator = i1.Migrator(database, schema);
+        await from1007To1008(migrator, schema);
+        return 1008;
       default:
         throw ArgumentError.value('Unknown migration from $currentVersion');
     }
@@ -14295,6 +15148,8 @@ i1.OnUpgrade stepByStep({
   from1005To1006,
   required Future<void> Function(i1.Migrator m, Schema1007 schema)
   from1006To1007,
+  required Future<void> Function(i1.Migrator m, Schema1008 schema)
+  from1007To1008,
 }) => i0.VersionedSchema.stepByStepHelper(
   step: migrationSteps(
     from33To34: from33To34,
@@ -14321,5 +15176,6 @@ i1.OnUpgrade stepByStep({
     from1004To1005: from1004To1005,
     from1005To1006: from1005To1006,
     from1006To1007: from1006To1007,
+    from1007To1008: from1007To1008,
   ),
 );

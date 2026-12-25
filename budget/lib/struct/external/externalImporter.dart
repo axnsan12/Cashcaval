@@ -155,6 +155,8 @@ class ExternalImporter {
     List<RenameRule> rules = (await dao.getRules()).map(renameRuleOf).toList();
     List<(DateTime, DateTime)> pairs = await postingDelayPairs(db, account.externalAccountPk);
     MerchantName names(MergeRow row) {
+      // What the user typed is a name already, not the text of a merchant.
+      if (row.typed) return MerchantName((row.counterparty ?? "").trim() == "" ? null : row.counterparty);
       RenameRule? rule = winningRule(row.merchantKey ?? "", account.externalAccountPk,
           renameRuleAppliesToExternalRows, rules);
       if (rule != null) return MerchantName(rule.displayName, ruleFk: rule.pk);
@@ -338,7 +340,8 @@ class ExternalImporter {
             values: mergeValues(valueRows, names: context.names, decimals: decimals),
             sourcePks: current.map((r) => r.externalSourceFk).toSet(),
             mergeLocked: t.mergeLocked,
-            dateCreated: t.dateCreated,
+            firstSeen: firstSeenOf(t.dateCreated, valueRows),
+            typedAt: typedAtOf(valueRows),
           );
           (current.isEmpty ? preferred : candidates).add(candidate);
         }
@@ -379,6 +382,67 @@ class ExternalImporter {
       );
     });
   }
+
+  // Inserts a transaction that the user typed (EA-52) as an external transaction of its own. Returns its
+  // key.
+  Future<String> insertTyped(String accountPk, ParsedRow row, {DateTime? now}) {
+    return db.transaction(() async {
+      now ??= DateTime.now();
+      ExternalAccount account = (await dao.getAccount(accountPk))!;
+      ExternalSource source = await dao.manualSource(accountPk);
+      MergeContext context = await contextFor(account);
+      String rowPk = uuid.v4();
+      await db.into(db.externalSourceRows).insert(
+            _companionOf(_typed(row, context), "m:" + uuid.v4(), source, account).copyWith(
+              externalSourceRowPk: Value(rowPk),
+              firstSeen: Value(now!),
+              dateTimeModified: Value(now),
+            ),
+          );
+      MergeRow stored = mergeRowOf((await _row(rowPk))!, source.kind);
+      String pk = foundedTransactionKey(stored);
+      await db.into(db.externalTransactions).insert(_transactionCompanion(
+            pk,
+            accountPk,
+            mergeValues([stored], names: context.names, decimals: context.decimals),
+            dateCreated: now!,
+            now: now,
+          ));
+      await (db.update(db.externalSourceRows)..where((r) => r.externalSourceRowPk.equals(rowPk)))
+          .write(ExternalSourceRowsCompanion(externalTransactionFk: Value(pk)));
+      return pk;
+    });
+  }
+
+  // Changes a transaction that the user typed. It then joins what the account's sources reported since,
+  // when the new values fit. Returns whether something changed.
+  Future<bool> updateTyped(String rowPk, ParsedRow row) {
+    return db.transaction(() async {
+      ExternalSourceRow? stored = await _row(rowPk);
+      if (stored?.externalTransactionFk == null) return false;
+      ExternalAccount account = (await dao.getAccount(stored!.externalAccountFk))!;
+      ExternalSource source = (await dao.getSource(stored.externalSourceFk))!;
+      MergeContext context = await contextFor(account);
+      ExternalSourceRowsCompanion next =
+          _companionOf(_typed(row, context), stored.sourceRef, source, account);
+      if (_sameValues(stored, next)) return false;
+      await (db.update(db.externalSourceRows)..where((r) => r.externalSourceRowPk.equals(rowPk)))
+          .write(next.copyWith(dateTimeModified: Value(DateTime.now())));
+      await recompute(stored.externalTransactionFk!, context);
+      await consolidateAccount(account.externalAccountPk, context: context);
+      return true;
+    });
+  }
+
+  Future<ExternalSourceRow?> _row(String rowPk) => (db.select(db.externalSourceRows)
+        ..where((r) => r.externalSourceRowPk.equals(rowPk)))
+      .getSingleOrNull();
+
+  // The user doesn't say whether the bank booked the payment, so the row is pending until another source
+  // joins it.
+  ParsedRow _typed(ParsedRow row, MergeContext context) => row
+    ..status = ExternalRowStatus.pending
+    ..amount = _round(row.amount!, context.decimals);
 
   // Removes one import (EA-41): deletes the rows it last wrote and the import, each with a delete
   // log. External transactions left without rows go with their matches and decisions; the others

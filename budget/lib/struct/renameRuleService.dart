@@ -4,7 +4,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/external/decisions.dart' show categoryForTitle;
 import 'package:budget/struct/external/externalImporter.dart';
-import 'package:budget/struct/external/linkState.dart' show existingEntryKeys;
+import 'package:budget/struct/external/linkState.dart' show existingEntryKeys, typedOnly;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/merge.dart' show MergeContext;
 import 'package:budget/struct/external/statementRates.dart' show linkOf;
@@ -626,7 +626,8 @@ Future<RenameRuleOffer?> loadRenameRuleOffer(
   String name = newTitle.trim();
   if (name.isEmpty) return null;
   ExternalTransaction? x = await db.externalAccountsDao.getTransaction(externalTransactionPk);
-  if (x == null) return null;
+  // What the user typed is no merchant text, so a rule would never apply to it.
+  if (x == null || typedOnly(x)) return null;
   String key = x.merchantKey ?? normalizeMerchant((x.counterparty ?? "").trim());
   if (key.isEmpty) return null;
   if (source == RenameOfferSource.title) {

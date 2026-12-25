@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/cashewExport.dart';
 import 'package:budget/struct/external/externalExport.dart';
+import 'package:budget/struct/external/externalImporter.dart';
+import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/widgets/exportToCashew.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
@@ -205,6 +207,8 @@ void main() {
           eventDate: DateTime(2026, 11, 3),
           amount: Value(-23.4),
         ));
+    await ExternalImporter(db).insertTyped(account.externalAccountPk,
+        ParsedRow(eventDate: DateTime(2026, 11, 4), amount: -25, counterparty: "Phone credit"));
     await db.externalAccountsDao.saveRule(MerchantRenameRulesCompanion.insert(
       pattern: "ZIPRIDE*",
       displayName: "ZipRide",

@@ -8,6 +8,7 @@ import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/reviewActions.dart' show runReviewAction, sumOfRows;
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/external/reviewSelectionBar.dart';
+import 'package:budget/pages/external/typedTransactionSheet.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/decisions.dart' show markedVoid;
@@ -16,6 +17,8 @@ import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/dateDivider.dart';
+import 'package:budget/widgets/fab.dart';
+import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/noResults.dart';
 import 'package:budget/widgets/selectChips.dart';
@@ -84,7 +87,7 @@ bool externalSearchMatches(ExternalTransaction transaction, String query) {
 // from are faint and carry no state. The balances stand among them as lines (EA-49), each checked
 // against the rows since the line before. Filter chips and a search narrow the list, which hides the
 // lines, because the rows left would not add up to them. A tap opens the detail; a long press selects
-// rows to delete (EA-53).
+// rows to delete (EA-53). "+" inserts a transaction (EA-52) or records a balance.
 class ExternalTransactionsPage extends StatefulWidget {
   const ExternalTransactionsPage({
     required this.account,
@@ -240,6 +243,13 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
         dragDownToDismiss: true,
         horizontalPaddingConstrained: true,
         selectedTransactionsAppBar: selectionBar(chosen),
+        floatingActionButton: AnimateFABDelayed(
+          fab: AddFAB(
+            key: const ValueKey("external-transactions-add"),
+            tooltip: "add".tr(),
+            onTap: () => openExternalAddMenu(context, account),
+          ),
+        ),
         slivers: [
           SliverToBoxAdapter(child: searchField()),
           SliverToBoxAdapter(child: filterChips(filters)),
@@ -253,6 +263,8 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
             )
           else
             groupedList(shown, lines, statementExtension, selecting: chosen.isNotEmpty),
+          // Keeps the last row clear of the Add button.
+          SliverToBoxAdapter(child: SizedBox(height: 75)),
         ],
       ),
     );

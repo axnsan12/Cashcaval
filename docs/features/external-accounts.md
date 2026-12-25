@@ -6,9 +6,8 @@ scans, and matches it with the user's own transactions. Status: parts EA1–EA10
 - API sources, such as Splitwise and brokers (EA11, §5.4). Add Source lists them as "Coming later".
 - The renewal banner on the account card, and the notice that rows may be missing after a lapse (§5.4).
 - The conflict "Possible duplicate from the bank" (§7.3, §7.4.6): nothing raises it yet.
-- Keeping the external account accurate: clean slates, and inserting external transactions by hand (EA15 and
-  EA16). Designed in §5.11, §6.8 and §7.9. The balance card, the balance lines and deleting from those sections
-  are built.
+- Clean slates (EA16), the last part of keeping the external account accurate. Designed in §5.11, §6.8 and
+  §7.9. The rest of those sections is built.
 - Fetches from Enable Banking are not marked as complete imports. "Not confirmed by the bank" (§7.7) therefore
   never shows, and the balance check doesn't rely on the days they cover.
 
@@ -88,7 +87,7 @@ Cashcaval's accounts and transactions stay as they are.
 16. When Cashcaval can't read the bank app's rows, or can't pair some rows, the user asks Gemini. The user
     sees exactly what will be sent before anything is, and confirms what comes back.
 17. A user scrolls the external transactions and sees each balance they recorded as a line, green when the
-    transactions before it add up to it and red when they don't. (19 to 22 aren't built yet.)
+    transactions before it add up to it and red when they don't. (20 to 22 aren't built yet.)
 18. A notification arrives twice. The user deletes the extra row, on every synced device, and the balance
     after it matches again.
 19. The bank's app shows a payment that no source reported. The user inserts it by hand. When the bank lists it
@@ -755,8 +754,8 @@ A list per external account, grouped by day like the transactions list:
 - **Badges** for the sources that saw it: Bank, Notif, PDF (CSV or XLSX when the account's
   statements are spreadsheet files), Scan, API.
 - **Status**: a "pending" tag on a payment that the bank itself lists as pending, in its connection or
-  its app; void rows struck through. A notification doesn't tell whether the bank booked the payment, so
-  a payment that only notifications reported carries no status.
+  its app; void rows struck through. Neither a notification nor the user tells whether the bank booked the
+  payment, so a payment that only they reported carries no status.
 - **Right side**: the amount, and the match state: ✓ Linked, ✓ Added, ? Suggested, • Unmatched,
   ◷ Awaiting statement, ⚠ Conflict, – Ignored. Rows before Match from are faint and carry no state.
 - **Balances** stand among the rows as lines (EA-49, §5.11).
@@ -879,7 +878,7 @@ the transfer's title and note.
 | Conflict | Meaning | Actions |
 |---|---|---|
 | Amounts differ | A linked pair whose amounts no longer agree: FX settlement, a tip, an edit | Use bank amount; Keep mine (stored as an accepted difference); Unlink |
-| Not confirmed by the bank, or Not on the statements | A transaction that only notifications or scans saw, which no complete source confirmed, although complete sources now cover its whole posting window: the payment day plus the account's posting delay (§7.7). The title names the source that covers it | Merge with… a booked row; Delete (§5.11); Keep |
+| Not confirmed by the bank, or Not on the statements | A transaction that only notifications, scans or the user reported, which no complete source confirmed, although complete sources now cover its whole posting window: the payment day plus the account's posting delay (§7.7). The title names the source that covers it | Merge with… a booked row; Delete (§5.11); Keep |
 | Sources disagree | Two source rows of one external transaction differ beyond rounding. Booked data wins | Dismiss; Split sources |
 | Cashcaval transaction deleted | The linked entry is gone: a deleted transaction or composite | Add again; Link to another; Ignore |
 | Group doesn't add up | Several external transactions link to one Cashcaval entry, and their sum differs from its total | Edit the amount; Unlink one |
@@ -1090,9 +1089,9 @@ the source; the rows below them go with the parent (§6.5).
 
 ### 5.11 Keeping the external account accurate (EA-48 to EA-57 and EA-59 to EA-61)
 
-> The balance card (EA12), the balance lines (EA13) and deleting (EA14) are built, with Match from in the place
-> of the clean slate. The rest is designed, not built (EA15 and EA16, §10). The table at the end of this section
-> says what those parts replace in the sections above.
+> The balance card (EA12), the balance lines (EA13), deleting (EA14) and inserting by hand (EA15) are built,
+> with Match from in the place of the clean slate. The clean slate is designed, not built (EA16, §10). The table
+> at the end of this section says what it replaces in the sections above.
 
 The review queue compares an external account with Cashcaval's account. It says nothing about whether
 the external account itself is right: a source can miss a payment, or add one that never happened. This
@@ -1207,7 +1206,8 @@ balance that was read, and the difference. A red line then offers, in this order
    - the line before is a clean slate taken from Cashcaval's balance (below), so Cashcaval may have been off on
      that day already: "Cashcaval was off by −50.00 on Dec 12", with Correct it, which moves the clean slate's
      balance by that amount and so corrects the account.
-2. **Insert a missing transaction**, with the amount and a date in between filled in (EA-52).
+2. **Insert a missing transaction**, with the amount and a date in between filled in (EA-52): the last whole
+   day between the two balances, or the middle of the time between them when there is none.
 3. **Change this balance**, for one the user typed (EA-39).
 4. **Clean slate from here** (EA-51).
 
@@ -1349,19 +1349,20 @@ struck through, and counts in no balance. The user can delete it.
 
 #### Inserting by hand (EA-52)
 
-"+" on the list opens a menu: Insert transaction, Record balance, Clean slate.
+"+" on the list opens a menu: Insert transaction and Record balance. EA16 adds Clean slate.
 
 - **The form:** expense or income, the amount in the account's currency, the name, the date and time
-  (now by default), and a note. Another day without a time counts as a day whose time isn't known.
-- **Already there?** When the list has a row of the same amount within a day, the form shows it before
-  saving: "Phone top-up −25.00 is already in the list, Dec 11 · Bank. Inserting adds a second one."
+  (now by default, and never later than now), and a note. Only the amount is needed. Another day starts as "No
+  time", which counts as a day whose time isn't known.
+- **Already there?** When the list has transactions of the same amount within a day, the form names up to two
+  of them before saving: "Already in the list", "Phone top-up • −25.00 • Dec 11 • Bank".
 - **After saving**, the row shows the badge "By hand" and goes through matching like any other. When
-  nothing matches, the snackbar offers "Add to Cashcaval".
+  nothing matches, not even as a suggestion, a tap on the snackbar adds it to Cashcaval.
 - **When a source reports it later**, the two become one row, which takes the source's name and keeps
   the badge (§7.9.7). A row that was in the list before the user typed theirs is a different payment and
   never joins it.
-- **Changing it:** the "By hand" card in the detail (EA-23) has an edit button while no source has
-  reported the payment.
+- **Changing it:** the "By hand" card in the detail (EA-23) has Edit while no source has reported the
+  payment. The page then offers no rename rule, because the name isn't a merchant text.
 
 "By hand" is not listed under Sources or in Add source, because it has nothing to set up.
 
@@ -1415,7 +1416,8 @@ import 'package:drift/drift.dart';
 
 enum ExternalAccountKind { bankAccount, card, other }
 
-enum ExternalSourceKind { psd2, notification, statement, scan, api }
+// `manual` holds the rows that the user inserted (§6.8).
+enum ExternalSourceKind { psd2, notification, statement, scan, api, manual }
 
 // What the bank's app shows as the balance (§5.7).
 enum ExternalShownBalanceMode { balance, availableCredit, balancePlusAmount }
@@ -1980,18 +1982,15 @@ separate "Export to Cashew" action. Nothing else has to stay Cashew-compatible.
 
 ### 6.8 Accuracy: clean slates and rows typed by hand
 
-> Designed, not built (EA15 and EA16). It takes schema versions 1008 (EA15) and 1009 (EA16), the next free ones
-> in [storage-format.md](../storage-format.md) §2.5. Each part has its own, because a release can come between
-> them, and the migration of a released version never changes.
+> The source kind of typed rows (EA15) is built, with schema version 1008. The clean slate (EA16) is designed,
+> not built. It takes version 1009, the next free one in [storage-format.md](../storage-format.md) §2.5. Each part
+> has its own, because a release can come between them, and the migration of a released version never changes.
 
 Version 1008 adds the source kind `manual` and changes no table. The version still has to rise, so that an older
 device refuses a shared file or a backup with a source kind it doesn't know. Version 1009 adds the balance type
 and the column:
 
 ```dart
-// ExternalSourceKind: a new last value. Its source holds the rows the user typed.
-enum ExternalSourceKind { psd2, notification, statement, scan, api, manual }
-
 // ExternalBalanceType: a new last value, `cashcaval`, for a clean slate whose amount is what the
 // Cashcaval account held then. The offset of §5.7 never applies to it.
 
@@ -2138,7 +2137,8 @@ one template and earlier imports still name it.
      delay D (§7.7, at least 5 days);
    - both come from booking dates: at most 2 days apart.
 5. The merchants agree: equal display names after the rename rules, or similarity of the merchant
-   keys ≥ 0.5, or one side has no merchant and the amounts matched by a or b.
+   keys ≥ 0.5, or one side has no merchant and the amounts matched by a or b. A row that the user inserted
+   has its own rules (§7.9.7).
 6. `e` is not merge-locked.
 
 #### 7.2.2 Assigning a batch
@@ -2180,12 +2180,12 @@ writes.
 
 | Field | Taken from |
 |---|---|
-| Amount, original amount and currency | The first row that has it, in the order: PSD2 booked, statement, API, PSD2 pending, scan, notification |
-| Event date | A row with a known time (a notification); else the first true event date in the order scan, PSD2, statement; else the earliest booking date |
+| Amount, original amount and currency | The first row that has it, in the order: PSD2 booked, statement, API, PSD2 pending, scan, notification, the user |
+| Event date | A row with a known time (a notification, or one that the user inserted); else the first true event date in the order scan, PSD2, statement; else the earliest booking date |
 | Booking date | PSD2 booked, then statement |
-| Status | Voided when the first row in amount order is voided; else booked when any row is booked; else pending. A notification's row is stored as pending. `pendingAtBank` (`linkState.dart`) tells a payment that the bank lists as pending from one that only notifications reported, and every page asks it |
-| Counterparty | The first non-empty one in the order scan, PSD2, statement, notification, API. Scans carry the bank's cleaned names |
-| Display name, rename rule | The first rule hit, trying rows in counterparty order; else the fallback name of the chosen counterparty (rename plan §6.7) |
+| Status | Voided when the first row in amount order is voided; else booked when any row is booked; else pending. The rows of notifications and of the user are stored as pending. `pendingAtBank` (`linkState.dart`) tells a payment that the bank lists as pending from one that only they reported, and every page asks it |
+| Counterparty | The first non-empty one in the order scan, PSD2, statement, notification, API, the user. Scans carry the bank's cleaned names |
+| Display name, rename rule | The first rule hit, trying rows in counterparty order; else the fallback name of the chosen counterparty (rename plan §6.7). A name that the user typed stays as it is, and no rule applies to it |
 | MCC | Any row that has one |
 | Sources disagree | Two rows' amounts in one currency differ by more than half a minor unit |
 
@@ -2345,9 +2345,8 @@ into `dismissedConflicts`.
 - `includesPending(row)`: true for `expected` and `interimAvailable`, and for shown values when
   `shownIncludesPending` is set.
 - A row for which it is false holds booked payments only. It leaves out the payments that the bank
-  lists as pending, those booked after its day, and those that only notifications reported and whose
-  posting delay (§7.7) runs past its day. After the delay, a payment from a notification counts as
-  booked.
+  lists as pending, those booked after its day, and those that only notifications or the user reported and
+  whose posting delay (§7.7) runs past its day. After the delay, such a payment counts as booked.
 - Nothing is stored converted. Changing the limit history changes the balances computed from old
   rows at once, and every device computes the same values.
 - Defaults when an account is linked: a card gets `availableCredit` with `offsetAppliesTo` = {reading,
@@ -2760,7 +2759,8 @@ required, and a figure that the statement doesn't print is null.
 ### 7.9 Accuracy: lines, sums, corrections and typed or deleted rows
 
 > The rules of §7.9.1 to §7.9.4 are built (`balanceLines.dart`), with Match from as a start without a balance
-> (§7.9.5) in the place of the clean slate. The rest is designed, not built (EA15 and EA16), apart from deleting (§7.9.6).
+> (§7.9.5) in the place of the clean slate. Deleting (§7.9.6) and typed rows (§7.9.7) are built too. The clean
+> slate is designed, not built (EA16).
 
 #### 7.9.1 What counts
 
@@ -2933,7 +2933,8 @@ minute can look like that, so the search for transfer legs skips the keys that s
   the user, or the user and notifications, reported as they treat one that only notifications reported.
 - `fits` applies with two changes: the merchants needn't agree when the amounts are equal and both dates
   are true and at most a day apart, and only a row that Cashcaval first saw after the typed one can join
-  it. Nobody types a merchant the way a bank prints it.
+  it. Nobody types a merchant the way a bank prints it. Once another source has joined the typed row, further
+  rows need a merchant that agrees with that source's.
 - In the merged values (§7.2.4) they come last for the amount, the event date and the counterparty.
 - They are not a complete source. One that the bank or the statements never list becomes "Not confirmed
   by the bank" in the queue (§7.7), with Merge with…, Delete and Keep.
@@ -3239,14 +3240,13 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA10 Gemini reconciliation | `reconcilePairs.dart`, `geminiReconcile.dart`, `geminiSuggestionStore.dart`, `geminiSuggestionActions.dart`, `geminiReconcileDiagnostics.dart`; `geminiReconcileFlow.dart`, `geminiSuggestionsPage.dart` | `test/reconcile_pairs_test.dart`, `test/gemini_reconcile_test.dart`, `test/gemini_suggestions_page_test.dart` |
 | EA12, EA13 The balance card and the balance lines | `balanceLines.dart`, `reconcile.dart`; `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart`, `balanceLineRow.dart`, `externalTransactionsPage.dart`, `balanceHistoryPage.dart` | `test/balance_lines_test.dart`, `test/reconcile_test.dart`, `test/balance_card_test.dart`, `test/record_balance_test.dart` |
 | EA14 Deleting | `deletion.dart`, `externalImporter.dart` (rows stored twice), `decisions.dart` (`markedVoid`); `deleteExternalSheet.dart`, `reviewSelectionBar.dart`, `externalTransactionsPage.dart` | `test/external_delete_test.dart`, `test/external_delete_sheet_test.dart`, `test/external_consolidation_test.dart` |
+| EA15 Inserting by hand | `typedRows.dart`, `externalImporter.dart` (`insertTyped`, `updateTyped`), `merge.dart` (what a typed row joins); `typedTransactionSheet.dart`, `externalTransactionsPage.dart`, `balanceLineRow.dart`, `externalTransactionPage.dart` | `test/external_typed_test.dart`, `test/external_typed_sheet_test.dart`, `test/external_backup_test.dart`, `test/cashew_export_test.dart` |
 | EA11 Other APIs | Not built. §5.4 describes the adapter; the first service also needs the pages of EA-43 and EA-20 and the API fetch of §8.1 | — |
 
-**Planned: accuracy (§5.11).** Two parts, each a pull request that leaves `main` ready to release. EA16 builds on
-EA15.
+**Planned: accuracy (§5.11).** One part, a pull request that leaves `main` ready to release.
 
 | Part | What it delivers | Schema | Tests |
 |---|---|---|---|
-| EA15 Inserting by hand | Schema 1008; the form, the "+" menu, the By hand source and its merge rule | 1008 | Example 19; the migration; two devices that each insert a first row; the form; backup round trip and Export to Cashew |
 | EA16 Clean slate | The sheet, the blue line, the balance correction, the last right day in the link sheet, how far back a scan should go, "Clean slate…" on the Balance check page, and every reader of Match from moved over | 1009 | Examples 11, 17, 20 and 21; the first clean slate set while linking and set later give the same result; several, changed and deleted clean slates; on random entries, nothing dated before the newest clean slate moves the account's balance; a correction and its clean slate deleted from either side and across a sync; unlinking keeps the balance; clean slates set on two accounts in one minute; automatic links before one stay |
 
 - **PDF text.** Text that a PDF draws several times over itself counts once, and a glyph taller than two

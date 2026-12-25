@@ -177,7 +177,7 @@ void main() {
     List<Object?> facts(BalanceCheckData data) => [
           data.input.postingDelay,
           for (ExternalRowInput x in data.input.externals)
-            (x.key, x.amount, x.eventDate, x.bookingDate, x.status, x.confirmed, x.onlyNotified,
+            (x.key, x.amount, x.eventDate, x.bookingDate, x.status, x.confirmed, x.statusUnknown,
                 x.linkKey),
           data.check.kind,
           data.check.bank,

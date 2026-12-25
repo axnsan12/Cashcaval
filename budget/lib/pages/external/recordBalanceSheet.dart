@@ -277,14 +277,14 @@ class _RecordBalanceSheetState extends State<RecordBalanceSheet> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              _SheetChip(
+              ExternalSheetChip(
                 key: const ValueKey("balance-reading-time"),
                 icon: externalIcon(Icons.schedule_outlined, Icons.schedule_rounded),
                 label: balanceTimeText(time),
                 onTap: pickTime,
               ),
               if (readingIsShown)
-                _SheetChip(
+                ExternalSheetChip(
                   key: const ValueKey("balance-reading-shown-as"),
                   icon: externalIcon(Icons.swap_horiz_outlined, Icons.swap_horiz_rounded),
                   label: shownAsLabel(),
@@ -484,8 +484,8 @@ class ShownFormQuestion extends StatelessWidget {
 }
 
 // A rounded chip of the sheet with an icon and a label.
-class _SheetChip extends StatelessWidget {
-  const _SheetChip({required this.icon, required this.label, required this.onTap, super.key});
+class ExternalSheetChip extends StatelessWidget {
+  const ExternalSheetChip({required this.icon, required this.label, required this.onTap, super.key});
 
   final IconData icon;
   final String label;

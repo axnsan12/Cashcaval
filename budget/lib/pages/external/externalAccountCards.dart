@@ -59,8 +59,8 @@ String? externalStatementExtension(
 Stream<ExternalAccount?> watchLinkedAccount(String walletPk) =>
     database.externalAccountsDao.watchAccountOfWallet(walletPk);
 
-// Builds with an account's sources and applied imports, the latest period first, and builds again
-// when either changes.
+// Builds with the sources that the user set up for an account and their applied imports, the latest period
+// first, and builds again when either changes.
 class ExternalAccountWatch extends StatefulWidget {
   const ExternalAccountWatch({
     required this.accountPk,
@@ -119,7 +119,10 @@ class _ExternalAccountWatchState extends State<ExternalAccountWatch> {
             initialData: widget.initialImports,
             builder: (context, importsSnapshot) => widget.builder(
               context,
-              sourcesSnapshot.data ?? const [],
+              [
+                for (ExternalSource s in sourcesSnapshot.data ?? const <ExternalSource>[])
+                  if (s.kind != ExternalSourceKind.manual) s,
+              ],
               importsSnapshot.data ?? const [],
             ),
           ),
