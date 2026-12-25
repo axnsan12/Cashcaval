@@ -2,6 +2,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/balanceLineRow.dart';
+import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
@@ -83,11 +84,12 @@ bool externalSearchMatches(ExternalTransaction transaction, String query) {
 
 // The external transactions of one account, grouped by day (EA-22): the merchant name with the raw
 // text below it, the badges of the sources that saw it, a tag on a payment that the bank lists as
-// pending, voided rows struck through, and the amount with the match state below it. Rows before Match
-// from are faint and carry no state. The balances stand among them as lines (EA-49), each checked
+// pending, voided rows struck through, and the amount with the match state below it. Rows before the clean
+// slate are faint and carry no state. The balances stand among them as lines (EA-49), each checked
 // against the rows since the line before. Filter chips and a search narrow the list, which hides the
 // lines, because the rows left would not add up to them. A tap opens the detail; a long press selects
-// rows to delete (EA-53). "+" inserts a transaction (EA-52) or records a balance.
+// rows to delete (EA-53). "+" inserts a transaction (EA-52), records a balance or sets
+// a clean slate.
 class ExternalTransactionsPage extends StatefulWidget {
   const ExternalTransactionsPage({
     required this.account,
@@ -129,10 +131,7 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
               ) ??
               account;
           ReviewQueue queue = await loadReviewQueue(database, current);
-          return (
-            matchStatesOf(queue),
-            await loadBalanceCheck(database, current, linkState: queue.state),
-          );
+          return (matchStatesOf(queue), queue.balances);
         },
         onData: (loaded) {
           if (!mounted) return;
@@ -141,7 +140,6 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
             balances = loaded.$2;
           });
         },
-        alsoWatch: [database.externalBalances, database.externalBalanceOffsets],
       );
 
   @override
@@ -331,7 +329,7 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
     String? statementExtension, {
     required bool selecting,
   }) {
-    DateTime matchFrom = account.matchFrom.justDay();
+    Set<String> beforeSlate = balances?.reconciler.lines.beforeSlate ?? const {};
     List<Object> items = [];
     DateTime? day;
     void add(Object item, DateTime time) {
@@ -344,7 +342,7 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
 
     int next = lines.length - 1;
     for (ExternalTransaction t in shown) {
-      while (next >= 0 && !lines[next].time.isBefore(t.eventDate)) {
+      while (next >= 0 && lines[next].row.includes(t.eventDate)) {
         add(lines[next], lines[next].time);
         next--;
       }
@@ -363,9 +361,6 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
             date: item,
             useHorizontalPaddingConstrained: false,
             maxLines: 3,
-            afterDate: item.isBefore(matchFrom)
-                ? " · " + "external-transactions-before-match-from".tr()
-                : "",
           );
         }
         if (item is BalanceLine) {
@@ -374,7 +369,9 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
               key: lineKey(item.row.key),
               data: balances!,
               line: item,
-              onTap: () => openBalanceLineSheet(context, balances!, item),
+              onTap: () => item.row.cleanSlate
+                  ? openCleanSlateSheet(context, account, editing: item.row.key)
+                  : openBalanceLineSheet(context, balances!, item),
             ),
             item.row.key == widget.scrollToBalance?.key,
           );
@@ -385,7 +382,7 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
           transaction: t,
           account: account,
           statementExtension: statementExtension,
-          beforeMatchFrom: t.eventDate.justDay().isBefore(matchFrom),
+          beforeSlate: beforeSlate.contains(t.externalTransactionPk),
           state: states.states[t.externalTransactionPk],
           inCashcaval:
               states.states[t.externalTransactionPk] ==
@@ -503,7 +500,7 @@ class ExternalTransactionRow extends StatelessWidget {
     required this.account,
     required this.onTap,
     this.statementExtension,
-    this.beforeMatchFrom = false,
+    this.beforeSlate = false,
     this.state,
     this.inCashcaval = false,
     this.markedVoid = false,
@@ -516,7 +513,7 @@ class ExternalTransactionRow extends StatelessWidget {
   final ExternalAccount account;
   final VoidCallback onTap;
   final String? statementExtension;
-  final bool beforeMatchFrom;
+  final bool beforeSlate;
   // The match state, or null for none.
   final ExternalMatchState? state;
   // Whether a row that awaits the next statement is linked to a Cashcaval entry already.
@@ -548,7 +545,7 @@ class ExternalTransactionRow extends StatelessWidget {
         t.originalAmount != null &&
         t.originalCurrency != null;
     return Opacity(
-      opacity: beforeMatchFrom ? 0.5 : 1,
+      opacity: beforeSlate ? 0.5 : 1,
       child: Tappable(
         // The tint of a selected transaction in a list.
         color: !selected
@@ -637,7 +634,7 @@ class ExternalTransactionRow extends StatelessWidget {
                     maxLines: 2,
                     textColor: faint,
                   ),
-                if (state != null && !beforeMatchFrom)
+                if (state != null && !beforeSlate)
                   TextFont(
                     key: ValueKey("external-row-state"),
                     text: externalMatchStateLabel(state!),

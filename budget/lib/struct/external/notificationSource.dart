@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeCategory.dart' show existingCategory;
+import 'package:budget/struct/external/cleanSlates.dart' show rowsBeforeSlate;
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/linkState.dart';
@@ -509,7 +510,8 @@ Future<(String, String?)?> _knownCategory(
 // directly" asks as well about a payment without a known category, and about one that the matching engine
 // has a suggestion for, because Cashcaval may have it already. The setting applies once, to the first
 // notification of a payment, so a second app that reports it doesn't ask again. Leaves out a payment
-// that is linked or that the user decided on, and one without an amount in the account's currency.
+// that is linked, that the user decided on or that the clean slate holds, and one without an amount in the
+// account's currency.
 // Returns how many external transactions the import started.
 Future<int> _actOnNewRows(
   FinanceDatabase db,
@@ -560,6 +562,7 @@ Future<int> _actOnNewRows(
   });
   if (account.newRowAction == ExternalNewRowAction.review || asks == null) return fresh.length;
   AccountLinkState state = await loadLinkState(db, account);
+  Set<String> beforeSlate = await rowsBeforeSlate(db, account, linkState: state);
   NotificationTemplate? template =
       templates[NotificationSourceConfig.of(db.externalAccountsDao.configOf(source)).templatePk];
   for (String pk in externals) {
@@ -567,7 +570,7 @@ Future<int> _actOnNewRows(
       await diagnostics?.record({"event": "linked", "external": pk});
       continue;
     }
-    if (state.decisions.containsKey(pk) || notified.contains(pk)) continue;
+    if (state.decisions.containsKey(pk) || notified.contains(pk) || beforeSlate.contains(pk)) continue;
     ExternalTransaction? x = state.transactions[pk];
     if (x == null || x.amount == null) continue;
     ExternalDraft? draft = await draftFromExternal(db, pk);

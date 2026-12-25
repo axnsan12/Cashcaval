@@ -7,6 +7,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/check_input.dart';
 import 'helpers/widget_harness.dart';
 
 // The balance check (docs/features/external-accounts.md §7.5): shown values and offsets, the check
@@ -159,9 +160,9 @@ void main() {
     test('a card with two bank balances of opposite sign starts from the negative one', () {
       DateTime day = DateTime(2026, 12, 14, 7);
       BalanceReconciler reconciler = BalanceReconciler(
-        BalanceCheckInput(
+        checkInput(
           shown: plain(),
-          matchFrom: DateTime(2026, 11, 1),
+          from: DateTime(2026, 11, 1),
           card: true,
           balances: [
             balance("available", ExternalBalanceType.interimAvailable, 3715.40, day),
@@ -177,9 +178,9 @@ void main() {
     test('on the newest day a booked closing comes before a reading, and a reading before a scan',
         () {
       BalanceReconciler reconciler = BalanceReconciler(
-        BalanceCheckInput(
+        checkInput(
           shown: plain(),
-          matchFrom: DateTime(2026, 11, 1),
+          from: DateTime(2026, 11, 1),
           balances: [
             balance("scan", ExternalBalanceType.appScreen, -10, DateTime(2026, 12, 14, 20)),
             balance("reading", ExternalBalanceType.reading, -10, DateTime(2026, 12, 14, 9)),
@@ -194,9 +195,9 @@ void main() {
   group('the check', () {
     test('Example 7: the card fee explains the difference, after the agreement of Nov 30', () {
       BalanceReconciler reconciler = BalanceReconciler(
-        BalanceCheckInput(
+        checkInput(
           shown: northbank(),
-          matchFrom: DateTime(2026, 11, 1),
+          from: DateTime(2026, 11, 1),
           card: true,
           balances: [
             balance("x", ExternalBalanceType.expected, -1284.60, DateTime(2026, 12, 14, 14, 2)),
@@ -239,9 +240,9 @@ void main() {
       ];
       BalanceRowInput reading = balance(
           "r", ExternalBalanceType.reading, 3715.40, DateTime(2026, 12, 14, 9, 30));
-      BalanceCheckInput input = BalanceCheckInput(
+      BalanceCheckInput input = checkInput(
         shown: northbank(),
-        matchFrom: DateTime(2026, 11, 1),
+        from: DateTime(2026, 11, 1),
         card: true,
         balances: [reading],
         externals: externals,
@@ -257,9 +258,9 @@ void main() {
       expect(atReading.mayMissRows, isTrue);
 
       // At 18:00 a notification brings "Café Luna" −9.50, and the user enters it.
-      BalanceCheckInput evening = BalanceCheckInput(
+      BalanceCheckInput evening = checkInput(
         shown: northbank(),
-        matchFrom: DateTime(2026, 11, 1),
+        from: DateTime(2026, 11, 1),
         card: true,
         balances: [reading],
         externals: [
@@ -288,9 +289,9 @@ void main() {
       BalanceRowInput latest = balance(
           "latest", ExternalBalanceType.reading, 3695.40, DateTime(2026, 12, 14, 9, 30));
       BalanceCheck check = BalanceReconciler(
-        BalanceCheckInput(
+        checkInput(
           shown: northbank(),
-          matchFrom: DateTime(2026, 11, 1),
+          from: DateTime(2026, 11, 1),
           card: true,
           balances: [agreed, latest],
           externals: externals,
@@ -304,9 +305,9 @@ void main() {
 
     test('recent bank rows that make up the whole difference are timing', () {
       BalanceCheck check = BalanceReconciler(
-        BalanceCheckInput(
+        checkInput(
           shown: northbank(),
-          matchFrom: DateTime(2026, 11, 1),
+          from: DateTime(2026, 11, 1),
           card: true,
           balances: [
             balance("x", ExternalBalanceType.expected, -1284.60, DateTime(2026, 12, 14, 14, 2)),
@@ -335,9 +336,9 @@ void main() {
 
     test('equal balances are OK', () {
       BalanceCheck check = BalanceReconciler(
-        BalanceCheckInput(
+        checkInput(
           shown: northbank(),
-          matchFrom: DateTime(2026, 11, 1),
+          from: DateTime(2026, 11, 1),
           card: true,
           balances: [
             balance("r", ExternalBalanceType.reading, 3727.90, DateTime(2026, 12, 14, 9)),
@@ -352,9 +353,9 @@ void main() {
 
     test('a difference that no small set explains lists none, with the unmatched counts', () {
       BalanceCheck check = BalanceReconciler(
-        BalanceCheckInput(
+        checkInput(
           shown: plain(),
-          matchFrom: DateTime(2026, 11, 1),
+          from: DateTime(2026, 11, 1),
           balances: [
             balance("r", ExternalBalanceType.reading, -531.80, DateTime(2026, 12, 14, 9)),
           ],
@@ -379,9 +380,9 @@ void main() {
 
     test('two sets of the same size are both listed, without picking one', () {
       BalanceCheck check = BalanceReconciler(
-        BalanceCheckInput(
+        checkInput(
           shown: plain(),
-          matchFrom: DateTime(2026, 11, 1),
+          from: DateTime(2026, 11, 1),
           balances: [
             balance("r", ExternalBalanceType.reading, -1025, DateTime(2026, 12, 14, 9)),
           ],
@@ -408,9 +409,9 @@ void main() {
 
     test('more than three sets of the same size explain nothing', () {
       BalanceCheck check = BalanceReconciler(
-        BalanceCheckInput(
+        checkInput(
           shown: plain(),
-          matchFrom: DateTime(2026, 11, 1),
+          from: DateTime(2026, 11, 1),
           balances: [
             balance("r", ExternalBalanceType.reading, -1025, DateTime(2026, 12, 14, 9)),
           ],
@@ -430,9 +431,9 @@ void main() {
 
     test('Cashcaval entries, linked pairs and unpaid recurring entries are candidates', () {
       BalanceCheck check = BalanceReconciler(
-        BalanceCheckInput(
+        checkInput(
           shown: plain(),
-          matchFrom: DateTime(2026, 11, 1),
+          from: DateTime(2026, 11, 1),
           balances: [
             balance("r", ExternalBalanceType.reading, -1060, DateTime(2026, 12, 14, 9)),
           ],
@@ -468,9 +469,9 @@ void main() {
     });
 
     test('pending payments a reading leaves out count when the setting is off', () {
-      BalanceCheckInput input(bool includesPending) => BalanceCheckInput(
+      BalanceCheckInput input(bool includesPending) => checkInput(
             shown: northbank(includesPending: includesPending),
-            matchFrom: DateTime(2026, 11, 1),
+            from: DateTime(2026, 11, 1),
             card: true,
             balances: [
               balance("r", ExternalBalanceType.reading, 3715.40, DateTime(2026, 12, 14, 9, 30)),
@@ -494,9 +495,9 @@ void main() {
 
     test('a payment that only notifications reported counts as booked after the posting delay', () {
       BalanceCheck on(DateTime paidOn) => BalanceReconciler(
-            BalanceCheckInput(
+            checkInput(
               shown: northbank(includesPending: false),
-              matchFrom: DateTime(2026, 11, 1),
+              from: DateTime(2026, 11, 1),
               card: true,
               postingDelay: 5,
               balances: [
@@ -520,9 +521,9 @@ void main() {
 
     test('an old balance is carried forward, and what the user entered since waits', () {
       BalanceCheck check(List<CashcavalRowInput> cashcaval) => BalanceReconciler(
-            BalanceCheckInput(
+            checkInput(
               shown: plain(),
-              matchFrom: DateTime(2026, 11, 1),
+              from: DateTime(2026, 11, 1),
               balances: [
                 balance("b", ExternalBalanceType.closingBooked, -1096.40, DateTime(2026, 11, 30)),
               ],
@@ -541,7 +542,7 @@ void main() {
     test('an account without a balance has nothing to compare with', () {
       expect(
         BalanceReconciler(
-          BalanceCheckInput(shown: plain(), matchFrom: DateTime(2026, 11, 1)),
+          checkInput(shown: plain(), from: DateTime(2026, 11, 1)),
         ).check().kind,
         BalanceCheckKind.cantCheck,
       );
@@ -555,9 +556,9 @@ void main() {
       ];
       double total = externals.fold(0, (sum, r) => sum + r.amount!);
       BalanceReconciler reconciler = BalanceReconciler(
-        BalanceCheckInput(
+        checkInput(
           shown: plain(),
-          matchFrom: DateTime(2026, 11, 1),
+          from: DateTime(2026, 11, 1),
           balances: [
             balance("r", ExternalBalanceType.reading, total - 0.37, DateTime(2026, 12, 14, 9)),
           ],
@@ -617,9 +618,9 @@ void main() {
 
     test('Example 9: payments waiting for the next statement are left out of Cashcaval\'s side', () {
       BalanceReconciler reconciler = BalanceReconciler(
-        BalanceCheckInput(
+        checkInput(
           shown: plain(),
-          matchFrom: DateTime(2026, 10, 1),
+          from: DateTime(2026, 10, 1),
           card: true,
           balances: [closing("nov", -1260.70, DateTime(2026, 10, 6), DateTime(2026, 11, 5))],
           externals: scanned(),
@@ -638,9 +639,9 @@ void main() {
 
     test('the next statement keeps the older checkpoint and shows the payment it lacks', () {
       BalanceReconciler reconciler = BalanceReconciler(
-        BalanceCheckInput(
+        checkInput(
           shown: plain(),
-          matchFrom: DateTime(2026, 10, 1),
+          from: DateTime(2026, 10, 1),
           card: true,
           balances: [
             closing("nov", -1260.70, DateTime(2026, 10, 6), DateTime(2026, 11, 5)),

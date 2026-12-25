@@ -117,12 +117,16 @@ class _ShownBalanceSettings extends StatelessWidget {
     await dao.updateAccount(account.copyWith(offsetAppliesTo: appliesTo));
   }
 
-  // The day a new offset starts on: Match from for the first one, so every value of the account
-  // converts; today after that.
-  DateTime newOffsetDay() {
-    if (offsets.isEmpty) return account.matchFrom;
-    DateTime now = DateTime.now();
-    return DateTime(now.year, now.month, now.day);
+  // The day a new offset starts on: the day of the oldest balance for the first one, so every value of the
+  // account converts; today after that.
+  Future<DateTime> newOffsetDay() async {
+    DateTime day = DateTime.now();
+    if (offsets.isEmpty) {
+      for (ExternalBalance b in await dao.watchBalances(account.externalAccountPk).first) {
+        if (b.referenceDate.isBefore(day)) day = b.referenceDate;
+      }
+    }
+    return DateTime(day.year, day.month, day.day);
   }
 
   @override
@@ -189,12 +193,11 @@ class _ShownBalanceSettings extends StatelessWidget {
                   ? (limit ? "balance-add-limit".tr() : "balance-add-amount".tr())
                   : (limit ? "balance-limit-changed".tr() : "balance-amount-changed".tr()),
               expandedLayout: true,
-              onTap: () => openOffsetSheet(
-                context,
-                account,
-                limit: limit,
-                defaultDay: newOffsetDay(),
-              ),
+              onTap: () async {
+                DateTime day = await newOffsetDay();
+                if (!context.mounted) return;
+                await openOffsetSheet(context, account, limit: limit, defaultDay: day);
+              },
             ),
           ),
           SettingsHeader(title: "balance-use-for".tr()),

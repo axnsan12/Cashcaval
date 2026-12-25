@@ -2,7 +2,9 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
+import 'package:budget/pages/external/externalTransactionPage.dart' show externalDateText;
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/recordBalanceSheet.dart' show openRecordBalanceSheet;
 import 'package:budget/pages/external/scanDiagnosticsPage.dart';
 import 'package:budget/pages/external/scanTemplateEditorPage.dart';
 import 'package:budget/pages/external/scanTemplateFlow.dart';
@@ -41,6 +43,7 @@ class ScanPreviewPage extends StatefulWidget {
     required this.store,
     this.template,
     this.appVersion,
+    this.scanBackTo,
     super.key,
   });
 
@@ -52,6 +55,8 @@ class ScanPreviewPage extends StatefulWidget {
   // The template the scan was read with, when the app has one.
   final StoredScanTemplate? template;
   final String? appVersion;
+  // The day that the scan had to scroll back to, for the clean slate.
+  final DateTime? scanBackTo;
 
   @override
   State<ScanPreviewPage> createState() => _ScanPreviewPageState();
@@ -232,6 +237,16 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     await pushRoute(context, ScanDiagnosticsPage(store: widget.store));
   }
 
+  // The days between the clean slate and the oldest day of the scan, which it read only in part. Null when the
+  // scan reaches back to the clean slate.
+  String? get missingDays {
+    DateTime? back = widget.scanBackTo;
+    DateTime? first = outcome.firstDay;
+    if (back == null || first == null || !first.isAfter(back)) return null;
+    DateTime from = DateTime(back.year, back.month, back.day + 1);
+    return from == first ? externalDateText(first) : formatExternalPeriod(from, first);
+  }
+
   Widget summaryCard(BuildContext context) {
     ScanPreview? ready = preview;
     String period = outcome.firstDay == null
@@ -286,6 +301,17 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
                 text: "scan-preview-gaps".tr(args: [outcome.gaps.toString()]),
                 fontSize: 13,
                 maxLines: 6,
+                textColor: getColor(context, "warningOrange"),
+              ),
+            ),
+          if (missingDays case String days)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 4),
+              child: TextFont(
+                key: const ValueKey("scan-preview-missing"),
+                text: "scan-preview-missing".tr(args: [days]),
+                fontSize: 13,
+                maxLines: 4,
                 textColor: getColor(context, "warningOrange"),
               ),
             ),
@@ -474,6 +500,15 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
               textColor: Theme.of(context).colorScheme.onSecondaryContainer,
               onTap: () => sendScanDiagnostics(context, widget.store, sessionId),
             ),
+          ),
+        // The balance is what shows whether something is missing.
+        if (!noRows && outcome.balance == null)
+          SettingsContainer(
+            key: const ValueKey("scan-preview-record-balance"),
+            title: "balance-record".tr(),
+            description: "scan-preview-no-balance".tr(),
+            icon: externalIcon(Icons.balance_outlined, Icons.balance_rounded),
+            onTap: () => openRecordBalanceSheet(context, widget.account),
           ),
         if (!noRows) ...rowTiles(context),
         ...unparsed(context),

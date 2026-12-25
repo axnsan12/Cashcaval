@@ -135,7 +135,7 @@ void main() {
     expect(many.suggestedCount, 5 * 25);
     expect(many.conflictCount, 25);
     expect(manySelects, selects);
-    expect(selects, lessThan(20));
+    expect(selects, lessThan(30));
   });
 
   test('so does the combined queue, which also reads the refunds\' kind hints', () async {

@@ -1,0 +1,372 @@
+import 'dart:io';
+
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/cleanSlates.dart';
+import 'package:budget/struct/external/matchRunner.dart';
+import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/struct/external/slateKeys.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers/matching_fixture.dart';
+import 'helpers/sync_harness.dart';
+
+// Clean slates in the database (docs/features/external-accounts.md §6.8 and §7.9.5): the balance
+// corrections that the match run writes, what the review leaves out, and deleting from either side and
+// across a sync. Data is invented.
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    global.sharedPreferences = await SharedPreferences.getInstance();
+  });
+
+  DateTime dec(int d, [int hour = 12, int minute = 0]) => DateTime(2026, 12, d, hour, minute);
+
+  group("on one device", () {
+    late MatchingFixture f;
+    setUp(() async {
+      f = MatchingFixture();
+      await f.setUp(matchFrom: DateTime(2026, 11, 1));
+      await f.db.externalAccountsDao.updateAccount(
+          f.account.copyWith(shownBalanceMode: ExternalShownBalanceMode.balance));
+      f.account = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
+    });
+    tearDown(() => f.db.close());
+
+    Future<String> setSlate(double amount, DateTime at,
+            {String? pk, ExternalBalanceType type = ExternalBalanceType.reading}) =>
+        f.db.externalAccountsDao.saveSlate(
+            balancePk: pk, accountPk: f.accountPk, type: type, amount: amount, referenceDate: at);
+    Future<Transaction?> correction(String slate) =>
+        f.db.tryGetTransactionFromPk(correctionKey(slate));
+    Future<double> account() async => [
+          for (Transaction t in await f.db.select(f.db.transactions).get())
+            if (t.walletFk == "card") t.amount,
+        ].fold<double>(0, (sum, a) => sum + a);
+    Future<List<String?>> unmatched() async =>
+        [for (ReviewRow r in (await loadReviewQueue(f.db, f.account)).unmatched) r.x.displayName];
+
+    test("a new account starts without a balance, and nothing is corrected", () async {
+      ExternalBalance start = (await f.db.select(f.db.externalBalances).get()).single;
+      expect(start.externalBalancePk, firstSlateKey(f.accountPk));
+      expect([start.type, start.cleanSlate, start.enteredByUser, start.referenceDate],
+          [ExternalBalanceType.other, true, true, DateTime(2026, 11, 1)]);
+      await f.cashcaval("a", "Shop", -30, dec(1));
+      await f.run();
+      expect(await f.db.select(f.db.transactions).get(), hasLength(1));
+    });
+
+    test("the match run writes the correction once, and it follows what changes before it", () async {
+      await f.cashcaval("opening", "Opening", 500, dec(1));
+      String slate = await setSlate(450, dec(5, 9));
+      expect((await f.run()).writes, 1);
+      Transaction c = (await correction(slate))!;
+      // Without the app's texts loaded, the name is its key.
+      expect([c.amount, c.income, c.categoryFk, c.walletFk, c.dateCreated, c.paid, c.name],
+          [-50, false, "0", "card", dec(5, 9), true, "clean-slate"]);
+      expect(await account(), 450);
+      // Nothing changed, so nothing is written, and the row keeps its time.
+      expect((await f.run()).writes, 0);
+      expect((await correction(slate))!.dateTimeModified, c.dateTimeModified);
+
+      // A transaction from before it: the correction takes it up, and the account stays.
+      await f.cashcaval("forgotten", "Forgotten", -20, dec(3));
+      await f.run();
+      expect((await correction(slate))!.amount, -30);
+      expect(await account(), 450);
+      // One from after it counts.
+      await f.cashcaval("later", "Later", -5, dec(6));
+      await f.run();
+      expect(await account(), 445);
+      // The last of the backlog leaves nothing to correct.
+      await f.cashcaval("rest", "Rest", -30, dec(2));
+      await f.run();
+      expect(await correction(slate), isNull);
+      expect(await f.db.externalAccountsDao.getBalance(slate), isNotNull);
+      expect(await account(), 445);
+    });
+
+    test("a clean slate with a balance removes the later starts without one, and keeps the earlier",
+        () async {
+      await setSlate(100, dec(5));
+      expect(await f.db.externalAccountsDao.getBalance(firstSlateKey(f.accountPk)), isNotNull);
+      await setSlate(100, DateTime(2026, 10, 1));
+      expect(await f.db.externalAccountsDao.getBalance(firstSlateKey(f.accountPk)), isNull);
+      expect(
+        [for (DeleteLog l in await f.db.select(f.db.deleteLogs).get()) (l.type, l.entryPk)],
+        [(DeleteLogType.ExternalBalance, firstSlateKey(f.accountPk))],
+      );
+    });
+
+    test("the review leaves out what the clean slate holds, and gets it back without it", () async {
+      await f.notify([
+        MatchingFixture.row(dec(2), -400, "OLD ONE"),
+        MatchingFixture.row(dec(3), -30, "LINKED ONE"),
+        MatchingFixture.row(dec(8), -7, "NEW ONE"),
+      ]);
+      await f.cashcaval("linked", "Linked one", -30, dec(3));
+      await f.run();
+      expect((await f.matchOf("LINKED ONE"))!.kind, ExternalMatchKind.autoLinked);
+      expect(await unmatched(), ["New One", "Old One"]);
+
+      String slate = await setSlate(1000, dec(5));
+      await f.run();
+      expect(await unmatched(), ["New One"]);
+      expect(await rowsBeforeSlate(f.db, f.account), hasLength(2));
+      // Its automatic link stays, and the entry goes to nothing else.
+      expect((await f.matchOf("LINKED ONE"))!.kind, ExternalMatchKind.autoLinked);
+      await f.notify([MatchingFixture.row(dec(6), -30, "LINKED ONE AGAIN")]);
+      await f.run();
+      expect((await f.matchOf("LINKED ONE AGAIN"))?.kind, isNot(ExternalMatchKind.autoLinked));
+
+      await f.db.externalAccountsDao.deleteSlate(slate);
+      await f.run();
+      expect(await unmatched(), ["New One", "Linked One Again", "Old One"]);
+      expect(await correction(slate), isNull);
+    });
+
+    test("deleting the correction deletes the clean slate, and the other way round", () async {
+      await f.cashcaval("opening", "Opening", 500, dec(1));
+      for (bool several in [false, true]) {
+        String slate = await setSlate(450, dec(5));
+        await f.run();
+        String key = correctionKey(slate);
+        await (several ? f.db.deleteTransactions([key]) : f.db.deleteTransaction(key));
+        expect(await f.db.externalAccountsDao.getBalance(slate), isNull);
+        expect((await f.run()).writes, 0);
+        expect(await account(), 500);
+      }
+      String slate = await setSlate(450, dec(5));
+      await f.run();
+      await f.db.externalAccountsDao.deleteSlate(slate);
+      expect(await correction(slate), isNull);
+    });
+
+    test("one that loses its balance loses its correction", () async {
+      await f.cashcaval("opening", "Opening", 500, dec(1));
+      String slate = await setSlate(450, dec(5));
+      await f.run();
+      await setSlate(0, dec(5), pk: slate, type: ExternalBalanceType.other);
+      await f.run();
+      expect(await correction(slate), isNull);
+      expect(await account(), 500);
+    });
+
+    test("unlinking the account keeps its balance and the correction", () async {
+      await f.cashcaval("opening", "Opening", 500, dec(1));
+      String slate = await setSlate(450, dec(5));
+      await f.run();
+      await f.db.externalAccountsDao.unlinkAccount(f.accountPk);
+      expect(await account(), 450);
+      expect(await correction(slate), isNotNull);
+      // A match run of another account leaves it alone.
+      ExternalAccount other = await f.db.externalAccountsDao.createAccount(
+          walletPk: "savings",
+          currency: "ron",
+          name: "Savings",
+          kind: ExternalAccountKind.bankAccount,
+          matchFrom: dec(1));
+      await runMatchingForAccount(f.db, other.externalAccountPk);
+      expect(await correction(slate), isNotNull);
+    });
+
+    test("clean slates set on two accounts in one minute are no transfer", () async {
+      await f.notify([MatchingFixture.row(dec(5), -50, "TO SAVINGS", kindHint: "transfer")]);
+      ExternalAccount other = await f.db.externalAccountsDao.createAccount(
+          walletPk: "savings",
+          currency: "ron",
+          name: "Savings",
+          kind: ExternalAccountKind.bankAccount,
+          matchFrom: DateTime(2026, 11, 1));
+      await f.cashcaval("opening", "Opening", 500, dec(1));
+      await setSlate(450, dec(4));
+      await f.db.externalAccountsDao.saveSlate(
+          accountPk: other.externalAccountPk,
+          type: ExternalBalanceType.reading,
+          amount: 50,
+          referenceDate: dec(4));
+      await runMatchingForAll(f.db);
+      await runMatchingForAll(f.db);
+      expect((await f.db.select(f.db.transactions).get()).where((t) => t.categoryFk == "0"),
+          hasLength(2));
+      ExternalMatch? match = await f.matchOf("TO SAVINGS");
+      expect(match?.entryRef, isNull);
+    });
+
+    test("a scan has to go back to the clean slate until a source reaches it", () async {
+      Future<DateTime?> back() => dayToScanBackTo(f.db, f.accountPk);
+      // A start without a balance has nothing to check.
+      expect(await back(), isNull);
+      String slate = await setSlate(100, slateEndOf(dec(12)), type: ExternalBalanceType.cashcaval);
+      expect(await back(), DateTime(2026, 12, 12));
+      // One set during a day doesn't hold all of it.
+      await setSlate(100, dec(12, 9), pk: slate);
+      expect(await back(), DateTime(2026, 12, 11));
+      // Notifications say nothing about the days before them.
+      await f.notify([MatchingFixture.row(dec(2), -5, "KIOSK")]);
+      expect(await back(), DateTime(2026, 12, 11));
+      await f.statement([MatchingFixture.row(dec(13), -6, "KIOSK")], dec(13), dec(20));
+      expect(await back(), DateTime(2026, 12, 11));
+      await f.statement([MatchingFixture.row(dec(11), -7, "KIOSK")], dec(11), dec(12));
+      expect(await back(), isNull);
+    });
+
+    test("the previews say what follows", () async {
+      await f.notify([MatchingFixture.row(dec(2), -12.50, "CARD FEE")]);
+      await f.cashcaval("opening", "Opening", 500, dec(1));
+      await f.run();
+      Future<BalanceCheckData> load() => loadBalanceCheck(f.db, f.account, now: dec(20));
+      SlateOutcome outcome = previewSlate(
+        await load(),
+        BalanceRowInput(
+            key: "new",
+            type: ExternalBalanceType.reading,
+            amount: 487.50,
+            referenceDate: dec(5),
+            enteredByUser: true,
+            cleanSlate: true),
+      );
+      expect([outcome.correction, outcome.accountBefore, outcome.accountAfter],
+          [-12.50, 500, 487.50]);
+      expect([outcome.leftAlone.toReview, outcome.checkedRows, outcome.slate!.row.key], [1, 0, "new"]);
+
+      String slate = await setSlate(487.50, dec(5));
+      await f.run();
+      outcome = previewSlateDelete(await load(), slate);
+      expect([outcome.correction, outcome.accountBefore, outcome.accountAfter],
+          [-12.50, 487.50, 500]);
+      expect([outcome.leftAlone.toReview, outcome.back.toReview], [0, 1]);
+      expect(outcome.slate!.row.startOnly, isTrue);
+    });
+
+    test("a preview tells what is left alone from what comes back and what won't match", () async {
+      await f.notify([MatchingFixture.row(dec(2), -12.50, "CARD FEE")]);
+      await f.cashcaval("opening", "Opening", 500, dec(1));
+      await f.db.externalAccountsDao.saveReading(
+          balancePk: "r", accountPk: f.account.externalAccountPk, amount: 487.50, referenceDate: dec(5));
+      await f.run();
+      BalanceRowInput slate(ExternalBalanceType type, double amount, DateTime at) => BalanceRowInput(
+          key: "new", type: type, amount: amount, referenceDate: at, enteredByUser: true, cleanSlate: true);
+      // Cashcaval lacks the fee by then, so the reading after it doesn't match.
+      SlateOutcome outcome = previewSlate(await loadBalanceCheck(f.db, f.account, now: dec(20)),
+          slate(ExternalBalanceType.cashcaval, 500, slateEndOf(dec(3))));
+      expect([outcome.leftAlone.toReview, outcome.leftAlone.differing, outcome.back.isEmpty], [1, 0, true]);
+      expect([outcome.checkedBalances, outcome.checkedDiffering], [1, 1]);
+
+      // One that is dated before a start without a balance removes it, and the fee waits for a review again.
+      await f.db.externalAccountsDao.saveSlate(
+          balancePk: firstSlateKey(f.account.externalAccountPk),
+          accountPk: f.account.externalAccountPk,
+          type: ExternalBalanceType.other,
+          referenceDate: dec(4));
+      outcome = previewSlate(await loadBalanceCheck(f.db, f.account, now: dec(20)),
+          slate(ExternalBalanceType.closingBooked, 500, slateEndOf(dec(1))));
+      expect([outcome.leftAlone.isEmpty, outcome.back.toReview, outcome.checkedDiffering], [true, 1, 0]);
+    });
+  });
+
+  test("a clean slate deleted on one device goes with its correction on the other", () async {
+    Directory folder = Directory.systemTemp.createTempSync("cashcaval-slate");
+    addTearDown(() {
+      try {
+        folder.deleteSync(recursive: true);
+      } on FileSystemException catch (e) {
+        print("Could not remove ${folder.path}: $e");
+      }
+    });
+    DateTime now = DateTime(2026, 12, 14, 10);
+    DateTime clock() => now;
+    FakeRemote remote = FakeRemote(clock);
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    Future<void> sync(Device device) async {
+      global.database = device.db;
+      await device.sync(remote, clock: clock);
+      now = now.add(const Duration(minutes: 1));
+    }
+
+    Future<void> add(Device device, String pk, double amount, DateTime date) =>
+        device.db.into(device.db.transactions).insert(TransactionsCompanion.insert(
+              transactionPk: Value(pk),
+              name: pk,
+              amount: amount,
+              note: "",
+              categoryFk: "1",
+              walletFk: const Value("0"),
+              dateCreated: Value(date),
+              paid: const Value(true),
+              dateTimeModified: Value(DateTime.now()),
+            ));
+    Future<Map<String, double>> amounts(Device device) async => {
+          for (Transaction t in await device.db.select(device.db.transactions).get())
+            t.transactionPk: t.amount,
+        };
+
+    global.database = a.db;
+    await a.db.into(a.db.wallets).insertOnConflictUpdate(WalletsCompanion.insert(
+          walletPk: const Value("0"),
+          name: "Current",
+          order: 0,
+          currency: const Value("ron"),
+          dateTimeModified: Value(DateTime.now()),
+        ));
+    ExternalAccount account = await a.db.externalAccountsDao.createAccount(
+      walletPk: "0",
+      currency: "ron",
+      name: "Northbank",
+      kind: ExternalAccountKind.bankAccount,
+      matchFrom: DateTime(2026, 11, 1),
+    );
+    await add(a, "opening", 500, dec(1));
+    String slate = await a.db.externalAccountsDao.saveSlate(
+        accountPk: account.externalAccountPk,
+        type: ExternalBalanceType.reading,
+        amount: 450,
+        referenceDate: dec(5));
+    await runMatchingForAll(a.db);
+    await sync(a);
+    await sync(b);
+    expect(await amounts(b), {"opening": 500, correctionKey(slate): -50});
+
+    // Both add to the backlog before they sync: they come to one correction.
+    await add(a, "on-a", -10, dec(2));
+    global.database = b.db;
+    await add(b, "on-b", -15, dec(3));
+    await runMatchingForAll(b.db);
+    global.database = a.db;
+    await runMatchingForAll(a.db);
+    for (Device device in [a, b, a, b]) {
+      await sync(device);
+    }
+    for (Device device in [a, b]) {
+      global.database = device.db;
+      await runMatchingForAll(device.db);
+      expect((await amounts(device))[correctionKey(slate)], -25, reason: device.name);
+    }
+
+    // One deletes the clean slate while the other changes the backlog again.
+    global.database = a.db;
+    await a.db.externalAccountsDao.deleteSlate(slate);
+    global.database = b.db;
+    await add(b, "again-on-b", -5, dec(4));
+    await runMatchingForAll(b.db);
+    for (Device device in [a, b, a, b]) {
+      await sync(device);
+    }
+    for (Device device in [a, b]) {
+      global.database = device.db;
+      await runMatchingForAll(device.db);
+      expect(await device.db.externalAccountsDao.getBalance(slate), isNull);
+      expect(await amounts(device),
+          {"opening": 500, "on-a": -10, "on-b": -15, "again-on-b": -5}, reason: device.name);
+    }
+    await a.db.close();
+    await b.db.close();
+  });
+}

@@ -463,8 +463,6 @@ ReconcileOutcome reconcileOutcome(
 
 // Loading the rows.
 
-DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
-
 String _bankText(ExternalTransaction x) {
   String name = (x.displayName ?? x.counterparty ?? "").trim();
   String note = (x.note ?? "").trim();
@@ -486,10 +484,11 @@ Future<ReconcileInput> loadReconcileInput(
   BalanceCheckData data = await loadBalanceCheck(db, account, now: now);
   BalanceCheck check = data.check;
   AccountLinkState state = data.linkState;
-  DateTime firstDay = _day(account.matchFrom);
   DateTime? anchor = check.anchor;
-  bool inWindow(DateTime d) =>
-      !d.isBefore(firstDay) && !d.isAfter(now!) && (anchor == null || d.isAfter(anchor));
+  // The rows since the last match, and none from before the clean slate.
+  bool sinceMatch(DateTime d) => !d.isAfter(now!) && (anchor == null || d.isAfter(anchor));
+  bool inWindow(DateTime d) => data.reconciler.afterSlate(d) && sinceMatch(d);
+  Set<String> beforeSlate = data.reconciler.lines.beforeSlate;
   double? difference = check.kind == BalanceCheckKind.difference ? check.difference : null;
 
   Map<String, ExternalSourceRow> primary = {
@@ -538,7 +537,8 @@ Future<ReconcileInput> loadReconcileInput(
           state.decisions[x.externalTransactionPk]?.kind != ExternalDecisionKind.ignored &&
           state.decisions[x.externalTransactionPk]?.kind != ExternalDecisionKind.confirmed &&
           state.decisions[x.externalTransactionPk]?.kind != ExternalDecisionKind.created &&
-          inWindow(x.eventDate))
+          !beforeSlate.contains(x.externalTransactionPk) &&
+          sinceMatch(x.eventDate))
         x,
   ]..sort((a, b) {
       if (a.externalTransactionPk == focusPk) return -1;
@@ -561,7 +561,7 @@ Future<ReconcileInput> loadReconcileInput(
   // The account's Cashcaval entries, as one entry each.
   Map<String, List<CashcavalRowInput>> byEntry = {};
   for (CashcavalRowInput k in data.input.cashcaval) {
-    if (!k.paid || proposed.contains(k.entryKey) || !inWindow(k.date)) continue;
+    if (!k.paid || k.correction || proposed.contains(k.entryKey) || !inWindow(k.date)) continue;
     byEntry.putIfAbsent(k.entryKey, () => []).add(k);
   }
   double unit = 0.5 / pow(10, data.input.decimals);

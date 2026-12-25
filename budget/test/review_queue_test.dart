@@ -1,7 +1,10 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
+import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
+import 'package:budget/struct/external/cleanSlates.dart' show slateOf;
+import 'package:budget/struct/external/reconcile.dart' show BalanceRowInput;
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/links.dart';
@@ -135,10 +138,9 @@ void main() {
     await dismissSnackbars(tester);
   });
 
-  testWidgets('Ignore everything before a date moves Match from and ignores the row',
+  testWidgets('Ignore everything before a date sets a clean slate and ignores the row',
       (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
-    DateTime oldMatchFrom = f.account.matchFrom;
     await dbWork(tester, () async {
       await f.statement(
         [
@@ -166,13 +168,15 @@ void main() {
     await settleLong(tester, rounds: 2);
     await tapKey(tester, "review-ignore-before");
 
-    ExternalAccount account = (await dbWork(tester, () => f.db.externalAccountsDao.getAccount(f.accountPk)))!;
-    expect(account.matchFrom, daysAgo(6));
-    expect(account.matchFrom, isNot(oldMatchFrom));
+    // The clean slate sheet opens for the day of the row, without a balance.
+    expect(find.byType(CleanSlateSheet), findsOneWidget);
+    await tapKey(tester, "slate-save");
+    BalanceRowInput? slate = await dbWork(tester, () => slateOf(f.db, f.accountPk));
+    expect([slate?.startOnly, slate?.time], [true, daysAgo(6)]);
     ExternalMatchDecision? decision = await dbWork(tester, () => f.decisionOf("MONTHLY CARD FEE"));
     expect(decision?.kind, ExternalDecisionKind.ignored);
     expect(decision?.note, "Bank fees are in Cash");
-    // Only the gas station stays: the parking row is before Match from now.
+    // Only the gas station stays: the parking row is before the clean slate now.
     expect(countOf(tester, ReviewSegment.unmatched), "1");
     ExternalTransaction gas = await dbWork(tester, () => f.external("GAS STATION"));
     expect(find.byKey(ValueKey("review-unmatched-" + gas.externalTransactionPk)), findsOneWidget);

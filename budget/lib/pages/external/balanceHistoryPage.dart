@@ -1,6 +1,8 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/balanceLineRow.dart';
+import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/recordBalanceSheet.dart';
 import 'package:budget/struct/external/balanceLines.dart';
@@ -15,9 +17,10 @@ import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-// The balance history (EA-40): the readings the user recorded and the balances that sources reported, the
-// same ones that the list of external transactions shows as lines (EA-49), the newest first, each with Cashcaval's balance at that time and ✓ or the difference. A tap on a
-// reading opens it to change or delete; balances from sources are read-only.
+// The balance history (EA-40): the readings the user recorded, the balances that sources reported and the
+// clean slates, the same ones that the list of external transactions shows as lines (EA-49), the newest
+// first, each with Cashcaval's balance at that time and ✓ or the difference. A tap opens the sheet of the
+// line, where a reading can be changed or deleted.
 
 Future<void> openBalanceHistoryPage(BuildContext context, ExternalAccount account) async {
   await pushRoute(context, BalanceHistoryPage(externalAccountPk: account.externalAccountPk));
@@ -52,10 +55,8 @@ class _BalanceHistoryList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     BalanceCheck check = data.check;
-    // The balances of the balance lines: every reading, and at most one a day from the sources.
-    List<BalanceRowInput> rows = [
-      for (BalanceLine line in data.reconciler.lines.lines.reversed) line.row,
-    ];
+    // The balances of the balance lines: every reading and clean slate, and at most one a day from the sources.
+    List<BalanceLine> lines = data.reconciler.lines.lines.reversed.toList();
     BalanceRowInput? basis = check.basis;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -90,8 +91,9 @@ class _BalanceHistoryList extends StatelessWidget {
               ],
             ),
           ),
-        if (rows.isEmpty) NoResults(message: "balance-history-empty".tr()),
-        for (BalanceRowInput row in rows) BalanceHistoryRow(data: data, row: row),
+        if (lines.every((line) => line.row.startOnly))
+          NoResults(message: "balance-history-empty".tr()),
+        for (BalanceLine line in lines) BalanceHistoryRow(data: data, line: line),
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 10),
           child: Button(
@@ -110,15 +112,18 @@ class _BalanceHistoryList extends StatelessWidget {
 // One balance of the history: when it was true, who reported it, ✓ or the difference, the value with
 // its conversion, and Cashcaval's balance then.
 class BalanceHistoryRow extends StatelessWidget {
-  const BalanceHistoryRow({required this.data, required this.row, super.key});
+  const BalanceHistoryRow({required this.data, required this.line, super.key});
 
   final BalanceCheckData data;
-  final BalanceRowInput row;
+  final BalanceLine line;
+
+  BalanceRowInput get row => line.row;
 
   @override
   Widget build(BuildContext context) {
     ExternalAccount account = data.account;
     ShownBalance shown = data.input.shown;
+    if (row.cleanSlate) return _slate(context);
     BalancePoint point = data.reconciler.pointAt(row);
     bool agrees = data.reconciler.agrees(point.bank, point.cashcaval);
     ExternalBalance? stored = data.balanceRows[row.key];
@@ -136,9 +141,7 @@ class BalanceHistoryRow extends StatelessWidget {
     return Tappable(
       key: ValueKey("balance-history-" + row.key),
       color: Colors.transparent,
-      onTap: editable
-          ? () => openRecordBalanceSheet(context, account, reading: stored)
-          : null,
+      onTap: () => openBalanceLineSheet(context, data, line),
       child: ExternalCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -190,4 +193,50 @@ class BalanceHistoryRow extends StatelessWidget {
       ),
     );
   }
+
+  // A clean slate: when it is, its balance, and its correction. It has nothing to compare with.
+  Widget _slate(BuildContext context) => Tappable(
+        key: ValueKey("balance-history-" + row.key),
+        color: Colors.transparent,
+        onTap: () => openCleanSlateSheet(context, data.account, editing: row.key),
+        child: ExternalCard(
+          borderColor: line.status == BalanceLineStatus.start ? slateBlue(context) : null,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ExternalAmountRow(
+                trailingShare: 0.35,
+                leading: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    TextFont(
+                      text: slateWhenText(row),
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      maxLines: 2,
+                    ),
+                    TransactionTag(
+                      color: slateBlue(context),
+                      name: "clean-slate".tr(),
+                      margin: EdgeInsetsDirectional.zero,
+                    ),
+                  ],
+                ),
+                trailing: Icon(
+                  externalIcon(Icons.flag_outlined, Icons.flag_rounded),
+                  size: MediaQuery.textScalerOf(context).scale(18),
+                  color: slateBlue(context),
+                ),
+              ),
+              SizedBox(height: 4),
+              BalanceValueRow(
+                label: balanceLineStatusText(context, data, line),
+                value: balanceMoney(context, data.account, line.balance),
+              ),
+            ],
+          ),
+        ),
+      );
 }

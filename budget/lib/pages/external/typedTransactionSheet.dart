@@ -1,6 +1,7 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart' show externalTransactionName;
 import 'package:budget/pages/external/externalWidgets.dart';
@@ -49,6 +50,12 @@ Future<void> openExternalAddMenu(BuildContext context, ExternalAccount account) 
               icon: externalIcon(Icons.balance_outlined, Icons.balance_rounded),
               onTap: () => popRoute(context, "balance"),
             ),
+            SettingsContainer(
+              key: const ValueKey("external-add-slate"),
+              title: "clean-slate".tr(),
+              icon: externalIcon(Icons.flag_outlined, Icons.flag_rounded),
+              onTap: () => popRoute(context, "slate"),
+            ),
           ],
         ),
       ),
@@ -57,6 +64,7 @@ Future<void> openExternalAddMenu(BuildContext context, ExternalAccount account) 
   if (!context.mounted) return;
   if (picked == "transaction") await openInsertTransaction(context, account);
   if (picked == "balance") await openRecordBalanceSheet(context, account);
+  if (picked == "slate") await openCleanSlateSheet(context, account);
 }
 
 // Asks for a transaction and inserts it. `initial` fills the form in. The snackbar offers to add the

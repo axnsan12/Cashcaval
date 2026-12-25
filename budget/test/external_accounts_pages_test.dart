@@ -9,6 +9,8 @@ import 'package:budget/pages/external/statementSourcePage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/statementFiles.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart' show AccountColorDot;
+import 'package:budget/struct/external/reconcile.dart' show slateEndOf;
+import 'package:budget/struct/external/slateKeys.dart' show firstSlateKey;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -66,7 +68,25 @@ void main() {
   ) async {
     phoneScreen(tester);
     FinanceDatabase db = await openTestDatabase(tester);
-    DateTime start = defaultMatchFrom(DateTime.now());
+    DateTime now = DateTime.now();
+    DateTime first = DateTime(now.year, now.month - 1, 1);
+    await dbRun(tester, () async {
+      for ((String, double, DateTime) t in [
+        ("opening", 100, first.subtract(const Duration(days: 5))),
+        ("that-day", -20, first.add(const Duration(hours: 20))),
+      ]) {
+        await db.into(db.transactions).insert(TransactionsCompanion.insert(
+              transactionPk: Value(t.$1),
+              name: t.$1,
+              amount: t.$2,
+              note: "",
+              categoryFk: "1",
+              walletFk: const Value("card"),
+              dateCreated: Value(t.$3),
+              paid: const Value(true),
+            ));
+      }
+    });
     Object? popped = await runLinkSheet(tester, () async {
       expect(find.text("Link External Account"), findsOneWidget);
       expect(find.text("RON · the currency of Card"), findsOneWidget);
@@ -86,8 +106,13 @@ void main() {
         ),
       );
       await settle(tester);
-      // Match from: the first day of the default month, picked on the calendar.
-      await tester.tap(find.byKey(const ValueKey("external-link-match-from")));
+      // The balance as it was in Cashcaval at the end of the first day of last month, picked on the calendar.
+      await tester.tap(find.byKey(const ValueKey("external-link-slate-cashcaval")));
+      await settle(tester);
+      expect(find.text("Today"), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey("external-link-slate-day")));
+      await settle(tester);
+      await tester.tap(find.byTooltip("Previous month"));
       await settle(tester);
       await tester.tap(
         find.descendant(
@@ -112,13 +137,55 @@ void main() {
       expect(account.institution, "Meridian");
       expect(account.currency, "ron");
       expect(account.walletFk, "card");
-      expect(account.matchFrom, DateTime(start.year, start.month, 1));
+      expect(account.matchFrom, first);
+      ExternalBalance slate = (await db.select(db.externalBalances).get()).single;
+      expect(slate.externalBalancePk, firstSlateKey(account.externalAccountPk));
+      expect([slate.cleanSlate, slate.type, slate.amount],
+          [true, ExternalBalanceType.cashcaval, 80]);
+      expect(slate.referenceDate, slateEndOf(first));
       List<ExternalSource> sources = await db.externalAccountsDao.getSources(
         account.externalAccountPk,
       );
       expect(sources.map((s) => s.kind), [ExternalSourceKind.statement]);
     });
   });
+
+  for (bool asInCashcaval in [true, false]) {
+    testWidgets("a first clean slate for today is one for now, ${asInCashcaval ? "as in Cashcaval" : "typed"}",
+        (tester) async {
+      phoneScreen(tester, height: 1600);
+      FinanceDatabase db = await openTestDatabase(tester);
+      await dbRun(
+          tester,
+          () => db.into(db.transactions).insert(TransactionsCompanion.insert(
+                name: "Opening",
+                amount: 100,
+                note: "",
+                categoryFk: "1",
+                walletFk: const Value("card"),
+                dateCreated: Value(DateTime.now().subtract(const Duration(days: 5))),
+                paid: const Value(true),
+              )));
+      await runLinkSheet(tester, () async {
+        await tester.tap(find.byKey(ValueKey("external-link-slate-" + (asInCashcaval ? "cashcaval" : "amount"))));
+        await settle(tester);
+        if (!asInCashcaval) {
+          await tester.enterText(
+              find.descendant(
+                  of: find.byKey(const ValueKey("external-link-slate-value")),
+                  matching: find.byType(EditableText)),
+              "90");
+        }
+        await tester.tap(find.byKey(const ValueKey("external-source-option-statement")));
+      });
+      ExternalBalance slate =
+          (await dbRun(tester, () => db.select(db.externalBalances).get())).single;
+      expect([slate.type, slate.amount],
+          asInCashcaval ? [ExternalBalanceType.cashcaval, 100] : [ExternalBalanceType.reading, 90]);
+      // What is paid later today comes after it.
+      expect(slate.referenceDate.isAfter(DateTime.now()), isFalse);
+    });
+  }
 
   testWidgets('the link sheet holds at large text', (tester) async {
     phoneScreen(tester, width: 360, height: 2600);

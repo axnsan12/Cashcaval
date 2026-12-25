@@ -489,7 +489,8 @@ class ExternalSheetChip extends StatelessWidget {
 
   final IconData icon;
   final String label;
-  final VoidCallback onTap;
+  // Null for a value that can't change.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {

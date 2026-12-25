@@ -62,8 +62,6 @@ class _SharedHomeExternalData {
     },
     alsoWatch: [
       database.externalSources,
-      database.externalBalances,
-      database.externalBalanceOffsets,
       database.wallets,
     ],
   );
@@ -103,11 +101,7 @@ class _SharedHomeExternalData {
     if (queues.badgeCount == 0 || _sections.any((s) => s.needsBalanceChecks)) {
       checks = {
         for (ReviewAccountQueue q in queues.queues)
-          q.account.externalAccountPk: (await loadBalanceCheck(
-            database,
-            q.account,
-            linkState: q.queue.state,
-          )).check,
+          q.account.externalAccountPk: q.queue.balances.check,
       };
     }
     return HomeExternalData(queues: queues, checks: checks);

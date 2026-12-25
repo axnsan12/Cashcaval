@@ -9,6 +9,7 @@ import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/decisions.dart' show markedVoid;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/postingDelay.dart';
+import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/settingsTables.dart' show dayOf;
 import 'package:drift/drift.dart';
 
@@ -115,8 +116,11 @@ class ShownBalance {
   double shownOf(double balance, DateTime day, ExternalBalanceType type) =>
       isShownType(type) ? balance + offsetAt(day) : balance;
 
-  // Whether a row's value already holds the payments that aren't booked yet.
+  // Whether a row's value already holds the payments that aren't booked yet. A clean slate without a balance
+  // of the bank's divides the rows by date alone.
   bool includesPending(BalanceRowInput row) =>
+      row.startOnly ||
+      row.ofCashcaval ||
       row.type == ExternalBalanceType.expected ||
       row.type == ExternalBalanceType.interimAvailable ||
       (isShownType(row.type) && includesPendingSetting);
@@ -130,6 +134,7 @@ class BalanceRowInput {
     required this.amount,
     required this.referenceDate,
     this.enteredByUser = false,
+    this.cleanSlate = false,
     this.periodStart,
   });
 
@@ -140,8 +145,24 @@ class BalanceRowInput {
   final double amount;
   final DateTime referenceDate;
   final bool enteredByUser;
+  // Whether the user set it as a clean slate: the newest one is where the checks and the review start
+  // (§7.9.5).
+  final bool cleanSlate;
   // A statement's first day.
   final DateTime? periodStart;
+
+  // Whether it is a clean slate without a balance, which is worked back from the first one after it.
+  bool get startOnly => cleanSlate && type == ExternalBalanceType.other;
+  // Whether it is a clean slate that holds what Cashcaval had by then, not what the bank had.
+  bool get ofCashcaval => cleanSlate && type == ExternalBalanceType.cashcaval;
+  // Whether it is a clean slate at the start of its day, which holds nothing of that day. One without a
+  // balance always starts with its day.
+  bool get startOfDay =>
+      startOnly || (cleanSlate && !isDayBalance(type) && referenceDate == _day(referenceDate));
+  // Whether it is a clean slate at the end of its day.
+  bool get endOfItsDay => cleanSlate && !time.isBefore(slateEndOf(referenceDate));
+  // Whether something that happened at `t` belongs to it, as far as its time goes.
+  bool includes(DateTime t) => startOfDay ? t.isBefore(time) : !t.isAfter(time);
 
   // Whether it stands for the end of a day: a day balance, or one that a source gave with a date and no
   // time.
@@ -149,7 +170,11 @@ class BalanceRowInput {
       isDayBalance(type) || (!enteredByUser && referenceDate == _day(referenceDate));
 
   // When the value was true.
-  DateTime get time => wholeDay ? endOfDay(referenceDate) : referenceDate;
+  DateTime get time => wholeDay
+      ? endOfDay(referenceDate)
+      : startOnly
+          ? _day(referenceDate)
+          : referenceDate;
 }
 
 // An external transaction as the check reads it.
@@ -217,12 +242,13 @@ class CashcavalRowInput {
   // An upcoming, subscription or repetitive transaction.
   final bool recurring;
   final bool skipPaid;
+  // Whether it is the balance correction of a clean slate.
+  bool get correction => isSlateCorrection(key);
 }
 
 class BalanceCheckInput {
-  const BalanceCheckInput({
+  BalanceCheckInput({
     required this.shown,
-    required this.matchFrom,
     this.decimals = 2,
     this.card = false,
     this.balances = const [],
@@ -233,8 +259,6 @@ class BalanceCheckInput {
   });
 
   final ShownBalance shown;
-  // Rows dated earlier are never candidates, and the anchor search stops there.
-  final DateTime matchFrom;
   // The linked account's decimals, for the minor unit.
   final int decimals;
   final bool card;
@@ -245,6 +269,12 @@ class BalanceCheckInput {
   final List<CompletePeriod> periods;
   final int postingDelay;
 
+  // The clean slate that applies: the newest one. Rows that it holds are never candidates, and the search for
+  // the last match stops at it.
+  late final BalanceRowInput? slate = balances
+      .where((b) => b.cleanSlate)
+      .fold(null, (a, b) => a == null || compareSlates(a, b) < 0 ? b : a);
+
   BalanceCheckInput copyWith({
     List<BalanceRowInput>? balances,
     ShownBalance? shown,
@@ -252,7 +282,6 @@ class BalanceCheckInput {
   }) =>
       BalanceCheckInput(
         shown: shown ?? this.shown,
-        matchFrom: matchFrom,
         decimals: decimals,
         card: card,
         balances: balances ?? this.balances,
@@ -261,6 +290,26 @@ class BalanceCheckInput {
         periods: periods,
         postingDelay: postingDelay,
       );
+}
+
+// Returns the time of a clean slate at the end of a day. The database keeps whole seconds.
+DateTime slateEndOf(DateTime day) => DateTime(day.year, day.month, day.day, 23, 59, 59);
+
+// Returns the time of a clean slate that the user sets for a day: its end, or this minute for today, because
+// what still happens today comes after it.
+DateTime slateTimeOn(DateTime day) {
+  DateTime end = slateEndOf(day);
+  DateTime now = DateTime.now();
+  now = DateTime(now.year, now.month, now.day, now.hour, now.minute);
+  return end.isAfter(now) ? now : end;
+}
+
+// Orders clean slates by which of them applies: the later one, then one that has a balance.
+int compareSlates(BalanceRowInput a, BalanceRowInput b) {
+  int byTime = a.time.compareTo(b.time);
+  if (byTime != 0) return byTime;
+  if (a.startOnly != b.startOnly) return a.startOnly ? -1 : 1;
+  return a.key.compareTo(b.key);
 }
 
 // Both sides at one moment. Cashcaval's side leaves out the payments that the balance can't hold yet:
@@ -427,7 +476,7 @@ int _priority(ExternalBalanceType type) => switch (type) {
       ExternalBalanceType.interimAvailable || ExternalBalanceType.expected => 2,
       ExternalBalanceType.apiBalance => 3,
       ExternalBalanceType.appScreen => 4,
-      ExternalBalanceType.other => 5,
+      ExternalBalanceType.other || ExternalBalanceType.cashcaval => 5,
     };
 
 // The check of §7.5.2 over one account's inputs at `now`.
@@ -499,8 +548,56 @@ class BalanceReconciler {
     return byTime != 0 ? byTime : a.key.compareTo(b.key);
   }
 
-  // Returns the balance that the check starts from: the last balance line.
-  BalanceRowInput? newestBalance() => lines.last?.row;
+  // Returns the balance that the check starts from: the last balance line, unless that is a clean slate
+  // without a balance.
+  BalanceRowInput? newestBalance() => lines.expected == null ? null : lines.last?.row;
+
+  // The date of a Cashcaval entry, or null when it isn't in this account.
+  DateTime? dateOfEntry(String entryKey) => _entries[entryKey]?.first.date;
+
+  // Returns the balance correction of each clean slate that has a balance, by its key: what Cashcaval's
+  // account lacks to be at that balance (§7.9.5). Each one builds on those of the older clean slates.
+  Map<String, double> slateCorrections() {
+    Map<String, double> corrections = {};
+    int older = 0;
+    for (BalanceLine line in lines.lines) {
+      if (!line.row.cleanSlate || line.row.startOnly) continue;
+      int held = 0;
+      for (MapEntry<String, List<CashcavalRowInput>> e in _entries.entries) {
+        if (e.value.first.correction || !_slateHolds(line, e.key, e.value.first.date)) continue;
+        for (CashcavalRowInput k in e.value) {
+          if (k.paid) held += minorOf(k.amount);
+        }
+      }
+      int correction = minorOf(line.balance) - held - older;
+      corrections[line.row.key] = ofMinor(correction);
+      older += correction;
+    }
+    return corrections;
+  }
+
+  // Whether a clean slate holds a Cashcaval entry: with the external transactions linked to it, or by its own
+  // date when there are none, when they fall on both sides, or when the clean slate took Cashcaval's balance.
+  bool _slateHolds(BalanceLine line, String entryKey, DateTime date) {
+    Set<bool> sides = {
+      if (!line.row.ofCashcaval)
+        for (ExternalRowInput x in _linked[entryKey] ?? const <ExternalRowInput>[])
+          if (!x.voided) lines.heldBySlates[line.row.key]!.contains(x.key),
+    };
+    return sides.length == 1 ? sides.single : line.row.includes(date);
+  }
+
+  // Whether something dated `t` comes after the clean slate that applies.
+  bool afterSlate(DateTime t) => input.slate == null || !input.slate!.includes(t);
+
+  // The day that a search back in time stops at: the clean slate's, or without one the day before the
+  // first external transaction.
+  late final DateTime firstDay = () {
+    if (input.slate != null) return _day(input.slate!.time);
+    DateTime? oldest = input.externals.map((x) => x.eventDate).fold<DateTime?>(
+        null, (a, b) => a == null || b.isBefore(a) ? b : a);
+    return _addDays(_day(oldest ?? now), -1);
+  }();
 
   // Whether `b` doesn't hold `x` yet although `x` happened by `b`'s time: a payment that waits for
   // a later statement, or a payment not booked by then when `b` holds booked payments only. A payment
@@ -589,7 +686,7 @@ class BalanceReconciler {
   List<StatementCheckpoint> statementCheckpoints() {
     List<BalanceRowInput> statements = [
       for (BalanceRowInput b in input.balances)
-        if (b.type == ExternalBalanceType.statementClosing) b,
+        if (b.type == ExternalBalanceType.statementClosing && !b.cleanSlate) b,
     ]..sort((a, b) => b.time.compareTo(a.time));
     List<StatementCheckpoint> checkpoints = [];
     for (BalanceRowInput row in statements) {
@@ -660,13 +757,12 @@ class BalanceReconciler {
 
     // The recent bank rows that nothing links.
     DateTime recentFrom = comparedAt.subtract(balanceRecentWindow);
-    DateTime firstDay = _day(input.matchFrom);
     List<ExternalRowInput> recent = [
       for (ExternalRowInput x in input.externals)
         if (x.linkKey == null &&
             counted(x) &&
             x.eventDate.isAfter(recentFrom) &&
-            !x.eventDate.isBefore(firstDay))
+            !lines.beforeSlate.contains(x.key))
           x,
     ];
     int recentSum = minorOf(recent.fold<double>(0, (sum, x) => sum + x.amount!));
@@ -683,10 +779,7 @@ class BalanceReconciler {
     }
 
     DateTime? anchor = _anchor(b, at, comparedAt);
-    bool inWindow(DateTime d) =>
-        !d.isBefore(firstDay) &&
-        !d.isAfter(comparedAt) &&
-        (anchor == null || d.isAfter(anchor));
+    bool inWindow(DateTime d) => !d.isAfter(comparedAt) && (anchor == null || d.isAfter(anchor));
     Set<String> leftOutEntries = carried ? const {} : _leftOutOf(b).$1;
     List<BalanceCandidate> candidates = _candidates(
       counted: counted,
@@ -731,7 +824,7 @@ class BalanceReconciler {
   }
 
   // Returns the last moment both sides agreed, up to `until`: `b`'s own time, a day found walking
-  // back from it to Match from, or another balance that agreed with Cashcaval at its own time.
+  // back from it to the clean slate, or another balance that agreed with Cashcaval at its own time.
   DateTime? _anchor(BalanceRowInput b, BalancePoint at, DateTime until) {
     DateTime t = b.time;
     DateTime? found;
@@ -741,7 +834,7 @@ class BalanceReconciler {
       found = _walkBack(b, at);
     }
     for (BalanceRowInput r in input.balances) {
-      if (r.key == b.key || r.time.isAfter(until)) continue;
+      if (r.key == b.key || r.startOnly || r.time.isAfter(until)) continue;
       if (found != null && !r.time.isAfter(found)) continue;
       if (minorOf(pointAt(r).difference) == 0) found = r.time;
     }
@@ -763,7 +856,7 @@ class BalanceReconciler {
         for (CashcavalRowInput k in _entries[entry] ?? const <CashcavalRowInput>[])
           if (k.paid) k,
     ]..sort((x, y) => x.date.compareTo(y.date));
-    DateTime stop = _day(input.matchFrom);
+    DateTime stop = firstDay;
     DateTime day = _addDays(_day(b.time), -1);
     double removed = 0;
     int next = 0;
@@ -793,7 +886,8 @@ class BalanceReconciler {
   }) {
     List<BalanceCandidate> found = [];
     for (ExternalRowInput x in input.externals) {
-      if (x.linkKey != null || !counted(x) || !inWindow(x.eventDate)) continue;
+      if (x.linkKey != null || lines.beforeSlate.contains(x.key)) continue;
+      if (!counted(x) || !inWindow(x.eventDate)) continue;
       found.add(BalanceCandidate(
         kind: BalanceCandidateKind.missingInCashcaval,
         effect: x.amount!,
@@ -805,12 +899,12 @@ class BalanceReconciler {
     }
     _entries.forEach((entryKey, rows) {
       List<ExternalRowInput>? links = _linked[entryKey];
-      if (links != null || newerEntries.contains(entryKey)) return;
+      if (links != null || newerEntries.contains(entryKey) || rows.first.correction) return;
       List<CashcavalRowInput> paid = [
         for (CashcavalRowInput k in rows)
           if (k.paid && !k.date.isAfter(until)) k,
       ];
-      if (paid.isNotEmpty && paid.any((k) => inWindow(k.date))) {
+      if (paid.isNotEmpty && paid.any((k) => afterSlate(k.date) && inWindow(k.date))) {
         double total = paid.fold(0, (sum, k) => sum + k.amount);
         if (minorOf(total) != 0) {
           found.add(BalanceCandidate(
@@ -825,7 +919,7 @@ class BalanceReconciler {
       }
       for (CashcavalRowInput k in rows) {
         if (k.paid || !k.recurring || k.skipPaid) continue;
-        if (!k.date.isBefore(now) || !inWindow(k.date)) continue;
+        if (!k.date.isBefore(now) || !afterSlate(k.date) || !inWindow(k.date)) continue;
         found.add(BalanceCandidate(
           kind: BalanceCandidateKind.unpaid,
           effect: k.amount,
@@ -839,6 +933,7 @@ class BalanceReconciler {
     });
     _linked.forEach((entryKey, links) {
       if (leftOutEntries.contains(entryKey)) return;
+      if (links.every((x) => lines.beforeSlate.contains(x.key))) return;
       List<ExternalRowInput> xs = [for (ExternalRowInput x in links) if (counted(x)) x];
       List<CashcavalRowInput> rows = [
         for (CashcavalRowInput k in _entries[entryKey] ?? const <CashcavalRowInput>[])
@@ -972,6 +1067,8 @@ class BalanceCheckData {
 
   late final BalanceReconciler reconciler = BalanceReconciler(input, now: now);
   late final BalanceCheck check = reconciler.check();
+  // The balance corrections of the clean slates, by the clean slate's key.
+  late final Map<String, double> corrections = reconciler.slateCorrections();
   late final List<StatementCheckpoint> checkpoints = reconciler.statementCheckpoints();
 
   ExternalTransaction? external(String key) => linkState.transactions[key];
@@ -1023,6 +1120,16 @@ List<(BalanceRowInput, ExternalImport)> statementClosingRows(
         ),
   ];
 }
+
+// Returns the check's view of a stored balance.
+BalanceRowInput balanceRowOf(ExternalBalance b) => BalanceRowInput(
+      key: b.externalBalancePk,
+      type: b.type,
+      amount: b.amount,
+      referenceDate: b.referenceDate,
+      enteredByUser: b.enteredByUser,
+      cleanSlate: b.cleanSlate,
+    );
 
 // Reads the account's balances, offsets, external transactions with their links, and the linked
 // account's transactions, and builds the check's inputs.
@@ -1088,18 +1195,10 @@ Future<BalanceCheckData> loadBalanceCheck(
       includesPendingSetting: account.shownIncludesPending,
       offsets: [for (ExternalBalanceOffset o in offsets) BalanceOffsetInput(o.effectiveFrom, o.amount)],
     ),
-    matchFrom: account.matchFrom,
     decimals: wallet?.decimals ?? 2,
     card: account.kind == ExternalAccountKind.card,
     balances: [
-      for (ExternalBalance b in stored)
-        BalanceRowInput(
-          key: b.externalBalancePk,
-          type: b.type,
-          amount: b.amount,
-          referenceDate: b.referenceDate,
-          enteredByUser: b.enteredByUser,
-        ),
+      for (ExternalBalance b in stored) balanceRowOf(b),
       for ((BalanceRowInput, ExternalImport) c in closings) c.$1,
     ],
     externals: externals,

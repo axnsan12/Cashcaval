@@ -5,6 +5,8 @@ import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/check_input.dart';
+
 // The balance lines and the sums of the balance card (docs/features/external-accounts.md §7.9), on the
 // worked examples of §7.9.8. Match from lies before the first balance, which stands for the clean slate
 // of the examples. Data is invented.
@@ -67,15 +69,18 @@ void main() {
     List<BalanceRowInput> balances = const [],
     List<ExternalRowInput> externals = const [],
     List<CashcavalRowInput> cashcaval = const [],
-    DateTime? matchFrom,
+    DateTime? from,
     int postingDelay = 5,
     DateTime? now,
   }) =>
       BalanceReconciler(
         BalanceCheckInput(
           shown: shown ?? plain,
-          matchFrom: matchFrom ?? DateTime(2026, 1, 1),
-          balances: balances,
+          balances: [
+            // An account starts with a clean slate without a balance.
+            if (!balances.any((b) => b.cleanSlate)) startOn(from ?? DateTime(2026, 1, 1)),
+            ...balances,
+          ],
           externals: externals,
           cashcaval: cashcaval,
           postingDelay: postingDelay,
@@ -83,9 +88,15 @@ void main() {
         now: now ?? DateTime(2026, 12, 14, 10),
       );
 
-  // The statuses, gaps and row counts, the oldest line first.
-  List<(String, BalanceLineStatus, double, int)> of(BalanceLines lines) => [
+  // The lines of the balances, without the account's first clean slate, the oldest first.
+  List<BalanceLine> balancesOf(BalanceLines lines) => [
         for (BalanceLine line in lines.lines)
+          if (line.row.key != startKey) line,
+      ];
+
+  // The statuses, gaps and row counts of those lines.
+  List<(String, BalanceLineStatus, double, int)> of(BalanceLines lines) => [
+        for (BalanceLine line in balancesOf(lines))
           (line.row.key, line.status, line.gap, line.rows.length),
       ];
 
@@ -218,7 +229,7 @@ void main() {
         ("dec5", matches, 0, 1),
         ("dec6", matches, 0, 1),
       ]);
-      expect(lines.lines[1].moved.single.key, "b");
+      expect(balancesOf(lines)[1].moved.single.key, "b");
       expectSums(lines, -255, -255);
     });
 
@@ -238,14 +249,14 @@ void main() {
         ("dec8", matches, 0, 1),
         ("dec11", matches, 0, 0),
       ]);
-      expect(moved.lines[1].moved.single.key, "rent");
+      expect(balancesOf(moved)[1].moved.single.key, "rent");
       // A value without pending payments can't hold what the bank booked later.
       expect(
-        lines(ShownBalance(
+        balancesOf(lines(ShownBalance(
           mode: ExternalShownBalanceMode.balance,
           appliesTo: balanceTypeBit(ExternalBalanceType.reading),
           includesPendingSetting: false,
-        )).lines[1].status,
+        )))[1].status,
         differs,
       );
     });
@@ -305,14 +316,14 @@ void main() {
           x("n", -10, DateTime(2026, 11, 13, 8)),
         ],
       ).lines;
-      expect([for (BalanceLine line in lines.lines) line.status], [unchecked, unchecked, matches]);
-      expect(lines.lines[1].withoutAmount, 1);
+      expect([for (BalanceLine line in balancesOf(lines)) line.status], [unchecked, unchecked, matches]);
+      expect(balancesOf(lines)[1].withoutAmount, 1);
       expect(lines.offBy, 0);
     });
 
-    test("Example 17: nothing checks the first balance after Match from", () {
+    test("Example 17: nothing checks the first balance after a start without one", () {
       BalanceLines lines = reconcile(
-        matchFrom: DateTime(2026, 11, 14),
+        from: DateTime(2026, 11, 14),
         balances: [
           balance("oct", -900, DateTime(2026, 10, 31), type: ExternalBalanceType.closingBooked),
           balance("nov30", -1096.40, DateTime(2026, 11, 30),
@@ -351,7 +362,7 @@ void main() {
         ],
         externals: [x("a", 5, DateTime(2026, 12, 14, 6)), x("b", -5, DateTime(2026, 12, 14, 6, 30))],
       ).lines;
-      expect([for (BalanceLine line in lines.lines) line.row.key],
+      expect([for (BalanceLine line in balancesOf(lines)) line.row.key],
           ["first", "bank", "typed1", "typed2"]);
     });
 
@@ -373,10 +384,10 @@ void main() {
     test("a reading replaces a reported balance of the same moment", () {
       DateTime at = DateTime(2026, 12, 14, 9);
       expect(
-        reconcile(balances: [
+        balancesOf(reconcile(balances: [
           balance("bank", -12, at, type: ExternalBalanceType.expected),
           balance("typed", -10, at),
-        ]).lines.lines.single.row.key,
+        ]).lines).single.row.key,
         "typed",
       );
     });
@@ -430,7 +441,7 @@ void main() {
 
     test("without a balance adds the transactions to Cashcaval's own of Match from", () {
       BalanceCheck check = reconcile(
-        matchFrom: DateTime(2026, 12, 1),
+        from: DateTime(2026, 12, 1),
         externals: [x("old", -7, DateTime(2026, 11, 2)), x("a", -50, DateTime(2026, 12, 3))],
         cashcaval: [k("before", 400, DateTime(2026, 11, 1)), k("a", -50, DateTime(2026, 12, 3))],
       ).check();
@@ -467,7 +478,7 @@ void main() {
         ExternalBalanceType.appScreen,
       ];
       BalanceReconciler r = reconcile(
-        matchFrom: DateTime(2026, 11, 8),
+        from: DateTime(2026, 11, 8),
         balances: [
           for (int i = 0; i < 8; i++)
             balance("b$i", (random.nextInt(200000) - 100000) / 100, at(40),
@@ -482,23 +493,13 @@ void main() {
         if (line.status == matches) expect(line.gap, 0);
       }
       expect(lines.transactions - lines.expected!, closeTo(gaps, 1e-6), reason: "round $round");
-      // The sums don't depend on how the lines were reached: starting from the first line from Match
-      // from on, with what it doesn't hold, gives the same.
-      BalanceLine? start = lines.lines
-          .where((line) => line.status != BalanceLineStatus.before)
-          .firstOrNull;
-      if (start != null && lines.lines.every((line) => line.moved.isEmpty)) {
-        double since = 0;
-        for (ExternalRowInput row in rows) {
-          bool later = dayNumber(row.eventDate) > dayNumber(start.time) ||
-              (dayNumber(row.eventDate) == dayNumber(start.time) &&
-                  !start.row.wholeDay &&
-                  row.timeKnown &&
-                  row.eventDate.isAfter(start.time));
-          if (later || r.notBookedBy(start.row, row)) since += row.amount!;
-        }
-        expect(lines.transactions, closeTo(start.balance + since, 1e-6), reason: "round $round");
+      // The sums don't depend on how the lines were reached: the clean slate's balance and the rows that it
+      // doesn't hold give the same.
+      double since = 0;
+      for (ExternalRowInput row in rows) {
+        if (!lines.beforeSlate.contains(row.key)) since += row.amount!;
       }
+      expect(lines.transactions, closeTo(lines.slate!.balance + since, 1e-6), reason: "round $round");
     }
   });
 
@@ -521,7 +522,7 @@ void main() {
     Stopwatch watch = Stopwatch()..start();
     BalanceLines lines = reconciler.lines;
     watch.stop();
-    expect(lines.lines, hasLength(345));
+    expect(balancesOf(lines), hasLength(345));
     expect(lines.differing, isEmpty);
     expect(watch.elapsedMilliseconds, lessThan(300));
   });

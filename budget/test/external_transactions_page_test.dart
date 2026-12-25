@@ -288,12 +288,12 @@ void main() {
         DateTime(2026, 11, 14),
         DateTime(2026, 11, 13),
         DateTime(2026, 11, 12),
+        // The clean slate that the account starts with.
+        DateTime(2026, 11, 1),
         DateTime(2026, 10, 20),
       ]);
-      expect(
-        tester.widget<DateDivider>(find.byType(DateDivider).last).afterDate,
-        " · before Match from",
-      );
+      expect(tester.widget<ExternalTransactionRow>(rowOf("e-zip")).beforeSlate, isFalse);
+      expect(tester.widget<ExternalTransactionRow>(rowOf("e-petro")).beforeSlate, isTrue);
       expect(
         tester.getTopLeft(rowOf("e-cafe")).dy,
         lessThan(tester.getTopLeft(rowOf("e-zip")).dy),

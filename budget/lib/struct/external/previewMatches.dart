@@ -7,6 +7,7 @@ import 'package:budget/struct/external/matchRunner.dart';
 import 'package:budget/struct/external/matching.dart';
 import 'package:budget/struct/external/merge.dart' show dayGap;
 import 'package:budget/struct/external/parsedRow.dart';
+import 'package:budget/struct/external/reconcile.dart' show loadBalanceCheck;
 import 'package:budget/struct/merchantNames.dart' show fallbackMerchantName;
 
 // What a statement's rows would match before the import (EA-08): rows Cashcaval already has, new rows,
@@ -74,7 +75,11 @@ Future<StatementPreviewMatches> previewMatches(
   }
 
   // The engine's view of the rest, against the wallet's unlinked entries.
-  MatchInput? base = await loadMatchInput(db, account.externalAccountPk);
+  MatchInput? base = await loadMatchInput(
+    db,
+    account.externalAccountPk,
+    balances: await loadBalanceCheck(db, account, linkState: state),
+  );
   if (base != null) {
     List<MatchExternal> externals = [
       for (int i = 0; i < rows.length; i++)

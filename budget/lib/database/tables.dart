@@ -25,6 +25,7 @@ export 'package:budget/database/externalTables.dart';
 export 'package:budget/database/externalAccountsDao.dart';
 import 'dart:convert';
 import 'package:budget/struct/currencyFunctions.dart';
+import 'package:budget/struct/external/slateKeys.dart' show firstSlatePrefix;
 import 'package:flutter/foundation.dart';
 import 'schema_versions.dart';
 import 'package:budget/database/datedRatesSql.dart';
@@ -35,7 +36,7 @@ import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 1008;
+int schemaVersionGlobal = 1009;
 
 // Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
 // is linked to: on that transaction's date and side ("Count with the Purchase").
@@ -1693,6 +1694,20 @@ class FinanceDatabase extends _$FinanceDatabase {
             // The source kind `manual`, for the rows that the user inserted. No table changes. The version
             // makes older versions of the app refuse a file with a source kind that they don't know.
             from1007To1008: (m, schema) async {},
+            // Clean slates. Each external account gets one on its Match from day, without a balance, so the
+            // update changes no account's balance. Its key and its old date are the same on every device, so
+            // that one which the user changed or deleted elsewhere wins in a sync.
+            from1008To1009: (m, schema) async {
+              await _addColumnOnce(
+                  m, schema.externalBalances, schema.externalBalances.cleanSlate);
+              await customStatement(
+                "INSERT OR IGNORE INTO external_balances (external_balance_pk, external_account_fk, type, "
+                "amount, reference_date, entered_by_user, clean_slate, date_time_modified) "
+                "SELECT ? || external_account_pk, external_account_pk, ?, 0, match_from, 1, 1, date_created "
+                "FROM external_accounts",
+                [firstSlatePrefix, ExternalBalanceType.other.index],
+              );
+            },
           ),
         );
       },
@@ -5841,8 +5856,11 @@ class FinanceDatabase extends _$FinanceDatabase {
   }
 
   //delete transaction given key
+  // Deleting the balance correction of a clean slate deletes the clean slate too, unless `keepSlate` says
+  // that only the correction goes.
   Future deleteTransaction(String transactionPk,
-      {bool updateSharedEntry = true}) async {
+      {bool updateSharedEntry = true, bool keepSlate = false}) async {
+    if (!keepSlate) await externalAccountsDao.deleteSlatesOfCorrections([transactionPk]);
     await createDeleteLog(DeleteLogType.Transaction, transactionPk);
     await (delete(transactionToTagLinks)
           ..where((l) => l.transactionPk.equals(transactionPk)))
@@ -5862,7 +5880,7 @@ class FinanceDatabase extends _$FinanceDatabase {
 
   Future deleteTransactions(List<String> transactionPks,
       {bool updateSharedEntry = true}) async {
-
+    await externalAccountsDao.deleteSlatesOfCorrections(transactionPks);
     await createDeleteLogs(DeleteLogType.Transaction, transactionPks);
     await (delete(transactionToTagLinks)
           ..where((l) => l.transactionPk.isIn(transactionPks)))

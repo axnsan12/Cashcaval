@@ -14,10 +14,12 @@ const int balanceLineMovable = 12;
 enum BalanceLineStatus {
   matches,
   differs,
-  // Nothing checks it: the first line from Match from on, or a line whose transactions have no known
-  // amount in the account's currency.
+  // Nothing checks it: the first line of all, the first one after a clean slate without a balance, or a line
+  // whose transactions have no known amount in the account's currency.
   unchecked,
-  // Dated before Match from.
+  // The clean slate that applies.
+  start,
+  // Older than the clean slate that applies, other clean slates included.
   before,
 }
 
@@ -34,13 +36,14 @@ class BalanceLine {
     this.moved = const [],
     this.estimated = false,
     this.withoutAmount = 0,
+    this.workedBackFrom,
   });
 
   final BalanceRowInput row;
   // The balance it stands for, with the offset of its day taken out.
   final double balance;
   final BalanceLineStatus status;
-  // The line it is checked against. Null for the first one, and for the first one from Match from on.
+  // The line it is checked against. Null for a clean slate and for the first line of all.
   final BalanceLine? previous;
   // What its transactions add up to minus what the balance moved. Within the tolerance of estimated
   // amounts it can be other than 0 while the line matches.
@@ -57,6 +60,9 @@ class BalanceLine {
   final bool estimated;
   // How many of `rows` have no amount in the account's currency.
   final int withoutAmount;
+  // The line that gave a clean slate without a balance its balance. Null when there is none, and for every
+  // other line.
+  final BalanceLine? workedBackFrom;
 
   DateTime get time => row.time;
 
@@ -66,6 +72,9 @@ class BalanceLine {
 
   // What the line before and the rows add up to. Equals `balance` when the line matches.
   double get addedUp => balance + gap;
+
+  BalanceLine _startingAt(double balance, BalanceLine from) =>
+      BalanceLine(row: row, balance: balance, status: status, workedBackFrom: from);
 }
 
 // The lines of an account and what they add up to.
@@ -79,6 +88,8 @@ class BalanceLines {
     required this.transactions,
     this.transactionsEstimated = false,
     this.offBy = 0,
+    this.slate,
+    this.heldBySlates = const {},
   });
 
   // The oldest first.
@@ -90,11 +101,19 @@ class BalanceLines {
   final double expectedTolerance;
   // The external transactions that the last line doesn't hold, the oldest first.
   final List<ExternalRowInput> since;
-  // The balance on Match from and the external transactions since.
+  // The balance of the clean slate that applies and the external transactions since. Without one, all
+  // external transactions.
   final double transactions;
   final bool transactionsEstimated;
   // How far `transactions` is off because of the lines that don't match. 0 when they cancel out.
   final double offBy;
+  // The clean slate that applies: the newest one.
+  final BalanceLine? slate;
+  // The keys of the external transactions that each clean slate holds, by the clean slate's key.
+  final Map<String, Set<String>> heldBySlates;
+
+  // The external transactions that the clean slate holds. The review and the checks leave them out.
+  Set<String> get beforeSlate => heldBySlates[slate?.row.key] ?? const {};
 
   BalanceLine? get last => lines.lastOrNull;
 
@@ -111,6 +130,8 @@ enum BalanceLineCauseKind {
   mistyped,
   // The amount that the bank's app adds, such as the credit limit, changed.
   offsetChanged,
+  // Cashcaval's own balance, which the clean slate before the line took, was off already.
+  slateOff,
 }
 
 class BalanceLineCause {
@@ -159,6 +180,9 @@ BalanceLineCause? balanceLineCause(
       shown.mode != ExternalShownBalanceMode.balance &&
       gap % reconciler.minorOf(100) == 0) {
     return const BalanceLineCause(BalanceLineCauseKind.offsetChanged);
+  }
+  if (line.previous?.row.ofCashcaval ?? false) {
+    return const BalanceLineCause(BalanceLineCauseKind.slateOff);
   }
   return null;
 }
@@ -212,10 +236,13 @@ class _LineBuilder {
   final List<_Line> kept = [];
   // The kept line from which on a row dated later counts as held, because a line took it in.
   final Map<int, int> heldFrom = {};
+  // The rows that a clean slate of Cashcaval's balance holds although the bank dates them later: their
+  // Cashcaval entries are older than the clean slate.
+  final Set<int> early = {};
+  // The rows that such a clean slate places on another side than their date.
+  final Set<int> byEntry = {};
 
   BalanceCheckInput get input => reconciler.input;
-  late final DateTime start = dayOfTime(input.matchFrom);
-  late final int startDay = dayNumber(input.matchFrom);
 
   // The rows that a balance long after them may not hold: pending ones, and those booked late.
   late final List<int> slow = [
@@ -229,9 +256,11 @@ class _LineBuilder {
   int toleranceOf(ExternalRowInput x) =>
       x.estimated ? (minorOf(x).abs() * softAmountTolerance).floor() : 0;
 
-  // Whether a line holds a row as far as the data says, and whether the data can't tell for sure.
-  (bool, bool) _side(_Line line, int row) {
+  // Whether the line at `at` holds a row as far as the data says, and whether the data can't tell for sure.
+  (bool, bool) _side(int at, int row) {
+    _Line line = kept[at];
     ExternalRowInput x = rows[row];
+    if (_byEntry(line, x) case bool held) return (held, false);
     int later = days[row] - line.day;
     if (later > 0) {
       return (
@@ -249,18 +278,26 @@ class _LineBuilder {
     );
     if (notBooked) return (false, false);
     if (later < 0 || isDayBalance(line.row.type)) return (true, false);
+    if (line.row.startOfDay) return (false, false);
     if (line.wholeDay || !x.timeKnown) return (true, true);
     return (!x.eventDate.isAfter(line.time), false);
   }
 
+  // Whether a clean slate of Cashcaval's balance holds a linked row: Cashcaval had its entry by then. Null for
+  // any other line or row.
+  bool? _byEntry(_Line line, ExternalRowInput x) {
+    if (!line.row.ofCashcaval || x.linkKey == null) return null;
+    DateTime? entered = reconciler.dateOfEntry(x.linkKey!);
+    return entered == null ? null : line.row.includes(entered);
+  }
+
   bool _holds(int line, int row) =>
       kept[line].moved[row] ??
-      ((heldFrom[row] ?? kept.length) <= line || _side(kept[line], row).$1);
+      ((heldFrom[row] ?? kept.length) <= line || _side(line, row).$1);
 
-  bool _unsure(int line, int row) => _side(kept[line], row).$2;
-
-  // Whether a row lies before Match from.
-  bool _beforeStart(int row) => days[row] < startDay;
+  // Whether the line at `at` may not hold a row that a clean slate took in early, because the bank hadn't
+  // listed it by then.
+  bool _early(int at, int row) => early.contains(row) && days[row] > kept[at].day;
 
   // The index of the first row dated from `day` on.
   int _firstFrom(int day) {
@@ -278,16 +315,19 @@ class _LineBuilder {
   }
 
   // The rows whose side can differ between a balance of the day `from` and one of the day `to`, by
-  // index. Every other row is held by both, or by neither. `complete` balances hold every row of the days
-  // before `from`.
+  // index, the oldest first. Every other row is held by both, or by neither. `complete` balances hold every
+  // row of the days before `from`.
   List<int> _around(int from, int? to, {required bool complete}) {
     int first = _firstFrom(complete ? from : from - _usualPosting);
     int end = to == null ? rows.length : _firstFrom(to + input.postingDelay + 1);
+    Set<int> outside = {
+      if (!complete) ...slow.where((i) => i < first),
+      ...byEntry.where((i) => i < first || i >= end),
+    };
     return [
-      if (!complete)
-        for (int i in slow)
-          if (i < first) i,
+      ...outside.where((i) => i < first).toList()..sort(),
       for (int i = first; i < end; i++) i,
+      ...outside.where((i) => i >= end).toList()..sort(),
     ];
   }
 
@@ -312,39 +352,57 @@ class _LineBuilder {
       _Line? other = reported[line.day];
       if (other == null || reconciler.compareOfDay(b, other.row) < 0) reported[line.day] = line;
     }
-    Set<DateTime> typedAt = {for (_Line line in typed) line.time};
+    // Balances of one moment make one line: a clean slate, else the user's reading.
+    int moment(_Line line) => line.time.millisecondsSinceEpoch ~/ 1000;
+    Set<int> slatesAt = {for (_Line line in typed) if (line.row.cleanSlate) moment(line)};
+    Set<int> typedAt = {for (_Line line in typed) moment(line)};
     return [
-      ...typed,
+      for (_Line line in typed)
+        if (line.row.cleanSlate || !slatesAt.contains(moment(line))) line,
       for (_Line line in reported.values)
-        if (!typedAt.contains(line.time)) line,
+        if (!typedAt.contains(moment(line))) line,
     ]..sort((a, b) {
+        if (a.row.cleanSlate && b.row.cleanSlate) return compareSlates(a.row, b.row);
         int byTime = a.time.compareTo(b.time);
         return byTime != 0 ? byTime : a.row.key.compareTo(b.row.key);
       });
   }
 
   // Moves unsure rows of the line `at` to the other side when that makes it match: one, then two, then
-  // three at a time, the nearest to the line's time first. Returns the gap left.
+  // three at a time, the nearest to the line's time first. After a clean slate, also the unsure rows of the
+  // clean slate itself. Returns the gap left.
   int _move(int at, int gap, int tolerance) {
     DateTime time = kept[at].time;
-    List<int> movable = [
-      for (int i in _aroundLine(at))
-        if (!_holds(at - 1, i) && _unsure(at, i) && rows[i].sumAmount != null) i,
-    ]..sort((a, b) {
-        int byDistance = rows[a]
-            .eventDate
-            .difference(time)
-            .abs()
-            .compareTo(rows[b].eventDate.difference(time).abs());
-        return byDistance != 0 ? byDistance : rows[a].key.compareTo(rows[b].key);
-      });
+    bool afterSlate = kept[at - 1].row.cleanSlate;
+    // A row and the line whose side of it changes.
+    List<(int, int)> movable = [];
+    for (int i in _aroundLine(at)) {
+      if (rows[i].sumAmount == null) continue;
+      bool heldBefore = _holds(at - 1, i);
+      if (heldBefore ? _early(at, i) : _side(at, i).$2) {
+        movable.add((i, at));
+      } else if (afterSlate && _side(at - 1, i).$2 && _holds(at, i)) {
+        movable.add((i, at - 1));
+      }
+    }
+    movable.sort((a, b) {
+      int byDistance = rows[a.$1]
+          .eventDate
+          .difference(time)
+          .abs()
+          .compareTo(rows[b.$1].eventDate.difference(time).abs());
+      return byDistance != 0 ? byDistance : rows[a.$1].key.compareTo(rows[b.$1].key);
+    });
     if (movable.length > balanceLineMovable) movable = movable.sublist(0, balanceLineMovable);
-    // What moving each row adds to the gap, and to what estimated amounts may hide.
+    // What moving each row adds to the gap, and to what estimated amounts may hide. Moving it in the line
+    // before has the opposite effect of moving it in this one.
     List<int> effects = [
-      for (int i in movable) _holds(at, i) ? -minorOf(rows[i]) : minorOf(rows[i]),
+      for ((int, int) m in movable)
+        (_holds(m.$2, m.$1) == (m.$2 == at) ? -1 : 1) * minorOf(rows[m.$1]),
     ];
     List<int> loosens = [
-      for (int i in movable) _holds(at, i) ? -toleranceOf(rows[i]) : toleranceOf(rows[i]),
+      for ((int, int) m in movable)
+        (_holds(at, m.$1) != _holds(at - 1, m.$1) ? -1 : 1) * toleranceOf(rows[m.$1]),
     ];
     List<int>? find(int size, int from, int gap, int tolerance) {
       if (size == 0) return gap.abs() <= tolerance ? [] : null;
@@ -359,10 +417,18 @@ class _LineBuilder {
       List<int>? found = find(size, 0, gap, tolerance);
       if (found == null) continue;
       for (int i in found) {
-        int row = movable[i];
-        bool holds = !_holds(at, row);
-        kept[at].moved[row] = holds;
-        if (holds) heldFrom[row] = at;
+        var (row, line) = movable[i];
+        bool holds = !_holds(line, row);
+        kept[line].moved[row] = holds;
+        if (holds) {
+          heldFrom[row] = line;
+        } else if (_early(line, row)) {
+          // The bank listed it after this line, so its date decides from here on.
+          for (int l = heldFrom.remove(row)! + 1; l < line; l++) {
+            kept[l].moved[row] = true;
+          }
+          early.remove(row);
+        }
         gap += effects[i];
       }
       return gap;
@@ -370,54 +436,99 @@ class _LineBuilder {
     return gap;
   }
 
-  // The rows that exactly one of the two sides holds, the oldest first. The other side of the first
-  // line is Match from.
-  List<int> _between(int at, {required bool fromStart}) => [
-        for (int i in fromStart
-            ? _around(startDay, kept[at].day, complete: kept[at].holdsAllBefore)
-            : _aroundLine(at))
-          if (_holds(at, i) != (fromStart ? _beforeStart(i) : _holds(at - 1, i))) i,
+  // The rows that exactly one of a line and the one before it holds, the oldest first.
+  List<int> _between(int at) => [
+        for (int i in _aroundLine(at))
+          if (_holds(at, i) != _holds(at - 1, i)) i,
       ];
+
+  // Keeps a clean slate, and works out which rows it places by their Cashcaval entries.
+  void _keepSlate(_Line line) {
+    int at = kept.length;
+    kept.add(line);
+    if (!line.row.ofCashcaval) return;
+    for (int i = 0; i < rows.length; i++) {
+      bool? held = _byEntry(line, rows[i]);
+      if (held == null || held == days[i] <= line.day) continue;
+      byEntry.add(i);
+      if (held && !heldFrom.containsKey(i)) {
+        early.add(i);
+        heldFrom[i] = at;
+      }
+    }
+  }
 
   BalanceLines build() {
     List<_Line> candidates = _candidates();
+    int newestSlate = candidates.lastIndexWhere((line) => line.row.cleanSlate);
     List<BalanceLine> lines = [];
+    // Where each clean slate is among the kept lines.
+    Map<int, BalanceRowInput> slates = {};
     for (int c = 0; c < candidates.length; c++) {
       BalanceRowInput b = candidates[c].row;
-      double balance = input.shown.balanceOf(b);
-      bool before = candidates[c].time.isBefore(start);
       int at = kept.length;
+      if (b.cleanSlate) {
+        slates[at] = b;
+        _keepSlate(candidates[c]);
+        lines.add(BalanceLine(
+          row: b,
+          // Without a balance after it, Cashcaval's own stands in for the one it lacks.
+          balance: b.startOnly ? _cashcavalAtStart(b) : input.shown.balanceOf(b),
+          status: c == newestSlate ? BalanceLineStatus.start : BalanceLineStatus.before,
+        ));
+        continue;
+      }
+      double balance = input.shown.balanceOf(b);
+      bool before = c < newestSlate;
       kept.add(candidates[c]);
       BalanceLine? previous = lines.lastOrNull;
-      bool first = previous == null || (!before && previous.status == BalanceLineStatus.before);
-      int gap = 0;
-      List<int> between = before && first ? const [] : _between(at, fromStart: first);
-      if (!first) {
-        int moved = reconciler.minorOf(balance) - reconciler.minorOf(previous.balance);
-        int sum = 0;
-        int tolerance = 0;
-        for (int i in between) {
-          sum += _holds(at, i) ? minorOf(rows[i]) : -minorOf(rows[i]);
-          tolerance += toleranceOf(rows[i]);
-        }
-        gap = sum - moved;
-        if (gap.abs() > tolerance && between.every((i) => rows[i].sumAmount != null)) {
-          gap = _move(at, gap, tolerance);
-          between = _between(at, fromStart: false);
-          tolerance = between.fold(0, (t, i) => t + toleranceOf(rows[i]));
-        }
-        // A reported balance that says nothing new gets no line, unless it is the newest.
-        if (gap == 0 && between.isEmpty && !b.enteredByUser && c < candidates.length - 1) {
-          kept.removeLast();
-          continue;
-        }
-        lines.add(_line(at, balance, previous, gap, between, gap.abs() <= tolerance, before));
-      } else {
-        lines.add(_line(at, balance, null, 0, between, null, before));
+      if (previous == null) {
+        List<int> held = [for (int i = 0; i < rows.length; i++) if (_holds(at, i)) i];
+        lines.add(_line(at, balance, null, 0, held, null, before));
+        continue;
       }
+      List<int> between = _between(at);
+      int sum = 0;
+      int tolerance = 0;
+      for (int i in between) {
+        sum += _holds(at, i) ? minorOf(rows[i]) : -minorOf(rows[i]);
+        tolerance += toleranceOf(rows[i]);
+      }
+      if (previous.row.startOnly) {
+        // Nothing checks the balance that a clean slate is worked back from.
+        BalanceLine line = _line(at, balance, previous, 0, between, null, before);
+        lines.last = previous._startingAt(
+            reconciler.ofMinor(reconciler.minorOf(balance) - sum), line);
+        lines.add(line);
+        continue;
+      }
+      int gap = sum - (reconciler.minorOf(balance) - reconciler.minorOf(previous.balance));
+      if (gap.abs() > tolerance && between.every((i) => rows[i].sumAmount != null)) {
+        gap = _move(at, gap, tolerance);
+        between = _between(at);
+        tolerance = between.fold(0, (t, i) => t + toleranceOf(rows[i]));
+      }
+      // A reported balance that says nothing new gets no line, unless it is the newest.
+      if (gap == 0 && between.isEmpty && !b.enteredByUser && c < candidates.length - 1) {
+        kept.removeLast();
+        continue;
+      }
+      lines.add(_line(at, balance, previous, gap, between, gap.abs() <= tolerance, before));
     }
-    return _sums(lines);
+    return _sums(lines, {
+      for (MapEntry<int, BalanceRowInput> slate in slates.entries)
+        slate.value.key: {
+          for (int i = 0; i < rows.length; i++)
+            if (_holds(slate.key, i)) rows[i].key,
+          // Those that never happened count nowhere, so only their date places them.
+          for (ExternalRowInput x in input.externals)
+            if (x.voided && slate.value.includes(x.eventDate)) x.key,
+        },
+    });
   }
+
+  double _cashcavalAtStart(BalanceRowInput b) => reconciler.cashcavalAt(
+      b.startOfDay ? b.time.subtract(const Duration(milliseconds: 1)) : b.time);
 
   BalanceLine _line(int at, double balance, BalanceLine? previous, int gap, List<int> between,
       bool? matches, bool before) {
@@ -440,21 +551,26 @@ class _LineBuilder {
           for (int i in between)
             if (!_holds(at, i)) rows[i].key,
       },
-      moved: [for (int i in kept[at].moved.keys) rows[i]],
+      moved: [
+        for (int i in {
+          ...kept[at].moved.keys,
+          if (previous?.row.cleanSlate ?? false) ...kept[at - 1].moved.keys,
+        })
+          if (!byEntry.contains(i)) rows[i],
+      ],
       estimated: between.any((i) => rows[i].estimated),
       withoutAmount: withoutAmount,
     );
   }
 
-  BalanceLines _sums(List<BalanceLine> lines) {
+  BalanceLines _sums(List<BalanceLine> lines, Map<String, Set<String>> heldBySlates) {
+    BalanceLine? slate = lines.where((line) => line.status == BalanceLineStatus.start).firstOrNull;
+    double all() => rows.fold(0, (sum, x) => sum + (x.sumAmount ?? 0));
     if (lines.isEmpty) {
-      // Nothing to work the start back from: Cashcaval's own balance on Match from stands in.
-      List<ExternalRowInput> since = rows.sublist(_firstFrom(startDay));
       return BalanceLines(
-        since: since,
-        transactions: reconciler.cashcavalAt(start.subtract(const Duration(milliseconds: 1))) +
-            since.fold(0, (sum, x) => sum + (x.sumAmount ?? 0)),
-        transactionsEstimated: since.any((x) => x.estimated),
+        since: rows,
+        transactions: all(),
+        transactionsEstimated: rows.any((x) => x.estimated),
       );
     }
     int last = kept.length - 1;
@@ -462,31 +578,34 @@ class _LineBuilder {
       for (int i in _around(kept[last].day, null, complete: kept[last].holdsAllBefore))
         if (!_holds(last, i)) rows[i],
     ];
+    bool sinceEstimated = since.any((x) => x.estimated);
     double expected = since.fold(lines.last.balance, (sum, x) => sum + (x.sumAmount ?? 0));
-    // Transactions ± starts at the first line from Match from on, so it differs from the expected
-    // balance by the gaps of the lines after that one.
+    // Transactions ± differs from the expected balance by the gaps of the lines since the clean slate.
     int gaps = 0;
     int off = 0;
-    bool estimated = since.any((x) => x.estimated);
+    bool estimated = sinceEstimated;
     for (BalanceLine line in lines) {
-      if (line.previous == null ||
-          line.status == BalanceLineStatus.before ||
-          line.status == BalanceLineStatus.unchecked) continue;
+      if (line.status != BalanceLineStatus.matches && line.status != BalanceLineStatus.differs) continue;
       int gap = reconciler.minorOf(line.gap);
       gaps += gap;
       if (line.status == BalanceLineStatus.differs) off += gap;
       estimated = estimated || line.estimated;
     }
+    // Nothing but Cashcaval's own balance stands behind a clean slate without a balance that no line follows.
+    bool unknown = lines.last.row.startOnly;
     return BalanceLines(
       lines: lines,
-      expected: expected,
-      expectedEstimated: since.any((x) => x.estimated),
+      expected: unknown ? null : expected,
+      expectedEstimated: !unknown && sinceEstimated,
       expectedTolerance:
-          reconciler.ofMinor(since.fold(0, (sum, x) => sum + toleranceOf(x))),
+          unknown ? 0 : reconciler.ofMinor(since.fold(0, (sum, x) => sum + toleranceOf(x))),
       since: since,
-      transactions: expected + reconciler.ofMinor(gaps),
-      transactionsEstimated: estimated,
+      transactions: slate == null ? all() : expected + reconciler.ofMinor(gaps),
+      transactionsEstimated:
+          slate == null ? rows.any((x) => x.estimated) : estimated,
       offBy: reconciler.ofMinor(off),
+      slate: slate,
+      heldBySlates: heldBySlates,
     );
   }
 }

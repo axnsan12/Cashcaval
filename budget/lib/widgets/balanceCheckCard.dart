@@ -3,10 +3,11 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/compositeTransactionPage.dart'
     show openCompositeEditor, openStoredTransaction;
-import 'package:budget/pages/correctBalancePage.dart';
 import 'package:budget/pages/external/addSourceSheet.dart' show uploadStatementTo;
 import 'package:budget/pages/external/awaitingStatementPage.dart';
 import 'package:budget/pages/external/balanceHistoryPage.dart';
+import 'package:budget/pages/external/balanceLineRow.dart' show slateBlue;
+import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
@@ -31,7 +32,6 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 // The balance check of an external account (docs/features/external-accounts.md §5.7 and §5.11, EA-55 and
 // EA-59): the section on the external account page, the one-line state on the account's cards, the
@@ -83,24 +83,6 @@ Future<void> openRowActionsOf(
   await openReviewRowActions(context, x, account);
 }
 
-// Opens Correct Balance for the linked account with the new total set to Cashcaval's balance plus
-// `difference`.
-Future<void> openCorrectBalanceFor(
-  BuildContext context,
-  ExternalAccount account,
-  double difference,
-) async {
-  TransactionWallet? wallet =
-      Provider.of<AllWallets>(context, listen: false).indexedByPk[account.walletFk];
-  if (wallet == null) return;
-  double total = await database.watchTotalOfWalletNoConversion(wallet.walletPk).first ?? 0;
-  if (!context.mounted) return;
-  await pushRoute(
-    context,
-    CorrectBalancePage(wallet: wallet, initialNewTotal: total + difference),
-  );
-}
-
 // Asks Gemini about the account's unmatched rows and the balance difference (EA-46).
 Future<void> askGeminiAboutBalance(BuildContext context, ExternalAccount account) async {
   await askGeminiToReconcile(context, account);
@@ -113,7 +95,6 @@ class BalanceCheckActions {
     this.openExternal = openExternalTransactionOf,
     this.openEntry = openCashcavalEntry,
     this.reviewUnmatched = openUnmatchedRows,
-    this.correctBalance = openCorrectBalanceFor,
     this.recordBalance = openRecordBalanceSheet,
     this.uploadStatement = uploadStatementTo,
     this.askGemini = askGeminiAboutBalance,
@@ -128,8 +109,6 @@ class BalanceCheckActions {
   // Open on a Cashcaval entry.
   final Future<void> Function(BuildContext context, String entryKey) openEntry;
   final Future<void> Function(BuildContext context, ExternalAccount account) reviewUnmatched;
-  final Future<void> Function(BuildContext context, ExternalAccount account, double difference)
-      correctBalance;
   final Future<void> Function(BuildContext context, ExternalAccount account) recordBalance;
   final Future<void> Function(BuildContext context, ExternalAccount account) uploadStatement;
   // Hidden while null. Opens the Ask Gemini sheet by default.
@@ -173,7 +152,9 @@ String balanceWhenText(BalanceRowInput row) => switch (row.type) {
       ExternalBalanceType.statementClosing => balanceDayText(row.referenceDate),
       ExternalBalanceType.closingBooked =>
         "balance-end-of-day".tr(args: [balanceDayText(row.referenceDate)]),
-      _ => row.wholeDay ? balanceDayText(row.referenceDate) : balanceTimeText(row.referenceDate),
+      _ => row.wholeDay || row.endOfItsDay || row.startOfDay
+          ? balanceDayText(row.referenceDate)
+          : balanceTimeText(row.referenceDate),
     };
 
 String balanceTypeName(ExternalBalanceType type) => switch (type) {
@@ -185,6 +166,7 @@ String balanceTypeName(ExternalBalanceType type) => switch (type) {
       ExternalBalanceType.apiBalance => "balance-type-api".tr(),
       ExternalBalanceType.reading => "balance-type-reading".tr(),
       ExternalBalanceType.other => "balance-type-other".tr(),
+      ExternalBalanceType.cashcaval => "slate-as-in-cashcaval".tr(),
     };
 
 // "Northbank shows 12.50 more spent." for a difference of bank − Cashcaval.
@@ -204,7 +186,9 @@ String balanceDifferenceText(BuildContext context, ExternalAccount account, Bala
       ],
       check.anchor != null
           ? "balance-agreed-on".tr(args: [balanceDayText(check.anchor!)])
-          : "balance-never-agreed".tr(args: [balanceDayText(account.matchFrom)]),
+          : check.lines?.slate != null
+              ? "balance-never-agreed".tr(args: [balanceDayText(check.lines!.slate!.time)])
+              : "balance-no-match".tr(),
     ].join(" • ");
 
 // Builds with the account's balance check, again whenever a table it reads changes. Without an
@@ -257,6 +241,7 @@ class BalanceValueRow extends StatelessWidget {
     this.color,
     this.bold = false,
     this.fontSize = 14,
+    this.valueShare = 0.45,
     super.key,
   });
 
@@ -265,12 +250,15 @@ class BalanceValueRow extends StatelessWidget {
   final Color? color;
   final bool bold;
   final double fontSize;
+  // The most of the row's width that the value may take.
+  final double valueShare;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
       child: ExternalAmountRow(
+        trailingShare: valueShare,
         leading: TextFont(
           text: label,
           fontSize: fontSize,
@@ -327,6 +315,7 @@ class BalanceCheckCard extends StatelessWidget {
               onTap: none ? null : openCheck,
             ),
             BalanceFindings(data: data),
+            if (data.check.lines!.slate?.row.startOnly ?? true) _setSlate(context, account),
             Padding(
               padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 6),
               child: ExternalButtonRow(
@@ -359,6 +348,31 @@ class BalanceCheckCard extends StatelessWidget {
       },
     );
   }
+
+  // Shown until the user vouches for a balance: nothing confirms the one that the checks start from.
+  Widget _setSlate(BuildContext context, ExternalAccount account) => Tappable(
+        key: const ValueKey("balance-set-slate"),
+        color: Colors.transparent,
+        onTap: () => openCleanSlateSheet(context, account),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 8),
+          child: Row(
+            children: [
+              Icon(
+                externalIcon(Icons.flag_outlined, Icons.flag_rounded),
+                size: MediaQuery.textScalerOf(context).scale(20),
+                color: slateBlue(context),
+              ),
+              SizedBox(width: 10),
+              Expanded(child: TextFont(text: "slate-set".tr(), fontSize: 14, maxLines: 3)),
+              Icon(
+                externalIcon(Icons.chevron_right_outlined, Icons.chevron_right_rounded),
+                color: Theme.of(context).colorScheme.secondary,
+              ),
+            ],
+          ),
+        ),
+      );
 }
 
 // What the balance card leaves out: the last match of a balance that differs, and how many balances
@@ -683,12 +697,12 @@ class _BalanceCheckDetail extends StatelessWidget {
           Padding(
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
             child: Button(
-              key: const ValueKey("balance-correct"),
-              label: "balance-correct".tr(),
+              key: const ValueKey("balance-clean-slate"),
+              label: "slate-ellipsis".tr(),
               expandedLayout: true,
               color: Theme.of(context).colorScheme.secondaryContainer,
               textColor: Theme.of(context).colorScheme.onSecondaryContainer,
-              onTap: () => actions.correctBalance(context, account, check.differenceToExplain),
+              onTap: () => openCleanSlateSheet(context, account),
             ),
           ),
         ],
@@ -754,7 +768,7 @@ class _BalanceCheckDetail extends StatelessWidget {
         ...notes,
       ];
     }
-    DateTime since = check.anchor ?? account.matchFrom;
+    DateTime since = check.anchor ?? data.reconciler.firstDay;
     return [
       Padding(
         padding: const EdgeInsetsDirectional.only(start: 18, end: 18, top: 14),

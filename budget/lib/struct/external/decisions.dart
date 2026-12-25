@@ -185,17 +185,6 @@ Future<void> unignoreSeveral(FinanceDatabase db, List<String> externalTransactio
   }
 }
 
-// Ignores everything before a day by moving the account's Match from.
-Future<void> ignoreBefore(FinanceDatabase db, String accountPk, DateTime day) async {
-  ExternalAccount? account = await db.externalAccountsDao.getAccount(accountPk);
-  if (account == null) return;
-  await db.externalAccountsDao.updateAccount(account.copyWith(
-    matchFrom: DateTime(day.year, day.month, day.day),
-    dateTimeModified: Value(DateTime.now()),
-  ));
-  await _rerun(db, accountPk);
-}
-
 // Keeps a linked pair whose amounts differ ("Keep mine").
 Future<void> acceptDifference(FinanceDatabase db, String externalTransactionPk) async {
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);

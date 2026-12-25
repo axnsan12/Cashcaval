@@ -10,12 +10,15 @@ import 'package:budget/pages/external/recordBalanceSheet.dart';
 import 'package:budget/pages/external/shownBalancePage.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/slateKeys.dart' show firstSlateKey;
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/check_input.dart';
+import 'helpers/slate_fixture.dart';
 import 'helpers/statement_harness.dart';
 import 'helpers/widget_harness.dart' show loadAppFonts;
 
@@ -61,8 +64,8 @@ void main() {
             includesPendingSetting: true,
             offsets: [BalanceOffsetInput(DateTime(2026, 1, 1), 5000)],
           ),
-          matchFrom: daysAgo(30),
           balances: [
+            startOn(daysAgo(30)),
             ...earlier,
             if (shown != null)
               BalanceRowInput(
@@ -227,8 +230,8 @@ void main() {
           ExternalSourceKind.psd2,
           label: "Bank",
         );
+        await startAccountOn(db, account.externalAccountPk, daysAgo(20));
         await dao.updateAccount(account.copyWith(
-          matchFrom: daysAgo(20),
           shownBalanceMode: ExternalShownBalanceMode.availableCredit,
           offsetAppliesTo: cardOffsetAppliesTo,
         ));
@@ -305,11 +308,14 @@ void main() {
         await seed(tester);
         await openList(tester, textScale: scale);
         expect(tester.takeException(), isNull);
-        expect(find.byType(BalanceLineRow), findsNWidgets(4));
+        // Those of the balances, and the clean slate that the account starts with.
+        expect(find.byType(BalanceLineRow), findsNWidgets(5));
         Map<String, String> statuses = {
           "external-balance-r3": "−9.50 • 2 transactions • since ${day(2)}",
           "external-balance-r2": "Matches • 3 transactions • since ${day(15)}",
           "external-balance-r1": "Not checked • no transactions",
+          "external-balance-" + firstSlateKey(account.externalAccountPk):
+              "Worked back • from ${day(15)}",
         };
         statuses.forEach((key, text) {
           expect(textOf(key, text), findsOneWidget, reason: key);
@@ -329,6 +335,7 @@ void main() {
         }
         // The whole heading shows, also at large text.
         expect(find.text("Balance"), findsNWidgets(4));
+        expect(find.text("Clean Slate"), findsOneWidget);
 
         // The newest first: the reading, then the two payments it holds, then the bank's balance.
         List<double> tops = [
@@ -356,7 +363,7 @@ void main() {
       await openList(tester);
       await tester.tap(find.text("Balances"));
       await settle(tester);
-      expect(find.byType(BalanceLineRow), findsNWidgets(4));
+      expect(find.byType(BalanceLineRow), findsNWidgets(5));
       expect(find.byType(ExternalTransactionRow), findsNothing);
       await tester.tap(find.text("Notifications"));
       await settle(tester);
@@ -450,7 +457,7 @@ void main() {
           BalanceHistoryPage(externalAccountPk: account.externalAccountPk),
         ),
       );
-      expect(find.byType(BalanceHistoryRow), findsNWidgets(4));
+      expect(find.byType(BalanceHistoryRow), findsNWidgets(5));
       expect(find.byKey(const ValueKey("balance-history-r3")), findsOneWidget);
     });
 

@@ -15,6 +15,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/slate_fixture.dart';
 import 'helpers/statement_harness.dart';
 import 'helpers/widget_harness.dart' show dismissSnackbars, loadAppFonts;
 
@@ -45,8 +46,7 @@ void main() {
     await run(tester, () async {
       await db.into(db.categories).insert(
           CategoriesCompanion.insert(categoryPk: Value("food"), name: "Food", order: 0));
-      await db.externalAccountsDao.updateAccount(account.copyWith(matchFrom: daysAgo(30)));
-      account = (await db.externalAccountsDao.getAccount(account.externalAccountPk))!;
+      await startAccountOn(db, account.externalAccountPk, daysAgo(30));
       for ((String, double, DateTime) r in [
         ("r1", -100, daysAgo(10, 9)),
         ("r2", -173.50, daysAgo(2, 21)),
@@ -122,7 +122,8 @@ void main() {
 
   Future<void> confirm(WidgetTester tester) async {
     await tester.tap(byKey("external-delete-confirm"));
-    await settle(tester);
+    // The deletion runs the matching before the page closes.
+    await settle(tester, rounds: 12);
     await dismissSnackbars(tester);
   }
 

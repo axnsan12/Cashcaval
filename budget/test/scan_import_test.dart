@@ -10,6 +10,7 @@ import 'package:budget/struct/external/scan/scanSource.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/slate_fixture.dart';
 import 'helpers/matching_fixture.dart';
 import 'helpers/scan_fixtures.dart';
 
@@ -317,7 +318,7 @@ void main() {
         ["Sushi Bar", "-61,00 RON"],
       ],
     ], header: ["Sold disponibil", "1.481,10 RON"]));
-    List<ExternalBalance> balances = await (f.db.select(f.db.externalBalances)).get();
+    List<ExternalBalance> balances = await balancesWithoutSlates(f.db);
     expect(balances.single.type, ExternalBalanceType.appScreen);
     expect(balances.single.amount, 1481.1);
     expect(balances.single.externalSourceFk, source.externalSourcePk);

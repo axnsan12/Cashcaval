@@ -1,6 +1,7 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart' show pushRoute;
-import 'package:budget/pages/correctBalancePage.dart';
+import 'package:budget/pages/external/balanceLineRow.dart' show BalanceLineSheet;
+import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/balanceHistoryPage.dart';
 import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
@@ -10,6 +11,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/slate_fixture.dart';
 import 'helpers/statement_harness.dart';
 
 // Recording a balance (EA-39), the balance history (EA-40) and the balance check (EA-31) of the card
@@ -68,7 +70,7 @@ void main() {
   }
 
   Future<List<ExternalBalance>> readings() =>
-      db.select(db.externalBalances).get();
+      balancesWithoutSlates(db);
 
   Finder valueField() => find.byKey(const ValueKey("balance-reading-value"));
 
@@ -197,10 +199,20 @@ void main() {
     // A statement's closing is read-only.
     await tester.tap(statementRow);
     await settle(tester);
-    expect(find.text("Edit Reading"), findsNothing);
-
-    await tester.tap(readingRow);
+    expect(find.byType(BalanceLineSheet), findsOneWidget);
+    expect(find.byKey(const ValueKey("balance-line-change")), findsNothing);
+    await tester.binding.handlePopRoute();
     await settle(tester);
+
+    // A tap opens the sheet of the balance's line, which offers to change it.
+    Future<void> openReading() async {
+      await tester.tap(readingRow);
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey("balance-line-change")));
+      await settle(tester);
+    }
+
+    await openReading();
     expect(find.text("Edit Reading"), findsOneWidget);
     await tester.enterText(valueField(), "3727.90");
     await settle(tester);
@@ -211,8 +223,7 @@ void main() {
     expect(saved.single.amount, closeTo(3727.90, 1e-9));
     expect(find.descendant(of: readingRow, matching: find.text("✓")), findsOneWidget);
 
-    await tester.tap(readingRow);
-    await settle(tester);
+    await openReading();
     await tapInSheet(tester, find.byKey(const ValueKey("balance-reading-delete")));
     expect(find.text("Delete this reading?"), findsOneWidget);
     await tester.tap(find.text("Delete"));
@@ -258,29 +269,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the check names the card fee and opens Correct Balance with the difference',
-      (tester) async {
-    // Correct Balance needs a wide screen for its amounts in the test font.
-    phoneScreen(tester, width: 900, height: 2400);
+  testWidgets('the check names the card fee and offers a clean slate', (tester) async {
+    phoneScreen(tester, height: 2400);
     await seed(tester);
     await openAccountPage(tester);
     Finder card = find.byKey(const ValueKey("balance-check-card"));
     expect(find.descendant(of: card, matching: find.text("Difference")), findsOneWidget);
     expect(find.textContaining("Last match "), findsOneWidget);
     expect(find.text("Balance in the Bank App"), findsOneWidget);
+    expect(find.byKey(const ValueKey("balance-set-slate")), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey("balance-open-check")));
     await settle(tester);
+    expect(find.byKey(const ValueKey("balance-set-slate")), findsNothing);
     expect(find.text("Most Likely"), findsOneWidget);
     expect(find.text("Card fee"), findsOneWidget);
     expect(find.textContaining("bank row not in Cashcaval"), findsOneWidget);
     expect(find.byKey(const ValueKey("balance-candidate-action-e-fee")), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await scrollAndTap(tester, find.byKey(const ValueKey("balance-correct")));
-    expect(find.byType(CorrectBalancePage), findsOneWidget);
-    CorrectBalancePage page = tester.widget(find.byType(CorrectBalancePage));
-    expect(page.initialNewTotal, closeTo(-1284.60, 1e-9));
+    await scrollAndTap(tester, find.byKey(const ValueKey("balance-clean-slate")));
+    expect(find.byType(CleanSlateSheet), findsOneWidget);
   });
 
   testWidgets('the account page and the account list show that the balance matches',

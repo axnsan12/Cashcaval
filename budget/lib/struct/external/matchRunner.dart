@@ -2,9 +2,12 @@ import 'dart:async';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' show database;
+import 'package:budget/struct/external/cleanSlates.dart';
 import 'package:budget/struct/external/entryCallbacks.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart';
+import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/external/statementRates.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show compute;
@@ -75,6 +78,7 @@ Future<List<MatchEntry>> matchEntriesOf(
   List<MatchEntry> entries = [];
   Map<String, List<Transaction>> byComposite = {};
   for (Transaction t in rows) {
+    if (isSlateCorrection(t.transactionPk)) continue;
     if (t.compositeFk != null) {
       byComposite.putIfAbsent(t.compositeFk!, () => []).add(t);
       continue;
@@ -128,14 +132,23 @@ class MatchRunResult {
   final Set<String> changedExternals;
 }
 
-// Loads the inputs of one account. Returns null when the account or its wallet is gone.
-Future<MatchInput?> loadMatchInput(FinanceDatabase db, String accountPk, {DateTime? now}) async {
+// Loads the inputs of one account. Returns null when the account or its wallet is gone. Leaves out the
+// external transactions that the account's clean slate holds; `balances` is its balance check when the
+// caller has it.
+Future<MatchInput?> loadMatchInput(
+  FinanceDatabase db,
+  String accountPk, {
+  DateTime? now,
+  BalanceCheckData? balances,
+}) async {
   DateTime today = _day(now ?? DateTime.now());
   ExternalAccount? account = await db.externalAccountsDao.getAccount(accountPk);
   if (account == null) return null;
   TransactionWallet? wallet = await db.getWalletInstanceOrNull(account.walletFk);
   if (wallet == null) return null;
-  DateTime matchFrom = _day(account.matchFrom);
+  balances ??= await loadBalanceCheck(db, account, now: now);
+  Set<String> beforeSlate = balances.reconciler.lines.beforeSlate;
+  BalanceRowInput? slate = balances.input.slate;
 
   Map<String, ExternalMatchDecision> decisions = {
     for (ExternalMatchDecision d in await (db.select(db.externalMatchDecisions)
@@ -150,7 +163,7 @@ Future<MatchInput?> loadMatchInput(FinanceDatabase db, String accountPk, {DateTi
   List<MatchExternal> externals = [
     for (ExternalTransaction x in all)
       if (x.status != ExternalRowStatus.voided &&
-          !x.eventDate.isBefore(matchFrom) &&
+          !beforeSlate.contains(x.externalTransactionPk) &&
           !decisionSettles(decisions[x.externalTransactionPk]))
         MatchExternal(
           pk: x.externalTransactionPk,
@@ -190,15 +203,21 @@ Future<MatchInput?> loadMatchInput(FinanceDatabase db, String accountPk, {DateTi
   DateTime earliest = externals.map((x) => x.eventDate).reduce((a, b) => a.isBefore(b) ? a : b);
   DateTime latest = externals.map((x) => x.eventDate).reduce((a, b) => a.isAfter(b) ? a : b);
   DateTime from = _day(earliest).subtract(const Duration(days: exactFarDays));
-  DateTime floor = matchFrom.subtract(const Duration(days: exactFarDays));
-  if (from.isBefore(floor)) from = floor;
+  if (slate != null) {
+    DateTime floor = _day(slate.time).subtract(const Duration(days: exactFarDays));
+    if (from.isBefore(floor)) from = floor;
+  }
   DateTime to = _day(latest).add(const Duration(days: exactFarDays + 1));
   DateTime tomorrowEnd = today.add(const Duration(days: 2));
   if (to.isAfter(tomorrowEnd)) to = tomorrowEnd;
 
   // Cashcaval entries that other external transactions link stay out; this account's automatic links
-  // go through pass 0 instead.
+  // go through pass 0 instead, apart from those before the clean slate, which keep their entries.
   Set<String> linked = await linkedEntryKeys(db, exceptAccountPk: accountPk);
+  for (String pk in beforeSlate) {
+    EffectiveLink? link = balances.linkState.links[pk];
+    if (link != null) linked.add(link.key);
+  }
   for (MapEntry<String, ExternalMatchDecision> d in decisions.entries) {
     if (d.value.entryRef != null &&
         (d.value.kind == ExternalDecisionKind.confirmed ||
@@ -214,7 +233,11 @@ Future<MatchInput?> loadMatchInput(FinanceDatabase db, String accountPk, {DateTi
             t.dateCreated.isBiggerOrEqualValue(from) &
             t.dateCreated.isSmallerThanValue(to)))
       .get();
-  List<Transaction> corrections = qualifying.where((t) => t.categoryFk == "0").toList();
+  // Two clean slates set in the same minute would look like the two legs of a transfer.
+  List<Transaction> corrections = [
+    for (Transaction t in qualifying)
+      if (t.categoryFk == "0" && !isSlateCorrection(t.transactionPk)) t,
+  ];
   Set<String> legKeys = transferLegKeys(corrections, const []);
   List<MatchEntry> allEntries = await matchEntriesOf(db, qualifying, legKeys: legKeys);
   Map<String, String> currencyOfWallet = {
@@ -374,11 +397,15 @@ MatchOutcome _outcomeOf(ExternalMatch m) => MatchOutcome(
     );
 
 // Runs the engine for one account and writes the rows that changed, then keeps the statement rates
-// of automatic links in step. Returns what it wrote.
+// of automatic links and the balance corrections of the clean slates in step. Returns what it wrote.
 Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountPk,
     {DateTime? now}) async {
-  MatchInput? input = await loadMatchInput(db, accountPk, now: now);
+  ExternalAccount? account = await db.externalAccountsDao.getAccount(accountPk);
+  if (account == null) return const MatchRunResult(writes: 0, changedExternals: {});
+  BalanceCheckData balances = await loadBalanceCheck(db, account, now: now);
+  MatchInput? input = await loadMatchInput(db, accountPk, now: now, balances: balances);
   if (input == null) return const MatchRunResult(writes: 0, changedExternals: {});
+  Set<String> beforeSlate = balances.reconciler.lines.beforeSlate;
   // compute runs on a background isolate where there are isolates, and in place on the web.
   Map<String, MatchOutcome> outcomes = input.externals.length > matchingIsolateThreshold
       ? await compute(runMatching, input)
@@ -396,10 +423,14 @@ Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountP
         .get())
       if (decisionSettles(d)) d.externalTransactionFk,
   };
-  // Rows the engine no longer looks at, voided or before Match from, lose their proposal; rows with
-  // a decision that settles them keep theirs, so Matched can still show when they were linked.
+  // Rows the engine no longer looks at, because they are voided, lose their proposal; rows with a decision
+  // that settles them keep theirs, so Matched can still show when they were linked. So do the rows before the
+  // clean slate, which it leaves as they are.
   for (MapEntry<String, ExternalMatch> m in stored.entries) {
-    if (!inInput.contains(m.key) && !settled.contains(m.key) && m.value.kind != ExternalMatchKind.none) {
+    if (!inInput.contains(m.key) &&
+        !settled.contains(m.key) &&
+        !beforeSlate.contains(m.key) &&
+        m.value.kind != ExternalMatchKind.none) {
       outcomes[m.key] = MatchOutcome.none;
     }
   }
@@ -438,7 +469,10 @@ Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountP
       .get()) {
     if (statementAmountsOf(x) != null) await syncStatementRate(db, x.externalTransactionPk);
   }
-  return MatchRunResult(writes: changed.length, changedExternals: changed);
+  // The links decide which entries a clean slate holds, so the corrections come after them.
+  if (changed.isNotEmpty) balances = await loadBalanceCheck(db, account, now: now);
+  int corrections = await writeSlateCorrections(db, balances);
+  return MatchRunResult(writes: changed.length + corrections, changedExternals: changed);
 }
 
 // Runs the engine for every external account. Returns whether it wrote anything.
@@ -471,6 +505,8 @@ class MatchScheduler {
           db.externalTransactions,
           db.externalMatchDecisions,
           db.externalAccounts,
+          db.externalBalances,
+          db.externalBalanceOffsets,
         ]))
         .listen((_) => schedule());
   }

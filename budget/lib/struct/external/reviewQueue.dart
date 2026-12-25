@@ -9,6 +9,7 @@ import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason, autoLinkSimilarity;
 import 'package:budget/struct/external/postingDelay.dart';
+import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/statementRates.dart';
 import 'package:budget/struct/renameRules.dart' show looksLikePerson;
 import 'package:drift/drift.dart';
@@ -98,8 +99,11 @@ class ReviewQueue {
     required this.unmatched,
     required this.conflicts,
     required this.matched,
+    required this.balances,
   });
   final AccountLinkState state;
+  // The account's balance check, which the queue reads to leave out the rows before the clean slate.
+  final BalanceCheckData balances;
   final List<SuggestionCard> suggested;
   final List<ReviewRow> unmatched;
   final List<ConflictCard> conflicts;
@@ -304,7 +308,7 @@ Future<Map<String, ExternalTransaction>> _transferLegsOf(
   };
 }
 
-// Loads the queue of an account. The number of queries is fixed: it doesn't grow with the account's
+// Loads the queue of an account, without the rows that its clean slate holds. The number of queries is fixed: it doesn't grow with the account's
 // external transactions or with the Cashcaval transactions near them.
 Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account, {DateTime? now}) async {
   now ??= DateTime.now();
@@ -314,7 +318,8 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
   };
   int decimals = wallets[account.walletFk]?.decimals ?? 2;
   double unit = 0.5 / pow(10, decimals);
-  DateTime matchFrom = _day(account.matchFrom);
+  BalanceCheckData balances = await loadBalanceCheck(db, account, now: now, linkState: state);
+  Set<String> beforeSlate = balances.reconciler.lines.beforeSlate;
 
   Map<String, ExternalSourceRow> primary = {
     for (ExternalSourceRow r in await (db.select(db.externalSourceRows)
@@ -337,7 +342,7 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
 
   List<ExternalTransaction> current = [
     for (ExternalTransaction x in state.transactions.values)
-      if (x.status != ExternalRowStatus.voided && !x.eventDate.isBefore(matchFrom)) x,
+      if (x.status != ExternalRowStatus.voided && !beforeSlate.contains(x.externalTransactionPk)) x,
   ]..sort((a, b) {
       int byDate = b.eventDate.compareTo(a.eventDate);
       return byDate != 0 ? byDate : a.externalTransactionPk.compareTo(b.externalTransactionPk);
@@ -400,7 +405,7 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
   }
   // Group doesn't add up: several external transactions link one entry and their sum differs.
   for (MapEntry<String, List<String>> e in state.externalsByEntry.entries) {
-    if (e.value.length < 2) continue;
+    if (e.value.length < 2 || e.value.every(beforeSlate.contains)) continue;
     ReviewEntry? entry = entries.of(entryRefOfKey(e.key));
     if (entry == null) continue;
     List<ReviewRow> rows = [for (String pk in e.value) rowOf(state.transactions[pk]!)];
@@ -491,6 +496,7 @@ Future<ReviewQueue> loadReviewQueue(FinanceDatabase db, ExternalAccount account,
     unmatched: unmatched,
     conflicts: conflicts,
     matched: matched,
+    balances: balances,
   );
 }
 

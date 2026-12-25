@@ -181,7 +181,7 @@ void main() {
       Future<void> read(double amount, DateTime at) => f.db.externalAccountsDao
           .saveReading(accountPk: f.accountPk, amount: amount, referenceDate: at);
       Future<List<BalanceLine>> lines() async =>
-          (await loadBalanceCheck(f.db, f.account, now: day(20))).reconciler.lines.lines;
+          (await loadBalanceCheck(f.db, f.account, now: day(20))).reconciler.lines.lines.skip(1).toList();
       await read(-100, day(2, 9));
       await read(-125, day(12, 8));
       await read(-134.50, day(12, 21));

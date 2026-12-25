@@ -46,7 +46,8 @@ class ExternalAccounts extends Table {
   TextColumn get iban => text().nullable()();
   // For display only, such as "•• 4821". Never a full card number.
   TextColumn get maskedNumber => text().nullable()();
-  // Transactions dated earlier are listed but never queued or used by the balance check.
+  // The day of the clean slate that the account started with. The checks and the review read the clean slates
+  // themselves (ExternalBalances.cleanSlate).
   DateTimeColumn get matchFrom => dateTime()();
   BoolColumn get autoLink => boolean().withDefault(const Constant(true))();
   // What happens to new notification rows. createAccount sets "Add directly" on a new account. The
@@ -327,6 +328,10 @@ class ExternalBalances extends Table {
   DateTimeColumn get referenceDate => dateTime()();
   // Set on readings. Only the user edits or deletes such a row; machine code never writes it.
   BoolColumn get enteredByUser => boolean().withDefault(const Constant(false))();
+  // Whether the checks and the review start from this balance (§7.9.5). Only set on rows that the user
+  // entered. The type says how the amount reads: `other` for a clean slate without a balance, whose amount
+  // is not used, and `cashcaval` for one that takes Cashcaval's own balance.
+  BoolColumn get cleanSlate => boolean().withDefault(const Constant(false))();
   TextColumn get note => text().withLength(max: NOTE_LIMIT).nullable()();
   DateTimeColumn get dateTimeModified => dateTime().nullable()();
 

@@ -14,6 +14,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/slate_fixture.dart';
 import 'helpers/statement_harness.dart';
 import 'helpers/widget_harness.dart' show dismissSnackbars, loadAppFonts;
 
@@ -43,8 +44,7 @@ void main() {
     await run(tester, () async {
       await db.into(db.categories).insert(
           CategoriesCompanion.insert(categoryPk: Value("food"), name: "Food", order: 0));
-      await db.externalAccountsDao.updateAccount(account.copyWith(matchFrom: daysAgo(30)));
-      account = (await db.externalAccountsDao.getAccount(account.externalAccountPk))!;
+      await startAccountOn(db, account.externalAccountPk, daysAgo(30));
       ExternalSource bank = await db.externalAccountsDao
           .sourceOfKind(account.externalAccountPk, ExternalSourceKind.psd2, label: "Bank");
       await ExternalImporter(db).apply(ExternalImportRequest(

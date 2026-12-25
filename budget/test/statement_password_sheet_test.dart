@@ -216,7 +216,7 @@ void main() {
       // The second upload opens with the saved password: no prompt.
       reader.tried.clear();
       await tester.tap(find.text("open"));
-      await settle(tester);
+      await settle(tester, rounds: 12);
       expect(find.text("This PDF is protected."), findsNothing);
       expect(find.text("Statement Preview"), findsOneWidget);
       expect(reader.tried, [null, password]);

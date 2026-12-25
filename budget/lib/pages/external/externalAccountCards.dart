@@ -150,6 +150,30 @@ class ExternalAccountBadges extends StatelessWidget {
   }
 }
 
+// One thing that a sheet says will happen: an icon and a few words.
+class ExternalFact extends StatelessWidget {
+  const ExternalFact({required this.icon, required this.color, required this.text, super.key});
+
+  final IconData icon;
+  final Color color;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: 5, top: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: MediaQuery.textScalerOf(context).scale(20), color: color),
+          SizedBox(width: 10),
+          Expanded(child: TextFont(text: text, fontSize: 15, maxLines: 6)),
+        ],
+      ),
+    );
+  }
+}
+
 // Lays buttons out in one row of equal widths, or in a column once large text would squeeze their
 // labels.
 class ExternalButtonRow extends StatelessWidget {

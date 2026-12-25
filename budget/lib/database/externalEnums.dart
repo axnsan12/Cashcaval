@@ -54,7 +54,8 @@ enum ExternalBalanceType {
   appScreen, // the account header that a scan read
   apiBalance, // what an API source reports: Splitwise's net balance, a broker's free cash
   reading, // what the user read in the bank's app and typed in
-  other,
+  other, // a clean slate without a balance of its own (§7.9.5)
+  cashcaval, // a clean slate that takes what the Cashcaval account held
 }
 
 // statementTable: a column mapping for CSV and XLSX files. statementText: a PDF layout.

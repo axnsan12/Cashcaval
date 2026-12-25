@@ -12,6 +12,7 @@ import 'package:budget/struct/noteLabels.dart';
 import 'package:budget/widgets/noteLabelWidgets.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/pages/external/cleanSlateSheet.dart' show openSlateOfCorrection;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/gemini/geminiRequest.dart';
 import 'package:budget/struct/receiptPhotoUpload.dart';
@@ -65,6 +66,8 @@ Future<void> openCompositeEditor(BuildContext context, String compositePk,
 // item, the composite's editor with the item's sheet, and for any other row the add page. The add page
 // knows nothing of composites, so saving an item there would take it out of its composite.
 Future<void> openStoredTransaction(BuildContext context, Transaction t) async {
+  // The balance correction of a clean slate belongs to it: the clean slate says what it is.
+  if (await openSlateOfCorrection(context, t.transactionPk) || !context.mounted) return;
   Transaction? item = t.compositeFk != null
       ? t
       : t.categoryFk == balanceCorrectionCategoryPk

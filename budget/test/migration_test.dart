@@ -407,7 +407,9 @@ void main() {
                 .select('PRAGMA foreign_key_list("$table")')
                 .where((key) => key['from'] == row['name'])
                 .map((key) => ' REFERENCES ${key['table']} (${key['to']})');
-            additions.add('ALTER TABLE "$table" ADD COLUMN "${row['name']}" ${row['type']} NULL'
+            String filled =
+                row['notnull'] == 1 ? 'NOT NULL DEFAULT ${row['dflt_value']}' : 'NULL';
+            additions.add('ALTER TABLE "$table" ADD COLUMN "${row['name']}" ${row['type']} $filled'
                 '${target.join()}');
           }
         }
@@ -460,6 +462,42 @@ void main() {
         ['Market', -12, null, null]);
     expect(await itemsOf(db, 'r'), hasLength(2));
     await db.close();
+  });
+
+  test('a v1008 file gets a clean slate without a balance for each external account', () async {
+    final schema = await verifier.schemaAt(1008);
+    int seconds(DateTime d) => d.millisecondsSinceEpoch ~/ 1000;
+    DateTime created = DateTime(2026, 11, 20, 9);
+    schema.rawDatabase.execute(
+      "INSERT INTO wallets (wallet_pk, name, date_created, \"order\", currency, decimals) "
+      "VALUES ('card', 'Card', ${seconds(created)}, 0, 'ron', 2)",
+    );
+    schema.rawDatabase.execute(
+      "INSERT INTO external_accounts (external_account_pk, name, kind, currency, wallet_fk, match_from, "
+      "\"order\", date_created, date_time_modified) VALUES ('acc', 'Northbank', 1, 'ron', 'card', "
+      "${seconds(DateTime(2026, 11, 14))}, 0, ${seconds(created)}, ${seconds(DateTime(2026, 12, 1))})",
+    );
+    schema.rawDatabase.execute(
+      "INSERT INTO external_balances (external_balance_pk, external_account_fk, type, amount, "
+      "reference_date, entered_by_user) VALUES ('r1', 'acc', 6, 10, ${seconds(created)}, 1)",
+    );
+    // An upgrade that is cut off after its last step starts over.
+    for (int run = 0; run < 2; run++) {
+      FinanceDatabase db = FinanceDatabase(schema.newConnection());
+      Map<String, ExternalBalance> balances = {
+        for (ExternalBalance b in await db.select(db.externalBalances).get()) b.externalBalancePk: b,
+      };
+      expect(balances.keys, unorderedEquals(["r1", "slate-acc"]), reason: "run $run");
+      expect(balances["r1"]!.cleanSlate, isFalse);
+      ExternalBalance slate = balances["slate-acc"]!;
+      expect([slate.cleanSlate, slate.enteredByUser, slate.type, slate.amount, slate.referenceDate],
+          [true, true, ExternalBalanceType.other, 0, DateTime(2026, 11, 14)]);
+      // The date of the account, so that one which another device changed or deleted wins.
+      expect(slate.dateTimeModified, created);
+      expect(await db.select(db.transactions).get(), isEmpty);
+      await db.close();
+      schema.rawDatabase.execute('PRAGMA user_version = 1008');
+    }
   });
 
   test('recreates indexes that an imported file lacks', () async {

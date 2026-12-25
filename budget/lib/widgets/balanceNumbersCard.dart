@@ -195,6 +195,9 @@ class BalanceNumbersCard extends StatelessWidget {
               estimated: lines.transactionsEstimated,
             ),
           ),
+          // From 0, the sum lacks what the account held before the first transaction.
+          if (lines.slate == null)
+            _NumberRow(label: small("balance-card-no-slate", "slate-from-zero".tr())),
           Divider(height: 16),
           ..._result(context, check, amber: amber, green: green, grey: grey, small: small),
         ],

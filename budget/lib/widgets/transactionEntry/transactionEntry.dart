@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/currencyFunctions.dart';
+import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/slateKeys.dart' show isSlateCorrection;
 import 'package:budget/struct/listenableSelector.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
@@ -941,6 +943,8 @@ class TransactionEntry extends StatelessWidget {
                                     listID, transaction.transactionPk);
                               } else if (onOpen != null) {
                                 onOpen!();
+                              } else if (isSlateCorrection(transaction.transactionPk)) {
+                                openStoredTransaction(context, transaction);
                               } else {
                                 openContainer();
                               }

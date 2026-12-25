@@ -13,6 +13,7 @@ import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/pages/editWalletsPage.dart' show selectWalletPopup;
 import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/addFromExternal.dart';
+import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart'
     show externalDateText;
@@ -26,6 +27,8 @@ import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/struct/external/cleanSlates.dart' show slateOf;
+import 'package:budget/struct/external/reconcile.dart' show BalanceRowInput;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/merge.dart' show dayGap;
 import 'package:budget/struct/external/newRowAsks.dart' show NewRowAsk;
@@ -1003,19 +1006,21 @@ class ReviewIgnoreChoice {
   String? get note => reason.trim().isEmpty ? null : reason.trim();
 }
 
-// Ignores a bank row, with an optional reason, or the row and everything before its day ("Ignore
-// everything before this date" moves Match from). The snackbar offers Undo.
+// Ignores a bank row, with an optional reason, or the row and everything before its day: that opens the clean
+// slate sheet for the day, where the balance may stay empty. The snackbar offers Undo.
 Future<bool> reviewIgnore(
   BuildContext context,
   ExternalTransaction x,
   ExternalAccount account,
 ) async {
+  BalanceRowInput? slate = await slateOf(database, account.externalAccountPk);
+  if (!context.mounted) return false;
   dynamic choice = await openBottomSheet(
     context,
     popupWithKeyboard: true,
     _IgnoreSheet(
       subtitle: reviewRowTitle(context, x, account),
-      before: x.eventDate.isAfter(account.matchFrom) ? x.eventDate : null,
+      before: slate == null || !slate.includes(x.eventDate) ? x.eventDate : null,
     ),
   );
   if (choice is! ReviewIgnoreChoice) return false;
@@ -1025,24 +1030,14 @@ Future<bool> reviewIgnore(
     Icons.visibility_off_outlined,
     Icons.visibility_off_rounded,
   );
-  if (!choice.before) {
-    reviewSnackbar(
-      "review-ignored".tr(),
-      description: externalTransactionName(x),
-      icon: icon,
-      undo: () => runReviewAction(() => unignoreExternal(database, pk)),
-    );
-    return true;
+  if (choice.before && context.mounted) {
+    await openCleanSlateSheet(context, account, startOf: x.eventDate.justDay());
   }
-  DateTime previous = account.matchFrom;
-  await ignoreBefore(database, account.externalAccountPk, x.eventDate);
   reviewSnackbar(
-    "review-ignored-before".tr(args: [externalDateText(x.eventDate)]),
+    "review-ignored".tr(),
+    description: externalTransactionName(x),
     icon: icon,
-    undo: () => runReviewAction(() async {
-      await ignoreBefore(database, account.externalAccountPk, previous);
-      await unignoreExternal(database, pk);
-    }),
+    undo: () => runReviewAction(() => unignoreExternal(database, pk)),
   );
   return true;
 }
@@ -1348,11 +1343,9 @@ class ReviewRowActionsSheet extends StatelessWidget {
               Icons.visibility_off_rounded,
             ),
             title: "review-ignore".tr(),
-            description: x.eventDate.isAfter(account.matchFrom)
-                ? "review-action-ignore-description".tr(
-                    args: [externalDateText(x.eventDate)],
-                  )
-                : null,
+            description: "review-action-ignore-description".tr(
+              args: [externalDateText(x.eventDate)],
+            ),
             onTap: () => pick(ReviewRowAction.ignore),
           ),
           ReviewOption(

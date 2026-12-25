@@ -15,6 +15,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/memory_secret_store.dart';
+import 'helpers/slate_fixture.dart';
 import 'helpers/matching_fixture.dart';
 
 // The bank connection of EA8 against a fake Enable Banking: a login links the bank's accounts to
@@ -238,7 +239,7 @@ void main() {
     List<ExternalSourceRow> rows = await rowsOf(source.externalSourcePk);
     expect(rows.map((r) => r.amount), unorderedEquals([-23.40, -9.50, -14.20]));
     expect(rows.where((r) => r.status == ExternalRowStatus.pending), hasLength(1));
-    List<ExternalBalance> balances = await f.db.select(f.db.externalBalances).get();
+    List<ExternalBalance> balances = await balancesWithoutSlates(f.db);
     expect(
       {for (ExternalBalance b in balances) b.type: b.amount},
       {ExternalBalanceType.closingBooked: -412.30, ExternalBalanceType.interimAvailable: 1587.70},

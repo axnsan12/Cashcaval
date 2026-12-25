@@ -4,6 +4,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/addSourceSheet.dart';
 import 'package:budget/pages/external/bankSourcePage.dart';
+import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
@@ -14,6 +15,7 @@ import 'package:budget/pages/external/statementSourcePage.dart';
 import 'package:budget/pages/external/unlinkSheets.dart';
 import 'package:budget/pages/renameRules/renameRulesPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart' show AccountColorDot;
@@ -25,7 +27,6 @@ import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
-import 'package:budget/widgets/util/showDatePicker.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -310,7 +311,7 @@ class ExternalSourceRow extends StatelessWidget {
   }
 }
 
-// Name, institution, Match from, posting delay, rename rules and Unlink.
+// Name, institution, clean slate, posting delay, rename rules and Unlink.
 class _AccountSettings extends StatelessWidget {
   const _AccountSettings({required this.account});
 
@@ -343,14 +344,6 @@ class _AccountSettings extends StatelessWidget {
     );
   }
 
-  Future<void> editMatchFrom(BuildContext context) async {
-    DateTime? day = await showCustomDatePicker(context, account.matchFrom);
-    if (day == null) return;
-    await dao.updateAccount(
-      account.copyWith(matchFrom: DateTime(day.year, day.month, day.day)),
-    );
-  }
-
   Future<void> unlink(BuildContext context) async {
     bool unlinked = await openUnlinkAccountSheet(context, account);
     if (unlinked && context.mounted) popRoute(context);
@@ -378,20 +371,7 @@ class _AccountSettings extends StatelessWidget {
           ),
           onTap: () => editInstitution(context),
         ),
-        SettingsContainer(
-          key: const ValueKey("external-account-match-from"),
-          title: "external-account-match-from".tr(),
-          description:
-              getWordedDateShort(
-                account.matchFrom,
-                includeYear: true,
-                showTodayTomorrow: false,
-              ) +
-              ". " +
-              "external-account-match-from-help".tr(),
-          icon: externalIcon(Icons.event_outlined, Icons.event_rounded),
-          onTap: () => editMatchFrom(context),
-        ),
+        CleanSlateSetting(account: account),
         PostingDelaySetting(account: account),
         BalanceSettingsRows(account: account),
         RenameRulesAccountRow(externalAccountPk: account.externalAccountPk),
@@ -403,6 +383,44 @@ class _AccountSettings extends StatelessWidget {
           onTap: () => unlink(context),
         ),
       ],
+    );
+  }
+}
+
+// The clean slate that applies: its day and balance. A tap opens it to change or delete it, or sets one while
+// the account only has a start without a balance.
+class CleanSlateSetting extends StatelessWidget {
+  const CleanSlateSetting({required this.account, super.key});
+
+  final ExternalAccount account;
+
+  @override
+  Widget build(BuildContext context) {
+    return BalanceCheckWatch(
+      accountPk: account.externalAccountPk,
+      builder: (context, data) {
+        BalanceLine? slate = data?.reconciler.lines.slate;
+        return SettingsContainer(
+          key: const ValueKey("external-account-clean-slate"),
+          title: "clean-slate".tr(),
+          description: data == null
+              ? ""
+              : slate == null
+                  ? "external-account-not-set".tr()
+                  : [
+                      slateWhenText(slate.row),
+                      slate.row.startOnly
+                          ? "slate-no-balance".tr()
+                          : balanceMoney(context, account, slate.balance),
+                    ].join(" • "),
+          icon: externalIcon(Icons.flag_outlined, Icons.flag_rounded),
+          onTap: () => openCleanSlateSheet(
+            context,
+            account,
+            editing: slate == null || slate.row.startOnly ? null : slate.row.key,
+          ),
+        );
+      },
     );
   }
 }

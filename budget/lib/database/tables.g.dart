@@ -20526,6 +20526,21 @@ class $ExternalBalancesTable extends ExternalBalances
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _cleanSlateMeta = const VerificationMeta(
+    'cleanSlate',
+  );
+  @override
+  late final GeneratedColumn<bool> cleanSlate = GeneratedColumn<bool>(
+    'clean_slate',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("clean_slate" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _noteMeta = const VerificationMeta('note');
   @override
   late final GeneratedColumn<String> note = GeneratedColumn<String>(
@@ -20557,6 +20572,7 @@ class $ExternalBalancesTable extends ExternalBalances
     amount,
     referenceDate,
     enteredByUser,
+    cleanSlate,
     note,
     dateTimeModified,
   ];
@@ -20629,6 +20645,12 @@ class $ExternalBalancesTable extends ExternalBalances
         ),
       );
     }
+    if (data.containsKey('clean_slate')) {
+      context.handle(
+        _cleanSlateMeta,
+        cleanSlate.isAcceptableOrUnknown(data['clean_slate']!, _cleanSlateMeta),
+      );
+    }
     if (data.containsKey('note')) {
       context.handle(
         _noteMeta,
@@ -20683,6 +20705,10 @@ class $ExternalBalancesTable extends ExternalBalances
         DriftSqlType.bool,
         data['${effectivePrefix}entered_by_user'],
       )!,
+      cleanSlate: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}clean_slate'],
+      )!,
       note: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}note'],
@@ -20711,6 +20737,7 @@ class ExternalBalance extends DataClass implements Insertable<ExternalBalance> {
   final double amount;
   final DateTime referenceDate;
   final bool enteredByUser;
+  final bool cleanSlate;
   final String? note;
   final DateTime? dateTimeModified;
   const ExternalBalance({
@@ -20721,6 +20748,7 @@ class ExternalBalance extends DataClass implements Insertable<ExternalBalance> {
     required this.amount,
     required this.referenceDate,
     required this.enteredByUser,
+    required this.cleanSlate,
     this.note,
     this.dateTimeModified,
   });
@@ -20740,6 +20768,7 @@ class ExternalBalance extends DataClass implements Insertable<ExternalBalance> {
     map['amount'] = Variable<double>(amount);
     map['reference_date'] = Variable<DateTime>(referenceDate);
     map['entered_by_user'] = Variable<bool>(enteredByUser);
+    map['clean_slate'] = Variable<bool>(cleanSlate);
     if (!nullToAbsent || note != null) {
       map['note'] = Variable<String>(note);
     }
@@ -20760,6 +20789,7 @@ class ExternalBalance extends DataClass implements Insertable<ExternalBalance> {
       amount: Value(amount),
       referenceDate: Value(referenceDate),
       enteredByUser: Value(enteredByUser),
+      cleanSlate: Value(cleanSlate),
       note: note == null && nullToAbsent ? const Value.absent() : Value(note),
       dateTimeModified: dateTimeModified == null && nullToAbsent
           ? const Value.absent()
@@ -20782,6 +20812,7 @@ class ExternalBalance extends DataClass implements Insertable<ExternalBalance> {
       amount: serializer.fromJson<double>(json['amount']),
       referenceDate: serializer.fromJson<DateTime>(json['referenceDate']),
       enteredByUser: serializer.fromJson<bool>(json['enteredByUser']),
+      cleanSlate: serializer.fromJson<bool>(json['cleanSlate']),
       note: serializer.fromJson<String?>(json['note']),
       dateTimeModified: serializer.fromJson<DateTime?>(
         json['dateTimeModified'],
@@ -20801,6 +20832,7 @@ class ExternalBalance extends DataClass implements Insertable<ExternalBalance> {
       'amount': serializer.toJson<double>(amount),
       'referenceDate': serializer.toJson<DateTime>(referenceDate),
       'enteredByUser': serializer.toJson<bool>(enteredByUser),
+      'cleanSlate': serializer.toJson<bool>(cleanSlate),
       'note': serializer.toJson<String?>(note),
       'dateTimeModified': serializer.toJson<DateTime?>(dateTimeModified),
     };
@@ -20814,6 +20846,7 @@ class ExternalBalance extends DataClass implements Insertable<ExternalBalance> {
     double? amount,
     DateTime? referenceDate,
     bool? enteredByUser,
+    bool? cleanSlate,
     Value<String?> note = const Value.absent(),
     Value<DateTime?> dateTimeModified = const Value.absent(),
   }) => ExternalBalance(
@@ -20826,6 +20859,7 @@ class ExternalBalance extends DataClass implements Insertable<ExternalBalance> {
     amount: amount ?? this.amount,
     referenceDate: referenceDate ?? this.referenceDate,
     enteredByUser: enteredByUser ?? this.enteredByUser,
+    cleanSlate: cleanSlate ?? this.cleanSlate,
     note: note.present ? note.value : this.note,
     dateTimeModified: dateTimeModified.present
         ? dateTimeModified.value
@@ -20850,6 +20884,9 @@ class ExternalBalance extends DataClass implements Insertable<ExternalBalance> {
       enteredByUser: data.enteredByUser.present
           ? data.enteredByUser.value
           : this.enteredByUser,
+      cleanSlate: data.cleanSlate.present
+          ? data.cleanSlate.value
+          : this.cleanSlate,
       note: data.note.present ? data.note.value : this.note,
       dateTimeModified: data.dateTimeModified.present
           ? data.dateTimeModified.value
@@ -20867,6 +20904,7 @@ class ExternalBalance extends DataClass implements Insertable<ExternalBalance> {
           ..write('amount: $amount, ')
           ..write('referenceDate: $referenceDate, ')
           ..write('enteredByUser: $enteredByUser, ')
+          ..write('cleanSlate: $cleanSlate, ')
           ..write('note: $note, ')
           ..write('dateTimeModified: $dateTimeModified')
           ..write(')'))
@@ -20882,6 +20920,7 @@ class ExternalBalance extends DataClass implements Insertable<ExternalBalance> {
     amount,
     referenceDate,
     enteredByUser,
+    cleanSlate,
     note,
     dateTimeModified,
   );
@@ -20896,6 +20935,7 @@ class ExternalBalance extends DataClass implements Insertable<ExternalBalance> {
           other.amount == this.amount &&
           other.referenceDate == this.referenceDate &&
           other.enteredByUser == this.enteredByUser &&
+          other.cleanSlate == this.cleanSlate &&
           other.note == this.note &&
           other.dateTimeModified == this.dateTimeModified);
 }
@@ -20908,6 +20948,7 @@ class ExternalBalancesCompanion extends UpdateCompanion<ExternalBalance> {
   final Value<double> amount;
   final Value<DateTime> referenceDate;
   final Value<bool> enteredByUser;
+  final Value<bool> cleanSlate;
   final Value<String?> note;
   final Value<DateTime?> dateTimeModified;
   final Value<int> rowid;
@@ -20919,6 +20960,7 @@ class ExternalBalancesCompanion extends UpdateCompanion<ExternalBalance> {
     this.amount = const Value.absent(),
     this.referenceDate = const Value.absent(),
     this.enteredByUser = const Value.absent(),
+    this.cleanSlate = const Value.absent(),
     this.note = const Value.absent(),
     this.dateTimeModified = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -20931,6 +20973,7 @@ class ExternalBalancesCompanion extends UpdateCompanion<ExternalBalance> {
     required double amount,
     required DateTime referenceDate,
     this.enteredByUser = const Value.absent(),
+    this.cleanSlate = const Value.absent(),
     this.note = const Value.absent(),
     this.dateTimeModified = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -20946,6 +20989,7 @@ class ExternalBalancesCompanion extends UpdateCompanion<ExternalBalance> {
     Expression<double>? amount,
     Expression<DateTime>? referenceDate,
     Expression<bool>? enteredByUser,
+    Expression<bool>? cleanSlate,
     Expression<String>? note,
     Expression<DateTime>? dateTimeModified,
     Expression<int>? rowid,
@@ -20958,6 +21002,7 @@ class ExternalBalancesCompanion extends UpdateCompanion<ExternalBalance> {
       if (amount != null) 'amount': amount,
       if (referenceDate != null) 'reference_date': referenceDate,
       if (enteredByUser != null) 'entered_by_user': enteredByUser,
+      if (cleanSlate != null) 'clean_slate': cleanSlate,
       if (note != null) 'note': note,
       if (dateTimeModified != null) 'date_time_modified': dateTimeModified,
       if (rowid != null) 'rowid': rowid,
@@ -20972,6 +21017,7 @@ class ExternalBalancesCompanion extends UpdateCompanion<ExternalBalance> {
     Value<double>? amount,
     Value<DateTime>? referenceDate,
     Value<bool>? enteredByUser,
+    Value<bool>? cleanSlate,
     Value<String?>? note,
     Value<DateTime?>? dateTimeModified,
     Value<int>? rowid,
@@ -20984,6 +21030,7 @@ class ExternalBalancesCompanion extends UpdateCompanion<ExternalBalance> {
       amount: amount ?? this.amount,
       referenceDate: referenceDate ?? this.referenceDate,
       enteredByUser: enteredByUser ?? this.enteredByUser,
+      cleanSlate: cleanSlate ?? this.cleanSlate,
       note: note ?? this.note,
       dateTimeModified: dateTimeModified ?? this.dateTimeModified,
       rowid: rowid ?? this.rowid,
@@ -21016,6 +21063,9 @@ class ExternalBalancesCompanion extends UpdateCompanion<ExternalBalance> {
     if (enteredByUser.present) {
       map['entered_by_user'] = Variable<bool>(enteredByUser.value);
     }
+    if (cleanSlate.present) {
+      map['clean_slate'] = Variable<bool>(cleanSlate.value);
+    }
     if (note.present) {
       map['note'] = Variable<String>(note.value);
     }
@@ -21038,6 +21088,7 @@ class ExternalBalancesCompanion extends UpdateCompanion<ExternalBalance> {
           ..write('amount: $amount, ')
           ..write('referenceDate: $referenceDate, ')
           ..write('enteredByUser: $enteredByUser, ')
+          ..write('cleanSlate: $cleanSlate, ')
           ..write('note: $note, ')
           ..write('dateTimeModified: $dateTimeModified, ')
           ..write('rowid: $rowid')
@@ -40376,6 +40427,7 @@ typedef $$ExternalBalancesTableCreateCompanionBuilder =
       required double amount,
       required DateTime referenceDate,
       Value<bool> enteredByUser,
+      Value<bool> cleanSlate,
       Value<String?> note,
       Value<DateTime?> dateTimeModified,
       Value<int> rowid,
@@ -40389,6 +40441,7 @@ typedef $$ExternalBalancesTableUpdateCompanionBuilder =
       Value<double> amount,
       Value<DateTime> referenceDate,
       Value<bool> enteredByUser,
+      Value<bool> cleanSlate,
       Value<String?> note,
       Value<DateTime?> dateTimeModified,
       Value<int> rowid,
@@ -40478,6 +40531,11 @@ class $$ExternalBalancesTableFilterComposer
 
   ColumnFilters<bool> get enteredByUser => $composableBuilder(
     column: $table.enteredByUser,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get cleanSlate => $composableBuilder(
+    column: $table.cleanSlate,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -40572,6 +40630,11 @@ class $$ExternalBalancesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get cleanSlate => $composableBuilder(
+    column: $table.cleanSlate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get note => $composableBuilder(
     column: $table.note,
     builder: (column) => ColumnOrderings(column),
@@ -40656,6 +40719,11 @@ class $$ExternalBalancesTableAnnotationComposer
 
   GeneratedColumn<bool> get enteredByUser => $composableBuilder(
     column: $table.enteredByUser,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get cleanSlate => $composableBuilder(
+    column: $table.cleanSlate,
     builder: (column) => column,
   );
 
@@ -40754,6 +40822,7 @@ class $$ExternalBalancesTableTableManager
                 Value<double> amount = const Value.absent(),
                 Value<DateTime> referenceDate = const Value.absent(),
                 Value<bool> enteredByUser = const Value.absent(),
+                Value<bool> cleanSlate = const Value.absent(),
                 Value<String?> note = const Value.absent(),
                 Value<DateTime?> dateTimeModified = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -40765,6 +40834,7 @@ class $$ExternalBalancesTableTableManager
                 amount: amount,
                 referenceDate: referenceDate,
                 enteredByUser: enteredByUser,
+                cleanSlate: cleanSlate,
                 note: note,
                 dateTimeModified: dateTimeModified,
                 rowid: rowid,
@@ -40778,6 +40848,7 @@ class $$ExternalBalancesTableTableManager
                 required double amount,
                 required DateTime referenceDate,
                 Value<bool> enteredByUser = const Value.absent(),
+                Value<bool> cleanSlate = const Value.absent(),
                 Value<String?> note = const Value.absent(),
                 Value<DateTime?> dateTimeModified = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -40789,6 +40860,7 @@ class $$ExternalBalancesTableTableManager
                 amount: amount,
                 referenceDate: referenceDate,
                 enteredByUser: enteredByUser,
+                cleanSlate: cleanSlate,
                 note: note,
                 dateTimeModified: dateTimeModified,
                 rowid: rowid,

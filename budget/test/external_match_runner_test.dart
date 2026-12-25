@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/matching_fixture.dart';
+import 'helpers/slate_fixture.dart';
 
 // The matching engine against the database (docs/features/external-accounts.md §7.4, §5.6, §9):
 // what qualifies as a candidate, writes on change, decisions over matches, the queue's conflicts,
@@ -333,11 +334,11 @@ void main() {
         ExternalDecisionKind.created);
   });
 
-  test("ignore everything before a day moves Match from", () async {
+  test("a clean slate leaves out of the queue what is dated before it", () async {
     await f.notify([MatchingFixture.row(nov(3), -5, "KIOSK"), MatchingFixture.row(dec(3), -7, "KIOSK B")]);
     await f.run();
-    await ignoreBefore(f.db, f.accountPk, dec(1));
-    ReviewQueue queue = await loadReviewQueue(f.db, (await f.db.externalAccountsDao.getAccount(f.accountPk))!);
+    await startAccountOn(f.db, f.accountPk, dec(1));
+    ReviewQueue queue = await loadReviewQueue(f.db, f.account);
     expect(queue.unmatched.map((r) => r.x.counterparty), ["KIOSK B"]);
   });
 

@@ -127,6 +127,8 @@ void main() {
       tester,
       (context) => openStatementUpload(context, account),
     );
+    // The preview compares the rows with the whole account.
+    await settle(tester);
   }
 
   testWidgets(

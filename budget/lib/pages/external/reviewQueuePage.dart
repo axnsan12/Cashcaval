@@ -71,6 +71,9 @@ class ExternalReviewWatch<T> {
             database.externalImports,
             database.transactions,
             database.compositeTransactions,
+            // The clean slate decides which rows wait, and the balances after it which rows it holds.
+            database.externalBalances,
+            database.externalBalanceOffsets,
             ...alsoWatch,
           ]),
         )
@@ -214,10 +217,10 @@ ExternalMatchStates matchStatesOf(ReviewQueue queue) {
   Map<String, ExternalMatchState> states = {};
   Set<String> awaiting = {};
   Set<String> linked = {};
-  DateTime matchFrom = queue.state.account.matchFrom.justDay();
+  Set<String> beforeSlate = queue.balances.reconciler.lines.beforeSlate;
   for (ExternalTransaction x in queue.state.transactions.values) {
     String pk = x.externalTransactionPk;
-    if (x.eventDate.justDay().isBefore(matchFrom)) continue;
+    if (beforeSlate.contains(pk)) continue;
     if (queue.state.isAwaiting(pk)) awaiting.add(pk);
     EffectiveLink? link = queue.state.links[pk];
     if (link != null) linked.add(pk);

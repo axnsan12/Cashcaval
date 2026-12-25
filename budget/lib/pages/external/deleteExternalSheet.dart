@@ -82,7 +82,7 @@ class _DeleteExternalSheetState extends State<DeleteExternalSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (DeletedLineEffect e in plan.effects)
-            _fact(
+            ExternalFact(
               key: ValueKey("external-delete-effect-" + e.row.key),
               icon: e.matches
                   ? externalIcon(Icons.check_circle_outlined, Icons.check_circle_rounded)
@@ -99,7 +99,7 @@ class _DeleteExternalSheetState extends State<DeleteExternalSheet> {
               ].join(" • "),
             ),
           if (plan.returning > 0)
-            _fact(
+            ExternalFact(
               key: const ValueKey("external-delete-returning"),
               icon: externalIcon(Icons.sync_outlined, Icons.sync_rounded),
               color: externalSecondaryText(context),
@@ -134,25 +134,6 @@ class _DeleteExternalSheetState extends State<DeleteExternalSheet> {
       ),
     );
   }
-
-  Widget _fact({
-    required Key key,
-    required IconData icon,
-    required Color color,
-    required String text,
-  }) =>
-      Padding(
-        key: key,
-        padding: const EdgeInsetsDirectional.only(bottom: 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: MediaQuery.textScalerOf(context).scale(20), color: color),
-            SizedBox(width: 10),
-            Expanded(child: TextFont(text: text, fontSize: 15, maxLines: 6)),
-          ],
-        ),
-      );
 
   Widget _entriesChoice(BuildContext context) {
     DeletedLink first = plan.links.first;

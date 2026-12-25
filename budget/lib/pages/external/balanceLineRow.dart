@@ -1,15 +1,19 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/recordBalanceSheet.dart';
+import 'package:budget/pages/external/reviewActions.dart' show runReviewAction;
 import 'package:budget/pages/external/shownBalancePage.dart';
 import 'package:budget/pages/external/typedTransactionSheet.dart' show openInsertTransaction;
+import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/linkState.dart' show confirmedByCompleteSource;
+import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAccount;
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/typedRows.dart' show missingFrom;
 import 'package:budget/widgets/balanceCheckCard.dart';
@@ -30,12 +34,46 @@ import 'package:flutter/material.dart';
 Color balanceLineColor(BuildContext context, BalanceLineStatus status) => switch (status) {
       BalanceLineStatus.matches => getColor(context, "incomeAmount"),
       BalanceLineStatus.differs => getColor(context, "expenseAmount"),
+      BalanceLineStatus.start => slateBlue(context),
       _ => externalSecondaryText(context),
     };
 
+// The color of the clean slate that applies.
+Color slateBlue(BuildContext context) => Theme.of(context).brightness == Brightness.dark
+    ? const Color(0xFF7FB2F5)
+    : const Color(0xFF2B6CC4);
+
+// "Correction −12.50", or "No correction" when Cashcaval was at the clean slate's balance by itself.
+String slateCorrectionText(BuildContext context, BalanceCheckData data, BalanceLine line) {
+  double correction = data.corrections[line.row.key] ?? 0;
+  return correction == 0
+      ? "slate-no-correction".tr()
+      : "slate-correction".tr(args: [
+          externalAmountText(context, correction, account: data.account, symbol: false),
+        ]);
+}
+
+// What the line of a clean slate says: "Correction −12.50", "As in Cashcaval", "Worked back • from Nov 30", and
+// for one that a newer one replaces "Not in use • no correction".
+String _slateText(BuildContext context, BalanceCheckData data, BalanceLine line) => [
+      if (line.status == BalanceLineStatus.before) "slate-not-in-use".tr(),
+      if (line.row.startOnly && line.workedBackFrom != null) ...[
+        "slate-worked-back".tr(),
+        "slate-worked-back-from".tr(args: [balanceDayText(line.workedBackFrom!.time)]),
+      ] else if (line.row.startOnly)
+        "external-home-no-balance".tr()
+      else ...[
+        if (line.row.ofCashcaval) "slate-as-in-cashcaval".tr(),
+        if (!line.row.ofCashcaval || data.corrections[line.row.key] != 0)
+          slateCorrectionText(context, data, line),
+      ],
+    ].join(" • ");
+
 // Returns the status of a line in a few words: "Matches • 3 transactions • since Nov 30",
 // "−9.50 • 2 transactions • since Dec 13".
-String balanceLineStatusText(BuildContext context, ExternalAccount account, BalanceLine line) {
+String balanceLineStatusText(BuildContext context, BalanceCheckData data, BalanceLine line) {
+  if (line.row.cleanSlate) return _slateText(context, data, line);
+  ExternalAccount account = data.account;
   int count = line.rows.length;
   String transactions = count == 0
       ? "balance-line-transactions-none".tr()
@@ -70,10 +108,18 @@ String balanceLineStatusText(BuildContext context, ExternalAccount account, Bala
               ])
             : transactions,
       ],
-    BalanceLineStatus.before => ["balance-line-before".tr()],
+    BalanceLineStatus.start || BalanceLineStatus.before => ["balance-line-before".tr()],
   }
       .join(" • ");
 }
+
+// The time of a line within its day: "9:30", "end of day", or "start of day" for a clean slate that holds
+// nothing of its day.
+String balanceLineTimeText(BalanceRowInput row) => row.wholeDay || row.endOfItsDay
+    ? "balance-line-end-of-day".tr()
+    : row.startOfDay
+        ? "balance-line-start-of-day".tr()
+        : getWordedTime(null, row.time);
 
 // Who reported a balance: "You", or the name on the source's badge, such as "Bank" or "PDF".
 String balanceSourceName(BalanceCheckData data, BalanceRowInput row) {
@@ -117,7 +163,9 @@ class BalanceLineRow extends StatelessWidget {
       BalanceLineStatus.differs => externalIcon(Icons.cancel_outlined, Icons.cancel_rounded),
       BalanceLineStatus.unchecked =>
         externalIcon(Icons.remove_circle_outlined, Icons.remove_circle_rounded),
-      BalanceLineStatus.before => null,
+      BalanceLineStatus.start => externalIcon(Icons.flag_outlined, Icons.flag_rounded),
+      BalanceLineStatus.before =>
+        line.row.cleanSlate ? externalIcon(Icons.flag_outlined, Icons.flag_rounded) : null,
     };
     // Both rows of text have a set height, so every line is as tall as the next, whatever it says.
     return Opacity(
@@ -151,18 +199,20 @@ class BalanceLineRow extends StatelessWidget {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   TextFont(
-                                    text: "balance-line".tr(),
+                                    text: line.row.cleanSlate
+                                        ? "clean-slate".tr()
+                                        : "balance-line".tr(),
                                     fontSize: 14,
                                     fontWeight: FontWeight.bold,
                                     maxLines: 1,
                                   ),
                                   SizedBox(width: 6),
-                                  balanceSourceBadge(data, line.row),
-                                  SizedBox(width: 6),
+                                  if (!line.row.cleanSlate) ...[
+                                    balanceSourceBadge(data, line.row),
+                                    SizedBox(width: 6),
+                                  ],
                                   TextFont(
-                                    text: line.row.wholeDay
-                                        ? "balance-line-end-of-day".tr()
-                                        : getWordedTime(null, line.time),
+                                    text: balanceLineTimeText(line.row),
                                     fontSize: 12.5,
                                     maxLines: 1,
                                     textColor: externalSecondaryText(context),
@@ -193,7 +243,7 @@ class BalanceLineRow extends StatelessWidget {
                       child: _oneLine(
                         TextFont(
                           key: const ValueKey("balance-line-status"),
-                          text: balanceLineStatusText(context, data.account, line),
+                          text: balanceLineStatusText(context, data, line),
                           fontSize: 13,
                           maxLines: 1,
                         ),
@@ -316,6 +366,15 @@ class BalanceLineSheet extends StatelessWidget {
               ),
             ),
           ],
+          SettingsContainer(
+            key: const ValueKey("balance-line-slate"),
+            title: "slate-from-here".tr(),
+            icon: externalIcon(Icons.flag_outlined, Icons.flag_rounded),
+            onTap: () => leaveTo(
+              context,
+              () => openCleanSlateSheet(page, account, from: line.row),
+            ),
+          ),
         ],
       ),
     );
@@ -363,7 +422,7 @@ class BalanceLineSheet extends StatelessWidget {
               context,
               line.status == BalanceLineStatus.before
                   ? "balance-line-before".tr()
-                  : "balance-line-first".tr(args: [balanceDayText(account.matchFrom)]),
+                  : "balance-line-first".tr(),
             ),
           ],
         ),
@@ -379,7 +438,9 @@ class BalanceLineSheet extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           total(
-            balanceWhenText(previous.row) + " · " + balanceSourceName(data, previous.row),
+            previous.row.cleanSlate
+                ? slateWhenText(previous.row) + " · " + "clean-slate".tr()
+                : balanceWhenText(previous.row) + " · " + balanceSourceName(data, previous.row),
             previous.balance,
           ),
           if (rest.isNotEmpty)
@@ -423,7 +484,9 @@ class BalanceLineSheet extends StatelessWidget {
               fontSize: 14,
               fontWeight: FontWeight.bold,
               textColor: color,
-            ),
+            )
+          else if (previous.row.startOnly)
+            _note(context, "slate-worked-back-note".tr()),
         ],
       ),
     );
@@ -479,6 +542,25 @@ class BalanceLineSheet extends StatelessWidget {
               .tr(),
           "balance-shown-title".tr(),
           () => openShownBalancePage(page, account),
+        );
+      case BalanceLineCauseKind.slateOff:
+        BalanceRowInput slate = line.previous!.row;
+        return card(
+          "slate-off".tr(args: [
+            externalAmountText(context, -line.gap, account: account),
+            balanceDayText(slate.time),
+          ]),
+          "slate-correct".tr(),
+          () => runReviewAction(() async {
+            await database.externalAccountsDao.saveSlate(
+              balancePk: slate.key,
+              accountPk: account.externalAccountPk,
+              type: slate.type,
+              amount: slate.amount - line.gap,
+              referenceDate: slate.referenceDate,
+            );
+            await runMatchingForAccount(database, account.externalAccountPk);
+          }),
         );
     }
   }

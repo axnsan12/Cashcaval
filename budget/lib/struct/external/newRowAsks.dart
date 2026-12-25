@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/external/cleanSlates.dart' show rowsBeforeSlate;
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAccount;
 import 'package:budget/struct/external/statementRates.dart' show linkOf;
@@ -122,6 +123,8 @@ class NewRowAsks {
     if (await db.externalAccountsDao.decisionOf(pk) != null || await linkOf(db, pk) != null) {
       return null;
     }
+    // The user left the rows before the clean slate for later.
+    if ((await rowsBeforeSlate(db, account)).contains(pk)) return null;
     ExternalDraft? draft = await draftFromExternal(db, pk);
     if (draft == null) return null;
     Future<TransactionCategory?> category(String? pk) async =>

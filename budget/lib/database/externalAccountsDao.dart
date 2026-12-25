@@ -5,6 +5,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/geminiReconcileDiagnostics.dart' show reconcileAttempts;
 import 'package:budget/struct/external/geminiSuggestionStore.dart' show geminiSuggestionStore;
 import 'package:budget/struct/external/reconcile.dart' show defaultOffsetAppliesTo;
+import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/external/statementPasswords.dart' show statementPasswords;
 import 'package:drift/drift.dart';
 
@@ -101,7 +102,8 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
   Future<ExternalAccount?> accountOfWallet(String walletPk) =>
       watchAccountOfWallet(walletPk).first;
 
-  // Creates an external account for a wallet, in the wallet's currency, after the existing ones.
+  // Creates an external account for a wallet, in the wallet's currency, after the existing ones. The checks
+  // and the review start at `matchFrom`, from a clean slate without a balance.
   Future<ExternalAccount> createAccount({
     required String walletPk,
     required String currency,
@@ -132,6 +134,12 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
       dateTimeModified: Value(DateTime.now()),
     );
     String pk = (await into(externalAccounts).insertReturning(row)).externalAccountPk;
+    await saveSlate(
+      balancePk: firstSlateKey(pk),
+      accountPk: pk,
+      type: ExternalBalanceType.other,
+      referenceDate: matchFrom,
+    );
     return (await getAccount(pk))!;
   }
 
@@ -656,15 +664,71 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
     );
   }
 
+  // Saves a clean slate (§7.9.5): a new one, or other values for `balancePk`. The type says how `amount`
+  // reads; one of the type `other` has none. A clean slate with a balance replaces the ones without a balance
+  // that are dated after it. The match run then writes its balance correction. Returns the clean slate's key.
+  Future<String> saveSlate({
+    String? balancePk,
+    required String accountPk,
+    required ExternalBalanceType type,
+    double amount = 0,
+    required DateTime referenceDate,
+  }) async {
+    String pk = balancePk ?? uuid.v4();
+    await transaction(() async {
+      await into(externalBalances).insertOnConflictUpdate(
+        ExternalBalancesCompanion.insert(
+          externalBalancePk: Value(pk),
+          externalAccountFk: accountPk,
+          externalSourceFk: const Value(null),
+          type: type,
+          amount: amount,
+          referenceDate: referenceDate,
+          enteredByUser: const Value(true),
+          cleanSlate: const Value(true),
+          dateTimeModified: Value(DateTime.now()),
+        ),
+      );
+      if (type == ExternalBalanceType.other) return;
+      for (ExternalBalance start in await (select(externalBalances)
+            ..where((b) =>
+                b.externalAccountFk.equals(accountPk) &
+                b.cleanSlate.equals(true) &
+                b.type.equalsValue(ExternalBalanceType.other) &
+                b.referenceDate.isBiggerThanValue(referenceDate) &
+                b.externalBalancePk.equals(pk).not()))
+          .get()) {
+        await _deleteBalance(start.externalBalancePk);
+      }
+    });
+    return pk;
+  }
+
+  // Deletes a clean slate and its balance correction, each with a delete log.
+  Future<void> deleteSlate(String balancePk) => transaction(() async {
+        await _deleteBalance(balancePk);
+        await db.deleteTransaction(correctionKey(balancePk), keepSlate: true);
+      });
+
+  // Deletes the clean slates whose balance corrections are among `transactionPks`. A clean slate and its
+  // correction belong together, whichever of them the user deletes.
+  Future<void> deleteSlatesOfCorrections(Iterable<String> transactionPks) async {
+    for (String pk in transactionPks.where(isSlateCorrection)) {
+      String slate = slateOfCorrection(pk);
+      if (await getBalance(slate) != null) await _deleteBalance(slate);
+    }
+  }
+
+  Future<void> _deleteBalance(String balancePk) async {
+    await db.createDeleteLog(DeleteLogType.ExternalBalance, balancePk);
+    await (delete(externalBalances)..where((b) => b.externalBalancePk.equals(balancePk))).go();
+  }
+
   // Deletes one of the user's readings with a delete log. Balances that sources reported stay.
   Future<void> deleteReading(String balancePk) async {
     ExternalBalance? reading = await getBalance(balancePk);
     if (reading == null || !reading.enteredByUser) return;
-    await transaction(() async {
-      await db.createDeleteLog(DeleteLogType.ExternalBalance, balancePk);
-      await (delete(externalBalances)..where((b) => b.externalBalancePk.equals(balancePk)))
-          .go();
-    });
+    await transaction(() => _deleteBalance(balancePk));
   }
 
   // Emits the account's offsets: the limit history, the newest first.
@@ -722,10 +786,12 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
               externalSources.kind.equalsValue(ExternalSourceKind.manual).not()),
       externalTransactions: await count(externalTransactions,
           externalTransactions.externalAccountFk.equals(accountPk)),
+      // The balances that the user entered. A clean slate without a balance holds none.
       readings: await count(
           externalBalances,
           externalBalances.externalAccountFk.equals(accountPk) &
-              externalBalances.enteredByUser.equals(true)),
+              externalBalances.enteredByUser.equals(true) &
+              externalBalances.type.equalsValue(ExternalBalanceType.other).not()),
       offsets: await count(externalBalanceOffsets,
           externalBalanceOffsets.externalAccountFk.equals(accountPk)),
       createdTransactions: await count(

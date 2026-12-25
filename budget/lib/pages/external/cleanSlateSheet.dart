@@ -1,0 +1,658 @@
+import 'package:budget/colors.dart';
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart';
+import 'package:budget/pages/external/balanceLineRow.dart'
+    show ExternalCardFill, balanceLineTimeText, slateBlue;
+import 'package:budget/pages/external/externalAccountCards.dart';
+import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/recordBalanceSheet.dart';
+import 'package:budget/pages/external/reviewActions.dart' show reviewSnackbar, runReviewAction;
+import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/cleanSlates.dart';
+import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAccount;
+import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/slateKeys.dart';
+import 'package:budget/widgets/balanceCheckCard.dart';
+import 'package:budget/widgets/button.dart';
+import 'package:budget/widgets/framework/popupFramework.dart';
+import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/tappable.dart';
+import 'package:budget/widgets/textInput.dart';
+import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/showDatePicker.dart';
+import 'package:budget/widgets/util/showTimePicker.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+
+// Clean slates (docs/features/external-accounts.md §5.11): the sheet that sets one or changes it (EA-51,
+// EA-57 and EA-61), and the sheet that asks before one is deleted (EA-54).
+
+// Opens the clean slate sheet of an account: for a new clean slate, for `editing` to change or delete it, or
+// for the balance of a line (`from`). With `startOf`, it offers to start at that day without a balance.
+// Returns whether something was saved or deleted.
+Future<bool> openCleanSlateSheet(
+  BuildContext context,
+  ExternalAccount account, {
+  String? editing,
+  BalanceRowInput? from,
+  DateTime? startOf,
+}) async {
+  ExternalAccount current =
+      await database.externalAccountsDao.getAccount(account.externalAccountPk) ?? account;
+  BalanceCheckData data = await loadBalanceCheck(database, current);
+  BalanceRowInput? slate = editing == null
+      ? null
+      : data.input.balances.where((b) => b.key == editing && b.cleanSlate).firstOrNull;
+  if (!context.mounted || (editing != null && slate == null)) return false;
+  dynamic result = await openBottomSheet(
+    context,
+    fullSnap: true,
+    popupWithKeyboard: true,
+    CleanSlateSheet(data: data, editing: slate, from: from, startOf: startOf),
+  );
+  if (result == CleanSlateSheet.delete && context.mounted) {
+    return openDeleteCleanSlate(context, data, slate!);
+  }
+  if (result is! BalanceRowInput) return false;
+  await runReviewAction(() async {
+    await database.externalAccountsDao.saveSlate(
+      balancePk: slate?.key,
+      accountPk: current.externalAccountPk,
+      type: result.type,
+      amount: result.amount,
+      referenceDate: result.referenceDate,
+    );
+    await runMatchingForAccount(database, current.externalAccountPk);
+  });
+  return true;
+}
+
+// Opens the clean slate that a balance correction belongs to. Returns whether there is one: a correction
+// whose account was unlinked is an ordinary transaction.
+Future<bool> openSlateOfCorrection(BuildContext context, String transactionPk) async {
+  if (!isSlateCorrection(transactionPk)) return false;
+  ExternalBalance? slate =
+      await database.externalAccountsDao.getBalance(slateOfCorrection(transactionPk));
+  ExternalAccount? account = slate == null
+      ? null
+      : await database.externalAccountsDao.getAccount(slate.externalAccountFk);
+  if (account == null || !context.mounted) return false;
+  await openCleanSlateSheet(context, account, editing: slate!.externalBalancePk);
+  return true;
+}
+
+// Asks before a clean slate is deleted, and deletes it with its balance correction. Returns whether it did.
+Future<bool> openDeleteCleanSlate(
+  BuildContext context,
+  BalanceCheckData data,
+  BalanceRowInput slate,
+) async {
+  dynamic confirmed = await openBottomSheet(
+    context,
+    fullSnap: true,
+    DeleteCleanSlateSheet(data: data, slate: slate),
+  );
+  if (confirmed != true) return false;
+  await runReviewAction(() async {
+    await database.externalAccountsDao.deleteSlate(slate.key);
+    await runMatchingForAccount(database, data.account.externalAccountPk);
+    reviewSnackbar(
+      "slate-deleted".tr(),
+      description: slateWhenText(slate),
+      icon: externalIcon(Icons.flag_outlined, Icons.flag_rounded),
+    );
+  });
+  return true;
+}
+
+// "Dec 14, 9:30", or "Dec 12 • end of day".
+String slateWhenText(BalanceRowInput slate) => slate.endOfItsDay || slate.startOfDay || slate.wholeDay
+    ? balanceDayText(slate.time) + " • " + balanceLineTimeText(slate)
+    : externalDayAndTime(slate.time);
+
+String externalDayAndTime(DateTime time) => balanceDayText(time) + ", " + getWordedTime(null, time);
+
+// The name of the Cashcaval account that an external account mirrors.
+Future<String> _walletName(ExternalAccount account) async =>
+    (await database.getWalletInstanceOrNull(account.walletFk))?.name ?? "";
+
+// Where the balance of a clean slate comes from.
+enum SlateBalance { typed, cashcaval, line, none }
+
+// The clean slate sheet. For now it asks for the value that the bank's app shows. For an earlier day it
+// offers what Cashcaval held then, or another amount. It says what follows before it saves: the balance
+// correction, and what is left alone. Pops the clean slate to save, or `delete`.
+class CleanSlateSheet extends StatefulWidget {
+  const CleanSlateSheet({required this.data, this.editing, this.from, this.startOf, super.key});
+
+  static const String delete = "delete";
+
+  final BalanceCheckData data;
+  // The clean slate to change. Null for a new one.
+  final BalanceRowInput? editing;
+  // The balance to take over.
+  final BalanceRowInput? from;
+  // The day that a clean slate without a balance starts with.
+  final DateTime? startOf;
+
+  @override
+  State<CleanSlateSheet> createState() => _CleanSlateSheetState();
+}
+
+class _CleanSlateSheetState extends State<CleanSlateSheet> {
+  late DateTime time;
+  late SlateBalance balance;
+  // Whether a typed value is what the app shows, for an account whose app adds an amount to the balance.
+  late bool asShown;
+  late final TextEditingController amount;
+  late final Future<String> wallet = _walletName(account);
+
+  BalanceCheckData get data => widget.data;
+  ExternalAccount get account => data.account;
+  ShownBalance get shown => data.input.shown;
+  int get decimals => data.input.decimals;
+
+  bool get converts =>
+      shown.mode != ExternalShownBalanceMode.balance && shown.isShownType(ExternalBalanceType.reading);
+
+  static DateTime _thisMinute() {
+    DateTime now = DateTime.now();
+    return DateTime(now.year, now.month, now.day, now.hour, now.minute);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    BalanceRowInput? known = widget.editing ?? widget.from;
+    asShown = converts && known?.type != ExternalBalanceType.closingBooked;
+    time = known?.referenceDate ?? widget.startOf ?? _thisMinute();
+    if (widget.from?.wholeDay ?? false) time = slateEndOf(time);
+    balance = widget.from != null
+        ? SlateBalance.line
+        : switch (known?.type) {
+            ExternalBalanceType.other => SlateBalance.none,
+            ExternalBalanceType.cashcaval => SlateBalance.cashcaval,
+            ExternalBalanceType.reading || ExternalBalanceType.closingBooked => SlateBalance.typed,
+            null => widget.startOf == null ? SlateBalance.typed : SlateBalance.none,
+            _ => SlateBalance.line,
+          };
+    amount = TextEditingController(
+      text: balance == SlateBalance.typed && known != null
+          ? known.amount.toStringAsFixed(decimals)
+          : "",
+    );
+  }
+
+  @override
+  void dispose() {
+    amount.dispose();
+    super.dispose();
+  }
+
+  bool get today => time.justDay() == DateTime.now().justDay();
+  // The start of a day without a balance belongs to nothing of that day.
+  bool get wholeDay => time == slateEndOf(time) || time == time.justDay();
+  // Whether the day offers a choice of balances. For now, only the bank's own value makes sense.
+  bool get choosable =>
+      balance != SlateBalance.line &&
+      (!today || balance != SlateBalance.typed || widget.editing != null);
+
+  // What the Cashcaval account held at the time, without the correction that this clean slate wrote itself.
+  double get cashcavalThen {
+    double own = widget.editing == null ? 0 : data.corrections[widget.editing!.key] ?? 0;
+    return data.reconciler.cashcavalAt(time) - own;
+  }
+
+  // The clean slate that the form describes, or null while its amount is missing.
+  BalanceRowInput? get slate {
+    BalanceRowInput row(ExternalBalanceType type, double amount, {DateTime? at}) => BalanceRowInput(
+          key: widget.editing?.key ?? "new-slate",
+          type: type,
+          amount: amount,
+          referenceDate: at ?? time,
+          enteredByUser: true,
+          cleanSlate: true,
+        );
+    switch (balance) {
+      case SlateBalance.none:
+        return row(ExternalBalanceType.other, 0, at: time.justDay());
+      case SlateBalance.cashcaval:
+        return row(ExternalBalanceType.cashcaval, cashcavalThen);
+      case SlateBalance.line:
+        BalanceRowInput known = widget.from ?? widget.editing!;
+        return row(known.type, known.amount);
+      case SlateBalance.typed:
+        double? value = parseTypedAmount(amount.text);
+        if (value == null) return null;
+        // What the bank gave for the end of a day, such as on a statement, and never what the app shows.
+        if (!today && wholeDay && !(converts && asShown)) {
+          return row(ExternalBalanceType.closingBooked, value);
+        }
+        return row(ExternalBalanceType.reading,
+            converts && !asShown ? value + shown.offsetAt(time) : value);
+    }
+  }
+
+  // Sets the time, no later than now. For another day than today the balance starts as Cashcaval's own.
+  void setTime(DateTime picked) {
+    DateTime now = _thisMinute();
+    bool sameDay = picked.justDay() == time.justDay();
+    setState(() {
+      time = picked.isAfter(now) ? now : picked;
+      if (sameDay || balance == SlateBalance.line || amount.text.trim().isNotEmpty) return;
+      if (today) {
+        balance = SlateBalance.typed;
+        asShown = converts;
+      } else if (balance == SlateBalance.typed) {
+        balance = SlateBalance.cashcaval;
+      }
+    });
+    _grow();
+  }
+
+  Future<void> pickDay() async {
+    DateTime? picked = await showCustomDatePicker(context, time);
+    if (picked == null || !mounted || picked.justDay() == time.justDay()) return;
+    setTime(slateTimeOn(picked));
+  }
+
+  Future<void> pickTime() async {
+    TimeOfDay? picked = await showCustomTimePicker(
+      context,
+      wholeDay ? const TimeOfDay(hour: 12, minute: 0) : TimeOfDay.fromDateTime(time),
+      skipLabel: today ? null : "slate-end-of-day".tr(),
+      onSkip: today ? null : () => setTime(slateEndOf(time)),
+    );
+    if (picked == null || !mounted) return;
+    setTime(DateTime(time.year, time.month, time.day, picked.hour, picked.minute));
+  }
+
+  void choose(SlateBalance picked) {
+    setState(() {
+      balance = picked;
+      if (picked != SlateBalance.none && time == time.justDay()) time = slateTimeOn(time);
+      // An amount for an earlier day comes from a statement or a message, not from today's app.
+      if (picked == SlateBalance.typed && !today) asShown = false;
+    });
+    _grow();
+  }
+
+  // Lets the sheet follow the height of the form.
+  void _grow() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) bottomSheetControllerGlobal.snapToExtent(0);
+      });
+
+  void save() {
+    if (slate case BalanceRowInput row) popRoute(context, row);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    BalanceRowInput? row = slate;
+    bool editing = widget.editing != null;
+    bool fixed = balance == SlateBalance.line;
+    return PopupFramework(
+      title: "clean-slate".tr(),
+      subtitle: account.name,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ExternalSheetChip(
+                key: const ValueKey("slate-date"),
+                icon: externalIcon(Icons.calendar_today_outlined, Icons.calendar_today_rounded),
+                label: balanceDayText(time),
+                onTap: fixed ? null : pickDay,
+              ),
+              // A clean slate without a balance starts with its day.
+              if (balance != SlateBalance.none)
+                ExternalSheetChip(
+                  key: const ValueKey("slate-time"),
+                  icon: externalIcon(Icons.schedule_outlined, Icons.schedule_rounded),
+                  label: wholeDay ? "balance-line-end-of-day".tr() : getWordedTime(null, time),
+                  onTap: fixed ? null : pickTime,
+                ),
+              if (converts && balance == SlateBalance.typed)
+                ExternalSheetChip(
+                  key: const ValueKey("slate-shown-as"),
+                  icon: externalIcon(Icons.swap_horiz_outlined, Icons.swap_horiz_rounded),
+                  label: !asShown
+                      ? "balance-shown-as-balance".tr()
+                      : shown.mode == ExternalShownBalanceMode.availableCredit
+                          ? "balance-shown-as-available".tr()
+                          : "balance-shown-as-plus".tr(),
+                  onTap: () => setState(() => asShown = !asShown),
+                ),
+            ],
+          ),
+          SizedBox(height: 10),
+          if (choosable) ...[
+            SlateChoice(
+              key: const ValueKey("slate-as-in-cashcaval"),
+              selected: balance == SlateBalance.cashcaval,
+              text: balanceMoney(context, account, cashcavalThen),
+              detail: "slate-as-in-cashcaval".tr(),
+              onTap: () => choose(SlateBalance.cashcaval),
+            ),
+            SlateChoice(
+              key: const ValueKey("slate-another-amount"),
+              selected: balance == SlateBalance.typed,
+              text: "slate-another-amount".tr(),
+              onTap: () => choose(SlateBalance.typed),
+            ),
+            if (widget.startOf != null || widget.editing?.startOnly == true)
+              SlateChoice(
+                key: const ValueKey("slate-no-balance"),
+                selected: balance == SlateBalance.none,
+                text: "slate-no-balance".tr(),
+                onTap: () => choose(SlateBalance.none),
+              ),
+          ],
+          if (balance == SlateBalance.typed) ...[
+            SizedBox(height: choosable ? 6 : 0),
+            TextInput(
+              key: const ValueKey("slate-amount"),
+              labelText: !converts || !asShown
+                  ? (today ? "balance-field-balance" : "balance-line").tr()
+                  : shown.mode == ExternalShownBalanceMode.availableCredit
+                      ? "balance-field-available".tr()
+                      : "balance-field-plus".tr(),
+              controller: amount,
+              autoFocus: !editing && !choosable,
+              padding: EdgeInsetsDirectional.zero,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+              onChanged: (_) {
+                setState(() {});
+                _grow();
+              },
+              onSubmitted: (_) => save(),
+            ),
+          ],
+          if (row != null) ...[
+            SizedBox(height: 12),
+            FutureBuilder<String>(
+              future: wallet,
+              builder: (context, name) => SlateEffects(
+                data: data,
+                slate: row,
+                editing: widget.editing?.key,
+                wallet: name.data ?? "",
+              ),
+            ),
+          ],
+          SizedBox(height: 14),
+          ExternalButtonRow(
+            children: [
+              if (editing)
+                Button(
+                  key: const ValueKey("slate-delete"),
+                  label: "delete".tr(),
+                  expandedLayout: true,
+                  color: Theme.of(context).colorScheme.errorContainer,
+                  textColor: Theme.of(context).colorScheme.onErrorContainer,
+                  onTap: () => popRoute(context, CleanSlateSheet.delete),
+                )
+              else
+                Button(
+                  key: const ValueKey("slate-cancel"),
+                  label: "cancel".tr(),
+                  expandedLayout: true,
+                  color: Theme.of(context).colorScheme.secondaryContainer,
+                  textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+                  onTap: () => popRoute(context),
+                ),
+              Button(
+                key: const ValueKey("slate-save"),
+                label: (editing ? "save" : "slate-set").tr(),
+                expandedLayout: true,
+                disabled: row == null,
+                onTap: save,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// One way to give a clean slate its balance.
+class SlateChoice extends StatelessWidget {
+  const SlateChoice({
+    required this.selected,
+    required this.text,
+    this.detail,
+    required this.onTap,
+    super.key,
+  });
+
+  final bool selected;
+  final String text;
+  final String? detail;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tappable(
+      color: Colors.transparent,
+      borderRadius: 12,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 4, vertical: 8),
+        child: Row(
+          children: [
+            Icon(
+              selected
+                  ? externalIcon(Icons.radio_button_checked_outlined, Icons.radio_button_checked_rounded)
+                  : externalIcon(
+                      Icons.radio_button_unchecked_outlined, Icons.radio_button_unchecked_rounded),
+              size: MediaQuery.textScalerOf(context).scale(20),
+              color: selected
+                  ? Theme.of(context).colorScheme.primary
+                  : externalSecondaryText(context),
+            ),
+            SizedBox(width: 12),
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextFont(text: text, fontSize: 16, maxLines: 2),
+                  if (detail != null)
+                    TextFont(
+                      text: detail!,
+                      fontSize: 13,
+                      maxLines: 2,
+                      textColor: externalSecondaryText(context),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// What a clean slate does, before it is saved: its balance when the typed value isn't it, the balance
+// correction with the account's balance before and after, what it leaves alone, and what is checked from it on.
+class SlateEffects extends StatelessWidget {
+  const SlateEffects({
+    required this.data,
+    required this.slate,
+    this.editing,
+    required this.wallet,
+    super.key,
+  });
+
+  final BalanceCheckData data;
+  final BalanceRowInput slate;
+  final String? editing;
+  // The name of the Cashcaval account.
+  final String wallet;
+
+  @override
+  Widget build(BuildContext context) {
+    ExternalAccount account = data.account;
+    SlateOutcome outcome = previewSlate(data, slate, editing: editing);
+    double balance = data.input.shown.balanceOf(slate);
+    bool applies = outcome.slate?.row.key == slate.key;
+    String money(double value) => balanceMoney(context, account, value);
+    return ExternalCardFill(
+      key: const ValueKey("slate-effects"),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!slate.startOnly) ...[
+            if (balance != slate.amount)
+              BalanceValueRow(label: "balance-line".tr(), value: money(balance)),
+            BalanceValueRow(
+              key: const ValueKey("slate-effect-correction"),
+              label: "slate-correction-in".tr(args: [wallet]),
+              value: outcome.correction == 0
+                  ? "–"
+                  : externalAmountText(context, outcome.correction, account: account),
+              bold: outcome.correction != 0,
+            ),
+            if (data.reconciler.minorOf(outcome.accountAfter - outcome.accountBefore) != 0)
+              BalanceValueRow(
+                key: const ValueKey("slate-effect-account"),
+                label: wallet,
+                valueShare: 0.7,
+                value: money(outcome.accountBefore) + " → " + money(outcome.accountAfter),
+              ),
+          ],
+          if (!applies && outcome.slate != null)
+            ExternalFact(
+              key: const ValueKey("slate-effect-newer"),
+              icon: externalIcon(Icons.flag_outlined, Icons.flag_rounded),
+              color: externalSecondaryText(context),
+              text: "slate-stays-in-use".tr(args: [balanceDayText(outcome.slate!.time)]),
+            )
+          else ...[
+            if (!outcome.leftAlone.isEmpty)
+              _workFact(context, "slate-effect-left", "slate-left-alone", outcome.leftAlone),
+            if (!outcome.back.isEmpty)
+              _workFact(context, "slate-effect-back", "slate-comes-back", outcome.back),
+          ],
+          if (applies && (outcome.checkedRows > 0 || outcome.checkedBalances > 0))
+            ExternalFact(
+              key: const ValueKey("slate-effect-checked"),
+              icon: externalIcon(Icons.fact_check_outlined, Icons.fact_check_rounded),
+              color: outcome.checkedDiffering > 0
+                  ? getColor(context, "warningOrange")
+                  : slateBlue(context),
+              text: [
+                "slate-checked".tr(),
+                if (outcome.checkedBalances > 0)
+                  externalCount("slate-balances", outcome.checkedBalances),
+                if (outcome.checkedRows > 0)
+                  externalCount("balance-line-transactions", outcome.checkedRows),
+                if (outcome.checkedDiffering > 0)
+                  externalCount("balance-lines-off", outcome.checkedDiffering),
+              ].join(" • "),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// What a change of the clean slates leaves alone or brings back: "Left alone • 2 to review • 1 balance
+// doesn't match".
+Widget _workFact(BuildContext context, String key, String label, SlateWork work) => ExternalFact(
+      key: ValueKey(key),
+      icon: externalIcon(Icons.inventory_2_outlined, Icons.inventory_2_rounded),
+      color: externalSecondaryText(context),
+      text: [
+        label.tr(),
+        if (work.toReview > 0) externalCount("review-count", work.toReview),
+        if (work.differing > 0) externalCount("balance-lines-off", work.differing),
+      ].join(" • "),
+    );
+
+// Asks before a clean slate is deleted (EA-54): what happens to the account, which clean slate applies then,
+// and what comes back to the review.
+class DeleteCleanSlateSheet extends StatelessWidget {
+  const DeleteCleanSlateSheet({required this.data, required this.slate, super.key});
+
+  final BalanceCheckData data;
+  final BalanceRowInput slate;
+
+  @override
+  Widget build(BuildContext context) {
+    ExternalAccount account = data.account;
+    SlateOutcome outcome = previewSlateDelete(data, slate.key);
+    bool applied = data.reconciler.lines.slate?.row.key == slate.key;
+    Color grey = externalSecondaryText(context);
+    String money(double value) => balanceMoney(context, account, value);
+    return PopupFramework(
+      title: "slate-delete-title".tr(),
+      subtitle: [
+        slateWhenText(slate),
+        if (!slate.startOnly) money(data.input.shown.balanceOf(slate)),
+      ].join(" · "),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (outcome.correction != 0)
+            FutureBuilder<String>(
+              future: _walletName(account),
+              builder: (context, name) => ExternalFact(
+                key: const ValueKey("slate-delete-correction"),
+                icon: externalIcon(Icons.balance_outlined, Icons.balance_rounded),
+                color: grey,
+                text: [
+                  "slate-correction-goes".tr(args: [
+                    externalAmountText(context, outcome.correction, account: account),
+                  ]),
+                  if (data.reconciler.minorOf(outcome.accountAfter - outcome.accountBefore) != 0)
+                    (name.data ?? "") +
+                        " " +
+                        money(outcome.accountBefore) +
+                        " → " +
+                        money(outcome.accountAfter),
+                ].join(" • "),
+              ),
+            ),
+          if (applied)
+            ExternalFact(
+              key: const ValueKey("slate-delete-next"),
+              icon: externalIcon(Icons.flag_outlined, Icons.flag_rounded),
+              color: outcome.slate == null ? grey : slateBlue(context),
+              text: outcome.slate == null
+                  ? "slate-none-left".tr()
+                  : "slate-applies-again".tr(args: [balanceDayText(outcome.slate!.time)]),
+            ),
+          if (!outcome.back.isEmpty)
+            _workFact(context, "slate-delete-back", "slate-comes-back", outcome.back),
+          SizedBox(height: 14),
+          ExternalButtonRow(
+            children: [
+              Button(
+                key: const ValueKey("slate-delete-cancel"),
+                label: "cancel".tr(),
+                expandedLayout: true,
+                color: Theme.of(context).colorScheme.secondaryContainer,
+                textColor: Theme.of(context).colorScheme.onSecondaryContainer,
+                onTap: () => popRoute(context),
+              ),
+              Button(
+                key: const ValueKey("slate-delete-confirm"),
+                label: "delete".tr(),
+                expandedLayout: true,
+                color: Theme.of(context).colorScheme.errorContainer,
+                textColor: Theme.of(context).colorScheme.onErrorContainer,
+                onTap: () => popRoute(context, true),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

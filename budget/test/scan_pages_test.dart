@@ -361,6 +361,72 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the preview says which days are missing since the clean slate, and offers to record a balance',
+      (tester) async {
+    phoneScreen(tester, width: 360, height: 2600);
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    var (ScanRunResult result, ExternalSource source) = await finishedScan(tester, db, account, [
+      [
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON"],
+        ["12 decembrie"],
+        ["Pharmacy", "-20,00 RON"],
+      ],
+    ]);
+    Finder missing = find.byKey(const ValueKey("scan-preview-missing"));
+    for ((int, String?) back in [(10, "Missing since the clean slate: "), (12, null)]) {
+      await pumpExternalApp(
+        tester,
+        ScanPreviewPage(
+          key: UniqueKey(),
+          account: account,
+          source: source,
+          result: result,
+          scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+          store: store,
+          scanBackTo: DateTime(2026, 12, back.$1),
+        ),
+        textScale: 1.5,
+      );
+      await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-preview-summary"))));
+      // The oldest day counts as missing too, because the scan read it only in part.
+      expect(missing, back.$2 == null ? findsNothing : findsOneWidget);
+      if (back.$2 != null) {
+        expect(find.descendant(of: missing, matching: find.textContaining(back.$2!)), findsOneWidget);
+        expect(find.descendant(of: missing, matching: find.textContaining("11")), findsOneWidget);
+      }
+    }
+    expect(find.byKey(const ValueKey("scan-preview-record-balance")), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the page says how far back a scan has to go for the clean slate', (tester) async {
+    phoneScreen(tester, width: 360, height: 2600);
+    await accept();
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    Finder hint = find.byKey(const ValueKey("scan-back-to"));
+    await pumpExternalApp(tester, page(account), textScale: 1.5);
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-start"))));
+    expect(hint, findsNothing);
+
+    // A scan reads its oldest day only in part, so it has to show the day before this one's.
+    await dbRun(
+        tester,
+        () => db.externalAccountsDao.saveSlate(
+            accountPk: account.externalAccountPk,
+            type: ExternalBalanceType.reading,
+            amount: 100,
+            referenceDate: DateTime(2026, 12, 12, 9, 30)));
+    await pumpExternalApp(tester, ScanSourcePage(key: UniqueKey(), account: account), textScale: 1.5);
+    await settleIo(tester, until: appears(hint));
+    expect(find.descendant(of: hint, matching: find.textContaining("Clean slate • scroll back past ")),
+        findsOneWidget);
+    expect(find.descendant(of: hint, matching: find.textContaining("11")), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the Template row opens the editor on the latest recording', (tester) async {
     phoneScreen(tester, width: 360, height: 2600);
     await accept();

@@ -12,6 +12,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/struct/compositeTransactions.dart'
     show CashcavalEntryRef, ResolvedEntry, resolveEntry;
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/cleanSlates.dart' show slateOf;
 import 'package:budget/struct/external/decisions.dart' show linkExternal, linkGroup;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
@@ -122,7 +123,9 @@ Future<_ChipData> _loadChip(FinanceDatabase db, CashcavalEntryRef ref) async {
   ResolvedEntry? entry = await resolveEntry(db, ref);
   if (entry == null) return const _ChipData([]);
   ExternalAccount? account = await db.externalAccountsDao.accountOfWallet(entry.walletPk);
-  if (account == null || entry.date.isBefore(account.matchFrom.justDay())) {
+  if (account == null) return const _ChipData([]);
+  // Nothing from before the clean slate waits for a link.
+  if ((await slateOf(db, account.externalAccountPk))?.includes(entry.date) ?? false) {
     return const _ChipData([]);
   }
   return _ChipData(const [], ghostAccount: account, entry: entry);

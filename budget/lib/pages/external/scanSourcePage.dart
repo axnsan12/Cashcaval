@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
+import 'package:budget/pages/external/balanceLineRow.dart' show slateBlue;
+import 'package:budget/pages/external/externalAccountCards.dart' show ExternalFact, externalSecondaryText;
+import 'package:budget/pages/external/externalTransactionPage.dart' show externalDateText;
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/restrictedSettingsHint.dart';
 import 'package:budget/pages/external/scanAppIcon.dart';
@@ -11,6 +13,7 @@ import 'package:budget/pages/external/scanDiagnosticsPage.dart';
 import 'package:budget/pages/external/scanPreviewPage.dart';
 import 'package:budget/pages/external/unlinkSheets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/cleanSlates.dart' show dayToScanBackTo;
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanBridge.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
@@ -78,6 +81,8 @@ class ScanSourcePage extends StatefulWidget {
 class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObserver {
   ScanBridge get bridge => scanBridge;
   ScanServiceStatus? status;
+  // The day that the scan has to scroll back to, for the clean slate. Null when nothing is missing.
+  DateTime? scanBackTo;
   ExternalSource? source;
   ScanDiagnosticsStore? store;
   bool consent = hasScanConsent();
@@ -118,8 +123,10 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
         .firstOrNull;
     StoredScanTemplate? stored = found == null ? null : await scanTemplateOfSource(database, found);
     ScanServiceStatus current = await bridge.status();
+    DateTime? day = await dayToScanBackTo(database, widget.account.externalAccountPk);
     if (!mounted) return;
     setState(() {
+      scanBackTo = day;
       store = opened;
       source = found;
       template = stored;
@@ -246,6 +253,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
         store: diagnostics,
         template: template,
         appVersion: current.appVersion,
+        scanBackTo: scanBackTo,
       ),
     );
     if (done == true) imported = true;
@@ -496,6 +504,16 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
             textColor: externalSecondaryText(context),
           ),
         ),
+        if (scanBackTo != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 4),
+            child: ExternalFact(
+              key: const ValueKey("scan-back-to"),
+              icon: externalIcon(Icons.flag_outlined, Icons.flag_rounded),
+              color: slateBlue(context),
+              text: "scan-back-to".tr(args: [externalDateText(scanBackTo!)]),
+            ),
+          ),
         SettingsHeader(title: "notification-source-manage".tr()),
         SettingsContainer(
           key: const ValueKey("scan-disclosure-again"),
