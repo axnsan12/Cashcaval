@@ -410,7 +410,7 @@ class _ExternalNameSourceState extends State<ExternalNameSource> {
                 ? RenameRichText(
                     template: "external-transaction-rule-renamed".tr(),
                     parts: {
-                      "pattern": patternSpan(rule.pattern),
+                      "pattern": patternSpan(wrappablePattern(rule.pattern)),
                       "name": boldSpan(rule.displayName),
                     },
                     fontSize: 13,

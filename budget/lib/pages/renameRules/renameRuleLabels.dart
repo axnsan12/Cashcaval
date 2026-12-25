@@ -53,6 +53,13 @@ List<InlineSpan> templateSpans(String template, Map<String, InlineSpan> parts) {
   return spans;
 }
 
+final RegExp _joint = RegExp(r'[^\s*.][*.]+(?=[^\s*.])');
+
+// Returns a pattern for display, with a zero-width space after each "*" and "." between two words.
+// A long pattern then wraps between its words instead of inside one.
+String wrappablePattern(String pattern) =>
+    pattern.replaceAllMapped(_joint, (match) => match[0]! + "\u200B");
+
 // Returns a pattern or merchant key as a monospace span.
 TextSpan patternSpan(String pattern, {Color? color}) => TextSpan(
   text: pattern,
@@ -112,7 +119,7 @@ class RenameRuleLine extends StatelessWidget {
     return Text.rich(
       TextSpan(
         children: [
-          patternSpan(pattern),
+          patternSpan(wrappablePattern(pattern)),
           TextSpan(
             text: " → ",
             style: TextStyle(color: getColor(context, "textLight")),

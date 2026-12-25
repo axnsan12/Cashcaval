@@ -270,12 +270,61 @@ final RegExp _digit = RegExp('[0-9]');
 
 int _letterCount(String text) => _letter.allMatches(text).length;
 
+// Returns the tokens of a merchant key (§6.4 step 3): the runs between spaces, '*', '/' and '.'.
+List<RegExpMatch> merchantTokens(String key) => _tokenPattern.allMatches(key).toList();
+
+// Returns the pattern that some tokens of a merchant key make (§6.2). `chosen` holds the indexes of
+// at least one token. Neighbouring tokens keep the text between them, and one '*' stands for the
+// tokens left out between two chosen ones. With `startsWith` and the first token chosen, the pattern
+// starts where the key starts. Otherwise a '*' comes first. The pattern always matches the key.
+String patternOfTokens(String key, Iterable<int> chosen, {required bool startsWith}) {
+  List<RegExpMatch> tokens = merchantTokens(key);
+  List<int> picked = chosen.toSet().toList()..sort();
+  StringBuffer out = StringBuffer(
+    startsWith && picked.first == 0 ? key.substring(0, tokens.first.start) : '*',
+  );
+  for (int i = 0; i < picked.length; i++) {
+    RegExpMatch token = tokens[picked[i]];
+    if (i > 0) {
+      bool neighbours = picked[i] == picked[i - 1] + 1;
+      out.write(neighbours ? key.substring(tokens[picked[i - 1]].end, token.start) : '*');
+    }
+    out.write(token[0]);
+  }
+  out.write('*');
+  return normalizePattern(out.toString());
+}
+
+// Returns the tokens of a merchant key that make a pattern, the first ones when a token repeats, or
+// null when no choice of tokens makes it. It is the inverse of patternOfTokens.
+Set<int>? tokensOfPattern(String key, String pattern) {
+  int count = merchantTokens(key).length;
+  bool startsWith = patternAnchoredAtStart(pattern);
+  // The last token and the pattern length of the choices that lead nowhere.
+  Set<(int, int)> deadEnds = {};
+  Set<int>? extend(List<int> chosen) {
+    if (chosen.isNotEmpty) {
+      String made = patternOfTokens(key, chosen, startsWith: startsWith);
+      if (made == pattern) return chosen.toSet();
+      String text = made.substring(0, made.length - 1);
+      if (!pattern.startsWith(text) || !deadEnds.add((chosen.last, text.length))) return null;
+    }
+    for (int i = chosen.isEmpty ? 0 : chosen.last + 1; i < count; i++) {
+      Set<int>? found = extend([...chosen, i]);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  return extend(const []);
+}
+
 // Returns the pattern that §6.4 steps 3–5 learn from a merchant key and the user's new name, or
 // null when nothing qualifies. The anchor is the first run of tokens whose text equals the folded
 // name or starts with it, else the longest run of at least 4 letters that the name starts with.
 // Facilitator tokens never anchor, and their letters don't count in step 5.
 String? learnPattern(String key, String newName) {
-  List<RegExpMatch> tokens = _tokenPattern.allMatches(key).toList();
+  List<RegExpMatch> tokens = merchantTokens(key);
   String name = foldMerchantText(newName).replaceAll(RegExp(r'[ */.]'), '');
   bool isFacilitator(int i) => paymentFacilitators.contains(tokens[i][0]);
   if (name.isNotEmpty) {
@@ -293,25 +342,32 @@ String? learnPattern(String key, String newName) {
         if (_letterCount(run) >= 4) anchorEnd = j;
       }
       if (anchorEnd == null) continue;
-      String anchored = key.substring(tokens[i].start, tokens[anchorEnd].end);
-      return i == 0 ? '$anchored*' : '*$anchored*';
+      return patternOfTokens(key, [
+        for (int j = i; j <= anchorEnd; j++) j,
+      ], startsWith: i == 0);
     }
   }
   // No anchor: the leading tokens before the first one with a digit, then the longest token.
   int lead = tokens.indexWhere((token) => token[0]!.contains(_digit));
   if (lead < 0) lead = tokens.length;
-  int leadLetters = 0;
-  for (int i = 0; i < lead; i++) {
-    if (!isFacilitator(i)) leadLetters += _letterCount(tokens[i][0]!);
-  }
-  if (leadLetters >= 4) return '${key.substring(0, tokens[lead - 1].end)}*';
-  RegExpMatch? longest;
+  List<int> leading = [for (int i = 0; i < lead; i++) i];
+  String leadText = [
+    for (int i in leading)
+      if (!isFacilitator(i)) tokens[i][0]!,
+  ].join();
+  int leadLetters = _letterCount(leadText);
+  if (leadLetters >= 4) return patternOfTokens(key, leading, startsWith: true);
+  int? longest;
   for (int i = 0; i < tokens.length; i++) {
     String token = tokens[i][0]!;
     if (isFacilitator(i) || _letterCount(token) < 4) continue;
-    if (longest == null || token.length > longest[0]!.length) longest = tokens[i];
+    if (longest == null || token.length > tokens[longest][0]!.length) longest = i;
   }
-  return longest == null ? null : '*${longest[0]}*';
+  if (longest == null) return null;
+  // The longest word may be a city, as in "VEL 0047 LAKESIDE". A short leading word that looks like
+  // the merchant stays in front of it: one of 3 letters, or one that the new name starts with.
+  bool keepLead = leadLetters == 3 || (leadLetters > 0 && name.startsWith(leadText));
+  return patternOfTokens(key, [if (keepLead) ...leading, longest], startsWith: keepLead);
 }
 
 // Returns how often each name occurs, trimmed and ignoring case. Empty names don't count.

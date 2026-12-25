@@ -1,3 +1,5 @@
+import 'dart:io' show File;
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/renameRules/renameRuleConflictPage.dart';
 import 'package:budget/pages/renameRules/renameRuleWidgets.dart';
@@ -7,14 +9,20 @@ import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/renameRulePromptStore.dart';
-import 'package:budget/struct/renameRuleService.dart' show saveRenameRule;
+import 'package:budget/struct/renameRuleService.dart'
+    show loadRenameRuleData, saveRenameRule;
+import 'package:budget/struct/renameRules.dart' show RenameRule;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/navigationFramework.dart' show snackbarKey;
 import 'package:budget/widgets/renameRulePrompt.dart';
+import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/settingsContainers.dart' show PlatformSwitch;
+import 'package:budget/widgets/tappable.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show ByteData, FontLoader;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -46,9 +54,13 @@ void main() {
   });
 
   // Links Meridian Card and imports its notifications: two ZipRide trips, two FreshMart visits, a
-  // transfer to a person and a GadgetHub order paid through a facilitator. Adds the Transport
-  // category.
-  Future<ExternalAccount> seed(WidgetTester tester, FinanceDatabase db) =>
+  // transfer to a person and a GadgetHub order paid through a facilitator, then a payment on
+  // November 20 at each merchant of `more`. Adds the Transport category.
+  Future<ExternalAccount> seed(
+    WidgetTester tester,
+    FinanceDatabase db, {
+    List<String> more = const [],
+  }) =>
       dbRun(tester, () async {
         await db
             .into(db.categories)
@@ -85,6 +97,7 @@ void main() {
               row(12, -61, "FRESHMART 0423 LAKESIDE"),
               row(5, -1500, "ILINCA BRAD", kindHint: "transfer"),
               row(6, -49.9, "PAYFLOW*GADGETHUB.RO"),
+              for (String text in more) row(20, -35.5, text),
             ],
           ),
         );
@@ -216,6 +229,31 @@ void main() {
 
   List<Object> snackbarQueue() =>
       List.of(snackbarKey.currentState?.currentQueue ?? const []);
+
+  // Finds a text, whatever the places where its pattern may wrap.
+  Finder patternText(String text) => find.byWidgetPredicate(
+    (widget) => widget is Text && widget.data?.replaceAll("\u200B", "") == text,
+  );
+
+  // Returns the lines that a text is laid out in, without the places where a pattern may wrap.
+  List<String> linesOf(WidgetTester tester, Finder text) {
+    RenderParagraph paragraph = tester.renderObject(
+      find.descendant(of: text, matching: find.byType(RichText), matchRoot: true),
+    );
+    String shown = paragraph.text.toPlainText();
+    List<String> lines = [];
+    double? middle;
+    for (int i = 0; i < shown.length; i++) {
+      if (shown[i] == "\u200B") continue;
+      TextBox box = paragraph
+          .getBoxesForSelection(TextSelection(baseOffset: i, extentOffset: i + 1))
+          .first;
+      if (middle == null || box.top > middle) lines.add("");
+      middle = (box.top + box.bottom) / 2;
+      lines.last += shown[i];
+    }
+    return lines;
+  }
 
   // Sheet titles are title-cased, as every sheet of the app.
   const String zipPrompt = "Rename All ZIPRIDE* To ZipRide?";
@@ -523,6 +561,133 @@ void main() {
     expect(switchOf(tester, "rename-prompt-category-switch"), isFalse);
   });
 
+  // Returns the pattern that the editor shows, without the places where it may wrap.
+  String patternValue(WidgetTester tester) => tester
+      .widget<Text>(find.byKey(const ValueKey("rename-pattern-value")))
+      .data!
+      .replaceAll("\u200B", "");
+
+  // Returns the texts of the filled chips of the pattern editor.
+  List<String> chosenTokens(WidgetTester tester) => [
+    for (int i = 0; find.byKey(ValueKey("rename-pattern-token-$i")).evaluate().isNotEmpty; i++)
+      if (tester.widget<Tappable>(find.byKey(ValueKey("rename-pattern-token-$i"))).color !=
+          Colors.transparent)
+        tester
+            .widget<Text>(
+              find.descendant(
+                of: find.byKey(ValueKey("rename-pattern-token-$i")),
+                matching: find.byType(Text),
+              ),
+            )
+            .data!,
+  ];
+
+  testWidgets('a pattern of separate words is offered, edited, opened again and created', (
+    tester,
+  ) async {
+    phoneScreen(tester);
+    FinanceDatabase db = await openTestDatabase(tester);
+    await seed(
+      tester,
+      db,
+      more: ["VEL 0047 LAKESIDE C5", "VEL 0112 LAKESIDE C2", "VELVET ROOM", "CINEMA LAKESIDE"],
+    );
+    String visit = await externalOf(tester, db, "VEL 0047 LAKESIDE C5");
+    await cashcaval(tester, db, "vm", "Velmart");
+    await created(tester, db, visit, "vm");
+    await openWith(
+      tester,
+      (context) => offerRenameRule(
+        context,
+        externalTransactionPk: visit,
+        oldTitle: "Vel 0047 Lakeside C5",
+        newTitle: "Velmart",
+        categoryPk: "food",
+      ),
+    );
+    expect(patternText("Rename All VEL*LAKESIDE* To Velmart?"), findsOneWidget);
+    expect(find.text("Matches 2 bank and statement rows."), findsOneWidget);
+
+    await tapKey(tester, "rename-prompt-edit-pattern");
+    expect(patternValue(tester), "VEL*LAKESIDE*");
+    expect(chosenTokens(tester), ["VEL", "LAKESIDE"]);
+    expect(find.text("Matches 2 merchants"), findsOneWidget);
+
+    // Leaving the first token out turns the pattern into "Contains" until it is chosen again.
+    await tapKey(tester, "rename-pattern-token-0");
+    expect(patternValue(tester), "*LAKESIDE*");
+    expect(find.text("Matches 4 merchants"), findsOneWidget);
+    // The last chosen token stays.
+    await tapKey(tester, "rename-pattern-token-2");
+    expect(patternValue(tester), "*LAKESIDE*");
+    await tapKey(tester, "rename-pattern-token-0");
+    expect(patternValue(tester), "VEL*LAKESIDE*");
+    await tester.tap(find.text("Contains").last);
+    await finishWork(tester);
+    expect(patternValue(tester), "*VEL*LAKESIDE*");
+
+    await tapKey(tester, "rename-pattern-token-3");
+    await tapKey(tester, "rename-pattern-token-2");
+    expect(patternValue(tester), "*VEL*C5*");
+    await tapKey(tester, "rename-pattern-use");
+    expect(patternText("Rename All *VEL*C5* To Velmart?"), findsOneWidget);
+    await tapKey(tester, "rename-prompt-edit-pattern");
+    expect(patternValue(tester), "*VEL*C5*");
+    expect(chosenTokens(tester), ["VEL", "C5"]);
+
+    await tapKey(tester, "rename-pattern-token-2");
+    await tapKey(tester, "rename-pattern-token-3");
+    await tester.tap(find.text("Starts with").last);
+    await finishWork(tester);
+    expect(patternValue(tester), "VEL*LAKESIDE*");
+    await tapKey(tester, "rename-pattern-use");
+    await tapKey(tester, "rename-prompt-create");
+    expect((await storedRules(tester, db)).single.pattern, "VEL*LAKESIDE*");
+    expect(await displayNamesOf(tester, db, "VEL 0047 LAKESIDE C5"), ["Velmart"]);
+    expect(await displayNamesOf(tester, db, "VEL 0112 LAKESIDE C2"), ["Velmart"]);
+    expect(await displayNamesOf(tester, db, "VELVET ROOM"), ["Velvet Room"]);
+    expect(await displayNamesOf(tester, db, "CINEMA LAKESIDE"), ["Cinema Lakeside"]);
+    await drainSnackbars(tester);
+  });
+
+  testWidgets('a pattern that no choice of tokens makes stays until a token is tapped', (
+    tester,
+  ) async {
+    phoneScreen(tester);
+    FinanceDatabase db = await openTestDatabase(tester);
+    await seed(tester, db, more: ["VEL 0047 LAKESIDE C5"]);
+    var data = await dbRun(tester, () => loadRenameRuleData(db));
+    Object? popped;
+    await openWith(tester, (context) async {
+      popped = await openBottomSheet(
+        context,
+        RenamePatternSheet(
+          merchantKey: "VEL 0047 LAKESIDE C5",
+          rule: RenameRule(
+            pk: "r",
+            pattern: "VEL*LAKE*",
+            displayName: "Velmart",
+            dateCreated: DateTime(2026, 11, 20),
+          ),
+          data: data,
+        ),
+      );
+    });
+    expect(patternValue(tester), "VEL*LAKE*");
+    expect(chosenTokens(tester), isEmpty);
+    // The mode that is already picked changes nothing.
+    await tester.tap(find.text("Starts with").last);
+    await finishWork(tester);
+    expect(patternValue(tester), "VEL*LAKE*");
+    await tapKey(tester, "rename-pattern-use");
+    expect(popped, "VEL*LAKE*");
+
+    await tapOpenAgain(tester);
+    await tapKey(tester, "rename-pattern-token-0");
+    expect(patternValue(tester), "VEL*");
+    expect(chosenTokens(tester), ["VEL"]);
+  });
+
   testWidgets('Edit Pattern builds the pattern from the key\'s tokens, with the guards inline', (
     tester,
   ) async {
@@ -546,9 +711,7 @@ void main() {
     expect(find.byKey(const ValueKey("rename-prompt-category")), findsNothing);
 
     await tapKey(tester, "rename-prompt-edit-pattern");
-    String pattern() =>
-        tester.widget<Text>(find.byKey(const ValueKey("rename-pattern-value"))).data!;
-    expect(pattern(), "*GADGETHUB*");
+    expect(patternValue(tester), "*GADGETHUB*");
     expect(find.text("Matches 1 merchant"), findsOneWidget);
     expect(find.text("now Gadgethub.ro"), findsOneWidget);
     expect(
@@ -557,10 +720,10 @@ void main() {
     );
 
     await tapKey(tester, "rename-pattern-token-2");
-    expect(pattern(), "*GADGETHUB.RO*");
+    expect(patternValue(tester), "*GADGETHUB.RO*");
     // Dropping GADGETHUB leaves RO, too short to be safe.
     await tapKey(tester, "rename-pattern-token-1");
-    expect(pattern(), "*RO*");
+    expect(patternValue(tester), "*RO*");
     expect(
       find.text("Too short to be safe. Use at least 3 letters or digits."),
       findsOneWidget,
@@ -569,11 +732,14 @@ void main() {
       tester.widget<Button>(find.byKey(const ValueKey("rename-pattern-use"))).disabled,
       isTrue,
     );
+    // "Starts with" chooses the first token.
     await tester.tap(find.text("Starts with").last);
     await finishWork(tester);
-    expect(pattern(), "PAYFLOW*GADGETHUB.RO*");
+    expect(patternValue(tester), "PAYFLOW*RO*");
+    await tapKey(tester, "rename-pattern-token-1");
+    expect(patternValue(tester), "PAYFLOW*GADGETHUB.RO*");
     await tapKey(tester, "rename-pattern-use");
-    expect(find.text("Rename All PAYFLOW*GADGETHUB.RO* To GadgetHub?"), findsOneWidget);
+    expect(patternText("Rename All PAYFLOW*GADGETHUB.RO* To GadgetHub?"), findsOneWidget);
 
     await tapKey(tester, "rename-prompt-create");
     expect((await storedRules(tester, db)).single.pattern, "PAYFLOW*GADGETHUB.RO*");
@@ -702,17 +868,101 @@ void main() {
     await drainSnackbars(tester);
   });
 
-  testWidgets('the prompt and the pattern editor hold at 1.3 text on a narrow phone', (
-    tester,
-  ) async {
-    phoneScreen(tester, width: 360, height: 2400);
-    FinanceDatabase db = await openTestDatabase(tester);
-    String trip = await createZipRide(tester, db);
-    await offerZipRide(tester, trip, textScale: 1.3);
-    expect(find.text(zipPrompt), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tapKey(tester, "rename-prompt-edit-pattern");
-    expect(find.text("Use This Pattern"), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+  for (double scale in [1.0, 1.3]) {
+    testWidgets('a long merchant fits a narrow phone at $scale text', (tester) async {
+      phoneScreen(tester, width: 360, height: 2400);
+      const String long =
+          "VEL 0047 LAKESIDE SHOPPINGCENTRE GROUNDFLOOR INTERNATIONALDEPARTURES TERMINAL C5";
+      FinanceDatabase db = await openTestDatabase(tester);
+      await seed(tester, db, more: [long]);
+      String visit = await externalOf(tester, db, long);
+      await cashcaval(tester, db, "vm", "Velmart");
+      await created(tester, db, visit, "vm");
+      await openWith(
+        tester,
+        (context) => offerRenameRule(
+          context,
+          externalTransactionPk: visit,
+          oldTitle: "Vel 0047",
+          newTitle: "Velmart",
+          categoryPk: "transport",
+        ),
+        textScale: scale,
+      );
+      expect(find.text("Transport, as you chose here"), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tapKey(tester, "rename-prompt-edit-pattern");
+      expect(patternValue(tester), "VEL*INTERNATIONALDEPARTURES*");
+      for (int i in [2, 4, 7]) {
+        await tapKey(tester, "rename-pattern-token-$i");
+      }
+      String pattern = "VEL*LAKESIDE*GROUNDFLOOR INTERNATIONALDEPARTURES*C5*";
+      expect(patternValue(tester), pattern);
+      for (Finder part in [
+        for (int i = 0; i < 8; i++) find.byKey(ValueKey("rename-pattern-token-$i")),
+        find.byKey(const ValueKey("rename-pattern-value")),
+        find.byKey(const ValueKey("rename-pattern-use")),
+      ]) {
+        Rect rect = tester.getRect(part);
+        expect(rect.left, greaterThanOrEqualTo(0), reason: "$part");
+        expect(rect.right, lessThanOrEqualTo(360), reason: "$part");
+      }
+      expect(tester.takeException(), isNull);
+      await tapKey(tester, "rename-pattern-use");
+      Rect chip = tester.getRect(find.byKey(const ValueKey("rename-prompt-pattern")));
+      expect(chip.left, greaterThanOrEqualTo(0));
+      expect(chip.right, lessThanOrEqualTo(360));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a long pattern wraps between its words at $scale text', (tester) async {
+      phoneScreen(tester, width: 360, height: 2400);
+      await tester.runAsync(loadAppFonts);
+      // Stands in for the phone's monospace font, whose letters are narrower than Inter's capitals.
+      await tester.runAsync(
+        () => (FontLoader("monospace")..addFont(
+              Future.value(
+                ByteData.sublistView(File("assets/fonts/Inter-Bold.ttf").readAsBytesSync()),
+              ),
+            ))
+            .load(),
+      );
+      const String long =
+          "WESTBROOK INTERNATIONAL DEPARTMENT STORES 00471 RIVERSIDE SHOPPING CENTRE TILL 14";
+      FinanceDatabase db = await openTestDatabase(tester);
+      await seed(tester, db, more: [long]);
+      String visit = await externalOf(tester, db, long);
+      await cashcaval(tester, db, "ws", "West Stores");
+      await created(tester, db, visit, "ws");
+      await openWith(
+        tester,
+        (context) => offerRenameRule(
+          context,
+          externalTransactionPk: visit,
+          oldTitle:
+              "Westbrook International Department Stores 00471 Riverside Shopping Centre Till 14",
+          newTitle: "West Stores",
+        ),
+        textScale: scale,
+      );
+      await tapKey(tester, "rename-prompt-edit-pattern");
+      for (int i in [1, 3, 5, 7]) {
+        await tapKey(tester, "rename-pattern-token-$i");
+      }
+      const String pattern = "WESTBROOK*DEPARTMENT*RIVERSIDE*CENTRE*";
+      expect(patternValue(tester), pattern);
+      List<String> value = linesOf(tester, find.byKey(const ValueKey("rename-pattern-value")));
+      await tapKey(tester, "rename-pattern-use");
+      List<String> title = linesOf(
+        tester,
+        patternText("Rename All $pattern To West Stores?"),
+      );
+      for (List<String> lines in [value, title]) {
+        expect(lines.length, greaterThan(1));
+        for (String line in lines.take(lines.length - 1)) {
+          expect(line, matches(RegExp(r"[\s*]$")), reason: "$lines");
+        }
+      }
+    });
+  }
 }

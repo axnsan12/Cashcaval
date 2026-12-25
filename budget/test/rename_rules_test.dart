@@ -236,6 +236,89 @@ void main() {
       expect(learnPattern('SP 44 AB', 'Gym'), isNull);
       expect(learnPattern('', 'Gym'), isNull);
     });
+
+    test('keeps a short leading word in front of the longest one', () {
+      // LAKESIDE alone would name every merchant of the city.
+      expect(learnPattern('VEL 0047 LAKESIDE C5', 'Velmart'), 'VEL*LAKESIDE*');
+      expect(learnPattern('VEL 0047 LAKESIDE C5', 'Groceries'), 'VEL*LAKESIDE*');
+      expect(learnPattern('VE 0047 LAKESIDE', 'Velmart'), 'VE*LAKESIDE*');
+      // Two letters that the name doesn't start with say nothing about the merchant.
+      expect(learnPattern('VE 0047 LAKESIDE', 'Groceries'), '*LAKESIDE*');
+      expect(learnPattern('PAYU VEL 0047 LAKESIDE', 'Velmart'), 'PAYU VEL*LAKESIDE*');
+      // Without another word, VEL* is too broad to offer.
+      expect(learnPattern('VEL 0047 C5', 'Velmart'), isNull);
+    });
+
+    test('matches the key that it was learned from', () {
+      expect(learnPattern('*FRESHMART 0423', 'FreshMart'), '*FRESHMART*');
+      expect(learnPattern('/FRESHMART 0423', 'FreshMart'), '/FRESHMART*');
+    });
+  });
+
+  group('patterns from chosen tokens (RR-04)', () {
+    String made(String key, Set<int> chosen, {bool startsWith = true}) =>
+        patternOfTokens(key, chosen, startsWith: startsWith);
+
+    test('a * stands for left-out tokens, and neighbours keep the text between them', () {
+      const String key = 'VEL 0047 LAKESIDE C5';
+      expect(made(key, {0}), 'VEL*');
+      expect(made(key, {0, 2}), 'VEL*LAKESIDE*');
+      expect(made(key, {3, 0}), 'VEL*C5*');
+      expect(made(key, {0, 1, 3}), 'VEL 0047*C5*');
+      expect(made('PAYFLOW*GADGETHUB.RO', {0, 1, 2}), 'PAYFLOW*GADGETHUB.RO*');
+      expect(made('PAYFLOW*GADGETHUB.RO', {0, 2}), 'PAYFLOW*RO*');
+    });
+
+    test('"Starts with" needs the first token', () {
+      const String key = 'VEL 0047 LAKESIDE C5';
+      expect(made(key, {0, 2}, startsWith: false), '*VEL*LAKESIDE*');
+      expect(made(key, {2}, startsWith: false), '*LAKESIDE*');
+      expect(made(key, {2}), '*LAKESIDE*');
+    });
+
+    test('every choice makes a pattern that matches the key and opens again as itself', () {
+      for (String key in [
+        'VEL 0047 LAKESIDE C5',
+        'PAYFLOW*GADGETHUB.RO',
+        'ZIPRIDE *TRIP',
+        '*FRESHMART /EXPRESS 24',
+        'CAF? LUNA CAF? LUNA',
+        'A B A A B',
+      ]) {
+        int count = merchantTokens(key).length;
+        for (int bits = 1; bits < 1 << count; bits++) {
+          Set<int> chosen = {
+            for (int i = 0; i < count; i++)
+              if (bits & (1 << i) != 0) i,
+          };
+          for (bool startsWith in [true, false]) {
+            String pattern = made(key, chosen, startsWith: startsWith);
+            expect(patternMatches(pattern, key), isTrue, reason: '$pattern on $key');
+            Set<int>? opened = tokensOfPattern(key, pattern);
+            expect(opened, isNotNull, reason: '$pattern on $key');
+            expect(
+              made(key, opened!, startsWith: patternAnchoredAtStart(pattern)),
+              pattern,
+              reason: 'on $key',
+            );
+          }
+        }
+      }
+    });
+
+    test('finds the chosen tokens of a pattern, and none for a pattern that no choice makes', () {
+      const String key = 'VEL 0047 LAKESIDE C5';
+      expect(tokensOfPattern(key, 'VEL*LAKESIDE*'), {0, 2});
+      expect(tokensOfPattern(key, '*0047 LAKESIDE*'), {1, 2});
+      expect(tokensOfPattern(key, '*VEL*C5*'), {0, 3});
+      for (String other in ['VEL*LAKE*', 'VEL', '*C5', 'LAKESIDE*', 'VEL*SEASIDE*', '*', '']) {
+        expect(tokensOfPattern(key, other), isNull, reason: other);
+      }
+      expect(tokensOfPattern('', 'VEL*'), isNull);
+      // A repeated token doesn't multiply the work.
+      String repeated = List.filled(60, 'A').join(' ');
+      expect(tokensOfPattern(repeated, '${'A*' * 30}B*'), isNull);
+    });
   });
 
   group('guards of §4.8', () {
@@ -246,6 +329,21 @@ void main() {
       expect(checkPattern('AB1*').tooShort, isFalse);
       // The learned pattern *AB* is too short, so nothing is offered.
       expect(proposePattern('SQ *AB', 'AB'), isNull);
+    });
+
+    test('hold for a pattern with several segments', () {
+      expect(checkPattern('A*B*').tooShort, isTrue);
+      expect(checkPattern('*A*4*').tooShort, isTrue);
+      expect(checkPattern('VEL*C5*').tooShort, isFalse);
+      List<String> keys = [
+        for (int i = 0; i < 6; i++) 'VEL 004$i LAKESIDE C$i',
+        for (int i = 0; i < 14; i++) 'KIOSK $i',
+      ];
+      expect(checkPattern('VEL*LAKESIDE*', merchantKeys: keys).tooBroad, isTrue);
+      expect(checkPattern('VEL*LAKESIDE C1*', merchantKeys: keys).tooBroad, isFalse);
+      List<RenameRule> rules = [declined('d', 'VEL*LAKESIDE*')];
+      expect(proposePattern(keys.first, 'Velmart', rules: rules), isNull);
+      expect(checkPattern('VEL*C1*', merchantKeys: keys, rules: rules).declinedKeys, [keys[1]]);
     });
 
     test('too broad: more than 50 keys, or at least 5 that are more than 20 % of them', () {
@@ -466,6 +564,9 @@ void main() {
       expect(gadgetHub?.pattern, '*GADGETHUB*');
       expect(gadgetHub?.startsWith, isFalse);
       expect(proposePattern('SP 4411 NORTHGYM', 'Gym')?.pattern, '*NORTHGYM*');
+      String velmart = normalizeMerchant('VEL 0047 LAKESIDE C5');
+      expect(velmart, 'VEL 0047 LAKESIDE C5');
+      expect(proposePattern(velmart, 'Velmart')?.pattern, 'VEL*LAKESIDE*');
       expect(
         looksLikePerson('ILINCA BRAD', counterparty: 'ILINCA BRAD', kindHint: 'transfer'),
         isTrue,

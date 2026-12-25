@@ -3477,5 +3477,7 @@
   "changelog-external-insert": "Inserează tranzacții externe",
   "changelog-external-insert-description": "Pentru o plată care apare în aplicația băncii, dar pe care nicio sursă nu a raportat-o. Când banca o raportează mai târziu, cele două devin una singură.",
   "changelog-clean-slate": "Start curat",
-  "changelog-clean-slate-description": "Reia un cont extern de la un sold în care ai încredere. Îți corectează contul, iar diferențele mai vechi ies din verificare. Șterge-l ca să revină. Înlocuiește Potrivire de la."
+  "changelog-clean-slate-description": "Reia un cont extern de la un sold în care ai încredere. Îți corectează contul, iar diferențele mai vechi ies din verificare. Șterge-l ca să revină. Înlocuiește Potrivire de la.",
+  "changelog-rename-words": "Tipare de redenumire",
+  "changelog-rename-words-description": "Alege orice cuvinte din numele comerciantului pentru o regulă de redenumire, fără numerele de magazin și de casă."
 }

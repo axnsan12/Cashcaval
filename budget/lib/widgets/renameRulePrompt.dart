@@ -452,7 +452,7 @@ class _RenameRulePromptSheetState extends State<RenameRulePromptSheet> {
     Color faint = getColor(context, "textLight");
     return PopupFramework(
       title: "rename-prompt-title".tr(
-        namedArgs: {"pattern": pattern, "name": offer.newName},
+        namedArgs: {"pattern": wrappablePattern(pattern), "name": offer.newName},
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -524,7 +524,7 @@ class _RenameRulePromptSheetState extends State<RenameRulePromptSheet> {
               vertical: 5,
             ),
             child: Text(
-              pattern,
+              wrappablePattern(pattern),
               style: renameMonospaceStyle(
                 context,
                 color: colors.onSecondaryContainer,
@@ -758,14 +758,12 @@ class RenameGuardLines extends StatelessWidget {
   }
 }
 
-// The tokens of a merchant key, as §6.4 step 3 splits it: on spaces, '*', '/' and '.'.
-final RegExp _keyToken = RegExp(r'[^ */.]+');
-
 // The pattern editor (RR-04): the merchant key as token chips, "Starts with" or "Contains", the
-// pattern they make, the merchants it matches with their current names, and the guards. Tapping a
-// token outside the chosen run extends the run to it; tapping an end of the run drops that token,
-// and tapping inside cuts the run there. "Starts with" always starts at the first token. It pops
-// the chosen pattern.
+// pattern they make, the merchants it matches with their current names, and the guards. A tap
+// chooses a token or leaves it out, and at least one stays chosen. "Starts with" needs the first
+// token: picking it chooses that token, and leaving the token out turns the pattern into "Contains"
+// until the token is chosen again. A pattern that no choice of tokens makes shows without chosen
+// tokens and stays as it is until the user taps one. It pops the pattern.
 class RenamePatternSheet extends StatefulWidget {
   const RenamePatternSheet({
     required this.merchantKey,
@@ -784,41 +782,21 @@ class RenamePatternSheet extends StatefulWidget {
 }
 
 class _RenamePatternSheetState extends State<RenamePatternSheet> {
-  late final List<RegExpMatch> tokens = _keyToken
-      .allMatches(widget.merchantKey)
-      .toList();
-  int start = 0;
-  int end = 0;
-  bool startsWith = true;
+  late final List<RegExpMatch> tokens = merchantTokens(widget.merchantKey);
+  // The indexes of the chosen tokens. Empty while the pattern is one that no choice of tokens makes.
+  late Set<int> chosen =
+      tokensOfPattern(widget.merchantKey, widget.rule.pattern) ?? {};
+  // The mode the user picked. "Starts with" holds only while the first token is chosen.
+  late bool pickedStartsWith = patternAnchoredAtStart(widget.rule.pattern);
 
   static const int shownMerchants = 12;
 
-  @override
-  void initState() {
-    super.initState();
-    String pattern = widget.rule.pattern;
-    startsWith = patternAnchoredAtStart(pattern);
-    end = tokens.isEmpty ? 0 : tokens.length - 1;
-    String body = pattern.replaceAll(RegExp(r'^\*+|\*+$'), '');
-    for (int i = 0; i < tokens.length; i++) {
-      if (startsWith && i > 0) break;
-      for (int j = i; j < tokens.length; j++) {
-        if (widget.merchantKey.substring(tokens[i].start, tokens[j].end) == body) {
-          start = i;
-          end = j;
-          return;
-        }
-      }
-    }
-  }
+  bool get startsWith =>
+      pickedStartsWith && (chosen.isEmpty || chosen.contains(0));
 
-  int get first => startsWith ? 0 : start;
-
-  String get pattern {
-    if (tokens.isEmpty) return widget.rule.pattern;
-    String run = widget.merchantKey.substring(tokens[first].start, tokens[end].end);
-    return normalizePattern((startsWith ? "" : "*") + run + "*");
-  }
+  String get pattern => chosen.isEmpty
+      ? widget.rule.pattern
+      : patternOfTokens(widget.merchantKey, chosen, startsWith: startsWith);
 
   RenameRule get rule => RenameRule(
     pk: widget.rule.pk,
@@ -833,28 +811,20 @@ class _RenamePatternSheetState extends State<RenamePatternSheet> {
     dateCreated: widget.rule.dateCreated,
   );
 
-  void tap(int i) => setState(() {
-    if (startsWith) {
-      end = i;
-    } else if (i < start) {
-      start = i;
-    } else if (i > end) {
-      end = i;
-    } else if (start == end) {
-      return;
-    } else if (i == start) {
-      start++;
-    } else if (i == end) {
-      end--;
-    } else {
-      end = i;
-    }
-  });
+  void tap(int i) {
+    if (chosen.contains(i) && chosen.length == 1) return;
+    setState(() {
+      chosen = chosen.contains(i) ? chosen.difference({i}) : {...chosen, i};
+    });
+  }
 
-  void setStartsWith(bool value) => setState(() {
-    startsWith = value;
-    if (!value && start > end) start = end;
-  });
+  void setStartsWith(bool value) {
+    if (tokens.isEmpty || value == startsWith) return;
+    setState(() {
+      pickedStartsWith = value;
+      if (value || chosen.isEmpty) chosen = {...chosen, 0};
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -903,7 +873,7 @@ class _RenamePatternSheetState extends State<RenamePatternSheet> {
                 SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    current.pattern,
+                    wrappablePattern(current.pattern),
                     key: const ValueKey("rename-pattern-value"),
                     textAlign: TextAlign.end,
                     style: renameMonospaceStyle(context).copyWith(
@@ -972,7 +942,7 @@ class _RenamePatternSheetState extends State<RenamePatternSheet> {
     );
   }
 
-  // The key's tokens as chips, with the characters between them faint. The chosen run is filled.
+  // The key's tokens as chips, with the characters between them faint. The chosen ones are filled.
   Widget tokenChips() {
     ColorScheme colors = Theme.of(context).colorScheme;
     Color faint = getColor(context, "textLight");
@@ -985,11 +955,11 @@ class _RenamePatternSheetState extends State<RenamePatternSheet> {
       if (between.isNotEmpty) {
         parts.add(Text(between, style: renameMonospaceStyle(context, color: faint)));
       }
-      bool chosen = i >= first && i <= end;
+      bool isChosen = chosen.contains(i);
       parts.add(
         Tappable(
           key: ValueKey("rename-pattern-token-$i"),
-          color: chosen ? colors.secondaryContainer : Colors.transparent,
+          color: isChosen ? colors.secondaryContainer : Colors.transparent,
           borderRadius: 8,
           onTap: () => tap(i),
           child: Container(
@@ -1000,7 +970,7 @@ class _RenamePatternSheetState extends State<RenamePatternSheet> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
-                color: chosen ? colors.primary : faint.withValues(alpha: 0.6),
+                color: isChosen ? colors.primary : faint.withValues(alpha: 0.6),
                 width: 1.2,
               ),
             ),
@@ -1008,7 +978,7 @@ class _RenamePatternSheetState extends State<RenamePatternSheet> {
               tokens[i][0]!,
               style: renameMonospaceStyle(
                 context,
-                color: chosen ? colors.onSecondaryContainer : null,
+                color: isChosen ? colors.onSecondaryContainer : null,
               ),
             ),
           ),

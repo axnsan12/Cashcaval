@@ -4,6 +4,7 @@ import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/renameRules/editRenameRulePage.dart';
 import 'package:budget/pages/renameRules/renamePastTransactionsPage.dart';
 import 'package:budget/pages/renameRules/renameRuleConflictPage.dart';
+import 'package:budget/pages/renameRules/renameRuleLabels.dart';
 import 'package:budget/pages/renameRules/renameRuleTesterPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/externalImporter.dart';
@@ -104,6 +105,17 @@ void main() {
       ),
     );
     return account;
+  });
+
+  test('a pattern may wrap after each "*" and "." between two words', () {
+    expect(
+      wrappablePattern("VEL*LAKESIDE CENTRE*C5*"),
+      "VEL*\u200BLAKESIDE CENTRE*\u200BC5*",
+    );
+    expect(wrappablePattern("PAYFLOW*GADGETHUB.RO*"), "PAYFLOW*\u200BGADGETHUB.\u200BRO*");
+    for (String pattern in ["ZIPRIDE*", "*EXPRESS*", "ZIPRIDE *TRIP"]) {
+      expect(wrappablePattern(pattern), pattern);
+    }
   });
 
   group('the tester\'s pure parts', () {
@@ -587,7 +599,11 @@ void main() {
   group('the name\'s source on the external transaction detail (RR-09)', () {
     // Adds ZipRide, named by a rule, and Technova, named from its merchant text, and opens the
     // detail of `pk`.
-    Future<void> openDetail(WidgetTester tester, String pk) async {
+    Future<void> openDetail(
+      WidgetTester tester,
+      String pk, {
+      String pattern = "ZIPRIDE*",
+    }) async {
       phoneScreen(tester);
       FinanceDatabase db = await openTestDatabase(tester);
       ExternalAccount account = await seedExternal(tester, db, []);
@@ -597,7 +613,7 @@ void main() {
             .insert(
               MerchantRenameRulesCompanion.insert(
                 merchantRenameRulePk: const Value("rule-zip"),
-                pattern: "ZIPRIDE*",
+                pattern: pattern,
                 displayName: "ZipRide",
                 origin: RenameRuleOrigin.manual,
               ),
@@ -644,6 +660,15 @@ void main() {
       await settle(tester);
       EditRenameRulePage edit = tester.widget(find.byType(EditRenameRulePage));
       expect(edit.rulePk, "rule-zip");
+    });
+
+    testWidgets('the rule\'s pattern may wrap between its words', (tester) async {
+      await openDetail(tester, "e-zip", pattern: "ZIPRIDE*TRIP*");
+      Finder line = find.byKey(const ValueKey("external-merged-rule"));
+      expect(textsUnder(tester, line), [
+        "Renamed by rule ZIPRIDE*\u200BTRIP* → ZipRide",
+        "Edit Rule",
+      ]);
     });
 
     testWidgets('a merchant without a rule shows its text, and Add a Rule opens a new rule', (

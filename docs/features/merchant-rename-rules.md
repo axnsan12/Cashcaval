@@ -8,8 +8,8 @@ How Cashcaval turns the merchant text of banks and notifications into the user's
   "external plan §n", its screens as EA-nn).
 - The decisions are in §10.
 
-Sample data is invented: "ZipRide", "FreshMart", "GadgetHub", "Café Luna" and "Northbank" do not
-exist. `UBER*APP*…` becoming "Uber" follows the same rules.
+Sample data is invented: "ZipRide", "FreshMart", "GadgetHub", "Velmart", "Café Luna" and "Northbank" do
+not exist. `UBER*APP*…` becoming "Uber" follows the same rules.
 
 ---
 
@@ -113,9 +113,14 @@ hand, still renames such raw-looking titles when the user applies it to past tra
 closes as usual, and a snackbar reads "Renamed to ZipRide. Rename all ZIPRIDE*?" with the action
 "Rename all", which opens the RR-02 sheet. A snackbar keeps ordinary edits fast.
 
-**Edit pattern** (RR-04): the normalised merchant key as token chips. Tapping tokens chooses where
-the pattern starts and ends, and a switch picks "Starts with" or "Contains". The count and the list
-of matched merchants, each with its current name, update live. The guards of §4.8 show inline.
+**Edit pattern** (RR-04): the normalised merchant key as token chips. A tap chooses a token or leaves
+it out, in any combination, and at least one stays chosen. A left-out token becomes `*`, and chosen
+neighbours keep the text between them: VEL and LAKESIDE of `VEL 0047 LAKESIDE C5` make
+`VEL*LAKESIDE*`. Two chips pick "Starts with" or "Contains". "Starts with" needs the first token, so
+picking it chooses that token. Leaving the first token out turns the pattern into "Contains" until the
+token is chosen again. A pattern that no choice of tokens makes shows without chosen tokens and stays
+as it is until the user taps one. The count and the list of matched merchants, each with its current
+name, update live. The guards of §4.8 show inline.
 
 "Just this one" stores nothing. Cashcaval then waits 30 days before it offers a rule for the same
 merchant key again; the keys it asked about live on the device only. "Never for this merchant"
@@ -233,7 +238,7 @@ two years of PSD2 history.
 
 | Case | What Cashcaval does |
 |---|---|
-| Pattern shorter than 3 letters or digits | Refuses to save: "Too short to be safe." |
+| Pattern shorter than 3 letters or digits, all its segments together | Refuses to save: "Too short to be safe." |
 | Pattern matches more than 50 of the user's merchant keys, or at least 5 that are more than 20 % of them | Warns: "*A* would rename 340 merchants." Saving needs a second tap |
 | Counterparty looks like a person (§6.4) | No rule offer; the rename applies to this transaction only |
 | Raw-looking title on a transaction without an external transaction, such as one imported from Cashew (§6.4, step 1) | No rule offer; the rename applies to this transaction only. A rule that covers the merchant still renames such titles through "Apply to past transactions" (§4.9) |
@@ -414,6 +419,10 @@ unlink refunds. Nothing is migrated.
 `UBER*APP*` has two segments: the key must start with `UBER`, and `APP` must follow
 somewhere after it.
 
+`patternOfTokens` makes a pattern from chosen tokens of a key (§6.4, step 3), and `tokensOfPattern`
+finds the tokens of a pattern again. Learning and Edit pattern (RR-04) share them, so a learned pattern
+always opens with its tokens chosen.
+
 ### 6.3 Which rule wins
 
 For a key, Cashcaval takes the enabled rules that match it, apply to the target (external rows or CSV
@@ -452,9 +461,13 @@ Input: the raw merchant text, its key K, and the user's new name N.
    - Anchor at the first token: "starts with" pattern, the text of K up to the end of the anchor plus
      `*`. `ZIPRIDE *TRIP` → `ZIPRIDE*`. `CAFE LUNA SRL` → `CAFE LUNA*`.
    - Anchor later: "contains" pattern. `PAYFLOW*GADGETHUB.RO` → `*GADGETHUB*`.
-5. **No anchor** (the new name is unrelated, such as "Gym"): the leading tokens before the first token
-   with a digit, if they hold at least 4 letters, as "starts with"; else the longest token of 4 or more
-   letters as "contains". `SP 4411 NORTHGYM` → `*NORTHGYM*`. Nothing qualifies: no offer.
+5. **No anchor** (the new name is unrelated, such as "Gym", or the merchant is written with fewer than
+   4 letters): the leading tokens before the first token with a digit, if they hold at least 4 letters,
+   as "starts with"; else the longest token of 4 or more letters as "contains".
+   `SP 4411 NORTHGYM` → `*NORTHGYM*`. The longest token can be a city, which names no merchant. So the
+   leading tokens stay in front of it, as "starts with", when they hold 3 letters or when N starts with
+   them: `VEL 0047 LAKESIDE C5` → `VEL*LAKESIDE*`. Facilitators don't count as leading letters. Nothing
+   qualifies: no offer.
 6. **Checks.** A declined rule that matches K blocks the offer. The guards of §4.8 apply.
 7. **Past transactions.** The raw-looking titles are those of Cashcaval transactions in scope (the Cashcaval
    account linked to the rule's external account, or every account for a global rule), linked to an
@@ -578,6 +591,7 @@ unrelated `.COM` merchants don't share a word.
 | `CAFE LUNA SRL` | "Café Luna" | `CAFE LUNA*` | CAFE + LUNA = CAFELUNA, at the start |
 | `PAYFLOW*GADGETHUB.RO` | "GadgetHub" | `*GADGETHUB*` | Token 1 after a facilitator |
 | `SP 4411 NORTHGYM` | "Gym" | `*NORTHGYM*` | No anchor; "SP" is too short, NORTHGYM is the longest word |
+| `VEL 0047 LAKESIDE C5` | "Velmart" | `VEL*LAKESIDE*` | No anchor; LAKESIDE is the longest word, and the 3 letters of VEL stay in front of it |
 | `ILINCA BRAD` (transfer) | "Rent" | None | Looks like a person |
 
 Editing a "Zipride*trip" imported from Cashew that no bank row links to proposes nothing: step 1 needs
