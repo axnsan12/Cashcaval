@@ -138,13 +138,17 @@ adds and changes compared with Cashew 6.8.4, then what it leaves out.
 
 ## 3. Tests
 
-Run both before every push, unless it changes only Markdown files:
+Before a push, run the analyzer and the tests for the change, unless it changes only Markdown files:
 
 ```
 flutter analyze --no-fatal-infos --no-fatal-warnings
-flutter test
+flutter test -j 4 <test files>
 ```
 
+- The tests for a change are the new and changed test files, and those of the code that it touches. The
+  full suite is CI's job: it runs on every pull request, so don't run it locally. The one exception is a
+  stack, which gets a single full run on its top tip before its pull requests open
+  ([docs/agents/stacked-prs.md](docs/agents/stacked-prs.md#stacking)).
 - Every behaviour change and every layout change gets a test wherever one is possible. A bug fix gets a
   test that fails without it. For a layout fix, write a widget test that checks positions or overflow.
 - Pump layout tests at text scale 1.0 and at a larger one, such as 1.3 or 1.5, on a 360 dp wide
@@ -344,8 +348,9 @@ repository.
 - The description opens with what changes for a user and why, and the issue it closes ("Fixes #12") when
   there is one. For a bug, it gives the cause. A small change needs no more than that. A large one gets a
   short section per area, with bullets that name screens by their IDs.
-- The description ends with a "Tests:" paragraph: the new tests, the full suite's result, and what was
-  checked by hand on the emulator and the web build. List anything left undone or unchecked.
+- The description ends with a "Tests:" paragraph: the new tests, and what was checked by hand on the
+  emulator and the web build. The full suite's result is on the pull request itself. List anything left
+  undone or unchecked.
 - Leave screenshots and screenshot sets out of the description: no images, links or mentions.
 - Never post a claude.ai link to GitHub: not in a pull request, a comment, an issue, a commit message
   or a file.

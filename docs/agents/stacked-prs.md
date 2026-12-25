@@ -15,13 +15,14 @@ together. Every pull request in a stack adds work whenever one below it changes,
    start from the same commit of `main` wherever that is practical.
 2. **The maintainer's initial review** of each step, in the step's session.
 3. **First round review.** Once every step is approved, the coordinator reviews each branch by itself.
-4. **Stacking.** The branches are rebased into one line, pushed, and opened as pull requests.
+4. **Stacking.** The branches are rebased into one line locally, and the full test suite runs once on the
+   top tip. Only then are they pushed and opened as pull requests.
 5. **Second round review.** The coordinator checks the whole stack against what was asked for, and reports
    to the maintainer.
 6. **Merging**, when the maintainer asks for it.
 
 A phase starts when the one before it is finished for every step. Stacking early costs the most: each
-later fix in a lower step then makes every step above it rebase, test and push again.
+later fix in a lower step then makes every step above it rebase and push again.
 
 ## Terms
 
@@ -65,8 +66,8 @@ and what was not checked.
    version before.
 5. Small conflicts are no reason to wait. New translation keys, changelog cards and new settings are
    resolved once, while stacking.
-6. The owner runs the analyzer and the full test suite, and checks the change in the app, as for any pull
-   request. The branch stays local: it is pushed when it joins the stack.
+6. The owner runs the analyzer and the tests for the change (AGENTS.md §3), not the full suite, and checks
+   the change in the app, as for any pull request. The branch stays local until the whole stack is ready.
 7. The owner shows the step to the maintainer. When it is approved, the owner sends the coordinator the
    tip that the approval covers. A later change that the maintainer can see needs a new approval.
 
@@ -96,15 +97,22 @@ the steps that are ready.
    other one onto the tip of the step below. Follow the steps under
    [Changing a pull request that has others above it](#changing-a-pull-request-that-has-others-above-it),
    with the branching point as the old base, or the other step's old tip for a step that started from one.
-3. **Open the step's one pull request** against the branch of the step below:
+   Nothing is pushed yet: worktrees share one repository, so each step can rebase on the local branch of
+   the step below.
+3. **Run the full test suite once, on the top tip.** The coordinator runs it with the analyzer when every
+   step is in the line, and compiles the Android build when Android files changed. A failure goes to the
+   owner of the code. After its fix, only the tests that failed and those of the fix run again.
+4. **Open the pull requests**, from the bottom up, when that run is clean. Each step has one, against the
+   branch of the step below:
 
    ```
    gh pr create --base <branch below> --head <this branch>
+   gh pr checks <number> --watch
    ```
 
-   GitHub then shows only this step's changes, and links the pull requests into a stack. CI runs on each
-   of them, whatever its base is.
-4. **A step moves on only when its own pull request is green.** A red one blocks everything above it.
+   GitHub then shows only this step's changes, and links the pull requests into a stack. CI runs the full
+   suite on each of them, whatever its base is, so the next one doesn't wait for it. A red one gets its fix
+   as described below.
 
 ## Changing a pull request that has others above it
 
@@ -135,8 +143,9 @@ For each pull request, starting with the one directly above the change:
    git range-diff <old base>..<old tip> <new tip below>..<new tip>
    ```
 
-4. **Run** the analyzer and the full test suite. Compile the Android build when Android files changed.
-5. **Push once**, when the pull request below is green at the tip that this one was rebased on:
+4. **Run** the analyzer, and the tests for the fix and for the conflicts that were resolved. Compile the
+   Android build when Android files changed. The full suite is left to CI.
+5. **Push once**, from the bottom up, when every branch above the change is rebased:
 
    ```
    git push --force-with-lease
@@ -146,13 +155,12 @@ For each pull request, starting with the one directly above the change:
    Force-pushing a branch in the middle of a stack is fine. The pull requests above it show conflicts or
    extra commits until they are rebased too.
 
-6. **Update the description**: the test counts, what the fixes changed, and what is still unchecked.
+6. **Update the description**: the new tests, what the fixes changed, and what is still unchecked.
 7. **Report the green tip.** The branch is then frozen. An owner who finds a problem later tells the
    coordinator before pushing.
 
-Steps 1 to 4 don't need to wait. Worktrees share one repository, so a step can rebase on the local branch
-of the step below before it is pushed, and be ready when its turn comes. Only the push waits. When the
-tip below changes after all, repeat from step 1.
+Steps 1 to 4 need no push, because a step can rebase on the local branch of the step below. When the tip
+below changes after all, repeat from step 1.
 
 ## Second round review
 
