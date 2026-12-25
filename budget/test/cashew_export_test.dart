@@ -8,11 +8,11 @@ import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/widgets/exportToCashew.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'helpers/schema_helpers.dart';
+import 'helpers/throwaway_database.dart';
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -28,7 +28,7 @@ void main() {
   // Cashcaval-only type, as later features add them.
   Future<File> cashcavalDatabase() async {
     File file = File('${folder.path}/cashcaval.sqlite');
-    FinanceDatabase db = FinanceDatabase(NativeDatabase(file));
+    FinanceDatabase db = FinanceDatabase(throwawayDatabase(file));
     DateTime time = DateTime(2026, 3, 4, 5, 6, 7);
     await db
         .into(db.transactions)
@@ -107,7 +107,7 @@ void main() {
 
   test('a repeat on the last day of the month exports as a plain monthly repeat', () async {
     File file = File('${folder.path}/repeat.sqlite');
-    FinanceDatabase db = FinanceDatabase(NativeDatabase(file));
+    FinanceDatabase db = FinanceDatabase(throwawayDatabase(file));
     DateTime date = DateTime(2027, 2, 28, 9);
     await db.into(db.transactions).insert(TransactionsCompanion.insert(
           transactionPk: Value("rent"),
@@ -173,7 +173,7 @@ void main() {
   test('external accounts and rename rules stay out, and scanner templates go back as imported',
       () async {
     File file = File('${folder.path}/external.sqlite');
-    FinanceDatabase db = FinanceDatabase(NativeDatabase(file));
+    FinanceDatabase db = FinanceDatabase(throwawayDatabase(file));
     String scannerInsert =
         "INSERT INTO scanner_templates (scanner_template_pk, date_created, date_time_modified, "
         "template_name, contains, title_transaction_before, title_transaction_after, "
@@ -239,7 +239,7 @@ void main() {
 
   test('people and hidden hashtags stay out, while tags, tag links and the notes stay', () async {
     File file = File('${folder.path}/people.sqlite');
-    FinanceDatabase db = FinanceDatabase(NativeDatabase(file));
+    FinanceDatabase db = FinanceDatabase(throwawayDatabase(file));
     DateTime time = DateTime(2026, 3, 4, 5, 6, 7);
     await db.into(db.transactions).insert(
           TransactionsCompanion.insert(

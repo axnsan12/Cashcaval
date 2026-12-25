@@ -5,9 +5,10 @@ import 'dart:typed_data';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/cashewExport.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
+
+import 'helpers/throwaway_database.dart';
 
 // Opens a Cashew v49 file without migrating it to Cashcaval's schema, so tests can fill it through drift.
 class CashewV49Database extends FinanceDatabase {
@@ -32,7 +33,7 @@ Future<Uint8List> cashewV49Backup(Directory folder) async {
   raw.execute('PRAGMA user_version = 49');
   raw.dispose();
 
-  FinanceDatabase db = CashewV49Database(NativeDatabase(file));
+  FinanceDatabase db = CashewV49Database(throwawayDatabase(file));
   DateTime time = DateTime(2026, 3, 4, 5, 6, 7);
   await db.batch((batch) {
     batch.insertAll(db.wallets, [
@@ -202,7 +203,7 @@ Future<Uint8List> cashewV49Backup(Directory folder) async {
 Future<Uint8List> roundTripThroughCashcaval(Uint8List backup, Directory folder) async {
   expect(databaseFileProblem(backup), isNull);
   File cashcavalFile = File('${folder.path}/cashcaval.sqlite')..writeAsBytesSync(backup);
-  FinanceDatabase db = FinanceDatabase(NativeDatabase(cashcavalFile));
+  FinanceDatabase db = FinanceDatabase(throwawayDatabase(cashcavalFile));
   for (TableInfo<Table, dynamic> table in db.allTables) {
     List<dynamic> rows = await db.select(table).get();
     await db.batch((batch) {

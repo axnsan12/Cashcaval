@@ -165,6 +165,8 @@ flutter test
 - To wait for real I/O, poll for its result with `settleIo(tester, until: ...)` from
   `settle_io.dart`, which stops as soon as the condition holds. A fixed real-time wait is for a test
   that needs the clock itself to move, such as across a timestamp with one-second resolution.
+- Open a database file of a test with `throwawayDatabase(file)` from `throwaway_database.dart`. It
+  keeps SQLite's journal in memory, because a virus scanner makes every write to disk slow.
 - Build fixtures from invented data. Never base a test on a real statement, receipt, backup or bank
   response.
 

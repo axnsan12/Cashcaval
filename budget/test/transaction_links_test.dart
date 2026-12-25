@@ -5,12 +5,12 @@ import 'package:budget/struct/cashewExport.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import 'helpers/schema_helpers.dart';
+import 'helpers/throwaway_database.dart';
 import 'helpers/widget_harness.dart';
 
 void main() {
@@ -30,7 +30,7 @@ void main() {
   tearDown(() => folder.deleteSync(recursive: true));
 
   Future<FinanceDatabase> seeded(String path) async {
-    FinanceDatabase db = FinanceDatabase(NativeDatabase(File(path)));
+    FinanceDatabase db = FinanceDatabase(throwawayDatabase(File(path)));
     global.database = db;
     await db.into(db.wallets).insert(WalletsCompanion.insert(
         walletPk: Value("card"), name: "card", order: 0, currency: Value("ron")));

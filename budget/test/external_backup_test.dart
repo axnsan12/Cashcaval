@@ -6,10 +6,11 @@ import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
+
+import 'helpers/throwaway_database.dart';
 
 // A Cashcaval backup with rows in every external table restores them unchanged (EA1). Data is invented.
 void main() {
@@ -114,7 +115,7 @@ void main() {
   }
 
   test('every external table comes back from a backup unchanged', () async {
-    FinanceDatabase db = FinanceDatabase(NativeDatabase(File('${folder.path}/cashcaval.sqlite')));
+    FinanceDatabase db = FinanceDatabase(throwawayDatabase(File('${folder.path}/cashcaval.sqlite')));
     global.database = db;
     await fill(db);
     List<TableInfo> tables = [
@@ -142,7 +143,7 @@ void main() {
     await db.close();
     prepareExportSnapshot(sqlite3.open(backup.path), indexNames);
 
-    FinanceDatabase restored = FinanceDatabase(NativeDatabase(backup));
+    FinanceDatabase restored = FinanceDatabase(throwawayDatabase(backup));
     global.database = restored;
     for (TableInfo table in tables) {
       expect(await restored.select(table).get(), before[table.actualTableName],

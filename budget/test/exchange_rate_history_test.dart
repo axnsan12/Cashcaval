@@ -13,6 +13,8 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import 'helpers/throwaway_database.dart';
+
 // Builds a database with a RON account (the primary one) and a EUR card.
 Future<FinanceDatabase> walletsDatabase({QueryExecutor? executor}) async {
   FinanceDatabase db = FinanceDatabase(executor ?? NativeDatabase.memory());
@@ -158,7 +160,7 @@ void main() {
     test('fixed rates go into notes, and the rate table and columns go', () async {
       File file = File('${folder.path}/cashcaval.sqlite');
       FinanceDatabase db =
-          await walletsDatabase(executor: NativeDatabase(file));
+          await walletsDatabase(executor: throwawayDatabase(file));
       await db.into(db.appSettings).insert(AppSettingsCompanion.insert(
             settingsJSON: json.encode({"selectedWalletPk": "0"}),
             dateUpdated: Value(DateTime(2026)),

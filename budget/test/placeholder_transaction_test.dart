@@ -5,12 +5,12 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart' show Database, sqlite3;
 
 import 'helpers/sync_harness.dart';
+import 'helpers/throwaway_database.dart';
 import 'helpers/widget_harness.dart';
 
 // A transaction stored under the key of unsaved transactions gets a key of its own when its database
@@ -32,7 +32,7 @@ void main() {
   tearDown(() => folder.deleteSync(recursive: true));
 
   FinanceDatabase open(String name) {
-    FinanceDatabase db = FinanceDatabase(NativeDatabase(File('${folder.path}/$name.sqlite')));
+    FinanceDatabase db = FinanceDatabase(throwawayDatabase(File('${folder.path}/$name.sqlite')));
     global.database = db;
     return db;
   }
