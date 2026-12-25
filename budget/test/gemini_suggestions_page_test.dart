@@ -17,6 +17,7 @@ import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/widgets/askGeminiSheet.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -158,11 +159,11 @@ void main() {
     }
     expect(find.text("Same payment"), findsOneWidget);
     expect(find.text("One payment in parts"), findsOneWidget);
-    // Cashcaval says why the rows fit, and how sure Gemini is.
-    expect(find.text("Same amount, 6 days apart. Gemini is 94% sure of the match."), findsOneWidget);
-    expect(find.text("Together the same amount, 1 day apart. Gemini is 94% sure of the match."), findsOneWidget);
-    expect(find.text("Same amount, on the same day. Gemini is 94% sure that both are one payment."),
-        findsOneWidget);
+    // Each card says what fits between its rows, and how sure Gemini is.
+    expect(find.text("Same amount · 6 days apart"), findsOneWidget);
+    expect(find.text("Same total · 1 day apart"), findsOneWidget);
+    expect(find.text("Same amount · same day"), findsNWidgets(2));
+    expect(find.text("Confidence 94%"), findsNWidgets(4));
     expect(find.text("Entered twice in Cashcaval"), findsOneWidget);
     expect(find.text("In the wrong account"), findsOneWidget);
     expect(find.text("Ask Gemini again"), findsOneWidget);
@@ -377,6 +378,7 @@ void main() {
 
   for (double scale in [1.0, 1.5]) {
     testWidgets('fits 360 dp wide at text scale $scale', (tester) async {
+      await tester.runAsync(loadAppFonts);
       MatchingFixture f = await seeded(tester);
       List<GeminiSuggestion> stored = await storeAnswer(tester, f, difference: -31.80);
       await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
@@ -391,6 +393,21 @@ void main() {
         Rect card = tester.getRect(find.byKey(ValueKey("gemini-card-" + s.fingerprint)));
         expect(card.left, greaterThanOrEqualTo(0));
         expect(card.right, lessThanOrEqualTo(360));
+        // The confidence is whole, at the top right of the card, clear of the kind beside it.
+        Finder confidence = find.byKey(ValueKey("gemini-confidence-" + s.fingerprint));
+        RenderParagraph number = tester.renderObject<RenderParagraph>(
+            find.descendant(of: confidence, matching: find.byType(RichText)));
+        expect(number.didExceedMaxLines, isFalse);
+        Rect confidenceRect = tester.getRect(confidence);
+        expect(card.right - confidenceRect.right, lessThan(30));
+        expect(confidenceRect.top - card.top, lessThan(30));
+        Finder kind = find.descendant(
+            of: find.byKey(ValueKey("gemini-card-" + s.fingerprint)),
+            matching: find.text(suggestionKindTitle(s.kind)));
+        expect(tester.getRect(kind).overlaps(confidenceRect), isFalse);
+        RenderParagraph title = tester.renderObject<RenderParagraph>(
+            find.descendant(of: kind, matching: find.byType(RichText)));
+        expect(title.didExceedMaxLines, isFalse);
       }
       expect(tester.takeException(), isNull);
       await dismissSnackbars(tester);
@@ -586,7 +603,7 @@ void main() {
     expect(decisionTexts(body), [expected.instructions, for (GeminiQuestion q in expected.questions!) q.text]);
     expect(find.byType(GeminiSuggestionsPage), findsOneWidget);
     expect(find.text("Link"), findsOneWidget);
-    expect(find.textContaining("Gemini is 97% sure"), findsOneWidget);
+    expect(find.text("Confidence 97%"), findsOneWidget);
     expect(await decisions(tester, f), isEmpty, reason: "nothing is written before a confirmation");
     expect(hasGeminiConsent(GeminiPurpose.reconcile), isTrue);
 

@@ -47,19 +47,17 @@ String suggestionKindTitle(ReconcileKind kind) => switch (kind) {
       ReconcileKind.wrongAccount => "gemini-kind-wrong-account".tr(),
     };
 
-// Returns why the rows of `s` are suggested: what fits, and how sure Gemini is of the texts.
-String suggestionReason(GeminiSuggestion s) => switch (s.kind) {
-      ReconcileKind.link => "gemini-reason-link",
-      ReconcileKind.group => "gemini-reason-group",
-      ReconcileKind.duplicate => "gemini-reason-duplicate",
-      ReconcileKind.wrongAccount => "gemini-reason-wrong-account",
-    }
-        .tr(namedArgs: {
-      "days": s.daysApart == 0
-          ? "gemini-reason-same-day".tr()
-          : externalCount("gemini-reason-days", s.daysApart),
-      "percent": s.percent.toString(),
-    });
+// Returns what fits between the rows of `s`, in the words of the review queue: "Same amount · 1 day
+// apart".
+String suggestionReason(GeminiSuggestion s) {
+  String amount = s.kind == ReconcileKind.group
+      ? "gemini-reason-same-total".tr()
+      : "review-reason-same-amount".tr();
+  String days = s.daysApart == 0
+      ? "review-reason-same-day".tr()
+      : externalCount("review-reason-days-apart", s.daysApart);
+  return amount.substring(0, 1).toUpperCase() + amount.substring(1) + " · " + days;
+}
 
 // A Cashcaval entry of a suggestion, as a card lists it.
 class SuggestionEntry {
@@ -439,7 +437,8 @@ class _MissingCard extends StatelessWidget {
   }
 }
 
-// One suggestion: Gemini's tag and what the rows are, the rows, why they fit, and the actions.
+// One suggestion: Gemini's tag, what the rows are and how sure Gemini is, the rows, what fits between
+// them, and the actions.
 class SuggestionCard extends StatelessWidget {
   const SuggestionCard({
     required this.data,
@@ -474,14 +473,34 @@ class SuggestionCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const _GeminiTag(),
-            SizedBox(width: 8),
+            // The kind moves below the tag when both don't fit beside the confidence.
             Expanded(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const _GeminiTag(),
+                  TextFont(
+                    text: suggestionKindTitle(s.kind),
+                    fontSize: 13,
+                    maxLines: 3,
+                    textColor: faint,
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(width: 8),
+            Padding(
+              // Lines the text up with the text of the tag.
+              padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
               child: TextFont(
-                text: suggestionKindTitle(s.kind),
-                fontSize: 13,
-                maxLines: 3,
+                key: ValueKey("gemini-confidence-" + s.fingerprint),
+                text: "gemini-confidence".tr(args: [s.percent.toString()]),
+                fontSize: 12,
+                maxLines: 1,
                 textColor: faint,
               ),
             ),

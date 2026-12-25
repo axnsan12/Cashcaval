@@ -899,9 +899,10 @@ small set explains (EA-32), the user can ask Gemini about the rows that no link 
   worse, above all for nicknames. When no amounts fit, nothing is sent, and the page opens at once.
 - When suggestions from an earlier request are still on the device, "Ask Gemini" first offers to open
   them or to ask again. The page has an "Ask Gemini again" button as well.
-- The page has a card for each combination that Gemini is at least 50% sure of, marked "Gemini", with a
-  reason in Cashcaval's words: "Same amount, 2 days apart. Gemini is 94% sure of the match." The kinds are
-  links ("same payment"), groups, duplicates in Cashcaval, and transactions in the wrong account.
+- The page has a card for each combination that Gemini is at least 50% sure of, marked "Gemini". The
+  number is in small text at the top right ("Confidence 94%"), and below the rows is what fits between
+  them, in the words of the review queue ("Same amount · 2 days apart"). The kinds are links ("same
+  payment"), groups, duplicates in Cashcaval, and transactions in the wrong account.
 - Above the cards, when a balance difference is known, Cashcaval explains it itself: how much more or less
   the bank shows, then one line each, with a count and a sum, for transactions entered twice, transactions
   in another account, bank rows without a transaction and transactions without a bank row, and last
