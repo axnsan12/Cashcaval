@@ -873,7 +873,13 @@ class BalanceCandidateTile extends StatelessWidget {
             await actions.openEntry(context, c.entryKey!);
           }
         case BalanceCandidateKind.notAtBank || BalanceCandidateKind.unpaid:
-          if (c.entryKey != null) await actions.openEntry(context, c.entryKey!);
+          String? row = c.externalKeys.firstOrNull;
+          if (row != null && !data.linkState.links.containsKey(row)) {
+            // The page of the bank row has the suggestion with Mark Paid.
+            await actions.openExternal(context, account, row);
+          } else if (c.entryKey != null) {
+            await actions.openEntry(context, c.entryKey!);
+          }
       }
     }
 

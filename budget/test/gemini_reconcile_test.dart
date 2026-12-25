@@ -815,6 +815,27 @@ void main() {
       expect(input.isEmpty, isTrue);
     });
 
+    test('an unpaid entry stays out, and a suggestion for one goes stale', () async {
+      await f.notify([
+        MatchingFixture.row(daysAgo(2), -49, "Streamly"),
+        MatchingFixture.row(daysAgo(6), -19.30, "Garage"),
+      ]);
+      await f.cashcaval("bill", "Streamly", -49, daysAgo(-4),
+          paid: false, type: TransactionSpecialType.subscription);
+      await f.cashcaval("parking", "Parking", -19.30, daysAgo(6),
+          type: TransactionSpecialType.upcoming);
+      ExternalAccount account = await matched();
+      ReconcileInput input = await loadReconcileInput(f.db, account);
+      expect([for (ReconcileRow r in input.banks) r.text.toLowerCase()], ["garage"]);
+      expect([for (ReconcileRow r in input.cashcaval) r.key], ["t:parking"]);
+      GeminiSuggestion s = (await ask(input)).suggestions.single;
+      expect(await applicableSuggestions(f.db, account, [s]), [s]);
+      // Its payment is removed before the user confirms the card.
+      await (f.db.update(f.db.transactions)..where((t) => t.transactionPk.equals("parking")))
+          .write(const TransactionsCompanion(paid: Value(false)));
+      expect(await applicableSuggestions(f.db, account, [s]), isEmpty);
+    });
+
     test('a suggestion goes stale when its row is linked meanwhile', () async {
       await seed();
       ExternalAccount account = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;

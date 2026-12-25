@@ -331,6 +331,20 @@ void main() {
     expect({for (Transaction t in added) t.name.toLowerCase()}, {"ride pass", "breakfast", "booknook"});
   });
 
+  test('Add directly asks about a bill that is paid days before its due date', () async {
+    DateTime now = DateTime.now();
+    await f.cashcaval("pass", "Ride pass", -23.40, DateTime(now.year, now.month, now.day + 6, 9),
+        paid: false, type: TransactionSpecialType.subscription);
+    bridge.queue = [note(sample, now)];
+    await drain();
+    expect((await f.matchOf("ZIPRIDE"))?.kind, ExternalMatchKind.markPaidSuggested);
+    expect(notifier.asked, ["ZIPRIDE*TRIP"]);
+    expect(notifier.candidates, ["ZIPRIDE*TRIP"]);
+    Transaction only = await f.db.select(f.db.transactions).getSingle();
+    expect((only.transactionPk, only.paid), ("pass", false));
+    expect(await f.db.select(f.db.externalMatchDecisions).get(), isEmpty);
+  });
+
   test('Add directly asks when the known category was deleted', () async {
     await (f.db.delete(f.db.categories)..where((c) => c.categoryPk.equals("transport"))).go();
     bridge.queue = [note(sample, DateTime(2026, 12, 3, 18, 42))];

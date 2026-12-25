@@ -371,15 +371,38 @@ double pairedLegPaidAmount({
   return pairedScheduledAmount * (paidAmount / scheduledAmount);
 }
 
-/// Marks a scheduled transaction as paid, together with the other leg of a transfer.
-Future markAsPaid({
+/// What marking a scheduled transaction as paid changed.
+class OccurrencePayment {
+  const OccurrencePayment({required this.due, required this.added, this.message});
+
+  /// The transactions that the payment changed, as they were before it: the one that was due, and the other
+  /// leg of a transfer unless it was paid already.
+  final List<Transaction> due;
+
+  /// The keys of the next occurrences that the payment added.
+  final List<String> added;
+
+  /// Tells the date of the next occurrence, or why the series ended. Null for a transaction that
+  /// doesn't repeat.
+  final SnackbarMessage? message;
+}
+
+/// Marks a scheduled transaction as paid, together with the other leg of a transfer. A leg that is paid
+/// already keeps its amount and its date.
+Future<OccurrencePayment> markAsPaid({
   required Transaction transaction,
   // The amount actually paid, signed like the transaction. Null keeps the
   // scheduled amount. The next instance always keeps the scheduled amount.
   double? paidAmount,
+  // When it was paid. Null takes now, or the due date when the settings say so.
+  DateTime? paidDate,
+  // Whether to show the snackbar about the next occurrence. A caller that shows one of its own
+  // reads the message from the result.
+  bool showMessage = true,
 }) async {
   Transaction? otherLeg = await _otherLegOf(transaction);
-  await _finishOccurrence(transaction, otherLeg, (leg, otherLegOf) {
+  return _finishOccurrence(transaction, otherLeg, showMessage: showMessage,
+      (leg, otherLegOf) {
     double? amount = paidAmount;
     if (amount != null && otherLegOf != null) {
       amount = pairedLegPaidAmount(
@@ -392,15 +415,49 @@ Future markAsPaid({
     return leg.copyWith(
       paid: true,
       amount: amount ?? leg.amount,
-      dateCreated:
-          appStateSettings["markAsPaidOnOriginalDay"] ? null : DateTime.now(),
+      dateCreated: paidDate ??
+          (appStateSettings["markAsPaidOnOriginalDay"] ? null : DateTime.now()),
       createdAnotherFutureTransaction: Value(true),
       originalDateDue: Value(leg.dateCreated),
     );
   });
 }
 
-/// Marks a scheduled transaction as skipped, together with the other leg of a transfer.
+/// Takes back [payment]: its transactions get back the payment state, amount and date they had, and the
+/// next occurrences it added go. A next occurrence that was paid or skipped in the meantime stays, and its
+/// series doesn't add it again.
+Future<void> undoPayment(OccurrencePayment payment) async {
+  await database.transaction(() async {
+    Set<String> kept = {};
+    for (String pk in payment.added) {
+      Transaction? next = await database.tryGetTransactionFromPk(pk);
+      if (next == null) continue;
+      if (next.paid || next.skipPaid || _isFinished(next)) {
+        kept.add(pk);
+      } else {
+        await database.deleteTransaction(pk);
+      }
+    }
+    for (Transaction due in payment.due) {
+      Transaction? paid = await database.tryGetTransactionFromPk(due.transactionPk);
+      if (paid == null) continue;
+      await database.createOrUpdateTransaction(paid.copyWith(
+        paid: due.paid,
+        skipPaid: due.skipPaid,
+        amount: due.amount,
+        dateCreated: due.dateCreated,
+        createdAnotherFutureTransaction: Value(
+            kept.contains(updatePredictableKey(due.transactionPk))
+                ? true
+                : due.createdAnotherFutureTransaction),
+        originalDateDue: Value(due.originalDateDue),
+      ));
+    }
+  });
+  setUpcomingNotificationsSoon();
+}
+
+/// Marks a scheduled transaction as skipped, together with the other leg of a transfer unless it is paid.
 Future markAsSkipped({required Transaction transaction}) async {
   await _finishOccurrence(
     transaction,
@@ -435,28 +492,41 @@ bool _areLinked(Transaction a, Transaction b) =>
 
 /// Replaces [transaction] and [otherLeg], the other leg when it is a transfer, with what [finish]
 /// makes of them, and adds their next occurrences. [finish] gets a leg, and for the other leg also
-/// [transaction]. Without [finishOtherLeg], the other leg stays as it is: it is due on another day.
+/// [transaction]. Without [finishOtherLeg], the other leg stays as it is: it is due on another day. A leg
+/// that is paid already keeps its payment, and only gets the next occurrence that it lacks.
 ///
 /// A transfer goes on or ends as a whole: when the series of one leg ends, neither leg gets a next
 /// occurrence. With legs on different days, the first one decides for both.
 ///
 /// All rows are written in one database transaction, so the open lists and totals refresh once, and a
 /// failure leaves neither leg changed.
-Future<void> _finishOccurrence(
+Future<OccurrencePayment> _finishOccurrence(
   Transaction transaction,
   Transaction? otherLeg,
   Transaction Function(Transaction leg, Transaction? otherLegOf) finish, {
   bool finishOtherLeg = true,
+  bool showMessage = true,
 }) async {
   BuildContext context = navigatorKey.currentContext!;
+  List<String> added = [];
+  // What becomes of the other leg, or null when it stays as it is.
+  Transaction? otherFinished;
+  if (otherLeg != null && finishOtherLeg) {
+    if (!otherLeg.paid) {
+      otherFinished = finish(otherLeg, transaction);
+    } else if (_needsNextOccurrence(otherLeg)) {
+      otherFinished =
+          otherLeg.copyWith(createdAnotherFutureTransaction: Value(true));
+    }
+  }
   SnackbarMessage? message = await database.transaction(() async {
-    if (otherLeg != null && finishOtherLeg)
-      await database.createOrUpdateTransaction(finish(otherLeg, transaction));
+    if (otherFinished != null)
+      await database.createOrUpdateTransaction(otherFinished);
     await database.createOrUpdateTransaction(finish(transaction, null));
 
     List<Transaction> repeating = [
       transaction,
-      if (otherLeg != null && finishOtherLeg) otherLeg,
+      if (otherLeg != null && otherFinished != null) otherLeg,
     ].where(_needsNextOccurrence).toList();
     if (repeating.isEmpty) return null;
 
@@ -469,9 +539,9 @@ Future<void> _finishOccurrence(
     ];
     SnackbarMessage? end;
     for (Transaction leg in legs) {
-      // A goal or loan counts the rows that were just written.
+      // A goal or loan counts the rows that were just written, and the ones that were paid before.
       end ??= await _seriesEnd(context, leg,
-          stillDue: finishOtherLeg ? null : otherLeg);
+          stillDue: finishOtherLeg || otherLeg?.paid == true ? null : otherLeg);
     }
     Transaction? decided = legs.where(_isFinished).firstOrNull;
     if (decided == null) {
@@ -482,18 +552,24 @@ Future<void> _finishOccurrence(
 
     SnackbarMessage? next;
     for (Transaction leg in repeating) {
-      SnackbarMessage added = await _addNextOccurrence(context, leg,
+      added.add(updatePredictableKey(leg.transactionPk));
+      SnackbarMessage message = await _addNextOccurrence(context, leg,
           closelyRelatedPairedTransactionFk: leg == transaction &&
-                  (finishOtherLeg ||
+                  (otherFinished != null ||
                       transaction.pairedTransactionFk == otherLeg?.transactionPk)
               ? otherLeg?.transactionPk
               : null);
-      next ??= added;
+      next ??= message;
     }
     return next;
   });
-  if (message != null) openSnackbar(message);
+  if (message != null && showMessage) openSnackbar(message);
   setUpcomingNotificationsSoon();
+  return OccurrencePayment(
+    due: [transaction, if (otherLeg != null && otherFinished != null) otherLeg],
+    added: added,
+    message: message,
+  );
 }
 
 /// Returns whether the series of [finished], an occurrence that was paid or skipped, has no next

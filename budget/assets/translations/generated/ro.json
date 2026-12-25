@@ -2445,7 +2445,7 @@
   "review-transfer-into": "În {}",
   "review-create-transfer": "Creează transferul",
   "review-link-to-existing": "Leagă de una existentă",
-  "review-mark-paid-header": "factură neplătită",
+  "review-mark-paid-header": "încă neplătită",
   "review-mark-paid-with": "Marchează plătită cu {}",
   "review-split-header": "o împărțire",
   "review-combine": "Combină",
@@ -3533,5 +3533,13 @@
   "scan-preview-changed-reason": "Aplicația nu le mai listează",
   "changelog-scan-preview": "Previzualizare mai clară a scanării",
   "changelog-scan-preview-description": "Vezi câte tranzacții sunt noi, potrivite, schimbate și șterse înainte să imporți o scanare. Mai multe plăți care apar și într-un extras sunt recunoscute.",
-  "scan-preview-failed": "Nu s-a putut stabili ce face importul. Nu s-a importat nimic."
+  "scan-preview-failed": "Nu s-a putut stabili ce face importul. Nu s-a importat nimic.",
+  "review-link-marks-paid": "Legarea unei tranzacții încă scadente o marchează ca plătită.",
+  "external-pick-marks-paid": "Legarea marchează tranzacția ca plătită.",
+  "external-pick-mark-paid": "Marchează plătită",
+  "review-not-linked": "Nelegată",
+  "review-not-linked-account": "Alt cont",
+  "review-not-linked-direction": "Sens opus",
+  "changelog-link-pending": "Plătește tranzacțiile scadente din bancă",
+  "changelog-link-pending-description": "Leagă o plată de la bancă de o tranzacție viitoare, de un abonament sau de o tranzacție repetitivă ca să o marchezi plătită cu suma și data băncii, chiar și înainte de scadență. Verificarea o propune când se potrivește cel mai bine, iar Anulează o readuce la loc."
 }

@@ -2445,7 +2445,7 @@
   "review-transfer-into": "Into {}",
   "review-create-transfer": "Create Transfer",
   "review-link-to-existing": "Link to Existing",
-  "review-mark-paid-header": "unpaid bill",
+  "review-mark-paid-header": "not paid yet",
   "review-mark-paid-with": "Mark Paid with {}",
   "review-split-header": "a split",
   "review-combine": "Combine",
@@ -3533,5 +3533,13 @@
   "scan-preview-changed-reason": "The app no longer lists them",
   "changelog-scan-preview": "Clearer App Scan Preview",
   "changelog-scan-preview-description": "See how many transactions are new, matched, changed and deleted before you import a scan. More payments that a statement lists too are recognized.",
-  "scan-preview-failed": "Couldn't work out what the import does. Nothing was imported."
+  "scan-preview-failed": "Couldn't work out what the import does. Nothing was imported.",
+  "review-link-marks-paid": "Linking a transaction that is still due marks it paid.",
+  "external-pick-marks-paid": "Linking marks the transaction paid.",
+  "external-pick-mark-paid": "Mark Paid",
+  "review-not-linked": "Not linked",
+  "review-not-linked-account": "Different account",
+  "review-not-linked-direction": "Opposite direction",
+  "changelog-link-pending": "Pay Due Transactions from the Bank",
+  "changelog-link-pending-description": "Link a bank payment to an upcoming, subscription or repeating transaction to mark it paid with the bank's amount and date, also before it is due. The review suggests it when it fits best, and Undo takes it back."
 }

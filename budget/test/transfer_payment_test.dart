@@ -240,6 +240,98 @@ void main() {
     await dismissSnackbars(tester);
   });
 
+  // Pays the incoming leg alone, as automatic payment does when only that leg is due.
+  Future<Map<String, Transaction>> payIncomingAlone(WidgetTester tester, FinanceDatabase db) =>
+      dbRun(tester, () async {
+        appStateSettings["automaticallyPayRepetitive"] = true;
+        DateTime now = DateTime.now();
+        for ((String, int) leg in [("in", -3), ("out", 2)]) {
+          await (db.update(db.transactions)..where((t) => t.transactionPk.equals(leg.$1))).write(
+              TransactionsCompanion(
+                  dateCreated: Value(DateTime(now.year, now.month, now.day + leg.$2, 9))));
+        }
+        await markSubscriptionsAsPaid(navigatorKey.currentContext!);
+        return {for (Transaction t in await db.select(db.transactions).get()) t.transactionPk: t};
+      });
+
+  for (bool skip in [false, true]) {
+    testWidgets("${skip ? "skipping" : "paying"} a leg leaves the other one as it was paid before",
+        (tester) async {
+      FinanceDatabase db = await openWithLegs(tester);
+      Map<String, Transaction> before = await payIncomingAlone(tester, db);
+      expect((before["in"]!.paid, before["out"]!.paid), (true, false));
+      OccurrencePayment? payment;
+      await dbRun(tester, () async {
+        if (skip) {
+          await markAsSkipped(transaction: before["out"]!);
+        } else {
+          payment = await markAsPaid(transaction: before["out"]!, paidAmount: -98);
+        }
+      });
+      expect(await read(tester, db, "in"), before["in"]);
+      // The series goes on, and its next occurrence names the one that the other leg has.
+      Transaction next = await read(tester, db, "out::predict::1");
+      expect((next.paid, next.amount, next.pairedTransactionFk), (false, -100, "in::predict::1"));
+      expect(await read(tester, db, "in::predict::1"), before["in::predict::1"]);
+      if (payment != null) {
+        expect((await read(tester, db, "out")).amount, -98);
+        await dbRun(tester, () => undoPayment(payment!));
+        expect(await read(tester, db, "in"), before["in"]);
+        Transaction out = await read(tester, db, "out");
+        expect((out.paid, out.amount), (false, -100));
+        // The seconds put the outgoing leg first.
+        expect(out.dateCreated.difference(before["out"]!.dateCreated).inMinutes, 0);
+        expect(await dbRun(tester, () => db.tryGetTransactionFromPk("out::predict::1")), isNull);
+        expect(await read(tester, db, "in::predict::1"), before["in::predict::1"]);
+      }
+      await dismissSnackbars(tester);
+    });
+  }
+
+  testWidgets("a paid leg without a next occurrence gets one, and keeps its payment", (tester) async {
+    FinanceDatabase db = await openWithLegs(tester);
+    await dbRun(
+        tester,
+        () => (db.update(db.transactions)..where((t) => t.transactionPk.equals("in")))
+            .write(const TransactionsCompanion(paid: Value(true))));
+    Transaction before = await read(tester, db, "in");
+    Transaction due = await read(tester, db, "out");
+    OccurrencePayment payment =
+        await dbRun(tester, () => markAsPaid(transaction: due, paidAmount: -98));
+    Transaction after = await read(tester, db, "in");
+    expect((after.paid, after.amount, after.dateCreated), (true, 100, before.dateCreated));
+    expect(payment.added, ["out::predict::1", "in::predict::1"]);
+    expect((await read(tester, db, "out::predict::1")).pairedTransactionFk, "in::predict::1");
+    await dbRun(tester, () => undoPayment(payment));
+    after = await read(tester, db, "in");
+    expect((after.paid, after.createdAnotherFutureTransaction), (true, false));
+    expect((await read(tester, db, "out")).paid, isFalse);
+    await dismissSnackbars(tester);
+  });
+
+  for (bool unpaidAgain in [false, true]) {
+    testWidgets(
+        "Undo keeps a next occurrence that was paid${unpaidAgain ? " and unpaid again" : ""}, and "
+        "paying again leaves it alone", (tester) async {
+      FinanceDatabase db = await openWithLegs(tester);
+      await dbRun(tester, () async {
+        OccurrencePayment first =
+            await markAsPaid(transaction: await db.getTransactionFromPk("out"), paidAmount: -101);
+        await markAsPaid(
+            transaction: await db.getTransactionFromPk("out::predict::1"), paidAmount: -102);
+        if (unpaidAgain) await removePayment(await db.getTransactionFromPk("out::predict::1"));
+        await undoPayment(first);
+      });
+      Transaction next = await read(tester, db, "out::predict::1");
+      expect((next.paid, next.amount), (!unpaidAgain, -102));
+      expect((await read(tester, db, "out")).paid, isFalse);
+      await dbRun(tester, () async => markAsPaid(transaction: await db.getTransactionFromPk("out")));
+      expect((await read(tester, db, "out")).paid, isTrue);
+      expect(await read(tester, db, "out::predict::1"), next);
+      await dismissSnackbars(tester);
+    });
+  }
+
   testWidgets("a payment reschedules once, and only the notifications of its legs", (tester) async {
     tz.initializeTimeZones();
     RecordingNotifications notifications = RecordingNotifications();

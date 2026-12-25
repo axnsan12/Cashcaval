@@ -52,3 +52,14 @@ bool decisionSettles(ExternalMatchDecision? decision) =>
     (decision.kind == ExternalDecisionKind.confirmed ||
         decision.kind == ExternalDecisionKind.created ||
         decision.kind == ExternalDecisionKind.ignored);
+
+// The kinds of transaction that wait to be paid on their due date.
+const Set<TransactionSpecialType> pendingTypes = {
+  TransactionSpecialType.upcoming,
+  TransactionSpecialType.subscription,
+  TransactionSpecialType.repetitive,
+};
+
+// Whether a transaction is a pending entry: an upcoming, subscription or repetitive transaction that is
+// neither paid nor skipped. Linking a bank row to one marks it paid.
+bool isPendingEntry(Transaction t) => !t.paid && !t.skipPaid && pendingTypes.contains(t.type);

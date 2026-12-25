@@ -475,8 +475,8 @@ Cashcaval's, so a user who had it grants it again.
   while Cashcaval is closed, and posts nothing. The transaction gets the renamed merchant, and its
   category from the rename rule, else associated titles, else the template's default category. When
   none of them gives a category, or when the matching engine has a suggestion for the payment, Cashcaval
-  asks, as with "Ask me". A suggestion means that Cashcaval may have the payment already: a bill that is
-  due, the other side of a transfer, or a transaction typed under another title.
+  asks, as with "Ask me". A suggestion means that Cashcaval may have the payment already: a bill that
+  waits to be paid, the other side of a transfer, or a transaction typed under another title.
 - **Ask me**: Cashcaval asks about every new row.
 - **Review later**: the row stays in the external account, under Unmatched (§5.6), and nothing is added
   to the Cashcaval account. The review count on the account card goes up. Cashcaval posts nothing.
@@ -829,6 +829,11 @@ rows". A composite shows the chip in its editor, not on each item. A paid entry 
 transaction maps to, dated after the clean slate of an account with an external account, shows a
 faded chip, "No bank row linked". A tap lists that account's unlinked rows within 31 days of the
 entry, those of the same amount first; one picked row links to the entry, several link as a group.
+A pending entry (§7.4.1) shows the faded chip too, once its due date is at most 31 days ahead. The list
+then leaves out money that goes the other way, says that linking marks the transaction paid, and has a
+Mark Paid button. The edit page saves and closes first, because its fields still hold the unpaid entry. When
+the saved edits moved the entry to another account or turned it from an expense into income, the rows no
+longer fit: nothing is linked or paid, and a snackbar says why ("Not linked · Different account").
 
 ### 5.6 Review queue (EA-24 to EA-29)
 
@@ -849,7 +854,7 @@ the row to another entry, adds it or ignores it. Kinds:
 | Several bank rows, one Cashcaval entry | "Interest +10.00 and Interest tax −1.50 make 'Interest' +8.50" | Link all |
 | Other account | "FreshMart −84.00 is in Cashcaval under Cash on the same day" | Move and link. The button doesn't name the account, whose name can be long; the reason above it does |
 | Transfer between linked accounts | "−500.00 from Current and +500.00 into Savings on Dec 1" | Create transfer (both legs linked), or link to an existing one |
-| Mark paid | "'Phone bill', due Dec 3, is unpaid in Cashcaval. The bank paid −52.10 on Dec 3" | Mark paid with the bank's amount and date |
+| Mark paid | "'Phone bill', due Dec 5, is unpaid in Cashcaval. The bank paid −52.10 on Dec 3" | Mark paid with the bank's amount and date (below) |
 | Transfer with the pending reimbursements account | "+60.00 from Tudor Sava, 'pizza friday' ↔ the transfer +60.00 from Pending reimbursements into Card on Dec 8" | Link |
 | Split (needs composite transactions, §9) | "−90.00 Pizzeria = 'Pizza' −30.00 + friends' share −60.00, a transfer to Pending reimbursements" | Combine: one composite with an expense item and a transfer item, whose paired leg stays in Pending reimbursements |
 | Refund or cashback (needs linked transactions, §9) | "+49.00 GadgetHub looks like a refund of −249.00 on Nov 20" | Add as refund (Add as cashback when the row's kind hint says cashback) |
@@ -859,7 +864,9 @@ offers:
 
 - Add: opens the prefilled add page (EA-26).
 - Link to existing…: Cashcaval entries (transactions and composites) of this account within 30 days,
-  closest amount first.
+  closest amount first. Pending entries of the same direction are among them, with their due date
+  ("Due Dec 28") and a light amount. When there are any, a line above the list says that linking one
+  marks it paid.
 - Transfer to or from another account….
 - Split… (§9).
 - Add as refund, cashback or reimbursement… (§9), on a credit row: picks the purchase in the
@@ -870,6 +877,22 @@ offers:
 - Ignore, with an optional reason. "Ignore everything before this date" also opens the clean slate sheet for
   that day (§5.11).
 - Delete (§5.11).
+
+**Linking to a pending entry** marks it paid, from the Mark Paid card and from every picker: Link to
+existing, Others, Change, a selection, and the faded chip of the transaction page. Cashcaval never does it
+by itself (§7.4.3).
+
+- The entry takes the bank's amount and the day of the payment, whatever the setting "Paid Date" says. Several
+  rows pay it with their sum, on the day of the last one. When a row has no amount in the account's currency, the
+  entry keeps its scheduled amount. The row's original amount then tells which way the money went.
+- The app's own mark-as-paid does the rest: it adds the next occurrence with the scheduled amount, counted
+  from the due date, unless the end date or the goal ends the series. The other leg of a repeating
+  transfer is paid with it, on the same day, unless it was paid before: then it keeps its amount and its day.
+- One snackbar says when the entry is due next, or that the series ended, and offers Undo. Undo makes the
+  entry unpaid again with its old date and amount, and the other leg too if the payment paid it. It removes
+  the next occurrences that were added, except one that was paid or skipped since, and puts the earlier
+  decision back. Changes to the entry's other fields stay.
+- Unlink, later, leaves the entry paid. "Remove Payment" on the transaction makes it unpaid.
 
 **Selecting several rows** works as in a list of transactions: a long press selects the first one, and
 taps add or remove others while any is selected. The selected rows are tinted, without check boxes. A bar
@@ -2271,12 +2294,16 @@ For external account A, linked to wallet W:
   when it is
   - paid (lent and borrowed entries use Cashew's inverted `paid` flag, which already counts them
     while open). `skip_paid` doesn't count: Cashew sets it on every ordinary transaction, and a
-    skipped scheduled entry is unpaid anyway;
+    skipped scheduled entry is unpaid anyway. Pending entries are separate, below;
   - dated between the clean slate minus 12 days and tomorrow;
   - not a balance correction, unless it is a transfer leg (`paired_transaction_fk` set). The legs of
     a plain transfer, a transfer item inside a composite, and the paired leg that another account's
     transfer item keeps in W all count, so settle-ups and friends' shares can be matched;
   - in an entry that no other external transaction links (§7.4.4), except inside a group.
+- **Pending entries**: the upcoming, subscription and repetitive transactions of W that are neither paid
+  nor skipped, by due date, from the clean slate minus 12 days to 7 days after the newest external
+  transaction. Today's date plays no part, so a payment finds a bill that is due later on the day it is
+  made. One that an external transaction already links stays out, and so do loans and debts.
 - A decision's rejected entries are left out for that external transaction.
 - An entry's amount, date and name come from `resolveEntry(db, ref)`: for a composite, the sum of
   its items, transfer items included (or its locked total), its shared date, and its name.
@@ -2302,10 +2329,40 @@ entry nearest to it.
 | 4 | One external transaction equals 2–4 plain transactions of W, transfer legs included | ±3 | `splitSuggested`, only once composite transactions exist. "Combine" calls `combineIntoComposite` (§9) |
 | 5 | Same direction, amount within 5 % (at least 1.00) | −2 to +2 | `suggested`, "amount differs" |
 | 6 | Exact amount in another wallet | −4 to +4 | `otherAccountSuggested` |
-| 7 | Leftover rules: opposite amounts in two linked accounts within 3 days, or exchange pairs on the same day; an unpaid past-due recurring entry within 5 % (at least 0.50) and 7 days, or sharing a name word within 3 days; a credit whose merchant key matches an earlier debit of at least that amount within 90 days, unless the row is from a person | As stated | `transferSuggested`, `markPaidSuggested`, `refundSuggested` (the last only once linked transactions exist) |
+| 7 | Leftover rules: opposite amounts in two linked accounts within 3 days, or exchange pairs on the same day; a pending entry (below); a credit whose merchant key matches an earlier debit of at least that amount within 90 days, unless the row is from a person | As stated | `transferSuggested`, `markPaidSuggested`, `refundSuggested` (the last only once linked transactions exist) |
 | — | Nothing found | | `none` |
 
 Pass 5 runs after the group passes: run earlier, it takes rows that belong to an exact group.
+
+**Pending entries** fit an external transaction of the same direction in two ways:
+
+- the amount is within 5 % (at least 0.50), and the due date within 7 days of the payment;
+- the names share a word, and the due date is within 3 days of the payment, whatever the amount. An entry
+  whose amount is still 0 can only fit this way.
+
+Both windows reach as far before the due date as after it: a bill is paid when its invoice comes, on its due
+date or a few days late. They end at 7 days because that is the shortest usual period of a series. Any
+further, the next occurrence of a weekly payment would fit every payment of the week before. A name without
+a close amount says less, so it gets 3 days.
+
+A pending entry with a close amount goes before what the other passes propose when it fits better:
+
+| The other passes propose | The pending entry goes first |
+|---|---|
+| An automatic link | Never. Cashcaval already has a paid entry with that amount and name |
+| Pass 1, a suggestion | At a lower cost, when its amount is exact as well or its name agrees better |
+| Pass 2 or pass 5 | At a lower cost |
+| A group or a split | With the exact amount within 4 days, as pass 1 goes before the groups |
+| An entry of another account | At the same cost or a lower one |
+| A transfer between linked accounts | When it is a leg of a transfer itself, or shares a word of the name |
+| A refund, or nothing | Always |
+
+The pairs are taken cheapest first, so an entry that fits several external transactions goes to the closest
+one, and an external transaction that fits several entries gets the best one. The passes then run once more
+without those external transactions, because the entries they leave may fit others. That second round only
+suggests: automatic links come from the first one, so a pending entry neither makes nor breaks one. Last,
+the pending entries that are left, such as those with only a name in common, go to the external transactions
+that still have nothing.
 
 Suggestions are computed afresh on every run. The order of pairs is fixed by cost, date and key,
 so a suggestion stays put unless the data changes; only automatic links are kept by pass 0. A row
@@ -2325,7 +2382,9 @@ A pass-1 pair is linked without asking when all of these hold:
   or the pass must have paired it elsewhere at least as well. Which of two identical payments goes with
   which of two identical entries makes no difference.
 
-Everything else is a suggestion. Groups are never linked automatically.
+Everything else is a suggestion. Groups are never linked automatically, and neither are pending entries:
+linking one marks it paid, which only the user does. A payment that has a pending entry for a candidate also
+isn't added as a new transaction by "Add directly" (§5.4).
 
 #### 7.4.4 Effective link
 
@@ -2442,7 +2501,10 @@ Steps:
    - a Cashcaval entry of W that no external transaction links: minus its total (deleting it; a
      composite counts once, as one entry);
    - a linked pair whose amounts differ: `x.amount − total(k)`;
-   - a past-due, unpaid recurring entry of W: `+amount` (marking it paid).
+   - a pending entry of W (§7.4.1) that is due by 7 days after the end of the check, as far ahead as the
+     matching looks (§7.4.2): `+amount` (marking it paid). An unlinked `x` that the engine proposes to pay
+     it with makes one candidate with it, `+x.amount`, so that one payment isn't two explanations. Open
+     then leads to `x`, whose page has the Mark Paid card.
 6. **Smallest explanation.** The smallest set of up to 4 candidates whose effects sum to that rest. Sizes
    1 and 2 are searched directly, sizes 3 and 4 by meet-in-the-middle over pair sums keyed in minor
    units, over at most 150 candidates (the ones nearest to `t`).
@@ -3279,8 +3341,8 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA3 The external account screens | `externalAccountsPage.dart`, `externalAccountPage.dart`, `externalAccountCards.dart`, `linkExternalAccountSheet.dart`, `addSourceSheet.dart`, `externalTransactionsPage.dart`, `externalTransactionPage.dart`, `unlinkSheets.dart` | `test/external_accounts_pages_test.dart`, `test/external_link_flow_test.dart`, `test/external_transactions_page_test.dart`, `test/external_unlink_test.dart` |
 | EA3 The home section (EA-58) | `pages/homePage/homePageExternalAccounts.dart`, `pages/homePage/homeExternalData.dart` (one load for this section and the review queue's), `widgets/accountCard.dart` (the card shared with the accounts), `struct/homeLayoutDefaults.dart` | `test/home_external_accounts_test.dart`, `test/home_layout_update_test.dart` |
 | EA4 PDF statements and saved passwords | `pdfText.dart`, `pdfiumText.dart`, `issuers/`, `statementPasswords.dart`; `statementPasswordSheet.dart` | `test/statement_pdf_parsers_test.dart`, `test/statement_pdf_import_test.dart`, `test/statement_pdfium_test.dart`, `test/statement_passwords_test.dart`, `test/statement_password_sheet_test.dart` |
-| EA5 Matching | `matching.dart`, `matchRunner.dart`, `links.dart`, `linkState.dart`, `decisions.dart`, `entryCallbacks.dart`, `postingDelay.dart`, `previewMatches.dart`, `statementRates.dart` | `test/external_matching_test.dart`, `test/external_match_runner_test.dart`, `test/posting_delay_test.dart`, `test/statement_rates_test.dart` |
-| EA5 The review queue | `reviewQueue.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart`, `widgets/externalTransactionChip.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/add_from_external_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/home_review_queue_test.dart` |
+| EA5 Matching | `matching.dart`, `matchRunner.dart`, `links.dart`, `linkState.dart`, `decisions.dart`, `entryCallbacks.dart`, `postingDelay.dart`, `previewMatches.dart`, `statementRates.dart` | `test/external_matching_test.dart`, `test/pending_entry_matching_test.dart`, `test/external_match_runner_test.dart`, `test/posting_delay_test.dart`, `test/statement_rates_test.dart` |
+| EA5 The review queue | `reviewQueue.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart`, `widgets/externalTransactionChip.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/add_from_external_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/pending_entry_links_test.dart`, `test/home_review_queue_test.dart` |
 | EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart` |
 | EA7 Notifications | `notificationTemplate.dart`, `notificationSource.dart`, `notificationRuntime.dart`, `newRowAsks.dart`, `notificationDiagnostics.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationTemplatePage.dart`, `notificationSourcePage.dart`, `newRowPrompt.dart`; `CashcavalNotificationListener.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_template_test.dart`, `test/notification_source_test.dart`, `test/notification_pages_test.dart`, `test/new_row_prompt_test.dart` |
 | EA8 Enable Banking | `enableBanking/`; `enableBankingSetupPage.dart`, `bankConsentPage.dart`, `bankAccountsMappingPage.dart`, `bankAccountPicker.dart`, `bankSourcePage.dart`; `KeystoreSigner.kt`; the callback page and the IP echo in `server/cashcaval-site/` | `test/enable_banking_client_test.dart`, `test/enable_banking_fetch_test.dart`, `test/psd2_rows_test.dart`, `test/bank_pages_test.dart` |
@@ -3509,6 +3571,9 @@ sync like other Cashcaval data. The user grants notification access in Android's
     and offers Cashcaval's own balance of that day. Skipping it is the default and claims nothing. The same sheet
     sets it at any time later. The alternative is to preselect Cashcaval's balance of 30 days ago, which the
     user may never have checked.
+29. **Bank rows and pending entries [EA5].** **Decided:** linking a bank row to an upcoming, subscription or
+    repetitive transaction marks that occurrence paid. Cashcaval only suggests it, when it is the best
+    candidate (§7.4.2), and never does it by itself.
 
 ---
 

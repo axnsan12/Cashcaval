@@ -290,9 +290,7 @@ Future<ExternalDraft?> draftFromExternal(FinanceDatabase db, String externalTran
     category = await existingCategory(db, rule?.categoryFk, rule?.subCategoryFk);
   }
   category ??= await existingCategory(db, await categoryForTitle(db, title), null);
-  DateTime date = x.eventTimeKnown
-      ? x.eventDate
-      : DateTime(x.eventDate.year, x.eventDate.month, x.eventDate.day, 12);
+  DateTime date = paymentTimeOf(x);
   return ExternalDraft(
     title: title,
     amount: x.amount!,
@@ -454,9 +452,7 @@ Future<String?> transferWithWallet(FinanceDatabase db, String externalTransactio
   bool incoming = x.amount! > 0;
   double other = otherAmount ?? -x.amount!;
   String name = title ?? (x.displayName ?? x.counterparty ?? "").trim();
-  DateTime date = x.eventTimeKnown
-      ? x.eventDate
-      : DateTime(x.eventDate.year, x.eventDate.month, x.eventDate.day, 12);
+  DateTime date = paymentTimeOf(x);
   (String, String) legs = await _writeTransfer(
     db,
     sourceWalletPk: incoming ? otherWalletPk : account.walletFk,
@@ -504,29 +500,80 @@ Future<String?> addRefundAndLink(FinanceDatabase db, String externalTransactionP
   return pk;
 }
 
-// Marks an unpaid recurring entry paid with the bank's amount and date, then links it. `markPaid`
-// is the app's mark-as-paid, which also schedules the next occurrence.
-Future<void> markPaidAndLink(
+// Returns when a payment took place: the event date, at 12:00 when its time isn't known.
+DateTime paymentTimeOf(ExternalTransaction x) => x.eventTimeKnown
+    ? x.eventDate
+    : DateTime(x.eventDate.year, x.eventDate.month, x.eventDate.day, 12);
+
+// Returns the sum of external transactions in the account's currency, or null when one of them has no amount
+// in it.
+double? totalOfRows(List<ExternalTransaction> rows) => rows.any((x) => x.amount == null)
+    ? null
+    : rows.fold<double>(0, (sum, x) => sum + x.amount!);
+
+// Returns whether external transactions together brought money in, or null when that isn't known. Without
+// their sum, it is known when each of them went the same way, by its original amount if need be.
+bool? cameIn(List<ExternalTransaction> rows) {
+  double? total = totalOfRows(rows);
+  Set<double> signs = total != null
+      ? {total.sign}
+      : {for (ExternalTransaction x in rows) (x.amount ?? x.originalAmount ?? 0).sign};
+  return signs.length != 1 || signs.single == 0 ? null : signs.single > 0;
+}
+
+// Why external transactions can't pay a transaction: it is in another Cashcaval account, or its money goes
+// the other way.
+enum PaymentMisfit { account, direction }
+
+Future<PaymentMisfit?> _misfitOf(
+    FinanceDatabase db, List<ExternalTransaction> rows, Transaction t) async {
+  ExternalAccount? account =
+      await db.externalAccountsDao.getAccount(rows.first.externalAccountFk);
+  if (account?.walletFk != t.walletFk) return PaymentMisfit.account;
+  bool? incoming = cameIn(rows);
+  return incoming == null || incoming == t.income ? null : PaymentMisfit.direction;
+}
+
+// Links external transactions of one account to an entry, one as a link and several as a group. A pending
+// entry (links.dart) is marked paid first: with their sum, at the time of the last one. `markPaid` is the
+// app's mark-as-paid, which also schedules the next occurrence and pays the other leg of a transfer. It
+// gets no amount when an external transaction has none in the account's currency.
+//
+// Returns why the external transactions can't pay the entry, and then changes nothing. The entry may have
+// changed since the user picked it. `asPayment` also checks an entry that isn't pending anymore.
+// `replacing` is the entry that a single external transaction is linked to now, which it turns down first.
+Future<PaymentMisfit?> linkRowsToEntry(
   FinanceDatabase db,
-  String externalTransactionPk,
-  String duePk, {
-  required Future<void> Function(Transaction due, double paidAmount) markPaid,
+  List<String> externalTransactionPks,
+  CashcavalEntryRef ref, {
+  required Future<void> Function(Transaction due, double? paidAmount, DateTime paidDate) markPaid,
+  CashcavalEntryRef? replacing,
+  bool asPayment = false,
 }) async {
-  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
-  Transaction? due = await db.tryGetTransactionFromPk(duePk);
-  if (due == null || x.amount == null) return;
-  await markPaid(due, x.amount!);
-  Transaction? paid = await db.tryGetTransactionFromPk(duePk);
-  if (paid != null && paid.dateCreated != x.eventDate) {
-    DateTime date = x.eventTimeKnown
-        ? x.eventDate
-        : DateTime(x.eventDate.year, x.eventDate.month, x.eventDate.day, 12);
-    await db.createOrUpdateTransaction(
-      paid.copyWith(dateCreated: date, dateTimeModified: Value(DateTime.now())),
-      originalTransaction: paid,
+  Transaction? t =
+      ref.transactionPk == null ? null : await db.tryGetTransactionFromPk(ref.transactionPk!);
+  bool pending = t != null && isPendingEntry(t);
+  List<ExternalTransaction> rows = [
+    for (String pk in externalTransactionPks) await _externalOf(db, pk),
+  ];
+  if (t != null && (pending || asPayment)) {
+    PaymentMisfit? misfit = await _misfitOf(db, rows, t);
+    if (misfit != null) return misfit;
+  }
+  if (replacing != null) await rejectCandidate(db, externalTransactionPks.single, replacing);
+  if (pending) {
+    await markPaid(
+      t,
+      totalOfRows(rows),
+      rows.map(paymentTimeOf).reduce((a, b) => b.isAfter(a) ? b : a),
     );
   }
-  await linkExternal(db, externalTransactionPk, CashcavalEntryRef(transactionPk: duePk));
+  if (externalTransactionPks.length == 1) {
+    await linkExternal(db, externalTransactionPks.single, ref);
+  } else {
+    await linkGroup(db, externalTransactionPks, ref);
+  }
+  return null;
 }
 
 // Puts back the decision an action replaced, for its Undo snackbar. Without one, the external

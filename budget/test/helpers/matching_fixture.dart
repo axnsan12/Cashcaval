@@ -66,7 +66,7 @@ class MatchingFixture {
 
   Future<void> tearDown() => db.close();
 
-  static ParsedRow row(DateTime day, double amount, String counterparty,
+  static ParsedRow row(DateTime day, double? amount, String counterparty,
           {String? note,
           String? kindHint,
           String? groupRef,
@@ -110,14 +110,18 @@ class MatchingFixture {
     ));
   }
 
-  // Adds a Cashcaval transaction and returns its key.
+  // Adds a Cashcaval transaction and returns its key. A subscription or a repetitive one repeats monthly.
   Future<String> cashcaval(String pk, String name, double amount, DateTime date,
       {String wallet = "card",
       String category = "food",
       String note = "",
       String? paired,
       bool paid = true,
-      TransactionSpecialType? type}) async {
+      TransactionSpecialType? type,
+      DateTime? endDate,
+      String? goal}) async {
+    bool repeats = type == TransactionSpecialType.subscription ||
+        type == TransactionSpecialType.repetitive;
     await db.into(db.transactions).insert(TransactionsCompanion.insert(
           transactionPk: Value(pk),
           name: name,
@@ -131,6 +135,11 @@ class MatchingFixture {
           // The add page saves ordinary transactions with skipPaid set.
           skipPaid: Value(type == null),
           type: Value(type),
+          reoccurrence: Value(repeats ? BudgetReoccurence.monthly : null),
+          periodLength: Value(repeats ? 1 : null),
+          createdAnotherFutureTransaction: Value(type == null ? null : false),
+          endDate: Value(endDate),
+          objectiveFk: Value(goal),
           pairedTransactionFk: Value(paired),
         ));
     return pk;

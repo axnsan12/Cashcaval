@@ -8,6 +8,7 @@ import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/decisions.dart' show markedVoid;
 import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/matching.dart' show markPaidDays;
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/settingsTables.dart' show dayOf;
@@ -188,6 +189,7 @@ class ExternalRowInput {
     this.confirmed = false,
     this.statusUnknown = false,
     this.linkKey,
+    this.pendingKey,
     this.estimate,
     this.timeKnown = false,
     this.dateFromBooking = false,
@@ -211,6 +213,8 @@ class ExternalRowInput {
   final bool statusUnknown;
   // The stored ref of the Cashcaval entry it is linked to.
   final String? linkKey;
+  // The pending transaction that the matching engine proposes for it.
+  final String? pendingKey;
 
   // Whether the bank lists it as pending.
   bool get pending => status == ExternalRowStatus.pending && !statusUnknown;
@@ -242,6 +246,8 @@ class CashcavalRowInput {
   // An upcoming, subscription or repetitive transaction.
   final bool recurring;
   final bool skipPaid;
+  // Whether it waits to be paid, as isPendingEntry in links.dart.
+  bool get pending => !paid && recurring && !skipPaid;
   // Whether it is the balance correction of a clean slate.
   bool get correction => isSlateCorrection(key);
 }
@@ -344,7 +350,7 @@ enum BalanceCandidateKind {
   notAtBank,
   // A linked pair whose amounts differ.
   amountDiffers,
-  // A past-due recurring entry not marked paid: marking it paid.
+  // A pending entry that the bank may have paid: marking it paid.
   unpaid,
 }
 
@@ -788,8 +794,9 @@ class BalanceReconciler {
       leftOutEntries: leftOutEntries,
       newerEntries: newer.keys.toSet(),
     );
-    int unmatchedExternals =
-        candidates.where((c) => c.kind == BalanceCandidateKind.missingInCashcaval).length;
+    int unmatchedExternals = input.externals
+        .where((x) => _open(x) && counted(x) && inWindow(x.eventDate))
+        .length;
     int unmatchedCashcaval =
         candidates.where((c) => c.kind == BalanceCandidateKind.notAtBank).length;
     candidates.sort((a, b) {
@@ -877,6 +884,9 @@ class BalanceReconciler {
     return null;
   }
 
+  // Whether nothing links a bank row, and no clean slate holds it.
+  bool _open(ExternalRowInput x) => x.linkKey == null && !lines.beforeSlate.contains(x.key);
+
   List<BalanceCandidate> _candidates({
     required bool Function(ExternalRowInput x) counted,
     required bool Function(DateTime d) inWindow,
@@ -885,18 +895,31 @@ class BalanceReconciler {
     required Set<String> newerEntries,
   }) {
     List<BalanceCandidate> found = [];
+    Map<String, CashcavalRowInput> pending = {
+      for (CashcavalRowInput k in input.cashcaval)
+        if (k.pending) k.key: k,
+    };
+    // The pending entries that a bank row pays. Row and entry are one change, not two that explain the
+    // same amount.
+    Set<String> paidByRow = {};
     for (ExternalRowInput x in input.externals) {
-      if (x.linkKey != null || lines.beforeSlate.contains(x.key)) continue;
-      if (!counted(x) || !inWindow(x.eventDate)) continue;
+      if (!_open(x) || !counted(x) || !inWindow(x.eventDate)) continue;
+      CashcavalRowInput? due = pending[x.pendingKey];
+      if (due != null) paidByRow.add(due.key);
       found.add(BalanceCandidate(
-        kind: BalanceCandidateKind.missingInCashcaval,
+        kind: due == null ? BalanceCandidateKind.missingInCashcaval : BalanceCandidateKind.unpaid,
         effect: x.amount!,
         minor: minorOf(x.amount!),
-        date: x.eventDate,
+        date: due?.date ?? x.eventDate,
         externalKeys: [x.key],
+        entryKey: due?.entryKey,
+        transactionKey: due?.key,
         bankAmount: x.amount,
+        cashcavalAmount: due?.amount,
       ));
     }
+    // A bill can be paid as long before its due date as the matching engine looks ahead.
+    DateTime dueUntil = _addDays(_day(until), markPaidDays + 1);
     _entries.forEach((entryKey, rows) {
       List<ExternalRowInput>? links = _linked[entryKey];
       if (links != null || newerEntries.contains(entryKey) || rows.first.correction) return;
@@ -918,8 +941,8 @@ class BalanceReconciler {
         }
       }
       for (CashcavalRowInput k in rows) {
-        if (k.paid || !k.recurring || k.skipPaid) continue;
-        if (!k.date.isBefore(now) || !afterSlate(k.date) || !inWindow(k.date)) continue;
+        if (!k.pending || paidByRow.contains(k.key) || !afterSlate(k.date)) continue;
+        if (!k.date.isBefore(dueUntil) || !(k.date.isAfter(until) || inWindow(k.date))) continue;
         found.add(BalanceCandidate(
           kind: BalanceCandidateKind.unpaid,
           effect: k.amount,
@@ -952,7 +975,7 @@ class BalanceReconciler {
       CashcavalRowInput? unpaid = rows.isNotEmpty
           ? null
           : (_entries[entryKey] ?? const <CashcavalRowInput>[])
-              .where((k) => !k.paid && k.recurring && !k.skipPaid)
+              .where((k) => k.pending)
               .firstOrNull;
       found.add(BalanceCandidate(
         kind: unpaid != null ? BalanceCandidateKind.unpaid : BalanceCandidateKind.amountDiffers,
@@ -1082,12 +1105,6 @@ class BalanceCheckData {
   }
 }
 
-const Set<TransactionSpecialType> _recurringTypes = {
-  TransactionSpecialType.upcoming,
-  TransactionSpecialType.subscription,
-  TransactionSpecialType.repetitive,
-};
-
 // Returns the closing balances of the account's applied, complete statement imports as balance
 // rows, keyed "import:<pk>". A statement whose closing a source already stored as a balance of the
 // same day is left out.
@@ -1183,6 +1200,9 @@ Future<BalanceCheckData> loadBalanceCheck(
         confirmed: confirmedByCompleteSource(x),
         statusUnknown: statusUnknown(x),
         linkKey: state.links[x.externalTransactionPk]?.key,
+        pendingKey: decisionSettles(state.decisions[x.externalTransactionPk])
+            ? null
+            : _pendingKeyOf(state.matches[x.externalTransactionPk]),
         estimate: x.amount == null ? _estimateOf(x, account.currency) : null,
         timeKnown: x.eventTimeKnown,
         dateFromBooking: datedByBooking.contains(x.externalTransactionPk),
@@ -1210,7 +1230,7 @@ Future<BalanceCheckData> loadBalanceCheck(
           amount: t.amount,
           date: t.dateCreated,
           paid: t.paid,
-          recurring: _recurringTypes.contains(t.type),
+          recurring: pendingTypes.contains(t.type),
           skipPaid: t.skipPaid,
         ),
     ],
@@ -1230,6 +1250,11 @@ Future<BalanceCheckData> loadBalanceCheck(
     offsets: offsets,
   );
 }
+
+// Returns the pending transaction that a match proposes to mark paid.
+String? _pendingKeyOf(ExternalMatch? match) => match?.kind == ExternalMatchKind.markPaidSuggested
+    ? match!.entryRef?.transactionPk
+    : null;
 
 // Returns what an amount in another currency is worth in `currency` at the rate of the payment's day, or
 // null without a rate for both currencies.

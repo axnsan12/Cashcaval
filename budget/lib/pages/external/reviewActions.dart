@@ -37,7 +37,7 @@ import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionLinks.dart' show refundItemsDraft;
 import 'package:budget/struct/upcomingTransactionsFunctions.dart'
-    show markAsPaid;
+    show OccurrencePayment, markAsPaid, undoPayment;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -73,20 +73,18 @@ String reviewRowTitle(
 ].join(" · ");
 
 // "3 bank rows · −277.80": several bank rows of one account and their sum. Of several accounts, the
-// count alone.
+// count alone, and also when one has no amount in the account's currency.
 String reviewRowsTitle(
   BuildContext context,
   List<(ExternalTransaction, ExternalAccount)> rows,
 ) {
   if (rows.length == 1) return reviewRowTitle(context, rows.single.$1, rows.single.$2);
+  double? total = totalOfRows([for ((ExternalTransaction, ExternalAccount) r in rows) r.$1]);
   return [
     "external-chip-bank-rows".tr(args: [rows.length.toString()]),
-    if (rows.every((r) => r.$2.externalAccountPk == rows.first.$2.externalAccountPk))
-      externalAmountText(
-        context,
-        sumOfRows([for ((ExternalTransaction, ExternalAccount) r in rows) r.$1]),
-        account: rows.first.$2,
-      ),
+    if (total != null &&
+        rows.every((r) => r.$2.externalAccountPk == rows.first.$2.externalAccountPk))
+      externalAmountText(context, total, account: rows.first.$2),
   ].join(" · ");
 }
 
@@ -365,8 +363,9 @@ class ReviewEntryChoice {
 }
 
 // Returns the Cashcaval entries of the account's wallet within `days` of the bank rows, closest to
-// their summed amount first, then nearest to one of their dates. `except` holds entry keys to leave
-// out.
+// their summed amount first, then nearest to one of their dates. A row without an amount in the account's
+// currency leaves the dates alone to sort by. Pending entries are among them, by due date, when the money
+// goes the same way. `except` holds entry keys to leave out.
 Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
   FinanceDatabase db,
   ExternalAccount account,
@@ -375,11 +374,13 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
   Set<String> except = const {},
 }) async {
   List<DateTime> dates = [for (ExternalTransaction x in rows) x.eventDate.justDay()]..sort();
+  double? amount = totalOfRows(rows);
+  bool? incoming = cameIn(rows);
   List<Transaction> transactions =
       await (db.select(db.transactions)..where(
             (t) =>
                 t.walletFk.equals(account.walletFk) &
-                t.paid.equals(true) &
+                (t.paid.equals(true) | t.type.isNotNull()) &
                 t.dateCreated.isBiggerOrEqualValue(
                   dates.first.subtract(Duration(days: days)),
                 ) &
@@ -390,6 +391,7 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
           .get();
   Map<String, ReviewEntryChoice> found = {};
   for (Transaction t in transactions) {
+    if (!t.paid && !(isPendingEntry(t) && (incoming ?? t.income) == t.income)) continue;
     CashcavalEntryRef ref = entryRefOf(t);
     String key = entryKey(ref);
     if (found.containsKey(key) || except.contains(key)) continue;
@@ -412,14 +414,15 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
       );
     }
   }
-  double amount = sumOfRows(rows);
   int gapOf(ReviewEntryChoice c) => [
     for (ExternalTransaction x in rows) dayGap(x.eventDate, c.entry.resolved.date).abs(),
   ].reduce(min);
   return found.values.toList()..sort((a, b) {
-    int byAmount = (a.entry.resolved.total - amount).abs().compareTo(
-      (b.entry.resolved.total - amount).abs(),
-    );
+    int byAmount = amount == null
+        ? 0
+        : (a.entry.resolved.total - amount).abs().compareTo(
+            (b.entry.resolved.total - amount).abs(),
+          );
     if (byAmount != 0) return byAmount;
     int byGap = gapOf(a).compareTo(gapOf(b));
     return byGap != 0 ? byGap : a.entry.key.compareTo(b.entry.key);
@@ -460,6 +463,67 @@ Future<ReviewEntry?> pickCashcavalEntry(
   return picked is ReviewEntry ? picked : null;
 }
 
+// Links bank rows of one account to a Cashcaval entry, and shows the snackbar with Undo. A pending entry is
+// marked paid with the bank's amount and date, and the snackbar then tells when it is due next. `replacing`
+// is the entry that a single row is linked to now, which it turns down first. `asPayment` says that the
+// user picked the rows to pay the entry. Returns whether it linked them: when they can't pay the entry, the
+// snackbar says why.
+Future<bool> reviewLinkRows(
+  List<String> pks,
+  CashcavalEntryRef ref, {
+  required String name,
+  CashcavalEntryRef? replacing,
+  bool asPayment = false,
+}) async {
+  Map<String, ExternalMatchDecision?> before = {
+    for (String pk in pks) pk: await database.externalAccountsDao.decisionOf(pk),
+  };
+  OccurrencePayment? made;
+  PaymentMisfit? misfit = await linkRowsToEntry(
+    database,
+    pks,
+    ref,
+    replacing: replacing,
+    asPayment: asPayment,
+    markPaid: (due, amount, date) async => made = await markAsPaid(
+      transaction: due,
+      paidAmount: amount,
+      paidDate: date,
+      showMessage: false,
+    ),
+  );
+  if (misfit != null) {
+    reviewSnackbar(
+      "review-not-linked".tr(),
+      description: switch (misfit) {
+        PaymentMisfit.account => "review-not-linked-account",
+        PaymentMisfit.direction => "review-not-linked-direction",
+      }.tr(),
+      icon: externalIcon(Icons.link_off_outlined, Icons.link_off_rounded),
+    );
+    return false;
+  }
+  OccurrencePayment? payment = made;
+  String? next = payment == null || payment.added.isEmpty
+      ? payment?.message?.title
+      : payment.message?.description;
+  reviewSnackbar(
+    (payment == null ? "review-linked" : "review-marked-paid").tr(),
+    description: next ?? name,
+    icon: payment == null
+        ? null
+        : externalIcon(Icons.check_circle_outline, Icons.check_circle_rounded),
+    undo: () => runReviewAction(() async {
+      // The entry is unpaid again before the engine runs, so the engine can't link the row to it.
+      if (payment != null) await undoPayment(payment);
+      for (MapEntry<String, ExternalMatchDecision?> d in before.entries) {
+        await restoreDecision(database, d.key, d.value);
+      }
+    }),
+  );
+  return true;
+}
+
 // Links a bank row to an entry the user picks (Link to Existing…, Link to Another, Change).
 // `replacing` is the entry it is linked to now, which it turns down first.
 Future<bool> reviewLinkToExisting(
@@ -475,18 +539,18 @@ Future<bool> reviewLinkToExisting(
     except: {if (replacing != null) entryKey(replacing)},
   );
   if (entry == null) return false;
-  if (replacing != null) {
-    await rejectCandidate(database, x.externalTransactionPk, replacing);
-  }
-  await linkExternal(database, x.externalTransactionPk, entry.ref);
-  reviewSnackbar("review-linked".tr(), description: entry.resolved.name);
-  return true;
+  return reviewLinkRows(
+    [x.externalTransactionPk],
+    entry.ref,
+    name: entry.resolved.name,
+    replacing: replacing,
+  );
 }
 
 // Links bank rows to one entry the user picks: Others on a suggestion, and Link to Existing on
 // selected rows. Several rows link as a group, whose sum the picker compares with each entry. An
 // entry belongs to one account, so rows of several accounts can't share one. `except` holds entry
-// keys to leave out. The snackbar offers Undo.
+// keys to leave out.
 Future<bool> reviewLinkSeveral(
   BuildContext context,
   List<(ExternalTransaction, ExternalAccount)> rows, {
@@ -508,27 +572,11 @@ Future<bool> reviewLinkSeveral(
     except: except,
   );
   if (entry == null) return false;
-  List<String> pks = [
-    for ((ExternalTransaction, ExternalAccount) r in rows) r.$1.externalTransactionPk,
-  ];
-  Map<String, ExternalMatchDecision?> before = {
-    for (String pk in pks) pk: await database.externalAccountsDao.decisionOf(pk),
-  };
-  if (pks.length == 1) {
-    await linkExternal(database, pks.single, entry.ref);
-  } else {
-    await linkGroup(database, pks, entry.ref);
-  }
-  reviewSnackbar(
-    "review-linked".tr(),
-    description: entry.resolved.name,
-    undo: () => runReviewAction(() async {
-      for (MapEntry<String, ExternalMatchDecision?> d in before.entries) {
-        await restoreDecision(database, d.key, d.value);
-      }
-    }),
+  return reviewLinkRows(
+    [for ((ExternalTransaction, ExternalAccount) r in rows) r.$1.externalTransactionPk],
+    entry.ref,
+    name: entry.resolved.name,
   );
-  return true;
 }
 
 class _EntryPickerSheet extends StatelessWidget {
@@ -549,12 +597,15 @@ class _EntryPickerSheet extends StatelessWidget {
     String? walletName = Provider.of<AllWallets>(
       context,
     ).indexedByPk[account.walletFk]?.name;
+    double? total = totalOfRows(rows);
+    bool anyPending = choices.any((c) => c.transaction != null && isPendingEntry(c.transaction!));
     return PopupFramework(
       title: "review-link-title".tr(),
-      subtitle:
-          reviewRowsTitle(context, [for (ExternalTransaction x in rows) (x, account)]) +
-          "\n" +
-          "review-link-subtitle".tr(args: [walletName ?? account.name]),
+      subtitle: [
+        reviewRowsTitle(context, [for (ExternalTransaction x in rows) (x, account)]),
+        "review-link-subtitle".tr(args: [walletName ?? account.name]),
+        if (anyPending) "review-link-marks-paid".tr(),
+      ].join("\n"),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -579,8 +630,7 @@ class _EntryPickerSheet extends StatelessWidget {
               transaction: choice.transaction,
               category: categories[choice.transaction?.categoryFk],
               sameAmount:
-                  rows.any((x) => x.amount != null) &&
-                  (choice.entry.resolved.total - sumOfRows(rows)).abs() < 0.005,
+                  total != null && (choice.entry.resolved.total - total).abs() < 0.005,
               onTap: () => popRoute(context, choice.entry),
             ),
           SizedBox(height: 10),
@@ -590,7 +640,8 @@ class _EntryPickerSheet extends StatelessWidget {
   }
 }
 
-// A Cashcaval entry in a list: its category icon (a receipt for a composite), name, date and amount.
+// A Cashcaval entry in a list: its category icon (a receipt for a composite), name, date and amount. A
+// pending entry shows its due date, and its amount in light text.
 class ReviewEntryRow extends StatelessWidget {
   const ReviewEntryRow({
     required this.entry,
@@ -617,8 +668,10 @@ class ReviewEntryRow extends StatelessWidget {
         : entry.isComposite
         ? "receipt".tr()
         : category?.name ?? "";
+    bool pending = transaction != null && isPendingEntry(transaction!);
+    String day = externalDateText(entry.resolved.date);
     String meta = [
-      externalDateText(entry.resolved.date),
+      pending ? "review-due".tr(args: [day]).capitalizeFirst : day,
       if (sameAmount) "same-amount".tr(),
     ].join(" · ");
     return Tappable(
@@ -680,7 +733,9 @@ class ReviewEntryRow extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                   textAlign: TextAlign.end,
                   maxLines: 2,
-                  textColor: total < 0
+                  textColor: pending
+                      ? externalSecondaryText(context)
+                      : total < 0
                       ? getColor(context, "expenseAmount")
                       : getColor(context, "incomeAmount"),
                 ),
@@ -969,9 +1024,7 @@ Future<bool> _refundSeveral(
     type: type,
   );
   draft.walletPk = account.walletFk;
-  draft.date = x.eventTimeKnown
-      ? x.eventDate
-      : DateTime(x.eventDate.year, x.eventDate.month, x.eventDate.day, 12);
+  draft.date = paymentTimeOf(x);
   draft.total = x.amount;
   draft.source = CompositeSource.external;
   if (!context.mounted) return false;
@@ -979,21 +1032,6 @@ Future<bool> _refundSeveral(
 }
 
 // Suggestion actions.
-
-Future<void> reviewMarkPaid(ExternalTransaction x, CashcavalEntryRef due) async {
-  if (due.transactionPk == null) return;
-  await markPaidAndLink(
-    database,
-    x.externalTransactionPk,
-    due.transactionPk!,
-    markPaid: (transaction, paidAmount) =>
-        markAsPaid(transaction: transaction, paidAmount: paidAmount),
-  );
-  reviewSnackbar(
-    "review-marked-paid".tr(),
-    icon: externalIcon(Icons.check_circle_outline, Icons.check_circle_rounded),
-  );
-}
 
 // Ignore.
 

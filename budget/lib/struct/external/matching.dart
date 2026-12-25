@@ -19,6 +19,8 @@ const int amountDiffersDays = 2;
 const int amountDiffersPass = 5;
 const int otherAccountDays = 4;
 const int transferPairDays = 3;
+// How far the due date of a pending entry may lie from the payment, before or after it: within
+// markPaidDays with a close amount, and within markPaidWordDays when only the names agree.
 const int markPaidDays = 7;
 const int markPaidWordDays = 3;
 const int refundDays = 90;
@@ -107,13 +109,24 @@ class MatchEntry {
   String get text => note.isEmpty ? name : "$name $note";
 }
 
-// An unpaid recurring entry of the wallet whose date has passed.
-class MatchDue {
-  const MatchDue({required this.key, required this.date, required this.amount, required this.name});
-  final String key;
-  final DateTime date;
-  final double amount;
-  final String name;
+// A pending entry of the wallet: an unpaid upcoming, subscription or repetitive transaction, dated on its
+// due date. Linking one marks it paid, so the engine only ever suggests it.
+class MatchDue extends MatchEntry {
+  const MatchDue({
+    required super.key,
+    required super.date,
+    required double amount,
+    required super.name,
+    super.walletPk = "",
+    this.transfer = false,
+    this.income,
+  }) : super(total: amount);
+  // Whether it is a leg of a transfer between two Cashcaval accounts.
+  final bool transfer;
+  // The direction of an entry whose amount is still 0. Null follows the amount's sign.
+  final bool? income;
+
+  bool get outgoing => income == null ? total.isNegative : !income!;
 }
 
 // An unlinked external transaction of another linked account, for transfer suggestions.
@@ -343,6 +356,10 @@ class _Engine {
   final List<MatchExternal> externals;
   final Map<String, MatchOutcome> results = {};
   final Set<String> usedEntries = {};
+  // The other accounts' external transactions that a transfer suggestion took.
+  final Set<String> usedOthers = {};
+  // Whether pass 1 may link. Only the first round of passes does.
+  bool linking = true;
 
   bool done(MatchExternal x) => results.containsKey(x.pk);
   bool equal(double a, double b) => (a - b).abs() < unit;
@@ -395,7 +412,7 @@ class _Engine {
   // Whether a pass-1 pair is linked without asking (§7.4.3). `pairs` are every pass-1 candidate
   // pair, before assignment, and `taken` the pairs that the pass chose.
   bool automatic(_Pair p, List<_Pair> pairs, List<_Pair> taken) {
-    if (!input.account.autoLink) return false;
+    if (!input.account.autoLink || !linking) return false;
     if (p.gap < autoLinkEarliestGap || p.gap > autoLinkLatestGap) return false;
     if (p.similarity < autoLinkSimilarity && !p.namesEqual) return false;
     double limit = p.cost + autoLinkMargin;
@@ -417,10 +434,37 @@ class _Engine {
   }
 
   Map<String, MatchOutcome> run() {
+    passes();
+    List<_Pair> pending = betterDues();
+    // The entries that rows leave for a pending one are free for other rows, so the passes run again
+    // without those rows. The automatic links stay as the first round made them.
+    bool again = pending.any((p) => done(p.x));
+    if (again) {
+      results.removeWhere((_, outcome) => outcome.kind != ExternalMatchKind.autoLinked);
+      usedOthers.clear();
+      usedEntries
+        ..clear()
+        ..addAll([for (MatchOutcome link in results.values) link.entryKey!]);
+      linking = false;
+    }
+    pending.forEach(recordDue);
+    if (again) passes();
+    greedy([...duePairs(closeDue), ...duePairs((p) => !closeDue(p) && namedDue(p))])
+        .forEach(recordDue);
+    refundPass();
+
+    return {
+      for (MatchExternal x in externals) x.pk: results[x.pk] ?? MatchOutcome.none,
+    };
+  }
+
+  // Passes 0 to 6 and the transfers of pass 7, on the rows without a result.
+  void passes() {
     Map<String, MatchEntry> entriesByKey = {for (MatchEntry e in input.entries) e.key: e};
 
     // Pass 0: earlier automatic links that still pass pass 1's test stay where they are.
     for (MatchExternal x in externals) {
+      if (done(x)) continue;
       MatchPrevious? previous = input.previous[x.pk];
       if (previous?.kind != ExternalMatchKind.autoLinked || previous?.entryKey == null) continue;
       MatchEntry? e = entriesByKey[previous!.entryKey!];
@@ -477,11 +521,7 @@ class _Engine {
       );
     }
 
-    leftoverPass();
-
-    return {
-      for (MatchExternal x in externals) x.pk: results[x.pk] ?? MatchOutcome.none,
-    };
+    transferPass();
   }
 
   DateTime bookingDay(MatchExternal x) {
@@ -614,14 +654,10 @@ class _Engine {
     }
   }
 
-  // Pass 7: transfers between linked accounts, unpaid bills the bank paid, and refunds.
-  void leftoverPass() {
-    Set<String> usedOthers = {};
-    Set<String> usedDues = {};
+  // Pass 7: opposite amounts in two linked accounts within 3 days, or an exchange on the same day.
+  void transferPass() {
     for (MatchExternal x in externals) {
       if (done(x) || x.amount == null || x.amount == 0) continue;
-
-      // Opposite amounts in two linked accounts within 3 days, or an exchange on the same day.
       MatchOtherExternal? other;
       for (MatchOtherExternal o in input.otherExternals) {
         if (usedOthers.contains(o.pk) || o.amount.isNegative == x.amount!.isNegative) continue;
@@ -640,78 +676,111 @@ class _Engine {
           other = o;
         }
       }
-      if (other != null) {
-        usedOthers.add(other.pk);
-        results[x.pk] = MatchOutcome(
-          kind: ExternalMatchKind.transferSuggested,
-          pass: 7,
-          reason: MatchReason(
-            gap: dayGap(x.eventDate, other.eventDate),
-            otherExternal: other.pk,
-          ).encode(),
-        );
-        continue;
-      }
+      if (other == null) continue;
+      usedOthers.add(other.pk);
+      results[x.pk] = MatchOutcome(
+        kind: ExternalMatchKind.transferSuggested,
+        pass: 7,
+        reason: MatchReason(
+          gap: dayGap(x.eventDate, other.eventDate),
+          otherExternal: other.pk,
+        ).encode(),
+      );
+    }
+  }
 
-      // An unpaid recurring entry within 5 % (at least 0.50) and 7 days, or sharing a name word
-      // within 3 days.
-      MatchDue? due;
-      double? dueCost;
-      for (MatchDue d in input.dues) {
-        if (usedDues.contains(d.key) || x.rejected.contains(d.key)) continue;
-        if (d.amount.isNegative != x.amount!.isNegative) continue;
-        int gap = dayGap(d.date, x.eventDate);
-        double similarity = textSimilarity(d.name, x.text);
-        bool close = gap.abs() <= markPaidDays &&
-            (x.amount! - d.amount).abs() <= max(0.05 * d.amount.abs(), 0.5);
-        bool named = gap.abs() <= markPaidWordDays && similarity > 0;
-        if (!close && !named) continue;
-        double cost = pairCost(gap, x.amount! - d.amount, similarity);
-        if (dueCost == null || cost < dueCost || (cost == dueCost && d.key.compareTo(due!.key) < 0)) {
-          due = d;
-          dueCost = cost;
-        }
-      }
-      if (due != null) {
-        usedDues.add(due.key);
-        results[x.pk] = MatchOutcome(
-          kind: ExternalMatchKind.markPaidSuggested,
-          entryKey: due.key,
-          pass: 7,
-          cost: double.parse(dueCost!.toStringAsFixed(4)),
-          reason: MatchReason(
-            gap: dayGap(due.date, x.eventDate),
-            amountDifference: equal(x.amount!, due.amount) ? null : x.amount! - due.amount,
-          ).encode(),
-        );
-        continue;
-      }
+  // Pass 7: pending entries, whose amount or name fits near their due date. They go before the other
+  // passes where they fit better (`betterDues`), and take what is left at the end.
 
-      // A credit whose merchant matches an earlier, larger debit within 90 days.
-      if (input.refundsEnabled &&
-          x.amount! > 0 &&
-          (x.merchantKey ?? "").isNotEmpty &&
-          !x.fromPerson) {
-        MatchPastDebit? debit;
-        for (MatchPastDebit d in input.pastDebits) {
-          int gap = dayGap(d.eventDate, x.eventDate);
-          if (d.merchantKey != x.merchantKey || gap < 0 || gap > refundDays) continue;
-          if (d.amount.abs() + unit < x.amount! || x.rejected.contains(d.entryKey)) continue;
-          if (debit == null ||
-              d.eventDate.isAfter(debit.eventDate) ||
-              (d.eventDate == debit.eventDate && d.entryKey.compareTo(debit.entryKey) < 0)) {
-            debit = d;
-          }
-        }
-        if (debit != null) {
-          results[x.pk] = MatchOutcome(
-            kind: ExternalMatchKind.refundSuggested,
-            entryKey: debit.entryKey,
-            pass: 7,
-            reason: MatchReason(gap: dayGap(debit.eventDate, x.eventDate)).encode(),
-          );
+  // Within 5 % (at least 0.50) and 7 days of the due date.
+  bool closeDue(_Pair p) =>
+      p.gap.abs() <= markPaidDays && p.amountGap.abs() <= max(0.05 * p.e.total.abs(), 0.5);
+
+  // Shares a word of the name, within 3 days of the due date.
+  bool namedDue(_Pair p) => p.gap.abs() <= markPaidWordDays && p.similarity > 0;
+
+  // Returns the pairs of rows and free pending entries of the same direction that pass `test`. Leaves out
+  // the rows with a result, unless `settled` is set.
+  List<_Pair> duePairs(bool Function(_Pair p) test, {bool settled = false}) => [
+        for (MatchExternal x in externals)
+          if ((settled || !done(x)) && x.amount != null && x.amount != 0)
+            for (MatchDue due in input.dues)
+              if (pair(x, due) case _Pair p
+                  when due.outgoing == x.amount!.isNegative && test(p))
+                p,
+      ];
+
+  // Returns the pairs of rows and pending entries with a close amount that fit better than what the
+  // other passes propose for the rows, each row and entry at most once.
+  List<_Pair> betterDues() => greedy(duePairs((p) => closeDue(p) && fitsBetter(p), settled: true));
+
+  bool fitsBetter(_Pair p) {
+    MatchOutcome? rival = results[p.x.pk];
+    bool exact = equal(p.x.amount!, p.e.total);
+    // Costs are stored with four decimals.
+    double ahead = (rival?.cost ?? 0) - p.cost;
+    switch (rival?.kind) {
+      case ExternalMatchKind.autoLinked:
+        return false;
+      case ExternalMatchKind.suggested:
+        // The exact amount within 4 days says more than a close one, unless only the pending entry has the
+        // name.
+        return ahead > 0.0001 &&
+            (exact ||
+                rival!.pass != 1 ||
+                p.similarity > (MatchReason.decode(rival.reason).similarity ?? 0));
+      case ExternalMatchKind.otherAccountSuggested:
+        // The pending entry is in the right account.
+        return ahead > -0.0001;
+      case ExternalMatchKind.groupSuggested || ExternalMatchKind.splitSuggested:
+        // As pass 1 goes before the groups.
+        return exact && p.gap.abs() <= exactNearDays;
+      case ExternalMatchKind.transferSuggested:
+        return (p.e as MatchDue).transfer || p.similarity > 0;
+      default:
+        return true;
+    }
+  }
+
+  void recordDue(_Pair p) {
+    usedEntries.add(p.e.key);
+    results[p.x.pk] = MatchOutcome(
+      kind: ExternalMatchKind.markPaidSuggested,
+      entryKey: p.e.key,
+      pass: 7,
+      cost: double.parse(p.cost.toStringAsFixed(4)),
+      reason: MatchReason(
+        gap: p.gap,
+        similarity: p.similarity,
+        namesEqual: p.namesEqual,
+        amountDifference: equal(p.x.amount!, p.e.total) ? null : p.amountGap,
+      ).encode(),
+    );
+  }
+
+  // Pass 7: a credit whose merchant matches an earlier, larger debit within 90 days.
+  void refundPass() {
+    if (!input.refundsEnabled) return;
+    for (MatchExternal x in externals) {
+      if (done(x) || (x.amount ?? 0) <= 0 || (x.merchantKey ?? "").isEmpty || x.fromPerson) continue;
+      MatchPastDebit? debit;
+      for (MatchPastDebit d in input.pastDebits) {
+        int gap = dayGap(d.eventDate, x.eventDate);
+        if (d.merchantKey != x.merchantKey || gap < 0 || gap > refundDays) continue;
+        if (d.amount.abs() + unit < x.amount! || x.rejected.contains(d.entryKey)) continue;
+        if (debit == null ||
+            d.eventDate.isAfter(debit.eventDate) ||
+            (d.eventDate == debit.eventDate && d.entryKey.compareTo(debit.entryKey) < 0)) {
+          debit = d;
         }
       }
+      if (debit == null) continue;
+      results[x.pk] = MatchOutcome(
+        kind: ExternalMatchKind.refundSuggested,
+        entryKey: debit.entryKey,
+        pass: 7,
+        reason: MatchReason(gap: dayGap(debit.eventDate, x.eventDate)).encode(),
+      );
     }
   }
 }

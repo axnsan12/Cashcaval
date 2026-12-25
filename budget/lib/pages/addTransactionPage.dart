@@ -2339,6 +2339,11 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                 ExternalTransactionChip(
                   entry: CashcavalEntryRef(
                       transactionPk: widget.transaction!.transactionPk),
+                  beforePaying: () async {
+                    if (!await addTransaction()) return false;
+                    if (context.mounted) popRoute(context);
+                    return true;
+                  },
                 ),
               AnimatedSizeSwitcher(
                 child: showMoreOptions == false

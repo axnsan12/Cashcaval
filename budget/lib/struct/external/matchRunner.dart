@@ -260,20 +260,27 @@ Future<MatchInput?> loadMatchInput(
         e,
   ];
 
+  // The due date may still lie ahead: a bill can be paid before it.
+  DateTime dueTo = _day(latest).add(const Duration(days: markPaidDays + 1));
   List<MatchDue> dues = [
     for (Transaction t in await (db.select(db.transactions)
           ..where((t) =>
               t.walletFk.equals(wallet.walletPk) &
               t.paid.equals(false) &
-              t.skipPaid.equals(false) &
               t.type.isNotNull() &
               t.dateCreated.isBiggerOrEqualValue(from) &
-              t.dateCreated.isSmallerThanValue(today.add(const Duration(days: 1)))))
+              t.dateCreated.isSmallerThanValue(dueTo)))
         .get())
-      if (t.type == TransactionSpecialType.upcoming ||
-          t.type == TransactionSpecialType.subscription ||
-          t.type == TransactionSpecialType.repetitive)
-        MatchDue(key: "t:" + t.transactionPk, date: t.dateCreated, amount: t.amount, name: t.name),
+      if (isPendingEntry(t) && !linked.contains("t:" + t.transactionPk))
+        MatchDue(
+          key: "t:" + t.transactionPk,
+          walletPk: t.walletFk,
+          date: t.dateCreated,
+          amount: t.amount,
+          name: t.name,
+          transfer: t.categoryFk == "0",
+          income: t.income,
+        ),
   ];
 
   List<MatchOtherExternal> otherExternals = [];

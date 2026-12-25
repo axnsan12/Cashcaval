@@ -111,8 +111,8 @@ class ReviewPairLine extends StatelessWidget {
     ReviewColumnWidths? columns = ReviewColumns.of(context);
     // The badge, the date and the amount each take the width of the widest of their kind in the
     // list, at most a share of the row, so they line up across cards and the amounts end at the
-    // right edge. The name takes the rest, on up to two lines, so large text wraps the name rather
-    // than overflow.
+    // right edge. The name takes the rest. Name and date wrap, so large text doesn't overflow or
+    // cut a due date off.
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
       child: LayoutBuilder(
@@ -139,7 +139,7 @@ class ReviewPairLine extends StatelessWidget {
                 child: TextFont(
                   text: date,
                   fontSize: 12,
-                  maxLines: 1,
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   textColor: getColor(context, "textLight"),
                 ),
@@ -616,28 +616,12 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
       ? TransactionLinkType.cashback
       : TransactionLinkType.refund;
 
-  // Returns an Undo that puts back the decisions the card's rows had before an action.
-  VoidCallback undoFor() {
-    Map<String, ExternalMatchDecision?> before = {
-      for (ReviewRow r in card.rows) r.pk: r.decision,
-    };
-    return () => runReviewAction(() async {
-          for (MapEntry<String, ExternalMatchDecision?> d in before.entries) {
-            await restoreDecision(database, d.key, d.value);
-          }
-        });
-  }
-
-  Future<void> link() async {
-    ReviewEntry entry = card.entry!;
-    VoidCallback undo = undoFor();
-    if (card.kind == ExternalMatchKind.groupSuggested) {
-      await linkGroup(database, [for (ReviewRow r in card.rows) r.pk], entry.ref);
-    } else {
-      await linkExternal(database, pk, entry.ref);
-    }
-    reviewSnackbar("review-linked".tr(), description: entry.resolved.name, undo: undo);
-  }
+  // Links the card's rows to the proposed entry, which marks a pending one paid.
+  Future<void> link() => reviewLinkRows(
+    [for (ReviewRow r in card.rows) r.pk],
+    card.entry!.ref,
+    name: card.entry!.resolved.name,
+  );
 
   Future<void> moveAndLinkEntry() async {
     await moveAndLink(database, pk, card.entry!.ref);
@@ -854,11 +838,12 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
       case ExternalMatchKind.markPaidSuggested:
         header += " · " + "review-mark-paid-header".tr();
         pairs = [bankLine(x), entryLine(entry!, due: true)];
+        reasonText = matchReasonWords(reason, money: money);
         buttons = [
           (
             primary,
             "review-mark-paid-with".tr(args: [externalAmountText(context, x.amount ?? 0, account: account)]),
-            () => act(() => reviewMarkPaid(x, entry.ref)),
+            () => act(link),
           ),
           others,
         ];

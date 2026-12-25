@@ -12,8 +12,8 @@ import 'package:drift/drift.dart';
 // still fit.
 
 // Returns the suggestions whose rows still fit: every bank row and entry exists, no bank row is linked
-// or settled, and no entry is linked to a bank row of any account, except the one that a duplicate names as
-// linked. An entry of another account must also be able to move into this one.
+// or settled, no entry waits to be paid, and none is linked to a bank row of any account, except the one
+// that a duplicate names as linked. An entry of another account must also be able to move into this one.
 Future<List<GeminiSuggestion>> applicableSuggestions(
   FinanceDatabase db,
   ExternalAccount account,
@@ -29,7 +29,12 @@ Future<List<GeminiSuggestion>> applicableSuggestions(
   Set<String> movable = await _movableKeys(db, account, [
     for (GeminiSuggestion s in suggestions) ...s.otherKeys,
   ]);
-  bool free(String key) => existing.contains(key) && !linked.contains(key);
+  Set<String> pending = {
+    for (Transaction t in await (db.select(db.transactions)..where((t) => t.paid.equals(false))).get())
+      if (isPendingEntry(t)) "t:" + t.transactionPk,
+  };
+  bool free(String key) =>
+      existing.contains(key) && !linked.contains(key) && !pending.contains(key);
   return [
     for (GeminiSuggestion s in suggestions)
       if (s.externalPks.every((pk) => _isOpen(state, pk)) &&

@@ -38,6 +38,7 @@ void main() {
     double amount,
     DateTime date, {
     String? link,
+    String? pending,
     ExternalRowStatus status = ExternalRowStatus.booked,
     DateTime? booked,
     bool confirmed = false,
@@ -52,6 +53,7 @@ void main() {
         confirmed: confirmed,
         statusUnknown: statusUnknown,
         linkKey: link,
+        pendingKey: pending,
         timeKnown: date.hour != 0 || date.minute != 0,
       );
 
@@ -466,6 +468,54 @@ void main() {
         BalanceCandidateKind.amountDiffers: -1,
         BalanceCandidateKind.notAtBank: 5,
       });
+    });
+
+    BalanceCheck withPending(List<ExternalRowInput> externals, List<CashcavalRowInput> pending) =>
+        BalanceReconciler(
+          checkInput(
+            shown: plain(),
+            from: DateTime(2026, 11, 1),
+            balances: [
+              balance("r", ExternalBalanceType.reading, -1060, DateTime(2026, 12, 14, 9)),
+            ],
+            externals: [x("a", -1000, DateTime(2026, 11, 10), link: "t:a"), ...externals],
+            cashcaval: [k("a", -1000, DateTime(2026, 11, 10)), ...pending],
+          ),
+          now: DateTime(2026, 12, 14, 10),
+        ).check();
+
+    test('a bank row and the pending entry it pays are one change', () {
+      List<CashcavalRowInput> bill = [
+        k("bill", -60, DateTime(2026, 12, 15), paid: false, recurring: true),
+      ];
+      BalanceCheck check =
+          withPending([x("x", -60, DateTime(2026, 12, 8), pending: "bill")], bill);
+      BalanceCandidate c = check.explanations.single.single;
+      expect(c.kind, BalanceCandidateKind.unpaid);
+      expect((c.externalKeys.single, c.transactionKey, c.effect), ("x", "bill", -60));
+      expect(c.date, DateTime(2026, 12, 15));
+      expect(check.unmatchedExternals, 1);
+      // Without the pair, either of them explains the amount.
+      check = withPending([x("x", -60, DateTime(2026, 12, 8))], bill);
+      expect(check.explanations, hasLength(2));
+    });
+
+    test('an entry due within the next seven days may have been paid already', () {
+      List<BalanceCandidate> due(DateTime day, {bool skipped = false}) => withPending([], [
+            CashcavalRowInput(
+              key: "bill",
+              entryKey: "t:bill",
+              amount: -60,
+              date: day,
+              paid: false,
+              recurring: true,
+              skipPaid: skipped,
+            ),
+          ]).explanationCandidates;
+      expect(due(DateTime(2026, 12, 5)).single.kind, BalanceCandidateKind.unpaid);
+      expect(due(DateTime(2026, 12, 21, 18)).single.kind, BalanceCandidateKind.unpaid);
+      expect(due(DateTime(2026, 12, 22, 8)), isEmpty);
+      expect(due(DateTime(2026, 12, 21, 18), skipped: true), isEmpty);
     });
 
     test('pending payments a reading leaves out count when the setting is off', () {
