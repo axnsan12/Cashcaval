@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -98,8 +99,9 @@ void main() {
     Device device,
     String accountPk,
     ExternalSourceKind kind,
-    List<ParsedRow> rows,
-  ) async {
+    List<ParsedRow> rows, {
+    Set<DateTime> readDays = const {},
+  }) async {
     global.database = device.db;
     ExternalSource source = (await device.db.externalAccountsDao.getSources(accountPk))
         .firstWhere((s) => s.kind == kind);
@@ -110,6 +112,7 @@ void main() {
       periodStart: kind == ExternalSourceKind.statement ? DateTime(2026, 10, 6) : null,
       periodEnd: kind == ExternalSourceKind.statement ? DateTime(2026, 11, 5) : null,
       complete: kind == ExternalSourceKind.statement,
+      readDays: readDays,
     ));
   }
 
@@ -250,6 +253,95 @@ void main() {
       await a.db.close();
       await b.db.close();
     });
+  }
+
+  // A phone scans the bank's app, a computer reads the statement, and the app names two payments differently.
+  for (bool statementFirst in [false, true]) {
+    test(
+        'a scan and a statement of two devices converge when ${statementFirst ? "the statement" : "the scan"} '
+        'is synced first', () async {
+      Device phone = Device("phone", folder);
+      Device computer = Device("computer", folder);
+      global.database = phone.db;
+      String accountPk = (await phone.db.externalAccountsDao.createAccount(
+        walletPk: "0",
+        currency: "ron",
+        name: "Northbank card",
+        kind: ExternalAccountKind.card,
+        matchFrom: DateTime(2026, 10, 1),
+      )).externalAccountPk;
+      for (ExternalSourceKind kind in [ExternalSourceKind.scan, ExternalSourceKind.statement]) {
+        await phone.db.externalAccountsDao.sourceOfKind(accountPk, kind, label: kind.name);
+      }
+      for (String pk in ["lamp", "chair"]) {
+        await phone.db.into(phone.db.transactions).insert(TransactionsCompanion.insert(
+              transactionPk: Value(pk),
+              name: pk,
+              amount: -80,
+              note: "",
+              categoryFk: "1",
+              walletFk: const Value("0"),
+              dateCreated: Value(DateTime(2026, 11, 3)),
+              dateTimeModified: Value(DateTime.now()),
+            ));
+      }
+      await sync(phone);
+      await sync(computer);
+
+      ParsedRow row(int day, double amount, String name, {int? booked}) => ParsedRow(
+            eventDate: DateTime(2026, 11, day),
+            bookingDate: booked == null ? null : DateTime(2026, 11, booked),
+            amount: amount,
+            counterparty: name,
+            lineText: name,
+          );
+      // The app lists the lunch by its booking day, and the phone read the 2nd to the 4th in full. The other
+      // payment of 60 is on the 1st, which it may have read only in part.
+      await importInto(phone, accountPk, ExternalSourceKind.scan, [
+        row(4, -30, "Pharmacy Nova"),
+        row(4, -50, "Green Market"),
+        row(3, -80, "Corner Shop"),
+        row(4, -35, "Lunch Bar"),
+        row(1, -60, "Bakery"),
+      ], readDays: {
+        for (int day in [2, 3, 4]) DateTime(2026, 11, day),
+      });
+      await importInto(computer, accountPk, ExternalSourceKind.statement, [
+        row(4, -30, "PHARMACY NOVA"),
+        row(4, -50, "NORDWIND RETAIL SRL"),
+        row(3, -80, "ACME SERVICES SRL"),
+        row(2, -35, "LUNCH BAR", booked: 4),
+        row(1, -60, "NORDWIND FOODS SRL"),
+      ]);
+      // The user links the payment of 80 to another entry on each device, so they are two payments.
+      for ((Device, String) link in [(phone, "lamp"), (computer, "chair")]) {
+        FinanceDatabase db = link.$1.db;
+        global.database = db;
+        ExternalTransaction t = (await db.select(db.externalTransactions).get()).firstWhere((t) => t.amount == -80);
+        await db.into(db.externalMatchDecisions).insert(ExternalMatchDecisionsCompanion.insert(
+              externalTransactionFk: t.externalTransactionPk,
+              externalAccountFk: accountPk,
+              kind: ExternalDecisionKind.confirmed,
+              entryRef: Value(CashcavalEntryRef(transactionPk: link.$2)),
+              dateTimeModified: Value(DateTime.now()),
+            ));
+      }
+
+      List<Device> order = statementFirst ? [computer, phone] : [phone, computer];
+      for (Device device in [...order, ...order]) {
+        await sync(device);
+      }
+      Map<String, Object?> onPhone = await state(phone);
+      expect(onPhone, await state(computer));
+      List<Object?> values = (onPhone["transactions"] as Map).values.map((v) => (v as List)[3]).toList();
+      expect(values, unorderedEquals([-30, -50, -80, -80, -35, -60, -60]));
+      expect((onPhone["decisions"] as Map), hasLength(2));
+      for (Device device in [phone, computer]) {
+        global.database = device.db;
+        expect(await repairExternalAccounts(device.db), isFalse);
+        await device.db.close();
+      }
+    }, timeout: const Timeout(Duration(minutes: 2)));
   }
 
   test("one statement imported on two devices before they sync leaves each payment once", () async {

@@ -124,6 +124,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a row that the edge of the list cuts off says so, also from a recording', (tester) async {
+    phoneScreen(tester, width: 360, height: 1600);
+    ScanSnapshot screen = listScreen(1, mixedRows.sublist(1), cutFirst: true);
+    ScreenReading reading = readingsOf([screen])[1]!;
+    for (ScreenReading r in [reading, ScreenReading.fromJson(reading.toJson())!]) {
+      await pumpExternalApp(tester, viewer([screen], readings: {1: r}));
+      expect(find.text("Cut off by the edge of the list"), findsOneWidget);
+      expect(find.textContaining("Cafe Luna"), findsOneWidget);
+    }
+  });
+
   testWidgets('closes and opens a node, and searches every node', (tester) async {
     phoneScreen(tester, width: 360, height: 1600);
     await pumpExternalApp(tester, viewer([listScreen(1, mixedRows)]));

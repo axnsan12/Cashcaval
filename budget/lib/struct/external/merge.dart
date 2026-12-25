@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:budget/database/externalEnums.dart';
+import 'package:budget/struct/external/scannedDays.dart';
 import 'package:budget/struct/merchantNames.dart';
 
 // Merging source rows into external transactions (docs/features/external-accounts.md §7.2). Rows
@@ -16,6 +17,10 @@ const int mergeMinimumPostingDelay = 5;
 
 // How far a soft match's converted amount may differ, as a share of the other amount.
 const double softAmountTolerance = 0.03;
+
+// The days between two dates that a pair costs when a scan lists the payment by its booking day. It is more
+// than a pair by the day of the payment costs, so that one is taken first.
+const int bookingDayCost = 2;
 
 // The merchant similarity a match needs, and a soft match needs whatever the names say.
 const double merchantSimilarityThreshold = 0.5;
@@ -101,9 +106,25 @@ class MergeRow {
   // Whether the user inserted it.
   bool get typed => sourceKind == ExternalSourceKind.manual;
 
+  bool get fromBank => isBankKind(sourceKind);
+
   // The signed amount that tells the direction: the account amount, else the original one.
   double get directionAmount => amount ?? originalAmount ?? 0;
 }
+
+// Whether a source reads the bank's own books: a statement or the bank connection.
+bool isBankKind(ExternalSourceKind kind) =>
+    kind == ExternalSourceKind.statement || kind == ExternalSourceKind.psd2;
+
+// Whether `scan` lists a payment by the day the bank booked it, as `bank` states it, more than a day after
+// the payment. The day of the scan is then no day of the payment.
+bool _isBookingDayOf(MergeRow bank, MergeRow scan) =>
+    scan.sourceKind == ExternalSourceKind.scan &&
+    bank.fromBank &&
+    !bank.eventDateFromBooking &&
+    bank.bookingDate != null &&
+    dayGap(bank.bookingDate!, scan.eventDate) == 0 &&
+    dayGap(bank.eventDate, scan.eventDate) > 1;
 
 // Returns when the user inserted one of `rows`, or null when no row is the user's.
 DateTime? typedAtOf(Iterable<MergeRow> rows) =>
@@ -164,6 +185,10 @@ class MergedValues {
   final String primaryRowFk;
   final bool sourcesDisagree;
 
+  // Whether a scan, and whether the bank's own books, reported it.
+  bool get hasScan => sourceKinds & (1 << ExternalSourceKind.scan.index) != 0;
+  bool get hasBank => ExternalSourceKind.values.any((k) => isBankKind(k) && sourceKinds & (1 << k.index) != 0);
+
   // Whether only the user reported it.
   bool get onlyTyped => sourceKinds == 1 << ExternalSourceKind.manual.index;
 
@@ -187,8 +212,12 @@ MergedValues mergeValues(
   MergeRow? withAmount = firstWith((r) => r.amount != null);
   MergeRow? withOriginal = firstWith((r) => r.originalAmount != null);
 
-  // Event date: a known time, else the first true event date, else the earliest booking date.
-  List<MergeRow> byEvent = [...rows]..sort((a, b) {
+  // Event date: a known time, else the first true event date, else the earliest booking date. A scan that
+  // lists the payment by its booking day doesn't give one.
+  List<MergeRow> byEvent = [
+    for (MergeRow row in rows)
+      if (!rows.any((bank) => _isBookingDayOf(bank, row))) row,
+  ]..sort((a, b) {
       int rank = eventDateRank(a.sourceKind).compareTo(eventDateRank(b.sourceKind));
       return rank != 0 ? rank : byKey(a, b);
     });
@@ -314,9 +343,12 @@ class MergeContext {
     required this.decimals,
     this.postingDelayDays = mergeMinimumPostingDelay,
     this.convert,
+    this.scanned = ScannedDays.none,
     required this.names,
   });
   final int decimals;
+  // The days that the account's scans read in full.
+  final ScannedDays scanned;
   // The account's posting delay; the date rule uses at least mergeMinimumPostingDelay.
   final int postingDelayDays;
   // Converts an original amount into the account's currency at the rate of a day, or returns null
@@ -330,10 +362,12 @@ class MergeContext {
 
 // A row that fits an external transaction, at a cost: lower is a better pair.
 class MergeFit {
-  const MergeFit({required this.cost, required this.soft});
+  const MergeFit({required this.cost, required this.soft, this.proven = true});
   final double cost;
   // Whether the amounts agreed only after converting an original amount.
   final bool soft;
+  // False for a pair under other names that only may be one payment.
+  final bool proven;
 }
 
 // Returns the seconds between two payments when both times are known, to rank pairs of equal cost. A
@@ -350,8 +384,18 @@ int dayGap(DateTime a, DateTime b) => _dayOf(b) - _dayOf(a);
 // no row of the row's source yet, amounts and dates that agree, merchants that agree, and not
 // merge-locked. A row that the user inserted fits only what Cashcaval saw later, whatever the merchants
 // say, when the amounts are equal and both event dates are true (§7.9.7).
-MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context) {
+//
+// With `anyName`, a payment of a scan and one of the bank's own books fit whatever their merchants say, when
+// the amounts are equal and neither is voided. The pair is `proven` when the scan read all the days in full on
+// which the payment can be, and lists it on the bank's day: the app then shows no other payment that it could
+// be, unless another pair says so. A bank that states only the booking day may mean a payment of the days before.
+MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context, {bool anyName = false}) {
   MergedValues v = e.values;
+  bool scan = r.sourceKind == ExternalSourceKind.scan;
+  if (anyName) {
+    if (!(scan ? v.hasBank : r.fromBank && v.hasScan)) return null;
+    if (r.status == ExternalRowStatus.voided || v.status == ExternalRowStatus.voided) return null;
+  }
   if (e.mergeLocked) return null;
   if (e.sourcePks.contains(r.sourcePk)) return null;
   if ((r.directionAmount < 0) != (v.directionAmount < 0)) return null;
@@ -393,20 +437,35 @@ MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context) {
   }
 
   // Dates: true event dates within a day; a booking date within the posting delay after the event;
-  // two booking dates within two days.
+  // two booking dates within two days. A scan may also list the payment by the day the bank booked it. That
+  // takes a scan that read the day of the payment in full and doesn't have it there: otherwise the row of the
+  // booking day is as likely another payment.
   int delay = max(context.postingDelayDays, mergeMinimumPostingDelay);
+  bool proven = true;
   int gap;
   if (!r.eventDateFromBooking && !v.eventDateFromBooking) {
     gap = dayGap(v.eventDate, r.eventDate);
-    if (gap.abs() > 1) return null;
+    if (anyName) {
+      if (gap != 0) return null;
+      proven = context.scanned.contains(r.eventDate);
+    } else if (gap.abs() > 1) {
+      DateTime? booked = scan ? v.bookingDate : (r.fromBank && v.hasScan ? r.bookingDate : null);
+      if (booked == null || dayGap(booked, scan ? r.eventDate : v.eventDate) != 0) return null;
+      if (!context.scanned.contains(scan ? v.eventDate : r.eventDate)) return null;
+      gap = bookingDayCost;
+    }
   } else if (r.eventDateFromBooking && v.eventDateFromBooking) {
     gap = dayGap(v.eventDate, r.eventDate);
-    if (gap.abs() > 2) return null;
+    if (anyName || gap.abs() > 2) return null;
   } else {
     DateTime booking = r.eventDateFromBooking ? r.eventDate : v.eventDate;
     DateTime event = r.eventDateFromBooking ? v.eventDate : r.eventDate;
     gap = dayGap(event, booking);
     if (gap < -1 || gap > delay) return null;
+    if (anyName) {
+      proven = gap == 0 &&
+          context.scanned.containsAll(booking.subtract(Duration(days: min(delay, mergeCandidateDays))), booking);
+    }
   }
 
   // Merchants: equal display names, similar keys, or one side without a merchant. Nobody types a merchant
@@ -421,14 +480,16 @@ MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context) {
   bool anyMerchant = exact &&
       (noMerchant ||
           ((r.typed || v.onlyTyped) && !r.eventDateFromBooking && !v.eventDateFromBooking));
-  if (soft) {
+  if (anyName) {
+    if (!exact) return null;
+  } else if (soft) {
     if (similarity < merchantSimilarityThreshold) return null;
   } else if (!namesEqual && similarity < merchantSimilarityThreshold && !anyMerchant) {
     return null;
   }
   if (namesEqual) similarity = max(similarity, 1.0);
 
-  return MergeFit(cost: gap.abs() + amountGap / 100 - 3 * similarity, soft: soft);
+  return MergeFit(cost: gap.abs() + amountGap / 100 - 3 * similarity, soft: soft, proven: proven);
 }
 
 // Whether something first seen at `seen` was already in the list when the user inserted a row at
@@ -510,12 +571,15 @@ class ConsolidationEntry {
     required this.values,
     this.mergeLocked = false,
     required this.dateCreated,
+    this.linkedTo,
   });
   final String pk;
   List<MergeRow> rows;
   MergedValues values;
   final bool mergeLocked;
   final DateTime dateCreated;
+  // The key of the Cashcaval entry it is linked to. Null when it has none.
+  final String? linkedTo;
 
   Set<String> get sourcePks => rows.map((r) => r.sourcePk).toSet();
   DateTime get firstSeen => firstSeenOf(dateCreated, rows);
@@ -534,16 +598,30 @@ class ConsolidationMerge {
 // the other. Takes the cheapest pairs first, by the cost of their primary rows, and among equal ones
 // the closest times when both are known. The survivor is the one created first, then the one with the
 // smaller key.
+//
+// When no pair is left, a payment of a scan and one of the bank's own books are one whatever their merchants
+// say, as long as the scan proves it and neither may be another: the bank's app often prints another name than
+// the statement. Two that are linked to different Cashcaval entries are two payments.
 List<ConsolidationMerge> findConsolidations(
   List<ConsolidationEntry> entries,
   MergeContext context,
 ) {
+  List<ConsolidationMerge> merges = _consolidationPairs(entries, context, anyName: false);
+  return merges.isNotEmpty ? merges : _consolidationPairs(entries, context, anyName: true);
+}
+
+List<ConsolidationMerge> _consolidationPairs(
+  List<ConsolidationEntry> entries,
+  MergeContext context, {
+  required bool anyName,
+}) {
   // Sorted by date, so each entry meets only the ones within the candidate window after it.
   List<ConsolidationEntry> sorted = [...entries]..sort((a, b) {
       int c = a.values.eventDate.compareTo(b.values.eventDate);
       return c != 0 ? c : a.pk.compareTo(b.pk);
     });
   List<(ConsolidationEntry, ConsolidationEntry, double)> pairs = [];
+  Set<(String, String)> unproven = {};
   for (int i = 0; i < sorted.length; i++) {
     for (int j = i + 1; j < sorted.length; j++) {
       ConsolidationEntry first = sorted[i];
@@ -556,6 +634,7 @@ List<ConsolidationMerge> findConsolidations(
       if (a.mergeLocked || b.mergeLocked) continue;
       if (a.rows.isEmpty || b.rows.isEmpty) continue;
       if (a.sourcePks.intersection(b.sourcePks).isNotEmpty) continue;
+      if (anyName && a.linkedTo != null && b.linkedTo != null && a.linkedTo != b.linkedTo) continue;
       if (_seenBeforeTyped(a.typedAt, b.firstSeen) || _seenBeforeTyped(b.typedAt, a.firstSeen)) {
         continue;
       }
@@ -570,17 +649,28 @@ List<ConsolidationMerge> findConsolidations(
       );
       bool allFit = true;
       for (MergeRow row in fewer.rows) {
-        if (fits(row, target, context) == null) {
+        MergeFit? fit = fits(row, target, context, anyName: anyName);
+        if (fit == null) {
           allFit = false;
           break;
         }
+        if (!fit.proven) unproven.add((a.pk, b.pk));
       }
       if (!allFit) continue;
       MergeRow primary = fewer.rows.firstWhere((r) => r.pk == fewer.values.primaryRowFk,
           orElse: () => fewer.rows.first);
-      double cost = fits(primary, target, context)!.cost;
+      double cost = fits(primary, target, context, anyName: anyName)!.cost;
       pairs.add((a, b, cost));
     }
+  }
+  if (anyName) {
+    Map<String, int> partners = {};
+    for ((ConsolidationEntry, ConsolidationEntry, double) pair in pairs) {
+      partners[pair.$1.pk] = (partners[pair.$1.pk] ?? 0) + 1;
+      partners[pair.$2.pk] = (partners[pair.$2.pk] ?? 0) + 1;
+    }
+    pairs.removeWhere((pair) =>
+        partners[pair.$1.pk]! > 1 || partners[pair.$2.pk]! > 1 || unproven.contains((pair.$1.pk, pair.$2.pk)));
   }
   pairs.sort((x, y) {
     int c = x.$3.compareTo(y.$3);

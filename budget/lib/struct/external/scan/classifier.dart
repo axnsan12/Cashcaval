@@ -162,6 +162,15 @@ List<String> scanRowTexts(ScanNode row) {
   return out;
 }
 
+// Returns whether the top or bottom edge of `list` hides a text of its child `row`. Android marks such a
+// text as not visible and puts it past the edge. A text that is hidden for another reason, such as the button
+// behind a row that slides, lies between the edges, or has no place on the screen at all.
+bool isCutOffRow(ScanNode row, ScanNode list) => row.walk().any((n) =>
+    !n.visible &&
+    n.label != null &&
+    n.bounds.any((edge) => edge != 0) &&
+    (n.bottom <= list.top || n.top >= list.bottom));
+
 // A bracket that the text opens and doesn't close.
 final RegExp _openBracket = RegExp(r'\([^)]*$');
 
@@ -479,7 +488,13 @@ class ScanClassifier {
         emptyChildren++;
         continue;
       }
-      rows.add(reader.readRow(texts, context, top: child.top));
+      ScanRow row = reader.readRow(texts, context, top: child.top);
+      // A payment with a part missing is no payment to count: the snapshot that shows it whole gives it.
+      // Read as it is, it would not agree with that one, and the scan would hold the payment twice.
+      if (row.kind != ScanRowKind.heading && isCutOffRow(child, list)) {
+        row = ScanRow(texts: texts, kind: ScanRowKind.noise, top: child.top, cut: true);
+      }
+      rows.add(row);
     }
 
     String signature = scanScreenSignature(snapshot, list);
@@ -546,7 +561,7 @@ class ScanClassifier {
 
     // A balance row inside the list is part of the header, not a payment.
     for (ScanRow row in rows) {
-      if (row.kind == ScanRowKind.noise && balance == null) {
+      if (row.kind == ScanRowKind.noise && !row.cut && balance == null) {
         balance = findScanBalance(row.texts);
       }
     }

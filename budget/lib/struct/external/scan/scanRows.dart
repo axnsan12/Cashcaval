@@ -109,6 +109,7 @@ class ScanRow {
     this.headingDate,
     this.headingText,
     this.top,
+    this.cut = false,
   });
 
   final List<String> texts;
@@ -121,6 +122,8 @@ class ScanRow {
   String? headingText;
   // The row's top edge on the screen, for the diagnostics.
   final int? top;
+  // Whether the edge of the list hides some of the row's texts, so that `texts` lacks them.
+  final bool cut;
 
   bool get isTransaction => kind == ScanRowKind.transaction;
 
@@ -155,6 +158,7 @@ class ScanRow {
         headingDate: headingDate ?? this.headingDate,
         headingText: headingText ?? this.headingText,
         top: top,
+        cut: cut,
       );
 
   Map<String, Object?> toJson() => {
@@ -164,6 +168,7 @@ class ScanRow {
         if (fields != null) "fields": fields!.toJson(),
         if (headingDate != null) "heading": headingDate!.toIso8601String(),
         if (top != null) "top": top,
+        if (cut) "cut": true,
       };
 
   // Reads a recorded row. A kind that this version doesn't know counts as noise.
@@ -176,6 +181,7 @@ class ScanRow {
       reason: ScanRejectReason.values.asNameMap()[json["reason"]],
       headingDate: _recordedDate(json["heading"]),
       top: (json["top"] as num?)?.toInt(),
+      cut: json["cut"] == true,
     );
   }
 }

@@ -72,7 +72,7 @@ String _rowText(ScanRow row) {
       ].join(" · "),
     ScanRowKind.rejected => row.reason == null ? "scan-editor-left-out".tr() : scanRejectReasonText(row.reason!),
     ScanRowKind.heading => ["scan-screens-heading".tr(), if (day != null) _dayText(day)].join(" · "),
-    ScanRowKind.noise => "scan-screens-noise".tr(),
+    ScanRowKind.noise => (row.cut ? "scan-screens-cut" : "scan-screens-noise").tr(),
   };
 }
 

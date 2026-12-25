@@ -3523,5 +3523,6 @@
   "scan-node-use-id": "Folosește ca ID al listei",
   "scan-node-use-class": "Folosește drept clasă a listei",
   "changelog-scan-screens": "Șabloane încercate pe scanări salvate",
-  "changelog-scan-screens-description": "Când o scanare citește greșit aplicația băncii, deschide ecranele înregistrate, vezi de ce a fost lăsat deoparte fiecare rând și încearcă un șablon pe orice scanare salvată."
+  "changelog-scan-screens-description": "Când o scanare citește greșit aplicația băncii, deschide ecranele înregistrate, vezi de ce a fost lăsat deoparte fiecare rând și încearcă un șablon pe orice scanare salvată.",
+  "scan-screens-cut": "Tăiat de marginea listei"
 }

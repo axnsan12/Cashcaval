@@ -19,6 +19,7 @@ import 'package:budget/struct/external/scan/scanBridge.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/external/scan/scanRun.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
+import 'package:budget/struct/external/scannedDays.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -162,6 +163,7 @@ class _ScanSourcePageState extends State<ScanSourcePage> with WidgetsBindingObse
     ExternalSource current = await ensureSource();
     if (config.package != picked.package) {
       await dao.setSourceConfig(current.externalSourcePk, "templatePk", null);
+      await dao.setSourceConfig(current.externalSourcePk, scannedDaysKey, null);
     }
     await dao.setSourceConfig(current.externalSourcePk, "package", picked.package);
     await dao.setSourceConfig(current.externalSourcePk, "appLabel", picked.label);

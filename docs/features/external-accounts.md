@@ -615,6 +615,10 @@ down and back up. Then:
    coffees of the same price on one day) keep their count (§7.3). Two rows with the same texts do not
    agree when both have a known date and the dates differ, so the same bus ticket on four days in a
    row counts four times. A row whose heading has scrolled out has no date yet and agrees with either.
+   A row that the top or bottom edge of the list cuts off is left out, because a snapshot that shows it
+   whole gives it. When two parts of the list don't connect, both may show the same rows. A payment that
+   both hold then counts as often as in the part with more of it. Two equal payments of one day, one on each
+   side of such a gap, therefore count once; the preview warns that the scan may have skipped rows.
 
 Done returns to Cashcaval with a preview like the statement's: the days covered, the rows, "Replaces scan
 rows for Nov 29 – Dec 12", and the rows that did not parse.
@@ -626,6 +630,11 @@ or be a day heading that was not understood, so the days from there to the next 
 replaced either. A list that is not in date order (pending rows printed on top) or a scan that skipped
 rows replaces nothing. The preview's "Replaces" line counts the stored rows of the replaced days, and is
 left out when there are none.
+
+A scan never deletes what a statement or another source reported: its import only reaches the rows of
+earlier scans, and a transaction goes only when no row is left (§7.3). It doesn't change a payment either that
+the bank's own books confirm and that it doesn't list. A payment that a statement lists too
+joins the statement's transaction when the scan shows that it is the same one (§7.2.1, §7.2.3).
 
 **When the shape rules fail: a template from Gemini (EA-44, EA-45).** When more than 20 % of the
 transaction lists' rows don't parse (no amount, two amounts, an unknown date format, status words that
@@ -1543,7 +1552,8 @@ class ExternalSources extends Table {
   // Settings without secrets, as JSON:
   // psd2 {"aspsp": "Northbank", "country": "RO"};
   // notification {"packages": ["…"], "templatePk": "…", "number": "4821"};
-  // scan {"package": "…", "templatePk": "…"};
+  // scan {"package": "…", "templatePk": "…", "readDays": ["2026-12-01/2026-12-14"]}: the days that its scans
+  // read in full (§7.2.3);
   // statement {"templatePks": ["…"], "keepFiles": "original"};
   // api {"provider": "splitwise", "currency": "ron"} or {"provider": "trading212", "balance": "cash"}.
   TextColumn get config => text().withDefault(const Constant("{}"))();
@@ -2152,7 +2162,11 @@ one template and earlier imports still name it.
    - both are true event dates: at most 1 day apart (time zones);
    - one comes from a booking date: booking minus event between −1 day and the account's posting
      delay D (§7.7, at least 5 days);
-   - both come from booking dates: at most 2 days apart.
+   - both come from booking dates: at most 2 days apart;
+   - one is a scan's, it is the booking day that a statement or the bank connection states for the payment,
+     and a scan read the day of the payment in full. Some apps list a payment by its booking day. A scan
+     that didn't read the day of the payment proves nothing: lunch on Friday, booked on Monday, and lunch on
+     Monday are two. Such a pair costs as much as 2 days, so a pair by the day of the payment is taken first.
 5. The merchants agree: equal display names after the rename rules, or similarity of the merchant
    keys ≥ 0.5, or one side has no merchant and the amounts matched by a or b. A row that the user inserted
    has its own rules (§7.9.7).
@@ -2183,11 +2197,24 @@ Runs after each import, and after each sync that brought external rows, on which
 2. Find pairs of external transactions in one account that are not merge-locked, share no source,
    and where every row of the one with fewer rows fits the other. Rank the pairs by the cost of their
    primary rows, then as in §7.2.2, and take them greedily, cheapest first.
-3. Merge each pair. The survivor is the one created first, then the one with the smaller key. Rows
-   move to the survivor. A decision moves only when the survivor has none. When both have different
-   decisions, the survivor's stays and the queue shows a "Sources disagree" conflict that names the
-   other Cashcaval transaction.
-4. Recompute the survivor and delete the other one (one delete log; its match and decision go with
+3. When no pair is left, find those of a scan and of the bank's own books (a statement or the bank
+   connection) that differ only in their merchants, because the bank's app often prints another name than the
+   statement. The amounts are equal, and neither is voided. The scan must prove that they are one:
+   - the bank states the day of the payment: the scan lists the payment on that day, and read the day in full;
+   - the bank states only the booking day: the scan lists the payment on that day, and read in full that day
+     and the days before it, as many as the posting delay (at most 6).
+
+   A pair is taken only when neither of its transactions may be in another such pair, and not when the two are
+   linked to different Cashcaval entries. All other payments under two names stay two transactions. The user can
+   see such a pair and merge it by hand, while a wrong pair would hide a payment.
+
+   The days that a scan read in full are those of its `readDays` (§5.4). The scan source's config keeps them,
+   so they sync, and two devices draw the same conclusions.
+4. Merge each pair. The survivor is the one created first, then the one with the smaller key. Rows
+   move to the survivor. The survivor keeps its decision, except that a link of the other one wins over
+   "ignored" and over suggestions that were turned down. When both are linked to different Cashcaval
+   entries, the survivor's link stays.
+5. Recompute the survivor and delete the other one (one delete log; its match and decision go with
    it).
 
 Each step depends only on synced data, so two devices that run it on the same data make the same
@@ -2198,7 +2225,7 @@ writes.
 | Field | Taken from |
 |---|---|
 | Amount, original amount and currency | The first row that has it, in the order: PSD2 booked, statement, API, PSD2 pending, scan, notification, the user |
-| Event date | A row with a known time (a notification, or one that the user inserted); else the first true event date in the order scan, PSD2, statement; else the earliest booking date |
+| Event date | A row with a known time (a notification, or one that the user inserted); else the first true event date in the order scan, PSD2, statement; else the earliest booking date. A scan's date that is the booking day of a payment made more than a day earlier doesn't count |
 | Booking date | PSD2 booked, then statement |
 | Status | Voided when the first row in amount order is voided; else booked when any row is booked; else pending. The rows of notifications and of the user are stored as pending. `pendingAtBank` (`linkState.dart`) tells a payment that the bank lists as pending from one that only they reported, and every page asks it |
 | Counterparty | The first non-empty one in the order scan, PSD2, statement, notification, API, the user. Scans carry the bank's cleaned names |
@@ -2215,7 +2242,7 @@ The external transaction row is written only when one of these values changes.
 | Statement | An import covers [period start, period end] by posting date. A row with the same `sourceRef` is updated in place. The source's other rows inside the period are deleted; rows outside it stay. Rows of other sources are never deleted by a statement, inside its period or not; one that the statement lacks may be waiting for a later statement (§7.7). External transactions that lose their statement row keep their other rows. Those left empty wait: the import's new rows try them first, then the other candidates. Empty ones that nothing joined are deleted |
 | PSD2, booked | Upsert by `sourceRef`. A fetch never deletes a booked row. When a later fetch over its date no longer returns it and a new booked row with the same amount and day appears, the queue shows "Possible duplicate from the bank" (some banks change a row's ID when they book it) |
 | PSD2, pending | The source's pending rows that a fetch no longer returns are deleted. Their external transaction keeps its other rows, usually the notification, which the booked row then joins |
-| Scan | Rows with the same `sourceRef` are updated and new ones are inserted. The source's other rows are deleted only on the days the scan read in full: strictly between its oldest and its newest day, without the days that a row which did not parse may belong to, and none when the scan skipped rows or the list is not in date order (§5.4). The snapshot merge places each snapshot where all overlapping rows agree, in their texts and in their dates where both are known, so identical rows keep their count, on one day or across days |
+| Scan | Rows with the same `sourceRef` are updated and new ones are inserted. The source's other rows are deleted only on the days the scan read in full: strictly between its oldest and its newest day, without the days that a row which did not parse may belong to, and none when the scan skipped rows or the list is not in date order (§5.4). The snapshot merge places each snapshot where all overlapping rows agree, in their texts and in their dates where both are known, so identical rows keep their count, on one day or across days. Rows of other sources are never deleted by a scan. A scan's row in a transaction that a statement or a booked row of the bank connection confirms goes only when a new row of the scan takes its place there: one that fits the transaction, or the only new one of that day and amount, as when the app shows another name. Otherwise it stays, and the transaction keeps the name and day that the scan gave it |
 | Notification | Append only. The same `sourceRef` updates the row |
 | API | Upsert by the service's ID. A row the service reports deleted (a Splitwise expense with `deleted_at`) deletes its row. A service whose history covers only a window is complete only for that window |
 
@@ -3248,7 +3275,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA8 Enable Banking | `enableBanking/`; `enableBankingSetupPage.dart`, `bankConsentPage.dart`, `bankAccountsMappingPage.dart`, `bankAccountPicker.dart`, `bankSourcePage.dart`; `KeystoreSigner.kt`; the callback page and the IP echo in `server/cashcaval-site/` | `test/enable_banking_client_test.dart`, `test/enable_banking_fetch_test.dart`, `test/psd2_rows_test.dart`, `test/bank_pages_test.dart` |
 | EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `statementTemplateChecks.dart`, `printedDates.dart`, `patternSafety.dart`, `struct/gemini/digitMask.dart`, `struct/gemini/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/printed_dates_test.dart`, `test/pattern_safety_test.dart` |
 | EA9a Sending a file to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/diagnostics/`, `widgets/diagnosticsSheet.dart`, `statementDiagnostics.dart` | `test/diagnostics_envelope_test.dart`, `test/diagnostics_sheet_test.dart` |
-| EA9b App scan | `scan/`; `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanTemplateEditing.dart` (the editor on a source's saved scans), `scanDiagnosticsPage.dart`, `scanScreensPage.dart`; `CashcavalScanService.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart`, `test/scan_screen_tree_test.dart`, `test/scan_screens_page_test.dart` |
+| EA9b App scan | `scan/`, `scannedDays.dart`; `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanTemplateEditing.dart` (the editor on a source's saved scans), `scanDiagnosticsPage.dart`, `scanScreensPage.dart`; `CashcavalScanService.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart`, `test/scan_screen_tree_test.dart`, `test/scan_screens_page_test.dart`, `test/scan_statement_import_test.dart`, `test/scanned_days_test.dart` |
 | EA10 Gemini reconciliation | `reconcilePairs.dart`, `geminiReconcile.dart`, `geminiSuggestionStore.dart`, `geminiSuggestionActions.dart`, `geminiReconcileDiagnostics.dart`; `geminiReconcileFlow.dart`, `geminiSuggestionsPage.dart` | `test/reconcile_pairs_test.dart`, `test/gemini_reconcile_test.dart`, `test/gemini_suggestions_page_test.dart` |
 | EA12, EA13 The balance card and the balance lines | `balanceLines.dart`, `reconcile.dart`; `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart`, `balanceLineRow.dart`, `externalTransactionsPage.dart`, `balanceHistoryPage.dart` | `test/balance_lines_test.dart`, `test/reconcile_test.dart`, `test/balance_card_test.dart`, `test/record_balance_test.dart` |
 | EA14 Deleting | `deletion.dart`, `externalImporter.dart` (rows stored twice), `decisions.dart` (`markedVoid`); `deleteExternalSheet.dart`, `reviewSelectionBar.dart`, `externalTransactionsPage.dart` | `test/external_delete_test.dart`, `test/external_delete_sheet_test.dart`, `test/external_consolidation_test.dart` |

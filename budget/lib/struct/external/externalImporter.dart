@@ -7,9 +7,11 @@ import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/external/merge.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/linkState.dart' show postingDelayPairs;
+import 'package:budget/struct/external/links.dart' show effectiveLink;
 import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAll;
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:budget/struct/external/replacement.dart';
+import 'package:budget/struct/external/scannedDays.dart';
 import 'package:budget/struct/merchantNames.dart';
 import 'package:budget/struct/renameRules.dart';
 import 'package:budget/struct/settingsTables.dart' show dayOf;
@@ -151,7 +153,6 @@ class ExternalImporter {
 
   // Returns the merge context of an account: its decimals, posting delay and merchant names.
   Future<MergeContext> contextFor(ExternalAccount account) async {
-    TransactionWallet? wallet = await db.getWalletInstanceOrNull(account.walletFk);
     List<RenameRule> rules = (await dao.getRules()).map(renameRuleOf).toList();
     List<(DateTime, DateTime)> pairs = await postingDelayPairs(db, account.externalAccountPk);
     MerchantName names(MergeRow row) {
@@ -165,11 +166,32 @@ class ExternalImporter {
     }
 
     return MergeContext(
-      decimals: wallet?.decimals ?? 2,
+      decimals: await _decimalsOf(account),
       postingDelayDays: postingDelay(userDays: account.postingDelayDays, pairs: pairs),
       convert: convert,
+      scanned: await _scannedDays(account.externalAccountPk),
       names: names,
     );
+  }
+
+  // Returns the days that the account's scans read in full.
+  Future<ScannedDays> _scannedDays(String accountPk) async {
+    ExternalSource? scan = await (db.select(db.externalSources)
+          ..where((s) => s.externalAccountFk.equals(accountPk) & s.kind.equalsValue(ExternalSourceKind.scan))
+          ..limit(1))
+        .getSingleOrNull();
+    return scan == null ? ScannedDays.none : ScannedDays.fromConfig(dao.configOf(scan)[scannedDaysKey]);
+  }
+
+  Future<int> _decimalsOf(ExternalAccount account) async =>
+      (await db.getWalletInstanceOrNull(account.walletFk))?.decimals ?? 2;
+
+  // Adds `days` to those that the scan source read in full. Returns whether it learned of one.
+  Future<bool> _learnScannedDays(ExternalSource source, Set<DateTime> days) async {
+    ScannedDays known = ScannedDays.fromConfig(dao.configOf(source)[scannedDaysKey]);
+    if (days.every(known.contains)) return false;
+    await dao.setSourceConfig(source.externalSourcePk, scannedDaysKey, known.including(days).toConfig());
+    return true;
   }
 
   Future<Map<String, ExternalSourceKind>> _sourceKinds(String accountPk) async => {
@@ -186,6 +208,11 @@ class ExternalImporter {
     return db.transaction(() async {
       ExternalAccount account = (await dao.getAccount(request.accountPk))!;
       ExternalSource source = (await dao.getSource(request.sourcePk))!;
+      bool scan = source.kind == ExternalSourceKind.scan;
+      bool learned = scan && await _learnScannedDays(source, request.readDays);
+      // Rows that two devices stored each on their own go first, so that no step below meets one that is
+      // about to go.
+      await _dropRepeatedRows(account.externalAccountPk);
       MergeContext context = await contextFor(account);
       Map<String, ExternalSourceKind> kinds = await _sourceKinds(account.externalAccountPk);
       int decimals = context.decimals;
@@ -239,7 +266,19 @@ class ExternalImporter {
           if (!_sameValues(storedByPk[u.$1]!, _companionOf(u.$3, u.$2, source, account)))
             u,
       ];
-      if (plan.inserts.isEmpty && plan.deletes.isEmpty && changedUpdates.isEmpty) {
+      // The scan's rows to delete in transactions that the bank's own books confirm, by transaction. The app no
+      // longer lists such a payment, which says nothing against those books, so a row of them goes only when a
+      // new one takes its place.
+      Map<String, ExternalSourceRow> confirmed = scan
+          ? await _confirmedByBank([for (String pk in plan.deletes) storedByPk[pk]!], kinds)
+          : const {};
+      List<String> deletes = [
+        for (String pk in plan.deletes)
+          if (confirmed[storedByPk[pk]!.externalTransactionFk]?.externalSourceRowPk != pk) pk,
+      ];
+      if (plan.inserts.isEmpty && deletes.isEmpty && changedUpdates.isEmpty) {
+        // The scan may still prove that two stored transactions are one.
+        if (learned) await consolidateAccount(account.externalAccountPk, context: context, kinds: kinds);
         return const ExternalImportResult();
       }
 
@@ -269,7 +308,7 @@ class ExternalImporter {
       // Rows the source no longer lists go, each with a delete log. Their external transactions
       // remember the rows they lost, so the new rows can rejoin them first.
       Map<String, List<ExternalSourceRow>> lost = {};
-      for (String pk in plan.deletes) {
+      for (String pk in deletes) {
         ExternalSourceRow row = storedByPk[pk]!;
         if (row.externalTransactionFk != null) {
           lost.putIfAbsent(row.externalTransactionFk!, () => []).add(row);
@@ -312,6 +351,7 @@ class ExternalImporter {
       }
 
       int founded = 0;
+      int replaced = 0;
       if (newRows.isNotEmpty) {
         DateTime from = newRows.map((r) => r.eventDate).reduce((a, b) => a.isBefore(b) ? a : b);
         DateTime to = newRows.map((r) => r.eventDate).reduce((a, b) => a.isAfter(b) ? a : b);
@@ -328,6 +368,7 @@ class ExternalImporter {
         for (ExternalTransaction t in nearby) {
           List<ExternalSourceRow> current = (await _rowsOf(t.externalTransactionPk))
               .where((r) => !newRows.any((n) => n.pk == r.externalSourceRowPk))
+              .where((r) => confirmed[t.externalTransactionPk]?.externalSourceRowPk != r.externalSourceRowPk)
               .toList();
           List<ExternalSourceRow>? gone = lost[t.externalTransactionPk];
           if (current.isEmpty && gone == null) continue;
@@ -345,7 +386,18 @@ class ExternalImporter {
           );
           (current.isEmpty ? preferred : candidates).add(candidate);
         }
-        for (MergeAssignment a in assignBatch(newRows, candidates, context, preferred: preferred)) {
+        List<MergeAssignment> assignments = _renamed(
+          assignBatch(newRows, candidates, context, preferred: preferred),
+          confirmed,
+          candidates,
+          context,
+        );
+        for (MergeAssignment a in assignments) {
+          // A new row of the scan takes the place of the one that the app no longer lists.
+          if (confirmed[a.externalTransactionPk] case ExternalSourceRow old) {
+            await dao.deleteRow(old.externalSourceRowPk);
+            replaced++;
+          }
           if (a.isNew) {
             MergedValues values =
                 mergeValues([a.row], names: context.names, decimals: decimals);
@@ -377,10 +429,63 @@ class ExternalImporter {
         importPk: importPk,
         inserted: plan.inserts.length,
         updated: changedUpdates.length,
-        deleted: plan.deletes.length,
+        deleted: deletes.length + replaced,
         newTransactions: founded,
       );
     });
+  }
+
+  // Returns those of a scan's `rows` that sit in a transaction which a statement or a booked row of the bank
+  // connection confirms, by transaction.
+  Future<Map<String, ExternalSourceRow>> _confirmedByBank(
+    List<ExternalSourceRow> rows,
+    Map<String, ExternalSourceKind> kinds,
+  ) async {
+    Map<String, ExternalSourceRow> out = {};
+    for (ExternalSourceRow row in rows) {
+      String? pk = row.externalTransactionFk;
+      if (pk == null) continue;
+      bool confirms(ExternalSourceRow r) =>
+          r.status == ExternalRowStatus.booked && kinds[r.externalSourceFk] != null && isBankKind(kinds[r.externalSourceFk]!);
+      if ((await _rowsOf(pk)).any(confirms)) out[pk] = row;
+    }
+    return out;
+  }
+
+  // Gives a new row of a scan the place of a confirmed one that the app no longer lists, when the app only
+  // shows another name for it: it is the one new row of that day and amount, and no other payment of the bank's
+  // own books can be it. The other assignments stay.
+  List<MergeAssignment> _renamed(
+    List<MergeAssignment> assignments,
+    Map<String, ExternalSourceRow> confirmed,
+    List<MergeCandidate> candidates,
+    MergeContext context,
+  ) {
+    if (confirmed.isEmpty) return assignments;
+    Set<String> taken = {for (MergeAssignment a in assignments) if (!a.isNew) a.externalTransactionPk};
+    bool same(DateTime day, double? amount, MergeRow row) =>
+        amount != null &&
+        row.amount != null &&
+        dayGap(day, row.eventDate) == 0 &&
+        (amount - row.amount!).abs() <= context.halfMinor;
+    return [
+      for (MergeAssignment a in assignments)
+        () {
+          if (!a.isNew || a.row.status == ExternalRowStatus.voided) return a;
+          List<String> places = [
+            for (MapEntry<String, ExternalSourceRow> e in confirmed.entries)
+              if (!taken.contains(e.key) && same(e.value.eventDate, e.value.amount, a.row)) e.key,
+          ];
+          bool rival = assignments.any((o) => o != a && o.isNew && same(a.row.eventDate, a.row.amount, o.row)) ||
+              candidates.any((c) =>
+                  !confirmed.containsKey(c.pk) &&
+                  !taken.contains(c.pk) &&
+                  c.values.hasBank &&
+                  !c.values.hasScan &&
+                  same(c.values.eventDate, c.values.amount, a.row));
+          return places.length == 1 && !rival ? MergeAssignment(a.row, places.single, isNew: false) : a;
+        }(),
+    ];
   }
 
   // Inserts a transaction that the user typed (EA-52) as an external transaction of its own. Returns its
@@ -466,6 +571,11 @@ class ExternalImporter {
       await (db.delete(db.externalImports)..where((i) => i.externalImportPk.equals(importPk)))
           .go();
       Set<String> emptied = await dao.deleteEmptyTransactions(touched);
+      // The days of a scan count as read only with the rows that it found there.
+      ExternalSource? source = await dao.getSource(removed.externalSourceFk);
+      if (source != null && dao.configOf(source).containsKey(scannedDaysKey)) {
+        await dao.setSourceConfig(source.externalSourcePk, scannedDaysKey, null);
+      }
       ExternalAccount? account = await dao.getAccount(removed.externalAccountFk);
       if (account != null) {
         MergeContext context = await contextFor(account);
@@ -636,13 +746,37 @@ class ExternalImporter {
     return dropped;
   }
 
-  // Gives `to` the decision of `from`, unless it has one.
+  // Gives `to` the decision of `from`, unless it has one that says as much. A link wins over a payment that was
+  // ignored or whose suggestions were turned down, so no link of the user's gets lost.
   Future<void> _moveDecision(String from, String to) async {
+    bool links(ExternalMatchDecision d) =>
+        d.kind == ExternalDecisionKind.confirmed || d.kind == ExternalDecisionKind.created;
     ExternalMatchDecision? moving = await dao.decisionOf(from);
-    if (moving == null || await dao.decisionOf(to) != null) return;
-    await db.into(db.externalMatchDecisions).insert(
+    ExternalMatchDecision? kept = await dao.decisionOf(to);
+    if (moving == null || (kept != null && (links(kept) || !links(moving)))) return;
+    await db.into(db.externalMatchDecisions).insertOnConflictUpdate(
           moving.copyWith(externalTransactionFk: to, dateTimeModified: Value(DateTime.now())),
         );
+  }
+
+  // Returns the key of the Cashcaval entry that each external transaction of an account is linked to.
+  Future<Map<String, String>> _linksOf(String accountPk) async {
+    Map<String, ExternalMatchDecision> decisions = {
+      for (ExternalMatchDecision d in await (db.select(db.externalMatchDecisions)
+            ..where((d) => d.externalAccountFk.equals(accountPk)))
+          .get())
+        d.externalTransactionFk: d,
+    };
+    Map<String, ExternalMatch> matches = {
+      for (ExternalMatch m in await (db.select(db.externalMatches)
+            ..where((m) => m.externalAccountFk.equals(accountPk)))
+          .get())
+        m.externalTransactionFk: m,
+    };
+    return {
+      for (String pk in {...decisions.keys, ...matches.keys})
+        if (effectiveLink(decisions[pk], matches[pk], (_) => true) case var link?) pk: link.key,
+    };
   }
 
   // Consolidates an account (§7.2.3): drops rows that are stored twice, deletes external transactions
@@ -676,6 +810,7 @@ class ExternalImporter {
           if (rowsByTx[t.externalTransactionPk] == null) t.externalTransactionPk,
       ]))
           .length;
+      Map<String, String> links = await _linksOf(accountPk);
       List<(ExternalTransaction, ConsolidationEntry)> entries = [];
       for (ExternalTransaction t in all) {
         List<MergeRow> rows = _mergeRows(rowsByTx[t.externalTransactionPk] ?? [], kinds);
@@ -688,6 +823,7 @@ class ExternalImporter {
             values: mergeValues(rows, names: context.names, decimals: context.decimals),
             mergeLocked: t.mergeLocked,
             dateCreated: t.dateCreated,
+            linkedTo: links[t.externalTransactionPk],
           ),
         ));
       }

@@ -509,4 +509,36 @@ void main() {
       expect(rows[1].originalCurrency, "EUR");
     });
   });
+
+  // A text that is hidden for good has no place on the screen, so it says nothing about the edges of the list.
+  test("a hidden text without a size doesn't make its row a cut one", () {
+    ScanNode row(String name, String amount, int top) => ScanNode(
+          cls: "android.view.ViewGroup",
+          bounds: [0, top, 1080, top + 160],
+          children: [
+            label(name, top: top),
+            label("13 decembrie", top: top + 40),
+            label(amount, top: top + 80),
+            ScanNode(cls: "android.widget.TextView", text: "Selected", visible: false),
+          ],
+        );
+    ScreenReading reading = ScanClassifier(context: testScanContext()).classify(ScanSnapshot(
+      sequence: 1,
+      timeMs: 0,
+      package: "ro.example.meridian",
+      root: ScanNode(children: [
+        ScanNode(
+          cls: "androidx.recyclerview.widget.RecyclerView",
+          scrollable: true,
+          bounds: [0, 400, 1080, 2400],
+          children: [
+            row("Bakery", "-4,00 RON", 400),
+            row("Cafe Luna", "-9,50 RON", 560),
+            row("Corner Shop", "-8,00 RON", 720),
+          ],
+        ),
+      ]),
+    ));
+    expect(reading.transactions, hasLength(3));
+  });
 }

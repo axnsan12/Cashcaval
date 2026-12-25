@@ -199,7 +199,11 @@ class ScanSession {
     List<ScanRow> accepted = [];
     List<ScanRow> rejected = [];
     List<DateTime?> rowDays = [];
+    // How often each payment was read in one segment, at most. Two segments may show the same part of the
+    // list, so a payment that both hold counts as often as the one with more of it says.
+    Map<String, int> most = {};
     for (List<ScanRow> segment in _aligner.segments) {
+      Map<String, int> here = {};
       DateTime? carried;
       for (ScanRow row in segment) {
         if (row.kind == ScanRowKind.rejected) {
@@ -215,6 +219,9 @@ class ScanSession {
         }
         carried = date;
         rowDays.add(DateTime(date.year, date.month, date.day));
+        String payment = "${row.key}|${date.year}-${date.month}-${date.day}";
+        int count = here[payment] = (here[payment] ?? 0) + 1;
+        if (count <= (most[payment] ?? 0)) continue;
         ScanFields resolved = ScanFields(
           date: row.fields!.date ?? date,
           dateText: row.fields!.dateText,
@@ -231,6 +238,9 @@ class ScanSession {
           balanceAfter: row.fields!.balanceAfter,
         );
         accepted.add(row.copyWith(fields: resolved));
+      }
+      for (MapEntry<String, int> e in here.entries) {
+        most[e.key] = max(most[e.key] ?? 0, e.value);
       }
     }
     DateTime? first;

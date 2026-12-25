@@ -14,7 +14,27 @@ ScanNode listRow(List<String> texts, {int top = 0}) => ScanNode(
       children: [for (int i = 0; i < texts.length; i++) label(texts[i], top: top + i * 40)],
     );
 
-// A window with an optional header above a scrollable list of rows.
+// A row whose top is above the list, which starts at `listTop`: only its last text is visible. Android gives the
+// texts past the edge the edge as their top and leaves their bottom above it.
+ScanNode cutRow(List<String> texts, {required int listTop}) => ScanNode(
+      cls: "android.view.ViewGroup",
+      bounds: [0, listTop, 1080, listTop + 40],
+      clickable: true,
+      children: [
+        for (int i = 0; i < texts.length; i++)
+          i == texts.length - 1
+              ? label(texts[i], top: listTop)
+              : ScanNode(
+                  cls: "android.widget.TextView",
+                  text: texts[i],
+                  bounds: [0, listTop, 1080, listTop - 40 * (texts.length - 1 - i)],
+                  visible: false,
+                ),
+      ],
+    );
+
+// A window with an optional header above a scrollable list of rows. With `cutFirst`, the edge of the list
+// hides all but the last text of its first row.
 ScanSnapshot listScreen(
   int sequence,
   List<List<String>> rows, {
@@ -22,6 +42,7 @@ ScanSnapshot listScreen(
   String package = "ro.example.meridian",
   String? listId = "list",
   bool scrollable = true,
+  bool cutFirst = false,
 }) {
   return ScanSnapshot(
     sequence: sequence,
@@ -37,7 +58,10 @@ ScanSnapshot listScreen(
           viewId: listId,
           scrollable: scrollable,
           bounds: [0, 400, 1080, 2400],
-          children: [for (int i = 0; i < rows.length; i++) listRow(rows[i], top: 400 + i * 160)],
+          children: [
+            for (int i = 0; i < rows.length; i++)
+              i == 0 && cutFirst ? cutRow(rows[i], listTop: 400) : listRow(rows[i], top: 400 + i * 160),
+          ],
         ),
       ],
     ),
