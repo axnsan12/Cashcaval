@@ -1680,11 +1680,3 @@ void main() {
     }
   });
 }
-
-// Pumps frames until the page settles, also letting database work finish.
-Future<void> settle(WidgetTester tester) async {
-  for (int i = 0; i < 6; i++) {
-    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
-    await tester.pump(const Duration(milliseconds: 200));
-  }
-}

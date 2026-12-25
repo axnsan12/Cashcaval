@@ -10,7 +10,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'settle_io.dart';
 import 'widget_harness.dart';
+
+export 'settle_io.dart' show settle;
 
 // Shared setup of the external account screen tests: an in-memory database with two RON accounts,
 // "Card" and "Cash", and the app's English strings. Data is invented.
@@ -81,16 +84,6 @@ Future<FinanceDatabase> openTestDatabase(
 // Runs database work outside the fake clock and returns its result.
 Future<T> dbRun<T>(WidgetTester tester, Future<T> Function() work) async =>
     (await tester.runAsync(work)) as T;
-
-// Pumps frames until the page settles, also letting database work finish.
-Future<void> settle(WidgetTester tester) async {
-  for (int i = 0; i < 6; i++) {
-    await tester.runAsync(
-      () => Future.delayed(const Duration(milliseconds: 20)),
-    );
-    await tester.pump(const Duration(milliseconds: 200));
-  }
-}
 
 // Sets a phone-sized screen for the test.
 void phoneScreen(

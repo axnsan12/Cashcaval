@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
 TransactionWallet wallet(String pk, String name) => TransactionWallet(
@@ -312,10 +313,7 @@ void main() {
     expect(find.text("Split"), findsNothing);
     // A swipe past half the row's width opens the editor.
     await tester.drag(coffee, const Offset(-320, 0));
-    for (int i = 0; i < 6; i++) {
-      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
-      await tester.pump(const Duration(milliseconds: 200));
-    }
+    await settle(tester);
     expect(find.byType(CompositeTransactionPage), findsOneWidget);
     expect(find.text("Split into Items"), findsOneWidget);
     expect(tester.takeException(), isNull);

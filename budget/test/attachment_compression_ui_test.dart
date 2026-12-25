@@ -11,17 +11,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
 const double phoneWidth = 360;
 const List<double> textScales = [1.0, 1.3];
-
-Future<void> settle(WidgetTester tester) async {
-  for (int i = 0; i < 6; i++) {
-    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
-    await tester.pump(const Duration(milliseconds: 200));
-  }
-}
 
 void main() {
   setUpAll(() async {

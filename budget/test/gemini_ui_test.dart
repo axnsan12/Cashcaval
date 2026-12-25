@@ -1100,7 +1100,7 @@ void main() {
           jsonEncode({"name": "models/gemini-flash-lite-latest"}), 200);
       await pumpSettings(tester);
       await tester.tap(find.text("Test Key"));
-      await tester.runAsync(() => Future.delayed(Duration(milliseconds: 50)));
+      await tester.runAsync(pumpEventQueue);
       await tester.pumpAndSettle();
       expect(find.text("The key works with gemini-flash-lite-latest."), findsOneWidget);
       expect(gemini.requests.single.method, "GET");
@@ -1112,7 +1112,7 @@ void main() {
       gemini.respond = (_) => http.Response("{}", 402);
       await pumpSettings(tester);
       await tester.tap(find.text("Test Key"));
-      await tester.runAsync(() => Future.delayed(Duration(milliseconds: 50)));
+      await tester.runAsync(pumpEventQueue);
       await tester.pumpAndSettle();
       expect(find.text(
           "Gemini refused: this project has prepaid billing and no credit left."), findsOneWidget);
@@ -1170,7 +1170,7 @@ void main() {
 
     // Lets the mocked HTTP call finish.
     Future<void> settle(WidgetTester tester) async {
-      await tester.runAsync(() => Future.delayed(Duration(milliseconds: 50)));
+      await tester.runAsync(pumpEventQueue);
       await tester.pumpAndSettle();
     }
 

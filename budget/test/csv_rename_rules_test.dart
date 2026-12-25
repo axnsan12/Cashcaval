@@ -15,6 +15,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/external_pages_harness.dart' show pumpExternalApp, phoneScreen;
+import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
 // Rename rules on the titles of a CSV import of Cashcaval transactions (R5, RR-10): which rows the rules
@@ -269,10 +270,7 @@ void main() {
           ),
         ),
       );
-      for (int i = 0; i < 20 && errors == null; i++) {
-        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
-        await tester.pump(const Duration(milliseconds: 100));
-      }
+      await settleIo(tester, until: () async => errors != null);
       expect(errors, 0);
       List<(String, String)> imported = (await tester.runAsync(() async {
         List<Transaction> rows = await db.select(db.transactions).get();

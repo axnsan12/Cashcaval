@@ -160,7 +160,9 @@ flutter test
 - Never sleep in wall time to let a timer run out, such as a snackbar's timeout or a debounce. Cancel
   the timer, or advance fake time with `tester.pump(duration)`. A snackbar opened inside `runAsync`
   times out on a real timer, so end such a test with `dismissSnackbars` from `widget_harness.dart`.
-  To wait for real I/O, poll for its result with `settleIo(tester, until: ...)` from
+- Let a page settle with `settle(tester)` from `settle_io.dart`, which drains the test's event queue
+  between frames and never sleeps. Don't write a settle loop of your own.
+- To wait for real I/O, poll for its result with `settleIo(tester, until: ...)` from
   `settle_io.dart`, which stops as soon as the condition holds. A fixed real-time wait is for a test
   that needs the clock itself to move, such as across a timestamp with one-second resolution.
 - Build fixtures from invented data. Never base a test on a real statement, receipt, backup or bank
