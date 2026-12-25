@@ -13,6 +13,7 @@ import 'package:budget/widgets/balanceCheckCard.dart' show openCashcavalEntry;
 import 'package:budget/widgets/compositeItemSheet.dart';
 import 'package:budget/widgets/incomeExpenseTabSelector.dart';
 import 'package:budget/widgets/linkPickerSheet.dart';
+import 'package:budget/widgets/textWidgets.dart' show TextFont;
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart'
     show navigatorKey, snackbarKey;
@@ -228,6 +229,13 @@ void main() {
       expect(tester.getTopLeft(mark).dx, greaterThan(tester.getTopRight(amount.last).dx));
       double end(String key) => tester.getTopRight(find.byKey(ValueKey(key))).dx;
       expect(end("link-candidate-shoes"), closeTo(end("link-candidate-market"), 0.5));
+      // A receipt's icon is as wide as a category's, so the names start at one edge.
+      double nameStart(String key) => tester
+          .getTopLeft(find.descendant(
+              of: find.byKey(ValueKey(key)), matching: find.byType(TextFont)).first)
+          .dx;
+      expect(nameStart("link-composite-Best match$mallPk"),
+          closeTo(nameStart("link-candidate-shoes"), 0.01));
       // Link stays off until a row is chosen.
       expect(find.byIcon(Icons.radio_button_checked_rounded), findsNothing);
       await tester.tap(find.byKey(const ValueKey("link-show-older")));

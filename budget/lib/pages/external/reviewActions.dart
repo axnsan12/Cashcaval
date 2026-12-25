@@ -643,6 +643,10 @@ class _EntryPickerSheet extends StatelessWidget {
 // A Cashcaval entry in a list: its category icon (a receipt for a composite), name, date and amount. A
 // pending entry shows its due date, and its amount in light text.
 class ReviewEntryRow extends StatelessWidget {
+  // The size of the icon and of the room around it, the same for a category and a receipt.
+  static const double _iconSize = 22;
+  static const double _iconPadding = 14;
+
   const ReviewEntryRow({
     required this.entry,
     required this.account,
@@ -689,16 +693,16 @@ class ReviewEntryRow extends StatelessWidget {
                 ? CategoryIcon(
                     categoryPk: transaction!.categoryFk,
                     category: category,
-                    size: 22,
-                    sizePadding: 14,
+                    size: _iconSize,
+                    sizePadding: _iconPadding,
                     margin: EdgeInsetsDirectional.zero,
                     borderRadius: 100,
                     canEditByLongPress: false,
                     onTap: onTap,
                   )
                 : Container(
-                    width: 50,
-                    height: 50,
+                    width: _iconSize + _iconPadding,
+                    height: _iconSize + _iconPadding,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
@@ -709,6 +713,7 @@ class ReviewEntryRow extends StatelessWidget {
                         Icons.receipt_long_outlined,
                         Icons.receipt_long_rounded,
                       ),
+                      size: _iconSize,
                       color: Theme.of(context).colorScheme.onSecondaryContainer,
                     ),
                   ),

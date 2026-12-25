@@ -2,7 +2,8 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
-import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
+import 'package:budget/struct/compositeTransactions.dart'
+    show CashcavalEntryRef, combineIntoComposite;
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/links.dart';
@@ -290,6 +291,26 @@ void main() {
     Transaction due = (await all(tester, f))["bill"]!;
     expect((due.paid, due.amount, due.dateCreated), (false, -120, noon(-20)));
     await dismissSnackbars(tester);
+  });
+
+  testWidgets("a receipt lines up with the other transactions of the picker", (tester) async {
+    MatchingFixture f = await open(tester);
+    late String receipt;
+    await dbWork(tester, () async {
+      await f.cashcaval("p1", "Pizza", -38, noon(2));
+      await f.cashcaval("p2", "Drinks", -22, noon(2));
+      receipt = (await combineIntoComposite(f.db, ["p1", "p2"], name: "Pizzeria")).compositePk!;
+      await f.cashcaval("lunch", "Lunch", -8, noon(3));
+      await f.notify([MatchingFixture.row(daysAgo(2), -61, "PAYPOINT")]);
+    });
+    ExternalTransaction row = await dbWork(tester, () => f.external("PAYPOINT"));
+    await pumpAndRun(tester, (context) async => reviewLinkToExisting(context, row, f.account));
+    Finder entry(String key) => find.byKey(ValueKey("review-entry-" + key));
+    Rect name(String key, String text) =>
+        tester.getRect(find.descendant(of: entry(key), matching: find.text(text)));
+    expect(name("c:" + receipt, "Pizzeria").left, closeTo(name("t:lunch", "Lunch").left, 0.01));
+    expect(tester.getSize(entry("c:" + receipt)).height,
+        closeTo(tester.getSize(entry("t:lunch")).height, 0.01));
   });
 
   testWidgets("several rows pay a pending entry with their sum, on the day of the last one",

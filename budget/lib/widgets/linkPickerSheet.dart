@@ -468,6 +468,10 @@ class _LinkPickerSheetState extends State<LinkPickerSheet> {
   }
 }
 
+// The size of a row's icon and of the room around it, the same for a transaction and a receipt.
+const double _rowIconSize = 22;
+const double _rowIconPadding = 14;
+
 class _CandidateRow extends StatelessWidget {
   const _CandidateRow({
     required this.candidate,
@@ -515,8 +519,8 @@ class _CandidateRow extends StatelessWidget {
             CategoryIcon(
               categoryPk: t.categoryFk,
               category: category,
-              size: 22,
-              sizePadding: 14,
+              size: _rowIconSize,
+              sizePadding: _rowIconPadding,
               margin: EdgeInsetsDirectional.zero,
               borderRadius: 100,
               canEditByLongPress: false,
@@ -630,8 +634,8 @@ class _CompositeHeaderRow extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              width: 50,
-              height: 50,
+              width: _rowIconSize + _rowIconPadding,
+              height: _rowIconSize + _rowIconPadding,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
@@ -641,6 +645,7 @@ class _CompositeHeaderRow extends StatelessWidget {
                 outlined
                     ? Icons.receipt_long_outlined
                     : Icons.receipt_long_rounded,
+                size: _rowIconSize,
                 color: Theme.of(context).colorScheme.onSecondaryContainer,
               ),
             ),
