@@ -349,7 +349,7 @@ class EnterName extends StatelessWidget {
   }
 }
 
-Future<String> enterNameBottomSheet(context,
+Future<void> enterNameBottomSheet(context,
     {bool updatePageWhenSet = true}) async {
   return await openBottomSheet(
     context,
