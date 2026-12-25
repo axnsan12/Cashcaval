@@ -872,7 +872,8 @@ row actions sheet, which offers:
 
 - Add: opens the prefilled add page (EA-26).
 - Link to existing…: Cashcaval entries (transactions and composites) of this account within 30 days,
-  closest amount first. Pending entries of the same direction are among them, with their due date
+  closest amount first, or nearest date first for a row without an amount in the account's currency. The
+  subtitle says which. Pending entries of the same direction are among them, with their due date
   ("Due Dec 28") and a light amount. When there are any, a line above the list says that linking one
   marks it paid.
 - Transfer to or from another account….

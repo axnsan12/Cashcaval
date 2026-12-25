@@ -88,6 +88,12 @@ String reviewRowsTitle(
   ].join(" · ");
 }
 
+// "Card, within 30 days, closest amount first": what the list of Link to Existing… holds for bank rows, and
+// how it is sorted. Without a sum of the rows, the dates alone sort it.
+String reviewLinkSubtitle(List<ExternalTransaction> rows, String walletName) =>
+    (totalOfRows(rows) == null ? "review-link-subtitle-by-date" : "review-link-subtitle")
+        .tr(args: [walletName]);
+
 // Shows the snackbar of a review action. With `undo`, it says "Tap to undo", stays longer, and a tap
 // runs `undo`.
 void reviewSnackbar(
@@ -600,7 +606,7 @@ class _EntryPickerSheet extends StatelessWidget {
       title: "review-link-title".tr(),
       subtitle: [
         reviewRowsTitle(context, [for (ExternalTransaction x in rows) (x, account)]),
-        "review-link-subtitle".tr(args: [walletName ?? account.name]),
+        reviewLinkSubtitle(rows, walletName ?? account.name),
         if (anyPending) "review-link-marks-paid".tr(),
       ].join("\n"),
       child: Column(
@@ -1340,7 +1346,7 @@ class ReviewRowActionsSheet extends StatelessWidget {
             key: const ValueKey("review-action-link"),
             icon: externalLinkIcon(),
             title: "review-action-link".tr(),
-            description: "review-link-subtitle".tr(args: [walletName]),
+            description: reviewLinkSubtitle([x], walletName),
             onTap: () => pick(ReviewRowAction.link),
           ),
           ReviewOption(

@@ -3568,5 +3568,6 @@
   "slate-remove-title": "Remove This Clean Slate?",
   "slate-removed": "Clean slate removed",
   "slate-balance-kept": "Its balance stays in the list",
-  "balance-delete-title": "Delete this balance?"
+  "balance-delete-title": "Delete this balance?",
+  "review-link-subtitle-by-date": "{}, within 30 days, nearest date first"
 }

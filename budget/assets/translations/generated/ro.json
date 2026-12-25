@@ -3568,5 +3568,6 @@
   "slate-remove-title": "Elimini acest start curat?",
   "slate-removed": "Start curat eliminat",
   "slate-balance-kept": "Soldul lui rămâne în listă",
-  "balance-delete-title": "Ștergi acest sold?"
+  "balance-delete-title": "Ștergi acest sold?",
+  "review-link-subtitle-by-date": "{}, în 30 de zile, cea mai apropiată dată întâi"
 }

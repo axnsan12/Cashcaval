@@ -103,6 +103,25 @@ void main() {
     expect(find.textContaining("−12.00 EUR"), findsOneWidget);
   });
 
+  testWidgets("Link to Existing says that it sorts such a row's list by date", (tester) async {
+    var (f, eur, _) = await open(tester);
+    await dbWork(tester, () async {
+      await f.cashcaval("near", "Bookshop", -900, daysAgo(2));
+      await f.cashcaval("far", "Coffee", -1, daysAgo(12));
+    });
+    await openActions(tester, f, eur);
+    expect(find.text("Card, within 30 days, nearest date first"), findsOneWidget);
+    await tapKey(tester, "review-action-link");
+    expect(find.textContaining("Card, within 30 days, nearest date first"), findsOneWidget);
+    expect(tester.getTopLeft(find.byKey(const ValueKey("review-entry-t:near"))).dy,
+        lessThan(tester.getTopLeft(find.byKey(const ValueKey("review-entry-t:far"))).dy));
+  });
+
+  testWidgets("Link to Existing says that it sorts the list of other rows by amount", (tester) async {
+    var (f, _, ron) = await open(tester);
+    await openActions(tester, f, ron);
+    expect(find.text("Card, within 30 days, closest amount first"), findsOneWidget);
+  });
   test("a group with an unknown amount is no conflict", () async {
     MatchingFixture f = MatchingFixture();
     await f.setUp(matchFrom: daysAgo(60));
