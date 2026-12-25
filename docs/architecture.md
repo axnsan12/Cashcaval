@@ -56,7 +56,8 @@ background jobs while Cashcaval is closed: reading queued notifications and fetc
 `MaterialApp.builder` wraps the app in: `OnAppResume → InitializeBiometrics → InitializeAppLinks →
 WatchForDayChange → WatchSelectedWalletPk → WatchAllWallets`. 5.4.3 also has
 `InitializeNotificationService`. Cashcaval adds `WatchAllTags → WatchAllPeople → WatchDatedRates →
-WatchAllComposites → WatchAllLinks`, with `TextSizeScope` around all of them for the Text Size setting.
+WatchAllComposites → WatchAllLinks → WatchLinkedEntries`, with `TextSizeScope` around all of them for the
+Text Size setting.
 On Android, `AppSystemBarStyle` (`lib/widgets/systemBarStyle.dart`) sits around that. It gives the system's
 status and navigation bars the style of the theme on every page. `NavigationButtonsShade`
 (`lib/widgets/navigationButtonsShade.dart`) keeps Android's three navigation buttons readable over what

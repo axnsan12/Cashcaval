@@ -470,12 +470,10 @@ class CompositeHeaderRow extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (account != null)
-          TransactionTag(
-            color: HexColor(
-              account.colour,
-              defaultColor: Theme.of(context).colorScheme.primary,
-            ),
+          AccountTag(
+            account: account,
             name: account.name,
+            entry: CashcavalEntryRef(compositePk: compositePk),
           ),
         countChip,
         if (partial)

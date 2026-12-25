@@ -3,6 +3,7 @@ import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 
 // What the review queue, the balance check and the transaction chips read about one external
 // account: the effective links, the posting delay and the posting state of each external
@@ -45,8 +46,8 @@ Future<Set<String>> existingEntryKeys(FinanceDatabase db, Iterable<String> keys)
 }
 
 // Returns the keys of the entries that a bank row of any external account links, by the user's
-// decision or by an automatic match.
-Future<Set<String>> linkedEntryKeys(FinanceDatabase db) async {
+// decision or by an automatic match. Without `checkExisting`, an entry that was deleted counts too.
+Future<Set<String>> linkedEntryKeys(FinanceDatabase db, {bool checkExisting = true}) async {
   Map<String, ExternalMatchDecision> decisions = {
     for (ExternalMatchDecision d in await db.select(db.externalMatchDecisions).get())
       d.externalTransactionFk: d,
@@ -57,20 +58,39 @@ Future<Set<String>> linkedEntryKeys(FinanceDatabase db) async {
         .get())
       m.externalTransactionFk: m,
   };
-  Set<String> existing = await existingEntryKeys(db, {
-    for (ExternalMatchDecision d in decisions.values)
-      if (d.entryRef != null) entryKey(d.entryRef!),
-    for (ExternalMatch m in matches.values)
-      if (m.entryRef != null) entryKey(m.entryRef!),
-  });
+  Set<String>? existing = !checkExisting
+      ? null
+      : await existingEntryKeys(db, {
+          for (ExternalMatchDecision d in decisions.values)
+            if (d.entryRef != null) entryKey(d.entryRef!),
+          for (ExternalMatch m in matches.values)
+            if (m.entryRef != null) entryKey(m.entryRef!),
+        });
   Set<String> linked = {};
   for (String pk in {...decisions.keys, ...matches.keys}) {
-    EffectiveLink? link =
-        effectiveLink(decisions[pk], matches[pk], (ref) => existing.contains(entryKey(ref)));
+    EffectiveLink? link = effectiveLink(decisions[pk], matches[pk],
+        (ref) => existing == null || existing.contains(entryKey(ref)));
     if (link != null) linked.add(link.key);
   }
   return linked;
 }
+
+// The Cashcaval entries that a bank row links, which lists mark with a small link.
+class LinkedEntries {
+  const LinkedEntries(this.keys);
+  final Set<String> keys;
+
+  bool contains(CashcavalEntryRef entry) => keys.contains(entryKey(entry));
+}
+
+// Emits the linked entries at once, and again when a link is made or removed. Listens to the links alone,
+// so an edit of a transaction costs nothing: a list never shows an entry that was deleted.
+Stream<LinkedEntries> watchLinkedEntries(FinanceDatabase db) => db
+    .customSelect("SELECT 1", readsFrom: {db.externalMatches, db.externalMatchDecisions})
+    .watch()
+    .asyncMap((_) => linkedEntryKeys(db, checkExisting: false))
+    .distinct(setEquals)
+    .map(LinkedEntries.new);
 
 // Returns the keys of the Cashcaval accounts in `currency`, ignoring case. Only their transactions can
 // move into an external account of that currency: a move keeps the number and not its value.

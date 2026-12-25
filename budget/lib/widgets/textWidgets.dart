@@ -49,6 +49,33 @@ const Map<String, double> _capHeights = {
   "Inconsolata": 0.623,
 };
 
+// The height of a lowercase x in each bundled family, as a fraction of the font size, from the OS/2
+// table of the font files.
+const Map<String, double> _xHeights = {
+  "NunitoSans": 0.486,
+  "Figtree": 0.5,
+  "Mulish": 0.502,
+  "DMSans": 0.496,
+  "Inter": 0.545,
+  "Metropolis": 0.517,
+  "RobotoCondensed": 0.528,
+  "Inconsolata": 0.457,
+};
+
+// Returns how far an icon that stands in the text, such as the link after an account's name, moves
+// down from the middle of the line to look level with it. The text has capitals and lowercase letters, so
+// the icon goes halfway between the middle of the one and the middle of the other. Takes 0.5 of the font
+// size as the height of a lowercase x in a family it doesn't know.
+double textFontIconOffset(BuildContext context, double fontSize,
+    {FontWeight fontWeight = FontWeight.normal}) {
+  double capMiddle = textFontCapOffset(context, fontSize, fontWeight: fontWeight);
+  double lowercaseMiddle = textFontBaselineOffset(context, fontSize, fontWeight: fontWeight) -
+      (_xHeights[textFontFamily()] ?? 0.5) *
+          MediaQuery.textScalerOf(context).scale(fontSize) /
+          2;
+  return (capMiddle + lowercaseMiddle) / 2;
+}
+
 // Returns how far below the middle of its line TextFont draws the middle of its capital letters.
 // A widget centered beside the text, such as a colored dot, moves down by this amount to sit
 // level with the capitals. The offset changes with the font, its size and the text scale, by up

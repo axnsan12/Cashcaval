@@ -178,6 +178,7 @@ void main() {
         WatchAllPeople,
         WatchAllComposites,
         WatchAllLinks,
+        WatchLinkedEntries,
         AddTransactionPage,
         PageFramework,
       ]) {

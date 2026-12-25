@@ -7,6 +7,7 @@ import 'package:budget/struct/exchangeRateUpdates.dart' show latestRatesRevision
 import 'package:budget/struct/settings.dart';
 import 'package:flutter/material.dart';
 import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:provider/provider.dart';
 
@@ -126,6 +127,31 @@ AllLinks allLinksOf(BuildContext context, {bool listen = true}) {
     return Provider.of<AllLinks>(context, listen: listen);
   } on ProviderNotFoundException {
     return const AllLinks.empty();
+  }
+}
+
+// Provides LinkedEntries, what lists need to mark the transactions that a bank row links.
+class WatchLinkedEntries extends StatelessWidget {
+  const WatchLinkedEntries({required this.child, super.key});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamProvider<LinkedEntries>.value(
+      initialData: const LinkedEntries({}),
+      value: watchLinkedEntries(database),
+      child: child,
+    );
+  }
+}
+
+// Returns whether a bank row links `entry`, and rebuilds the calling widget when that changes. False when no
+// provider is above `context`.
+bool isLinkedEntry(BuildContext context, CashcavalEntryRef entry) {
+  try {
+    return context.select<LinkedEntries, bool>((linked) => linked.contains(entry));
+  } on ProviderNotFoundException {
+    return false;
   }
 }
 

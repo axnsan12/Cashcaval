@@ -273,33 +273,37 @@ Future<void> insertRawRows(
   }
 }
 
-// Deletes a row of a generic table when it is not newer than its delete log.
-Future<void> deleteGenericRow(
+// Deletes a row of a generic table when it is not newer than its delete log. Returns whether it was there.
+Future<bool> deleteGenericRow(
   DatabaseConnectionUser db,
   SyncedTable table,
   String primaryKey,
   int deletedAtSeconds,
 ) async {
-  await db.customStatement(
+  int deleted = await db.customUpdate(
     'DELETE FROM ' +
         _quoted(table.name) +
         ' WHERE ' +
         _quoted(table.primaryKey) +
         ' = ? AND (date_time_modified IS NULL OR date_time_modified <= ?)',
-    [primaryKey, deletedAtSeconds],
+    variables: [Variable(primaryKey), Variable(deletedAtSeconds)],
+    updateKind: UpdateKind.delete,
   );
+  return deleted > 0;
 }
 
 // Deletes, without logs of their own, the rows whose parent has a delete log at least as new as them.
-// Runs after a merge has copied the other device's delete logs.
-Future<void> deleteChildrenOfDeletedParents(
+// Runs after a merge has copied the other device's delete logs. Returns the names of the tables that lost
+// rows.
+Future<Set<String>> deleteChildrenOfDeletedParents(
   DatabaseConnectionUser db,
   List<SyncedTable> tables,
 ) async {
+  Set<String> changed = {};
   for (SyncedTable table in tables) {
     for (SyncParent parent in table.parents) {
       String child = _quoted(table.name);
-      await db.customStatement(
+      int deleted = await db.customUpdate(
         'DELETE FROM ' +
             child +
             ' WHERE EXISTS (SELECT 1 FROM delete_logs d WHERE d.type = ? AND d.entry_pk = ' +
@@ -309,8 +313,11 @@ Future<void> deleteChildrenOfDeletedParents(
             ' AND d.date_time_modified >= COALESCE(' +
             child +
             '.date_time_modified, 0))',
-        [parent.deleteLogType],
+        variables: [Variable(parent.deleteLogType)],
+        updateKind: UpdateKind.delete,
       );
+      if (deleted > 0) changed.add(table.name);
     }
   }
+  return changed;
 }

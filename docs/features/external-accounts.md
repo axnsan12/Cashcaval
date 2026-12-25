@@ -835,6 +835,13 @@ Mark Paid button. The edit page saves and closes first, because its fields still
 the saved edits moved the entry to another account or turned it from an expense into income, the rows no
 longer fit: nothing is linked or paid, and a snackbar says why ("Not linked · Different account").
 
+**Lists of transactions**: the account chip of a transaction that an external transaction links shows a
+small link after the account's name, with a label for screen readers. It shows wherever the account chip
+does: in all three list layouts when the account labels are on, and on the header row of a composite,
+which always has the chip. A composite is linked as a whole, so its items show no link. All rows share
+one watch of the links (`watchLinkedEntries`), which follows a link that is made or removed while the
+list is open.
+
 ### 5.6 Review queue (EA-24 to EA-29)
 
 One queue per external account, and a combined one on the External accounts page. Four segments
@@ -3343,6 +3350,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA4 PDF statements and saved passwords | `pdfText.dart`, `pdfiumText.dart`, `issuers/`, `statementPasswords.dart`; `statementPasswordSheet.dart` | `test/statement_pdf_parsers_test.dart`, `test/statement_pdf_import_test.dart`, `test/statement_pdfium_test.dart`, `test/statement_passwords_test.dart`, `test/statement_password_sheet_test.dart` |
 | EA5 Matching | `matching.dart`, `matchRunner.dart`, `links.dart`, `linkState.dart`, `decisions.dart`, `entryCallbacks.dart`, `postingDelay.dart`, `previewMatches.dart`, `statementRates.dart` | `test/external_matching_test.dart`, `test/pending_entry_matching_test.dart`, `test/external_match_runner_test.dart`, `test/posting_delay_test.dart`, `test/statement_rates_test.dart` |
 | EA5 The review queue | `reviewQueue.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart`, `widgets/externalTransactionChip.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/add_from_external_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/pending_entry_links_test.dart`, `test/home_review_queue_test.dart` |
+| EA5 The link in transaction lists | `linkState.dart` (`watchLinkedEntries`); `widgets/watchAllWallets.dart`, `widgets/transactionEntry/transactionEntryTag.dart` (`AccountTag`), `widgets/transactionEntry/compositeRows.dart` | `test/linked_icon_test.dart` |
 | EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart` |
 | EA7 Notifications | `notificationTemplate.dart`, `notificationSource.dart`, `notificationRuntime.dart`, `newRowAsks.dart`, `notificationDiagnostics.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationTemplatePage.dart`, `notificationSourcePage.dart`, `newRowPrompt.dart`; `CashcavalNotificationListener.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_template_test.dart`, `test/notification_source_test.dart`, `test/notification_pages_test.dart`, `test/new_row_prompt_test.dart` |
 | EA8 Enable Banking | `enableBanking/`; `enableBankingSetupPage.dart`, `bankConsentPage.dart`, `bankAccountsMappingPage.dart`, `bankAccountPicker.dart`, `bankSourcePage.dart`; `KeystoreSigner.kt`; the callback page and the IP echo in `server/cashcaval-site/` | `test/enable_banking_client_test.dart`, `test/enable_banking_fetch_test.dart`, `test/psd2_rows_test.dart`, `test/bank_pages_test.dart` |

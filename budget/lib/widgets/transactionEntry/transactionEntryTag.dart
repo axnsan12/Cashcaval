@@ -2,6 +2,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
 import 'package:budget/pages/objectivesListPage.dart';
+import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/defaultPreferences.dart' show labelLineLayoutType;
 import 'package:budget/struct/hashtags.dart' show tagSigil, personSigil;
 import 'package:budget/struct/labels.dart';
@@ -108,16 +109,17 @@ class TransactionEntryTag extends StatelessWidget {
           ];
           List<Widget> tags = [
             // 0
-            TransactionTag(
-              color: HexColor(
-                  Provider.of<AllWallets>(context)
-                      .indexedByPk[transaction.walletFk]
-                      ?.colour,
-                  defaultColor: Theme.of(context).colorScheme.primary),
+            AccountTag(
+              account: Provider.of<AllWallets>(context)
+                  .indexedByPk[transaction.walletFk],
               name: getWalletStringName(
                   Provider.of<AllWallets>(context),
                   Provider.of<AllWallets>(context)
                       .indexedByPk[transaction.walletFk]),
+              // A bank row links a composite as a whole, so its items show no link.
+              entry: transaction.compositeFk == null
+                  ? CashcavalEntryRef(transactionPk: transaction.transactionPk)
+                  : null,
             ),
             // 1
             Builder(builder: (context) {
@@ -382,6 +384,49 @@ class LabelChip extends StatelessWidget {
   }
 }
 
+/// Shows the account of a row in the account's colour. A small link follows the name while an external
+/// transaction is linked to [entry].
+class AccountTag extends StatelessWidget {
+  const AccountTag({
+    required this.account,
+    required this.name,
+    this.entry,
+    super.key,
+  });
+  final TransactionWallet? account;
+  final String name;
+  final CashcavalEntryRef? entry;
+
+  @override
+  Widget build(BuildContext context) {
+    bool linked = entry != null && isLinkedEntry(context, entry!);
+    return TransactionTag(
+      color: HexColor(account?.colour,
+          defaultColor: Theme.of(context).colorScheme.primary),
+      name: name,
+      trailing: linked
+          ? Padding(
+              padding: const EdgeInsetsDirectional.only(start: 2),
+              // Moves the icon level with the name. The chip keeps its height.
+              child: Transform.translate(
+                offset: Offset(
+                    0, textFontIconOffset(context, TransactionTag.fontSize)),
+                child: Icon(
+                  appStateSettings["outlinedIcons"]
+                      ? Icons.link_outlined
+                      : Icons.link_rounded,
+                  key: const ValueKey("account-tag-link"),
+                  size: 12,
+                  color: getColor(context, "black").withValues(alpha: 0.7),
+                  semanticLabel: "transaction-linked-to-bank".tr(),
+                ),
+              ),
+            )
+          : null,
+    );
+  }
+}
+
 class SubCategoryTag extends StatelessWidget {
   const SubCategoryTag({required this.category, super.key});
   final TransactionCategory category;
@@ -449,6 +494,8 @@ class ObjectivePercentTag extends StatelessWidget {
 }
 
 class TransactionTag extends StatelessWidget {
+  static const double fontSize = 11.5;
+
   final Color color;
   final String name;
   final EdgeInsetsDirectional margin;
@@ -484,7 +531,7 @@ class TransactionTag extends StatelessWidget {
           Flexible(
             child: TextFont(
               text: name,
-              fontSize: 11.5,
+              fontSize: fontSize,
               textColor: getColor(context, "black").withOpacity(0.7),
               maxLines:
                   appStateSettings["fadeTransactionNameOverflows"] == false

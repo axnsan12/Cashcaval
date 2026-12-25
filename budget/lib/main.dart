@@ -202,7 +202,9 @@ class App extends StatelessWidget {
                           child: WatchDatedRates(
                             child: WatchAllComposites(
                               child: WatchAllLinks(
-                                child: child ?? SizedBox.shrink(),
+                                child: WatchLinkedEntries(
+                                  child: child ?? SizedBox.shrink(),
+                                ),
                               ),
                             ),
                           ),

@@ -504,7 +504,8 @@ Cashcaval devices share one database in the `sync` folder of the Drive appDataFo
   added, the merged row keeps it and becomes a version of its own (`SyncChoice` in `syncRegistry.dart`).
   This is how a repeat day, or the category chosen for a composite, survives a change made on a device
   without the column. Remote delete logs are applied and copied into the local database, so the next
-  upload carries them on. No last-sync time is kept per device.
+  upload carries them on. No last-sync time is kept per device. The merge tells drift which tables it changed,
+  so open pages show the merged rows.
 - **Upload.** A device uploads only when its database holds a row or delete log that the shared one
   lacks, or when there is no shared database yet. It uploads the merged database as a pending file,
   deletes the old `syncdb.sqlite`, renames the pending file and deletes its lock.

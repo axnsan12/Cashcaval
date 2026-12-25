@@ -3540,6 +3540,9 @@
   "review-not-linked": "Nelegată",
   "review-not-linked-account": "Alt cont",
   "review-not-linked-direction": "Sens opus",
+  "transaction-linked-to-bank": "Legată de o tranzacție externă",
   "changelog-link-pending": "Plătește tranzacțiile scadente din bancă",
-  "changelog-link-pending-description": "Leagă o plată de la bancă de o tranzacție viitoare, de un abonament sau de o tranzacție repetitivă ca să o marchezi plătită cu suma și data băncii, chiar și înainte de scadență. Verificarea o propune când se potrivește cel mai bine, iar Anulează o readuce la loc."
+  "changelog-link-pending-description": "Leagă o plată de la bancă de o tranzacție viitoare, de un abonament sau de o tranzacție repetitivă ca să o marchezi plătită cu suma și data băncii, chiar și înainte de scadență. Verificarea o propune când se potrivește cel mai bine, iar Anulează o readuce la loc.",
+  "changelog-link-icon": "Pictogramă de legătură în liste",
+  "changelog-link-icon-description": "Eticheta contului unei tranzacții arată o mică legătură când o tranzacție externă este legată de ea."
 }

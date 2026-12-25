@@ -328,13 +328,19 @@ Future<MergeResult> mergeSharedDatabase(
     await beforeApplying(localDeletions);
   }
   if (syncLogs.isNotEmpty) await local.processSyncLogs(syncLogs);
+  // The tables that the statements below change. They don't tell drift, so the merge does once all of them
+  // are through.
+  Set<String> changedTables = {};
   await local.transaction(() async {
     for (MapEntry<SyncedTable, List<Map<String, dynamic>>> upserts
         in genericUpserts.entries) {
       await insertRawRows(local, upserts.key.name, upserts.value);
+      changedTables.add(upserts.key.name);
     }
     for ((SyncedTable, String, int) deletion in genericDeletes) {
-      await deleteGenericRow(local, deletion.$1, deletion.$2, deletion.$3);
+      if (await deleteGenericRow(local, deletion.$1, deletion.$2, deletion.$3)) {
+        changedTables.add(deletion.$1.name);
+      }
     }
     // A kept choice makes a version of its own, newer than both, so that it reaches every device.
     for ((SyncedTable, String, List<Object?>, int) kept in keptChoices) {
@@ -348,13 +354,21 @@ Future<MergeResult> mergeSharedDatabase(
           kept.$2,
         ],
       );
+      changedTables.add(kept.$1.name);
     }
     if (keptChoices.isNotEmpty) localHasChanges = true;
     await insertRawRows(local, "delete_logs", newLogs, replace: false);
-    await deleteChildrenOfDeletedParents(local, registry);
+    if (newLogs.isNotEmpty) changedTables.add("delete_logs");
+    changedTables.addAll(await deleteChildrenOfDeletedParents(local, registry));
   });
   // A person deleted on another device leaves its links on this one's transactions.
-  if (genericDeletes.isNotEmpty) await local.deleteOrphanPersonLinks();
+  if (genericDeletes.isNotEmpty) {
+    await local.deleteOrphanPersonLinks();
+    if (changedTables.contains("people")) changedTables.add("transaction_to_person_links");
+  }
+  if (changedTables.isNotEmpty) {
+    local.notifyUpdates({for (String table in changedTables) TableUpdate(table)});
+  }
   if (!remoteHasPeople) {
     int created = await runPeopleFromNotes(
       local,

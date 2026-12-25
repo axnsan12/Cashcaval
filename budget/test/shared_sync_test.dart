@@ -1,11 +1,18 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/exchangeRateHistory.dart';
+import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/struct/external/externalImporter.dart';
+import 'package:budget/struct/external/linkState.dart';
+import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAll;
+import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/repeatDay.dart';
 import 'package:budget/struct/sharedSync.dart';
+import 'package:budget/struct/syncRegistry.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:drift_dev/api/migrations_native.dart';
@@ -16,6 +23,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'generated_migrations/schema.dart';
 import 'helpers/old_database.dart';
 import 'helpers/sync_harness.dart';
+import 'helpers/widget_harness.dart';
 
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -952,6 +960,177 @@ void main() {
     await b.db.close();
   });
 
+  group("an open list", () {
+    late Device a, b;
+    late ExternalAccount account;
+    late String bankRow;
+
+    // Two devices that hold the same purchase and the same bank row, which nothing links yet.
+    setUp(() async {
+      await loadTestSettings({});
+      a = Device("a", folder);
+      b = Device("b", folder);
+      global.database = a.db;
+      await a.db.into(a.db.wallets).insert(
+          WalletsCompanion.insert(
+              walletPk: const Value("card"),
+              name: "Card",
+              order: 0,
+              currency: const Value("ron"),
+              dateTimeModified: Value(at(0))),
+          mode: InsertMode.insertOrReplace);
+      await a.db.into(a.db.categories).insert(CategoriesCompanion.insert(
+          categoryPk: const Value("food"),
+          name: "Food",
+          order: 0,
+          dateTimeModified: Value(at(0))));
+      account = await a.db.externalAccountsDao.createAccount(
+          walletPk: "card",
+          currency: "ron",
+          name: "Northbank",
+          kind: ExternalAccountKind.card,
+          matchFrom: DateTime(2026, 10, 1));
+      ExternalSource source = await a.db.externalAccountsDao.sourceOfKind(
+          account.externalAccountPk, ExternalSourceKind.notification,
+          label: "Notifications");
+      await a.db.into(a.db.transactions).insert(TransactionsCompanion.insert(
+          transactionPk: const Value("lunch"),
+          name: "Lunch",
+          amount: -30,
+          note: "",
+          categoryFk: "food",
+          walletFk: const Value("card"),
+          dateCreated: Value(DateTime(2026, 12, 3, 12)),
+          dateTimeModified: Value(at(1))));
+      await ExternalImporter(a.db).apply(ExternalImportRequest(
+          accountPk: account.externalAccountPk,
+          sourcePk: source.externalSourcePk,
+          rows: [
+            ParsedRow(
+                eventDate: DateTime(2026, 12, 3),
+                amount: -30,
+                counterparty: "PAYPOINT",
+                sourceId: "n1",
+                status: ExternalRowStatus.booked),
+          ]));
+      bankRow = (await a.db.select(a.db.externalTransactions).getSingle()).externalTransactionPk;
+    });
+    tearDown(() async {
+      await a.db.close();
+      await b.db.close();
+    });
+
+    // Waits until `condition` holds, for as long as a query can take.
+    Future<void> until(bool Function() condition) async {
+      for (int i = 0; i < 300 && !condition(); i++) {
+        await Future.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    for (bool made in [true, false]) {
+      test("follows a link ${made ? "made" : "removed"} on another device", () async {
+        if (!made) {
+          await linkExternal(a.db, bankRow, const CashcavalEntryRef(transactionPk: "lunch"));
+          // The removal below is newer.
+          await a.db.update(a.db.externalMatchDecisions).write(
+              ExternalMatchDecisionsCompanion(dateTimeModified: Value(at(5))));
+        }
+        await a.sync(remote, clock: clock);
+        await b.sync(remote, clock: clock);
+        List<Set<String>> seen = [];
+        StreamSubscription<LinkedEntries> watch =
+            watchLinkedEntries(b.db).listen((l) => seen.add(l.keys));
+        await until(() => seen.isNotEmpty);
+        expect(seen, [made ? <String>{} : {"t:lunch"}]);
+
+        global.database = a.db;
+        if (made) {
+          await linkExternal(a.db, bankRow, const CashcavalEntryRef(transactionPk: "lunch"));
+        } else {
+          await unlinkExternal(a.db, bankRow);
+        }
+        await a.sync(remote, clock: clock);
+        await b.sync(remote, clock: clock);
+        await until(() => seen.length > 1);
+        expect(seen.last, made ? {"t:lunch"} : <String>{});
+        await watch.cancel();
+      });
+    }
+
+    test("follows an external account that another device unlinked, with its rows", () async {
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+      List<int> accounts = [];
+      List<int> rows = [];
+      List<StreamSubscription> watches = [
+        b.db.select(b.db.externalAccounts).watch().listen((l) => accounts.add(l.length)),
+        b.db.select(b.db.externalSourceRows).watch().listen((l) => rows.add(l.length)),
+      ];
+      await until(() => accounts.isNotEmpty && rows.isNotEmpty);
+      expect((accounts, rows).toString(), ([1], [1]).toString());
+
+      global.database = a.db;
+      await a.db.externalAccountsDao.unlinkAccount(account.externalAccountPk);
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+      await until(() => accounts.last == 0 && rows.last == 0);
+      expect((accounts.last, rows.last), (0, 0));
+      for (StreamSubscription watch in watches) {
+        await watch.cancel();
+      }
+    });
+
+    test("hears nothing of a merge without changes", () async {
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+      await a.sync(remote, clock: clock);
+      Set<String> updated = {};
+      StreamSubscription<Set<TableUpdate>> updates = b.db
+          .tableUpdates()
+          .listen((tables) => updated.addAll([for (TableUpdate t in tables) t.table]));
+      expect((await b.sync(remote, clock: clock)).merge!.appliedChanges, 0);
+      await pumpEventQueue();
+      expect(updated.intersection({for (SyncedTable t in syncedTables) t.name}), isEmpty);
+      await updates.cancel();
+    });
+
+    test("refreshes during the sync, so the merge starts neither a sync nor endless matching",
+        () async {
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+      bool syncing = false;
+      int during = 0;
+      int after = 0;
+      // The app starts a sync for each of these, but not while one runs.
+      StreamSubscription<dynamic> changes = b.db
+          .watchAllForAutoSync()
+          .listen((_) => syncing ? during++ : after++);
+      await until(() => after == 12);
+      expect(after, 12);
+      after = 0;
+
+      global.database = a.db;
+      await a.db.into(a.db.pinnedTransactions).insert(
+          PinnedTransactionsCompanion.insert(transactionPk: "lunch", order: 0));
+      await linkExternal(a.db, bankRow, const CashcavalEntryRef(transactionPk: "lunch"));
+      await a.sync(remote, clock: clock);
+      syncing = true;
+      SharedSyncResult result = await b.sync(remote, clock: clock);
+      syncing = false;
+      expect(result.uploaded, isFalse);
+      Set<String> updated = {};
+      StreamSubscription<Set<TableUpdate>> updates = b.db
+          .tableUpdates()
+          .listen((tables) => updated.addAll([for (TableUpdate t in tables) t.table]));
+      // The run that the merge schedules finds nothing to write, so it schedules no other one.
+      expect(await runMatchingForAll(b.db), isFalse);
+      await pumpEventQueue();
+      expect(updated, isEmpty);
+      expect((during > 0, after), (true, 0));
+      await updates.cancel();
+      await changes.cancel();
+    });
+  });
 }
 
 // Forwards to a remote and runs onLockCreated after this device uploads its lock.

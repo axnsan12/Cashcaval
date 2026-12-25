@@ -3540,6 +3540,9 @@
   "review-not-linked": "Not linked",
   "review-not-linked-account": "Different account",
   "review-not-linked-direction": "Opposite direction",
+  "transaction-linked-to-bank": "Linked to an external transaction",
   "changelog-link-pending": "Pay Due Transactions from the Bank",
-  "changelog-link-pending-description": "Link a bank payment to an upcoming, subscription or repeating transaction to mark it paid with the bank's amount and date, also before it is due. The review suggests it when it fits best, and Undo takes it back."
+  "changelog-link-pending-description": "Link a bank payment to an upcoming, subscription or repeating transaction to mark it paid with the bank's amount and date, also before it is due. The review suggests it when it fits best, and Undo takes it back.",
+  "changelog-link-icon": "Link Icon in Lists",
+  "changelog-link-icon-description": "The account label of a transaction shows a small link when an external transaction is linked to it."
 }
