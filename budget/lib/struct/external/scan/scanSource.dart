@@ -12,7 +12,8 @@ import 'package:budget/struct/external/scan/templateInterpreter.dart';
 // reads, which template that app's rows use, and how a finished scan becomes rows.
 //
 // A scan source's config: {"package": "<app>", "appLabel": "<name>", "templatePk": "<template>"}.
-// Without a template the generic rules read the app's rows.
+// Without a template the generic rules read the app's rows. The key is empty after the user removed the
+// template.
 
 class ScanSourceConfig {
   const ScanSourceConfig({this.package, this.appLabel, this.templatePk});
@@ -65,15 +66,15 @@ StoredScanTemplate? storedScanTemplate(ExternalParseTemplate row) {
   }
 }
 
-// Returns the template a scan of `source` uses: the one its config names, else the newest stored
-// for the app. Null when the app has none, so the generic rules apply.
+// Returns the template a scan of `source` uses: the one its config names, or the newest stored for the app
+// when it never had one of its own. Returns null when there is none, so the generic rules apply. A config that
+// names a template which is gone stays without one, because the user removed it here or on another device.
 Future<StoredScanTemplate?> scanTemplateOfSource(FinanceDatabase db, ExternalSource source) async {
   Map<String, dynamic> config = db.externalAccountsDao.configOf(source);
   ScanSourceConfig scan = ScanSourceConfig.of(config);
   if (scan.templatePk != null) {
     ExternalParseTemplate? row = await db.externalAccountsDao.getTemplate(scan.templatePk!);
-    StoredScanTemplate? stored = row == null ? null : storedScanTemplate(row);
-    if (stored != null) return stored;
+    return row == null ? null : storedScanTemplate(row);
   }
   if (!scan.hasApp) return null;
   for (ExternalParseTemplate row in await db.externalAccountsDao.scanTemplatesOf(scan.package!)) {
@@ -94,7 +95,8 @@ Future<List<(ExternalSource, ExternalAccount)>> scanSourcesOfApp(FinanceDatabase
   return out;
 }
 
-// Saves a confirmed template for the source's app and makes the source use it. Returns its key.
+// Saves a confirmed template for the source's app and makes the source use it, in place of the one its config
+// names. Returns its key.
 Future<String> useScanTemplate(
   FinanceDatabase db,
   ExternalSource source, {
@@ -104,16 +106,48 @@ Future<String> useScanTemplate(
   ExternalTemplateOrigin origin = ExternalTemplateOrigin.gemini,
 }) async {
   ExternalAccountsDao dao = db.externalAccountsDao;
-  ScanSourceConfig scan = ScanSourceConfig.of(dao.configOf(source));
-  String pk = await dao.saveScanTemplate(
-    name: scan.appLabel ?? scan.package ?? "",
-    appPackage: scan.package ?? "",
-    definition: scanTemplateDefinition(template, appVersion: appVersion),
-    samples: [for (List<String> row in samples) row.join(scanRowSeparator)],
-    origin: origin,
-  );
-  await dao.setSourceConfig(source.externalSourcePk, "templatePk", pk);
-  return pk;
+  return db.transaction(() async {
+    ExternalSource current = await dao.getSource(source.externalSourcePk) ?? source;
+    ScanSourceConfig scan = ScanSourceConfig.of(dao.configOf(current));
+    ExternalParseTemplate? own = scan.templatePk == null ? null : await dao.getTemplate(scan.templatePk!);
+    String pk = await dao.saveScanTemplate(
+      templatePk: own?.externalParseTemplatePk,
+      name: scan.appLabel ?? scan.package ?? "",
+      appPackage: scan.package ?? "",
+      definition: scanTemplateDefinition(template, appVersion: appVersion),
+      samples: [for (List<String> row in samples) row.join(scanRowSeparator)],
+      origin: origin,
+    );
+    await dao.setSourceConfig(source.externalSourcePk, "templatePk", pk);
+    if (scan.hasApp) await _deleteUnusedScanTemplates(db, scan.package!);
+    return pk;
+  });
+}
+
+// Makes the source read with the generic rules until the user saves a template again. The template goes, unless
+// another source reads with it.
+Future<void> removeScanTemplate(FinanceDatabase db, ExternalSource source) async {
+  ExternalAccountsDao dao = db.externalAccountsDao;
+  String? package = ScanSourceConfig.of(dao.configOf(source)).package;
+  await db.transaction(() async {
+    await dao.setSourceConfig(source.externalSourcePk, "templatePk", "");
+    if (package != null) await _deleteUnusedScanTemplates(db, package);
+  });
+}
+
+// Deletes the templates of an app that no source reads with. The user can't reach them.
+Future<void> _deleteUnusedScanTemplates(FinanceDatabase db, String package) async {
+  ExternalAccountsDao dao = db.externalAccountsDao;
+  Set<String?> used = {};
+  for (ExternalSource source in await dao.sourcesOfKind(ExternalSourceKind.scan)) {
+    ScanSourceConfig scan = ScanSourceConfig.of(dao.configOf(source));
+    if (scan.package != package) continue;
+    // A named template counts even when this version of the app can't use it.
+    used.add(scan.templatePk ?? (await scanTemplateOfSource(db, source))?.pk);
+  }
+  for (ExternalParseTemplate row in await dao.scanTemplatesOf(package)) {
+    if (!used.contains(row.externalParseTemplatePk)) await dao.deleteTemplate(row.externalParseTemplatePk);
+  }
 }
 
 // Whether the preview offers to ask Gemini again: more than 20 % of the rows did not parse, and the

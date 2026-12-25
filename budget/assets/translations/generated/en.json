@@ -3563,5 +3563,7 @@
   "statement-preview-changed-reason": "This statement no longer lists them",
   "review-no-rate": "No exchange rate for {}",
   "changelog-search": "Search Ignores Diacritics",
-  "changelog-search-description": "Every search ignores case and diacritics: \"operational\" finds \"Operațional\", and the other way around."
+  "changelog-search-description": "Every search ignores case and diacritics: \"operational\" finds \"Operațional\", and the other way around.",
+  "scan-editor-remove-question": "Remove this template?",
+  "scan-editor-remove-description": "Scans will be read with the built-in rules again, on every synced device."
 }

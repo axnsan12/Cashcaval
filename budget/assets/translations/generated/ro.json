@@ -3563,5 +3563,7 @@
   "statement-preview-changed-reason": "Acest extras nu le mai conține",
   "review-no-rate": "Nu există curs de schimb pentru {}",
   "changelog-search": "Căutarea ignoră diacriticele",
-  "changelog-search-description": "Orice căutare ignoră diacriticele și diferența dintre litere mari și mici: „operational” găsește „Operațional” și invers."
+  "changelog-search-description": "Orice căutare ignoră diacriticele și diferența dintre litere mari și mici: „operational” găsește „Operațional” și invers.",
+  "scan-editor-remove-question": "Elimini acest șablon?",
+  "scan-editor-remove-description": "Scanările vor fi citite din nou cu regulile încorporate, pe toate dispozitivele sincronizate."
 }

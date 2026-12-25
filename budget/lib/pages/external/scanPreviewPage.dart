@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:budget/colors.dart';
@@ -268,7 +269,10 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     await pushRoute(context, ScanDiagnosticsPage(store: widget.store, source: widget.source));
     ExternalSource? source = await database.externalAccountsDao.getSource(widget.source.externalSourcePk);
     StoredScanTemplate? stored = source == null ? null : await scanTemplateOfSource(database, source);
-    if (!mounted || source == null || stored?.pk == template?.pk) return;
+    // A changed template keeps its key.
+    String? definition(StoredScanTemplate? t) =>
+        t == null ? null : jsonEncode(scanTemplateDefinition(t.template, appVersion: t.appVersion));
+    if (!mounted || source == null || definition(stored) == definition(template)) return;
     setState(() {
       template = stored;
       candidate = null;

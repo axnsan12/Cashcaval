@@ -676,7 +676,9 @@ such rows. Gemini is never asked to parse the user's data, only to describe the 
 4. Cashcaval shows the scan preview parsed with the template and asks the user to confirm it.
 5. The template is stored per app package and app version, with the samples it was built and checked
    on (`external_parse_templates`, kind `scan`). Later scans parse on-device with no call. When the
-   share of unparsed rows rises after an app update, the preview offers to ask again.
+   share of unparsed rows rises after an app update, the preview offers to ask again. A source has one
+   template: a new or edited one replaces it under the same key. An account that never had one of its own
+   reads with the newest template of the app, such as the one of another account.
 6. A Gemini project with prepaid billing and no credit refuses every call with HTTP 402; Cashcaval says
    so plainly (§5.9).
 7. A template is a pattern per field, not one pattern per row: each of amount, original amount, date,
@@ -698,8 +700,10 @@ such rows. Gemini is never asked to parse the user's data, only to describe the 
    with the template as it stands, a moment after each change: the rows it reads, and the rows it
    leaves out with their reasons. When no screen reads as a transaction list, it says what the
    closest screen reads as, for example that rows lack a date. Nothing leaves the phone. Saving
-   stores the template with origin `user`; the editor can also remove the stored template. Leaving
-   with changes that aren't saved asks before it discards them.
+   stores the template with origin `user`; the editor can also remove the stored template, after asking.
+   The account then reads with the built-in rules until the user saves a template again, on every synced
+   device, whatever other templates of the app exist. Saving and removing also delete the app's templates
+   that no account reads with. Leaving with changes that aren't saved asks before it discards them.
    - **Saved scan** (EA-68). The editor shows which recording it reads, with its date and verdict. It
      starts on the newest one of the source's own app, or on the scan of the preview. A sheet lists
      the other recordings of that app. The result follows at once, and the fields stay as typed.
@@ -1672,7 +1676,8 @@ class ExternalSources extends Table {
   // psd2 {"aspsp": "Northbank", "country": "RO"};
   // notification {"packages": ["…"], "templatePk": "…", "number": "4821"};
   // scan {"package": "…", "templatePk": "…", "readDays": ["2026-12-01/2026-12-14"]}: the days that its scans
-  // read in full (§7.2.3);
+  // read in full (§7.2.3). A templatePk that names no template, such as "" after the user removed it, keeps the
+  // source on the built-in rules;
   // statement {"templatePks": ["…"], "keepFiles": "original"};
   // api {"provider": "splitwise", "currency": "ron"} or {"provider": "trading212", "balance": "cash"}.
   TextColumn get config => text().withDefault(const Constant("{}"))();

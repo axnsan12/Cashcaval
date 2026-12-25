@@ -603,24 +603,44 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a stored template can be removed from the editor', (tester) async {
-      phoneScreen(tester, width: 360, height: 2600);
-      int removed = 0;
-      await pumpExternalApp(
-        tester,
-        ScanTemplateEditorPage(
-          scanContext: testScanContext(),
-          snapshots: recorded(),
-          template: ScanTemplate(fields: {"amount": r"(?<amount>[\d.,]+) RON"}),
-          onRemove: () async => removed++,
-        ),
-      );
-      await tester.ensureVisible(find.byKey(const ValueKey("scan-editor-remove")));
-      await tester.tap(find.byKey(const ValueKey("scan-editor-remove")));
-      await tester.pump();
-      expect(removed, 1);
-      Rect box = tester.getRect(find.byKey(const ValueKey("scan-editor-remove")));
-      expect(box.left, greaterThanOrEqualTo(16));
-    });
+    for (double scale in [1.0, 1.5]) {
+      testWidgets('removing a stored template asks first, at text scale $scale', (tester) async {
+        phoneScreen(tester, width: 360, height: 3200);
+        int removed = 0;
+        await pumpAndOpen(
+          tester,
+          (context) => openScanTemplateEditor(
+            context,
+            scanContext: testScanContext(),
+            snapshots: recorded(),
+            template: ScanTemplate(fields: {"amount": r"(?<amount>[\d.,]+) RON"}),
+            onRemove: () async => removed++,
+          ),
+          textScale: scale,
+        );
+        Finder remove = find.byKey(const ValueKey("scan-editor-remove"));
+        Finder question = find.text("Remove this template?");
+        await tester.ensureVisible(remove);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(remove).left, greaterThanOrEqualTo(16));
+        await tester.tap(remove);
+        await tester.pumpAndSettle();
+        expect(question, findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.text("Cancel"));
+        await tester.pumpAndSettle();
+        expect(removed, 0);
+        expect(question, findsNothing);
+        expect(remove, findsOneWidget);
+
+        await tester.tap(remove);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text("Remove"));
+        await tester.pumpAndSettle();
+        expect(removed, 1);
+        expect(find.byType(ScanTemplateEditorPage), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

@@ -238,6 +238,23 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
     if (problems.isEmpty) popRoute(context, EditedScanTemplate(template: draft(), session: newest));
   }
 
+  // Removes the stored template once the user confirms, and closes the editor.
+  Future<void> remove() async {
+    dynamic confirmed = await openPopup(
+      context,
+      title: "scan-editor-remove-question".tr(),
+      description: "scan-editor-remove-description".tr(),
+      icon: externalIcon(Icons.delete_outlined, Icons.delete_rounded),
+      onCancel: () => popRoute(context, false),
+      onCancelLabel: "cancel".tr(),
+      onSubmit: () => popRoute(context, true),
+      onSubmitLabel: "remove".tr(),
+    );
+    if (confirmed != true) return;
+    await widget.onRemove!();
+    if (mounted) popRoute(context);
+  }
+
   // Lets the user pick the saved scan to try the template on, and reads that one with the fields as typed.
   Future<void> chooseScan() async {
     dynamic picked = await openBottomSheet(context, _SavedScanSheet(sessions: widget.sessions, selected: session));
@@ -534,10 +551,7 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
               title: "scan-editor-remove".tr(),
               icon: Icons.delete_outline,
               isOutlined: true,
-              onTap: () async {
-                await widget.onRemove!();
-                if (context.mounted) popRoute(context);
-              },
+              onTap: remove,
             ),
           ),
         SizedBox(height: 30),

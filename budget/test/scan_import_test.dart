@@ -366,6 +366,92 @@ void main() {
       expect((await scanTemplateOfSource(f.db, source))!.appVersion, "4.1.0");
     });
 
+    // Returns the scan source of `accountPk` as it is stored now, or of the test's account.
+    Future<ExternalSource> sourceNow([String? accountPk]) =>
+        f.db.externalAccountsDao.sourceOfKind(accountPk ?? f.accountPk, ExternalSourceKind.scan, label: "Scan");
+
+    Future<String?> templateNow([String? accountPk]) async =>
+        (await scanTemplateOfSource(f.db, await sourceNow(accountPk)))?.pk;
+
+    Future<ExternalSource> readsMeridian([String? accountPk]) async {
+      await f.db.externalAccountsDao
+          .setSourceConfig((await sourceNow(accountPk)).externalSourcePk, "package", "ro.example.meridian");
+      return sourceNow(accountPk);
+    }
+
+    Future<List<String>> storedTemplates() async => [
+          for (ExternalParseTemplate row in await f.db.externalAccountsDao.scanTemplatesOf("ro.example.meridian"))
+            row.externalParseTemplatePk,
+        ];
+
+    // Stores a template that no source names, as Cashcaval 7.1.1 left the earlier versions of one.
+    Future<String> leftover() => f.db.externalAccountsDao.saveScanTemplate(
+          name: "Meridian",
+          appPackage: "ro.example.meridian",
+          definition: scanTemplateDefinition(template(), appVersion: "4.0.0"),
+        );
+
+    Future<String> write(ExternalSource source, {String version = "4.2.0"}) => useScanTemplate(f.db, source,
+        template: template(), appVersion: version, samples: const [], origin: ExternalTemplateOrigin.user);
+
+    test("a removed template leaves none behind until the user saves one again", () async {
+      await leftover();
+      await leftover();
+      String current = await write(await readsMeridian());
+      expect(await templateNow(), current);
+
+      await removeScanTemplate(f.db, await sourceNow());
+      expect(await templateNow(), isNull);
+      expect(await storedTemplates(), isEmpty);
+      // A template of the app that comes later, such as from another device, isn't taken either.
+      await leftover();
+      expect(await templateNow(), isNull);
+
+      String next = await write(await sourceNow(), version: "4.3.0");
+      expect(await templateNow(), next);
+      expect(await storedTemplates(), [next]);
+    });
+
+    test("saving a template again replaces it, and drops the ones that nothing reads with", () async {
+      await leftover();
+      String first = await write(await readsMeridian());
+      expect(await storedTemplates(), [first]);
+      String second = await write(await sourceNow(), version: "4.3.0");
+      expect(second, first);
+      expect(await storedTemplates(), [first]);
+      expect((await scanTemplateOfSource(f.db, await sourceNow()))!.appVersion, "4.3.0");
+    });
+
+    test("removing a template leaves the ones that another account reads with", () async {
+      Future<String> account(String name) async => (await f.db.externalAccountsDao.createAccount(
+            walletPk: "card",
+            currency: "ron",
+            name: name,
+            kind: ExternalAccountKind.card,
+            matchFrom: DateTime(2026, 12, 1),
+          ))
+              .externalAccountPk;
+      String other = await account("Other");
+      String third = await account("Third");
+      String mine = await write(await readsMeridian());
+      String theirs = await write(await readsMeridian(other));
+      expect(await storedTemplates(), unorderedEquals([mine, theirs]));
+
+      await removeScanTemplate(f.db, await sourceNow());
+      expect(await templateNow(), isNull);
+      expect(await templateNow(other), theirs);
+      expect(await storedTemplates(), [theirs]);
+
+      // An account that never had a template of its own reads with the one of the app.
+      await readsMeridian(third);
+      expect(await templateNow(third), theirs);
+      await removeScanTemplate(f.db, await sourceNow(other));
+      expect(await templateNow(other), isNull);
+      expect(await templateNow(third), theirs);
+      await removeScanTemplate(f.db, await sourceNow(third));
+      expect(await storedTemplates(), isEmpty);
+    });
+
     test("a re-ask is offered only after an app update with many unparsed rows", () {
       StoredScanTemplate stored = StoredScanTemplate(pk: "t", template: template(), appVersion: "4.1.0");
       ScanSession bad = scan([

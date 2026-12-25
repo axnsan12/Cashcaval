@@ -10,6 +10,8 @@ import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAll;
 import 'package:budget/struct/external/parsedRow.dart';
+import 'package:budget/struct/external/scan/scanSource.dart';
+import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:budget/struct/repeatDay.dart';
 import 'package:budget/struct/sharedSync.dart';
 import 'package:budget/struct/syncRegistry.dart';
@@ -596,6 +598,82 @@ void main() {
       expect((await a.sync(remote, clock: clock)).uploaded, isFalse);
       await a.db.close();
       await b.db.close();
+    });
+
+    group('a scan template', () {
+      late Device a;
+      late Device b;
+      late ExternalAccount account;
+      ScanTemplate template = ScanTemplate(fields: {"amount": r"(?<amount>[\d.]+) RON"});
+
+      Future<ExternalSource> sourceOn(Device device) =>
+          device.db.externalAccountsDao.sourceOfKind(account.externalAccountPk, ExternalSourceKind.scan, label: "Scan");
+      Future<void> write(Device device, String version) async => useScanTemplate(device.db, await sourceOn(device),
+          template: template, appVersion: version, samples: const []);
+      Future<void> sync(List<Device> devices) async {
+        for (Device device in devices) {
+          await device.sync(remote, clock: clock);
+        }
+      }
+
+      // Returns the app versions of the templates a device holds, the one its scans use first.
+      Future<List<String?>> versionsOn(Device device) async {
+        StoredScanTemplate? used = await scanTemplateOfSource(device.db, await sourceOn(device));
+        return [
+          used?.appVersion,
+          for (ExternalParseTemplate row in await device.db.select(device.db.externalParseTemplates).get())
+            if (row.externalParseTemplatePk != used?.pk) storedScanTemplate(row)!.appVersion,
+        ];
+      }
+
+      // Notes the days of a scan in the source's settings, a few seconds after what the other device did.
+      Future<void> scanLaterOn(Device device) async {
+        ExternalSource source = await sourceOn(device);
+        await device.db.externalAccountsDao.setSourceConfig(source.externalSourcePk, "readDays", ["2026-12-01/2026-12-02"]);
+        await device.db.update(device.db.externalSources).write(
+            ExternalSourcesCompanion(dateTimeModified: Value(DateTime.now().add(const Duration(seconds: 5)))));
+      }
+
+      // Both devices start with the same template, and with an earlier one that Cashcaval 7.1.1 left.
+      setUp(() async {
+        a = Device("a", folder);
+        b = Device("b", folder);
+        account = await mirror(a.db);
+        await a.db.externalAccountsDao
+            .setSourceConfig((await sourceOn(a)).externalSourcePk, "package", "ro.example.meridian");
+        await write(a, "4.1.0");
+        await a.db.externalAccountsDao.saveScanTemplate(
+            name: "Meridian", appPackage: "ro.example.meridian", definition: scanTemplateDefinition(template, appVersion: "4.0.0"));
+        // Times are stored in whole seconds, so what a test changes needs an earlier time to be newer than.
+        Value<DateTime?> earlier = Value(DateTime.now().subtract(const Duration(minutes: 1)));
+        await a.db.update(a.db.externalParseTemplates).write(ExternalParseTemplatesCompanion(dateTimeModified: earlier));
+        await a.db.update(a.db.externalSources).write(ExternalSourcesCompanion(dateTimeModified: earlier));
+        await sync([a, b]);
+        expect(await versionsOn(b), ["4.1.0", "4.0.0"]);
+      });
+      tearDown(() async {
+        await a.db.close();
+        await b.db.close();
+      });
+
+      test('that one device removed is used by none, also when the other scanned meanwhile', () async {
+        await removeScanTemplate(a.db, await sourceOn(a));
+        await scanLaterOn(b);
+        await sync([a, b, a]);
+        for (Device device in [a, b]) {
+          expect(await versionsOn(device), [null], reason: device.name);
+          expect(device.db.externalAccountsDao.configOf(await sourceOn(device))["readDays"], isNotNull);
+        }
+      });
+
+      test('that one device changed reaches the other, also when that one scanned meanwhile', () async {
+        await write(a, "4.2.0");
+        await scanLaterOn(b);
+        await sync([a, b, a]);
+        for (Device device in [a, b]) {
+          expect(await versionsOn(device), ["4.2.0"], reason: device.name);
+        }
+      });
     });
   });
 

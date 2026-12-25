@@ -53,12 +53,7 @@ Future<void> editScanTemplateOfSource(
     sessions: sessions,
     store: store,
     template: stored?.template,
-    onRemove: stored == null
-        ? null
-        : () async {
-            await dao.setSourceConfig(current.externalSourcePk, "templatePk", null);
-            await dao.deleteTemplate(stored.pk);
-          },
+    onRemove: stored == null ? null : () => removeScanTemplate(database, current),
   );
   if (edited == null) return;
   await useScanTemplate(

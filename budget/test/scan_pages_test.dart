@@ -997,34 +997,62 @@ void main() {
       ),
     );
     expect(find.text("No rows read"), findsOneWidget);
-    await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-diagnostics")));
-    await tester.tap(find.byKey(const ValueKey("scan-preview-diagnostics")));
-    await openRecording(tester, "s1");
-    Finder template = find.byKey(ValueKey("scan-session-template-" + source.externalSourcePk));
-    await settleIo(tester, until: appears(template));
-    await tester.ensureVisible(template);
-    await tester.tap(template);
-    await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-editor-save"))));
-    for (var (String field, String pattern) in [
-      ("scan-editor-amount", r"(?<amount>[\d,]+) lei noi"),
-      ("scan-editor-heading", r"^(?<date>Azi)$"),
-    ]) {
-      await tester.enterText(
-        find.descendant(of: find.byKey(ValueKey("scan-editor-$field")), matching: find.byType(EditableText)),
-        pattern,
-      );
+    // Opens the template editor on the recording, does `change` there and returns to the preview.
+    Future<void> inEditor(Future<void> Function() change) async {
+      await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-diagnostics")));
+      await tester.tap(find.byKey(const ValueKey("scan-preview-diagnostics")));
+      await openRecording(tester, "s1");
+      Finder template = find.byKey(ValueKey("scan-session-template-" + source.externalSourcePk));
+      await settleIo(tester, until: appears(template));
+      await tester.ensureVisible(template);
+      await tester.tap(template);
+      await settleIo(tester, until: appears(find.byKey(const ValueKey("scan-editor-save"))));
+      await change();
+      await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-editor-save"))));
+      await settleIo(tester, rounds: 5);
+      await tester.binding.handlePopRoute();
+      await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-session-verdict"))));
+      await tester.binding.handlePopRoute();
     }
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.ensureVisible(find.byKey(const ValueKey("scan-editor-save")));
-    await tester.tap(find.byKey(const ValueKey("scan-editor-save")));
-    await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-editor-save"))));
-    await settleIo(tester, until: () async => await dbRun(tester, () => templateOf(db, source)) != null);
-    await tester.binding.handlePopRoute();
-    await settleIo(tester, until: disappears(find.byKey(const ValueKey("scan-session-verdict"))));
-    await tester.binding.handlePopRoute();
+
+    Future<void> save(Map<String, String> patterns) async {
+      for (MapEntry<String, String> e in patterns.entries) {
+        await tester.enterText(
+          find.descendant(of: find.byKey(ValueKey("scan-editor-${e.key}")), matching: find.byType(EditableText)),
+          e.value,
+        );
+      }
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.ensureVisible(find.byKey(const ValueKey("scan-editor-save")));
+      await tester.tap(find.byKey(const ValueKey("scan-editor-save")));
+    }
+
+    await inEditor(() => save({
+          "scan-editor-amount": r"(?<amount>[\d,]+) lei noi",
+          "scan-editor-heading": r"^(?<date>Azi)$",
+        }));
     await settleIo(tester, until: appears(find.textContaining("2 rows ·")));
     expect(find.textContaining("2 rows ·"), findsOneWidget);
     expect(find.text("No rows read"), findsNothing);
+    expect(await dbRun(tester, () => templateOf(db, source)), isNotNull);
+
+    // A change to that template is read too.
+    expect(find.textContaining("Cafe Luna"), findsWidgets);
+    await inEditor(() => save({"scan-editor-merchant": r"^(?<merchant>\w+)"}));
+    await settleIo(tester, until: disappears(find.textContaining("Cafe Luna")));
+    expect(find.textContaining("Cafe Luna"), findsNothing);
+    expect(find.textContaining("Cafe"), findsWidgets);
+
+    // Without the template the built-in rules read the scan again.
+    await inEditor(() async {
+      await tester.ensureVisible(find.byKey(const ValueKey("scan-editor-remove")));
+      await tester.tap(find.byKey(const ValueKey("scan-editor-remove")));
+      await settleIo(tester, until: appears(find.text("Remove")));
+      await tester.tap(find.text("Remove"));
+    });
+    await settleIo(tester, until: appears(find.text("No rows read")));
+    expect(find.text("No rows read"), findsOneWidget);
+    expect(await dbRun(tester, () => templateOf(db, source)), isNull);
     expect(tester.takeException(), isNull);
   });
 
