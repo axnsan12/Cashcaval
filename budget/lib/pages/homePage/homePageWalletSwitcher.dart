@@ -89,6 +89,13 @@ class EditHomePagePinnedWalletsPopup extends StatelessWidget {
   final bool allSelected;
   final bool showCyclePicker;
 
+  /// Whether the accounts list offers the Currency Total setting.
+  static bool showsCurrencyTotal(BuildContext context) {
+    AllWallets allWallets = Provider.of<AllWallets>(context);
+    return allWallets.allContainSameCurrency() == false &&
+        allWallets.containsMultipleAccountsWithSameCurrency() == true;
+  }
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<TransactionWallet>>(
@@ -103,12 +110,7 @@ class EditHomePagePinnedWalletsPopup extends StatelessWidget {
                 includeFramework;
         Widget child = Column(
           children: [
-            if (showAccountsListOptions &&
-                Provider.of<AllWallets>(context).allContainSameCurrency() ==
-                    false &&
-                Provider.of<AllWallets>(context)
-                        .containsMultipleAccountsWithSameCurrency() ==
-                    true)
+            if (showAccountsListOptions && showsCurrencyTotal(context))
               SettingsContainerSwitch(
                 enableBorderRadius: true,
                 title: "currency-total".tr(),

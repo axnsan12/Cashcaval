@@ -17,6 +17,7 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/ratingPopup.dart';
+import 'package:budget/widgets/settingHighlight.dart';
 import 'package:budget/widgets/showChangelog.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -947,40 +948,43 @@ class AboutLinks extends StatelessWidget {
       required String text,
       required bool isExternalLink,
       Color? color}) {
-    return Tappable(
-      onTap: onTap,
-      borderRadius: 0,
-      color: color ?? containerColor,
-      child: Padding(
-        padding: const EdgeInsetsDirectional.only(
-            start: 18, end: 18, top: 11, bottom: 11),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              size: 25,
-              color: Theme.of(context).colorScheme.secondary,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TextFont(
-                text: text,
-                fontSize: 17,
-                maxLines: 5,
+    return SettingHighlightTarget(
+      title: text,
+      child: Tappable(
+        onTap: onTap,
+        borderRadius: 0,
+        color: color ?? containerColor,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.only(
+              start: 18, end: 18, top: 11, bottom: 11),
+          child: Row(
+            children: [
+              Icon(
+                icon,
+                size: 25,
+                color: Theme.of(context).colorScheme.secondary,
               ),
-            ),
-            Icon(
-              isExternalLink
-                  ? appStateSettings["outlinedIcons"]
-                      ? Icons.open_in_new_outlined
-                      : Icons.open_in_new_rounded
-                  : appStateSettings["outlinedIcons"]
-                      ? Icons.keyboard_arrow_right_outlined
-                      : Icons.keyboard_arrow_right_rounded,
-              size: 22,
-              color: getColor(context, "black").withOpacity(0.3),
-            ),
-          ],
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextFont(
+                  text: text,
+                  fontSize: 17,
+                  maxLines: 5,
+                ),
+              ),
+              Icon(
+                isExternalLink
+                    ? appStateSettings["outlinedIcons"]
+                        ? Icons.open_in_new_outlined
+                        : Icons.open_in_new_rounded
+                    : appStateSettings["outlinedIcons"]
+                        ? Icons.keyboard_arrow_right_outlined
+                        : Icons.keyboard_arrow_right_rounded,
+                size: 22,
+                color: getColor(context, "black").withOpacity(0.3),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -106,6 +106,15 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
   (`lib/struct/secureSecrets.dart`). Custom currencies, custom rates and pinned transactions live in
   synced tables, with a copy in the settings map for code that reads them synchronously
   (`lib/struct/settingsTables.dart`).
+- The search on the Settings page finds the settings listed in `lib/pages/settingsSearch/settingsEntries.dart`:
+  the section pages, the tools, the pages and pop-ups below them, and the ⋮ menus of the Transactions and
+  Calendar pages. The settings root builds its own rows from the same list. Every other new or removed row of
+  a settings page or pop-up needs a change of the list too, with the condition that hides the row.
+  `test/settings_index_test.dart` opens the pages and pop-ups in several states of the app and fails when the
+  two differ.
+- A search result opens its page in a `SettingHighlightScope` (`lib/widgets/settingHighlight.dart`), which
+  scrolls to the row with the setting's title and tints it. `SettingsContainer` takes part by itself. A row
+  built from another widget needs a `SettingHighlightTarget` around it.
 
 ---
 
@@ -161,7 +170,7 @@ serves the same links under `/app/`.
 | `lib/struct/gemini/` | The Gemini client, requests, settings and prompts (the built-in system prompts and the user's own), used only on request with the user's own key |
 | `lib/struct/diagnostics/` | The encrypted files a user can send to the developers ([diagnostics.md](diagnostics.md)) |
 | `lib/widgets/` | Reusable UI: page/popup frameworks, transaction rows, CSV and DB import/export, Export to Cashew, account and backup UI, app links, widget launch, notification settings, rating popup |
-| `lib/pages/` | Screens (below); `pages/external/` and `pages/renameRules/` hold the external-account and rename-rule screens |
+| `lib/pages/` | Screens (below); `pages/external/` and `pages/renameRules/` hold the external-account and rename-rule screens, `pages/settingsSearch/` the search in the settings |
 | `lib/modified/` | Forked Flutter widgets |
 | `packages/` | Vendored and modified `sliding_sheet-0.5.2`, `implicitly_animated_reorderable_list-0.4.2` |
 | `assets/` | Category icons, fonts, translations (`translations.csv` plus generated JSON), static currency/language JSON |
@@ -177,6 +186,9 @@ through the SQL functions `search_matches` and `search_fold` (`lib/database/sear
 SQLite's `LIKE` and `NOCASE` know only the letters A to Z. `constructDb` registers the functions on every
 connection. A test that searches a database of its own passes `setup: registerSearchFunctions` to its
 `NativeDatabase`.
+
+The search on the Settings page (§3) folds texts with `foldForSearch` too, but it compares them word by word:
+the typed words match in any order, and punctuation only separates words (`lib/struct/settingsSearch.dart`).
 
 `foldForSearch` folds the letters that Unicode writes as a base letter with marks, in the Latin, Greek and
 Cyrillic alphabets, and a few more such as `ß`. It builds on `foldDiacritics` (`lib/struct/merchantNames.dart`),

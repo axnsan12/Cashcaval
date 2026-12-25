@@ -12,6 +12,7 @@ import 'package:budget/widgets/moreIcons.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
+import 'package:budget/widgets/settingHighlight.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -315,10 +316,18 @@ class SyncCloudBackupButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    String text = getPlatform() == PlatformOS.isIOS
+        ? "devices".tr().capitalizeFirst
+        : "sync".tr();
+    return SettingHighlightTarget(
+      title: text,
+      child: buildButton(context, text),
+    );
+  }
+
+  Widget buildButton(BuildContext context, String text) {
     return OutlinedButtonStacked(
-      text: getPlatform() == PlatformOS.isIOS
-          ? "devices".tr().capitalizeFirst
-          : "sync".tr(),
+      text: text,
       iconData: getPlatform() == PlatformOS.isIOS
           ? appStateSettings["outlinedIcons"]
               ? Icons.devices_outlined
@@ -338,12 +347,15 @@ class BackupsCloudBackupButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return OutlinedButtonStacked(
-      text: "backups".tr(),
-      iconData: appStateSettings["outlinedIcons"]
-          ? Icons.folder_outlined
-          : Icons.folder_rounded,
-      onTap: onTap,
+    return SettingHighlightTarget(
+      title: "backups".tr(),
+      child: OutlinedButtonStacked(
+        text: "backups".tr(),
+        iconData: appStateSettings["outlinedIcons"]
+            ? Icons.folder_outlined
+            : Icons.folder_rounded,
+        onTap: onTap,
+      ),
     );
   }
 }

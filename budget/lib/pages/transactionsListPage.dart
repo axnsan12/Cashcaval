@@ -719,10 +719,12 @@ class ShowTransactionsMonthlySpendingSummarySettingToggle
 class ShowTransactionsBalanceTransferTabSettingToggle extends StatelessWidget {
   const ShowTransactionsBalanceTransferTabSettingToggle({super.key});
 
+  static bool isShown(BuildContext context) =>
+      Provider.of<AllWallets>(context).indexedByPk.keys.length > 1;
+
   @override
   Widget build(BuildContext context) {
-    if (Provider.of<AllWallets>(context).indexedByPk.keys.length <= 1)
-      return SizedBox.shrink();
+    if (!isShown(context)) return SizedBox.shrink();
     return SettingsContainerSwitch(
       title: "show-balance-transfer-tab".tr(),
       description: "show-balance-transfer-tab-description".tr(),

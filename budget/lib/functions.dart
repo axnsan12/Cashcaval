@@ -1241,9 +1241,15 @@ enum PlatformOS {
   web,
 }
 
+/// The platform that a test runs the app as.
+@visibleForTesting
+PlatformOS? debugPlatform;
+
 PlatformOS? getPlatform({bool ignoreEmulation = false}) {
   if (appStateSettings["iOSEmulate"] == true && ignoreEmulation == false) {
     return PlatformOS.isIOS;
+  } else if (debugPlatform != null) {
+    return debugPlatform;
   } else if (kIsWeb) {
     return PlatformOS.web;
   } else if (Platform.isIOS) {

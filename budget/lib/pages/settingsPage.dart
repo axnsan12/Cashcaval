@@ -1,4 +1,5 @@
 import 'package:budget/pages/morePageTiles.dart';
+import 'package:budget/pages/settingsSearch/settingsSearchView.dart';
 import 'package:budget/pages/settingsSections.dart';
 import 'package:budget/struct/morePageEntries.dart';
 import 'package:budget/colors.dart';
@@ -398,20 +399,23 @@ class SettingsPageFrameworkState extends State<SettingsPageFramework> {
   }
 }
 
-/// Shows the settings sections as one card of rows, then the tools.
+/// Shows the settings sections as one card of rows, then the tools, under a
+/// search of all settings.
 class SettingsPageContent extends StatelessWidget {
   const SettingsPageContent({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.start,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SettingsCard(children: settingsSectionRows(context)),
-        SettingsHeader(title: "tools-and-extras".tr()),
-        SettingsCard(children: toolsAndExtrasRows(context)),
-      ],
+    return SettingsSearch(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SettingsCard(children: settingsSectionRows(context)),
+          SettingsHeader(title: "tools-and-extras".tr()),
+          SettingsCard(children: toolsAndExtrasRows(context)),
+        ],
+      ),
     );
   }
 }
@@ -480,9 +484,11 @@ class AccentColorSetting extends StatelessWidget {
 class MaterialYouSetting extends StatelessWidget {
   const MaterialYouSetting({super.key});
 
+  static bool isShown() => getPlatform() != PlatformOS.isIOS;
+
   @override
   Widget build(BuildContext context) {
-    if (getPlatform() == PlatformOS.isIOS) return SizedBox.shrink();
+    if (!isShown()) return SizedBox.shrink();
     return SettingsContainerSwitch(
       title: "material-you".tr(),
       description: "material-you-description".tr(),
@@ -583,10 +589,12 @@ class _ThemeSettingsDropdownState extends State<ThemeSettingsDropdown> {
 class WidgetSettings extends StatelessWidget {
   const WidgetSettings({super.key});
 
+  static bool isShown() =>
+      getPlatform(ignoreEmulation: true) == PlatformOS.isAndroid;
+
   @override
   Widget build(BuildContext context) {
-    if (getPlatform(ignoreEmulation: true) != PlatformOS.isAndroid)
-      return SizedBox.shrink();
+    if (!isShown()) return SizedBox.shrink();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -622,6 +630,10 @@ class CustomTrackShape extends RoundedRectSliderTrackShape {
 /// mode on or off asks for the device's authentication first.
 class BiometricLockSetting extends StatefulWidget {
   const BiometricLockSetting({super.key});
+
+  static bool isShown() =>
+      authAvailable ||
+      biometricLockMode(appStateSettings) != BiometricLockMode.disabled;
 
   @override
   State<BiometricLockSetting> createState() => _BiometricLockSettingState();
@@ -680,9 +692,7 @@ class _BiometricLockSettingState extends State<BiometricLockSetting> {
   @override
   Widget build(BuildContext context) {
     BiometricLockMode mode = biometricLockMode(appStateSettings);
-    if (!authAvailable && mode == BiometricLockMode.disabled) {
-      return SizedBox.shrink();
-    }
+    if (!BiometricLockSetting.isShown()) return SizedBox.shrink();
     return SettingsContainer(
       title: "biometric-lock".tr(),
       icon: mode == BiometricLockMode.disabled
@@ -806,12 +816,15 @@ class HapticFeedbackSettings extends StatelessWidget {
 class HeaderHeightSetting extends StatelessWidget {
   const HeaderHeightSetting({super.key});
 
+  // Indicates if it is enabled by default per device height
+  static bool isShown(BuildContext context) =>
+      MediaQuery.sizeOf(context).height > MIN_HEIGHT_FOR_HEADER &&
+      getPlatform() != PlatformOS.isIOS;
+
   @override
   Widget build(BuildContext context) {
     return AnimatedExpanded(
-      // Indicates if it is enabled by default per device height
-      expand: MediaQuery.sizeOf(context).height > MIN_HEIGHT_FOR_HEADER &&
-          getPlatform() != PlatformOS.isIOS,
+      expand: isShown(context),
       child: SettingsContainerDropdown(
         title: "header-height".tr(),
         icon: appStateSettings["outlinedIcons"]

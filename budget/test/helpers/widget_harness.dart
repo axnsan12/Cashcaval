@@ -139,3 +139,15 @@ class EnglishTranslations extends AssetLoader {
       jsonDecode(File("assets/translations/generated/en.json")
           .readAsStringSync()) as Map<String, dynamic>;
 }
+
+/// Serves the app's strings in the language of the locale.
+class AppTranslations extends AssetLoader {
+  const AppTranslations();
+
+  @override
+  Future<Map<String, dynamic>?> load(String path, Locale locale) async =>
+      jsonDecode(
+              File("assets/translations/generated/${locale.languageCode}.json")
+                  .readAsStringSync())
+          as Map<String, dynamic>;
+}

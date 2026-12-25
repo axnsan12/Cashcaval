@@ -587,11 +587,13 @@ class ShowAccountLabelSettingToggle extends StatelessWidget {
 class ShowCurrencyLabelSettingToggle extends StatelessWidget {
   const ShowCurrencyLabelSettingToggle({super.key});
 
+  static bool isShown(BuildContext context) =>
+      Provider.of<AllWallets>(context).allContainSameCurrency() == false;
+
   @override
   Widget build(BuildContext context) {
     return AnimatedExpanded(
-      expand:
-          Provider.of<AllWallets>(context).allContainSameCurrency() == false,
+      expand: isShown(context),
       child: SettingsContainerSwitch(
         title: "currency-label".tr(),
         description: "currency-label-description".tr(),

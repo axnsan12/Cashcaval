@@ -1,21 +1,13 @@
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/aboutPage.dart';
-import 'package:budget/pages/activityPage.dart';
-import 'package:budget/pages/billSplitter.dart';
 import 'package:budget/pages/editBudgetPage.dart';
 import 'package:budget/pages/editHomePage.dart';
 import 'package:budget/pages/editObjectivesPage.dart';
 import 'package:budget/pages/editWalletsPage.dart';
-import 'package:budget/pages/external/externalAccountsPage.dart';
-import 'package:budget/pages/geminiSettingsPage.dart';
 import 'package:budget/pages/morePageTiles.dart';
-import 'package:budget/pages/notificationsPage.dart';
-import 'package:budget/pages/renameRules/renameRulesPage.dart';
 import 'package:budget/pages/settingsPage.dart';
+import 'package:budget/pages/settingsSearch/settingsEntries.dart';
 import 'package:budget/pages/transactionsListPage.dart';
-import 'package:budget/struct/languageMap.dart';
-import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/transactionLinksSection.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
@@ -30,7 +22,6 @@ import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/importCSV.dart';
 import 'package:budget/widgets/importDB.dart';
 import 'package:budget/widgets/localBackupsSettings.dart';
-import 'package:budget/widgets/notificationsSettings.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -144,92 +135,25 @@ IconData _icon(IconData outlined, IconData rounded) =>
     appStateSettings["outlinedIcons"] == true ? outlined : rounded;
 
 /// Returns the rows of the settings root, one per section page.
-List<Widget> settingsSectionRows(BuildContext context) {
-  bool hasSideNavigation = getIsFullScreen(context);
-  return [
-    SettingsCardRow(
-      title: "general".tr(),
-      description: "general-settings-description".tr(),
-      icon: _icon(Icons.settings_outlined, Icons.settings_rounded),
-      page: GeneralSettingsPage(),
-    ),
-    SettingsCardRow(
-      title: "theme-and-style".tr(),
-      description: "theme-and-style-description".tr(),
-      icon: _icon(Icons.palette_outlined, Icons.palette_rounded),
-      page: ThemeSettingsPage(),
-    ),
-    SettingsCardRow(
-      title: "transactions".tr(),
-      description: "transactions-settings-description".tr(),
-      icon: _icon(Icons.receipt_long_outlined, Icons.receipt_long_rounded),
-      page: TransactionsSettingsPage(),
-    ),
-    SettingsCardRow(
-      title: "language-and-formats".tr(),
-      description: "language-and-formats-description".tr(),
-      icon: _icon(Icons.language_outlined, Icons.language_rounded),
-      page: LocalizationSettingsPage(),
-    ),
-    // The sidebar already opens Notifications with side navigation.
-    if (notificationsGlobalEnabled && hasSideNavigation == false)
-      SettingsCardRow(
-        title: "notifications".tr(),
-        description: "notifications-settings-description".tr(),
-        icon: navBarIconsData["notifications"]!.iconData,
-        page: NotificationsPage(),
-      ),
-    SettingsCardRow(
-      title: "import-and-export".tr(),
-      description: "import-and-export-description".tr(),
-      icon: _icon(Icons.save_outlined, Icons.save_rounded),
-      page: ImportExportSettingsPage(),
-    ),
-    SettingsCardRow(
-      title: "gemini".tr(),
-      description: "gemini-settings-description".tr(),
-      icon: _icon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded),
-      page: GeminiSettingsPage(),
-    ),
-    SettingsCardRow(
-      title: "about-app".tr(namedArgs: {"app": globalAppName}),
-      icon: navBarIconsData["about"]!.iconData,
-      page: AboutPage(),
-    ),
-  ];
-}
+List<Widget> settingsSectionRows(BuildContext context) => [
+  for (SettingsPageEntry section in settingsSections())
+    if (section.isAvailable(context) &&
+        // The sidebar already opens Notifications with side navigation.
+        !(section.titleKey == "notifications" && getIsFullScreen(context)))
+      _pageRow(section),
+];
 
 /// Returns the rows under Tools & Extras.
-List<Widget> toolsAndExtrasRows(BuildContext context) {
-  return [
-    SettingsCardRow(
-      title: "bill-splitter".tr(),
-      icon: _icon(Icons.summarize_outlined, Icons.summarize_rounded),
-      page: BillSplitter(),
-    ),
-    SettingsCardRow(
-      title: "transaction-activity-log".tr(),
-      icon: _icon(Icons.ballot_outlined, Icons.ballot_rounded),
-      page: ActivityPage(),
-    ),
-    SettingsCardRow(
-      title: "external-accounts".tr(),
-      description: "external-account-settings-description".tr(),
-      icon: _icon(Icons.account_balance_outlined, Icons.account_balance_rounded),
-      page: ExternalAccountsPage(),
-    ),
-    // Cashcaval: merchant rename rules, next to the external accounts they rename.
-    SettingsCardRow(
-      title: "rename-rules-title".tr(),
-      description: "rename-rules-settings-description".tr(),
-      icon: _icon(
-        Icons.drive_file_rename_outline_outlined,
-        Icons.drive_file_rename_outline_rounded,
-      ),
-      page: RenameRulesPage(),
-    ),
-  ];
-}
+List<Widget> toolsAndExtrasRows(BuildContext context) => [
+  for (SettingsPageEntry tool in settingsTools()) _pageRow(tool),
+];
+
+Widget _pageRow(SettingsPageEntry entry) => SettingsCardRow(
+  title: entry.title,
+  description: entry.description?.tr(),
+  icon: entry.icon!(),
+  page: entry.page(),
+);
 
 /// A settings section: a page of rows under headers.
 class SettingsSectionPage extends StatelessWidget {

@@ -1,0 +1,454 @@
+import 'package:budget/database/tables.dart' show AllWallets, ExternalAccount;
+import 'package:budget/functions.dart';
+import 'package:budget/pages/settingsPage.dart';
+import 'package:budget/pages/settingsSearch/settingsSearchView.dart';
+import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/secureSecrets.dart';
+import 'package:budget/widgets/accountAndBackup.dart';
+import 'package:budget/widgets/noResults.dart';
+import 'package:budget/widgets/notificationsSettings.dart';
+import 'package:budget/widgets/settingHighlight.dart';
+import 'package:budget/widgets/settingsContainers.dart';
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsNode;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'fakes/memory_secret_store.dart';
+import 'helpers/external_pages_harness.dart';
+import 'helpers/widget_harness.dart';
+
+// The search on the Settings page: the field, the results, and the page that a result opens.
+
+Future<void> openSettings(
+  WidgetTester tester, {
+  double width = 360,
+  double height = 760,
+  double textScale = 1,
+  Locale locale = const Locale("en"),
+  AllWallets? allWallets,
+}) async {
+  phoneScreen(tester, width: width, height: height);
+  await openTestDatabase(tester);
+  await pumpExternalApp(
+    tester,
+    SettingsPageFramework(),
+    textScale: textScale,
+    locale: locale,
+    allWallets: allWallets,
+  );
+}
+
+Future<void> search(WidgetTester tester, String query) async {
+  await tester.enterText(find.byType(TextFormField), query);
+  await settle(tester);
+}
+
+/// The titles of the results, with the place of each.
+List<(String, String)> results(WidgetTester tester) => [
+  for (SettingsSearchResultRow row
+      in tester.widgetList<SettingsSearchResultRow>(
+        find.byType(SettingsSearchResultRow),
+      ))
+    (row.result.title, row.result.place),
+];
+
+List<String> titles(WidgetTester tester) => [
+  for ((String, String) result in results(tester)) result.$1,
+];
+
+final Finder highlight = find.byKey(const ValueKey("setting-highlight"));
+
+double tintOf(WidgetTester tester) =>
+    ((tester.widget<DecoratedBox>(highlight).decoration as BoxDecoration)
+            .color!)
+        .a;
+
+void main() {
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    global.sharedPreferences = await SharedPreferences.getInstance();
+    await EasyLocalization.ensureInitialized();
+    await loadAppFonts();
+  });
+
+  setUp(() async {
+    secretStore = MemorySecretStore();
+    await loadTestSettings({"selectedWalletPk": "card"});
+  });
+
+  tearDown(() {
+    debugPlatform = null;
+    googleUser = null;
+    notificationsGlobalEnabled = true;
+  });
+
+  group('the results', () {
+    testWidgets('replace the sections until the field is empty again', (
+      tester,
+    ) async {
+      await openSettings(tester);
+      expect(find.text("Search settings"), findsOneWidget);
+      expect(find.text("Tools & Extras"), findsOneWidget);
+      expect(find.byKey(const ValueKey("settings-search-clear")), findsNothing);
+
+      await search(tester, "header");
+      expect(find.text("Tools & Extras"), findsNothing);
+      expect(results(tester).first, ("Header Height", "Theme & Style"));
+
+      await tester.tap(find.byKey(const ValueKey("settings-search-clear")));
+      await settle(tester);
+      expect(find.byType(SettingsSearchResultRow), findsNothing);
+      expect(find.text("Tools & Extras"), findsOneWidget);
+      expect(find.text("Search settings"), findsOneWidget);
+    });
+
+    testWidgets('find sections, tools, pop-ups and pages below', (
+      tester,
+    ) async {
+      await openSettings(tester);
+      await search(tester, "language");
+      expect(results(tester).first, ("Language", "Language & Formats"));
+      await search(tester, "bill splitter");
+      expect(results(tester).first, ("Bill Splitter", ""));
+      // The page comes before the row of the same name on Edit Home Page.
+      await search(tester, "external accounts");
+      expect(results(tester).first, ("External Accounts", ""));
+      await search(tester, "tab labels");
+      expect(results(tester), [("Tab Labels", "General › Navigation Bar")]);
+      await search(tester, "greeting");
+      expect(results(tester), [
+        ("Greeting Message", "General › Edit Home Page › Homepage Banner"),
+      ]);
+      await search(tester, "account chips");
+      expect(results(tester), [("Account Chips", "Transactions Page")]);
+    });
+
+    testWidgets('match other words for a setting', (tester) async {
+      await openSettings(tester);
+      await search(tester, "dark mode");
+      expect(titles(tester).first, "Theme Mode");
+      await search(tester, "thousands separator");
+      expect(titles(tester), ["Number Format"]);
+      await search(tester, "font size");
+      expect(titles(tester).first, "Text Size");
+    });
+
+    testWidgets('are empty with the picture and message of the app', (
+      tester,
+    ) async {
+      await openSettings(tester);
+      await search(tester, "zzz");
+      expect(find.byType(NoResults), findsOneWidget);
+      expect(find.text("No settings found."), findsOneWidget);
+    });
+
+    // With a screen reader on, the web app's text field loses its text when the
+    // field moves in the accessibility tree.
+    testWidgets('leave the field in its own group for screen readers', (
+      tester,
+    ) async {
+      SemanticsHandle semantics = tester.ensureSemantics();
+      // The nodes above the field, with the texts that merged into them.
+      List<(int, String)> nodes() {
+        List<(int, String)> found = [];
+        SemanticsNode? node = tester
+            .getSemantics(find.byType(EditableText))
+            .parent;
+        while (node != null) {
+          found.add((node.id, node.label));
+          node = node.parent;
+        }
+        return found;
+      }
+
+      await openSettings(tester);
+      List<(int, String)> first = nodes();
+      await search(tester, "icon style");
+      expect(titles(tester), isNotEmpty);
+      expect(nodes(), first);
+      await search(tester, "icon stylez");
+      expect(find.byType(NoResults), findsOneWidget);
+      expect(find.text("icon stylez"), findsOneWidget);
+      expect(nodes(), first);
+      semantics.dispose();
+    });
+
+    testWidgets('list a setting that is on two pages once', (tester) async {
+      await openSettings(tester);
+      await search(tester, "list layout");
+      expect(titles(tester).where((title) => title == "List Layout").length, 1);
+      expect(results(tester).first, ("List Layout", "Transactions"));
+      await search(tester, "first weekday");
+      expect(results(tester), [("First Weekday", "Language & Formats")]);
+    });
+
+    testWidgets('have no external account settings without an account', (
+      tester,
+    ) async {
+      await openSettings(tester);
+      await search(tester, "posting delay");
+      expect(results(tester), isEmpty);
+    });
+
+    testWidgets('have the settings of each external account', (tester) async {
+      await openSettings(tester);
+      await dbRun(tester, () => seedCardAccount(global.database));
+      await search(tester, "posting delay");
+      expect(results(tester), [
+        ("Posting Delay", "External Accounts › Meridian Card"),
+      ]);
+    });
+  });
+
+  group('in Romanian', () {
+    testWidgets('a search needs no diacritics and also takes English', (
+      tester,
+    ) async {
+      await openSettings(tester, locale: const Locale("ro"));
+      expect(find.text("Caută setări"), findsOneWidget);
+      await search(tester, "inaltimea ANTETULUI");
+      expect(results(tester), [("Înălțimea antetului", "Temă și stil")]);
+      await search(tester, "antetului inaltimea");
+      expect(results(tester), [("Înălțimea antetului", "Temă și stil")]);
+      await search(tester, "amprenta");
+      expect(titles(tester), isEmpty);
+      await search(tester, "header height");
+      expect(results(tester), [("Înălțimea antetului", "Temă și stil")]);
+      await search(tester, "dark mode");
+      expect(titles(tester).first, "Temă de culori");
+    });
+  });
+
+  group('settings that are not here', () {
+    testWidgets('the lock without biometrics', (tester) async {
+      await openSettings(tester);
+      await search(tester, "fingerprint");
+      expect(results(tester), isEmpty);
+      await loadTestSettings({"requireAuth": true});
+      await search(tester, "fingerprint pin");
+      expect(titles(tester), ["Biometric Lock"]);
+    });
+
+    testWidgets('Android settings on another platform', (tester) async {
+      await openSettings(tester);
+      await search(tester, "tasker");
+      expect(results(tester), isEmpty);
+      await search(tester, "widget opacity");
+      expect(results(tester), isEmpty);
+      debugPlatform = PlatformOS.isAndroid;
+      await search(tester, "opacity widget");
+      expect(results(tester), [
+        ("Background Opacity", "General › Widgets › Widget Theme"),
+      ]);
+      // The home page has a row with the same name.
+      await search(tester, "net worth");
+      expect(results(tester), [
+        ("Net Worth", "General › Widgets"),
+        ("Net Worth", "General › Edit Home Page"),
+      ]);
+      await search(tester, "tasker");
+      expect(titles(tester), ["Automation Apps"]);
+    });
+
+    testWidgets('notifications where the app has none', (tester) async {
+      notificationsGlobalEnabled = false;
+      await openSettings(tester);
+      await search(tester, "reminder");
+      expect(results(tester), isEmpty);
+    });
+
+    testWidgets('the options of a reminder that is off', (tester) async {
+      await loadTestSettings({"notifications": false});
+      await openSettings(tester);
+      await search(tester, "alert time");
+      expect(results(tester), isEmpty);
+      await loadTestSettings({"notifications": true});
+      await search(tester, "alert time ");
+      expect(results(tester), [("Alert Time", "Notifications")]);
+    });
+
+    testWidgets('sync settings before the sign-in', (tester) async {
+      await openSettings(tester);
+      await search(tester, "sync data");
+      expect(results(tester), isEmpty);
+      googleUser = GoogleUser(email: "someone@example.com");
+      await search(tester, "data sync");
+      expect(results(tester), [
+        ("Sync Data", "Import & Export › Google Drive › Sync"),
+      ]);
+    });
+
+    testWidgets('the navigation bar next to the sidebar', (tester) async {
+      await openSettings(tester, width: 1300, height: 900);
+      await search(tester, "navigation bar");
+      expect(titles(tester), isNot(contains("Navigation Bar")));
+      expect(titles(tester), isNot(contains("Tab Labels")));
+      // The sidebar opens this page, and the root doesn't list it.
+      await search(tester, "add transaction reminder");
+      expect(results(tester), [("Add Transaction Reminder", "Notifications")]);
+    });
+  });
+
+  group('a tap', () {
+    // The search, the page's title and the row that is marked.
+    for ((String, String, String) target in [
+      ("haptic feedback", "General", "Haptic Feedback"),
+      ("text size", "Theme & Style", "Text Size"),
+      ("percentage precision", "Language & Formats", "Percentage Precision"),
+      ("goal total type", "Transactions", "Goal Total Type"),
+      // In a pop-up, the row that opens it.
+      ("tab labels", "General", "Navigation Bar"),
+      ("mirror the navigation", "Theme & Style", "Left-Handed Access"),
+      // On a page below a section. The home page builds its rows lazily.
+      ("save after the last", "Adding Steps", "Save After the Last Step"),
+      ("suggested titles", "Adding Steps", "Title"),
+      ("future transaction", "Edit Home", "Transactions List"),
+      ("heatmap", "Edit Home", "Heatmap"),
+      ("decision model", "Gemini", "Decision Model"),
+      ("consent", "Gemini", "Consent"),
+      ("changelog", "About", "Changelog"),
+      ("rates by date", "Exchange Rates", "Rates by Date"),
+      // In the ⋮ menu of a page outside the settings.
+      ("account chips", "Transactions Page", "Account Chips"),
+    ]) {
+      testWidgets('on ${target.$1} marks ${target.$3}', (tester) async {
+        await openSettings(tester);
+        await search(tester, target.$1);
+        await tester.tap(find.byType(SettingsSearchResultRow).first);
+        for (int i = 0; i < 4; i++) {
+          await settle(tester);
+          if (highlight.evaluate().isNotEmpty && tintOf(tester) > 0) break;
+        }
+
+        expect(find.text(target.$2), findsWidgets);
+        expect(highlight, findsOneWidget);
+        expect(
+          tester
+              .widget<SettingHighlightTarget>(
+                find
+                    .ancestor(
+                      of: highlight,
+                      matching: find.byType(SettingHighlightTarget),
+                    )
+                    .first,
+              )
+              .title
+              .toLowerCase(),
+          target.$3.toLowerCase(),
+        );
+        expect(tintOf(tester), greaterThan(0.1));
+        Rect row = tester.getRect(highlight);
+        expect(row.top, greaterThan(56));
+        expect(row.bottom, lessThan(760));
+
+        // The tint goes away on its own.
+        await tester.pump(const Duration(seconds: 3));
+        expect(tintOf(tester), 0);
+      });
+    }
+
+    testWidgets('on a page opens it without a mark', (tester) async {
+      await openSettings(tester);
+      await search(tester, "edit home page");
+      await tester.tap(find.byType(SettingsSearchResultRow).first);
+      await settle(tester);
+      await settle(tester);
+      expect(find.text("Homepage Banner"), findsOneWidget);
+      expect(highlight, findsNothing);
+    });
+
+    testWidgets('opens the page of the external account', (tester) async {
+      await openSettings(tester);
+      ExternalAccount account = await dbRun(
+        tester,
+        () async => (await seedCardAccount(global.database)).$1,
+      );
+      await search(tester, "posting delay");
+      await tester.tap(find.byType(SettingsSearchResultRow).first);
+      for (int i = 0; i < 4; i++) await settle(tester);
+      expect(find.text(account.name), findsWidgets);
+      expect(highlight, findsOneWidget);
+      Rect row = tester.getRect(highlight);
+      expect(row.top, greaterThan(56));
+      expect(row.bottom, lessThan(760));
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('keeps the search for the way back', (tester) async {
+      await openSettings(tester);
+      await search(tester, "icon style");
+      await tester.tap(find.byType(SettingsSearchResultRow).first);
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 3));
+      Navigator.of(tester.element(highlight)).pop();
+      await settle(tester);
+      expect(titles(tester), contains("Icon Style"));
+      expect(find.text("icon style"), findsOneWidget);
+    });
+  });
+
+  group('the layout at 360 dp', () {
+    for ((String, String) language in [
+      ("en", "backup"),
+      ("ro", "copie de rezerva"),
+    ]) {
+      for (double scale in [1.0, 1.3]) {
+        testWidgets('${language.$1} at text scale $scale', (tester) async {
+          googleUser = GoogleUser(email: "someone@example.com");
+          await openSettings(
+            tester,
+            locale: Locale(language.$1),
+            textScale: scale,
+            height: 2400,
+          );
+          Rect field = tester.getRect(find.byType(TextFormField));
+          Rect card = tester.getRect(find.byType(SettingsContainer).first);
+          expect(field.bottom, lessThanOrEqualTo(card.top));
+          expect(field.left, card.left);
+          expect(field.right, card.right);
+
+          await search(tester, language.$2);
+          expect(results(tester).length, greaterThan(4));
+          Rect clear = tester.getRect(
+            find.byKey(const ValueKey("settings-search-clear")),
+          );
+          expect(clear.center.dy, closeTo(field.center.dy, 2));
+          expect(tester.getRect(find.byType(TextFormField)), field);
+          expect(
+            tester.getRect(find.byType(SettingsContainer).first).top,
+            card.top,
+          );
+          expect(clear.right, lessThanOrEqualTo(field.right));
+          double previous = field.bottom;
+          for (Element element
+              in find.byType(SettingsSearchResultRow).evaluate()) {
+            SettingsSearchResult result =
+                (element.widget as SettingsSearchResultRow).result;
+            Finder row = find.byWidget(element.widget);
+            Rect title = tester.getRect(
+              find
+                  .descendant(of: row, matching: find.text(result.title))
+                  .first,
+            );
+            expect(title.top, greaterThan(previous));
+            expect(title.left, greaterThan(card.left + 40));
+            if (result.path.isNotEmpty) {
+              Rect place = tester.getRect(
+                find
+                    .descendant(of: row, matching: find.text(result.place))
+                    .first,
+              );
+              expect(place.top, greaterThanOrEqualTo(title.bottom));
+              expect(place.left, title.left);
+              expect(place.right, lessThanOrEqualTo(card.right - 30));
+            }
+            previous = tester.getRect(row).bottom - 1;
+          }
+        });
+      }
+    }
+  });
+}

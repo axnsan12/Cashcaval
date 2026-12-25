@@ -9,6 +9,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/settingHighlight.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -135,74 +136,83 @@ class _AddTransactionPromptsPageState extends State<AddTransactionPromptsPage> {
     return Padding(
       key: ValueKey(key),
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 2),
-      child: Container(
-        decoration: BoxDecoration(
-          color: getColor(context, "lightDarkAccentHeavyLight"),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        padding:
-            const EdgeInsetsDirectional.only(start: 15, end: 4, top: 4, bottom: 4),
-        child: Row(
-          children: [
-            Icon(prompt.icon, color: Theme.of(context).colorScheme.primary),
-            SizedBox(width: 15),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextFont(
-                    text: prompt.labelKey.tr().capitalizeFirst,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  if (prompt.descriptionKey != null)
-                    TextFont(
-                      text: prompt.descriptionKey!.tr(),
-                      fontSize: 12,
-                      maxLines: 2,
-                      textColor: getColor(context, "textLight"),
-                    ),
-                ],
-              ),
-            ),
-            if (prompt.hasOptions)
-              IconButton(
-                tooltip: "more-options".tr(),
-                icon: Icon(appStateSettings["outlinedIcons"]
-                    ? Icons.more_vert_outlined
-                    : Icons.more_vert_rounded),
-                onPressed: () => openOptions(key),
-              ),
-            IconButton(
-              tooltip: enabled ? "remove".tr() : "add".tr(),
-              icon: Icon(
-                enabled
-                    ? Icons.remove_circle_rounded
-                    : Icons.add_circle_rounded,
-                color: enabled
-                    ? getColor(context, "expenseAmount")
-                    : getColor(context, "incomeAmount"),
-              ),
-              onPressed: () => setEnabled(key, !enabled),
-            ),
-            if (enabled && index != null)
-              ReorderableDragStartListener(
-                index: index,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 8, vertical: 10),
-                  child: Icon(Icons.drag_handle_rounded),
+      child: SettingHighlightTarget(
+        title: prompt.labelKey.tr(),
+        child: promptRowContent(prompt, enabled: enabled, index: index),
+      ),
+    );
+  }
+
+  Widget promptRowContent(PromptInfo prompt,
+      {required bool enabled, int? index}) {
+    String key = prompt.key;
+    return Container(
+      decoration: BoxDecoration(
+        color: getColor(context, "lightDarkAccentHeavyLight"),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      padding:
+          const EdgeInsetsDirectional.only(start: 15, end: 4, top: 4, bottom: 4),
+      child: Row(
+        children: [
+          Icon(prompt.icon, color: Theme.of(context).colorScheme.primary),
+          SizedBox(width: 15),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextFont(
+                  text: prompt.labelKey.tr().capitalizeFirst,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
                 ),
-              )
-            else
-              Padding(
+                if (prompt.descriptionKey != null)
+                  TextFont(
+                    text: prompt.descriptionKey!.tr(),
+                    fontSize: 12,
+                    maxLines: 2,
+                    textColor: getColor(context, "textLight"),
+                  ),
+              ],
+            ),
+          ),
+          if (prompt.hasOptions)
+            IconButton(
+              tooltip: "more-options".tr(),
+              icon: Icon(appStateSettings["outlinedIcons"]
+                  ? Icons.more_vert_outlined
+                  : Icons.more_vert_rounded),
+              onPressed: () => openOptions(key),
+            ),
+          IconButton(
+            tooltip: enabled ? "remove".tr() : "add".tr(),
+            icon: Icon(
+              enabled
+                  ? Icons.remove_circle_rounded
+                  : Icons.add_circle_rounded,
+              color: enabled
+                  ? getColor(context, "expenseAmount")
+                  : getColor(context, "incomeAmount"),
+            ),
+            onPressed: () => setEnabled(key, !enabled),
+          ),
+          if (enabled && index != null)
+            ReorderableDragStartListener(
+              index: index,
+              child: Padding(
                 padding: const EdgeInsetsDirectional.symmetric(
                     horizontal: 8, vertical: 10),
-                child: Icon(Icons.drag_handle_rounded,
-                    color: getColor(context, "textLight").withOpacity(0.3)),
+                child: Icon(Icons.drag_handle_rounded),
               ),
-          ],
-        ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 8, vertical: 10),
+              child: Icon(Icons.drag_handle_rounded,
+                  color: getColor(context, "textLight").withOpacity(0.3)),
+            ),
+        ],
       ),
     );
   }

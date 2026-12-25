@@ -14,6 +14,7 @@ import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/settingHighlight.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
@@ -294,7 +295,10 @@ class _GeminiSettingsState extends State<GeminiSettings> {
               receiptScanAttachPhotoSetting, value,
               updateGlobalState: false),
         ),
-        SettingsHeader(title: "gemini-consent".tr()),
+        SettingHighlightTarget(
+          title: "gemini-consent".tr(),
+          child: SettingsHeader(title: "gemini-consent".tr()),
+        ),
         if (consented.isEmpty)
           Padding(
             padding: const EdgeInsetsDirectional.symmetric(

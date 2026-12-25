@@ -7,6 +7,7 @@ import 'package:budget/widgets/editRowEntry.dart';
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openContainerNavigation.dart';
+import 'package:budget/widgets/settingHighlight.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:flutter/cupertino.dart';
@@ -570,6 +571,10 @@ class SettingsContainer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return SettingHighlightTarget(title: title, child: buildRow(context));
+  }
+
+  Widget buildRow(BuildContext context) {
     return ClipRRect(
       borderRadius: BorderRadiusDirectional.circular(
           (enableBorderRadius || getIsFullScreen(context)) && isOutlined != true

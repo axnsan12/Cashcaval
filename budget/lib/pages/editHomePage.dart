@@ -30,6 +30,7 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
 import 'package:budget/widgets/radioItems.dart';
+import 'package:budget/widgets/settingHighlight.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -542,6 +543,10 @@ class HomePageEditRowEntry extends StatelessWidget {
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
+    return SettingHighlightTarget(title: text, child: buildRow(context));
+  }
+
+  Widget buildRow(BuildContext context) {
     return EditRowEntry(
       canReorder: canReorder,
       hideReorder: isEnabled == false,

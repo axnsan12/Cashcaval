@@ -97,22 +97,23 @@ void phoneScreen(
   addTearDown(tester.view.reset);
 }
 
-// Shows `home` with Cashcaval's English strings, the accounts and a snackbar host, at `textScale`.
+// Shows `home` with Cashcaval's strings in `locale`, the accounts and a snackbar host, at `textScale`.
 // `allWallets` replaces the two RON accounts.
 Future<void> pumpExternalApp(
   WidgetTester tester,
   Widget home, {
   double textScale = 1,
   AllWallets? allWallets,
+  Locale locale = const Locale("en"),
 }) async {
   await tester.pumpWidget(
     EasyLocalization(
-      supportedLocales: const [Locale("en")],
-      startLocale: const Locale("en"),
+      supportedLocales: {const Locale("en"), locale}.toList(),
+      startLocale: locale,
       fallbackLocale: const Locale("en"),
       saveLocale: false,
       path: "unused",
-      assetLoader: const EnglishTranslations(),
+      assetLoader: const AppTranslations(),
       child: Builder(
         builder: (context) => MultiProvider(
           providers: [
