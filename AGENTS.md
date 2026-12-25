@@ -201,6 +201,23 @@ Check a change on the web build first and on the Android emulator last. Web buil
 one per session, while the emulators are shared. The ports, emulator names and test account of one
 machine are kept in local notes outside the repository, not here.
 
+### Building on a shared machine
+
+Several sessions build and test on one machine at once, so its processors are the bottleneck.
+
+- Run `flutter pub get` without `--offline`. All checkouts share one pub cache, so it downloads only what
+  is new. Offline, pub lists that whole cache once for every package, which takes minutes in a fresh
+  checkout.
+- Build for the web with `--no-wasm-dry-run`. The dry run compiles the app a second time, only to report
+  whether it could run as WebAssembly.
+- Build a debug APK for the emulator with `--target-platform android-x64`. Without it, the APK holds every
+  processor type.
+- Run a few test files with `-j 4`. By default, one run takes half of the processors.
+- Send builds and test runs, short ones too, through the machine's job queue when the local notes name
+  one.
+- Put `org.gradle.caching=true` in the user's `~/.gradle/gradle.properties`, so that all checkouts share
+  the outputs of Gradle's tasks.
+
 ### Web build
 
 - The main web port is the one the web OAuth client accepts, so Google sign-in, Drive and sync work
@@ -208,8 +225,8 @@ machine are kept in local notes outside the repository, not here.
   repository before taking it, and free it when the check is done.
 - Everything else, such as a first look at a change, runs on a random free port, so several sessions
   can test at once: `flutter run -d chrome --web-hostname localhost --web-port <port>`, or
-  `flutter build web --release` and serve `build/web` on that port. Move to the main port only for
-  what needs Google.
+  `flutter build web --release --no-wasm-dry-run` and serve `build/web` on that port. Move to the main
+  port only for what needs Google.
 - To drive it with a browser tool, first turn on Flutter's semantics tree with
   `document.querySelector('flt-semantics-placeholder').click()`. Then find and click elements by
   their accessibility reference rather than by coordinates.
