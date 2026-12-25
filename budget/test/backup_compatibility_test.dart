@@ -7,6 +7,8 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import 'helpers/throwaway_database.dart';
+
 // Returns the bytes of an empty SQLite database with the given user_version.
 Uint8List databaseFile(int userVersion) {
   Directory folder = Directory.systemTemp.createTempSync('cashcaval-test');
@@ -66,7 +68,7 @@ void main() {
     await db.close();
     prepareExportSnapshot(sqlite3.open(backup.path), indexNames);
 
-    FinanceDatabase restored = FinanceDatabase(NativeDatabase(backup));
+    FinanceDatabase restored = FinanceDatabase(throwawayDatabase(backup));
     expect(await restored.getTransactionFromPk("rent"), before);
     expect(before.repeatDay, 31);
     await restored.close();

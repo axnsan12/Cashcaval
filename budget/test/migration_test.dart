@@ -12,6 +12,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'generated_migrations/schema.dart';
 import 'helpers/old_database.dart';
 import 'helpers/schema_helpers.dart';
+import 'helpers/throwaway_database.dart';
 
 // The columns Cashcaval adds to Cashew's tables.
 const Map<String, List<String>> cashcavalColumns = {
@@ -429,7 +430,7 @@ void main() {
     addTearDown(() => folder.deleteSync(recursive: true));
     File file = await databaseBeforeCompositeCategories('${folder.path}/old.sqlite',
         compositePk: "r", name: "Market", modified: DateTime(2026, 1, 2));
-    FinanceDatabase db = FinanceDatabase(NativeDatabase(file));
+    FinanceDatabase db = FinanceDatabase(throwawayDatabase(file));
     CompositeTransaction header = await db.select(db.compositeTransactions).getSingle();
     expect([header.name, header.categoryFk, header.subCategoryFk], ["Market", null, null]);
     // The migration is no edit, so the row does not win over another device's version.

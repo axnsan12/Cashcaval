@@ -5,8 +5,9 @@ import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/sharedSync.dart';
 import 'package:budget/struct/syncRegistry.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:sqlite3/sqlite3.dart';
+
+import 'throwaway_database.dart';
 
 // An in-memory stand-in for the Drive sync folder.
 class FakeRemote implements SyncRemote {
@@ -57,7 +58,7 @@ class FakeRemote implements SyncRemote {
 class Device {
   Device(this.name, this.folder)
     : db = FinanceDatabase(
-        NativeDatabase(File('${folder.path}/$name.sqlite')),
+        throwawayDatabase(File('${folder.path}/$name.sqlite')),
         isMainDatabase: true,
       );
   final String name;
@@ -85,7 +86,7 @@ class Device {
       openShared: (bytes) async {
         File file = File('${folder.path}/$name-shared-$_runs.sqlite')
           ..writeAsBytesSync(bytes);
-        return FinanceDatabase(NativeDatabase(file));
+        return FinanceDatabase(throwawayDatabase(file));
       },
       snapshotLocal: () async {
         File snapshot = File('${folder.path}/$name-snapshot-$_runs.sqlite');

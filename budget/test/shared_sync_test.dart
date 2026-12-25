@@ -14,7 +14,6 @@ import 'package:budget/struct/repeatDay.dart';
 import 'package:budget/struct/sharedSync.dart';
 import 'package:budget/struct/syncRegistry.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:drift_dev/api/migrations_native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -23,6 +22,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'generated_migrations/schema.dart';
 import 'helpers/old_database.dart';
 import 'helpers/sync_harness.dart';
+import 'helpers/throwaway_database.dart';
 import 'helpers/widget_harness.dart';
 
 void main() {
@@ -243,7 +243,7 @@ void main() {
       local: a.db,
       openShared: (bytes) async {
         File file = File('${folder.path}/a-check.sqlite')..writeAsBytesSync(bytes);
-        return FinanceDatabase(NativeDatabase(file));
+        return FinanceDatabase(throwawayDatabase(file));
       },
       snapshotLocal: () async => throw "no upload expected",
     );

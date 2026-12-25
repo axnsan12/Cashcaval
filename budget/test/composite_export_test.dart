@@ -6,12 +6,12 @@ import 'package:budget/struct/compositeExport.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import 'helpers/schema_helpers.dart';
+import 'helpers/throwaway_database.dart';
 import 'helpers/widget_harness.dart';
 
 void main() {
@@ -32,7 +32,7 @@ void main() {
   tearDown(() => folder.deleteSync(recursive: true));
 
   Future<FinanceDatabase> seeded(String path) async {
-    FinanceDatabase db = FinanceDatabase(NativeDatabase(File(path)));
+    FinanceDatabase db = FinanceDatabase(throwawayDatabase(File(path)));
     global.database = db;
     for (String w in ["card", "pending"]) {
       await db.into(db.wallets).insert(WalletsCompanion.insert(
