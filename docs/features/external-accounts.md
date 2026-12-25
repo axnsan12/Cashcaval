@@ -720,7 +720,8 @@ version and Cashcaval's version. It lives in `scan_diagnostics/` in the app's su
 one JSON file each, capped at 80 snapshots and 3 MB and deleted after 5 days. The latest three
 sessions are kept; a fourth scan deletes the oldest. A session flagged as "didn't parse properly" stays
 past both limits. When all sessions together take up more than 20 MB, the oldest go, the flagged ones
-last, but never the latest scan. Android's backup rules
+last, but never the latest scan. This cleanup runs after a scan, when the list of recordings opens and when
+the app starts, and also deletes what a save that was cut short left behind. Android's backup rules
 (`data_extraction_rules.xml`, and `backup_rules.xml` up to Android 11) leave out `scan_diagnostics/` and
 the notification diagnostics in `diagnostics/`, both from the cloud backup and from the transfer to a new
 phone. "Scan diagnostics" (from the scan source page and from the preview)

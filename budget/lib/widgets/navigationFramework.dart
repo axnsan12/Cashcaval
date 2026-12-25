@@ -31,6 +31,7 @@ import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
 import 'package:budget/pages/walletDetailsPage.dart';
 import 'package:budget/pages/creditDebtTransactionsPage.dart';
 import 'package:budget/struct/exchangeRateUpdates.dart';
+import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/pages/tagsFromNotesPage.dart'
     show offerNotesAfterUpgrade;
@@ -535,6 +536,8 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       runQuickActionsPayLoads(context);
       // Cashcaval: offers a receipt photo that came in after Android had ended the app.
       offerLostReceiptPhotos();
+      // Cashcaval: deletes old scan recordings, and the files of a save that was cut short.
+      cleanUpScanRecordings();
       // Cashcaval: asks about new bank rows once the startup dialogs above had their turn.
       newRowPrompts.homeIsReady();
       initializeLocalizedMonthNames();

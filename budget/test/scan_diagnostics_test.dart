@@ -219,6 +219,68 @@ void main() {
       expect(await listWithin(1), ["s3"]);
     });
 
+    test("deletes the files of recordings that were never finished", () async {
+      ScanDiagnosticsStore st = store();
+      await save(st, "whole", DateTime.now());
+      await save(st, "cut", DateTime.now().subtract(const Duration(minutes: 1)));
+      File file(String name) => File("${dir.path}/$name");
+      // The app was stopped before the entry of the list was written, while it was written, or while the
+      // recording itself was written.
+      await file("whole.json").copy(file("alone.json").path);
+      await file("cut.meta.json").writeAsString('{"id": "cu');
+      await file("half.json.tmp").writeAsString('{"format": 1, "ev');
+      expect((await st.list()).map((m) => m.id), ["whole"]);
+      expect({for (FileSystemEntity e in dir.listSync()) e.uri.pathSegments.last}, {"whole.json", "whole.meta.json"});
+      expect(await st.read("whole"), isNotNull);
+    });
+
+    test("leaves a recording alone while it is being written", () async {
+      List<Future> work = [];
+      for (int i = 0; i < 3; i++) {
+        work.add(save(store(), "s$i", DateTime.now().subtract(Duration(minutes: 3 - i))));
+        for (int j = 0; j < 20; j++) {
+          work.add(store().list());
+        }
+      }
+      await Future.wait(work);
+      expect((await store().list()).map((m) => m.id), ["s2", "s1", "s0"]);
+      for (int i = 0; i < 3; i++) {
+        expect(await store().read("s$i"), isNotNull);
+      }
+    });
+
+    test("a mark and an event that arrive together are both kept", () async {
+      ScanDiagnosticsStore st = store();
+      await save(st, "a", DateTime.now());
+      await Future.wait([
+        st.flag("a", true),
+        store().appendEvent("a", "gemini", {"attempt": 1, "passed": false}, templateFailed: true),
+        store().list(),
+      ]);
+      ScanSessionMeta meta = (await st.list()).single;
+      expect(meta.flagged, true);
+      expect(meta.verdict, ScanSessionVerdict.templateFailed);
+      Map<String, Object?> session = (await st.read("a"))!;
+      expect(session["flagged"], true);
+      expect(((session["events"] as List).last as Map)["type"], "gemini");
+    });
+
+    test("a deleted recording stays deleted when it was just marked", () async {
+      ScanDiagnosticsStore st = store();
+      await save(st, "a", DateTime.now());
+      await Future.wait([st.flag("a", true), st.delete("a")]);
+      expect(dir.listSync(), isEmpty);
+    });
+
+    test("the cleanup at startup deletes leftovers and old recordings", () async {
+      await save(store(), "a", DateTime.now().subtract(const Duration(days: 1)));
+      File("${dir.path}/alone.json").writeAsStringSync("{}");
+      openScanDiagnosticsStore = () async => store(now: DateTime.now().add(const Duration(days: 10)));
+      addTearDown(() => openScanDiagnosticsStore = ScanDiagnosticsStore.open);
+      await cleanUpScanRecordings();
+      expect(dir.listSync(), isEmpty);
+    });
+
     test("flags a session and clears everything", () async {
       ScanDiagnosticsStore st = store();
       await save(st, "a", DateTime.now());

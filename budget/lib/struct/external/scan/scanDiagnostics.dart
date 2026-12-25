@@ -345,7 +345,8 @@ class ScanDiagnosticsRecorder extends ScanTrace {
 }
 
 // Stores finished sessions in a directory: `<id>.json` for the session and `<id>.meta.json` for
-// what the list shows, so the list does not read the trees.
+// what the list shows, so the list does not read the trees. A session without a readable entry for the list
+// is what an app that was stopped in the middle of a save leaves behind. The cleanup deletes it.
 class ScanDiagnosticsStore {
   ScanDiagnosticsStore(this.directory, {this.limits = const ScanDiagnosticsLimits(), DateTime Function()? now})
       : _now = now ?? DateTime.now;
@@ -363,36 +364,44 @@ class ScanDiagnosticsStore {
   File _session(String id) => File("${directory.path}/$id.json");
   File _meta(String id) => File("${directory.path}/$id.meta.json");
 
+  // The last change queued for each directory. Several stores can be open on the same one.
+  static final Map<String, Future<void>> _changes = {};
+
+  // Runs `change` once the earlier changes to the directory are done, so the cleanup never meets a session
+  // that is half written.
+  Future<T> _inTurn<T>(Future<T> Function() change) {
+    Future<T> result = (_changes[directory.path] ?? Future<void>.value()).then((_) => change());
+    _changes[directory.path] = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
+  // Replaces the whole file at once, so a write that the system stops leaves the old content.
+  Future<void> _write(File file, String text) async {
+    File part = File("${file.path}.tmp");
+    await part.writeAsString(text, flush: true);
+    await part.rename(file.path);
+  }
+
   // Saves a finished session and applies the limits. Never throws: a full disk loses the
   // diagnostics, not the scan.
   Future<void> save(ScanDiagnosticsRecorder recorder, ScanOutcome outcome, {bool flagged = false}) async {
     if (kIsWeb) return;
     try {
-      await directory.create(recursive: true);
-      String json = jsonEncode(recorder.toJson(outcome, flagged: flagged));
-      await _session(recorder.id).writeAsString(json, flush: true);
-      ScanSessionMeta meta = recorder.meta(outcome, flagged: flagged).copyWith(sizeBytes: json.length);
-      await _meta(recorder.id).writeAsString(jsonEncode(meta.toJson()), flush: true);
-      await prune();
+      await _inTurn(() async {
+        await directory.create(recursive: true);
+        String json = jsonEncode(recorder.toJson(outcome, flagged: flagged));
+        await _write(_session(recorder.id), json);
+        ScanSessionMeta meta = recorder.meta(outcome, flagged: flagged).copyWith(sizeBytes: json.length);
+        await _write(_meta(recorder.id), jsonEncode(meta.toJson()));
+        await _prune();
+      });
     } catch (e) {
       debugPrint("Scan diagnostics: $e");
     }
   }
 
-  // Lists the stored sessions, the newest first. Deletes the ones past their age first.
-  Future<List<ScanSessionMeta>> list() async {
-    if (!await directory.exists()) return [];
-    await prune();
-    List<ScanSessionMeta> out = [];
-    await for (FileSystemEntity entity in directory.list()) {
-      if (entity is! File || !entity.path.endsWith(".meta.json")) continue;
-      try {
-        out.add(ScanSessionMeta.fromJson(jsonDecode(await entity.readAsString()) as Map));
-      } catch (_) {}
-    }
-    out.sort((a, b) => b.startedAt.compareTo(a.startedAt));
-    return out;
-  }
+  // Lists the stored sessions, the newest first, after applying the limits.
+  Future<List<ScanSessionMeta>> list() => _inTurn(_prune);
 
   // Returns a session's full JSON, or null when it is gone or its file is cut off, as after a write that
   // the system stopped.
@@ -407,73 +416,88 @@ class ScanDiagnosticsStore {
   }
 
   // Marks a session as one that did not parse properly, or clears the mark.
-  Future<void> flag(String id, bool flagged) async {
-    Map<String, Object?>? session = await read(id);
-    if (session == null) return;
-    session["flagged"] = flagged;
-    await _session(id).writeAsString(jsonEncode(session), flush: true);
-    File meta = _meta(id);
-    if (await meta.exists()) {
-      ScanSessionMeta m = ScanSessionMeta.fromJson(jsonDecode(await meta.readAsString()) as Map);
-      await meta.writeAsString(jsonEncode(m.copyWith(flagged: flagged).toJson()), flush: true);
-    }
-  }
+  Future<void> flag(String id, bool flagged) => _inTurn(() async {
+        Map<String, Object?>? session = await read(id);
+        if (session == null) return;
+        session["flagged"] = flagged;
+        await _write(_session(id), jsonEncode(session));
+        File meta = _meta(id);
+        if (await meta.exists()) {
+          ScanSessionMeta m = ScanSessionMeta.fromJson(jsonDecode(await meta.readAsString()) as Map);
+          await _write(meta, jsonEncode(m.copyWith(flagged: flagged).toJson()));
+        }
+      });
 
   // Adds an event to a stored session: what happened after the scan ended, such as a Gemini
   // template attempt.
   Future<void> appendEvent(String id, String type, Map<String, Object?> data, {bool templateFailed = false}) async {
     try {
-      Map<String, Object?>? session = await read(id);
-      if (session == null) return;
-      List events = (session["events"] as List?) ?? [];
-      DateTime started = DateTime.parse(session["startedAt"] as String);
-      events.add({"t": _now().difference(started).inMilliseconds, "type": type, "data": data});
-      session["events"] = events;
-      if (templateFailed) session["verdict"] = ScanSessionVerdict.templateFailed.name;
-      String json = jsonEncode(session);
-      await _session(id).writeAsString(json, flush: true);
-      File meta = _meta(id);
-      if (await meta.exists()) {
-        ScanSessionMeta m = ScanSessionMeta.fromJson(jsonDecode(await meta.readAsString()) as Map);
-        Map<String, Object?> updated = {
-          ...m.copyWith(sizeBytes: json.length).toJson(),
-          if (templateFailed) "verdict": ScanSessionVerdict.templateFailed.name,
-        };
-        await meta.writeAsString(jsonEncode(updated), flush: true);
-      }
+      await _inTurn(() async {
+        Map<String, Object?>? session = await read(id);
+        if (session == null) return;
+        List events = (session["events"] as List?) ?? [];
+        DateTime started = DateTime.parse(session["startedAt"] as String);
+        events.add({"t": _now().difference(started).inMilliseconds, "type": type, "data": data});
+        session["events"] = events;
+        if (templateFailed) session["verdict"] = ScanSessionVerdict.templateFailed.name;
+        String json = jsonEncode(session);
+        await _write(_session(id), json);
+        File meta = _meta(id);
+        if (await meta.exists()) {
+          ScanSessionMeta m = ScanSessionMeta.fromJson(jsonDecode(await meta.readAsString()) as Map);
+          Map<String, Object?> updated = {
+            ...m.copyWith(sizeBytes: json.length).toJson(),
+            if (templateFailed) "verdict": ScanSessionVerdict.templateFailed.name,
+          };
+          await _write(meta, jsonEncode(updated));
+        }
+      });
     } catch (e) {
       debugPrint("Scan diagnostics: $e");
     }
   }
 
-  Future<void> delete(String id) async {
+  Future<void> delete(String id) => _inTurn(() => _delete(id));
+
+  // The session goes first, so a stop in between leaves an entry of the list that can be deleted again.
+  Future<void> _delete(String id) async {
     for (File file in [_session(id), _meta(id)]) {
       if (await file.exists()) await file.delete();
     }
   }
 
   // Deletes every stored session.
-  Future<void> clear() async {
-    if (!await directory.exists()) return;
-    await for (FileSystemEntity entity in directory.list()) {
-      if (entity is File) await entity.delete();
-    }
-  }
+  Future<void> clear() => _inTurn(() async {
+        if (!await directory.exists()) return;
+        await for (FileSystemEntity entity in directory.list()) {
+          if (entity is File) await entity.delete();
+        }
+      });
 
-  // Applies the limits. Sessions past the age or the count go, unless the user marked them. When the rest is
-  // larger than the total size, the oldest go until it fits, the marked ones last. The latest session always
-  // stays.
-  Future<void> prune() async {
-    if (!await directory.exists()) return;
+  // Applies the limits and deletes the files that belong to no session of the list.
+  Future<void> prune() => _inTurn(_prune);
+
+  // Sessions past the age or the count go, unless the user marked them. When the rest is larger than the total
+  // size, the oldest go until it fits, the marked ones last. The latest session always stays. Returns the
+  // sessions that are left, the newest first.
+  Future<List<ScanSessionMeta>> _prune() async {
+    if (!await directory.exists()) return [];
+    List<File> files = [
+      await for (FileSystemEntity entity in directory.list())
+        if (entity is File) entity,
+    ];
     List<ScanSessionMeta> metas = [];
-    await for (FileSystemEntity entity in directory.list()) {
-      if (entity is! File) continue;
-      if (!entity.path.endsWith(".meta.json")) continue;
+    for (File file in files) {
+      if (!file.path.endsWith(".meta.json")) continue;
       try {
-        metas.add(ScanSessionMeta.fromJson(jsonDecode(await entity.readAsString()) as Map));
-      } catch (_) {
-        await entity.delete();
-      }
+        metas.add(ScanSessionMeta.fromJson(jsonDecode(await file.readAsString()) as Map));
+      } catch (_) {}
+    }
+    Set<String> listed = {
+      for (ScanSessionMeta m in metas) ...["${m.id}.json", "${m.id}.meta.json"],
+    };
+    for (File file in files) {
+      if (!listed.contains(file.uri.pathSegments.last)) await file.delete();
     }
     DateTime cutoff = _now().subtract(limits.maxAge);
     // Newest first.
@@ -483,7 +507,7 @@ class ScanDiagnosticsStore {
       if (m.flagged || (kept.length < limits.maxSessions && !m.startedAt.isBefore(cutoff))) {
         kept.add(m);
       } else {
-        await delete(m.id);
+        await _delete(m.id);
       }
     }
     int total = kept.fold(0, (sum, m) => sum + m.sizeBytes);
@@ -491,8 +515,10 @@ class ScanDiagnosticsStore {
     for (ScanSessionMeta m in [...oldestFirst.where((m) => !m.flagged), ...oldestFirst.where((m) => m.flagged)]) {
       if (total <= limits.maxTotalBytes) break;
       total -= m.sizeBytes;
-      await delete(m.id);
+      kept.remove(m);
+      await _delete(m.id);
     }
+    return kept;
   }
 }
 
@@ -576,3 +602,14 @@ Map<String, int> scanScreenVerdictCounts(Map<String, Object?> session) {
 
 // Opens the store the app uses. Tests replace it with one in a temporary directory.
 Future<ScanDiagnosticsStore> Function() openScanDiagnosticsStore = ScanDiagnosticsStore.open;
+
+// Deletes the recordings and leftover files that the store no longer keeps. The app calls it at startup,
+// because the limits otherwise apply only when a scan ends or the list of recordings opens.
+Future<void> cleanUpScanRecordings() async {
+  if (kIsWeb) return;
+  try {
+    await (await openScanDiagnosticsStore()).prune();
+  } catch (e) {
+    debugPrint("Scan diagnostics: $e");
+  }
+}
