@@ -9,6 +9,7 @@ import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/decisions.dart' show markedVoid;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show markPaidDays;
+import 'package:budget/struct/external/merge.dart' show softAmountTolerance;
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/settingsTables.dart' show dayOf;
@@ -567,6 +568,10 @@ class BalanceReconciler {
   int minorOf(double value) => (value * _scale).round();
   double ofMinor(int value) => value / _scale;
 
+  // How far the amount of a row may be off, because it is converted at the day's rate.
+  int toleranceOf(ExternalRowInput x) =>
+      x.estimated ? (minorOf(x.estimate!).abs() * softAmountTolerance).floor() : 0;
+
   // The balance lines, with the sums that the balance card shows.
   late final BalanceLines lines = balanceLinesOf(this);
 
@@ -660,7 +665,7 @@ class BalanceReconciler {
   // a later statement, or a payment not booked by then when `b` holds booked payments only. A payment
   // that only notifications or the user reported counts as booked once its posting delay has passed.
   bool _notYetIn(BalanceRowInput b, ExternalRowInput x) =>
-      b.key != input.closing && x.counts && !x.eventDate.isAfter(b.time) && notBookedBy(b, x);
+      b.key != input.closing && !x.voided && !x.eventDate.isAfter(b.time) && notBookedBy(b, x);
 
   // Whether `b` leaves out `x`, which happened by `b`'s day, because the bank hadn't booked it then.
   bool notBookedBy(BalanceRowInput b, ExternalRowInput x) => notBookedOn(
@@ -809,8 +814,9 @@ class BalanceReconciler {
     int difference = minorOf(bank - cashcaval);
     if (none(difference)) return result(BalanceCheckKind.ok);
 
-    bool counted(ExternalRowInput x) =>
-        x.counts && !x.eventDate.isAfter(comparedAt) && (carried || !_notYetIn(b, x));
+    bool within(ExternalRowInput x) =>
+        !x.voided && !x.eventDate.isAfter(comparedAt) && (carried || !_notYetIn(b, x));
+    bool counted(ExternalRowInput x) => x.counts && within(x);
 
     // The recent bank rows that nothing links. A past stretch has none: nothing is still on its way.
     DateTime recentFrom = comparedAt.subtract(balanceRecentWindow);
@@ -841,6 +847,7 @@ class BalanceReconciler {
     Set<String> leftOutEntries = carried ? const {} : _leftOutOf(b).$1;
     List<BalanceCandidate> candidates = _candidates(
       counted: counted,
+      within: within,
       inWindow: inWindow,
       until: comparedAt,
       leftOutEntries: leftOutEntries,
@@ -901,13 +908,14 @@ class BalanceReconciler {
   }
 
   // Walks back day by day from the day before `b`'s, taking out of `b` the payments it holds that
-  // were posted after each day, and returns the end of the latest day on which both sides agree.
+  // were posted after each day, and returns the end of the latest day on which both sides agree. It goes no
+  // further back than a payment whose worth isn't known.
   DateTime? _walkBack(BalanceRowInput b, BalancePoint at) {
     bool byEvent = shown.includesPending(b);
     DateTime posted(ExternalRowInput x) => byEvent ? x.eventDate : (x.bookingDate ?? x.eventDate);
     List<ExternalRowInput> held = [
       for (ExternalRowInput x in input.externals)
-        if (x.counts && !x.eventDate.isAfter(b.time) && !_notYetIn(b, x)) x,
+        if (!x.voided && !x.eventDate.isAfter(b.time) && !_notYetIn(b, x)) x,
     ]..sort((x, y) => posted(y).compareTo(posted(x)));
     var (entries, _) = _leftOutOf(b);
     List<CashcavalRowInput> leftOutRows = [
@@ -918,11 +926,14 @@ class BalanceReconciler {
     DateTime stop = firstDay;
     DateTime day = _addDays(_day(b.time), -1);
     double removed = 0;
+    int tolerance = 0;
     int next = 0;
     while (!day.isBefore(stop)) {
       DateTime end = endOfDay(day);
       while (next < held.length && posted(held[next]).isAfter(end)) {
-        removed += held[next].amount!;
+        if (held[next].sumAmount == null) return null;
+        removed += held[next].sumAmount!;
+        tolerance += toleranceOf(held[next]);
         next++;
       }
       double leftOut = 0;
@@ -930,7 +941,8 @@ class BalanceReconciler {
         if (k.date.isAfter(end)) break;
         leftOut += k.amount;
       }
-      if (minorOf((at.bank - removed) - (cashcavalAt(end) - leftOut)) == 0) return end;
+      int difference = minorOf((at.bank - removed) - (cashcavalAt(end) - leftOut));
+      if (difference.abs() <= tolerance) return end;
       day = _addDays(day, -1);
     }
     return null;
@@ -941,6 +953,7 @@ class BalanceReconciler {
 
   List<BalanceCandidate> _candidates({
     required bool Function(ExternalRowInput x) counted,
+    required bool Function(ExternalRowInput x) within,
     required bool Function(DateTime d) inWindow,
     required DateTime until,
     required Set<String> leftOutEntries,
@@ -1009,7 +1022,9 @@ class BalanceReconciler {
     _linked.forEach((entryKey, links) {
       if (leftOutEntries.contains(entryKey)) return;
       if (links.every((x) => lines.beforeSlate.contains(x.key))) return;
-      List<ExternalRowInput> xs = [for (ExternalRowInput x in links) if (counted(x)) x];
+      List<ExternalRowInput> xs = [for (ExternalRowInput x in links) if (within(x)) x];
+      // Nothing compares with a row whose worth isn't known.
+      if (xs.any((x) => x.sumAmount == null)) return;
       List<CashcavalRowInput> rows = [
         for (CashcavalRowInput k in _entries[entryKey] ?? const <CashcavalRowInput>[])
           if (k.paid && !k.date.isAfter(until)) k,
@@ -1019,10 +1034,10 @@ class BalanceReconciler {
         for (CashcavalRowInput k in rows) k.date,
       ];
       if (!dates.any(inWindow)) return;
-      double bankAmount = xs.fold(0, (sum, x) => sum + x.amount!);
+      double bankAmount = xs.fold(0, (sum, x) => sum + x.sumAmount!);
       double cashcavalAmount = rows.fold(0, (sum, k) => sum + k.amount);
       int minor = minorOf(bankAmount) - minorOf(cashcavalAmount);
-      if (minor == 0) return;
+      if (minor.abs() <= xs.fold<int>(0, (sum, x) => sum + toleranceOf(x))) return;
       // A bank row linked to a recurring entry that isn't marked paid: marking it paid.
       CashcavalRowInput? unpaid = rows.isNotEmpty
           ? null
@@ -1270,7 +1285,7 @@ Future<BalanceCheckData> loadBalanceCheck(
         pendingKey: decisionSettles(state.decisions[x.externalTransactionPk])
             ? null
             : _pendingKeyOf(state.matches[x.externalTransactionPk]),
-        estimate: x.amount == null ? _estimateOf(x, account.currency) : null,
+        estimate: x.amount == null ? estimateOf(x, account.currency) : null,
         timeKnown: x.eventTimeKnown,
         dateFromBooking: datedByBooking.contains(x.externalTransactionPk),
       ),
@@ -1349,7 +1364,7 @@ String? _pendingKeyOf(ExternalMatch? match) => match?.kind == ExternalMatchKind.
 
 // Returns what an amount in another currency is worth in `currency` at the rate of the payment's day, or
 // null without a rate for both currencies.
-double? _estimateOf(ExternalTransaction x, String currency) {
+double? estimateOf(ExternalTransaction x, String currency) {
   String from = (x.originalCurrency ?? "").trim().toLowerCase();
   String to = currency.toLowerCase();
   if (x.originalAmount == null || from == "") return null;

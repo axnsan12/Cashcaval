@@ -299,7 +299,7 @@ class _NewRowDetails extends StatelessWidget {
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
             headers: ["amount".tr(), "title".tr(), "date".tr()],
             firstEntry: [
-              externalAmountText(context, ask.draft.amount, account: ask.account),
+              externalWorthText(context, ask.row, ask.draft.amount, account: ask.account),
               externalTransactionName(ask.row),
               externalDateText(ask.row.eventDate, timeKnown: ask.row.eventTimeKnown),
             ],

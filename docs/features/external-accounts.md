@@ -869,8 +869,17 @@ the row to another entry, adds it or ignores it. Kinds:
 | Refund or cashback (needs linked transactions, §9) | "+49.00 GadgetHub looks like a refund of −249.00 on Nov 20" | Add as refund (Add as cashback when the row's kind hint says cashback) |
 
 **Unmatched** (EA-25): external transactions with no candidate. One whose amount in the account's currency
-isn't known yet shows the amount that its source stated, "−12.00 EUR", like everywhere else. A tap opens the
-row actions sheet, which offers:
+isn't known yet shows the amount that its source stated, "−12.00 EUR", like everywhere else. Add, Split,
+Transfer and Refund then start from what it is worth at the rate of the payment's day, as the balance check
+does (§7.9.1), and the add page marks it: "−12.00 EUR · ≈ −59.62 RON". When the bank's own amount arrives and
+differs, the queue shows "Amounts differ" with Use Bank Amount. Nothing adds such a row without the user, and
+without an exchange rate Cashcaval says so and adds nothing.
+
+A payment added like this can end up twice. When the bank lists it without the original amount and more than 3 %
+off the estimate, the two rows don't merge (§7.2.1), and the bank's row waits under Unmatched. Adding that one too
+counts the payment twice. "Merge with…" on the first row, once it shows "Not on the statements", joins them.
+
+A tap on a row under Unmatched opens the row actions sheet, which offers:
 
 - Add: opens the prefilled add page (EA-26).
 - Link to existing…: Cashcaval entries (transactions and composites) of this account within 30 days,
@@ -955,7 +964,7 @@ the transfer's title and note.
 
 | Conflict | Meaning | Actions |
 |---|---|---|
-| Amounts differ | A linked pair whose amounts no longer agree: FX settlement, a tip, an edit | Use bank amount; Keep mine (stored as an accepted difference); Unlink |
+| Amounts differ | A linked pair whose amounts no longer agree: FX settlement, a tip, an edit | Use bank amount, which takes along the other leg of a transfer in the same currency, unless a bank row of its own accounts for that leg; Keep mine (stored as an accepted difference); Unlink |
 | Not confirmed by the bank, or Not on the statements | A transaction that only notifications, scans or the user reported, which no complete source confirmed, although complete sources now cover its whole posting window: the payment day plus the account's posting delay (§7.7). The title names the source that covers it | Merge with… a booked row; Delete (§5.11); Keep |
 | Sources disagree | Two source rows of one external transaction differ beyond rounding. Booked data wins | Dismiss; Split sources |
 | Cashcaval transaction deleted | The linked entry is gone: a deleted transaction or composite | Add again; Link to another; Ignore |
@@ -2968,6 +2977,9 @@ voided and has an amount:
 
 A sum that holds "≈" amounts shows "≈" too, and matches when it is within 3 % of those amounts, the
 tolerance of a soft merge (§7.2.1). Any other sum matches when it agrees to the minor unit.
+
+The search for an explanation and for the last match (§7.5.2) takes the amount of a linked row from the same table,
+with the same tolerance. A row without a known rate is no candidate, and the walk back stops at it.
 
 #### 7.9.2 Which rows a balance holds
 

@@ -3560,5 +3560,6 @@
   "balance-delete-title": "Delete this balance?",
   "review-link-subtitle-by-date": "{}, within 30 days, nearest date first",
   "statement-preview-deleted-reason": "Only earlier statements listed them",
-  "statement-preview-changed-reason": "This statement no longer lists them"
+  "statement-preview-changed-reason": "This statement no longer lists them",
+  "review-no-rate": "No exchange rate for {}"
 }

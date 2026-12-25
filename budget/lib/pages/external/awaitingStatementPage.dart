@@ -195,7 +195,6 @@ class _AwaitingRow extends StatelessWidget {
     } else if (x.bookingDate != null) {
       state = "balance-awaiting-posted".tr(args: [balanceDayText(x.bookingDate!)]);
     }
-    double value = x.amount ?? 0;
     return Tappable(
       key: ValueKey("balance-awaiting-" + x.externalTransactionPk),
       color: Colors.transparent,
@@ -231,14 +230,12 @@ class _AwaitingRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               TextFont(
-                text: x.amount == null ? "–" : externalAmountText(context, value, account: account),
+                text: externalRowAmountText(context, x, account: account),
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
                 maxLines: 2,
                 textAlign: TextAlign.end,
-                textColor: value < 0
-                    ? getColor(context, "expenseAmount")
-                    : getColor(context, "incomeAmount"),
+                textColor: externalRowAmountColor(context, x),
               ),
               if (state != null)
                 TextFont(

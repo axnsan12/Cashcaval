@@ -3560,5 +3560,6 @@
   "balance-delete-title": "Ștergi acest sold?",
   "review-link-subtitle-by-date": "{}, în 30 de zile, cea mai apropiată dată întâi",
   "statement-preview-deleted-reason": "Doar extrase anterioare le conțineau",
-  "statement-preview-changed-reason": "Acest extras nu le mai conține"
+  "statement-preview-changed-reason": "Acest extras nu le mai conține",
+  "review-no-rate": "Nu există curs de schimb pentru {}"
 }

@@ -118,6 +118,12 @@ void reviewSnackbar(
   );
 }
 
+// Says that Cashcaval can't tell what bank rows in these currencies are worth.
+void _sayNoRate(Set<String> currencies) => reviewSnackbar(
+      "review-no-rate".tr(args: [currencies.map((c) => c.toUpperCase()).join(", ")]),
+      icon: externalIcon(Icons.currency_exchange_outlined, Icons.currency_exchange_rounded),
+    );
+
 // Runs an action, and shows its error in a snackbar when it fails.
 Future<void> runReviewAction(Future<void> Function() action) async {
   try {
@@ -144,7 +150,7 @@ Future<MainAndSubcategory> pickReviewCategory(
   setSelectedCategory: (_) {},
   selectedSubCategory: null,
   setSelectedSubCategory: (_) {},
-  selectedIncomeInitial: (x.amount ?? 0) > 0,
+  selectedIncomeInitial: cameIn([x]) ?? false,
   subtitle: reviewRowTitle(context, x, account),
 );
 
@@ -301,7 +307,12 @@ Future<int> reviewAddSeveral(
 ) async {
   int added = 0;
   List<NewRowAsk> unknown = [];
+  Set<String> withoutRate = {};
   for ((ExternalTransaction, ExternalAccount) row in rows) {
+    if (await worthOf(database, row.$1, row.$2) == null) {
+      withoutRate.add(row.$1.originalCurrency ?? "");
+      continue;
+    }
     ExternalDraft? draft = await draftFromExternal(
       database,
       row.$1.externalTransactionPk,
@@ -352,6 +363,7 @@ Future<int> reviewAddSeveral(
       icon: externalIcon(Icons.add_circle_outline, Icons.add_circle_rounded),
     );
   }
+  if (withoutRate.isNotEmpty) _sayNoRate(withoutRate);
   return added;
 }
 
@@ -779,7 +791,7 @@ Future<Object?> _otherLegAmount(
     title: "review-other-amount".tr(args: [other.name]),
   );
   if (amount == null) return false;
-  return (x.amount ?? 0) > 0 ? -amount.abs() : amount.abs();
+  return cameIn([x]) ?? false ? -amount.abs() : amount.abs();
 }
 
 // Records a bank row as a transfer with another Cashcaval account the user picks.
@@ -1017,7 +1029,7 @@ Future<bool> _addRefund(
 }
 
 // Money back for several items of one receipt: a receipt with a linked item for each, whose total
-// is the bank amount.
+// is what the bank row is worth.
 Future<bool> _refundSeveral(
   BuildContext context,
   ExternalTransaction x,
@@ -1033,7 +1045,7 @@ Future<bool> _refundSeveral(
   );
   draft.walletPk = account.walletFk;
   draft.date = paymentTimeOf(x);
-  draft.total = x.amount;
+  draft.total = await worthOf(database, x, account);
   draft.source = CompositeSource.external;
   if (!context.mounted) return false;
   return _openCompositeFor(context, x, draft);
@@ -1256,6 +1268,19 @@ Future<void> runReviewRowAction(
   ExternalTransaction x,
   ExternalAccount account,
 ) async {
+  const Set<ReviewRowAction> adding = {
+    ReviewRowAction.settleUp,
+    ReviewRowAction.sharedExpense,
+    ReviewRowAction.add,
+    ReviewRowAction.transfer,
+    ReviewRowAction.split,
+    ReviewRowAction.refund,
+  };
+  if (adding.contains(action) && await worthOf(database, x, account) == null) {
+    _sayNoRate({x.originalCurrency ?? ""});
+    return;
+  }
+  if (!context.mounted) return;
   switch (action) {
     case ReviewRowAction.settleUp:
       await reviewSettleUp(context, x, account);
@@ -1301,7 +1326,7 @@ class ReviewRowActionsSheet extends StatelessWidget {
     AllWallets wallets = Provider.of<AllWallets>(context);
     String walletName = wallets.indexedByPk[account.walletFk]?.name ?? "";
     String? pending = pendingReimbursementsWalletName(context);
-    bool credit = (x.amount ?? 0) > 0;
+    bool credit = cameIn([x]) ?? false;
     void pick(ReviewRowAction action) => popRoute(context, action);
     String settleUpDescription = pending == null
         ? "review-settle-up-description".tr()

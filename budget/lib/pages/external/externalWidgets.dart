@@ -276,6 +276,19 @@ String externalRowAmountText(
       (double amount, String currency) => externalOriginalAmountText(context, amount, currency),
     };
 
+// Formats what a bank row is worth to a new transaction: "−84.00 RON", or "−12.00 EUR · ≈ −59.62 RON" when
+// `amount` is an estimate.
+String externalWorthText(
+  BuildContext context,
+  ExternalTransaction x,
+  double amount, {
+  required ExternalAccount account,
+}) =>
+    [
+      externalRowAmountText(context, x, account: account),
+      if (x.amount == null) "≈\u00a0" + externalAmountText(context, amount, account: account),
+    ].join(" · ");
+
 // The colour of a bank row's amount: money that went out, or came in.
 Color externalRowAmountColor(BuildContext context, ExternalTransaction x) => getColor(
       context,

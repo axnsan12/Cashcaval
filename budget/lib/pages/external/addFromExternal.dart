@@ -1,3 +1,4 @@
+import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
@@ -164,7 +165,7 @@ class ExternalAddBanner extends StatelessWidget {
     ).indexedByPk[source.account.walletFk]?.name;
     String line = [
       externalDateText(x.eventDate, timeKnown: x.eventTimeKnown),
-      externalAmountText(context, source.draft.amount, account: source.account),
+      externalWorthText(context, x, source.draft.amount, account: source.account),
     ].join(" · ");
     return Padding(
       key: const ValueKey("external-add-banner"),
@@ -206,12 +207,21 @@ class ExternalAddBanner extends StatelessWidget {
                     maxLines: 4,
                     richTextSpan: [
                       TextSpan(
-                        text: "external-add-from".tr(
-                          args: [source.account.name],
+                        style: TextStyle(
+                          color: getColor(context, "black"),
+                          fontFamily: textFontFamily(),
+                          fontFamilyFallback: ['Inter'],
                         ),
-                        style: TextStyle(fontWeight: FontWeight.bold),
+                        children: [
+                          TextSpan(
+                            text: "external-add-from".tr(
+                              args: [source.account.name],
+                            ),
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          TextSpan(text: " · " + line),
+                        ],
                       ),
-                      TextSpan(text: " · " + line),
                     ],
                   ),
                   if (source.rawText.isNotEmpty)

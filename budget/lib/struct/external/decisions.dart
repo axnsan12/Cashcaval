@@ -1,9 +1,11 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/compositeCategory.dart' show existingCategory;
-import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, combineIntoComposite;
+import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, entryRefOf, combineIntoComposite;
 import 'package:budget/struct/external/externalImporter.dart' show ExternalImporter;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matchRunner.dart';
+import 'package:budget/struct/external/reconcile.dart' show estimateOf;
 import 'package:budget/struct/external/statementRates.dart';
 import 'package:budget/struct/transactionLinks.dart' show addAsRefund;
 import 'package:drift/drift.dart';
@@ -223,22 +225,41 @@ Future<void> dismissConflict(
 bool conflictDismissed(ExternalMatchDecision? decision, ExternalConflict conflict) =>
     ((decision?.dismissedConflicts ?? 0) & (1 << conflict.index)) != 0;
 
-// Sets the linked transaction's amount to the bank's ("Use bank amount"). Composites keep theirs:
-// the user edits a composite's items.
+// Sets the linked transaction's amount to the bank's ("Use bank amount"), and the other leg of a transfer with
+// it. Composites keep theirs: the user edits a composite's items.
 Future<bool> useBankAmount(FinanceDatabase db, String externalTransactionPk) async {
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);
   EffectiveLink? link = await linkOf(db, externalTransactionPk);
   if (x.amount == null || link?.ref.transactionPk == null) return false;
   Transaction? t = await db.tryGetTransactionFromPk(link!.ref.transactionPk!);
   if (t == null) return false;
+  Transaction? leg = await _mirroredLeg(db, t);
   await db.createOrUpdateTransaction(
     t.copyWith(amount: x.amount!, income: x.amount! > 0, dateTimeModified: Value(DateTime.now())),
     originalTransaction: t,
   );
+  if (leg != null) {
+    await db.createOrUpdateTransaction(
+      leg.copyWith(
+          amount: -x.amount!, income: x.amount! < 0, dateTimeModified: Value(DateTime.now())),
+      originalTransaction: leg,
+    );
+  }
   if (link.origin == LinkOrigin.automatic) {
     await _writeDecision(db, x, kind: ExternalDecisionKind.confirmed, entryRef: Value(link.ref));
   }
   return true;
+}
+
+// Returns the other leg of a transfer when it has the same amount in the same currency, so it has to follow a
+// change. Null for one that a bank row of its own accounts for, and for a transaction that is no transfer.
+Future<Transaction?> _mirroredLeg(FinanceDatabase db, Transaction t) async {
+  Transaction? leg =
+      t.categoryFk == "0" ? await db.getCloselyRelatedBalanceCorrectionTransaction(t) : null;
+  if (leg == null || (leg.amount + t.amount).abs() >= 0.005) return null;
+  String? currency = (await db.getWalletInstanceOrNull(t.walletFk))?.currency;
+  if (currency != (await db.getWalletInstanceOrNull(leg.walletFk))?.currency) return null;
+  return (await linkedEntryKeys(db)).contains(entryKey(entryRefOf(leg))) ? null : leg;
 }
 
 Future<String> _insertTransaction(FinanceDatabase db, Transaction draft) async {
@@ -258,6 +279,15 @@ Future<String?> categoryForTitle(FinanceDatabase db, String title) async {
   return match?.categoryFk;
 }
 
+// Returns what an external transaction is worth in its account's currency: its amount, or the original one at
+// the rate of the payment's day while no source gave another. Null without a rate for it.
+Future<double?> worthOf(FinanceDatabase db, ExternalTransaction x, ExternalAccount account) async {
+  if (x.amount != null) return x.amount;
+  int decimals = (await db.getWalletInstanceOrNull(account.walletFk))?.decimals ?? 2;
+  double? estimate = estimateOf(x, account.currency);
+  return estimate == null ? null : roundToDecimals(estimate, decimals);
+}
+
 // What Add starts from: the renamed merchant, its category from the rename rule or
 // associated titles, and the event date (12:00 when the time is unknown).
 class ExternalDraft {
@@ -270,6 +300,7 @@ class ExternalDraft {
     this.subCategoryPk,
   });
   final String title;
+  // The bank's amount, or an estimate while the external transaction has none (worthOf).
   final double amount;
   final DateTime date;
   final String walletPk;
@@ -280,7 +311,8 @@ class ExternalDraft {
 Future<ExternalDraft?> draftFromExternal(FinanceDatabase db, String externalTransactionPk) async {
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);
   ExternalAccount? account = await db.externalAccountsDao.getAccount(x.externalAccountFk);
-  if (account == null || x.amount == null) return null;
+  double? amount = account == null ? null : await worthOf(db, x, account);
+  if (account == null || amount == null) return null;
   String title = (x.displayName ?? x.counterparty ?? "").trim();
   (String, String?)? category;
   if (x.renameRuleFk != null) {
@@ -293,7 +325,7 @@ Future<ExternalDraft?> draftFromExternal(FinanceDatabase db, String externalTran
   DateTime date = paymentTimeOf(x);
   return ExternalDraft(
     title: title,
-    amount: x.amount!,
+    amount: amount,
     date: date,
     walletPk: account.walletFk,
     categoryPk: category?.$1,
@@ -448,17 +480,19 @@ Future<String?> transferWithWallet(FinanceDatabase db, String externalTransactio
     {required String otherWalletPk, String? title, double? otherAmount}) async {
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);
   ExternalAccount? account = await db.externalAccountsDao.getAccount(x.externalAccountFk);
-  if (account == null || x.amount == null || otherWalletPk == account.walletFk) return null;
-  bool incoming = x.amount! > 0;
-  double other = otherAmount ?? -x.amount!;
+  if (account == null || otherWalletPk == account.walletFk) return null;
+  double? amount = await worthOf(db, x, account);
+  if (amount == null) return null;
+  bool incoming = amount > 0;
+  double other = otherAmount ?? -amount;
   String name = title ?? (x.displayName ?? x.counterparty ?? "").trim();
   DateTime date = paymentTimeOf(x);
   (String, String) legs = await _writeTransfer(
     db,
     sourceWalletPk: incoming ? otherWalletPk : account.walletFk,
-    sourceAmount: incoming ? other : x.amount!,
+    sourceAmount: incoming ? other : amount,
     destinationWalletPk: incoming ? account.walletFk : otherWalletPk,
-    destinationAmount: incoming ? x.amount! : other,
+    destinationAmount: incoming ? amount : other,
     date: date,
     title: name,
     note: x.note ?? "",
@@ -492,9 +526,10 @@ Future<String?> addRefundAndLink(FinanceDatabase db, String externalTransactionP
     {TransactionLinkType type = TransactionLinkType.refund}) async {
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);
   ExternalAccount? account = await db.externalAccountsDao.getAccount(x.externalAccountFk);
-  if (account == null || x.amount == null) return null;
+  double? amount = account == null ? null : await worthOf(db, x, account);
+  if (account == null || amount == null) return null;
   String? pk = await addAsRefund(db, targetPk,
-      amount: x.amount!.abs(), date: x.eventDate, walletPk: account.walletFk, type: type);
+      amount: amount.abs(), date: x.eventDate, walletPk: account.walletFk, type: type);
   if (pk == null) return null;
   await recordCreated(db, externalTransactionPk, CashcavalEntryRef(transactionPk: pk));
   return pk;

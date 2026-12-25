@@ -1,5 +1,4 @@
 import 'package:budget/database/tables.dart' show ExternalBalanceType, ExternalShownBalanceMode;
-import 'package:budget/struct/external/merge.dart' show softAmountTolerance;
 import 'package:budget/struct/external/reconcile.dart';
 
 // The balance lines of an external account (docs/features/external-accounts.md §7.9): each balance
@@ -269,8 +268,7 @@ class _LineBuilder {
   ];
 
   int minorOf(ExternalRowInput x) => reconciler.minorOf(x.sumAmount ?? 0);
-  int toleranceOf(ExternalRowInput x) =>
-      x.estimated ? (minorOf(x).abs() * softAmountTolerance).floor() : 0;
+  int toleranceOf(ExternalRowInput x) => reconciler.toleranceOf(x);
 
   // Whether the line at `at` holds a row as far as the data says, and whether the data can't tell for sure.
   (bool, bool) _side(int at, int row) {
