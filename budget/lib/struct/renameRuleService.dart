@@ -2,7 +2,6 @@ import 'dart:math';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
-import 'package:budget/struct/external/decisions.dart' show categoryForTitle;
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/linkState.dart' show existingEntryKeys, typedOnly;
 import 'package:budget/struct/external/links.dart';
@@ -565,7 +564,6 @@ class RenameRuleOffer {
     required this.source,
     this.category,
     this.subCategory,
-    this.associatedCategoryPk,
   });
 
   final ExternalTransaction external;
@@ -577,19 +575,12 @@ class RenameRuleOffer {
   // The stored rules by primary key.
   final Map<String, MerchantRenameRule> rows;
   final RenameOfferSource source;
-  // The category the user chose for the transaction, if any.
+  // The category the user chose for the transaction, if any. "Also set category" shows it.
   final TransactionCategory? category;
   final TransactionCategory? subCategory;
-  // The category that associated titles pick for the new name.
-  final String? associatedCategoryPk;
 
   // The raw merchant text the rule learns from.
   String get merchantText => (external.counterparty ?? "").trim();
-
-  // Whether "Also set category" starts checked: the chosen category differs from what associated
-  // titles would pick for the new name.
-  bool get categoryDiffers =>
-      category != null && category!.categoryPk != associatedCategoryPk;
 }
 
 // Returns the active rule with this pattern for the same accounts, which a new rule would repeat.
@@ -613,7 +604,8 @@ MerchantRenameRule? activeRuleWithPattern(
 // the entry linked to this external transaction when it is the one renamed, and without titles that
 // came from merchant text, which the user didn't choose. Steps 3–6 run in
 // proposePattern. No offer either when the new name is empty or unchanged, or when an active rule
-// already gives the key this name.
+// already gives the key this name. The offer leaves out Balance Correction, the category of a
+// transfer's legs, because it says nothing about the merchant.
 Future<RenameRuleOffer?> loadRenameRuleOffer(
   FinanceDatabase db, {
   required String externalTransactionPk,
@@ -683,7 +675,7 @@ Future<RenameRuleOffer?> loadRenameRuleOffer(
       ? null
       : await (db.select(db.categories)..where((c) => c.categoryPk.equals(pk)))
             .getSingleOrNull();
-  TransactionCategory? main = await category(categoryPk);
+  TransactionCategory? main = categoryPk == "0" ? null : await category(categoryPk);
   return RenameRuleOffer(
     external: x,
     account: await db.externalAccountsDao.getAccount(x.externalAccountFk),
@@ -698,7 +690,6 @@ Future<RenameRuleOffer?> loadRenameRuleOffer(
     source: source,
     category: main,
     subCategory: main == null ? null : await category(subCategoryPk),
-    associatedCategoryPk: await categoryForTitle(db, name),
   );
 }
 

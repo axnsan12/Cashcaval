@@ -779,6 +779,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             transactionPk: transactionJustAdded.transactionPk,
             oldTitle: widget.transaction!.name,
             newTitle: transactionJustAdded.name,
+            oldCategoryPk: widget.transaction!.categoryFk,
+            oldSubCategoryPk: widget.transaction!.subCategoryFk,
             categoryPk: transactionJustAdded.categoryFk,
             subCategoryPk: transactionJustAdded.subCategoryFk,
           );

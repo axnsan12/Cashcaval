@@ -505,6 +505,35 @@ Future<(String, String?)?> _knownCategory(
   return existingCategory(db, template?.defaultCategoryFk, null);
 }
 
+// Returns the default categories of the notification templates that reported an external
+// transaction, each with its subcategory. "Add directly" files a payment under one when nothing else
+// gives it a category.
+Future<Set<(String, String?)>> defaultCategoriesOf(
+  FinanceDatabase db,
+  String externalTransactionPk,
+) async {
+  Set<String> sourcePks = {
+    for (ExternalSourceRow row in await (db.select(db.externalSourceRows)
+          ..where((r) => r.externalTransactionFk.equals(externalTransactionPk)))
+        .get())
+      row.externalSourceFk,
+  };
+  Set<(String, String?)> defaults = {};
+  for (ExternalSource source in await db.externalAccountsDao.sourcesOfKind(
+    ExternalSourceKind.notification,
+  )) {
+    if (!sourcePks.contains(source.externalSourcePk)) continue;
+    String? templatePk =
+        NotificationSourceConfig.of(db.externalAccountsDao.configOf(source)).templatePk;
+    if (templatePk == null) continue;
+    ExternalParseTemplate? stored = await db.externalAccountsDao.getTemplate(templatePk);
+    NotificationTemplate? template = stored == null ? null : _templateOf(stored);
+    (String, String?)? category = await existingCategory(db, template?.defaultCategoryFk, null);
+    if (category != null) defaults.add(category);
+  }
+  return defaults;
+}
+
 // Applies the account's setting to the external transactions that this import's new rows belong to:
 // "Add directly" adds a transaction, "Ask me" asks the user, and "Review later" does nothing. "Add
 // directly" asks as well about a payment without a known category, and about one that the matching engine

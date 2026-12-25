@@ -13,6 +13,7 @@ import 'package:budget/pages/renameRules/renameRuleWidgets.dart';
 import 'package:budget/pages/renameRules/renameRulesPage.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/notificationSource.dart' show defaultCategoriesOf;
 import 'package:budget/struct/merchantNames.dart';
 import 'package:budget/struct/renameRulePromptStore.dart';
 import 'package:budget/struct/renameRuleService.dart';
@@ -49,7 +50,7 @@ import 'package:flutter/material.dart';
 
 // Offers a rule after a rename tied to an external transaction (§4.2). `oldTitle` is the title
 // before the rename and `newTitle` the title saved; `categoryPk` and `subCategoryPk` are the
-// category the user chose, which "Also set category" offers to the rule.
+// category the user chose, which "Also set category" gives the rule unless the user turns it off.
 Future<void> offerRenameRule(
   BuildContext context, {
   required String externalTransactionPk,
@@ -79,12 +80,16 @@ Future<void> offerRenameRule(
 }
 
 // Offers a rule after the title of a Cashcaval transaction changed, when an external transaction is
-// linked to it (RR-03).
+// linked to it (RR-03). `oldCategoryPk` and `oldSubCategoryPk` are the category before the edit.
+// When the edit kept both and a notification template fills them in by default, the user didn't
+// choose them, so the prompt doesn't offer them.
 Future<void> offerRenameRuleForTransaction(
   BuildContext context, {
   required String transactionPk,
   required String oldTitle,
   required String newTitle,
+  String? oldCategoryPk,
+  String? oldSubCategoryPk,
   String? categoryPk,
   String? subCategoryPk,
 }) async {
@@ -94,13 +99,19 @@ Future<void> offerRenameRuleForTransaction(
     CashcavalEntryRef(transactionPk: transactionPk),
   );
   if (externalTransactionPk == null) return;
+  bool filledIn =
+      categoryPk != null &&
+      categoryPk == oldCategoryPk &&
+      subCategoryPk == oldSubCategoryPk &&
+      (await defaultCategoriesOf(database, externalTransactionPk))
+          .contains((categoryPk, subCategoryPk));
   await offerRenameRule(
     context,
     externalTransactionPk: externalTransactionPk,
     oldTitle: oldTitle,
     newTitle: newTitle,
-    categoryPk: categoryPk,
-    subCategoryPk: subCategoryPk,
+    categoryPk: filledIn ? null : categoryPk,
+    subCategoryPk: filledIn ? null : subCategoryPk,
     snackbar: true,
   );
 }
@@ -216,7 +227,7 @@ class _RenameRulePromptSheetState extends State<RenameRulePromptSheet> {
   late final String pk = uuid.v4();
   final DateTime openedAt = DateTime.now();
   late String pattern = widget.offer.proposal.pattern;
-  late bool setCategory = widget.offer.categoryDiffers;
+  late bool setCategory = widget.offer.category != null;
   late RenameRuleData data = widget.offer.data;
   late List<MerchantRenameRule> rows = widget.offer.rows.values.toList();
   bool onlyAccount = false;
@@ -580,8 +591,7 @@ class _RenameRulePromptSheetState extends State<RenameRulePromptSheet> {
     );
   }
 
-  // "Also set category: Transport", checked when the chosen category differs from what associated
-  // titles would pick for the new name.
+  // "Also set category: Transport", on at first. It shows only for a category the user chose.
   Widget categoryRow() {
     TransactionCategory category = offer.category!;
     String name = offer.subCategory == null

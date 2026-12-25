@@ -104,8 +104,10 @@ hand, still renames such raw-looking titles when the user applies it to past tra
   of RR-12. Only past titles that still look like merchant text qualify (§6.4, step 7). Creating the
   rule with the switch off renames no past transaction; the rule's page and every later save in the
   editor offer it again (§4.9).
-- "Also set category: Transport". Checked when the category the user chose differs from what
-  associated titles would pick for "ZipRide"; unchecked otherwise.
+- "Also set category: Transport": the category the user chose for the transaction, a switch, **on** by
+  default. The row is missing when there is no such category: with "Rename merchant", for Balance
+  Correction (a transfer's leg), and when a notification template filled in its default category and
+  the edit kept it.
 - "For: All accounts / Only Northbank card".
 - Buttons: **Create rule**, **Just this one**, and a text button **Never for this merchant**.
 
@@ -577,8 +579,7 @@ unrelated `.COM` merchants don't share a word.
 - Steps 3–4: tokens [ZIPRIDE, TRIP]; folded name `ZIPRIDE` equals token 0 → `ZIPRIDE*`.
 - Step 7: 14 external transactions match, and 9 past Cashcaval transactions are titled "Zipride*trip"
   (imported from Cashew's notification parsing; they qualify whether or not a bank row links to
-  them). Associated titles would pick no category for "ZipRide", so "Also set category: Transport" is
-  checked.
+  them). The user chose Transport, so "Also set category: Transport" is on.
 - RR-02 reads "Rename all ZIPRIDE* to ZipRide? Matches 14 bank and statement rows." Its switch "Also
   rename 9 past transactions" is off. The user creates the rule without it, and the 9 titles stay.
 - A week later the rule's page shows "Apply to past transactions: 9 titles still look like merchant

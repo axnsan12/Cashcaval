@@ -1,6 +1,8 @@
 import 'dart:io' show File;
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart' show pushRoute;
+import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/renameRules/renameRuleConflictPage.dart';
 import 'package:budget/pages/renameRules/renameRuleWidgets.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
@@ -16,6 +18,7 @@ import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/navigationFramework.dart' show snackbarKey;
 import 'package:budget/widgets/renameRulePrompt.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
 import 'package:budget/widgets/settingsContainers.dart' show PlatformSwitch;
 import 'package:budget/widgets/tappable.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -110,6 +113,7 @@ void main() {
     String pk,
     String title, {
     String category = "food",
+    String? subCategory,
     double amount = -10,
   }) => dbRun(
     tester,
@@ -122,6 +126,7 @@ void main() {
             amount: amount,
             note: "",
             categoryFk: category,
+            subCategoryFk: Value(subCategory),
             walletFk: const Value("card"),
             dateCreated: Value(DateTime(2026, 9, 1)),
           ),
@@ -303,7 +308,7 @@ void main() {
       expect(find.text("Also Rename 2 Past Transactions"), findsOneWidget);
       expect(find.text('Titled "Zipride*trip" · '), findsOneWidget);
       expect(switchOf(tester, "rename-prompt-past-switch"), isFalse);
-      // Associated titles pick nothing for "ZipRide", so the chosen category is offered.
+      // The category the user chose starts on.
       expect(find.text("Transport, as you chose here"), findsOneWidget);
       expect(switchOf(tester, "rename-prompt-category-switch"), isTrue);
       // SelectChips measures its first chip with a hidden copy.
@@ -557,9 +562,216 @@ void main() {
       tester.widget<Button>(find.byKey(const ValueKey("rename-prompt-create"))).color,
       isNotNull,
     );
-    // The chosen category is what associated titles would pick, so it starts unchecked.
-    expect(switchOf(tester, "rename-prompt-category-switch"), isFalse);
+    // The chosen category starts on, also when associated titles would pick the same one.
+    expect(switchOf(tester, "rename-prompt-category-switch"), isTrue);
+    await tapKey(tester, "rename-prompt-create");
+    expect((await storedRules(tester, db)).single.categoryFk, "food");
+    await drainSnackbars(tester);
   });
+
+  // Links the trip of November 10 to "old1", whose title the user changed from "Zipride*trip" to
+  // "ZipRide", and opens the prompt from the snackbar.
+  Future<void> editLinkedTitle(
+    WidgetTester tester,
+    FinanceDatabase db, {
+    required String oldCategory,
+    String? oldSubCategory,
+    required String category,
+    String? subCategory,
+  }) async {
+    await cashcaval(
+      tester,
+      db,
+      "old1",
+      "ZipRide",
+      category: category,
+      subCategory: subCategory,
+    );
+    String trip = await externalOf(tester, db, zipText, day: 10);
+    await dbRun(
+      tester,
+      () => linkExternal(db, trip, const CashcavalEntryRef(transactionPk: "old1")),
+    );
+    await openWith(
+      tester,
+      (context) => offerRenameRuleForTransaction(
+        context,
+        transactionPk: "old1",
+        oldTitle: "Zipride*trip",
+        newTitle: "ZipRide",
+        oldCategoryPk: oldCategory,
+        oldSubCategoryPk: oldSubCategory,
+        categoryPk: category,
+        subCategoryPk: subCategory,
+      ),
+    );
+    await tester.tap(find.text("Renamed to ZipRide. Rename all ZIPRIDE*?"));
+    await finishWork(tester);
+    expect(find.text(zipPrompt), findsOneWidget);
+  }
+
+  testWidgets('an edited title offers the category the user chose, on at first', (tester) async {
+    phoneScreen(tester);
+    FinanceDatabase db = await openTestDatabase(tester);
+    await seed(tester, db);
+    await editLinkedTitle(tester, db, oldCategory: "transport", category: "transport");
+    expect(find.text("Transport, as you chose here"), findsOneWidget);
+    expect(switchOf(tester, "rename-prompt-category-switch"), isTrue);
+    await drainSnackbars(tester);
+  });
+
+  testWidgets('a transfer leg offers no category: Balance Correction names no merchant', (
+    tester,
+  ) async {
+    phoneScreen(tester);
+    FinanceDatabase db = await openTestDatabase(tester);
+    await seed(tester, db);
+    await dbRun(
+      tester,
+      () => db
+          .into(db.categories)
+          .insert(
+            CategoriesCompanion.insert(
+              categoryPk: const Value("0"),
+              name: "Balance Correction",
+              order: 2,
+            ),
+          ),
+    );
+    await editLinkedTitle(tester, db, oldCategory: "0", category: "0");
+    expect(find.byKey(const ValueKey("rename-prompt-category")), findsNothing);
+    await tapKey(tester, "rename-prompt-create");
+    expect((await storedRules(tester, db)).single.categoryFk, isNull);
+    await drainSnackbars(tester);
+  });
+
+  // Adds Snacks under Food, and gives the notifications of Meridian Card a template whose default
+  // category is Food, or `category` when given.
+  Future<void> defaultToFood(
+    WidgetTester tester,
+    FinanceDatabase db,
+    ExternalAccount account, {
+    String category = "food",
+  }) => dbRun(tester, () async {
+    await db
+        .into(db.categories)
+        .insert(
+          CategoriesCompanion.insert(
+            categoryPk: const Value("snacks"),
+            name: "Snacks",
+            order: 3,
+            mainCategoryPk: const Value("food"),
+          ),
+        );
+    String template = await db.externalAccountsDao.saveNotificationTemplate(
+      name: "Meridian",
+      appPackage: "com.example.meridian",
+      definition: {"type": "marked", "pattern": "", "defaultCategoryFk": category},
+    );
+    ExternalSource source = await db.externalAccountsDao.sourceOfKind(
+      account.externalAccountPk,
+      ExternalSourceKind.notification,
+      label: "Notifications",
+    );
+    await db.externalAccountsDao.setSourceConfig(
+      source.externalSourcePk,
+      "templatePk",
+      template,
+    );
+  });
+
+  testWidgets('a category that the notification template filled in is not offered', (
+    tester,
+  ) async {
+    phoneScreen(tester);
+    FinanceDatabase db = await openTestDatabase(tester);
+    await defaultToFood(tester, db, await seed(tester, db));
+    await editLinkedTitle(tester, db, oldCategory: "food", category: "food");
+    expect(find.byKey(const ValueKey("rename-prompt-category")), findsNothing);
+    await drainSnackbars(tester);
+  });
+
+  testWidgets('the template\'s category is offered once the edit chooses it', (tester) async {
+    phoneScreen(tester);
+    FinanceDatabase db = await openTestDatabase(tester);
+    await defaultToFood(tester, db, await seed(tester, db));
+    await editLinkedTitle(tester, db, oldCategory: "transport", category: "food");
+    expect(find.text("Food, as you chose here"), findsOneWidget);
+    expect(switchOf(tester, "rename-prompt-category-switch"), isTrue);
+    await drainSnackbars(tester);
+  });
+
+  testWidgets('a subcategory that the edit chooses under the template\'s category is offered', (
+    tester,
+  ) async {
+    phoneScreen(tester);
+    FinanceDatabase db = await openTestDatabase(tester);
+    await defaultToFood(tester, db, await seed(tester, db));
+    await editLinkedTitle(
+      tester,
+      db,
+      oldCategory: "food",
+      category: "food",
+      subCategory: "snacks",
+    );
+    expect(find.text("Food › Snacks, as you chose here"), findsOneWidget);
+    expect(switchOf(tester, "rename-prompt-category-switch"), isTrue);
+    await tapKey(tester, "rename-prompt-create");
+    MerchantRenameRule rule = (await storedRules(tester, db)).single;
+    expect((rule.categoryFk, rule.subCategoryFk), ("food", "snacks"));
+    await drainSnackbars(tester);
+  });
+
+  for ((String, String?) filled in [("food", null), ("food", "snacks")]) {
+    String category = filled.$2 ?? filled.$1;
+    testWidgets('the edit page offers no category when it keeps the template\'s $category', (
+      tester,
+    ) async {
+      phoneScreen(tester, height: 2600);
+      FinanceDatabase db = await openTestDatabase(tester);
+      await defaultToFood(tester, db, await seed(tester, db), category: category);
+      await cashcaval(
+        tester,
+        db,
+        "old1",
+        "Zipride*trip",
+        category: filled.$1,
+        subCategory: filled.$2,
+      );
+      String trip = await externalOf(tester, db, zipText, day: 10);
+      await dbRun(
+        tester,
+        () => linkExternal(db, trip, const CashcavalEntryRef(transactionPk: "old1")),
+      );
+      Transaction linked = await transaction(tester, db, "old1");
+      await openWith(
+        tester,
+        (context) => pushRoute(
+          context,
+          AddTransactionPage(
+            transaction: linked,
+            routesToPopAfterDelete: RoutesToPopAfterDelete.One,
+          ),
+        ),
+      );
+      await tester.enterText(
+        find
+            .descendant(of: find.byType(TitleInput), matching: find.byType(EditableText))
+            .first,
+        "ZipRide",
+      );
+      await finishWork(tester);
+      await tester.tap(find.text("Save Changes").last);
+      await finishWork(tester);
+      Transaction saved = await transaction(tester, db, "old1");
+      expect((saved.name, saved.categoryFk, saved.subCategoryFk), ("ZipRide", filled.$1, filled.$2));
+      await tester.tap(find.text("Renamed to ZipRide. Rename all ZIPRIDE*?"));
+      await finishWork(tester);
+      expect(find.text(zipPrompt), findsOneWidget);
+      expect(find.byKey(const ValueKey("rename-prompt-category")), findsNothing);
+      await drainSnackbars(tester);
+    });
+  }
 
   // Returns the pattern that the editor shows, without the places where it may wrap.
   String patternValue(WidgetTester tester) => tester

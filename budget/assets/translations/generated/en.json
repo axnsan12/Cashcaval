@@ -3479,5 +3479,5 @@
   "changelog-clean-slate": "Clean Slates",
   "changelog-clean-slate-description": "Start an external account over from a balance you trust. It corrects your account, and older differences leave the review. Delete it to get them back. It replaces Match From.",
   "changelog-rename-words": "Rename Rule Patterns",
-  "changelog-rename-words-description": "Pick any words of a merchant for a rename rule, and leave out the store and till numbers."
+  "changelog-rename-words-description": "Pick any words of a merchant for a rename rule, and leave out the store and till numbers. A new rule also takes the category you chose."
 }

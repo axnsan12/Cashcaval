@@ -3479,5 +3479,5 @@
   "changelog-clean-slate": "Start curat",
   "changelog-clean-slate-description": "Reia un cont extern de la un sold în care ai încredere. Îți corectează contul, iar diferențele mai vechi ies din verificare. Șterge-l ca să revină. Înlocuiește Potrivire de la.",
   "changelog-rename-words": "Tipare de redenumire",
-  "changelog-rename-words-description": "Alege orice cuvinte din numele comerciantului pentru o regulă de redenumire, fără numerele de magazin și de casă."
+  "changelog-rename-words-description": "Alege orice cuvinte din numele comerciantului pentru o regulă de redenumire, fără numerele de magazin și de casă. O regulă nouă preia și categoria aleasă de tine."
 }
