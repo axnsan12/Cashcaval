@@ -459,6 +459,84 @@ void main() {
       });
     }
 
+    testWidgets('leaving with unsaved patterns asks first, by Back and by the swipe down', (tester) async {
+      phoneScreen(tester, width: 360, height: 1200);
+      int closed = 0;
+      EditedScanTemplate? saved;
+      Future<void> open(BuildContext context) async {
+        saved = await openScanTemplateEditor(
+          context,
+          scanContext: testScanContext(),
+          snapshots: recorded(),
+          template: ScanTemplate(fields: {"amount": r"(?<amount>[\d.,]+) RON"}, debitWords: ["paid", "sent"]),
+        );
+        closed++;
+      }
+
+      Finder popup = find.text("Discard Changes?");
+      await pumpAndOpen(tester, open, textScale: 1.3);
+
+      // Nothing was changed: Back closes the editor at once.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(popup, findsNothing);
+      expect(closed, 1);
+
+      // Back right after a keystroke, before the scan is read again.
+      await tester.tap(find.text("open"));
+      await tester.pumpAndSettle();
+      await typeInto(tester, "scan-editor-scan-editor-merchant", r"^(?<merchant>[^|]+)");
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(popup, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text("Cancel"));
+      await tester.pumpAndSettle();
+      expect(closed, 1);
+      expect(find.text(r"^(?<merchant>[^|]+)"), findsOneWidget);
+
+      // The swipe down asks too, and Discard closes the editor without a template.
+      await tester.drag(find.byType(CustomScrollView).last, const Offset(0, 1500));
+      await tester.pumpAndSettle();
+      await tester.dragFrom(const Offset(180, 300), const Offset(0, 400));
+      await tester.pumpAndSettle();
+      expect(popup, findsOneWidget);
+      await tester.tap(find.text("Discard"));
+      await tester.pumpAndSettle();
+      expect(closed, 2);
+      expect(saved, isNull);
+
+      // Typing the old text back leaves nothing to discard.
+      await tester.tap(find.text("open"));
+      await tester.pumpAndSettle();
+      await typeInto(tester, "scan-editor-scan-editor-merchant", "x");
+      await typeInto(tester, "scan-editor-scan-editor-merchant", "");
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(popup, findsNothing);
+      expect(closed, 3);
+
+      // Save doesn't ask.
+      await tester.tap(find.text("open"));
+      await tester.pumpAndSettle();
+      await typeInto(tester, "scan-editor-scan-editor-merchant", r"^(?<merchant>[^|]+)");
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey("scan-editor-save")),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey("scan-editor-save")));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey("scan-editor-save")));
+      await tester.pumpAndSettle();
+      expect(popup, findsNothing);
+      expect(saved!.template.fields["merchant"], r"^(?<merchant>[^|]+)");
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a template tried only on an older scan is for the version of that scan', (tester) async {
       phoneScreen(tester, width: 360, height: 3200);
       ScanSessionMeta meta(String id, DateTime at, String version) =>

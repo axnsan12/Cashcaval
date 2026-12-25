@@ -676,7 +676,8 @@ such rows. Gemini is never asked to parse the user's data, only to describe the 
    with the template as it stands, a moment after each change: the rows it reads, and the rows it
    leaves out with their reasons. When no screen reads as a transaction list, it says what the
    closest screen reads as, for example that rows lack a date. Nothing leaves the phone. Saving
-   stores the template with origin `user`; the editor can also remove the stored template.
+   stores the template with origin `user`; the editor can also remove the stored template. Leaving
+   with changes that aren't saved asks before it discards them.
    - **Saved scan** (EA-68). The editor shows which recording it reads, with its date and verdict. It
      starts on the newest one of the source's own app, or on the scan of the preview. A sheet lists
      the other recordings of that app. The result follows at once, and the fields stay as typed.

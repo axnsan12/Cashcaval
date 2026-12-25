@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
@@ -19,6 +20,7 @@ import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
+import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/radioItems.dart';
 import 'package:budget/widgets/settingsContainers.dart';
@@ -137,6 +139,10 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
   List<String> problems = const [];
   ScanOutcome? outcome;
   List<ScreenReading> readings = const [];
+  // The template as the fields held it when the editor opened.
+  late final String opened;
+  // Whether leaving asks first, as the page was last built.
+  bool asksToLeave = false;
 
   @override
   void initState() {
@@ -153,6 +159,7 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
     voidWords = TextEditingController(text: (t?.voidWords ?? const []).join(", "));
     decimal = t?.decimalSeparator ?? "auto";
     unsignedIsCredit = t?.unsignedIsCredit ?? false;
+    opened = jsonEncode(draft());
     read();
   }
 
@@ -198,8 +205,12 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
     listClass: listClass.text.trim().isEmpty ? null : listClass.text.trim(),
   );
 
-  // Reads the scan again soon after the last change.
+  // Whether the fields differ from what the editor opened with.
+  bool get unsaved => jsonEncode(draft()) != opened;
+
+  // Reads the scan again soon after the last change. Leaving asks from the first keystroke on.
   void changed() {
+    if (unsaved != asksToLeave) setState(() {});
     timer?.cancel();
     timer = Timer(const Duration(milliseconds: 350), () {
       if (mounted) setState(read);
@@ -427,6 +438,17 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
 
   @override
   Widget build(BuildContext context) {
+    asksToLeave = unsaved;
+    return PopScope(
+      canPop: !asksToLeave,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) discardChangesPopup(context, forceShow: true);
+      },
+      child: page(context),
+    );
+  }
+
+  Widget page(BuildContext context) {
     return PageFramework(
       title: "scan-editor".tr(),
       dragDownToDismiss: true,
