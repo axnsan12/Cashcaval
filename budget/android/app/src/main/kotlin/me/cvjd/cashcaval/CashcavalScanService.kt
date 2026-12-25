@@ -235,6 +235,7 @@ class CashcavalScanService : AccessibilityService() {
         }
         val done = TextView(this).apply {
             text = labels.done
+            isSingleLine = true
             setTextColor(Color.BLACK)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setPadding(dp(14), dp(6), dp(14), dp(6))
@@ -252,7 +253,8 @@ class CashcavalScanService : AccessibilityService() {
                 setColor(Color.argb(235, 28, 28, 30))
                 cornerRadius = dp(24).toFloat()
             }
-            addView(label)
+            // In large text the bar is too narrow for both. The button keeps its width, and the label wraps.
+            addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(done)
         }
         // TYPE_ACCESSIBILITY_OVERLAY needs no overlay permission, and only an accessibility service
