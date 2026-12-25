@@ -1,6 +1,7 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/struct/currencyFunctions.dart' show amountRatioToPrimaryCurrency;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
@@ -250,6 +251,77 @@ String externalOriginalAmountText(BuildContext context, double amount, String cu
         addCurrencyName: true,
         customSymbol: "",
       );
+}
+
+// The amount that a bank row shows, and its currency: in the account's currency, else as its source stated it.
+// Null when no source gave one.
+(double, String)? externalRowAmount(ExternalTransaction x, ExternalAccount account) =>
+    switch ((x.amount, x.originalAmount, x.originalCurrency)) {
+      (double amount, _, _) => (amount, account.currency),
+      (_, double amount, String currency) => (amount, currency.toLowerCase()),
+      _ => null,
+    };
+
+// Formats the amount that a bank row shows: "−84.00 RON", or "−12.00 EUR" while its amount in the account's
+// currency isn't known. A dash stands for no amount at all.
+String externalRowAmountText(
+  BuildContext context,
+  ExternalTransaction x, {
+  required ExternalAccount account,
+}) =>
+    switch (externalRowAmount(x, account)) {
+      null => "–",
+      (double amount, _) when x.amount != null =>
+        externalAmountText(context, amount, account: account),
+      (double amount, String currency) => externalOriginalAmountText(context, amount, currency),
+    };
+
+// The colour of a bank row's amount: money that went out, or came in.
+Color externalRowAmountColor(BuildContext context, ExternalTransaction x) => getColor(
+      context,
+      (x.amount ?? x.originalAmount ?? 0) < 0 ? "expenseAmount" : "incomeAmount",
+    );
+
+// What bank rows add up to, each with the amount that it shows.
+class ExternalRowsTotal {
+  const ExternalRowsTotal(this.value, this.format);
+  final double value;
+  // Formats an amount in the currency of the total.
+  final String Function(double amount) format;
+
+  String get text => format(value);
+}
+
+// Returns the total of bank rows, or null when one of them has no amount at all. One currency stays as it is.
+// Several add up in the primary currency, as in a list of transactions.
+ExternalRowsTotal? externalRowsTotal(
+  BuildContext context,
+  List<(ExternalTransaction, ExternalAccount)> rows,
+) {
+  AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
+  List<(double, String)> amounts = [];
+  for ((ExternalTransaction, ExternalAccount) row in rows) {
+    (double, String)? amount = externalRowAmount(row.$1, row.$2);
+    if (amount == null) return null;
+    amounts.add(amount);
+  }
+  Set<String> currencies = {for ((double, String) a in amounts) a.$2};
+  if (currencies.length != 1) {
+    return ExternalRowsTotal(
+      amounts.fold(0, (sum, a) => sum + a.$1 * amountRatioToPrimaryCurrency(wallets, a.$2)),
+      (total) => convertToMoney(wallets, total),
+    );
+  }
+  ExternalAccount? account = [
+    for ((ExternalTransaction, ExternalAccount) row in rows)
+      if (row.$2.currency == currencies.single) row.$2,
+  ].firstOrNull;
+  return ExternalRowsTotal(
+    amounts.fold(0, (sum, a) => sum + a.$1),
+    (total) => account == null
+        ? externalOriginalAmountText(context, total, currencies.single)
+        : externalAmountText(context, total, account: account, plus: false),
+  );
 }
 
 // A row with `leading` on the left and `trailing`, usually an amount, flush right. The trailing side

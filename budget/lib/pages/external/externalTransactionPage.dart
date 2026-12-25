@@ -237,7 +237,6 @@ class ExternalMergedCard extends StatelessWidget {
     bool voided = t.status == ExternalRowStatus.voided;
     String name = externalTransactionName(t);
     String raw = (t.counterparty ?? "").trim();
-    double value = t.amount ?? t.originalAmount ?? 0;
     String dates = [
       externalDateText(t.eventDate, timeKnown: t.eventTimeKnown),
       if (t.bookingDate != null)
@@ -264,21 +263,13 @@ class ExternalMergedCard extends StatelessWidget {
               children: [
                 ExternalStruckText(
                   key: ValueKey("external-merged-amount"),
-                  text: t.amount != null
-                      ? externalAmountText(context, t.amount!, account: account)
-                      : externalOriginalAmountText(
-                          context,
-                          t.originalAmount ?? 0,
-                          t.originalCurrency ?? "",
-                        ),
+                  text: externalRowAmountText(context, t, account: account),
                   struck: voided,
                   fontSize: 19,
                   fontWeight: FontWeight.bold,
                   textAlign: TextAlign.end,
                   maxLines: 2,
-                  textColor: value < 0
-                      ? getColor(context, "expenseAmount")
-                      : getColor(context, "incomeAmount"),
+                  textColor: externalRowAmountColor(context, t),
                 ),
                 if (t.amount != null &&
                     t.originalAmount != null &&

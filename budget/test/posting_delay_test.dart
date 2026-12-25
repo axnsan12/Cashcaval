@@ -131,7 +131,7 @@ void main() {
           await previewMatches(f.db, withDelay, october, DateTime(2026, 11, 5));
       expect(preview.states, [PreviewMatchState.newRow]);
       expect(preview.awaiting, hasLength(3));
-      expect(preview.awaitingTotal, closeTo(-71.5, 1e-9));
+      expect(totalOfRows(preview.awaiting), closeTo(-71.5, 1e-9));
       await f.statement(october, DateTime(2026, 10, 6), DateTime(2026, 11, 5));
 
       AccountLinkState state = await loadLinkState(f.db, (await f.db.externalAccountsDao.getAccount(f.accountPk))!);

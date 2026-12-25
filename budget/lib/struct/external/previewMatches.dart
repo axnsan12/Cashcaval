@@ -29,7 +29,6 @@ class StatementPreviewMatches {
   final int postingDelay;
 
   int count(PreviewMatchState state) => states.where((s) => s == state).length;
-  double get awaitingTotal => awaiting.fold(0.0, (sum, x) => sum + (x.amount ?? 0));
   DateTime? get awaitingFrom => awaiting.isEmpty
       ? null
       : awaiting.map((x) => x.eventDate).reduce((a, b) => a.isBefore(b) ? a : b);

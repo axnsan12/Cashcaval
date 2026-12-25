@@ -62,14 +62,14 @@ import 'package:provider/provider.dart';
 // How far from the bank row "Link to Existing…" looks, in days.
 const int reviewLinkWindowDays = 30;
 
-// "Card fee · −12.50": a bank row's name and amount.
+// "Card fee · −12.50": a bank row's name and the amount that it shows.
 String reviewRowTitle(
   BuildContext context,
   ExternalTransaction x,
   ExternalAccount account,
 ) => [
   externalTransactionName(x),
-  if (x.amount != null) externalAmountText(context, x.amount!, account: account),
+  if (externalRowAmount(x, account) != null) externalRowAmountText(context, x, account: account),
 ].join(" · ");
 
 // "3 bank rows · −277.80": several bank rows of one account and their sum. Of several accounts, the
@@ -87,9 +87,6 @@ String reviewRowsTitle(
       externalAmountText(context, total, account: rows.first.$2),
   ].join(" · ");
 }
-
-double sumOfRows(List<ExternalTransaction> rows) =>
-    rows.fold(0, (sum, x) => sum + (x.amount ?? 0));
 
 // Shows the snackbar of a review action. With `undo`, it says "Tap to undo", stays longer, and a tap
 // runs `undo`.

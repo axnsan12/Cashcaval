@@ -3,6 +3,7 @@ import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/external/statementPreviewPage.dart';
 import 'package:budget/pages/external/statementUploadPage.dart';
 import 'package:budget/struct/external/externalImporter.dart';
+import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/statementImport.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/material.dart';
@@ -180,6 +181,36 @@ void main() {
       expect(find.text("3 rows · 3 new"), findsOneWidget);
     },
   );
+
+  testWidgets('a payment that the statement lacks shows its original amount', (tester) async {
+    phoneScreen(tester);
+    await seed(tester);
+    await run(tester, () async {
+      ExternalSource notifications = await db.externalAccountsDao.sourceOfKind(
+        account.externalAccountPk,
+        ExternalSourceKind.notification,
+        label: "Notifications",
+      );
+      await ExternalImporter(db).apply(ExternalImportRequest(
+        accountPk: account.externalAccountPk,
+        sourcePk: notifications.externalSourcePk,
+        rows: [
+          ParsedRow(
+            eventDate: DateTime(2026, 11, 5),
+            originalAmount: -12,
+            originalCurrency: "EUR",
+            counterparty: "BOOKNOOK LISBOA",
+            sourceId: "booknook",
+          ),
+        ],
+      ));
+    });
+    await openPreview(tester, novemberStatement());
+    expect(
+      textOf(tester, find.byKey(const ValueKey("statement-preview-awaiting"))),
+      contains("(−12.00 EUR)"),
+    );
+  });
 
   testWidgets('the same file again says it changes nothing', (tester) async {
     phoneScreen(tester);

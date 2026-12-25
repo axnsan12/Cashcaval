@@ -6,7 +6,7 @@ import 'package:budget/pages/external/cleanSlateSheet.dart';
 import 'package:budget/pages/external/deleteExternalSheet.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
-import 'package:budget/pages/external/reviewActions.dart' show runReviewAction, sumOfRows;
+import 'package:budget/pages/external/reviewActions.dart' show runReviewAction;
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/external/reviewSelectionBar.dart';
 import 'package:budget/pages/external/slateReview.dart' show stretchTitle;
@@ -291,9 +291,7 @@ class _ExternalTransactionsPageState extends State<ExternalTransactionsPage> {
   }
 
   Widget selectionBar(List<ExternalTransaction> chosen) => ReviewSelectionBar(
-        count: chosen.length,
-        total: sumOfRows(chosen),
-        formatTotal: (total) => externalAmountText(context, total, account: account, plus: false),
+        rows: [for (ExternalTransaction x in chosen) (x, account)],
         busy: false,
         onClear: () => setState(() => selected = {}),
         actions: [
@@ -552,16 +550,6 @@ class ExternalTransactionRow extends StatelessWidget {
     bool voided = t.status == ExternalRowStatus.voided || markedVoid;
     String name = externalTransactionName(t);
     String raw = (t.counterparty ?? "").trim();
-    double value = t.amount ?? t.originalAmount ?? 0;
-    String amount = t.amount != null
-        ? externalAmountText(context, t.amount!, account: account)
-        : t.originalAmount != null && t.originalCurrency != null
-        ? externalOriginalAmountText(
-            context,
-            t.originalAmount!,
-            t.originalCurrency!,
-          )
-        : "–";
     bool foreign =
         t.amount != null &&
         t.originalAmount != null &&
@@ -635,14 +623,12 @@ class ExternalTransactionRow extends StatelessWidget {
               children: [
                 ExternalStruckText(
                   key: ValueKey("external-row-amount"),
-                  text: amount,
+                  text: externalRowAmountText(context, t, account: account),
                   struck: voided,
                   fontWeight: FontWeight.bold,
                   textAlign: TextAlign.end,
                   maxLines: 2,
-                  textColor: value < 0
-                      ? getColor(context, "expenseAmount")
-                      : getColor(context, "incomeAmount"),
+                  textColor: externalRowAmountColor(context, t),
                 ),
                 if (foreign)
                   TextFont(

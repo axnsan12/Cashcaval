@@ -866,8 +866,9 @@ the row to another entry, adds it or ignores it. Kinds:
 | Split (needs composite transactions, §9) | "−90.00 Pizzeria = 'Pizza' −30.00 + friends' share −60.00, a transfer to Pending reimbursements" | Combine: one composite with an expense item and a transfer item, whose paired leg stays in Pending reimbursements |
 | Refund or cashback (needs linked transactions, §9) | "+49.00 GadgetHub looks like a refund of −249.00 on Nov 20" | Add as refund (Add as cashback when the row's kind hint says cashback) |
 
-**Unmatched** (EA-25): external transactions with no candidate. A tap opens the row actions sheet, which
-offers:
+**Unmatched** (EA-25): external transactions with no candidate. One whose amount in the account's currency
+isn't known yet shows the amount that its source stated, "−12.00 EUR", like everywhere else. A tap opens the
+row actions sheet, which offers:
 
 - Add: opens the prefilled add page (EA-26).
 - Link to existing…: Cashcaval entries (transactions and composites) of this account within 30 days,
@@ -905,7 +906,7 @@ by itself (§7.4.3).
 taps add or remove others while any is selected. The selected rows are tinted, without check boxes. A bar
 slides over the top of the page, on one row like the bar over a list of transactions: an arrow, the count,
 the total, + for Add, and ⋮ with Link to existing, Ignore and Delete. Rows in several currencies add up in the
-primary one. The arrow, Back and another tab clear the selection.
+primary one, and a row without an amount in its account's currency counts in the currency that it shows. The arrow, Back and another tab clear the selection.
 
 - **Add** takes the rows whose category is known at once. It asks about the others in the sheet of EA-47,
   one after another ("1 of 2"): a category adds the row, Edit opens the add page, and Review Later or
@@ -955,7 +956,7 @@ the transfer's title and note.
 | Not confirmed by the bank, or Not on the statements | A transaction that only notifications, scans or the user reported, which no complete source confirmed, although complete sources now cover its whole posting window: the payment day plus the account's posting delay (§7.7). The title names the source that covers it | Merge with… a booked row; Delete (§5.11); Keep |
 | Sources disagree | Two source rows of one external transaction differ beyond rounding. Booked data wins | Dismiss; Split sources |
 | Cashcaval transaction deleted | The linked entry is gone: a deleted transaction or composite | Add again; Link to another; Ignore |
-| Group doesn't add up | Several external transactions link to one Cashcaval entry, and their sum differs from its total | Edit the amount; Unlink one |
+| Group doesn't add up | Several external transactions link to one Cashcaval entry, all have an amount in the account's currency, and their sum differs from its total | Edit the amount; Unlink one |
 | Possible duplicate in Cashcaval | More Cashcaval entries with one name fit exactly on a day than there are bank rows for them. Only the entries left over count, each on the bank row closest in time. As many equal entries as bank rows are no conflict. The card lists the bank row and the entries as a suggestion does | Delete one; Link one and keep both |
 
 **Matched** (EA-29): links the engine made in the last 14 days, newest first, each with "Undo". This
@@ -2516,7 +2517,7 @@ into `dismissedConflicts`.
 | 1 | Not confirmed by the bank, or Not on the statements | No booked PSD2 row and no statement row, and complete imports cover the whole posting window [event day, event day + D] (§7.7). The title names the covering source |
 | 2 | Sources disagree | `sourcesDisagree` is set |
 | 3 | Cashcaval transaction deleted | The decision names an entry that `resolveEntry` no longer finds |
-| 4 | Group doesn't add up | Several external transactions link to one Cashcaval entry, and their sum differs from its total |
+| 4 | Group doesn't add up | Several external transactions link to one Cashcaval entry, all have an amount in the account's currency, and their sum differs from its total |
 | 5 | Possible duplicate in Cashcaval | Cashcaval entries with the same name and the exact amount, on the external transaction's day, that no external transaction accounts for: none links them, and the engine proposes them to none whose name partly agrees, or agrees as well. The conflict shows once per entry left over, on the external transaction closest in time that is unlinked or linked automatically |
 | 6 | Possible duplicate from the bank | §7.3, PSD2 booked |
 

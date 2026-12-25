@@ -643,7 +643,11 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
               .tr(namedArgs: {
             "count": matches!.awaiting.length.toString(),
             "days": reviewDateRange(matches!.awaiting.map((x) => x.eventDate)),
-            "amount": money(matches!.awaitingTotal),
+            "amount": externalRowsTotal(
+                  context,
+                  [for (ExternalTransaction x in matches!.awaiting) (x, account)],
+                )?.text ??
+                "–",
           }),
           color: faint,
         ),

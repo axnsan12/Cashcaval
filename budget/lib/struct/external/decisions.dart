@@ -511,6 +511,16 @@ double? totalOfRows(List<ExternalTransaction> rows) => rows.any((x) => x.amount 
     ? null
     : rows.fold<double>(0, (sum, x) => sum + x.amount!);
 
+// Returns how far the amounts of two external transactions of one account are apart: those in its currency,
+// else the original ones when both are in the same. Null when nothing compares.
+double? amountGap(ExternalTransaction a, ExternalTransaction b) {
+  if (a.amount != null && b.amount != null) return (a.amount! - b.amount!).abs();
+  if (a.originalAmount == null || b.originalAmount == null || a.originalCurrency == null) return null;
+  return a.originalCurrency == b.originalCurrency
+      ? (a.originalAmount! - b.originalAmount!).abs()
+      : null;
+}
+
 // Returns whether external transactions together brought money in, or null when that isn't known. Without
 // their sum, it is known when each of them went the same way, by its original amount if need be.
 bool? cameIn(List<ExternalTransaction> rows) {

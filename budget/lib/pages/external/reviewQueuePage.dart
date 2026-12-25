@@ -15,7 +15,6 @@ import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/pages/external/reviewSelectionBar.dart';
 import 'package:budget/pages/external/slateReview.dart';
 import 'package:budget/pages/renameRules/historySuggestionsPage.dart' show HistorySuggestionsCard;
-import 'package:budget/struct/currencyFunctions.dart' show amountRatioToPrimaryCurrency;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/links.dart';
@@ -34,7 +33,6 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:drift/drift.dart' show TableInfo, TableUpdateQuery;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 // The review queue (docs/features/external-accounts.md §5.6): Suggested, Unmatched, Conflicts and
 // Matched, with counts (EA-24, EA-25, EA-27, EA-28, EA-29). One account's queue opens from its page;
@@ -470,24 +468,8 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
       });
     }
 
-    // One currency shows as it is. Several add up in the primary currency, as in a list of
-    // transactions.
-    AllWallets wallets = Provider.of<AllWallets>(context);
-    bool oneCurrency = {
-      for ((ExternalTransaction, ExternalAccount) r in rows) r.$2.currency,
-    }.length == 1;
     return ReviewSelectionBar(
-      count: rows.length,
-      total: rows.fold(
-        0,
-        (sum, r) =>
-            sum +
-            (r.$1.amount ?? 0) *
-                (oneCurrency ? 1 : amountRatioToPrimaryCurrency(wallets, r.$2.currency)),
-      ),
-      formatTotal: (total) => oneCurrency
-          ? externalAmountText(context, total, account: rows.first.$2, plus: false)
-          : convertToMoney(wallets, total),
+      rows: rows,
       busy: busy,
       onClear: () => setState(() => selected = {}),
       actions: [
@@ -717,7 +699,6 @@ class ReviewUnmatchedRow extends StatelessWidget {
       externalDateText(x.eventDate),
       if (row.fromPerson && note.isNotEmpty) "“" + note + "”" else account.name,
     ].join(" · ");
-    double amount = x.amount ?? 0;
     bool tinted = selected && !checkbox;
     Widget content = Padding(
       padding: checkbox
@@ -788,14 +769,13 @@ class ReviewUnmatchedRow extends StatelessWidget {
                 ],
               ),
               trailing: TextFont(
-                text: externalAmountText(context, amount, account: account),
+                key: ValueKey("review-row-amount-" + row.pk),
+                text: externalRowAmountText(context, x, account: account),
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
                 textAlign: TextAlign.end,
                 maxLines: 2,
-                textColor: amount < 0
-                    ? getColor(context, "expenseAmount")
-                    : getColor(context, "incomeAmount"),
+                textColor: externalRowAmountColor(context, x),
               ),
             ),
           ),

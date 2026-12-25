@@ -460,14 +460,15 @@ Future<ReviewQueue> _queueOf(
           kind: ExternalConflict.duplicateInCashcaval, row: row, duplicates: found));
     }
   }
-  // Group doesn't add up: several external transactions link one entry and their sum differs.
+  // Group doesn't add up: several external transactions link one entry and their sum differs. Without an
+  // amount of each, there is no sum to compare.
   for (MapEntry<String, List<String>> e in state.externalsByEntry.entries) {
     if (e.value.length < 2 || !e.value.any(covers)) continue;
     ReviewEntry? entry = entries.of(entryRefOfKey(e.key));
     if (entry == null) continue;
     List<ReviewRow> rows = [for (String pk in e.value) rowOf(state.transactions[pk]!)];
-    double sum = rows.fold(0.0, (s, r) => s + r.amount);
-    if ((sum - entry.resolved.total).abs() < unit) continue;
+    double? sum = totalOfRows([for (ReviewRow r in rows) r.x]);
+    if (sum == null || (sum - entry.resolved.total).abs() < unit) continue;
     raise(ConflictCard(
         kind: ExternalConflict.groupDoesntAddUp, row: rows.first, entry: entry, groupRows: rows));
   }

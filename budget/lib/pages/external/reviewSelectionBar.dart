@@ -1,3 +1,4 @@
+import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/widgets/countNumber.dart';
@@ -13,18 +14,15 @@ import 'package:flutter/material.dart';
 // first action as an icon, and the others under ⋮.
 class ReviewSelectionBar extends StatelessWidget {
   const ReviewSelectionBar({
-    required this.count,
-    required this.total,
-    required this.formatTotal,
+    required this.rows,
     required this.busy,
     required this.onClear,
     required this.actions,
     super.key,
   });
 
-  final int count;
-  final double total;
-  final String Function(double total) formatTotal;
+  // The selected bank rows.
+  final List<(ExternalTransaction, ExternalAccount)> rows;
   // Whether an action on the selection is running, which holds back the others.
   final bool busy;
   final VoidCallback onClear;
@@ -41,7 +39,8 @@ class ReviewSelectionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     ColorScheme colors = Theme.of(context).colorScheme;
     double paddingTop = MediaQuery.paddingOf(context).top;
-    bool visible = count > 0;
+    bool visible = rows.isNotEmpty;
+    ExternalRowsTotal? total = externalRowsTotal(context, rows);
     return AnimatedPositionedDirectional(
       key: const ValueKey("review-selection-bar"),
       start: 0,
@@ -75,15 +74,17 @@ class ReviewSelectionBar extends StatelessWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Flexible(child: _text(count.toString() + " " + "selected".tr())),
-                    SizedBox(width: 10),
-                    Flexible(
-                      child: CountNumber(
-                        count: total,
-                        duration: const Duration(milliseconds: 250),
-                        textBuilder: (number) => _text(formatTotal(number)),
+                    Flexible(child: _text(rows.length.toString() + " " + "selected".tr())),
+                    if (total != null) ...[
+                      SizedBox(width: 10),
+                      Flexible(
+                        child: CountNumber(
+                          count: total.value,
+                          duration: const Duration(milliseconds: 250),
+                          textBuilder: (number) => _text(total.format(number)),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),

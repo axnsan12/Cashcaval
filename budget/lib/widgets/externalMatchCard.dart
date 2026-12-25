@@ -1038,7 +1038,8 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
   }
 
   // Merges a booked row of the same payment into this one's place ("Merge with…"): rows of the
-  // account confirmed by a statement or the bank, within the posting window, closest first.
+  // account confirmed by a statement or the bank, within the posting window, closest first. Original amounts
+  // compare in place of missing ones, and a row that none of the two compares with comes last.
   Future<void> mergeWith() async {
     int window = widget.postingDelay + 1;
     List<ExternalTransaction> candidates = [
@@ -1051,8 +1052,8 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
             (o.eventDate.justDay().difference(x.eventDate.justDay()).inDays).abs() <= window)
           o,
     ]..sort((a, b) {
-        double gapA = ((a.amount ?? 0) - (x.amount ?? 0)).abs();
-        double gapB = ((b.amount ?? 0) - (x.amount ?? 0)).abs();
+        double gapA = amountGap(a, x) ?? double.infinity;
+        double gapB = amountGap(b, x) ?? double.infinity;
         if (gapA != gapB) return gapA.compareTo(gapB);
         return (a.eventDate.difference(x.eventDate).inMinutes.abs())
             .compareTo(b.eventDate.difference(x.eventDate).inMinutes.abs());
