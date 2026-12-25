@@ -4,6 +4,7 @@ import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/external/balanceHistoryPage.dart';
 import 'package:budget/pages/external/balanceLineRow.dart';
 import 'package:budget/pages/external/deleteExternalSheet.dart';
+import 'package:budget/pages/external/externalAccountCards.dart' show ExternalAccountCard;
 import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/recordBalanceSheet.dart';
@@ -13,6 +14,7 @@ import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/slateKeys.dart' show firstSlateKey;
 import 'package:budget/widgets/balanceCheckCard.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart';
+import 'package:budget/widgets/textWidgets.dart' show TextFont, textFontCapOffset;
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -142,14 +144,31 @@ void main() {
               tester.getTopRight(byKey(key)).dx,
           ];
           expect(rights[0], closeTo(rights[1], 0.5));
-          expect(tester.getTopLeft(find.text("Account")).dx,
+          expect(tester.getTopLeft(byKey("balance-card-account-name")).dx,
               closeTo(tester.getTopLeft(find.text("Transactions ±")).dx, 0.5));
         }
 
         CashcavalRowInput right = entry("a", -1284.60, daysAgo(3, 12));
+        double middle(Finder f) => tester.getRect(f).center.dy;
 
-        // Everything matches.
+        // Everything matches. The Cashcaval account goes by its name, next to its circle.
         await show(dataOf(cashcaval: [right]));
+        expect(textOf("balance-card-account-name", "Card"), findsOneWidget);
+        expect(find.byType(Image), findsNothing);
+        // The middle of the capitals is level with the middle of the icon, in each row.
+        double drop = textFontCapOffset(context, 15);
+        expect(middle(byKey("balance-card-account-name")) + drop,
+            closeTo(middle(find.byType(AccountColorDot)), 0.3));
+        Finder scales = find.byWidgetPredicate(
+            (w) => w is Icon && (w.icon == Icons.balance_outlined || w.icon == Icons.balance_rounded));
+        expect(middle(byKey("balance-card-transactions")) + drop, closeTo(middle(scales), 0.3));
+        // The bank icon belongs to Expected balance and "in bank app" together.
+        Finder bank = find.byWidgetPredicate((w) =>
+            w is Icon &&
+            (w.icon == Icons.account_balance_outlined || w.icon == Icons.account_balance_rounded));
+        double top = tester.getTopLeft(byKey("balance-card-expected")).dy;
+        double bottom = tester.getBottomLeft(byKey("balance-card-in-app")).dy;
+        expect((top + bottom) / 2 + drop, closeTo(middle(bank), 0.3));
         expect(textOf("balance-card-result", "Balance matches"), findsOneWidget);
         expect(outline(tester), getColor(context, "incomeAmount"));
         expect(textOf("balance-card-in-app", "3,715.40"), findsOneWidget);
@@ -218,6 +237,36 @@ void main() {
       });
     }
   });
+
+  for (double scale in [1.0, 1.5]) {
+    testWidgets("the arrow stands midway and level with the account's name at text scale $scale",
+        (tester) async {
+      phoneScreen(tester, width: 360);
+      (db, account) = await openStatementDatabase(tester);
+      await pumpAndOpen(
+        tester,
+        (context) => pushRoute(
+          context,
+          Scaffold(body: Center(child: ExternalAccountCard(account: account))),
+        ),
+        textScale: scale,
+      );
+      expect(tester.takeException(), isNull);
+      Finder name = find.byType(LinkedAccountName);
+      Rect rectOf(Finder part) => tester.getRect(find.descendant(of: name, matching: part));
+      Rect arrow = rectOf(find.byType(Icon));
+      Rect dot = rectOf(find.byType(AccountColorDot));
+      Rect wallet = rectOf(find.widgetWithText(TextFont, "Card"));
+      // The drawing of the arrow leaves a sixth of its box empty on each side.
+      double margin = arrow.width / 6;
+      double before = arrow.left + margin - tester.getRect(find.text(account.name)).right;
+      double after = dot.left - (arrow.right - margin);
+      expect(before, closeTo(after, 0.1));
+      double capitals = wallet.center.dy + textFontCapOffset(tester.element(name), 14);
+      expect(arrow.center.dy, closeTo(capitals, 0.3));
+      expect(dot.center.dy, closeTo(capitals, 0.3));
+    });
+  }
 
   group("the lines", () {
     // Example 10, with its last day yesterday.

@@ -3374,7 +3374,6 @@
   "gemini-todays-date": "Today's date",
   "changelog-receipt-screenshots": "Receipts from Screenshots",
   "changelog-receipt-screenshots-description": "When you scan a screenshot of an order, its delivery date isn't taken for the purchase date. Your phone's status and navigation bars are cut off before Gemini gets the picture.",
-  "balance-account": "Account",
   "balance-expected": "Expected balance",
   "balance-transactions": "Transactions ±",
   "balance-card-matches": "Balance matches",

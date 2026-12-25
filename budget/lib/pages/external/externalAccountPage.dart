@@ -18,7 +18,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
-import 'package:budget/widgets/balanceNumbersCard.dart' show AccountColorDot;
+import 'package:budget/widgets/balanceNumbersCard.dart' show LinkedAccountName;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -111,30 +111,24 @@ class _HeaderLine extends StatelessWidget {
         account.maskedNumber!.trim(),
       if (wallet != null) "",
     ].join(" · ");
-    TextFont text(String text, {FontWeight weight = FontWeight.normal}) =>
-        TextFont(
-          text: text,
-          fontSize: 14,
-          maxLines: 4,
-          fontWeight: weight,
-          textColor: externalSecondaryText(context),
-        );
     return Padding(
       key: const ValueKey("external-account-header"),
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
       child: Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          text(line),
+          TextFont(
+            text: line,
+            fontSize: 14,
+            maxLines: 4,
+            textColor: externalSecondaryText(context),
+          ),
           if (wallet != null)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                text("external-account-mirrors".tr() + " "),
-                AccountColorDot(wallet: wallet, size: 10),
-                SizedBox(width: 4),
-                Flexible(child: text(wallet.name, weight: FontWeight.bold)),
-              ],
+            LinkedAccountName(
+              prefix: "external-account-mirrors".tr(),
+              wallet: wallet,
+              fontWeight: FontWeight.bold,
+              maxLines: 4,
             ),
         ],
       ),

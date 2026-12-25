@@ -47,6 +47,70 @@ class AccountColorDot extends StatelessWidget {
   }
 }
 
+// The name of a Cashcaval account with the circle in the account's color before it, after a word or an
+// arrow: "mirrors ● Card", "→ ● Card".
+class LinkedAccountName extends StatelessWidget {
+  const LinkedAccountName({
+    required this.wallet,
+    this.prefix,
+    this.fontWeight = FontWeight.normal,
+    this.maxLines = 2,
+    super.key,
+  });
+
+  final TransactionWallet wallet;
+  // The word before the name. Null draws an arrow.
+  final String? prefix;
+  final FontWeight fontWeight;
+  final int maxLines;
+
+  // The space on both sides of the arrow, when the widget before this one is as far away.
+  static const double arrowGap = 8;
+
+  @override
+  Widget build(BuildContext context) {
+    const double fontSize = 14;
+    Color color = externalSecondaryText(context);
+    TextFont text(String text, {FontWeight weight = FontWeight.normal}) => TextFont(
+          text: text,
+          fontSize: fontSize,
+          maxLines: maxLines,
+          fontWeight: weight,
+          textColor: color,
+        );
+    // Brings the arrow and the circle level with the capitals of the name.
+    Widget level(Widget child) => Transform.translate(
+          offset: Offset(0, textFontCapOffset(context, fontSize)),
+          child: child,
+        );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (prefix != null) ...[
+          text(prefix!),
+          SizedBox(width: 5),
+        ] else ...[
+          // The drawing fills the middle two thirds of the icon's box. Without the empty margins, the space
+          // on its two sides is what the layout gives it.
+          level(Align(
+            widthFactor: 2 / 3,
+            heightFactor: 1,
+            child: Icon(
+              externalIcon(Icons.arrow_forward_outlined, Icons.arrow_forward_rounded),
+              size: MediaQuery.textScalerOf(context).scale(16),
+              color: color,
+            ),
+          )),
+          SizedBox(width: arrowGap),
+        ],
+        level(AccountColorDot(wallet: wallet, size: 9)),
+        SizedBox(width: 5),
+        Flexible(child: text(wallet.name, weight: fontWeight)),
+      ],
+    );
+  }
+}
+
 class BalanceNumbersCard extends StatelessWidget {
   const BalanceNumbersCard({
     required this.data,
@@ -63,6 +127,7 @@ class BalanceNumbersCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     ExternalAccount account = data.account;
+    TransactionWallet? wallet = Provider.of<AllWallets>(context).indexedByPk[account.walletFk];
     BalanceCheck check = data.check;
     BalanceLines lines = check.lines!;
     ShownBalance shown = data.input.shown;
@@ -78,11 +143,14 @@ class BalanceNumbersCard extends StatelessWidget {
           size: MediaQuery.textScalerOf(context).scale(20),
           color: color ?? grey,
         );
-    // A label stays on one line and shrinks when large text leaves too little room.
-    Widget name(String text) => FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: AlignmentDirectional.centerStart,
-          child: TextFont(text: text, fontSize: 15, maxLines: 1),
+    // A label stays on one line and shrinks when large text leaves too little room. It keeps the height of
+    // the full size, so it stays level with its amount.
+    Widget name(String text) => IntrinsicHeight(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: TextFont(text: text, fontSize: _labelSize, maxLines: 1),
+          ),
         );
     TextFont amount(String key, double value, {bool off = false, bool estimated = false}) =>
         TextFont(
@@ -90,7 +158,7 @@ class BalanceNumbersCard extends StatelessWidget {
           text: (off ? "≠ " : "") +
               (estimated ? "≈ " : "") +
               balanceMoney(context, account, value),
-          fontSize: 15,
+          fontSize: _labelSize,
           maxLines: 2,
           textAlign: TextAlign.end,
           fontWeight: FontWeight.bold,
@@ -123,81 +191,85 @@ class BalanceNumbersCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _NumberRow(
-            icon: AccountColorDot(
-              wallet: Provider.of<AllWallets>(context).indexedByPk[account.walletFk],
-            ),
-            label: Wrap(
-              spacing: 5,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                name("balance-account".tr()),
-                Image(
-                  image: AssetImage("assets/icon/icon-small.png"),
-                  height: MediaQuery.textScalerOf(context).scale(17),
-                  semanticLabel: "Cashcaval",
+            icon: AccountColorDot(wallet: wallet),
+            lines: [
+              _NumberLine(
+                label: TextFont(
+                  key: const ValueKey("balance-card-account-name"),
+                  text: wallet?.name ?? "",
+                  fontSize: _labelSize,
+                  maxLines: 2,
                 ),
-              ],
-            ),
-            value: amount(
-              "balance-card-account",
-              check.cashcaval ?? data.reconciler.cashcavalAt(data.now),
-              off: accountOff,
-            ),
+                value: amount(
+                  "balance-card-account",
+                  check.cashcaval ?? data.reconciler.cashcavalAt(data.now),
+                  off: accountOff,
+                ),
+              ),
+            ],
           ),
           _NumberRow(
             icon: icon(externalIcon(
                 Icons.account_balance_outlined, Icons.account_balance_rounded)),
-            label: Wrap(
-              spacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                name("balance-expected".tr()),
-                if (basis != null) _date(context, basis, grey, amber),
-              ],
-            ),
-            value: basis == null
-                ? TextFont(text: "–", fontSize: 15, fontWeight: FontWeight.bold)
-                : amount("balance-card-expected", check.bank!,
-                    estimated: lines.expectedEstimated),
-          ),
-          if (basis != null) ...[
-            if (shown.mode != ExternalShownBalanceMode.balance)
-              _NumberRow(
-                label: small("balance-card-in-app-label", "balance-in-bank-app".tr()),
-                value: small(
-                  "balance-card-in-app",
-                  balanceMoney(
-                    context,
-                    account,
-                    check.bank! + shown.offsetAt(check.rowsSince > 0 ? data.now : basis.time),
+            lines: [
+              _NumberLine(
+                // The date goes under the label where both don't fit, and the amount stays beside the label.
+                align: CrossAxisAlignment.start,
+                label: Wrap(
+                  spacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    name("balance-expected".tr()),
+                    if (basis != null) _date(context, basis, grey, amber),
+                  ],
+                ),
+                value: basis == null
+                    ? TextFont(text: "–", fontSize: _labelSize, fontWeight: FontWeight.bold)
+                    : amount("balance-card-expected", check.bank!,
+                        estimated: lines.expectedEstimated),
+              ),
+              if (basis != null && shown.mode != ExternalShownBalanceMode.balance)
+                _NumberLine(
+                  label: small("balance-card-in-app-label", "balance-in-bank-app".tr()),
+                  value: small(
+                    "balance-card-in-app",
+                    balanceMoney(
+                      context,
+                      account,
+                      check.bank! + shown.offsetAt(check.rowsSince > 0 ? data.now : basis.time),
+                    ),
+                    align: TextAlign.end,
                   ),
-                  align: TextAlign.end,
                 ),
-              ),
-            if (check.rowsSince > 0)
-              _NumberRow(
-                label: small(
-                  "balance-card-since",
-                  (check.rowsSince == 1 ? "balance-then-one" : "balance-then").tr(args: [
-                    balanceMoney(context, account, check.basisBalance!),
-                    if (check.rowsSince != 1) check.rowsSince.toString(),
-                  ]),
+              if (basis != null && check.rowsSince > 0)
+                _NumberLine(
+                  label: small(
+                    "balance-card-since",
+                    (check.rowsSince == 1 ? "balance-then-one" : "balance-then").tr(args: [
+                      balanceMoney(context, account, check.basisBalance!),
+                      if (check.rowsSince != 1) check.rowsSince.toString(),
+                    ]),
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
           _NumberRow(
             icon: icon(externalIcon(Icons.balance_outlined, Icons.balance_rounded)),
-            label: name("balance-transactions".tr()),
-            value: amount(
-              "balance-card-transactions",
-              lines.transactions,
-              off: basis != null && !check.transactionsMatch,
-              estimated: lines.transactionsEstimated,
-            ),
+            lines: [
+              _NumberLine(
+                label: name("balance-transactions".tr()),
+                value: amount(
+                  "balance-card-transactions",
+                  lines.transactions,
+                  off: basis != null && !check.transactionsMatch,
+                  estimated: lines.transactionsEstimated,
+                ),
+              ),
+              // From 0, the sum lacks what the account held before the first transaction.
+              if (lines.slate == null)
+                _NumberLine(label: small("balance-card-no-slate", "slate-from-zero".tr())),
+            ],
           ),
-          // From 0, the sum lacks what the account held before the first transaction.
-          if (lines.slate == null)
-            _NumberRow(label: small("balance-card-no-slate", "slate-from-zero".tr())),
           Divider(height: 16),
           ..._result(context, check, amber: amber, green: green, grey: grey, small: small),
         ],
@@ -260,7 +332,7 @@ class BalanceNumbersCard extends StatelessWidget {
     Widget label(String text, Color color) => TextFont(
           key: const ValueKey("balance-card-result"),
           text: text,
-          fontSize: 15,
+          fontSize: _labelSize,
           maxLines: 2,
           fontWeight: FontWeight.bold,
           textColor: color,
@@ -273,7 +345,7 @@ class BalanceNumbersCard extends StatelessWidget {
           _NumberRow(
             icon: mark(
                 externalIcon(Icons.remove_circle_outlined, Icons.remove_circle_rounded), grey),
-            label: label("external-home-no-balance".tr(), grey),
+            lines: [_NumberLine(label: label("external-home-no-balance".tr(), grey))],
           ),
         ];
       case BalanceCheckKind.ok:
@@ -281,26 +353,30 @@ class BalanceNumbersCard extends StatelessWidget {
           _NumberRow(
             icon: mark(
                 externalIcon(Icons.check_circle_outlined, Icons.check_circle_rounded), green),
-            label: label("balance-card-matches".tr(), green),
+            lines: [_NumberLine(label: label("balance-card-matches".tr(), green))],
           ),
         ];
       case BalanceCheckKind.timing || BalanceCheckKind.difference:
         Color color = check.kind == BalanceCheckKind.timing ? grey : amber;
         return [
           _NumberRow(
-            label: label("balance-difference".tr(), color),
-            value: TextFont(
-              key: const ValueKey("balance-card-difference"),
-              text: balanceDifferenceMoney(context, data.account, check.difference),
-              fontSize: 15,
-              maxLines: 2,
-              textAlign: TextAlign.end,
-              fontWeight: FontWeight.bold,
-              textColor: color,
-            ),
+            lines: [
+              _NumberLine(
+                label: label("balance-difference".tr(), color),
+                value: TextFont(
+                  key: const ValueKey("balance-card-difference"),
+                  text: balanceDifferenceMoney(context, data.account, check.difference),
+                  fontSize: _labelSize,
+                  maxLines: 2,
+                  textAlign: TextAlign.end,
+                  fontWeight: FontWeight.bold,
+                  textColor: color,
+                ),
+              ),
+              if (check.kind == BalanceCheckKind.timing)
+                _NumberLine(label: small("balance-card-waiting", balanceWaitingText(check))),
+            ],
           ),
-          if (check.kind == BalanceCheckKind.timing)
-            _NumberRow(label: small("balance-card-waiting", balanceWaitingText(check))),
         ];
     }
   }
@@ -314,41 +390,67 @@ String balanceWaitingText(BalanceCheck check) => [
         externalCount("balance-timing-rows", check.timingRows.length),
     ].join(" • ");
 
-// A row of the card: an icon, a label and a value flush right. The icon and value columns keep their
-// place in every row.
-class _NumberRow extends StatelessWidget {
-  const _NumberRow({this.icon, required this.label, this.value});
+// The font size of the card's labels and amounts.
+const double _labelSize = 15;
 
-  final Widget? icon;
+// A line of a row: a label and a value flush right.
+class _NumberLine {
+  const _NumberLine({
+    required this.label,
+    this.value,
+    this.align = CrossAxisAlignment.center,
+  });
+
   final Widget label;
   final Widget? value;
+  final CrossAxisAlignment align;
+}
+
+// A row of the card: an icon, centered over all the lines beside it. The icon and value columns keep
+// their place in every row.
+class _NumberRow extends StatelessWidget {
+  const _NumberRow({this.icon, required this.lines});
+
+  final Widget? icon;
+  final List<_NumberLine> lines;
 
   @override
   Widget build(BuildContext context) {
-    double iconWidth = MediaQuery.textScalerOf(context).scale(22);
-    Widget leading = Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        SizedBox(width: iconWidth, child: icon == null ? null : Center(child: icon)),
-        SizedBox(width: 9),
-        Expanded(child: label),
-      ],
-    );
+    TextScaler scaler = MediaQuery.textScalerOf(context);
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(vertical: 3),
-      child: LayoutBuilder(
-        builder: (context, constraints) => Row(
-          children: [
-            Expanded(child: leading),
-            if (value != null) ...[
-              SizedBox(width: 8),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.5),
-                child: value!,
+      padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          SizedBox(width: scaler.scale(22), child: icon == null ? null : Center(child: icon)),
+          SizedBox(width: 9),
+          Expanded(
+            child: Transform.translate(
+              // Brings the middle of the capitals level with the middle of the icon.
+              offset: Offset(0, -textFontCapOffset(context, _labelSize)),
+              child: LayoutBuilder(
+                builder: (context, constraints) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (_NumberLine line in lines)
+                      Row(
+                        crossAxisAlignment: line.align,
+                        children: [
+                          Expanded(child: line.label),
+                          if (line.value != null) ...[
+                            SizedBox(width: 8),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.55),
+                              child: line.value!,
+                            ),
+                          ],
+                        ],
+                      ),
+                  ],
+                ),
               ),
-            ],
-          ],
-        ),
+            ),
+          ),
+        ],
       ),
     );
   }

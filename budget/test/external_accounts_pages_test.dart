@@ -8,7 +8,8 @@ import 'package:budget/pages/external/linkExternalAccountSheet.dart';
 import 'package:budget/pages/external/statementSourcePage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/statementFiles.dart';
-import 'package:budget/widgets/balanceNumbersCard.dart' show AccountColorDot;
+import 'package:budget/widgets/balanceNumbersCard.dart'
+    show AccountColorDot, LinkedAccountName;
 import 'package:budget/struct/external/reconcile.dart' show slateEndOf;
 import 'package:budget/struct/external/slateKeys.dart' show firstSlateKey;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -215,7 +216,7 @@ void main() {
       );
 
       Finder header = find.byKey(const ValueKey("external-account-header"));
-      for (String text in ["Card · Meridian · ", "mirrors ", "Card"]) {
+      for (String text in ["Card · Meridian · ", "mirrors", "Card"]) {
         expect(find.descendant(of: header, matching: find.text(text)), findsOneWidget);
       }
       expect(find.descendant(of: header, matching: find.byType(AccountColorDot)), findsOneWidget);
@@ -308,7 +309,16 @@ void main() {
       });
       await pumpExternalApp(tester, const ExternalAccountsPage());
       expect(find.text("Meridian Card"), findsOneWidget);
-      expect(find.text("→ Card"), findsOneWidget);
+      // The Cashcaval account shows with its circle.
+      Finder name = find.byType(LinkedAccountName);
+      expect(
+        find.descendant(of: name, matching: find.byType(AccountColorDot)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: name, matching: find.text("Card")),
+        findsOneWidget,
+      );
       expect(find.text("CSV"), findsOneWidget);
       expect(find.text("Last statement Oct 6 – Nov 5, 2026"), findsOneWidget);
       expect(find.text("Link External Account"), findsOneWidget);

@@ -7,6 +7,7 @@ import 'package:budget/pages/external/linkExternalAccountSheet.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/balanceCheckCard.dart';
+import 'package:budget/widgets/balanceNumbersCard.dart' show LinkedAccountName;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -217,9 +218,8 @@ class ExternalAccountCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    String? walletName = Provider.of<AllWallets>(context)
-        .indexedByPk[account.walletFk]
-        ?.name;
+    TransactionWallet? wallet =
+        Provider.of<AllWallets>(context).indexedByPk[account.walletFk];
     return ExternalAccountWatch(
       accountPk: account.externalAccountPk,
       builder: (context, sources, imports) => Padding(
@@ -244,7 +244,7 @@ class ExternalAccountCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Wrap(
-                  spacing: 8,
+                  spacing: LinkedAccountName.arrowGap,
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
@@ -254,13 +254,7 @@ class ExternalAccountCard extends StatelessWidget {
                       fontWeight: FontWeight.bold,
                       maxLines: 3,
                     ),
-                    if (walletName != null)
-                      TextFont(
-                        text: "→ " + walletName,
-                        fontSize: 14,
-                        maxLines: 2,
-                        textColor: externalSecondaryText(context),
-                      ),
+                    if (wallet != null) LinkedAccountName(wallet: wallet),
                     ExternalAccountBadges(sources: sources, imports: imports),
                   ],
                 ),

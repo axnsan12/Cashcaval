@@ -224,7 +224,7 @@ of a statement, a period or a balance.
   statement, bank app or other external API." with "Link". Linked: its name and sources, and a tap
   opens it.
 - **Settings → Tools and extras → External accounts** (EA-04): every external account with its Cashcaval
-  account, review count and source health, plus "Review all". This page replaces the debug-only
+  account and that account's color circle, review count and source health, plus "Review all". This page replaces the debug-only
   "Notification Transactions" entry in `pages/settingsPage.dart`.
 - **Transaction page**: a chip "Seen by Northbank card · Bank · Notif" (EA-30).
 - **Android notifications**: new transactions with Add and Edit actions, for the payments that Cashcaval
@@ -1103,12 +1103,14 @@ every state:
 
 | Row | Icon | Label | Value |
 |---|---|---|---|
-| Account | A circle in the Cashcaval account's color | "Account" and the Cashcaval logo, no date | What the account holds in Cashcaval now |
+| Account | A circle in the Cashcaval account's color | The Cashcaval account's name, no date | What the account holds in Cashcaval now |
 | Expected balance | The bank icon of the external accounts setting | "Expected balance" and the date of the last balance, with the time when it has one | The last balance, plus the external transactions seen since |
 | | | "in bank app", faded, only when an offset is configured (§5.7) | What the bank's app should show for that balance |
 | Transactions ± | The scale icon | "Transactions ±" | The clean slate's balance plus the external transactions since |
 | Result | ✓, or none | "Balance matches" or "Difference" | The difference between Account and Expected balance |
 
+- **One icon per row.** Expected balance and the faded lines under it are one row, with the bank icon centered
+  over all its lines. The middle of the capitals is level with the middle of the icon.
 - **Amounts.** Account and Transactions ± are amber when they differ from Expected balance, with "≠" in
   front of the amount. The label column and the amount column keep their places in every state.
 - **What an amber amount means.** From a clean slate on, Transactions ± is amber only when a balance between
