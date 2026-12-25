@@ -112,10 +112,11 @@ Future<void> openSplitEditor(BuildContext? context, Transaction transaction,
 }
 
 // Describes everything the user can change in a draft, so the editor can tell whether there is
-// anything to discard. The order of tags, people and excluded budgets doesn't count.
+// anything to discard. The order of tags, people and excluded budgets doesn't count, and neither does the
+// whitespace around a text, which a save removes.
 String draftSignature(CompositeDraft d) => jsonEncode({
       "name": d.name.trim(),
-      "note": d.note,
+      "note": d.note.trim(),
       "wallet": d.walletPk,
       "date": d.date.toIso8601String(),
       "paid": d.paid,
@@ -130,12 +131,12 @@ String draftSignature(CompositeDraft d) => jsonEncode({
         for (CompositeItemDraft i in d.items)
           [
             i.transactionPk,
-            i.name,
+            i.name.trim(),
             i.amount,
             i.kind.index,
             i.categoryPk,
             i.subCategoryPk,
-            i.note,
+            i.note.trim(),
             _sorted(i.tagPks),
             _sorted(i.personPks),
             i.objectiveFk,

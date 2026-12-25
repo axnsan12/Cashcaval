@@ -34,7 +34,7 @@ class LinkHighlighter extends TextEditingController {
   }
 
   LinkHighlighter({String? initialText}) {
-    this.text = initialText ?? '';
+    this.text = withSpaceAfterLastLink(initialText ?? '');
   }
   @override
   TextSpan buildTextSpan({

@@ -1226,11 +1226,14 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         comparedText(before) != comparedText(createTransaction());
   }
 
-  // The transaction as text, without the time of the last save and the order of the excluded budgets.
+  // The transaction as text, without the time of the last save, the order of the excluded budgets, and the
+  // whitespace around the title and the note, which a save removes.
   String comparedText(Transaction transaction) {
     List<String> excluded = [...?transaction.budgetFksExclude]..sort();
     return transaction
         .copyWith(
+          name: transaction.name.trim(),
+          note: transaction.note.trim(),
           dateTimeModified: Value(null),
           budgetFksExclude: Value(excluded.isEmpty ? null : excluded),
         )

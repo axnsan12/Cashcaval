@@ -168,7 +168,7 @@ serves the same links under `/app/`.
 | `drift_schemas/` | drift schema dumps v33–v49 and v1000 onwards, for migration tests |
 | `test/` | Unit and widget tests, with Cashew schema fixtures in `test/fixtures/` |
 
-### Search
+### Search and typed text
 
 Every search ignores case and diacritics, and matches the typed text character by character, so `%` and `_`
 have no special meaning. Spaces around the typed text don't count. `SearchQuery`
@@ -185,6 +185,12 @@ that one, so letters that only searches need go into `foldForSearch`.
 
 What the app looks up by itself keeps names apart that differ only in diacritics: the names in app links and
 imports, and the check whether an associated title exists already.
+
+Text that the user types is stored without the whitespace around it. The functions that save a row
+(`createOrUpdate…` in `tables.dart`, `saveComposite`) trim it, and the add pages take a name of spaces for no
+name. A link in a note counts as one only once whitespace follows it, so `withSpaceAfterLastLink`
+(`lib/functions.dart`) gives a note that ends in a link its space back in the text field and in Export to
+Cashew.
 
 Main pages: Home (with about 15 optional sections), Transactions list and search, Add/Edit Transaction
 (the largest file), Budgets list, detail, history, add and limits; Goals and Loans; Accounts and the

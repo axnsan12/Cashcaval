@@ -69,7 +69,7 @@ class _AddWalletPageState extends State<AddWalletPage> {
 
   void setSelectedTitle(String title) {
     setState(() {
-      selectedTitle = title;
+      selectedTitle = title.trim();
     });
     determineBottomButton();
     return;

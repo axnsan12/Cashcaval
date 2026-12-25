@@ -4436,9 +4436,8 @@ class FinanceDatabase extends _$FinanceDatabase {
 
     transaction = transaction.copyWith(
       name: transaction.name.trim(),
-      // Don't trim the note since the note can contain links
-      // To make a parsed link, user needs to add space afterwards and we want to save this
-      //note: transaction.note.trim(),
+      // The note's text field puts back the space that a link at the end needs (withSpaceAfterLastLink).
+      note: transaction.note.trim(),
     );
 
     if (transaction.type == TransactionSpecialType.credit) {
@@ -5946,7 +5945,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     List<Transaction> transactionsInserting = [];
     for (Transaction transaction in transactionsToUpdate) {
       transactionsInserting.add(transaction.copyWith(
-          name: title, dateTimeModified: Value(DateTime.now())));
+          name: title.trim(), dateTimeModified: Value(DateTime.now())));
     }
     await updateBatchTransactionsOnly(transactionsInserting);
   }
@@ -5956,7 +5955,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     await updateBatchTransactionsOnly([
       for (Transaction transaction in transactionsToUpdate)
         transaction.copyWith(
-            note: note, dateTimeModified: Value(DateTime.now()))
+            note: note.trim(), dateTimeModified: Value(DateTime.now()))
     ]);
   }
 

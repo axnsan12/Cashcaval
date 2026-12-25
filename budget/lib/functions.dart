@@ -1037,6 +1037,13 @@ const String driveFileLinkPattern =
 final RegExp noteLinkPattern = RegExp(
     driveFileLinkPattern + r'|https?:\/\/(?:www\.)?\S+(?=\s)');
 
+final RegExp _linkAtEnd = RegExp(r'https?:\/\/\S+$');
+
+// Returns the note with a space after the link that it ends in, if it ends in one. A note is stored without
+// whitespace at its end, so its text field and Export to Cashew give the space back. It makes the link count as
+// one, in Cashew also when it leads to a Drive file, and keeps it apart from what the user types next.
+String withSpaceAfterLastLink(String note) => _linkAtEnd.hasMatch(note) ? note + " " : note;
+
 List<String> extractLinks(String text) {
   Iterable<RegExpMatch> matches = noteLinkPattern.allMatches(text);
   List<String> links = [];
@@ -1056,8 +1063,8 @@ String getDomainNameFromURL(String text) {
 }
 
 String cleanupNoteStringWithURLs(String text) {
-  RegExp regExp = RegExp(r'https?:\/\/(?:www\.)?\S+(?=\s)',
-      multiLine: true, caseSensitive: false);
+  RegExp regExp =
+      RegExp(r'https?:\/\/(?:www\.)?\S+', caseSensitive: false);
 
   Iterable<Match> matches = regExp.allMatches(text);
 

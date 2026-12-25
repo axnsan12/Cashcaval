@@ -237,6 +237,53 @@ void main() {
     exported.dispose();
   });
 
+  test('a link at the end of a note gets the space that Cashew needs', () async {
+    const String file = "https://drive.google.com/file/d/abcdefghij12/view?usp=drivesdk";
+    const String page = "https://example.com/menu";
+    String longest = "https://example.com/".padRight(NOTE_LIMIT, "a");
+    File database = File('${folder.path}/links.sqlite');
+    FinanceDatabase db = FinanceDatabase(throwawayDatabase(database));
+    Future<void> insert(String pk, String note, {String? composite}) => db.into(db.transactions).insert(
+          TransactionsCompanion.insert(
+            transactionPk: Value(pk),
+            name: "Lunch",
+            amount: -25,
+            note: note,
+            categoryFk: "0",
+            compositeFk: Value(composite),
+            compositeOrder: Value(composite == null ? null : 0),
+          ),
+        );
+    await db.into(db.compositeTransactions).insert(
+        CompositeTransactionsCompanion.insert(compositePk: Value("shop"), name: "Shop", note: Value(file)));
+    await insert("attachment", "Lunch\n$file");
+    await insert("page", page);
+    await insert("middle", "$page with Ana");
+    await insert("plain", "With Ana");
+    await insert("longest", longest);
+    // The first item takes the receipt's note.
+    await insert("item", "", composite: "shop");
+    File snapshot = File('${folder.path}/links-snapshot.sqlite');
+    await db.customStatement('VACUUM INTO ?', [snapshot.path]);
+    expect((await db.getTransactionFromPk("attachment")).note, "Lunch\n$file");
+    await db.close();
+
+    prepareExportSnapshot(sqlite3.open(snapshot.path), [], transform: prepareCashewExport);
+    Database exported = sqlite3.open(snapshot.path);
+    expect({
+      for (Row row in exported.select('SELECT transaction_pk, note FROM transactions'))
+        row['transaction_pk']: row['note'],
+    }, {
+      "attachment": "Lunch\n$file ",
+      "page": "$page ",
+      "middle": "$page with Ana",
+      "plain": "With Ana",
+      "longest": longest,
+      "item": "$file ",
+    });
+    exported.close();
+  });
+
   test('people and hidden hashtags stay out, while tags, tag links and the notes stay', () async {
     File file = File('${folder.path}/people.sqlite');
     FinanceDatabase db = FinanceDatabase(throwawayDatabase(file));

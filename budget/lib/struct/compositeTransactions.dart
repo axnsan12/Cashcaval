@@ -1022,10 +1022,10 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
           item.isTransfer ? balanceCorrectionCategoryPk : item.categoryPk!;
       double amount = signedForKind(item.amount, item.kind);
       String name = item.name.trim();
-      String note = item.note;
+      String note = item.note.trim();
       if (dissolve) {
         if (name == "") name = draft.name.trim();
-        note = [draft.note, item.note].where((n) => n.trim() != "").join("\n");
+        note = [draft.note.trim(), note].where((n) => n != "").join("\n");
       }
       bool hasQuantity = !dissolve && !item.isTransfer && item.quantity != null;
       Transaction row = Transaction(
@@ -1149,7 +1149,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
             CompositeTransactionsCompanion(
               compositePk: Value(compositePk),
               name: Value(draft.name.trim()),
-              note: Value(draft.note),
+              note: Value(draft.note.trim()),
               total: Value(draft.total),
               source: Value(draft.source),
               dateCreated: Value(draft.date),

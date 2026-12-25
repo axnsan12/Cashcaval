@@ -108,9 +108,9 @@ class _AddCategoryPageState extends State<AddCategoryPage>
       {bool userAttemptedToChangeTitlePassed = false,
       bool modifyControllerValue = false}) {
     setState(() {
-      selectedTitle = title;
+      selectedTitle = title.trim();
       userAttemptedToChangeTitle =
-          title == "" ? false : userAttemptedToChangeTitlePassed;
+          selectedTitle == "" ? false : userAttemptedToChangeTitlePassed;
     });
     if (modifyControllerValue) _titleController.text = title;
     determineBottomButton();
@@ -182,7 +182,7 @@ class _AddCategoryPageState extends State<AddCategoryPage>
     return TransactionCategory(
       archived: widget.category?.archived ?? false,
       categoryPk: widget.category != null ? widget.category!.categoryPk : "-1",
-      name: (selectedTitle ?? "").trim(),
+      name: selectedTitle ?? "",
       dateCreated: widget.category != null
           ? widget.category!.dateCreated
           : DateTime.now(),

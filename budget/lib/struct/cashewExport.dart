@@ -2,7 +2,8 @@ import 'dart:convert';
 
 import 'package:budget/database/cashewSchemaV49.dart';
 import 'package:budget/database/tables.dart';
-import 'package:budget/functions.dart' show getWordedDateShort;
+import 'package:budget/functions.dart'
+    show getWordedDateShort, withSpaceAfterLastLink;
 import 'package:budget/struct/compositeExport.dart';
 import 'package:budget/struct/defaultPreferences.dart' show labelLineLayoutType;
 import 'package:budget/struct/exchangeRateHistory.dart';
@@ -43,6 +44,8 @@ final List<CashewExportStep> cashewExportSteps = [
   externalAccountsExportStep,
   labelsExportStep,
   repeatDayExportStep,
+  // Comes after the steps that add lines to notes.
+  noteLinksExportStep,
 ];
 
 // Changes the settings row of an Export to Cashew snapshot. `change` returns whether it changed the
@@ -108,6 +111,29 @@ const CashewExportStep repeatDayExportStep = CashewExportStep(
 );
 
 void _keepRowsAsTheyAre(CommonDatabase snapshot) {}
+
+// Puts a space after the link that a note ends in. Cashew lists a link of a note, such as an attachment, only when
+// whitespace follows it, and Cashcaval stores notes without whitespace at their end. A note of Cashew's full
+// length stays as it is.
+void writeNoteLinksForCashew(CommonDatabase snapshot) {
+  for (Row row in snapshot.select(
+    "SELECT transaction_pk, note FROM transactions "
+    "WHERE note LIKE '%http%' AND length(note) < ?",
+    [NOTE_LIMIT],
+  )) {
+    String note = row['note'] as String;
+    String spaced = withSpaceAfterLastLink(note);
+    if (spaced == note) continue;
+    snapshot.execute(
+      'UPDATE transactions SET note = ? WHERE transaction_pk = ?',
+      [spaced, row['transaction_pk']],
+    );
+  }
+}
+
+const CashewExportStep noteLinksExportStep = CashewExportStep(
+  apply: writeNoteLinksForCashew,
+);
 
 // The newest delete log type Cashew 6.x knows (Tag). Cashcaval's own types come after it.
 final int newestCashewDeleteLogType = DeleteLogType.Tag.index;

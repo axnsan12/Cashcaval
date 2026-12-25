@@ -218,7 +218,7 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
 
   void setSelectedTitle(String title) {
     setState(() {
-      selectedTitle = title;
+      selectedTitle = title.trim();
     });
     determineBottomButton();
     return;

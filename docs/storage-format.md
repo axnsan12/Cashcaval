@@ -106,6 +106,8 @@ Consequences for Cashcaval:
 - `DateTime` columns are `INTEGER` **Unix seconds** (drift default encoding). [bak]
 - Booleans are `INTEGER 0/1` with `CHECK (x IN (0,1))`. [bak]
 - Enums are `INTEGER` = Dart enum **index**, so declaration order is part of the format (§2.4).
+- Names, titles and notes that the user types in Cashcaval are stored without whitespace at their start and end.
+  Rows from an import, a restored backup or a sync keep theirs until the user saves them.
 - Lists are `TEXT` holding JSON arrays: string lists (`["uuid", …]`) or index lists (`[1,0,2]`). [src][bak]
 - `amount` is a signed `REAL`: expenses are negative and income positive, consistent with the
   `income` flag. Floating point is used and no minor-unit integer is stored. [src][bak]
@@ -402,7 +404,8 @@ the keys of a Cashew file into the tables, and Export to Cashew writes them back
   `struct/cashewExport.dart`). Each Cashcaval feature first folds what it can into Cashew's tables
   (linked transactions and fixed rates become note lines, composites become their items, table-backed
   settings go back into the settings row, and `transactionEntryLayoutType` 2, a list layout of
-  Cashcaval's own, becomes 0). People and dismissed hashtags have no place in Cashew's
+  Cashcaval's own, becomes 0). A note that ends in a link gets a space after it, because Cashew lists a
+  link only when whitespace follows it. People and dismissed hashtags have no place in Cashew's
   format and are left out; the notes keep their `#` and `@` text. A repeat loses its repeat day, so Cashew
   counts on from the day of the next date. Then the export drops the tables Cashew lacks, rebuilds
   the Cashew tables that gained columns from their v49 definitions (`database/cashewSchemaV49.dart`),

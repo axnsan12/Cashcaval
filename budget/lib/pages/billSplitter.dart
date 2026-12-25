@@ -121,6 +121,7 @@ class _BillSplitterState extends State<BillSplitter> {
   }
 
   addBillSplitterItem(BillSplitterItem billSplitterItem) {
+    billSplitterItem.name = billSplitterItem.name.trim();
     billSplitterAddItem(billSplitterItem);
     setState(() {
       billSplitterItems.add(billSplitterItem);
@@ -129,6 +130,7 @@ class _BillSplitterState extends State<BillSplitter> {
 
   updateBillSplitterItem(BillSplitterItem billSplitterItem, int? index) {
     if (index == null) return;
+    billSplitterItem.name = billSplitterItem.name.trim();
     billSplitterUpdateItem(billSplitterItem, index);
     setState(() {
       billSplitterItems[index] = billSplitterItem;
@@ -1202,7 +1204,7 @@ void openAddPersonPopup({
             ? Icons.people_outlined
             : Icons.people_rounded,
         nextWithInput: (text) async {
-          bool result = addPerson(SplitPerson(text));
+          bool result = addPerson(SplitPerson(text.trim()));
           if (result == true) {
             setState(() {});
             popRoute(context);

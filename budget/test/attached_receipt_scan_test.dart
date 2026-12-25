@@ -282,7 +282,7 @@ void main() {
         () => (db.select(db.compositeTransactions)
               ..where((t) => t.compositePk.equals(adopted.compositeFk!)))
             .getSingle());
-    expect(composite.note, "Weekly shopping, edited\n$link ");
+    expect(composite.note, "Weekly shopping, edited\n$link");
     expect(uploads, isEmpty);
     expect(files.creates, 0);
     expect(files.downloads, 1);
@@ -336,7 +336,7 @@ void main() {
     expect(find.byType(CompositeTransactionPage), findsNothing);
     Transaction after = await shop(db, tester);
     expect(after.compositeFk, isNull);
-    expect(after.note, "Edited\n$link ");
+    expect(after.note, "Edited\n$link");
     expect(after.amount, -21.30);
     expect(keptReceiptPhotos, isNotNull);
     await closeAll(tester);
@@ -468,7 +468,7 @@ void main() {
     CompositeTransaction saved = await dbRun(
         tester, () => db.select(db.compositeTransactions).getSingle());
     expect(saved.dateCreated, DateTime(2020, 12, 28, 18, 12));
-    expect(saved.note, "Old receipt\n$link ");
+    expect(saved.note, "Old receipt\n$link");
     expect(uploads, isEmpty);
     await closeAll(tester);
   });

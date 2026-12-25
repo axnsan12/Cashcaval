@@ -682,7 +682,8 @@ Future editSelectedTransactionsNote(BuildContext context, String pageID,
       await database.getTransactionsFromPk(transactionPks);
   if (transactions.length <= 0) return;
   TextEditingController noteController = TextEditingController(
-      text: sharedValue(transactions.map((t) => t.note)) ?? "");
+      text: withSpaceAfterLastLink(
+          sharedValue(transactions.map((t) => t.note)) ?? ""));
 
   dynamic result = await openBottomSheet(
     context,

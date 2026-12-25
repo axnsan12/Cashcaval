@@ -89,7 +89,7 @@ void main() {
     expect(shown.length, note.text.length);
 
     await removeLastLink(tester);
-    expect(note.text, "Lunch\n$first");
+    expect(note.text.trim(), "Lunch\n$first");
     expect(find.byType(LinkInNotes), findsOneWidget);
   });
 

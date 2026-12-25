@@ -74,7 +74,7 @@ Future<void> addCustomCurrency(FinanceDatabase db, String currencyCode) async {
       .into(db.customCurrencies)
       .insert(
         CustomCurrenciesCompanion.insert(
-          currencyCode: currencyCode,
+          currencyCode: currencyCode.trim(),
           dateTimeModified: Value(DateTime.now()),
         ),
         mode: InsertMode.insertOrReplace,

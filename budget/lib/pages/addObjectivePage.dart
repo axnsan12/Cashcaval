@@ -93,7 +93,7 @@ class _AddObjectivePageState extends State<AddObjectivePage>
 
   void setSelectedTitle(String title) {
     setState(() {
-      selectedTitle = title;
+      selectedTitle = title.trim();
     });
     determineBottomButton();
     return;

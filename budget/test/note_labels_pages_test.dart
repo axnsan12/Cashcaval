@@ -164,7 +164,7 @@ void main() {
       await dbRun(tester, () => db.getPersonPksOfTransactions(["lunch"])),
       {"lunch": ["p-maria"]},
     );
-    expect((await lunch(db, tester)).note, "Lunch #pebble burger @maria ");
+    expect((await lunch(db, tester)).note, "Lunch #pebble burger @maria");
   });
 
   testWidgets('unselecting a tag from the text keeps the text, stores the dismissal and survives a reopen',
