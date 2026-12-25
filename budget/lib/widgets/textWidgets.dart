@@ -276,43 +276,37 @@ class TextFont extends StatelessWidget {
   }
 }
 
+// Returns the text with every occurrence of `boldedText` in bold, ignoring case. The spans always hold
+// `mainText` as it is.
 List<TextSpan> generateSpans({
   required BuildContext context,
   required String mainText,
   required String? boldedText,
   required double fontSize,
 }) {
-  List<TextSpan> spans = [];
-  if (boldedText != null) {
-    mainText = mainText.replaceAllMapped(
-        RegExp(boldedText, caseSensitive: false), (match) => boldedText);
-  }
-  final List<String> textParts = mainText.split(boldedText ?? "");
-
   TextStyle textStyle = TextStyle(
     color: getColor(context, "black"),
     fontFamily: textFontFamily(),
     fontFamilyFallback: ['Inter'],
     fontSize: fontSize,
   );
+  if (boldedText == null || boldedText.isEmpty)
+    return [TextSpan(text: mainText, style: textStyle)];
 
-  for (int i = 0; i < textParts.length; i++) {
-    spans.add(
-      TextSpan(
-        text: textParts[i],
-        style: textStyle,
-      ),
-    );
-
-    if (i < textParts.length - 1) {
+  List<TextSpan> spans = [];
+  mainText.splitMapJoin(
+    RegExp(RegExp.escape(boldedText), caseSensitive: false),
+    onMatch: (match) {
       spans.add(TextSpan(
-        text: boldedText,
-        style: textStyle.copyWith(
-          fontWeight: FontWeight.bold,
-        ),
+        text: match[0],
+        style: textStyle.copyWith(fontWeight: FontWeight.bold),
       ));
-    }
-  }
-
+      return "";
+    },
+    onNonMatch: (text) {
+      spans.add(TextSpan(text: text, style: textStyle));
+      return "";
+    },
+  );
   return spans;
 }

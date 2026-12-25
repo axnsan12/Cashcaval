@@ -96,6 +96,17 @@ void main() {
     expect(file.existsSync(), isFalse);
   });
 
+  test('both connections know the search functions', () async {
+    FinanceDatabase db = await constructDb("search");
+    await db.into(db.wallets).insert(WalletsCompanion.insert(name: "Ședință", order: 0));
+    Future<List<String>> found() async =>
+        [for (TransactionWallet wallet in await db.watchAllWallets(searchFor: "sedinta").first) wallet.name];
+    // The first query runs on the connection for reads, and the second one on the connection for writes.
+    expect(await found(), ["Ședință"]);
+    expect(await db.transaction(found), ["Ședință"]);
+    await db.close();
+  });
+
   test('a read sees the write before it', () async {
     FinanceDatabase db = await constructDb("order");
     for (int i = 0; i < 20; i++) {

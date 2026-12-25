@@ -5,6 +5,7 @@ import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
 import 'package:budget/database/platform/storedFile.dart';
+import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:drift/wasm.dart';
@@ -221,7 +222,8 @@ Future<FinanceDatabase> constructDb(String dbName,
     _writeFile(webSqlite.downloads, path, initialDataWeb);
     CommonDatabase downloaded =
         webSqlite.sqlite3.open(path, vfs: webSqlite.downloads.name);
-    return FinanceDatabase(WasmDatabase.opened(downloaded));
+    return FinanceDatabase(
+        WasmDatabase.opened(downloaded, setup: registerSearchFunctions));
   }
 
   // Passing the file system makes drift wait for IndexedDB after each write.
@@ -230,6 +232,7 @@ Future<FinanceDatabase> constructDb(String dbName,
       sqlite3: webSqlite.sqlite3,
       path: _filePath(dbName),
       fileSystem: webSqlite.fileSystem,
+      setup: registerSearchFunctions,
     ),
     isMainDatabase: dbName == 'db',
   );

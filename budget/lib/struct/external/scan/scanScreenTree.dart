@@ -1,7 +1,7 @@
 import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanRows.dart';
 import 'package:budget/struct/external/scan/scanSnapshot.dart';
-import 'package:budget/struct/merchantNames.dart';
+import 'package:budget/struct/textSearch.dart';
 
 // The tree of a recorded screen as the viewer shows it (docs/features/external-accounts.md §5.4, EA-69):
 // which node is the list and which nodes became its rows, and the nodes as lines to list.
@@ -82,8 +82,6 @@ String? scanShortViewId(ScanNode node) {
   return id.substring(id.lastIndexOf("/") + 1);
 }
 
-String _folded(String text) => foldDiacritics(text).toLowerCase();
-
 // Lists the nodes of a screen in reading order, each with how deep it hangs.
 //
 // `textOnly` keeps the nodes with a text or a content description, and the list and its rows from `marks`.
@@ -96,10 +94,10 @@ List<ScanTreeLine> scanTreeLines(
   String query = "",
   Set<ScanNode> closed = const {},
 }) {
-  String needle = _folded(query.trim());
-  bool wanted(ScanNode node) => needle.isEmpty
+  SearchQuery search = SearchQuery(query);
+  bool wanted(ScanNode node) => search.isEmpty
       ? !textOnly || node.label != null || marks.holds(node)
-      : [node.text, node.description, node.viewId, node.cls].any((v) => v != null && _folded(v).contains(needle));
+      : search.matchesAny([node.text, node.description, node.viewId, node.cls]);
 
   // The nodes that are lines, and those of them with a line below. A node comes after its children here.
   Set<ScanNode> shown = Set.identity();

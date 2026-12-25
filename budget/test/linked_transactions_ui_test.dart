@@ -1,3 +1,4 @@
+import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/activityPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
@@ -88,7 +89,7 @@ void main() {
   // Shoes and socks in Clothing, a market run of the same amount as the shoes in Food, a mall
   // receipt with a jacket and a snack, and an old coat.
   Future<void> seed(WidgetTester tester) async {
-    db = FinanceDatabase(NativeDatabase.memory());
+    db = FinanceDatabase(NativeDatabase.memory(setup: registerSearchFunctions));
     global.database = db;
     await tester.runAsync(() async {
       for ((String, String) w in [("card", "Card"), ("savings", "Savings")]) {
@@ -897,7 +898,7 @@ void main() {
   });
 
   test('Cashcaval CSV rows bring their links back under the new keys', () async {
-    db = FinanceDatabase(NativeDatabase.memory());
+    db = FinanceDatabase(NativeDatabase.memory(setup: registerSearchFunctions));
     global.database = db;
     await loadTestSettings({"selectedWalletPk": "card"});
     await db.into(db.wallets).insert(WalletsCompanion.insert(

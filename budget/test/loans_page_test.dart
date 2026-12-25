@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addButton.dart';
 import 'package:budget/pages/creditDebtTransactionsPage.dart';
@@ -326,7 +327,7 @@ void main() {
 
     setUp(() async {
       await loadTestSettings();
-      db = FinanceDatabase(NativeDatabase.memory());
+      db = FinanceDatabase(NativeDatabase.memory(setup: registerSearchFunctions));
       global.database = db;
       await insertLoans(db);
     });
@@ -454,7 +455,7 @@ void main() {
       Future<void> Function(FinanceDatabase db)? seed,
     }) async {
       await loadTestSettings(settings);
-      db = FinanceDatabase(NativeDatabase.memory());
+      db = FinanceDatabase(NativeDatabase.memory(setup: registerSearchFunctions));
       global.database = db;
       await tester.runAsync(() async {
         await (seed ?? insertLoans)(db);

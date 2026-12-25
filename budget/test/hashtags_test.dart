@@ -587,6 +587,8 @@ void main() {
       expect(run(['Café', 'cafe bar', 'tea'], 'CAFE'), ['Café', 'cafe bar']);
       expect(run(['café'], 'cafe'), ['café']);
       expect(run(['Ștefan'], 'stefan'), ['Ștefan']);
+      expect(run(['Hồng Phúc'], 'hong phuc'), ['Hồng Phúc']);
+      expect(run(['Елена', 'Пётр'], 'петр'), ['Пётр']);
       expect(run(['road trip'], '#road'), ['road trip']);
       expect(run(['dan'], '@da'), ['dan']);
     });

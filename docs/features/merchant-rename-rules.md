@@ -159,7 +159,7 @@ until the text changes again.
   transactions, which the editor already loads for its checks; and the associated titles of the
   add-transaction page (`getAllAssociatedTitles`, the data behind that page's suggestions). Titles
   that hold a `*` or a web address are merchant text and never suggested.
-- **Matching** ignores case, diacritics (`foldDiacritics`) and extra spaces. Titles that differ only in
+- **Matching** ignores case, diacritics (`foldForSearch`) and extra spaces. Titles that differ only in
   those are one entry, shown in the spelling that transactions use most.
 - **Ranking:** names that start with the typed text come before names that only contain it. Within each
   group the sources keep their order above; transaction titles go by number of uses, then by the date

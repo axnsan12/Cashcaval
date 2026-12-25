@@ -7,6 +7,7 @@ import 'package:budget/pages/addObjectivePage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/transactionsSearchPage.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/textSearch.dart';
 import 'package:budget/widgets/accountPicker.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -431,10 +432,12 @@ class SearchFilters {
 
 ParsedDateTimeQuery? parseSearchQueryForDateTimeText(String searchQuery) {
   ParsedDateTimeQuery parsed = ParsedDateTimeQuery();
-  final List<String> words = searchQuery.toLowerCase().split(' ');
+  final List<String> words = foldForSearch(searchQuery).split(' ');
+  final List<String> monthNames =
+      localizedMonthNames.map(foldForSearch).toList();
   for (String word in words) {
-    if (localizedMonthNames.contains(word)) {
-      parsed.month = localizedMonthNames.indexOf(word) + 1;
+    if (monthNames.contains(word)) {
+      parsed.month = monthNames.indexOf(word) + 1;
     } else {
       int? intNumber = int.tryParse(word);
       if (intNumber != null) {

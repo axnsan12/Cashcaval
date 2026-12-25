@@ -1,3 +1,4 @@
+import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeSelection.dart';
@@ -61,7 +62,7 @@ void main() {
 
   setUp(() async {
     await loadTestSettings({"selectedWalletPk": "card", "exchangeRatesByDate": false});
-    db = FinanceDatabase(NativeDatabase.memory());
+    db = FinanceDatabase(NativeDatabase.memory(setup: registerSearchFunctions));
     global.database = db;
     for (String wallet in ["card", "pending"]) {
       await db.into(db.wallets).insert(WalletsCompanion.insert(

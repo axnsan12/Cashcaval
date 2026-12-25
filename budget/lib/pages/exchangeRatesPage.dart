@@ -24,6 +24,7 @@ import 'package:budget/main.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/textSearch.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settingsTables.dart' as settingsTables;
 
@@ -99,19 +100,10 @@ class _ExchangeRatesPageState extends State<ExchangeRatesPage> {
     if (searchCurrenciesText == "") {
       currencyExchangeFiltered = currencyExchange;
     } else {
+      SearchQuery query = SearchQuery(searchCurrenciesText);
       for (String key in currencyExchange.keys) {
-        String? currencyCountry = currenciesJSON[key]?["CountryName"];
-        String? currencyName = currenciesJSON[key]?["Currency"];
-        if ((searchCurrenciesText.trim() == "" ||
-            key.toLowerCase().contains(searchCurrenciesText.toLowerCase()) ||
-            (currencyCountry != null &&
-                currencyCountry
-                    .toLowerCase()
-                    .contains(searchCurrenciesText.toLowerCase())) ||
-            (currencyName != null &&
-                currencyName
-                    .toLowerCase()
-                    .contains(searchCurrenciesText.toLowerCase())))) {
+        if (query.matches(key) ||
+            currencyMatchesSearch(currenciesJSON[key], query)) {
           currencyExchangeFiltered[key] = currencyExchange[key];
         }
       }

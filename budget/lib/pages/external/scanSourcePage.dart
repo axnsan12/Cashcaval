@@ -21,6 +21,7 @@ import 'package:budget/struct/external/scan/scanRun.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
 import 'package:budget/struct/external/scannedDays.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/textSearch.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -610,10 +611,10 @@ class _ScanAppPickerSheetState extends State<ScanAppPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    String needle = query.trim().toLowerCase();
+    SearchQuery search = SearchQuery(query);
     List<ScanApp> shown = [
       for (ScanApp app in widget.apps)
-        if (needle.isEmpty || app.label.toLowerCase().contains(needle) || app.package.toLowerCase().contains(needle))
+        if (search.matchesAny([app.label, app.package]))
           app,
     ]..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
     return PopupFramework(

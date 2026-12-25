@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:budget/colors.dart';
+import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/statementImport.dart';
@@ -54,7 +55,7 @@ Future<(FinanceDatabase, ExternalAccount)> openStatementDatabase(
   WidgetTester tester,
 ) async {
   await loadTestSettings({"selectedWalletPk": "card"});
-  FinanceDatabase db = FinanceDatabase(NativeDatabase.memory());
+  FinanceDatabase db = FinanceDatabase(NativeDatabase.memory(setup: registerSearchFunctions));
   global.database = db;
   ExternalAccount account = (await tester.runAsync(() async {
     await db

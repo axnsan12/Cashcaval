@@ -8,12 +8,14 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/database/externalAccountsDao.dart';
 import 'package:budget/database/externalTables.dart';
 import 'package:budget/database/placeholderTransaction.dart';
+import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/depositsCategory.dart' show depositsCategoryPk;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/struct/tagsFromNotes.dart' show markNotesReadPending;
+import 'package:budget/struct/textSearch.dart' show foldForSearch;
 import 'package:budget/struct/transactionSort.dart';
 import 'package:budget/widgets/periodCyclePicker.dart';
 import 'package:budget/widgets/walletEntry.dart';
@@ -3027,9 +3029,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                   : Constant(true)) &
               (searchFor == null
                   ? Constant(true)
-                  : b.name
-                      .collate(Collate.noCase)
-                      .like("%" + (searchFor) + "%")))
+                  : b.name.matchesSearch(searchFor)))
           ..orderBy([
             if (archivedLast) (b) => OrderingTerm.asc(b.archived),
             (b) => OrderingTerm.asc(b.order)
@@ -3056,6 +3056,9 @@ class FinanceDatabase extends _$FinanceDatabase {
     return result;
   }
 
+  // Returns the associated titles, and then the categories, whose name holds the given title. The
+  // suggestions while the user types ignore diacritics. What the app looks up by itself, such as whether a
+  // title exists already, passes false for ignoreDiacritics and keeps "Cafe" and "Café" apart.
   Future<List<TransactionAssociatedTitleWithCategory>>
       getSimilarAssociatedTitles({
     required String title,
@@ -3064,17 +3067,19 @@ class FinanceDatabase extends _$FinanceDatabase {
     int? offset,
     bool alsoSearchCategories = true,
     bool tryToCompleteSearch = false,
+    bool ignoreDiacritics = true,
   }) async {
     limit = limit ?? DEFAULT_LIMIT;
+    Expression<bool> holdsTitle(Expression<String> name) => ignoreDiacritics
+        ? name.matchesSearch(title)
+        : name.collate(Collate.noCase).like("%" + title + "%");
 
     List<TransactionAssociatedTitleWithCategory> list =
         (await (select(associatedTitles).join([
       innerJoin(categories,
           categories.categoryPk.equalsExp(associatedTitles.categoryFk)),
     ])
-                  ..where(associatedTitles.title
-                          .collate(Collate.noCase)
-                          .like("%" + title + "%") &
+                  ..where(holdsTitle(associatedTitles.title) &
                       associatedTitles.title.isNotIn(excludeTitles) &
                       associatedTitles.archived.equals(false) &
                       categories.archived.equals(false))
@@ -3106,9 +3111,8 @@ class FinanceDatabase extends _$FinanceDatabase {
         innerJoin(categories,
             categories.categoryPk.equalsExp(associatedTitles.categoryFk)),
       ])
-                ..where(associatedTitles.title
-                        .collate(Collate.noCase)
-                        .isIn(title.split(" ")) &
+                ..where(associatedTitles.title.foldedForSearch
+                        .isIn(foldForSearch(title).split(" ")) &
                     associatedTitles.archived.equals(false) &
                     categories.archived.equals(false))
                 ..orderBy([OrderingTerm.desc(associatedTitles.order)])
@@ -3169,8 +3173,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     if (alsoSearchCategories)
       list.addAll((await (select(categories)
                 ..where((c) =>
-                    c.name.collate(Collate.noCase).like("%" + title + "%") &
-                    c.archived.equals(false))
+                    holdsTitle(c.name) & c.archived.equals(false))
                 ..orderBy([
                   (c) => OrderingTerm.asc(c.mainCategoryPk),
                   (c) => OrderingTerm.asc(c.order),
@@ -3198,17 +3201,14 @@ class FinanceDatabase extends _$FinanceDatabase {
     return removeDuplicateTransactionAssociatedTitleWithCategory(list);
   }
 
+  // Returns the typed text with each word that is the title, apart from case and diacritics, written as the
+  // title is.
   String completePartialTitle(String typedText, String titleText) {
-    if (typedText.toLowerCase().contains(titleText.toLowerCase())) {
-      return typedText.replaceAllMapped(
-          RegExp(titleText, caseSensitive: false), (match) => titleText);
-    } else {
-      List<String> splitText = typedText.split(" ");
-      if (splitText.isNotEmpty) {
-        splitText.removeLast();
-      }
-      return splitText.join(" ") + " " + titleText;
-    }
+    String folded = foldForSearch(titleText);
+    return [
+      for (String word in typedText.split(" "))
+        foldForSearch(word) == folded ? titleText : word
+    ].join(" ");
   }
 
   (Stream<List<TransactionWallet>>, Future<List<TransactionWallet>>)
@@ -3451,7 +3451,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     return (select(wallets)
           ..where((w) => (searchFor == null
               ? Constant(true)
-              : w.name.collate(Collate.noCase).like("%" + (searchFor) + "%")))
+              : w.name.matchesSearch(searchFor)))
           ..orderBy([(w) => OrderingTerm.asc(w.order)])
           ..limit(limit ?? DEFAULT_LIMIT, offset: offset ?? DEFAULT_OFFSET))
         .watch();
@@ -3476,9 +3476,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                   : Constant(true)) &
               (searchFor == null
                   ? Constant(true)
-                  : w.name
-                      .collate(Collate.noCase)
-                      .like("%" + (searchFor) + "%"))))
+                  : w.name.matchesSearch(searchFor))))
           ..orderBy([(w) => OrderingTerm.asc(w.order)]))
         .join([
       leftOuterJoin(
@@ -3840,9 +3838,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     ])
           ..where(searchFor == null
               ? Constant(true)
-              : associatedTitles.title
-                  .collate(Collate.noCase)
-                  .like("%" + (searchFor) + "%"))
+              : associatedTitles.title.matchesSearch(searchFor))
           ..orderBy([OrderingTerm.desc(associatedTitles.order)])
         // ..limit(limit ?? DEFAULT_LIMIT, offset: offset ?? DEFAULT_OFFSET)
         )
@@ -5329,9 +5325,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                       : Constant(true)) &
               (searchFor == null
                   ? Constant(true)
-                  : c.name
-                      .collate(Collate.noCase)
-                      .like("%" + (searchFor) + "%"))))
+                  : c.name.matchesSearch(searchFor))))
           ..orderBy([
             (c) => OrderingTerm.asc(c.mainCategoryPk),
             (c) => OrderingTerm.asc(c.order),
@@ -5423,9 +5417,7 @@ class FinanceDatabase extends _$FinanceDatabase {
           ..where((c) => (onlyShowMainCategoryListing(c) &
               (searchFor == null
                   ? Constant(true)
-                  : c.name
-                      .collate(Collate.noCase)
-                      .like("%" + (searchFor) + "%"))))
+                  : c.name.matchesSearch(searchFor))))
           ..orderBy([
             (c) => OrderingTerm.asc(c.order),
           ]))
@@ -5544,9 +5536,7 @@ class FinanceDatabase extends _$FinanceDatabase {
               onlyShowBasedOnIncomeObjective(i, isIncome) &
               (searchFor == null
                   ? Constant(true)
-                  : i.name
-                      .collate(Collate.noCase)
-                      .like("%" + (searchFor) + "%")))
+                  : i.name.matchesSearch(searchFor)))
           ..orderBy([
             if (archivedLast) (i) => OrderingTerm.asc(i.archived),
             (i) => OrderingTerm.asc(i.order),
@@ -7057,15 +7047,14 @@ class FinanceDatabase extends _$FinanceDatabase {
         stringToSplit = stringToSplit.substring(0, stringToSplit.length - 1);
       }
       for (String titleContain in stringToSplit.split(", ")) {
-        isInTitleContains |=
-            tbl.name.collate(Collate.noCase).like("%" + titleContain + "%");
+        isInTitleContains |= tbl.name.matchesSearch(titleContain);
       }
     }
 
     String? noteContains = searchFilters.noteContains;
     Expression<bool> isInNoteContains = noteContains == null
         ? Constant(true)
-        : tbl.note.collate(Collate.noCase).like("%" + noteContains + "%");
+        : tbl.note.matchesSearch(noteContains);
 
     return isInWalletPks &
         isInCategoryPks &
@@ -7102,32 +7091,22 @@ class FinanceDatabase extends _$FinanceDatabase {
     return searchQuery == "" || searchQuery == null
         ? Constant(true)
         : (withCategories == true
-                ? categories.name
-                    .collate(Collate.noCase)
-                    .like("%" + searchQuery + "%")
+                ? categories.name.matchesSearch(searchQuery)
                 : Constant(false)) |
             (joinedWithSubcategoriesTable != null
-                ? joinedWithSubcategoriesTable.name
-                    .collate(Collate.noCase)
-                    .like("%" + searchQuery + "%")
+                ? joinedWithSubcategoriesTable.name.matchesSearch(searchQuery)
                 : Constant(false)) |
             (withBudgets == true
-                ? budgets.name
-                    .collate(Collate.noCase)
-                    .like("%" + searchQuery + "%")
+                ? budgets.name.matchesSearch(searchQuery)
                 : Constant(false)) |
             (withObjectives == true
-                ? objectives.name
-                    .collate(Collate.noCase)
-                    .like("%" + searchQuery + "%")
+                ? objectives.name.matchesSearch(searchQuery)
                 : Constant(false)) |
             (joinedWithObjectiveLoans != null
-                ? joinedWithObjectiveLoans.name
-                    .collate(Collate.noCase)
-                    .like("%" + searchQuery + "%")
+                ? joinedWithObjectiveLoans.name.matchesSearch(searchQuery)
                 : Constant(false)) |
-            tbl.name.collate(Collate.noCase).like("%" + searchQuery + "%") |
-            tbl.note.collate(Collate.noCase).like("%" + searchQuery + "%") |
+            tbl.name.matchesSearch(searchQuery) |
+            tbl.note.matchesSearch(searchQuery) |
             onlyShowIfSearchQueryDateIsDate(searchQuery, tbl) |
             onlyShowIfSearchQueryAmount(searchQuery, tbl.amount) |
             onlyShowIfSearchQueryMatchesComposite(searchQuery, tbl);
@@ -7138,8 +7117,7 @@ class FinanceDatabase extends _$FinanceDatabase {
   Expression<bool> onlyShowIfSearchQueryMatchesComposite(
       String searchQuery, $TransactionsTable tbl) {
     $CompositeTransactionsTable c = compositeTransactions;
-    Expression<bool> header =
-        c.name.collate(Collate.noCase).like("%" + searchQuery + "%");
+    Expression<bool> header = c.name.matchesSearch(searchQuery);
     bool hasAmount = parseSearchQueryForAmountText(searchQuery) != null;
     if (hasAmount) header = header | onlyShowIfSearchQueryAmount(searchQuery, c.total);
     Expression<bool> matches = tbl.compositeFk.isInQuery(
@@ -8226,9 +8204,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                       joinedWithObjectiveLoans: null,
                     ))
                   // Only apply this tab specific total when searching
-                  : ((objectives.name
-                      .collate(Collate.noCase)
-                      .like("%" + searchString + "%")))) &
+                  : objectives.name.matchesSearch(searchString)) &
               transactions.paid.equals(true) &
               transactions.walletFk.equals(wallet.walletPk) &
               (isCredit == null
@@ -8292,9 +8268,7 @@ class FinanceDatabase extends _$FinanceDatabase {
                     searchString == ""
                 ? Constant(true)
                 // Only apply this tab specific total when searching
-                : (objectives.name
-                    .collate(Collate.noCase)
-                    .like("%" + searchString + "%"))) &
+                : objectives.name.matchesSearch(searchString)) &
             (isCredit == null
                 ? Constant(true)
                 : isCredit
@@ -8773,7 +8747,7 @@ class FinanceDatabase extends _$FinanceDatabase {
   }
 
   // Watches the latest transactions, newest first. A non-empty search keeps
-  // the ones whose title, note or category name contains it.
+  // the ones whose title, note or category name matches it.
   Stream<List<Transaction>> watchRecentTransactions(
       {String search = "", int limit = 50}) {
     final query = select(transactions).join([
@@ -8787,11 +8761,9 @@ class FinanceDatabase extends _$FinanceDatabase {
     String searchFor = search.trim();
     if (searchFor != "") {
       query.where(
-        transactions.name.collate(Collate.noCase).like("%" + searchFor + "%") |
-            transactions.note
-                .collate(Collate.noCase)
-                .like("%" + searchFor + "%") |
-            categories.name.collate(Collate.noCase).like("%" + searchFor + "%"),
+        transactions.name.matchesSearch(searchFor) |
+            transactions.note.matchesSearch(searchFor) |
+            categories.name.matchesSearch(searchFor),
       );
     }
     query

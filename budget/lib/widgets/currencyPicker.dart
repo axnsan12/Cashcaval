@@ -3,6 +3,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/exchangeRatesPage.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/textSearch.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/noResults.dart';
 import 'package:budget/widgets/openPopup.dart';
@@ -78,24 +79,12 @@ class _CurrencyPickerState extends State<CurrencyPicker> {
     if (searchTerm == "") {
       populateCurrencies();
     } else {
-      Map<String, dynamic> outCurrencies = {};
-      for (String key in currenciesJSON.keys) {
-        dynamic currency = currenciesJSON[key];
-        if ((currency["CountryName"] != null &&
-                currency["CountryName"]
-                    .toLowerCase()
-                    .contains(searchTerm.toLowerCase())) ||
-            (currency["Currency"] != null &&
-                currency["Currency"]
-                    .toLowerCase()
-                    .contains(searchTerm.toLowerCase())) ||
-            (currency["Code"] != null &&
-                currency["Code"]
-                    .toLowerCase()
-                    .contains(searchTerm.toLowerCase()))) {
-          outCurrencies[key] = currency;
-        }
-      }
+      SearchQuery query = SearchQuery(searchTerm);
+      Map<String, dynamic> outCurrencies = {
+        for (MapEntry<String, dynamic> currency in currenciesJSON.entries)
+          if (currencyMatchesSearch(currency.value, query))
+            currency.key: currency.value,
+      };
       setState(() {
         currencies = outCurrencies;
         searchText = searchTerm;

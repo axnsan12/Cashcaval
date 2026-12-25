@@ -168,6 +168,24 @@ serves the same links under `/app/`.
 | `drift_schemas/` | drift schema dumps v33–v49 and v1000 onwards, for migration tests |
 | `test/` | Unit and widget tests, with Cashew schema fixtures in `test/fixtures/` |
 
+### Search
+
+Every search ignores case and diacritics, and matches the typed text character by character, so `%` and `_`
+have no special meaning. Spaces around the typed text don't count. `SearchQuery`
+(`lib/struct/textSearch.dart`) decides whether a text matches. A search in the database uses the same code
+through the SQL functions `search_matches` and `search_fold` (`lib/database/searchFunctions.dart`), because
+SQLite's `LIKE` and `NOCASE` know only the letters A to Z. `constructDb` registers the functions on every
+connection. A test that searches a database of its own passes `setup: registerSearchFunctions` to its
+`NativeDatabase`.
+
+`foldForSearch` folds the letters that Unicode writes as a base letter with marks, in the Latin, Greek and
+Cyrillic alphabets, and a few more such as `ß`. It builds on `foldDiacritics` (`lib/struct/merchantNames.dart`),
+which folds only the letters of European languages in Latin script. The merchant keys that are stored depend on
+that one, so letters that only searches need go into `foldForSearch`.
+
+What the app looks up by itself keeps names apart that differ only in diacritics: the names in app links and
+imports, and the check whether an associated title exists already.
+
 Main pages: Home (with about 15 optional sections), Transactions list and search, Add/Edit Transaction
 (the largest file), Budgets list, detail, history, add and limits; Goals and Loans; Accounts and the
 All-Spending summary; Categories and Associated Titles; Subscriptions; Upcoming/Overdue; Settings (More);

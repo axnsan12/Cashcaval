@@ -9,6 +9,7 @@ import 'package:budget/struct/compositeTransactions.dart' show deleteItems;
 import 'package:budget/pages/addCategoryPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/textSearch.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/fab.dart';
@@ -149,24 +150,17 @@ class _EditCategoriesPageState extends State<EditCategoriesPage> {
                         snapshot.data ?? [];
 
                     // Search through categories that have a subcategory name
+                    SearchQuery search = SearchQuery(searchValue);
                     categoriesToShow = categoriesToShow
                         .where(
                           (CategoryWithDetails c) =>
-                              c.category.name
-                                  .toLowerCase()
-                                  .trim()
-                                  .contains(searchValue.toLowerCase().trim()) ||
+                              search.matches(c.category.name) ||
                               (subCategoriesIndexedByMainPk[
                                           c.category.categoryPk] ??
                                       [])
                                   .any(
-                                (TransactionCategory subCategory) => subCategory
-                                    .name
-                                    .toLowerCase()
-                                    .trim()
-                                    .contains(
-                                      searchValue.toLowerCase().trim(),
-                                    ),
+                                (TransactionCategory subCategory) =>
+                                    search.matches(subCategory.name),
                               ),
                         )
                         .toList();

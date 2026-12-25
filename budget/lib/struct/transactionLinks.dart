@@ -12,6 +12,7 @@ import 'package:budget/struct/compositeTransactions.dart'
 import 'package:budget/struct/currencyFunctions.dart' show todaysRatio;
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
 import 'package:budget/struct/depositsCategory.dart';
+import 'package:budget/struct/textSearch.dart';
 import 'package:drift/drift.dart';
 import 'package:sqlite3/common.dart' hide Row;
 import 'package:sqlite3/common.dart' as sqlite show Row;
@@ -281,29 +282,26 @@ Future<List<LinkCandidate>> linkCandidates(
             t.dateCreated.isSmallerThanValue(end))
         ..orderBy([(t) => OrderingTerm.desc(t.dateCreated)]))
       .get();
-  String query = search.trim().toLowerCase();
+  SearchQuery query = SearchQuery(search);
   // A search also finds the items of a receipt by the receipt's name, the merchant.
   Map<String, String> receiptNames = {};
   Set<String> receiptPks = {
     for (Transaction t in rows)
       if (t.compositeFk != null) t.compositeFk!
   };
-  if (query.isNotEmpty && receiptPks.isNotEmpty) {
+  if (!query.isEmpty && receiptPks.isNotEmpty) {
     for (CompositeTransaction c in await (db.select(db.compositeTransactions)
           ..where((c) => c.compositePk.isIn(receiptPks)))
         .get()) {
-      receiptNames[c.compositePk] = c.name.toLowerCase();
+      receiptNames[c.compositePk] = c.name;
     }
   }
   rows = [
     for (Transaction t in rows)
       if (canBeLinkSide(t) &&
           !(row.compositeFk != null && row.compositeFk == t.compositeFk) &&
-          (query.isEmpty ||
-              t.name.toLowerCase().contains(query) ||
-              t.note.toLowerCase().contains(query) ||
-              t.amount.abs().toStringAsFixed(2).startsWith(query) ||
-              (receiptNames[t.compositeFk]?.contains(query) ?? false)))
+          (query.matchesAny([t.name, t.note, receiptNames[t.compositeFk]]) ||
+              t.amount.abs().toStringAsFixed(2).startsWith(query.folded)))
         t,
   ];
   Map<String, double> back = await _amountsBack(db, rows.map((t) => t.transactionPk));

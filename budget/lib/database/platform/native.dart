@@ -1,4 +1,5 @@
 // native.dart
+import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/localBackups.dart';
@@ -28,6 +29,12 @@ void _waitForLocks(sqlite.Database db) {
   };
 }
 
+// Prepares each connection when it opens, in the isolate that uses it.
+void _setUpConnection(sqlite.Database db) {
+  _waitForLocks(db);
+  registerSearchFunctions(db);
+}
+
 Future<FinanceDatabase> constructDb(String dbName,
     {Uint8List? initialDataWeb}) async {
   // the LazyDatabase util lets us find the right location for the file async.
@@ -45,7 +52,7 @@ Future<FinanceDatabase> constructDb(String dbName,
     }
     // Reads and writes each have an isolate, so no query blocks the UI thread.
     return NativeDatabase.createInBackground(file,
-        setup: _waitForLocks, readPool: 1);
+        setup: _setUpConnection, readPool: 1);
   });
   return FinanceDatabase(db, isMainDatabase: dbName == 'db');
 }

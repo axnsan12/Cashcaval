@@ -19,6 +19,7 @@ import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/external/slateStretch.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/textSearch.dart';
 import 'package:budget/widgets/dateDivider.dart';
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/fadeIn.dart';
@@ -66,16 +67,12 @@ String? _searchedAmount(String query) {
 // Returns whether `transaction` matches the search: its merchant names contain the text, or one of
 // its amounts starts with the typed number.
 bool externalSearchMatches(ExternalTransaction transaction, String query) {
-  String text = query.trim().toLowerCase();
-  if (text.isEmpty) return true;
-  for (String? name in [
+  if (SearchQuery(query).matchesAny([
     transaction.displayName,
     transaction.counterparty,
     transaction.note,
-  ]) {
-    if (name != null && name.toLowerCase().contains(text)) return true;
-  }
-  String? digits = _searchedAmount(text);
+  ])) return true;
+  String? digits = _searchedAmount(query);
   if (digits == null) return false;
   for (double? amount in [transaction.amount, transaction.originalAmount]) {
     if (amount != null && amount.abs().toStringAsFixed(2).startsWith(digits))

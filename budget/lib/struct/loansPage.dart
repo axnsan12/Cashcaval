@@ -5,6 +5,7 @@ import 'package:budget/pages/objectivesListPage.dart'
     show getIsDifferenceOnlyLoan;
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/textSearch.dart';
 import 'package:drift/drift.dart';
 
 /// The All / Lent / Borrowed toggle of the Loans page.
@@ -107,7 +108,7 @@ String? loanSearchQuery(String? search) {
 }
 
 /// Returns the long-term loans the Loans page lists: those that match
-/// [filter] and contain [search] in their name, ignoring case, in [sort]
+/// [filter] and contain [search] in their name, in [sort]
 /// order. Loans that tie keep the Edit Loans order.
 List<Objective> arrangeLongTermLoans(
   List<Objective> loans, {
@@ -115,11 +116,10 @@ List<Objective> arrangeLongTermLoans(
   String? search,
   LoanSort sort = LoanSort.defaultOrder,
 }) {
-  String? query = loanSearchQuery(search)?.toLowerCase();
+  SearchQuery query = SearchQuery(search ?? "");
   List<Objective> result = [
     for (Objective loan in loans)
-      if (filter.includesLongTermLoan(loan) &&
-          (query == null || loan.name.toLowerCase().contains(query)))
+      if (filter.includesLongTermLoan(loan) && query.matches(loan.name))
         loan
   ];
   int byOrder(Objective a, Objective b) {

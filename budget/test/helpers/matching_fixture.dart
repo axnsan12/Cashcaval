@@ -1,3 +1,4 @@
+import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/externalImporter.dart';
@@ -23,7 +24,7 @@ class MatchingFixture {
   Future<void> setUp(
       {DateTime? matchFrom, bool autoLink = true, QueryInterceptor? interceptor}) async {
     await loadTestSettings({"selectedWalletPk": "card"});
-    QueryExecutor executor = NativeDatabase.memory();
+    QueryExecutor executor = NativeDatabase.memory(setup: registerSearchFunctions);
     if (interceptor != null) executor = executor.interceptWith(interceptor);
     db = FinanceDatabase(executor);
     global.database = db;

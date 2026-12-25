@@ -1,4 +1,5 @@
 import 'package:budget/struct/merchantNames.dart';
+import 'package:budget/struct/textSearch.dart';
 
 // Suggestions for the name of a merchant rename rule as the user types it
 // (docs/features/merchant-rename-rules.md §4.3, "Name suggestions"). Pure Dart. The index is built
@@ -43,7 +44,7 @@ class TitleSuggestion {
 // The folded form two titles are compared in: diacritics removed, lower case, one space between
 // words.
 String foldTitle(String text) =>
-    foldDiacritics(text).toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).join(' ');
+    foldForSearch(text).split(RegExp(r'\s+')).where((w) => w.isNotEmpty).join(' ');
 
 class _Entry {
   _Entry(this.folded);
@@ -205,8 +206,8 @@ class TitleSuggestionIndex {
   // with the shown one.
   TitleSuggestion _suggestion(_Entry entry, String typed) {
     String title = entry.spelling;
-    String folded = foldDiacritics(title).toLowerCase();
-    String query = foldDiacritics(typed.trim()).toLowerCase();
+    String folded = foldForSearch(title);
+    String query = foldForSearch(typed.trim());
     int at = folded.length == title.length ? folded.indexOf(query) : -1;
     return TitleSuggestion(
       title: title,

@@ -1,3 +1,4 @@
+import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
@@ -13,7 +14,7 @@ void main() {
   });
 
   test('similar titles come back up to the suggestion limit', () async {
-    FinanceDatabase db = FinanceDatabase(NativeDatabase.memory());
+    FinanceDatabase db = FinanceDatabase(NativeDatabase.memory(setup: registerSearchFunctions));
     global.database = db;
     await db.into(db.categories).insert(CategoriesCompanion.insert(
         categoryPk: Value("1"), name: "Transport", order: 0));

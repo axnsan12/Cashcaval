@@ -1,4 +1,5 @@
 import 'package:budget/colors.dart';
+import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/editHomePage.dart';
@@ -201,7 +202,7 @@ void main() {
     });
 
     setUp(() {
-      db = FinanceDatabase(NativeDatabase.memory());
+      db = FinanceDatabase(NativeDatabase.memory(setup: registerSearchFunctions));
       global.database = db;
     });
     tearDown(() => db.close());
@@ -427,7 +428,7 @@ void main() {
   testWidgets('the (+) sheet has a pin button and edit and add buttons per card',
       (tester) async {
     await loadTestSettings();
-    FinanceDatabase db = FinanceDatabase(NativeDatabase.memory());
+    FinanceDatabase db = FinanceDatabase(NativeDatabase.memory(setup: registerSearchFunctions));
     global.database = db;
     await tester.pumpWidget(MultiProvider(
       providers: [
@@ -454,7 +455,7 @@ void main() {
 
   testWidgets('the Pin Transactions page lists pins and frequent entries',
       (tester) async {
-    FinanceDatabase db = FinanceDatabase(NativeDatabase.memory());
+    FinanceDatabase db = FinanceDatabase(NativeDatabase.memory(setup: registerSearchFunctions));
     global.database = db;
     await tester.runAsync(() async {
       await db.into(db.categories).insert(CategoriesCompanion.insert(

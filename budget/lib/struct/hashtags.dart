@@ -1,4 +1,5 @@
 import 'package:budget/struct/merchantNames.dart';
+import 'package:budget/struct/textSearch.dart';
 
 // Reads `#tags` and `@people` from a transaction's note, matches them against the user's own tags
 // and people, keeps the selection and the dismissals of one transaction in step with the text, and
@@ -689,7 +690,7 @@ _FoldedText _foldForSearch(String original) {
     String character = original.substring(i, i + length);
     i += length;
     if (_isMark(codePoint)) continue;
-    String folded = foldDiacritics(character).toLowerCase();
+    String folded = foldForSearch(character);
     if (folded == '_') folded = ' ';
     for (int j = 0; j < folded.length; j++) {
       out.write(folded[j]);

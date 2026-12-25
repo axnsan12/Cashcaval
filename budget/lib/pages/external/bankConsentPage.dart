@@ -17,7 +17,7 @@ import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textInput.dart';
-import 'package:budget/struct/merchantNames.dart' show foldDiacritics;
+import 'package:budget/struct/textSearch.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -53,12 +53,12 @@ String countryLabel(String code) {
   required String? country,
   required String query,
 }) {
-  String q = foldDiacritics(query.trim().toLowerCase());
-  bool matches(EbAspsp b) => q.isEmpty || foldDiacritics(b.name.toLowerCase()).contains(q);
+  SearchQuery search = SearchQuery(query);
+  bool matches(EbAspsp b) => search.matches(b.name);
   int byName(EbAspsp a, EbAspsp b) => a.name.toLowerCase().compareTo(b.name.toLowerCase());
   return (
     local: [for (EbAspsp b in banks) if (b.country == country && matches(b)) b]..sort(byName),
-    elsewhere: q.isEmpty
+    elsewhere: search.isEmpty
         ? <EbAspsp>[]
         : ([for (EbAspsp b in banks) if (b.country != country && matches(b)) b]..sort(byName)),
   );

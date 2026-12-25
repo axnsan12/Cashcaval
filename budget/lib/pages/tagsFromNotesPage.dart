@@ -8,6 +8,7 @@ import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/tagsFromNotes.dart';
+import 'package:budget/struct/textSearch.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart' show untilInFront;
@@ -536,10 +537,10 @@ class _TagsFromNotesReviewPageState extends State<TagsFromNotesReviewPage> {
   }
 
   bool matches(ScanGroup group) {
-    String q = foldKey(query);
-    if (q.isEmpty) return true;
-    if (group.key.contains(q)) return true;
-    return group.hits.any((h) => foldKey(h.title).contains(q));
+    // The keys read `_` as a space.
+    SearchQuery search = SearchQuery(foldKey(query));
+    return search.matches(group.key) ||
+        group.hits.any((h) => search.matches(foldKey(h.title)));
   }
 
   Widget noteWithMatch(BuildContext context, ScanHit hit) {

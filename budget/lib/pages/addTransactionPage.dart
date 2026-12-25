@@ -3837,6 +3837,7 @@ Future<bool> addAssociatedTitles(
           (await database.getSimilarAssociatedTitles(
         title: selectedTitle,
         limit: 1,
+        ignoreDiacritics: false,
       ))
               .firstOrNull;
 

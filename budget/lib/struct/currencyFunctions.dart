@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/settingsTables.dart';
+import 'package:budget/struct/textSearch.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -13,6 +14,16 @@ loadCurrencyJSON() async {
   currenciesJSON = await json.decode(
       await rootBundle.loadString('assets/static/generated/currencies.json'));
 }
+
+// Returns whether an entry of `currenciesJSON` matches the search: its country, its name or its code. Null
+// doesn't match, such as the entry of a custom currency.
+bool currencyMatchesSearch(dynamic currency, SearchQuery query) =>
+    currency != null &&
+    query.matchesAny([
+      currency["CountryName"],
+      currency["Currency"],
+      currency["Code"],
+    ]);
 
 double amountRatioToPrimaryCurrencyGivenPk(
   AllWallets allWallets,

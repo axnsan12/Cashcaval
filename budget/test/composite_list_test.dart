@@ -1,3 +1,4 @@
+import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
@@ -53,7 +54,7 @@ void main() {
   // A receipt paid by card: bread and cheese in Food, soap in Home, and 20 moved to savings. A plain
   // coffee comes later the same day.
   Future<void> seed(WidgetTester tester) async {
-    db = FinanceDatabase(NativeDatabase.memory());
+    db = FinanceDatabase(NativeDatabase.memory(setup: registerSearchFunctions));
     global.database = db;
     await tester.runAsync(() async {
       for ((String, String) w in [("card", "Card"), ("savings", "Savings")]) {

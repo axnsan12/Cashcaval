@@ -12,6 +12,7 @@ import 'package:budget/pages/renameRules/renameRuleWidgets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/renameRuleService.dart';
 import 'package:budget/struct/renameRules.dart';
+import 'package:budget/struct/textSearch.dart';
 import 'package:budget/widgets/fab.dart';
 import 'package:budget/widgets/fadeIn.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -41,21 +42,17 @@ class RenameRulesPage extends StatefulWidget {
 }
 
 // Returns whether a rule matches the search: its pattern, its name, or one of the merchants it
-// matches. Typed text also matches in its normalised form, so "café" finds CAFE LUNA.
+// matches. Typed text also matches in its normalised form, so "m&s, london" finds M&S LONDON.
 bool renameRuleMatchesSearch(
   RenameRule rule,
   RenameRuleData data,
   String query,
 ) {
-  String text = query.trim().toLowerCase();
-  if (text.isEmpty) return true;
-  String folded = normalizePattern(query).toLowerCase();
-  bool hit(String? value) {
-    if (value == null) return false;
-    String lower = value.toLowerCase();
-    return lower.contains(text) ||
-        (folded.isNotEmpty && lower.contains(folded));
-  }
+  SearchQuery typed = SearchQuery(query);
+  if (typed.isEmpty) return true;
+  SearchQuery normalized = SearchQuery(normalizePattern(query));
+  bool hit(String? value) =>
+      typed.matches(value) || (!normalized.isEmpty && normalized.matches(value));
 
   if (hit(rule.pattern) || hit(rule.displayName)) return true;
   return data

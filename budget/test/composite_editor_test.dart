@@ -1,3 +1,4 @@
+import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/compositeTransactionPage.dart';
@@ -54,7 +55,7 @@ void main() {
   });
 
   Future<void> seed(WidgetTester tester) async {
-    db = FinanceDatabase(NativeDatabase.memory());
+    db = FinanceDatabase(NativeDatabase.memory(setup: registerSearchFunctions));
     global.database = db;
     await tester.runAsync(() async {
       for ((String, String) w in [("card", "Card"), ("savings", "Savings")]) {

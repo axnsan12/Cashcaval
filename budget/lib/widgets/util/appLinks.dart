@@ -573,6 +573,7 @@ Future<MainAndSubcategory> resolveLinkCategory(
         (await database.getSimilarAssociatedTitles(
           title: fields.title!,
           limit: 1,
+          ignoreDiacritics: false,
         )).firstOrNull;
     result.main = foundTitle?.category;
   }

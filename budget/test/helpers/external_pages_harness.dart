@@ -1,4 +1,5 @@
 import 'package:budget/colors.dart';
+import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/widgets/globalSnackbar.dart';
@@ -46,7 +47,7 @@ Future<FinanceDatabase> openTestDatabase(
   WidgetTester tester, {
   QueryInterceptor? interceptor,
 }) async {
-  QueryExecutor executor = NativeDatabase.memory();
+  QueryExecutor executor = NativeDatabase.memory(setup: registerSearchFunctions);
   if (interceptor != null) executor = executor.interceptWith(interceptor);
   FinanceDatabase db = FinanceDatabase(executor);
   global.database = db;

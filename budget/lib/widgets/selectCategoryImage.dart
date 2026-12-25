@@ -1,6 +1,7 @@
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/textSearch.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -92,6 +93,7 @@ class _SelectCategoryImageState extends State<SelectCategoryImage> {
 
   @override
   Widget build(BuildContext context) {
+    SearchQuery search = SearchQuery(searchTerm);
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 8.0),
       child: Column(
@@ -158,20 +160,7 @@ class _SelectCategoryImageState extends State<SelectCategoryImage> {
             child: Wrap(
               alignment: WrapAlignment.center,
               children: iconObjects.map((IconForCategory image) {
-                bool show = false;
-                if (searchTerm != "") {
-                  for (int i = 0; i < image.tags.length; i++) {
-                    if (image.tags[i]
-                        .toLowerCase()
-                        .contains(searchTerm.toLowerCase())) {
-                      show = true;
-                      break;
-                    }
-                  }
-                } else {
-                  show = true;
-                }
-                if (show)
+                if (search.matchesAny(image.tags))
                   return ImageIcon(
                     sizePadding: 8,
                     margin: EdgeInsetsDirectional.all(5),

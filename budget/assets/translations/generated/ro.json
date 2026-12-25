@@ -3561,5 +3561,7 @@
   "review-link-subtitle-by-date": "{}, în 30 de zile, cea mai apropiată dată întâi",
   "statement-preview-deleted-reason": "Doar extrase anterioare le conțineau",
   "statement-preview-changed-reason": "Acest extras nu le mai conține",
-  "review-no-rate": "Nu există curs de schimb pentru {}"
+  "review-no-rate": "Nu există curs de schimb pentru {}",
+  "changelog-search": "Căutarea ignoră diacriticele",
+  "changelog-search-description": "Orice căutare ignoră diacriticele și diferența dintre litere mari și mici: „operational” găsește „Operațional” și invers."
 }
