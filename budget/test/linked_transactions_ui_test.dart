@@ -29,6 +29,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
 TransactionWallet wallet(String pk, String name) => TransactionWallet(
@@ -951,12 +952,4 @@ void main() {
     expect(linkFromCsv(["date", "amount", "title"], ["2026-04-03", "40", "Return"]), isNull);
     await db.close();
   });
-}
-
-// Pumps frames until the page settles, also letting database work finish.
-Future<void> settle(WidgetTester tester) async {
-  for (int i = 0; i < 6; i++) {
-    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 20)));
-    await tester.pump(const Duration(milliseconds: 200));
-  }
 }

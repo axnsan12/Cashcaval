@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 import 'matching_fixture.dart';
+import 'settle_io.dart';
 import 'widget_harness.dart';
 
 // Shared setup of the review queue screen tests: the accounts of MatchingFixture, dates counted
@@ -65,12 +66,8 @@ Future<T> dbWork<T>(WidgetTester tester, Future<T> Function() work) async =>
     (await tester.runAsync(work)) as T;
 
 // Pumps frames until database work and the engine's runs settle.
-Future<void> settleLong(WidgetTester tester, {int rounds = 14}) async {
-  for (int i = 0; i < rounds; i++) {
-    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 30)));
-    await tester.pump(const Duration(milliseconds: 200));
-  }
-}
+Future<void> settleLong(WidgetTester tester, {int rounds = 14}) =>
+    settle(tester, rounds: rounds);
 
 // Sets up the fixture in the test's database, with Match from 60 days back, and closes it after the
 // test.

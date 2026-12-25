@@ -15,7 +15,10 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'settle_io.dart';
 import 'widget_harness.dart';
+
+export 'settle_io.dart' show settle;
 
 // Shared setup of the statement upload and external transactions tests: an in-memory database with
 // one RON account, "Card", linked to the external account "Meridian Card", and the app's English
@@ -83,16 +86,6 @@ Future<(FinanceDatabase, ExternalAccount)> openStatementDatabase(
 // Runs database work outside the fake clock and returns its result.
 Future<T> run<T>(WidgetTester tester, Future<T> Function() work) async =>
     (await tester.runAsync(work)) as T;
-
-// Pumps frames until the page settles, letting database work finish between them.
-Future<void> settle(WidgetTester tester, {int rounds = 6}) async {
-  for (int i = 0; i < rounds; i++) {
-    await tester.runAsync(
-      () => Future.delayed(const Duration(milliseconds: 20)),
-    );
-    await tester.pump(const Duration(milliseconds: 200));
-  }
-}
 
 // Sets a phone-sized screen.
 void phoneScreen(

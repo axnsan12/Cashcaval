@@ -24,6 +24,7 @@ import 'fakes/fake_drive_files.dart';
 import 'fakes/fake_pdf_reader.dart';
 import 'fakes/memory_secret_store.dart';
 import 'helpers/pdf_statement_fixtures.dart';
+import 'helpers/settle_io.dart';
 import 'helpers/statement_harness.dart';
 import 'helpers/template_statement_fixtures.dart';
 import 'helpers/widget_harness.dart';
@@ -621,9 +622,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey("diagnostics-understood")));
       await settle(tester);
       await tester.tap(find.byKey(const ValueKey("diagnostics-send-by-mail")));
-      await tester.runAsync(
-        () => Future.delayed(const Duration(milliseconds: 300)),
-      );
+      await settleIo(tester, until: () async => delivery.mailed.isNotEmpty);
       await settle(tester);
       expect(delivery.mailed, hasLength(1));
       expect(delivery.saved, isEmpty);

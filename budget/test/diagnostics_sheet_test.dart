@@ -15,6 +15,7 @@ import 'diagnostics_envelope_test.dart' show testPrivateKey, testPublicKey;
 import 'fakes/fake_pdf_reader.dart';
 import 'gemini_ui_test.dart' show pumpApp, phone;
 import 'helpers/template_statement_fixtures.dart';
+import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
 class _Delivery extends DiagnosticsDelivery {
@@ -257,9 +258,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
         expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
         await tester.tap(mail);
-        await tester.runAsync(
-          () => Future.delayed(const Duration(milliseconds: 300)),
-        );
+        await settleIo(tester, until: () async => delivery.calls.isNotEmpty);
         await tester.pump(const Duration(milliseconds: 300));
         expect(delivery.calls, hasLength(1));
         expect(
@@ -294,9 +293,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey("diagnostics-understood")));
       await tester.pump(const Duration(milliseconds: 200));
       await tester.tap(find.byKey(const ValueKey("diagnostics-save-file")));
-      await tester.runAsync(
-        () => Future.delayed(const Duration(milliseconds: 300)),
-      );
+      await settleIo(tester, until: () async => delivery.calls.isNotEmpty);
       await tester.pump(const Duration(milliseconds: 300));
       expect(delivery.calls.single, startsWith("save:cashcaval-statement-"));
       expect(
@@ -322,9 +319,7 @@ void main() {
         await tester.tap(
           find.byKey(const ValueKey("diagnostics-send-by-mail")),
         );
-        await tester.runAsync(
-          () => Future.delayed(const Duration(milliseconds: 300)),
-        );
+        await settleIo(tester, until: appears(find.textContaining("Nothing left the app.")));
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.textContaining("Nothing left the app."), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey("diagnostics-try-again")));

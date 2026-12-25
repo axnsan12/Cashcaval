@@ -187,14 +187,8 @@ void main() {
   });
 
   // Lets the app's database work finish: saving a rule refreshes display names over many queries.
-  Future<void> finishWork(WidgetTester tester) async {
-    for (int i = 0; i < 30; i++) {
-      await tester.runAsync(
-        () => Future.delayed(const Duration(milliseconds: 10)),
-      );
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-  }
+  Future<void> finishWork(WidgetTester tester) =>
+      settle(tester, rounds: 30, step: const Duration(milliseconds: 50));
 
   Future<void> tapKey(WidgetTester tester, String key) async {
     await tester.tap(find.byKey(ValueKey(key)));
