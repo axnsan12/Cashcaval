@@ -732,7 +732,7 @@ void main() {
     bridge.drainError = PlatformException(code: "gone");
     await tester.ensureVisible(find.byKey(const ValueKey("scan-finish")));
     await tester.tap(find.byKey(const ValueKey("scan-finish")));
-    await settleIo(tester);
+    await settleIo(tester, until: appears(find.text("an-error-occured".tr())));
     expect(tester.widget<Button>(find.byKey(const ValueKey("scan-finish"))).disabled, false);
 
     await tester.tap(find.byKey(const ValueKey("scan-finish")));

@@ -9,6 +9,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/passing_time.dart';
 import 'helpers/sync_harness.dart';
 
 // Consolidation after sync (EA2, docs/features/external-accounts.md §7.2.3): two devices import
@@ -185,11 +186,11 @@ void main() {
           importInto(uploaded, accountPk, ExternalSourceKind.statement, statement());
       if (statementFirst) {
         await upload();
-        await Future<void>.delayed(const Duration(milliseconds: 1100));
+        await letTimePass([a.db, b.db], remote: remote);
         await notify();
       } else {
         await notify();
-        await Future<void>.delayed(const Duration(milliseconds: 1100));
+        await letTimePass([a.db, b.db], remote: remote);
         await upload();
       }
       for (Device device in [a, b]) {

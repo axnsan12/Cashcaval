@@ -10,6 +10,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/matching_fixture.dart';
+import 'helpers/passing_time.dart';
 import 'helpers/scan_fixtures.dart';
 
 // A scan of the bank's app over days that a statement covers (§7.2, §7.3): the statement's transactions
@@ -278,8 +279,8 @@ void main() {
     test("and doesn't write it when nothing about it changes", () async {
       await statement(nordwind());
       await import(scan([app("Green Market")]));
+      await letTimePass([f.db]);
       ExternalTransaction before = (await externals()).singleWhere((x) => x.amount == -30);
-      await Future<void>.delayed(const Duration(milliseconds: 1100));
       await import(scan([
         [
           ...app(null).sublist(0, 4),
@@ -369,7 +370,7 @@ void main() {
       ["Green Market", "-140,00 RON"],
     ];
     await import(scan([app]));
-    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    await letTimePass([f.db]);
     await statement([MatchingFixture.row(d(13), -140, "NORDWIND RETAIL SRL")]);
     for (ExternalTransaction t in (await externals()).where((x) => x.amount == -140)) {
       bool scanned = t.displayName == "Green Market";

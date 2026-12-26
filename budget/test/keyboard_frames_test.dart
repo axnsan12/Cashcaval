@@ -76,7 +76,7 @@ Future<Map<Type, int>> _animateKeyboard(WidgetTester tester) =>
       for (int step in [for (int i = 1; i <= 10; i++) i, for (int i = 9; i >= 0; i--) i]) {
         _setKeyboard(tester, step * 30);
         await tester.pump(const Duration(milliseconds: 16));
-        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 5)));
+        await tester.runAsync(pumpEventQueue);
       }
     });
 

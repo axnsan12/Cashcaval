@@ -1,0 +1,5 @@
+# Settings of `flutter test`.
+
+# Ends a test that hangs. It is no limit for how long a test may take: a busy machine can need many times as
+# long as a free one, and the default of 30 seconds would fail tests that work.
+timeout: 10m

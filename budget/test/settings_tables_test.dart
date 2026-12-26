@@ -11,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import 'helpers/passing_time.dart';
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   late FinanceDatabase db;
@@ -88,12 +90,12 @@ void main() {
 
   test('removing a pin writes its delete log, and a move rewrites only the moved pins', () async {
     await savePinnedTransactions(db, ["a", "b", "c"]);
+    await letTimePass([db]);
     Map<String, DateTime?> before = {
       for (PinnedTransaction pin
           in await db.select(db.pinnedTransactions).get())
         pin.transactionPk: pin.dateTimeModified,
     };
-    await Future.delayed(const Duration(seconds: 1));
     await savePinnedTransactions(db, ["a", "c"]);
     expect((await readTableBackedSettings(db))[pinnedTransactionPksKey], [
       "a",

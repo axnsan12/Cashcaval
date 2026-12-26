@@ -427,10 +427,9 @@ void main() {
     });
 
     test('no answer in time is a network error', () async {
-      GeminiClient client = clientAnswering(Recorder(), (_) async {
-        await Future.delayed(const Duration(seconds: 1));
-        return http.Response(answer("{}"), 200);
-      }, timeout: const Duration(milliseconds: 10));
+      GeminiClient client = clientAnswering(
+          Recorder(), (_) => Completer<http.Response>().future,
+          timeout: const Duration(milliseconds: 10));
       expect((await sendExpectingError(client)).kind, GeminiErrorKind.network);
     });
 

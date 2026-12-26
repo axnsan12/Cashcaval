@@ -23,6 +23,8 @@ import 'package:sqlite3/sqlite3.dart';
 
 import 'generated_migrations/schema.dart';
 import 'helpers/old_database.dart';
+import 'helpers/passing_time.dart';
+import 'helpers/settle_io.dart';
 import 'helpers/sync_harness.dart';
 import 'helpers/throwaway_database.dart';
 import 'helpers/widget_harness.dart';
@@ -644,10 +646,7 @@ void main() {
         await write(a, "4.1.0");
         await a.db.externalAccountsDao.saveScanTemplate(
             name: "Meridian", appPackage: "ro.example.meridian", definition: scanTemplateDefinition(template, appVersion: "4.0.0"));
-        // Times are stored in whole seconds, so what a test changes needs an earlier time to be newer than.
-        Value<DateTime?> earlier = Value(DateTime.now().subtract(const Duration(minutes: 1)));
-        await a.db.update(a.db.externalParseTemplates).write(ExternalParseTemplatesCompanion(dateTimeModified: earlier));
-        await a.db.update(a.db.externalSources).write(ExternalSourcesCompanion(dateTimeModified: earlier));
+        await letTimePass([a.db]);
         await sync([a, b]);
         expect(await versionsOn(b), ["4.1.0", "4.0.0"]);
       });
@@ -1098,13 +1097,6 @@ void main() {
       await b.db.close();
     });
 
-    // Waits until `condition` holds, for as long as a query can take.
-    Future<void> until(bool Function() condition) async {
-      for (int i = 0; i < 300 && !condition(); i++) {
-        await Future.delayed(const Duration(milliseconds: 10));
-      }
-    }
-
     for (bool made in [true, false]) {
       test("follows a link ${made ? "made" : "removed"} on another device", () async {
         if (!made) {
@@ -1118,7 +1110,7 @@ void main() {
         List<Set<String>> seen = [];
         StreamSubscription<LinkedEntries> watch =
             watchLinkedEntries(b.db).listen((l) => seen.add(l.keys));
-        await until(() => seen.isNotEmpty);
+        await waitUntil(() => seen.isNotEmpty);
         expect(seen, [made ? <String>{} : {"t:lunch"}]);
 
         global.database = a.db;
@@ -1129,7 +1121,7 @@ void main() {
         }
         await a.sync(remote, clock: clock);
         await b.sync(remote, clock: clock);
-        await until(() => seen.length > 1);
+        await waitUntil(() => seen.length > 1);
         expect(seen.last, made ? {"t:lunch"} : <String>{});
         await watch.cancel();
       });
@@ -1144,14 +1136,14 @@ void main() {
         b.db.select(b.db.externalAccounts).watch().listen((l) => accounts.add(l.length)),
         b.db.select(b.db.externalSourceRows).watch().listen((l) => rows.add(l.length)),
       ];
-      await until(() => accounts.isNotEmpty && rows.isNotEmpty);
+      await waitUntil(() => accounts.isNotEmpty && rows.isNotEmpty);
       expect((accounts, rows).toString(), ([1], [1]).toString());
 
       global.database = a.db;
       await a.db.externalAccountsDao.unlinkAccount(account.externalAccountPk);
       await a.sync(remote, clock: clock);
       await b.sync(remote, clock: clock);
-      await until(() => accounts.last == 0 && rows.last == 0);
+      await waitUntil(() => accounts.last == 0 && rows.last == 0);
       expect((accounts.last, rows.last), (0, 0));
       for (StreamSubscription watch in watches) {
         await watch.cancel();
@@ -1183,7 +1175,7 @@ void main() {
       StreamSubscription<dynamic> changes = b.db
           .watchAllForAutoSync()
           .listen((_) => syncing ? during++ : after++);
-      await until(() => after == 12);
+      await waitUntil(() => after == 12);
       expect(after, 12);
       after = 0;
 

@@ -24,6 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart';
+import 'helpers/settle_io.dart';
 import 'helpers/statement_harness.dart' show setUpStatementTests;
 import 'helpers/widget_harness.dart' show dismissSnackbars;
 
@@ -554,9 +555,7 @@ void main() {
       await dbWork(tester, () async {
         StreamSubscription<Object?> watch = withdrawSettledRows(f.db, delay: Duration.zero);
         await ignoreExternal(f.db, pks.first);
-        for (int i = 0; i < 100 && notifier.withdrawn.isEmpty; i++) {
-          await Future.delayed(const Duration(milliseconds: 10));
-        }
+        await waitUntil(() => notifier.withdrawn.isNotEmpty);
         await watch.cancel();
       });
       expect(notifier.withdrawn, [pks.first]);

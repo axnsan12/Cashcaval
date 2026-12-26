@@ -17,6 +17,7 @@ import 'package:timezone/data/latest_all.dart' as tz;
 
 import 'fakes/recording_notifications.dart';
 import 'helpers/external_pages_harness.dart';
+import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
 
 // Paying a repeating transfer: both legs, the amount entered at payment, and the next occurrence.
@@ -176,7 +177,8 @@ void main() {
     late StreamSubscription<List<Transaction>> subscription;
     await dbRun(tester, () async {
       subscription = db.select(db.transactions).watch().listen((_) => count++);
-      await Future.delayed(const Duration(milliseconds: 100));
+      // The list as it is when the listening starts.
+      await waitUntil(() => count > 0);
     });
     count = 0;
     await change();

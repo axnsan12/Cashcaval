@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 
 // Pumps [rounds] frames, [step] of fake time apart, and before each one lets the work that waits in the test's
@@ -19,11 +21,13 @@ Future<void> settle(
 //
 // With [until], the loop ends as soon as the condition holds, after a few more frames to let the UI
 // follow, and gives up after [timeout] of real time; the expectation that follows reports what is
-// missing. Without it, the loop runs a fixed number of slices, which suits waiting for nothing to happen.
+// missing. The timeout only ends a wait that would never end, so it is far longer than a busy machine needs.
+// Without [until], the loop runs a fixed number of slices, which suits letting an animation finish or waiting
+// for nothing to happen, and never waiting for a result.
 Future<void> settleIo(
   WidgetTester tester, {
   Future<bool> Function()? until,
-  Duration timeout = const Duration(seconds: 30),
+  Duration timeout = const Duration(minutes: 5),
   int rounds = 40,
 }) async {
   Future<void> slice() async {
@@ -43,6 +47,14 @@ Future<void> settleIo(
   }
   for (int i = 0; i < 3; i++) {
     await slice();
+  }
+}
+
+// Waits in real time until [condition] holds, outside a widget test or inside `tester.runAsync`. It has no limit
+// of its own: a condition that never holds ends with the test's timeout.
+Future<void> waitUntil(FutureOr<bool> Function() condition) async {
+  while (!await condition()) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
   }
 }
 

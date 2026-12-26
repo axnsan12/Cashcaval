@@ -284,8 +284,8 @@ void main() {
       of: find.byKey(const ValueKey("tags-from-notes-progress")),
       matching: find.text("Cancel"),
     );
-    for (int i = 0; i < 100 && cancel.evaluate().isEmpty; i++) {
-      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 5)));
+    while (cancel.evaluate().isEmpty) {
+      await tester.runAsync(pumpEventQueue);
       await tester.pump();
     }
     await tester.tap(cancel);

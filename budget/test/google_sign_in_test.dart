@@ -163,13 +163,9 @@ Future<List<Object>> tapFailingSignIn(WidgetTester tester, Finder finder) async 
   await runReal(tester, () async {
     runZonedGuarded(() => tester.tap(finder),
         (error, stackTrace) => uncaught.add(error));
-    Stopwatch waited = Stopwatch()..start();
-    while (snackbarKey.currentState!.currentQueue.isEmpty) {
-      if (waited.elapsed > const Duration(seconds: 20)) fail("No snackbar");
-      await Future.delayed(const Duration(milliseconds: 10));
-    }
-    // The sign-in shows its snackbar first and then writes the settings.
-    await Future.delayed(const Duration(milliseconds: 50));
+    await waitUntil(() => snackbarKey.currentState!.currentQueue.isNotEmpty);
+    // The sign-in shows its snackbar first and then writes the settings, all in the test's own isolate.
+    await pumpEventQueue();
   });
   return uncaught;
 }
