@@ -45,7 +45,7 @@ import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 1014;
+int schemaVersionGlobal = 1015;
 
 // Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
 // is linked to: on that transaction's date and side ("Count with the Purchase").
@@ -199,6 +199,15 @@ enum ExchangeRateSource { snapshot, customEndpoint }
 // Cashcaval: who fixed a transaction's exchange rate. Stored by index in transactions.exchange_rate_origin.
 // Append only.
 enum FixedRateOrigin { user, statement }
+
+// Cashcaval: where the account amount of a transaction with an original amount comes from. Stored by index in
+// transactions.amount_source; append only.
+// - dayRate: the original amount at the rate of its day.
+// - userRate: the original amount at a rate that the user typed.
+// - userAmount: typed by the user as what the account was charged.
+// - bankPending: reported by the bank while the payment is pending.
+// - bankBooked: booked by the bank.
+enum AccountAmountSource { dayRate, userRate, userAmount, bankPending, bankBooked }
 
 enum MethodAdded {
   email,
@@ -513,6 +522,14 @@ class Transactions extends Table {
   // shorter month uses its last day. 0 means the day of dateCreated. Null means the same, on a row that
   // does not repeat by the month or that a version without the column wrote. See struct/repeatDay.dart.
   IntColumn get repeatDay => integer().nullable()();
+  // Cashcaval: what was paid, signed like amount, in originalCurrency. Null for a transaction in its account's
+  // currency. struct/transactionCurrency.dart writes this column and the two below, all three or none.
+  RealColumn get originalAmount => real().nullable()();
+  // Cashcaval: the currency the payment was made in, a lower-case code as in wallets.currency. Never the
+  // account's own.
+  TextColumn get originalCurrency => text().nullable()();
+  // Cashcaval: where amount comes from while there is an original amount.
+  IntColumn get amountSource => intEnum<AccountAmountSource>().nullable()();
 
   @override
   Set<Column> get primaryKey => {transactionPk};
@@ -1756,6 +1773,17 @@ class FinanceDatabase extends _$FinanceDatabase {
             from1013To1014: (m, schema) async {
               await _addColumnOnce(m, schema.externalMatchDecisions,
                   schema.externalMatchDecisions.pairedExternalFk);
+            },
+            // Transactions in another currency. Existing transactions keep null in the three columns, which means that
+            // they are in their account's currency.
+            from1014To1015: (m, schema) async {
+              for (GeneratedColumn column in [
+                schema.transactions.originalAmount,
+                schema.transactions.originalCurrency,
+                schema.transactions.amountSource,
+              ]) {
+                await _addColumnOnce(m, schema.transactions, column);
+              }
             },
           ),
         );

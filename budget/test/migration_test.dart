@@ -29,6 +29,9 @@ const Map<String, List<String>> cashcavalColumns = {
     'linked_transaction_fk',
     'link_type',
     'repeat_day',
+    'original_amount',
+    'original_currency',
+    'amount_source',
   ],
 };
 
@@ -663,6 +666,22 @@ void main() {
     expect(decision.rejectedEntryRefs, ["t:other"]);
     expect(decision.note, "A gift");
     expect(decision.dateTimeModified, DateTime.fromMillisecondsSinceEpoch(100000));
+    await db.close();
+  });
+
+  test('a v1014 file keeps its transactions in the currency of their account', () async {
+    final schema = await verifier.schemaAt(1014);
+    schema.rawDatabase.execute(
+      "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, date_created, date_time_modified, "
+      "exchange_rate, exchange_rate_currency, exchange_rate_origin) "
+      "VALUES ('boat', 'Boat trip', -101.8, '', '0', 100, 200, 0.19646, 'eur', 1)",
+    );
+    FinanceDatabase db = FinanceDatabase(schema.newConnection());
+    Transaction boat = await db.getTransactionFromPk("boat");
+    expect([boat.originalAmount, boat.originalCurrency, boat.amountSource], [null, null, null]);
+    expect([boat.amount, boat.exchangeRate, boat.exchangeRateOrigin],
+        [-101.8, 0.19646, FixedRateOrigin.statement]);
+    expect(boat.dateTimeModified, DateTime.fromMillisecondsSinceEpoch(200000));
     await db.close();
   });
 
