@@ -2938,7 +2938,6 @@
   "scan-preview-no-balance": "No balance in the scan",
   "scan-preview-balance": "The app shows {}: {}",
   "scan-preview-rows-title": "Rows",
-  "scan-preview-more-rows": "{} more rows",
   "scan-preview-unparsed": "{} rows did not parse",
   "scan-preview-import": "Import",
   "scan-preview-wrong": "Rows missing or wrong?",

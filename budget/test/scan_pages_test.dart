@@ -493,6 +493,64 @@ void main() {
     });
   }
 
+  testWidgets('the preview lists every row it read and every one the import deletes', (tester) async {
+    phoneScreen(tester, width: 360, height: 1600);
+    FinanceDatabase db = await openTestDatabase(tester);
+    ExternalAccount account = await seed(tester, db);
+    var (ScanRunResult result, ExternalSource source) = await finishedScan(tester, db, account, [
+      [
+        ["Azi"],
+        ["Cafe Luna", "-9,50 RON"],
+        ["Ieri"],
+        for (int i = 1; i <= 90; i++) ["Shop $i", "-$i,50 RON"],
+        ["12 decembrie"],
+        ["Pharmacy", "-20,00 RON"],
+      ],
+    ]);
+    // An earlier scan read other rows on the day that this one reads in full.
+    await dbRun(
+      tester,
+      () => ExternalImporter(db).apply(
+        ExternalImportRequest(
+          accountPk: account.externalAccountPk,
+          sourcePk: source.externalSourcePk,
+          rows: [
+            for (int i = 1; i <= 75; i++)
+              ParsedRow(eventDate: DateTime(2026, 12, 13), amount: -200.0 - i, counterparty: "Hold $i"),
+          ],
+          readDays: {DateTime(2026, 12, 13)},
+        ),
+      ),
+    );
+    await pumpExternalApp(
+      tester,
+      ScanPreviewPage(
+        account: account,
+        source: source,
+        result: result,
+        scanContext: ScanContext(today: DateTime(2026, 12, 14), accountCurrency: "ron"),
+        store: store,
+      ),
+    );
+    await settleIo(tester, until: appears(find.byKey(const ValueKey("import-count-added"))));
+    Set<String> names = {};
+    void read() => names.addAll([
+          for (Text text in tester.widgetList<Text>(find.byType(Text)))
+            if (RegExp(r"^(Shop|Hold) \d+$").hasMatch(text.data ?? "")) text.data!,
+        ]);
+    read();
+    for (int i = 0; i < 80 && names.length < 90 + 75; i++) {
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+      await tester.pump(const Duration(milliseconds: 500));
+      read();
+    }
+    expect(names, {
+      for (int i = 1; i <= 90; i++) "Shop $i",
+      for (int i = 1; i <= 75; i++) "Hold $i",
+    });
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a preview that cannot be worked out says so, and Import stays off until it can', (tester) async {
     phoneScreen(tester, width: 360, height: 2600);
     FinanceDatabase db = await openTestDatabase(tester);

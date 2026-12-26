@@ -136,7 +136,6 @@ List<Widget> importOthers(
   ImportChange change, {
   required String reason,
   required Widget Function(ImportedTransaction other) row,
-  int? limit,
 }) {
   List<ImportedTransaction> others = [
     for (ImportedTransaction t in effect?.others ?? const [])
@@ -155,7 +154,7 @@ List<Widget> importOthers(
         textColor: externalSecondaryText(context),
       ),
     ),
-    for (ImportedTransaction other in others.take(limit ?? others.length)) row(other),
+    for (ImportedTransaction other in others) row(other),
   ];
 }
 

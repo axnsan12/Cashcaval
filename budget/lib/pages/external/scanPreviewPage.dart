@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
@@ -36,9 +35,6 @@ import 'package:provider/provider.dart';
 // The scan preview (EA-19): the days the scan covered, how many transactions the import adds, matches,
 // changes and deletes, the rows it read and the rows that did not parse. It offers a template from Gemini when the shape rules fail (EA-44),
 // and a way to send the scan's diagnostics when rows are missing or wrong. Pops true after an import.
-
-// How many rows the preview lists before it says how many more there are.
-const int scanPreviewRowLimit = 60;
 
 class ScanPreviewPage extends StatefulWidget {
   const ScanPreviewPage({
@@ -442,17 +438,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     List<ImportedTransaction>? changes = effect?.rows;
     return [
       ImportPreviewHeader(title: "scan-preview-rows-title".tr()),
-      for (int i = 0; i < min(rows.length, scanPreviewRowLimit); i++)
-        scannedRow(rows[i], changes?[i]),
-      if (rows.length > scanPreviewRowLimit)
-        Padding(
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
-          child: TextFont(
-            text: "scan-preview-more-rows".tr(args: [(rows.length - scanPreviewRowLimit).toString()]),
-            fontSize: 13,
-            textColor: externalSecondaryText(context),
-          ),
-        ),
+      for (int i = 0; i < rows.length; i++) scannedRow(rows[i], changes?[i]),
     ];
   }
 
@@ -494,7 +480,6 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
             change,
             reason: reason.tr(),
             row: storedRow,
-            limit: scanPreviewRowLimit,
           ),
       ];
 
