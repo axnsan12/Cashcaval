@@ -282,9 +282,7 @@ page, the budget page (total, bar, amount left, category pie and list, line grap
 transactions), Past Budgets, the category limits editor, and the home screen widget. "Holiday 2025"
 reads "200.00 of 300.00 EUR" with "100.00 EUR left".
 
-- On the budget page, a row in another currency shows under its name what it adds to the budget:
-  "≈ 30.00 € at 4.9500" for the rate of the day, "20.00 € · statement rate" for a fixed rate.
-  Day banners sum in the budget's currency.
+- On the budget page, day banners sum in the budget's currency. The rows look as in every other list.
 - A category limit in another currency shows converted, with the rate's date in the explanation sheet:
   "Dining limit 500.00 RON at the rate of Dec 31, 2025 = 98.43 EUR".
 - A budget in the primary currency looks as in Cashew; its rows in other currencies convert at their

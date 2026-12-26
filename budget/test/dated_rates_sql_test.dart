@@ -3,6 +3,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -79,6 +80,20 @@ void main() {
     // Fixed rates: one straight to RON, one onward from USD.
     await setFixedRate(db, "t5", rate: 4.973, currency: "ron", origin: FixedRateOrigin.user);
     await setFixedRate(db, "t10", rate: 1.1, currency: "usd", origin: FixedRateOrigin.statement);
+    // Payments in another currency: euros from the RON account, one of them at an amount that the user typed, and
+    // dollars from the EUR account.
+    for ((String, String, double) payment in [("t4", "eur", 5.0), ("t13", "eur", 4.9), ("t11", "usd", 0.93)]) {
+      Transaction t = await db.getTransactionFromPk(payment.$1);
+      await setTransactionCurrency(
+          db,
+          t,
+          TransactionCurrency.withAmounts(
+            originalAmount: t.amount / 3,
+            originalCurrency: payment.$2,
+            accountAmount: t.amount / 3 * payment.$3,
+            source: AccountAmountSource.userAmount,
+          ));
+    }
   });
   tearDown(() => db.close());
 

@@ -166,7 +166,7 @@ Future<MergeResult> mergeSharedDatabase(
   Set<(String, String)> deletedWithParent = {};
   // The choices that the older version of a row holds and the newer one lacks, by table and key, with
   // the newer version's time.
-  List<(SyncedTable, String, List<Object?>, int)> keptChoices = [];
+  List<(SyncedTable, String, SyncChoice, List<Object?>, int)> keptChoices = [];
 
   void keepChoice(
     SyncedTable synced,
@@ -174,14 +174,16 @@ Future<MergeResult> mergeSharedDatabase(
     required Map<String, dynamic> newer,
     required Map<String, dynamic> older,
   }) {
-    SyncChoice? choice = synced.choice;
-    if (choice == null || !choice.isMade(older) || !choice.appliesTo(newer)) return;
-    keptChoices.add((
-      synced,
-      pk,
-      [for (String column in choice.columns) older[column]],
-      _secondsOf(newer["date_time_modified"]),
-    ));
+    for (SyncChoice choice in synced.choices) {
+      if (!choice.isMade(older) || !choice.appliesTo(newer, older)) continue;
+      keptChoices.add((
+        synced,
+        pk,
+        choice,
+        [for (String column in choice.columns) older[column]],
+        _secondsOf(newer["date_time_modified"]),
+      ));
+    }
   }
 
   for (SyncedTable synced in registry) {
@@ -378,15 +380,15 @@ Future<MergeResult> mergeSharedDatabase(
     if (local.isMainDatabase) await pauseRowVersionTriggers(local, false);
 
     // A kept choice makes a version of its own, newer than both, so that it reaches every device.
-    for ((SyncedTable, String, List<Object?>, int) kept in keptChoices) {
+    for ((SyncedTable, String, SyncChoice, List<Object?>, int) kept in keptChoices) {
       if (upserts[kept.$1]!.containsKey(kept.$2) && !isTaken(kept.$1, kept.$2)) continue;
       await local.customStatement(
         'UPDATE ${kept.$1.name} SET '
-        '${kept.$1.choice!.columns.map((column) => "$column = ?").join(", ")}, '
+        '${kept.$3.columns.map((column) => "$column = ?").join(", ")}, '
         'date_time_modified = ? WHERE ${kept.$1.primaryKey} = ?',
         [
-          ...kept.$3,
-          max(DateTime.now().millisecondsSinceEpoch ~/ 1000, kept.$4 + 1),
+          ...kept.$4,
+          max(DateTime.now().millisecondsSinceEpoch ~/ 1000, kept.$5 + 1),
           kept.$2,
         ],
       );

@@ -562,6 +562,7 @@ class TransactionEntry extends StatelessWidget {
       Widget amount = TransactionEntryAmount(
         transaction: transaction,
         showOtherCurrency: showOtherCurrency,
+        showOriginalAmount: transferLegRow == false,
         unsetCustomCurrency: unsetCustomCurrency,
         fontSize: transferLegRow ? 15 : 19,
       );

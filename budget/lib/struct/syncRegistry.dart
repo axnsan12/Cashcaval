@@ -26,8 +26,8 @@ class SyncChoice {
   final List<String> alsoReads;
   // Whether a row holds a choice.
   final bool Function(Map<String, dynamic> row) isMade;
-  // Whether a choice still means something on the newer version of its row.
-  final bool Function(Map<String, dynamic> newer) appliesTo;
+  // Whether the choice of the older version of a row still means something on the newer one.
+  final bool Function(Map<String, dynamic> newer, Map<String, dynamic> older) appliesTo;
 }
 
 // A table that syncs: its primary key column, the delete_logs type of its deletions and its parents.
@@ -39,7 +39,7 @@ class SyncedTable {
     this.deleteLogType, {
     this.updateLogType,
     this.parents = const [],
-    this.choice,
+    this.choices = const [],
   });
   final String name;
   final String primaryKey;
@@ -48,7 +48,7 @@ class SyncedTable {
   // sync through the generic path below.
   final UpdateLogType? updateLogType;
   final List<SyncParent> parents;
-  final SyncChoice? choice;
+  final List<SyncChoice> choices;
 
   bool get isGeneric => updateLogType == null;
 }
@@ -60,7 +60,7 @@ final SyncChoice _repeatDayChoice = SyncChoice(
   const ["repeat_day"],
   alsoReads: const ["type", "reoccurrence"],
   isMade: (row) => row["repeat_day"] != null && row["repeat_day"] != followsDate,
-  appliesTo: (newer) {
+  appliesTo: (newer, _) {
     int? type = newer["type"] as int?;
     int? reoccurrence = newer["reoccurrence"] as int?;
     return newer["repeat_day"] == null &&
@@ -78,7 +78,22 @@ final SyncChoice _repeatDayChoice = SyncChoice(
 final SyncChoice _compositeCategoryChoice = SyncChoice(
   const ["category_fk", "sub_category_fk"],
   isMade: (row) => row["category_fk"] != null,
-  appliesTo: (newer) => newer["category_fk"] == null,
+  appliesTo: (newer, _) => newer["category_fk"] == null,
+);
+
+// The original amount of a transaction in another currency. The app writes the amount and its rate together, and
+// takes both off together, so a newer row that still has the user's rate in the original currency comes from a
+// version without the columns. repairTransactionCurrencies, which runs after every merge, brings them in line
+// with an amount that such a version changed.
+final SyncChoice _originalAmountChoice = SyncChoice(
+  const ["original_amount", "original_currency", "amount_source"],
+  alsoReads: const ["exchange_rate", "exchange_rate_currency", "exchange_rate_origin"],
+  isMade: (row) => row["original_amount"] != null,
+  appliesTo: (newer, older) =>
+      newer["original_amount"] == null &&
+      newer["exchange_rate"] != null &&
+      newer["exchange_rate_currency"] == older["original_currency"] &&
+      newer["exchange_rate_origin"] == FixedRateOrigin.user.index,
 );
 
 // The other half of a payment and the refund that cancels it out (docs/features/cancelled-pairs.md §4). A
@@ -88,7 +103,7 @@ final SyncChoice _compositeCategoryChoice = SyncChoice(
 final SyncChoice _pairChoice = SyncChoice(
   const ["kind", "paired_external_fk"],
   isMade: (row) => (row["paired_external_fk"] ?? "") != "",
-  appliesTo: (newer) =>
+  appliesTo: (newer, _) =>
       newer["paired_external_fk"] == null &&
       (newer["kind"] == ExternalDecisionKind.ignored.index ||
           newer["kind"] == ExternalDecisionKind.rejected.index),
@@ -132,7 +147,7 @@ final List<SyncedTable> syncedTables = [
     "transaction_pk",
     DeleteLogType.Transaction.index,
     updateLogType: UpdateLogType.Transaction,
-    choice: _repeatDayChoice,
+    choices: [_repeatDayChoice, _originalAmountChoice],
   ),
   SyncedTable(
     "associated_titles",
@@ -185,7 +200,7 @@ final List<SyncedTable> syncedTables = [
     "composite_transactions",
     "composite_pk",
     DeleteLogType.CompositeTransaction.index,
-    choice: _compositeCategoryChoice,
+    choices: [_compositeCategoryChoice],
   ),
   // External accounts. Unlinking an account or removing a source writes one delete log; the rows below
   // go with it through their parents.
@@ -235,7 +250,7 @@ final List<SyncedTable> syncedTables = [
     "external_transaction_fk",
     DeleteLogType.ExternalMatchDecision.index,
     parents: [_externalAccountParent, _externalTransactionParent],
-    choice: _pairChoice,
+    choices: [_pairChoice],
   ),
   SyncedTable(
     "external_balances",

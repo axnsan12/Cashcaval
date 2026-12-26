@@ -5,6 +5,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/database/transferLinks.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/struct/csvDateFormat.dart';
 import 'package:budget/struct/csvParsing.dart';
@@ -1042,8 +1043,17 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
         ? null
         : selectedCategory.categoryPk;
 
+    ({double? amount, String? currency, AccountAmountSource? source}) original =
+        transactionCurrencyFromCsv(headers, row);
+    TransactionWallet? account =
+        original.amount == null ? null : await database.getWalletInstanceOrNull(walletFk);
+
     return ImportingTransactionAndTitle(
-      Transaction(
+      // The file may have been edited, so its amounts and its rate may no longer agree.
+      repairedTransactionCurrency(
+        accountCurrency: account?.currency,
+        decimals: account?.decimals ?? 2,
+        Transaction(
         transactionPk: "-1",
         name: name,
         amount: amount,
@@ -1060,6 +1070,10 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
         exchangeRate: fixedRateFromCsv(headers, row).rate,
         exchangeRateCurrency: fixedRateFromCsv(headers, row).currency,
         exchangeRateOrigin: fixedRateFromCsv(headers, row).origin,
+        originalAmount: original.amount,
+        originalCurrency: original.currency,
+        amountSource: original.source,
+        ),
       ),
       name == ""
           ? null

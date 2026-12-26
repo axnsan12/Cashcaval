@@ -13,6 +13,7 @@ import 'package:budget/struct/sync/syncFile.dart';
 import 'package:budget/struct/sync/syncState.dart';
 import 'package:budget/struct/sync/syncStorage.dart';
 import 'package:budget/struct/syncRegistry.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:drift/drift.dart';
 import 'package:sqlite3/common.dart' show CommonDatabase;
@@ -197,6 +198,7 @@ class _Run {
       await repairComposites(local);
       await repairTransferLinks(local);
       await repairLinks(local);
+      await repairTransactionCurrencies(local);
       await repairExternalAccounts(local);
       await repairBudgetSpans(local);
 

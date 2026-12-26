@@ -1,5 +1,6 @@
 import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/struct/morePageEntries.dart';
 import 'dart:convert';
@@ -102,6 +103,11 @@ Future<bool> initializeSettings() async {
         await repairLinks(database);
       } catch (e) {
         print("Error repairing linked transactions " + e.toString());
+      }
+      try {
+        await repairTransactionCurrencies(database);
+      } catch (e) {
+        print("Error repairing transactions in another currency " + e.toString());
       }
     } catch (e) {
       print("Error restoring imported settings " + e.toString());

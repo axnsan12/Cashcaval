@@ -40,6 +40,9 @@ Future<void> addTransaction(
   double? exchangeRate,
   String? exchangeRateCurrency,
   FixedRateOrigin? origin,
+  double? originalAmount,
+  String? originalCurrency,
+  AccountAmountSource? amountSource,
 }) =>
     db.into(db.transactions).insert(TransactionsCompanion.insert(
           transactionPk: Value(pk),
@@ -52,6 +55,9 @@ Future<void> addTransaction(
           exchangeRate: Value(exchangeRate),
           exchangeRateCurrency: Value(exchangeRateCurrency),
           exchangeRateOrigin: Value(origin),
+          originalAmount: Value(originalAmount),
+          originalCurrency: Value(originalCurrency),
+          amountSource: Value(amountSource),
         ));
 
 void main() {
@@ -156,6 +162,8 @@ void main() {
     String line(FixedRateOrigin origin, RateLabel label) =>
         (origin == FixedRateOrigin.statement ? "Statement rate: " : "Fixed rate: ") +
         label.toString();
+    String originalLine(double amount, String currency, RateLabel label, bool estimate) =>
+        "$amount $currency at $label" + (estimate ? " (estimate)" : "");
 
     test('fixed rates go into notes, and the rate table and columns go', () async {
       File file = File('${folder.path}/cashcaval.sqlite');
@@ -175,13 +183,30 @@ void main() {
           exchangeRateCurrency: "eur",
           origin: FixedRateOrigin.statement);
       await addTransaction(db, "day-rate", origin: FixedRateOrigin.user);
+      for ((String, double, AccountAmountSource) dinner in [
+        ("settled", -61.18, AccountAmountSource.bankBooked),
+        ("estimate", -59.64, AccountAmountSource.dayRate),
+      ]) {
+        await addTransaction(db, dinner.$1,
+            walletFk: "0",
+            amount: dinner.$2,
+            note: "dinner",
+            exchangeRate: -12 / dinner.$2,
+            exchangeRateCurrency: "eur",
+            origin: FixedRateOrigin.user,
+            originalAmount: -12,
+            originalCurrency: "eur",
+            amountSource: dinner.$3);
+      }
       await addTransaction(db, "long",
           note: "x" * 495, exchangeRate: 4.95, exchangeRateCurrency: "ron");
       await storeSnapshot(db, "2025-03-03", {"eur": 0.92}, {"eur"});
       await db.close();
 
       Database snapshot = sqlite3.open(file.path);
-      prepareCashewExport(snapshot, steps: [fixedRatesExportStep(line: line)]);
+      prepareCashewExport(snapshot, steps: [
+        fixedRatesExportStep(line: line, originalLine: originalLine),
+      ]);
       Map<String, String> notes = {
         for (Row row in snapshot.select(
             "SELECT transaction_pk, note FROM transactions"))
@@ -190,6 +215,12 @@ void main() {
       expect(notes["user"], "museum\nFixed rate: 1 EUR = 4.9730 RON");
       expect(notes["statement"], "Statement rate: 1 EUR = 5.0900 RON");
       expect(notes["day-rate"], "");
+      expect(notes["settled"], "dinner\n-12.0 eur at 1 EUR = 5.0983 RON");
+      expect(notes["estimate"], "dinner\n-12.0 eur at 1 EUR = 4.9700 RON (estimate)");
+      expect(
+          snapshot.select("SELECT transaction_pk, amount FROM transactions WHERE transaction_pk "
+              "IN ('settled', 'estimate') ORDER BY amount").map((row) => row["amount"]),
+          [-61.18, -59.64]);
       expect(notes["long"]!.length, NOTE_LIMIT);
       expect(notes["long"], startsWith("x" * 495 + "\nFixe"));
       expect(

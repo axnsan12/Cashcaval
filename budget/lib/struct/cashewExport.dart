@@ -40,6 +40,11 @@ final List<CashewExportStep> cashewExportSteps = [
             ? "statement-rate-note"
             : "fixed-rate-note")
         .tr(args: [label.toString()]),
+    originalLine: (amount, currency, label, estimate) =>
+        (estimate ? "original-amount-note-estimate" : "original-amount-note").tr(args: [
+      amount.abs().toStringAsFixed(2) + " " + currency.toUpperCase(),
+      label.toString(),
+    ]),
   ),
   externalAccountsExportStep,
   labelsExportStep,

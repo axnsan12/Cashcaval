@@ -3,6 +3,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/countNumber.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -17,6 +18,7 @@ class TransactionEntryAmount extends StatelessWidget {
     required this.transaction,
     required this.showOtherCurrency,
     required this.unsetCustomCurrency,
+    this.showOriginalAmount = true,
     this.fontSize = 19,
     super.key,
   });
@@ -25,6 +27,8 @@ class TransactionEntryAmount extends StatelessWidget {
   final Transaction transaction;
   final bool showOtherCurrency;
   final bool unsetCustomCurrency;
+  // Whether a payment in another currency shows what was paid below the account's amount.
+  final bool showOriginalAmount;
 
   @override
   Widget build(BuildContext context) {
@@ -34,6 +38,12 @@ class TransactionEntryAmount extends StatelessWidget {
     // small line below converts it to the primary currency, at the rate of its day or
     // its fixed rate.
     double count = transaction.amount.abs();
+    // What was paid in another currency takes the place of the converted amount.
+    ({double amount, String currency})? original = showOriginalAmount
+        ? shownOriginalAmount(transaction, accountCurrency: account?.currency)
+        : null;
+    bool hasSmallLine = original != null || showOtherCurrency;
+    String mark = hasEstimatedAmount(transaction) ? "≈ " : "";
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       mainAxisAlignment: MainAxisAlignment.center,
@@ -65,14 +75,15 @@ class TransactionEntryAmount extends StatelessWidget {
                                 ),
                     ),
                     TextFont(
-                      text: convertToMoney(
-                        allWallets,
-                        number,
-                        finalNumber: count,
-                        decimals: account?.decimals ?? 2,
-                        currencyKey: account?.currency,
-                      ),
-                      fontSize: fontSize - (showOtherCurrency ? 1 : 0),
+                      text: mark +
+                          convertToMoney(
+                            allWallets,
+                            number,
+                            finalNumber: count,
+                            decimals: account?.decimals ?? 2,
+                            currencyKey: account?.currency,
+                          ),
+                      fontSize: fontSize - (hasSmallLine ? 1 : 0),
                       fontWeight: FontWeight.bold,
                       textColor:
                           getTransactionAmountColor(context, transaction),
@@ -84,15 +95,22 @@ class TransactionEntryAmount extends StatelessWidget {
           ],
         ),
         AnimatedSizeSwitcher(
-          child: showOtherCurrency
+          child: hasSmallLine
               ? TextFont(
                   key: ValueKey(1),
-                  text: convertToMoney(
-                    allWallets,
-                    transactionAmountInTotal(allWallets, transaction,
-                            rates: watchDatedRatesOf(context))
-                        .abs(),
-                  ),
+                  text: original != null
+                      ? convertToMoney(
+                          allWallets,
+                          original.amount.abs(),
+                          currencyKey: original.currency,
+                          decimals: 2,
+                        )
+                      : convertToMoney(
+                          allWallets,
+                          transactionAmountInTotal(allWallets, transaction,
+                                  rates: watchDatedRatesOf(context))
+                              .abs(),
+                        ),
                   fontSize: 12,
                   textColor: getTransactionAmountColor(context, transaction),
                 )

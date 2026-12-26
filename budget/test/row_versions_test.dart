@@ -11,6 +11,7 @@ import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/sharedSync.dart';
 import 'package:budget/struct/syncRegistry.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart' show updatePredictableKey;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -228,6 +229,7 @@ void main() {
       }
       changed = await repairComposites(d.db) || changed;
       changed = await repairLinks(d.db) || changed;
+      changed = await repairTransactionCurrencies(d.db) || changed;
       changed = await repairExternalAccounts(d.db) || changed;
     }
     return changed;
@@ -312,6 +314,18 @@ void main() {
       }
       expect(await exchange([a, b]), isFalse);
       expect((await b.db.tryGetTransactionFromPk("t1"))!.quantity, isNull);
+    });
+
+    test("keep a change that a repair of the original amount on the other device hasn't seen", () async {
+      await a.addTransaction("t1", at(1), name: "old name");
+      await exchange([a, b]);
+      await a.addTransaction("t1", at(5), name: "renamed");
+      // Only one of the three columns, as after a change by other code.
+      await b.db.customStatement("UPDATE transactions SET original_currency = 'eur'");
+      expect(await repairTransactionCurrencies(b.db), isTrue);
+      expect((await b.db.getTransactionFromPk("t1")).originalCurrency, isNull);
+      await expectSame([a, b]);
+      expect(await b.transactionNames(), {"t1": "renamed"});
     });
 
     test("keep a change that a cleanup right after the last one hasn't seen", () async {

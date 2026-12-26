@@ -1,6 +1,7 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
@@ -152,6 +153,11 @@ class ExportCSV extends StatelessWidget {
                   transactionWithCategory.transaction)
               .entries)
             rateColumn.key: (_) => rateColumn.value,
+          // Cashcaval's original amount, filled for a transaction in another currency.
+          for (MapEntry<String, String> currencyColumn in transactionCurrencyCsvValues(
+                  transactionWithCategory.transaction)
+              .entries)
+            currencyColumn.key: (_) => currencyColumn.value,
           // Cashcaval's composite columns, filled for items and legs.
           for (MapEntry<String, String> compositeColumn in compositeCsvValues(
                   transactionWithCategory.transaction, composites,

@@ -66,7 +66,8 @@ String rateSql(String from, String to, String day,
 }
 
 // Returns SQL for the amount of each row of the table aliased `t`, in an account in
-// `accountCurrency`, converted to `to` on the day it counts on. A fixed rate wins: straight to `to`
+// `accountCurrency`, converted to `to` on the day it counts on. An original amount in `to` counts as it was
+// paid. Else a fixed rate wins: straight to `to`
 // when it is in `to`, else onward at the day's rate from its currency. With `attributeLinked`, a
 // linked row converts on the day of the transaction it is linked to.
 String convertedAmountSql(String t, String accountCurrency, String to,
@@ -76,11 +77,12 @@ String convertedAmountSql(String t, String accountCurrency, String to,
   double todayFrom = cachedUnitsPerUsd(accountCurrency);
   double todayTo = cachedUnitsPerUsd(to);
   String fixedCurrency = "\"$t\".\"exchange_rate_currency\"";
-  return "(\"$t\".\"amount\" * CASE "
+  return "(CASE WHEN \"$t\".\"original_currency\" = ${_quote(to)} AND \"$t\".\"original_amount\" IS NOT NULL "
+      "THEN \"$t\".\"original_amount\" ELSE \"$t\".\"amount\" * CASE "
       "WHEN \"$t\".\"exchange_rate\" IS NOT NULL AND $fixedCurrency IS NOT NULL THEN "
       "\"$t\".\"exchange_rate\" * (CASE WHEN $fixedCurrency = ${_quote(to)} THEN 1.0 "
       "ELSE ${rateSql(fixedCurrency, _quote(to), day, todayTo: todayTo)} END) "
-      "ELSE ${rateSql(_quote(accountCurrency), _quote(to), day, todayFrom: todayFrom, todayTo: todayTo)} END)";
+      "ELSE ${rateSql(_quote(accountCurrency), _quote(to), day, todayFrom: todayFrom, todayTo: todayTo)} END END)";
 }
 
 Expression<double> convertedAmountExpression(

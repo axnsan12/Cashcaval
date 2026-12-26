@@ -15,6 +15,7 @@ import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:budget/struct/repeatDay.dart';
 import 'package:budget/struct/sync/sharedDatabaseFolder.dart' show sharedDatabaseName;
 import 'package:budget/struct/syncRegistry.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift_dev/api/migrations_native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -472,6 +473,85 @@ void main() {
       await a.sync(remote, clock: clock);
       expect(await rentOn(a), ("Rent", null));
       await a.db.close();
+    });
+  });
+
+  group('a device on a version without the original amount', () {
+    const int version = 1014;
+
+    Transaction dinner(DateTime modified) => withTransactionCurrency(
+          Transaction(
+            transactionPk: "dinner",
+            name: "Dinner",
+            amount: 0,
+            note: "",
+            categoryFk: "0",
+            walletFk: "0",
+            dateCreated: DateTime(2026, 11, 12, 19),
+            dateTimeModified: modified,
+            income: false,
+            paid: true,
+            skipPaid: true,
+          ),
+          TransactionCurrency.atRate(originalAmount: -12, originalCurrency: "eur", rate: 4.97),
+        );
+
+    // The shared file of a device on the old version, which last changed the dinner at `modified`.
+    Future<Uint8List> oldFile(DateTime modified,
+        {String name = "Dinner", double amount = -59.64, double? rate = 12 / 59.64, String? currency = "eur"}) async {
+      final schema = await SchemaVerifier(GeneratedHelper()).schemaAt(version);
+      int seconds(DateTime date) => date.millisecondsSinceEpoch ~/ 1000;
+      schema.rawDatabase.execute(
+        "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, date_created, "
+        "date_time_modified, exchange_rate, exchange_rate_currency, exchange_rate_origin) "
+        "VALUES ('dinner', ?, ?, '', '0', ?, ?, ?, ?, 0)",
+        [name, amount, seconds(DateTime(2026, 11, 12, 19)), seconds(modified), rate, currency],
+      );
+      schema.rawDatabase.execute('PRAGMA user_version = $version');
+      File file = File('${folder.path}/old-upload.sqlite');
+      schema.rawDatabase.execute('VACUUM INTO ?', [file.path]);
+      schema.rawDatabase.close();
+      return file.readAsBytesSync();
+    }
+
+    // The dinner on a device that has it since the start, after a sync with the old device's newer change.
+    Future<Transaction> afterSyncWith(Uint8List upload) async {
+      Device a = Device("a", folder);
+      await a.db.into(a.db.transactions).insert(dinner(at(1)));
+      await remote.shared.upload(sharedDatabaseName, "", upload);
+      await a.sync(remote, clock: clock);
+      Transaction merged = await a.db.getTransactionFromPk("dinner");
+      // Every device ends with the same row, and nothing goes back and forth.
+      Device c = Device("c", folder);
+      await c.sync(remote, clock: clock);
+      expect(await c.db.getTransactionFromPk("dinner"), merged);
+      expect((await a.sync(remote, clock: clock)).uploaded, isFalse);
+      await a.db.close();
+      await c.db.close();
+      return merged;
+    }
+
+    test('that renames a payment keeps what was paid', () async {
+      Transaction merged = await afterSyncWith(await oldFile(at(5), name: "Supper"));
+      expect([merged.name, merged.amount, merged.originalAmount, merged.originalCurrency, merged.amountSource],
+          ["Supper", -59.64, -12, "eur", AccountAmountSource.dayRate]);
+    });
+
+    test('that changes the amount makes it final', () async {
+      Transaction merged = await afterSyncWith(await oldFile(at(5), amount: -61.18));
+      expect([merged.amount, merged.originalAmount, merged.amountSource],
+          [-61.18, -12, AccountAmountSource.userAmount]);
+      expect(merged.exchangeRate, closeTo(12 / 61.18, 1e-12));
+    });
+
+    test('that takes the rate off ends the original amount', () async {
+      Transaction merged = await afterSyncWith(await oldFile(at(5), rate: null, currency: null));
+      expect([merged.originalAmount, merged.originalCurrency, merged.amountSource], [null, null, null]);
+    });
+
+    test('that fixes a rate in another currency ends the original amount', () async {
+      Transaction merged = await afterSyncWith(await oldFile(at(5), rate: 0.25, currency: "usd"));
+      expect([merged.originalAmount, merged.exchangeRate, merged.exchangeRateCurrency], [null, 0.25, "usd"]);
     });
   });
 

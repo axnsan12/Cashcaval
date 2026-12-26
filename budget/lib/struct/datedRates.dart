@@ -61,6 +61,13 @@ class DatedRates {
 
   bool hasSnapshots(String currency) => _snapshots[currency]?.isNotEmpty == true;
 
+  // Returns whether any rate of a currency is known. Without one, conversions fall back to 1.
+  bool knows(String currency) =>
+      currency == "usd" ||
+      hasSnapshots(currency) ||
+      _todaysRates.containsKey(currency) ||
+      customChangesOf(currency).any((change) => change.unitsPerUsd != null);
+
   // The custom changes of a currency, newest first.
   List<CustomRateChange> customChangesOf(String currency) =>
       _customChanges[currency] ?? const [];

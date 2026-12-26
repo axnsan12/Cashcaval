@@ -178,8 +178,9 @@ raw text stays as the bank wrote it.
   total, and it reads like the bank's own list.
 - The small line has room for one amount. The original one takes the place of the converted one, which stays on
   the transaction's page.
-- Budget pages show under the name what the row adds, as before. In a EUR budget that is "€12 as paid".
-- Totals carry no "≈". "How This Total Is Converted" gets a line "2 estimates · lei104.60".
+- In a EUR budget the small line is what the budget counts.
+- Totals carry no "≈". "How This Total Is Converted" gets a line "2 estimates · lei104.60", and its ⓘ also shows next to a
+  total that holds estimates and no conversions. In a EUR total it counts such payments "as paid".
 
 ### 3.4 When the bank's amount arrives (TC-07 to TC-10, TC-16, TC-17)
 
@@ -245,18 +246,17 @@ locked. The locked total in the original currency is the sum of the items' origi
 
 ### 4.2 Migration
 
-The step adds the three columns with `_addColumnOnce` and fills in nothing. Its version number is the next free one
-when the code is written.
+Schema 1015 adds the three columns with `_addColumnOnce` and fills in nothing.
 
 ### 4.3 Sync
 
 - The columns travel with the row.
-- A device on an older version can't read a shared database of a newer one, so it stops syncing until it is
-  updated. What it changed before the update arrives with the three columns null and a newer time. A `SyncChoice`
-  keeps them while the newer row still has its fixed rate. `SyncedTable.choice` becomes a list, because
-  `transactions` has one for the repeat day already.
-- When that device also changed the amount, the columns no longer fit each other. The repair after the merge
-  then keeps the amount, sets `userAmount` and works the rate out again.
+- A device on an older version skips the files of the newer ones until it is updated. What it changes reaches them with
+  the three columns null and a newer row version. A `SyncChoice` keeps the columns while the newer row still has the
+  user's rate in the original currency.
+- When that device also changed the amount, the columns no longer fit each other. `repairTransactionCurrencies`, which
+  runs after each merge and after a restored backup, then keeps the amount, sets `userAmount` and works the rate out
+  again. A rate that the device took off, or fixed in another currency, ends the original amount.
 - Two devices that settle the same transaction write the same values.
 
 ### 4.4 Backups, CSV, links and Cashew
@@ -468,8 +468,11 @@ books −506.20. The fee keeps −5.00, and the leg takes the other −501.20.
 - **An estimate that nothing settles**, in an account without an external account, stays an estimate for good. Its
   "≈" says so. Typing the amount charged ends one.
 - **Two amounts on a row** can crowd a list at a large text size. The small line shrinks and never wraps the large one.
-- **The rate columns repeat the two amounts.** One writer keeps them in step, and a check at the start repairs a row
-  whose columns disagree, as for composites.
+- **The rate columns repeat the two amounts.** One writer keeps them in step, and a repair fixes a row
+  whose columns disagree after a merge or a restored backup, as for composites.
+- **A sync can bring an original amount back.** When a user takes it off on one device and then fixes a rate in the
+  same currency by hand, another device can't tell that from an older version of the app, which kept the rate and lost
+  the original amount. It is rare, and taking it off once more ends it on every device.
 - **Bulk edits that write `amount` directly** (moving transactions to another account, balance tools) would leave the
   original amount behind. They go through the writer of §4.1, by the rules of §5.1.
 

@@ -8,6 +8,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/settingsTables.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:drift/drift.dart';
 import 'package:http/http.dart' as http;
 import 'package:sqlite3/common.dart' show CommonDatabase, Row;
@@ -172,17 +173,24 @@ String? _snapshotPrimaryCurrency(CommonDatabase snapshot) {
   }
 }
 
+// Builds the note line of a transaction in another currency from its original amount, the rate and whether the
+// account's amount is an estimate.
+typedef OriginalAmountLine = String Function(
+    double amount, String currency, RateLabel label, bool estimate);
+
 // Appends each fixed rate to its transaction's note, as Export to Cashew needs: Cashew's format has
-// no place for it. `line` builds the text from the origin and the label; the note is cut to Cashew's
-// limit.
+// no place for it. `line` builds the text from the origin and the label, and `originalLine` the one of a
+// transaction with an original amount; the note is cut to Cashew's limit.
 void foldFixedRatesIntoNotes(
   CommonDatabase snapshot, {
   required String Function(FixedRateOrigin origin, RateLabel label) line,
+  required OriginalAmountLine originalLine,
 }) {
   String? primary = _snapshotPrimaryCurrency(snapshot);
   List<Row> rows = snapshot.select(
     "SELECT t.transaction_pk, t.note, t.exchange_rate, t.exchange_rate_currency, "
-    "t.exchange_rate_origin, w.currency AS account_currency "
+    "t.exchange_rate_origin, t.original_amount, t.original_currency, t.amount_source, "
+    "w.currency AS account_currency "
     "FROM transactions t LEFT JOIN wallets w ON w.wallet_pk = t.wallet_fk "
     "WHERE t.exchange_rate IS NOT NULL AND t.exchange_rate_currency IS NOT NULL",
   );
@@ -198,7 +206,19 @@ void foldFixedRatesIntoNotes(
       primaryCurrency: primary,
     );
     String note = (row["note"] as String?) ?? "";
-    String folded = (note.trim() == "" ? "" : note + "\n") + line(origin, label);
+    double? originalAmount = (row["original_amount"] as num?)?.toDouble();
+    String? originalCurrency = row["original_currency"] as String?;
+    int? source = row["amount_source"] as int?;
+    String added = originalAmount == null || originalCurrency == null || source == null
+        ? line(origin, label)
+        : originalLine(
+            originalAmount,
+            originalCurrency,
+            RateLabel(originalCurrency, 1 / (row["exchange_rate"] as num).toDouble(),
+                (row["account_currency"] as String?) ?? ""),
+            isEstimateSource(AccountAmountSource.values[source]),
+          );
+    String folded = (note.trim() == "" ? "" : note + "\n") + added;
     if (folded.length > NOTE_LIMIT) folded = folded.substring(0, NOTE_LIMIT);
     snapshot.execute("UPDATE transactions SET note = ? WHERE transaction_pk = ?",
         [folded, row["transaction_pk"]]);
@@ -209,9 +229,11 @@ void foldFixedRatesIntoNotes(
 // that Cashew converts every amount at today's rate.
 CashewExportStep fixedRatesExportStep({
   required String Function(FixedRateOrigin origin, RateLabel label) line,
+  required OriginalAmountLine originalLine,
 }) =>
     CashewExportStep(
-      apply: (snapshot) => foldFixedRatesIntoNotes(snapshot, line: line),
+      apply: (snapshot) =>
+          foldFixedRatesIntoNotes(snapshot, line: line, originalLine: originalLine),
       lostKey: "export-to-cashew-lost-dated-rates",
     );
 

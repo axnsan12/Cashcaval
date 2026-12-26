@@ -5,6 +5,7 @@ import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/settingsTables.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -23,6 +24,10 @@ class CurrencyBreakdown {
   int dayRateCount = 0;
   int fixedByUserCount = 0;
   int statementCount = 0;
+  // Payments in another currency: those that count as they were paid, because the total is in their currency, and
+  // those that convert from what was paid.
+  int asPaidCount = 0;
+  int fromOriginalCount = 0;
   int approximateCount = 0;
   // The day rates used, per unit of the currency that is not the primary one.
   double? lowestRate;
@@ -35,10 +40,15 @@ class TotalBreakdown {
   final String to;
   final Map<String, CurrencyBreakdown> currencies = {};
   double atTodaysRates = 0;
+  // The rows that count with an estimated amount, and what they add to the total.
+  int estimateCount = 0;
+  double estimates = 0;
 
   double get total => currencies.values.fold(0, (sum, c) => sum + c.converted);
   int get approximateCount =>
       currencies.values.fold(0, (sum, c) => sum + c.approximateCount);
+  // Whether the total has something to explain: conversions, or amounts that the bank hasn't confirmed.
+  bool get hasDetails => hasConversions || estimateCount > 0;
   // Whether any amount is in a currency other than the total's.
   bool get hasConversions => currencies.keys.any((currency) => currency != to);
 }
@@ -61,14 +71,27 @@ TotalBreakdown totalBreakdown(
         breakdown.currencies[currency] ??= CurrencyBreakdown(currency);
     entry.count++;
     entry.sum += row.amount;
-    entry.converted += transactionAmountIn(row,
+    double converted = transactionAmountIn(row,
         accountCurrency: currency,
         to: to,
         appStateSettingsPassed: settings,
         rates: rates);
+    entry.converted += converted;
+    if (hasEstimatedAmount(row) && row.originalCurrency != to) {
+      breakdown.estimateCount++;
+      breakdown.estimates += converted;
+    }
     breakdown.atTodaysRates += row.amount *
         todaysRatio(currency, to, appStateSettingsPassed: settings);
     if (currency == to) continue;
+    if (row.originalAmount != null) {
+      if (row.originalCurrency == to) {
+        entry.asPaidCount++;
+      } else {
+        entry.fromOriginalCount++;
+      }
+      continue;
+    }
     if (row.exchangeRate != null && row.exchangeRateCurrency != null) {
       if (row.exchangeRateOrigin == FixedRateOrigin.statement) {
         entry.statementCount++;
@@ -114,6 +137,13 @@ String currencyBreakdownDetail(
             .tr(args: [entry.dayRateCount.toString(), low])
         : "breakdown-day-rates"
             .tr(args: [entry.dayRateCount.toString(), low, high]));
+  }
+  if (entry.asPaidCount > 0) {
+    parts.add("breakdown-as-paid".tr(args: [entry.asPaidCount.toString()]));
+  }
+  if (entry.fromOriginalCount > 0) {
+    parts.add("breakdown-from-original"
+        .tr(args: [entry.fromOriginalCount.toString()]));
   }
   if (entry.statementCount > 0) {
     parts.add("breakdown-statement-rate"
@@ -199,6 +229,16 @@ class TotalConversionSheet extends StatelessWidget {
             fontSize: 16,
             fontWeight: FontWeight.bold,
           ),
+          if (breakdown.estimateCount > 0)
+            TextFont(
+              text: (breakdown.estimateCount == 1
+                          ? "breakdown-estimate"
+                          : "breakdown-estimates")
+                      .tr(args: [breakdown.estimateCount.toString()]) +
+                  " · " +
+                  money(breakdown.estimates * polarity, breakdown.to),
+              fontSize: 15,
+            ),
           if (limit != null)
             TextFont(
               text: "breakdown-limit".tr(args: [money(limit!, breakdown.to)]),
@@ -229,8 +269,8 @@ class TotalConversionSheet extends StatelessWidget {
   }
 }
 
-// The ⓘ next to a total that holds amounts in other currencies, amber when a rate of another day was
-// used. Hidden when every amount is in the total's currency.
+// The ⓘ next to a total that holds amounts in other currencies or estimates, amber when a rate of another day was
+// used. Hidden when every amount is final and in the total's currency.
 class TotalConversionInfoButton extends StatelessWidget {
   const TotalConversionInfoButton({
     required this.rows,
@@ -255,7 +295,7 @@ class TotalConversionInfoButton extends StatelessWidget {
         if (snapshot.hasData == false) return SizedBox.shrink();
         TotalBreakdown breakdown = totalBreakdown(snapshot.data!,
             allWallets: allWallets, to: to, rates: rates);
-        if (!breakdown.hasConversions) return SizedBox.shrink();
+        if (!breakdown.hasDetails) return SizedBox.shrink();
         return IconButton(
           tooltip: "how-total-converted".tr(),
           padding: EdgeInsets.zero,

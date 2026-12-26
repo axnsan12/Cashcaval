@@ -91,8 +91,9 @@ double amountRatioToPrimaryCurrency(
 }
 
 // Returns a transaction's amount in `to`. An amount already in `to` stays as it is. With rates by
-// date on, a fixed rate wins, converted onward from its currency at the day's rate, and otherwise
-// the amount converts at the rate of its day. With the setting off, it converts at today's rate.
+// date on, an original amount in `to` counts as it was paid. Else a fixed rate wins, converted onward
+// from its currency at the day's rate, and otherwise the amount converts at the rate of its day. With
+// the setting off, it converts at today's rate.
 double transactionAmountIn(
   Transaction transaction, {
   required String? accountCurrency,
@@ -107,6 +108,9 @@ double transactionAmountIn(
     return transaction.amount *
         todaysRatio(accountCurrency, to,
             appStateSettingsPassed: appStateSettingsPassed);
+  }
+  if (transaction.originalAmount != null && transaction.originalCurrency == to) {
+    return transaction.originalAmount!;
   }
   DatedRates dated = rates ?? currentDatedRates;
   String day = dayOf(transaction.dateCreated);
