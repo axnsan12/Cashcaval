@@ -15,6 +15,8 @@ Read what the change touches:
   feature's document before changing the feature. The README there has the UI quality bar.
 - [docs/storage-format.md](docs/storage-format.md): before touching the database, settings, backups or
   sync.
+- [docs/agents/public-text.md](docs/agents/public-text.md): before writing text for the site, a store
+  description, a presentation, a guide or the changelog.
 
 The Flutter app is in `budget/`. Run `flutter` and `dart` commands there.
 
