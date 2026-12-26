@@ -467,6 +467,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
             ],
           )
         : draft.items[index];
+    if (isNewItem) item.takeGoalAndBudgets(goalAndBudgetsOfNewItem(draft));
     CompositeItemSheetResult? result = await openCompositeItemSheet(
       context,
       item: item,
@@ -483,7 +484,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     int? rest;
     setState(() {
       if (result.deleted) {
-        shareLabelsWithNewItems(draft);
+        shareWithNewItems(draft);
         draft.items.removeAt(index!);
         applyKeepTotal(draft, null);
       } else if (isNewItem) {

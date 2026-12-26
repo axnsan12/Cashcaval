@@ -248,6 +248,54 @@ void main() {
     expect(header.categoryFk, "food");
   });
 
+  testWidgets('a new item of a split starts with the transaction\'s goal and budgets', (tester) async {
+    await seed(tester);
+    await tester.runAsync(() async {
+      await db.into(db.objectives).insert(ObjectivesCompanion.insert(
+          objectivePk: const Value("trip"), name: "Trip", amount: 500, order: 0));
+      await db.update(db.transactions).write(const TransactionsCompanion(
+            objectiveFk: Value("trip"),
+            sharedReferenceBudgetPk: Value("holiday"),
+            budgetFksExclude: Value(["home"]),
+          ));
+    });
+    Transaction shop = (await tester.runAsync<Transaction?>(() => row("shop")))!;
+    await pumpAndOpen(tester, (context) => openSplitEditor(context, shop));
+    await tester.tap(find.byKey(const ValueKey("add-item")));
+    await settle(tester);
+    await tester.enterText(
+        find.descendant(of: find.byType(CompositeItemSheet), matching: find.byType(TextField)).first,
+        "Dish soap");
+    await tester.tap(find.byKey(const ValueKey("item-amount")));
+    await settle(tester);
+    await tester.longPress(find.byIcon(Icons.backspace_rounded));
+    await tester.pump();
+    await keypad(tester, "6.9");
+    await tester.tap(find.text("Set Amount"));
+    await settle(tester);
+    // A transfer has neither, and an item that stops being one starts with them again.
+    await tester.tap(find.text("Transfer"));
+    await settle(tester);
+    await tester.tap(find.text("Expense"));
+    await settle(tester);
+    await tester.tap(find.text("Done"));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey("composite-save")));
+    await settle(tester);
+
+    Transaction rest = (await tester.runAsync<Transaction?>(() => row("shop")))!;
+    List<Transaction> items = (await tester.runAsync(() => itemsOf(db, rest.compositeFk!)))!;
+    expect(items.map((t) => t.amount), unorderedEquals([closeTo(-6.9, 1e-9), closeTo(-77.3, 1e-9)]));
+    for (Transaction t in items) {
+      expect([t.objectiveFk, t.sharedReferenceBudgetPk, t.budgetFksExclude], [
+        "trip",
+        "holiday",
+        ["home"]
+      ]);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   // Opens the sheet of `item`, of a receipt with the category Food.
   Future<void> openItem(WidgetTester tester, CompositeItemDraft item) async {
     CompositeDraft draft = CompositeDraft(

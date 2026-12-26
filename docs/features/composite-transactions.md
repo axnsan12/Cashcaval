@@ -113,8 +113,9 @@ transfer item's paired leg must follow its item (see [Invariants](#invariants)).
   - With Keep Total on, the app makes and changes it on its own, and nobody deletes it. It is there
     whenever the other items don't make up the total, and goes when they do (`notItemizedIndex`).
   - With Keep Total off there is none: an item without a name is an ordinary item then.
-  - The app takes it out on its own only while it holds nothing that a user adds. With a note, a goal or a
-    budget exclusion of its own it stays, without Keep Total too, and at an amount of 0.
+  - The app takes it out on its own only while it holds nothing that a user adds. With a note, or with a
+    goal or a budget that the other items don't have, it stays, without Keep Total too, and at an amount
+    of 0.
 - The list row of a composite is its *header*; the items are *item rows* under it.
 - The *receipt's category* is the category of the composite as a whole, next to the ones of its items.
 
@@ -363,6 +364,8 @@ transfer item's heading reads "Transfer" and has no picker.
   - total = the transaction's amount, Keep Total on;
   - title, note, date, account, include-amount and tags taken from the transaction;
   - the transaction's category as the receipt's;
+  - the transaction's goal, manual budget and budget exclusions for every new item, the rest included, so
+    a split changes none of their totals. Each item can drop its goal and exclusions;
   - no items, and a "Not itemized" line for the full amount, which follows that category (screen 6).
 - Adding "Dish soap −6.90 Household" leaves "Not itemized −77.30 Groceries".
 - On save, the original transaction row becomes the Rest item: it keeps its primary key (so tag
@@ -530,8 +533,8 @@ Flow:
    - Buttons: "Rescan" and "Use Items". Rescan opens the source sheet again, with the same photos or
      attachments offered.
 5. "Use Items" returns to the composite editor with the items filled in. Nothing is saved until the
-   user saves the editor. Every item gets the tags and people that the transaction has, or that all the
-   items it replaces share.
+   user saves the editor. Every item gets the tags, people, goal and budgets that the transaction has, or
+   that all the items it replaces share.
 6. On that save:
    - A day that was read from the receipt and stands out needs the user's word first: "Check the Date:
      Dec 28, 2020 is far in the past. Are you sure it is correct?", with "Save" and "Change Date". A day

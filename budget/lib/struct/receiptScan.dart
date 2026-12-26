@@ -1031,8 +1031,8 @@ CategoryChoice? receiptCategory(
 // total instead. A composite that exists, or a transaction being split, keeps its date and its total: the
 // bank's charge is the total the items must make up. The composite gets the `category` the user picked in
 // the review, or else receiptCategory, or else `fallback`. The Not itemized difference follows it, except
-// that money of an existing entry stays in the category it had. Every item gets the tags and people that
-// the draft's items share, and the ones that wait for its first item.
+// that money of an existing entry stays in the category it had. Every item gets the tags, people, goal and
+// budgets that the draft's items share, and the ones that wait for its first item.
 void applyReceiptToDraft(
   CompositeDraft draft,
   List<CompositeItemDraft> items, {
@@ -1060,12 +1060,14 @@ void applyReceiptToDraft(
     ...sharedPeople(draft.items),
     ...draft.newItemPersonPks,
   ];
+  draft.newItemGoalAndBudgets = goalAndBudgetsOfNewItem(draft);
   draft.items = [
     for (CompositeItemDraft item in items)
       item.copy()
         ..transactionPk = null
         ..tagPks = {...item.tagPks, ...sharedTagPks}.toList()
-        ..personPks = {...item.personPks, ...sharedPersonPks}.toList(),
+        ..personPks = {...item.personPks, ...sharedPersonPks}.toList()
+        ..takeGoalAndBudgets(draft.newItemGoalAndBudgets!),
   ];
   if (draft.name.trim().isEmpty && result.merchant != null) {
     draft.name = result.merchant!;

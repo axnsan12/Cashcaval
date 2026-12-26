@@ -191,8 +191,8 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         item.quantity = null;
         item.quantityUnit = null;
         item.unitPrice = null;
-        item.objectiveFk = null;
-        item.budgetFksExclude = null;
+        item.takeGoalAndBudgets(
+            (objectiveFk: null, manualBudgetFk: null, budgetFksExclude: null));
         if (old != CompositeItemKind.transfer) item.amount = -item.amount.abs();
         category = null;
         subCategory = null;
@@ -200,10 +200,11 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         if (old == CompositeItemKind.transfer) {
           item.transferWalletPk = null;
           item.legAmount = null;
-          // The item starts with the receipt's category, as a new one does.
+          // The item starts with the receipt's category, goal and budgets, as a new one does.
           CategoryChoice? root = widget.draft.rootCategory;
           item.categoryPk = root?.categoryPk;
           item.subCategoryPk = root?.subCategoryPk;
+          item.takeGoalAndBudgets(goalAndBudgetsOfNewItem(widget.draft));
           loadCategories();
         }
         item.amount = signedForKind(item.amount, kind);

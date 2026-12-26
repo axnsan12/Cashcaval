@@ -35,6 +35,14 @@ enum CompositeItemKind { expense, income, transfer }
 // The id of the Balance Correction category, which transfers and transfer items use.
 const String balanceCorrectionCategoryPk = "0";
 
+// What a transaction counts toward besides its category: a goal, the manual budget it was added to and the
+// budgets that leave it out.
+typedef GoalAndBudgets = ({
+  String? objectiveFk,
+  String? manualBudgetFk,
+  List<String>? budgetFksExclude,
+});
+
 // One item of a composite the editor is working on.
 class CompositeItemDraft {
   CompositeItemDraft({
@@ -48,6 +56,7 @@ class CompositeItemDraft {
     List<String>? tagPks,
     List<String>? personPks,
     this.objectiveFk,
+    this.manualBudgetFk,
     this.budgetFksExclude,
     this.quantity,
     this.quantityUnit,
@@ -76,6 +85,7 @@ class CompositeItemDraft {
   // Every person of the item, the shared ones included.
   List<String> personPks;
   String? objectiveFk;
+  String? manualBudgetFk;
   List<String>? budgetFksExclude;
   double? quantity;
   String? quantityUnit;
@@ -103,11 +113,20 @@ class CompositeItemDraft {
       quantity == null &&
       linkedTransactionFk == null;
 
-  // Whether the item holds what only a user adds. Tags and people can come from the whole composite.
-  bool get hasOwnDetails =>
+  // Whether the item holds what only a user adds. Tags and people can come from the whole composite, and
+  // so can the goal and the budgets in `shared`.
+  bool hasOwnDetails(GoalAndBudgets shared) =>
       note.trim() != "" ||
-      objectiveFk != null ||
-      (budgetFksExclude?.isNotEmpty ?? false);
+      (objectiveFk != null && objectiveFk != shared.objectiveFk) ||
+      (manualBudgetFk != null && manualBudgetFk != shared.manualBudgetFk) ||
+      (budgetFksExclude ?? const [])
+          .any((pk) => !(shared.budgetFksExclude ?? const []).contains(pk));
+
+  void takeGoalAndBudgets(GoalAndBudgets from) {
+    objectiveFk = from.objectiveFk;
+    manualBudgetFk = from.manualBudgetFk;
+    budgetFksExclude = from.budgetFksExclude == null ? null : [...from.budgetFksExclude!];
+  }
 
   CompositeItemDraft copy() => CompositeItemDraft(
         transactionPk: transactionPk,
@@ -120,6 +139,7 @@ class CompositeItemDraft {
         tagPks: [...tagPks],
         personPks: [...personPks],
         objectiveFk: objectiveFk,
+        manualBudgetFk: manualBudgetFk,
         budgetFksExclude:
             budgetFksExclude == null ? null : [...budgetFksExclude!],
         quantity: quantity,
@@ -162,6 +182,7 @@ class CompositeDraft {
     this.exchangeRateOrigin,
     List<String>? newItemTagPks,
     List<String>? newItemPersonPks,
+    this.newItemGoalAndBudgets,
     UnsavedLabels? unsavedLabels,
   })  : items = items ?? [],
         newItemTagPks = newItemTagPks ?? [],
@@ -204,6 +225,9 @@ class CompositeDraft {
   List<String> newItemTagPks;
   // People that every new item gets.
   List<String> newItemPersonPks;
+  // The goal and the budgets that every new item gets, such as the split transaction's. Null gives it the
+  // ones that the items share.
+  GoalAndBudgets? newItemGoalAndBudgets;
   // The tags and people made while editing. `saveComposite` creates the ones that its items have.
   UnsavedLabels unsavedLabels;
   // The rows of items that the app took off the draft because nothing was left in them. The user didn't
@@ -309,12 +333,37 @@ void applyKeepTotal(CompositeDraft draft, int? changedIndex) {
   draft.items[rest].amount = restAmount(draft)!;
 }
 
-// Gives the tags and people that every item shares to the items the draft gets next, the one of the Not
-// itemized amount included. Otherwise the shared ones would stop being shared.
-void shareLabelsWithNewItems(CompositeDraft draft) {
+// Gives what every item shares, its tags, people, goal and budgets, to the items the draft gets next, the
+// one of the Not itemized amount included. Otherwise the shared ones would stop being shared.
+void shareWithNewItems(CompositeDraft draft) {
   draft.newItemTagPks = {...draft.newItemTagPks, ...sharedTags(draft.items)}.toList();
   draft.newItemPersonPks =
       {...draft.newItemPersonPks, ...sharedPeople(draft.items)}.toList();
+  draft.newItemGoalAndBudgets = goalAndBudgetsOfNewItem(draft);
+}
+
+// Returns the goal and the budgets that a new item starts with: the ones that wait for it, or else the
+// ones that every expense and income item has. A split transaction then still counts in full toward them.
+GoalAndBudgets goalAndBudgetsOfNewItem(CompositeDraft draft) {
+  if (draft.newItemGoalAndBudgets != null) return draft.newItemGoalAndBudgets!;
+  List<CompositeItemDraft> items = [
+    for (CompositeItemDraft item in draft.items)
+      if (!item.isTransfer) item
+  ];
+  String? shared(String? Function(CompositeItemDraft item) read) {
+    Set<String?> values = items.map(read).toSet();
+    return values.length == 1 ? values.single : null;
+  }
+
+  List<String> excluded = [
+    for (String pk in items.firstOrNull?.budgetFksExclude ?? const <String>[])
+      if (items.every((item) => item.budgetFksExclude?.contains(pk) ?? false)) pk
+  ];
+  return (
+    objectiveFk: shared((item) => item.objectiveFk),
+    manualBudgetFk: shared((item) => item.manualBudgetFk),
+    budgetFksExclude: excluded.isEmpty ? null : excluded,
+  );
 }
 
 // The keys among `pks` that a deletion takes off `draft`: all of them when the whole composite goes, and
@@ -332,7 +381,7 @@ Set<String> deletableItems(CompositeDraft draft, Set<String> pks) {
 // total it had.
 bool takeItemsOff(CompositeDraft draft, Set<String> pks, {bool lowerTotal = false}) {
   CategoryChoice? category = draft.rootCategory;
-  shareLabelsWithNewItems(draft);
+  shareWithNewItems(draft);
   draft.items.removeWhere((item) => pks.contains(item.transactionPk));
   if (!draft.keepTotal) return false;
   if (!lowerTotal && draft.items.isNotEmpty) {
@@ -352,8 +401,8 @@ typedef KeptTotal = ({double total, (CompositeItemDraft, int)? held});
 
 // Stops keeping the total of a draft, whose Not itemized amount goes with it. Returns what keepTotalOf
 // needs to bring both back, or null when no amount went. The item that held it stays when it can be one
-// that the user made: when it has a note, a goal or a budget exclusion, or when another item has no name
-// either. It also stays when it is the only one.
+// that the user made: when it has a note, or a goal or a budget that the other items don't have, or when
+// another item has no name either. It also stays when it is the only one.
 KeptTotal? stopKeepingTotal(CompositeDraft draft) {
   double total = draft.total!;
   bool hadLine = draft.notItemized != 0;
@@ -362,7 +411,7 @@ KeptTotal? stopKeepingTotal(CompositeDraft draft) {
   if (hadLine) return (total: total, held: null);
   if (held == null ||
       draft.items.length == 1 ||
-      draft.items[held].hasOwnDetails ||
+      draft.items[held].hasOwnDetails(goalAndBudgetsOfNewItem(draft)) ||
       draft.items.where((item) => item.canBeRest).length > 1) return null;
   return (total: total, held: (draft.items.removeAt(held), held));
 }
@@ -393,7 +442,9 @@ void putItemBack(CompositeDraft draft, CompositeItemDraft item, int? order,
   holder.amount = _amountLeft(holder.amount, item.amount);
   if (draft.itemsExceedTotal) draft.total = draft.itemsSum;
   // While the total is kept, the save takes an empty holder off.
-  if (!draft.keepTotal && holder.amount == 0 && !holder.hasOwnDetails) {
+  if (!draft.keepTotal &&
+      holder.amount == 0 &&
+      !holder.hasOwnDetails(goalAndBudgetsOfNewItem(draft))) {
     draft.items.remove(holder);
     if (holder.transactionPk != null) draft.emptiedPks.add(holder.transactionPk!);
   }
@@ -474,8 +525,9 @@ bool canSplit(Transaction t) =>
     t.sharedKey == null;
 
 // The draft that "Split into Items" opens: the transaction's total and category kept, no items, and
-// a Not itemized line that follows the category. On save the transaction becomes the rest and keeps
-// its key. A transaction that is not saved yet has no key to keep.
+// a Not itemized line that follows the category. Every item starts with the transaction's goal and
+// budgets. On save the transaction becomes the rest and keeps its key. A transaction that is not saved
+// yet has no key to keep.
 CompositeDraft draftFromTransaction(Transaction t,
     {List<String>? tagPks, List<String>? personPks}) {
   return CompositeDraft(
@@ -500,8 +552,15 @@ CompositeDraft draftFromTransaction(Transaction t,
     items: [],
     newItemTagPks: [...?tagPks],
     newItemPersonPks: [...?personPks],
+    newItemGoalAndBudgets: goalAndBudgetsOf(t),
   );
 }
+
+GoalAndBudgets goalAndBudgetsOf(Transaction t) => (
+      objectiveFk: t.objectiveFk,
+      manualBudgetFk: t.sharedReferenceBudgetPk,
+      budgetFksExclude: t.budgetFksExclude,
+    );
 
 // The tags every item carries, which the editor shows as the composite's tags.
 List<String> sharedTags(List<CompositeItemDraft> items) {
@@ -787,6 +846,7 @@ CompositeItemDraft itemDraftOf(Transaction t,
       tagPks: tagPks,
       personPks: personPks,
       objectiveFk: t.objectiveFk,
+      manualBudgetFk: t.sharedReferenceBudgetPk,
       budgetFksExclude: t.budgetFksExclude,
       quantity: t.quantity,
       quantityUnit: t.quantityUnit,
@@ -889,7 +949,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
       personPks: [...draft.newItemPersonPks],
       linkedTransactionFk: draft.restLinkedTransactionFk,
       linkType: draft.restLinkType,
-    ));
+    )..takeGoalAndBudgets(goalAndBudgetsOfNewItem(draft)));
     if (items.last.categoryPk == null) throw CompositeError("item-needs-category");
   }
   // Nothing is left to itemize, so the item that held the amount goes.
@@ -897,7 +957,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
   if (held != null &&
       items[held].amount == 0 &&
       items.length > 1 &&
-      !items[held].hasOwnDetails) {
+      !items[held].hasOwnDetails(goalAndBudgetsOfNewItem(draft))) {
     String? pk = items.removeAt(held).transactionPk;
     if (pk != null) draft.emptiedPks.add(pk);
   }
@@ -1048,6 +1108,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
         transactionOwnerEmail: old?.transactionOwnerEmail,
         transactionOriginalOwnerEmail: old?.transactionOriginalOwnerEmail,
         objectiveFk: item.isTransfer ? null : item.objectiveFk,
+        sharedReferenceBudgetPk: item.isTransfer ? null : item.manualBudgetFk,
         budgetFksExclude: item.isTransfer ? null : item.budgetFksExclude,
         exchangeRate: draft.exchangeRate,
         exchangeRateCurrency: draft.exchangeRateCurrency,
@@ -1530,6 +1591,7 @@ Future<CashcavalEntryRef> combineIntoComposite(
         tagPks: tags[t.transactionPk] ?? [],
         personPks: people[t.transactionPk] ?? [],
         objectiveFk: t.objectiveFk,
+        manualBudgetFk: t.sharedReferenceBudgetPk,
         budgetFksExclude: t.budgetFksExclude,
         linkedTransactionFk: t.linkedTransactionFk,
         linkType: t.linkType,

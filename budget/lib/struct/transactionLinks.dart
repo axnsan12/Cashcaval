@@ -179,8 +179,8 @@ Future<String?> addAsRefund(
 
 // Builds a receipt of money back for several items of a purchase: one item for each of `targets`,
 // linked to it as `type`, with what has not come back for it yet. With `refund`, the transaction
-// being split, the receipt keeps its amount as the total, and the part no item covers keeps its
-// link; a refund of 0 takes the items' total. Without it the receipt is new, named `name`, dated now in the first target's account, and its
+// being split, the receipt keeps its amount as the total, the items keep its goal and budgets, and the
+// part no item covers keeps its link; a refund of 0 takes the items' total. Without it the receipt is new, named `name`, dated now in the first target's account, and its
 // total follows the items.
 Future<CompositeDraft> refundItemsDraft(
   FinanceDatabase db,
@@ -197,13 +197,17 @@ Future<CompositeDraft> refundItemsDraft(
   for (Transaction target in targets) {
     double open = target.amount.abs() - (back[target.transactionPk] ?? 0);
     double value = open < 0 ? 0 : open;
+    List<String> excluded =
+        {...?target.budgetFksExclude, ...?refund?.budgetFksExclude}.toList();
     items.add(CompositeItemDraft(
       name: target.name,
       amount: target.income ? -value : value,
       kind: target.income ? CompositeItemKind.expense : CompositeItemKind.income,
       categoryPk: target.categoryFk,
       subCategoryPk: target.subCategoryFk,
-      budgetFksExclude: target.budgetFksExclude,
+      objectiveFk: refund?.objectiveFk,
+      manualBudgetFk: refund?.sharedReferenceBudgetPk,
+      budgetFksExclude: excluded.isEmpty ? null : excluded,
       tagPks: [...?tagPks],
       personPks: [...?personPks],
       linkedTransactionFk: target.transactionPk,

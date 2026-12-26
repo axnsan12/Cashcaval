@@ -24,7 +24,7 @@ import 'package:budget/pages/addObjectivePage.dart';
 import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/struct/compositeSelection.dart';
 import 'package:budget/struct/compositeTransactions.dart'
-    show CompositeDraft, CashcavalEntryRef, canSplit;
+    show CompositeDraft, CashcavalEntryRef, canSplit, goalAndBudgetsOf;
 // Cashcaval: Add on a bank row (EA-26) and the chip of linked bank rows (EA-30).
 import 'package:budget/pages/external/addFromExternal.dart';
 import 'package:budget/widgets/renameRulePrompt.dart'
@@ -883,6 +883,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       exchangeRateOrigin: entered.exchangeRateOrigin,
       newItemTagPks: noteLabels.selectedPks(LabelKind.tag),
       newItemPersonPks: noteLabels.selectedPks(LabelKind.person),
+      newItemGoalAndBudgets: goalAndBudgetsOf(entered),
       unsavedLabels: noteLabels.unsaved,
     );
     bool unsavedEdits = await hasUnsavedChanges();
