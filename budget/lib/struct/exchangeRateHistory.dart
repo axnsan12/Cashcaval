@@ -216,7 +216,8 @@ const String _localDay = "date(%s, 'unixepoch', 'localtime')";
 // - days of transactions in accounts whose currency is not the primary one;
 // - days of transactions with a fixed rate in a currency other than the primary one;
 // - days of transactions in a budget's range, for budgets in another currency, when the
-//   transaction's account is in a currency other than the budget's;
+//   transaction's account is in a currency other than the budget's, also for the past periods of a
+//   budget that had another currency then;
 // - the last day of each month since the first such day, for the net worth graph and the ends of
 //   budget periods.
 // Days before the first snapshot become the first snapshot's day. Later days are dropped: they use
@@ -236,9 +237,14 @@ Future<Set<String>> daysNeeded(
     "JOIN wallets w ON w.wallet_pk = t.wallet_fk "
     "JOIN budgets b ON t.date_created >= b.start_date "
     "JOIN wallets bw ON bw.wallet_pk = b.wallet_fk "
-    "WHERE bw.currency != ?1 AND w.currency != bw.currency",
+    "WHERE bw.currency != ?1 AND w.currency != bw.currency "
+    "UNION SELECT $day AS day FROM transactions t "
+    "JOIN wallets w ON w.wallet_pk = t.wallet_fk "
+    "JOIN budget_spans s ON t.date_created >= s.start_date AND $day < s.until_day "
+    "JOIN wallets sw ON sw.wallet_pk = s.wallet_fk "
+    "WHERE sw.currency != ?1 AND w.currency != sw.currency",
     variables: [Variable.withString(primary)],
-    readsFrom: {db.transactions, db.wallets, db.budgets},
+    readsFrom: {db.transactions, db.wallets, db.budgets, db.budgetSpans},
   ).get();
   String today = dayOf(now ?? DateTime.now());
   Set<String> days = {};

@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
+import 'package:budget/struct/budgetHistory.dart';
+import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/currencyFunctions.dart' show amountRatioFromToCurrency;
 import 'package:drift/drift.dart';
 
@@ -12,14 +14,56 @@ import 'package:drift/drift.dart';
 // The subcategories of both still have to be where they were before the merge.
 Future<void> moveCategoryReferences(FinanceDatabase db, String from, String to) =>
     db.transaction(() async {
-      for (Budget budget in await db.select(db.budgets).get()) {
-        await _moveLimits(db, budget, from, to);
-        Budget moved = budgetWithMergedCategory(budget, from, to);
-        if (moved != budget) await db.createOrUpdateBudget(moved, updateSharedEntry: false);
-      }
+      await _moveBudgets(db, from, to);
       await _moveRenameRules(db, from, to);
       await _moveTemplates(db, from, to);
     });
+
+// Changes the values that each budget has now and the ones of its past and planned periods, which name the
+// category too. A merge is no edit of the budget, so it begins no new span.
+Future<void> _moveBudgets(FinanceDatabase db, String from, String to) async {
+  Map<String, String?> mainCategoryOf = {
+    for (TransactionCategory category in await db.select(db.categories).get())
+      category.categoryPk: category.mainCategoryPk,
+  };
+  Map<String, String?> currencyOf = {
+    for (TransactionWallet wallet in await db.select(db.wallets).get())
+      wallet.walletPk: wallet.currency,
+  };
+  double ratio(String fromWallet, String toWallet) {
+    String? fromCurrency = currencyOf[fromWallet];
+    String? toCurrency = currencyOf[toWallet];
+    if (fromCurrency == null || toCurrency == null || fromCurrency == toCurrency) return 1;
+    return amountRatioFromToCurrency(fromCurrency, toCurrency) ?? 1;
+  }
+
+  for (Budget budget in await db.select(db.budgets).get()) {
+    BudgetEdit edit = BudgetEdit(await loadBudgetHistory(db, budget.budgetPk))
+      ..changeEveryPeriod((values, limits) => (
+            budgetWithMergedCategory(values, from, to),
+            limitsWithMergedCategory(
+              limits,
+              from,
+              to,
+              absolute: values.isAbsoluteSpendingLimit,
+              mainCategoryOf: mainCategoryOf,
+              ratio: ratio,
+            ),
+          ));
+    await _renameLimit(db, budget.budgetPk, from, to);
+    await storeBudgetEdit(db, edit);
+  }
+}
+
+// Gives the limit of `from` to `to` when that has none. The limit keeps its key, so two devices that merge the same
+// categories end up with one limit.
+Future<void> _renameLimit(FinanceDatabase db, String budgetPk, String from, String to) async {
+  List<CategoryBudgetLimit> limits = await db.getAllCategorySpendingLimitsInBudget(budgetPk);
+  if (limits.any((limit) => limit.categoryFk == to)) return;
+  for (CategoryBudgetLimit limit in limits.where((limit) => limit.categoryFk == from).take(1)) {
+    await db.createOrUpdateCategoryLimit(limit.copyWith(categoryFk: to));
+  }
+}
 
 // Returns `budget` after the category `from` was merged into `to`. It goes on counting everything it counted
 // before: a budget for `from` counts `to`, and a budget that leaves out only `from` counts all of `to`.
@@ -40,50 +84,48 @@ Budget budgetWithMergedCategory(Budget budget, String from, String to) {
       categoryFks: Value(included), categoryFksExclude: Value(excluded));
 }
 
-// Gives `to` the limit that `from` has in `budget`, on top of its own. A limit in percent of a subcategory
-// is a share of its main category's limit, or of the budget when that has none, so it is worked out again to
-// stand for the same amount.
-Future<void> _moveLimits(FinanceDatabase db, Budget budget, String from, String to) async {
-  List<CategoryBudgetLimit> limits = await (db.select(db.categoryBudgetLimits)
-        ..where((l) => l.budgetFk.equals(budget.budgetPk)))
-      .get();
-  CategoryBudgetLimit? limitOf(String pk) =>
-      limits.where((l) => l.categoryFk == pk).firstOrNull;
-  CategoryBudgetLimit? source = limitOf(from);
-  CategoryBudgetLimit? target = limitOf(to);
+// Returns the category limits of a period after the category `from` was merged into `to`, which gets the limit of
+// `from` on top of its own. A limit in percent of a subcategory is a share of its main category's limit, or of the
+// budget when that has none, so it is worked out again to stand for the same amount. `ratio` returns what one unit
+// of the first account's currency is worth in the second one's.
+List<SpanCategoryLimit> limitsWithMergedCategory(
+  List<SpanCategoryLimit> limits,
+  String from,
+  String to, {
+  required bool absolute,
+  required Map<String, String?> mainCategoryOf,
+  required double Function(String fromWallet, String toWallet) ratio,
+}) {
+  SpanCategoryLimit? limitOf(String pk) => limits.where((l) => l.categoryFk == pk).firstOrNull;
+  SpanCategoryLimit? source = limitOf(from);
+  SpanCategoryLimit? target = limitOf(to);
+  double mergedPercent = source == null && target == null
+      ? 100
+      : (source?.amount ?? 0) + (target?.amount ?? 0);
 
-  if (!budget.isAbsoluteSpendingLimit) {
-    double merged = source == null && target == null
-        ? 100
-        : (source?.amount ?? 0) + (target?.amount ?? 0);
-    for ((String, CategoryBudgetLimit?) main in [(from, source), (to, target)]) {
-      double share = main.$2?.amount ?? 100;
-      if (merged == 0 || share == merged) continue;
-      for (TransactionCategory sub in await db.getAllSubCategoriesOfMainCategory(main.$1)) {
-        CategoryBudgetLimit? limit = limitOf(sub.categoryPk);
-        if (limit == null) continue;
-        await db.createOrUpdateCategoryLimit(
-            limit.copyWith(amount: roundToDecimals(limit.amount * share / merged, 9)));
-      }
-    }
-  }
+  SpanCategoryLimit withAmount(SpanCategoryLimit limit, double amount) => SpanCategoryLimit(
+      categoryFk: limit.categoryFk, amount: roundToDecimals(amount, 9), walletFk: limit.walletFk);
 
-  if (source == null) return;
-  if (target == null) {
-    await db.createOrUpdateCategoryLimit(source.copyWith(categoryFk: to));
-    return;
-  }
-  double added = source.amount;
-  if (budget.isAbsoluteSpendingLimit && source.walletFk != target.walletFk) {
-    String? sourceCurrency = (await db.getWalletInstanceOrNull(source.walletFk))?.currency;
-    String? targetCurrency = (await db.getWalletInstanceOrNull(target.walletFk))?.currency;
-    if (sourceCurrency != null && targetCurrency != null && sourceCurrency != targetCurrency) {
-      added *= amountRatioFromToCurrency(sourceCurrency, targetCurrency) ?? 1;
-    }
-  }
-  await db.createOrUpdateCategoryLimit(
-      target.copyWith(amount: roundToDecimals(target.amount + added, 9)));
-  await db.deleteCategoryBudgetLimit(source.categoryLimitPk);
+  return [
+    for (SpanCategoryLimit limit in limits)
+      if (limit.categoryFk == from) ...[
+        if (target == null)
+          SpanCategoryLimit(categoryFk: to, amount: limit.amount, walletFk: limit.walletFk),
+      ] else if (limit.categoryFk == to && source != null)
+        withAmount(
+            limit,
+            limit.amount +
+                source.amount * (absolute ? ratio(source.walletFk, limit.walletFk) : 1))
+      else
+        () {
+          String? main = mainCategoryOf[limit.categoryFk];
+          if (absolute || mergedPercent == 0 || (main != from && main != to)) return limit;
+          double share = limitOf(main!)?.amount ?? 100;
+          return share == mergedPercent
+              ? limit
+              : withAmount(limit, limit.amount * share / mergedPercent);
+        }(),
+  ];
 }
 
 // A rule can name a subcategory in either column.

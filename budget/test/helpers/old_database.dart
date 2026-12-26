@@ -76,3 +76,35 @@ Future<File> databaseBeforeCompositeCategories(
   schema.rawDatabase.close();
   return file;
 }
+
+// Writes a database file of a schema version before budget spans to `path`, with the monthly budget "household",
+// named "Household", whose limit became `amount` at `modified`. From version 1010 on, the budget has a row version of
+// that very millisecond.
+Future<File> databaseBeforeBudgetSpans(
+  String path, {
+  required int version,
+  required double amount,
+  required DateTime modified,
+}) async {
+  final schema = await SchemaVerifier(GeneratedHelper()).schemaAt(version);
+  int milliseconds = modified.millisecondsSinceEpoch;
+  int start = DateTime(2026, 3).millisecondsSinceEpoch ~/ 1000;
+  schema.rawDatabase.execute(
+    "INSERT INTO budgets (budget_pk, name, amount, start_date, end_date, period_length, reoccurrence, "
+    "date_created, date_time_modified, \"order\") VALUES ('household', 'Household', ?, ?, ?, 1, ?, ?, ?, 0)",
+    [amount, start, start, BudgetReoccurence.monthly.index, start, milliseconds ~/ 1000],
+  );
+  if (version >= 1010) {
+    schema.rawDatabase.execute(
+      "INSERT INTO row_versions (synced_table, row_pk, changed_at, origin, deleted, unsent) "
+      "VALUES ('budgets', 'household', ?, 'older', 0, 0)",
+      [milliseconds],
+    );
+  }
+  schema.rawDatabase.execute('PRAGMA user_version = $version');
+  File file = File(path);
+  if (file.existsSync()) file.deleteSync();
+  schema.rawDatabase.execute('VACUUM INTO ?', [path]);
+  schema.rawDatabase.close();
+  return file;
+}

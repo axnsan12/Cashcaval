@@ -7,6 +7,7 @@ import 'dart:math';
 
 import 'package:budget/database/rowVersions.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/struct/syncRegistry.dart';
 import 'package:budget/struct/tagsFromNotes.dart' show runPeopleFromNotes;
@@ -111,6 +112,8 @@ int _compareContent(Map<String, dynamic> a, Map<String, dynamic> b) {
 // `remoteVersion` is the schema version of the shared file before it was opened, or null for the current
 // one. A file from before people says nothing about them, so the transactions it updates keep their
 // people and dismissed hashtags, and the merge reads the notes of the transactions it took for people.
+// A file from before budget spans holds budgets that changed in all their periods, so the merge keeps
+// what they had before in spans.
 Future<MergeResult> mergeSharedDatabase(
   FinanceDatabase local,
   FinanceDatabase remote, {
@@ -120,6 +123,8 @@ Future<MergeResult> mergeSharedDatabase(
 }) async {
   bool remoteHasPeople =
       remoteVersion == null || remoteVersion >= peopleSchemaVersion;
+  bool remoteHasBudgetSpans =
+      remoteVersion == null || remoteVersion >= budgetSpansSchemaVersion;
   List<SyncedTable> registry = tables ?? syncedTables;
   Future<List<Map<String, dynamic>>> rows(
     FinanceDatabase db,
@@ -367,6 +372,9 @@ Future<MergeResult> mergeSharedDatabase(
       for ((SyncedTable, SyncLog) log in syncLogs)
         if (isTaken(log.$1, log.$2.pk)) log.$2,
     ];
+    List<BudgetSpan> keptSpans = remoteHasBudgetSpans
+        ? []
+        : await spansBeforeOlderChanges(local, applied);
     if (applied.isNotEmpty) await local.processSyncLogs(applied);
     appliedChanges = applied.length;
     for (SyncedTable synced in registry.where((synced) => synced.isGeneric)) {
@@ -386,6 +394,21 @@ Future<MergeResult> mergeSharedDatabase(
       changedTables.add(synced.name);
     }
     await writeRowVersions(local, takenVersions);
+    // A kept span has the version of the change that it comes from, so every device that merges the file writes
+    // the same one. It has no origin: two devices that kept different values settle on one of them by content.
+    Map<String, RowVersion> keptVersions = {};
+    for (BudgetSpan span in keptSpans) {
+      RowVersion version = RowVersion(span.dateTimeModified!.millisecondsSinceEpoch);
+      RowVersion? stored = current["budget_spans"]?[span.budgetSpanPk];
+      if (stored != null && stored > version) continue;
+      await local.into(local.budgetSpans).insert(span, mode: InsertMode.insertOrReplace);
+      keptVersions[span.budgetSpanPk] = version;
+    }
+    if (keptVersions.isNotEmpty) {
+      await writeRowVersions(local, {"budget_spans": keptVersions}, unsent: true);
+      changedTables.add("budget_spans");
+      localHasChanges = true;
+    }
     await insertRawRows(local, "delete_logs", newLogs, replace: false);
     if (newLogs.isNotEmpty) changedTables.add("delete_logs");
     changedTables.addAll(await deleteChildrenOfDeletedParents(local, registry));
@@ -638,12 +661,13 @@ class SharedSync {
       }
 
       // Another device may have changed one item of a composite alone, deleted a purchase that this
-      // device linked a refund to, or imported rows of purchases that this device's sources saw too;
-      // the repairs restore the rules and merge the external transactions, and a repair that changed
-      // anything goes up with the rest.
+      // device linked a refund to, imported rows of purchases that this device's sources saw too, or
+      // deleted a budget whose past periods this device changed; the repairs restore the rules and
+      // merge the external transactions, and a repair that changed anything goes up with the rest.
       bool repaired = await repairComposites(local);
       repaired = await repairLinks(local) || repaired;
       repaired = await repairExternalAccounts(local) || repaired;
+      repaired = await repairBudgetSpans(local) || repaired;
       bool upload = shared == null || merge!.localHasChanges || repaired;
       if (upload) {
         checkCancelled();

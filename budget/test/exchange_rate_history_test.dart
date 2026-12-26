@@ -291,6 +291,44 @@ void main() {
       await db.close();
     });
 
+    test('needed days: the RON days of periods in which a budget was in EUR', () async {
+      FinanceDatabase db = await walletsDatabase();
+      await addTransaction(db, "before", walletFk: "0", date: DateTime(2025, 4, 1, 12));
+      await addTransaction(db, "in-eur", walletFk: "0", date: DateTime(2025, 6, 10, 12));
+      await addTransaction(db, "in-ron", walletFk: "0", date: DateTime(2025, 7, 4, 12));
+      await db.into(db.budgets).insert(BudgetsCompanion.insert(
+            budgetPk: Value("trips"),
+            name: "Trips",
+            amount: 1500,
+            startDate: DateTime(2025, 5, 1),
+            endDate: DateTime(2025, 5, 1),
+            periodLength: 1,
+            reoccurrence: Value(BudgetReoccurence.monthly),
+            order: 0,
+            walletFk: Value("0"),
+          ));
+      expect(await daysNeeded(db, "ron", now: DateTime(2025, 8, 14, 9)), isEmpty);
+      await db.into(db.budgetSpans).insert(BudgetSpansCompanion.insert(
+            budgetSpanPk: "trips:2025-07-01",
+            budgetFk: "trips",
+            untilDay: "2025-07-01",
+            amount: 300,
+            walletFk: "1",
+            income: false,
+            startDate: DateTime(2025, 5, 1),
+            periodLength: 1,
+            reoccurrence: Value(BudgetReoccurence.monthly),
+            isAbsoluteSpendingLimit: false,
+            categoryLimits: [],
+          ));
+      Set<String> days = await daysNeeded(db, "ron", now: DateTime(2025, 8, 14, 9));
+      // The last days of the months are the last days of the periods.
+      expect(days, containsAll(["2025-06-10", "2025-06-30"]));
+      expect(days, isNot(contains("2025-04-01")));
+      expect(days, isNot(contains("2025-07-04")));
+      await db.close();
+    });
+
     String dayIn(http.Request request) =>
         RegExp(r"\d{4}-\d{2}-\d{2}").firstMatch(request.url.toString())!.group(0)!;
 

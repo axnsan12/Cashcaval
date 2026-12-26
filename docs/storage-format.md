@@ -520,7 +520,9 @@ Cashcaval devices share one database in the `sync` folder of the Drive appDataFo
   hashtags (a transaction's tags, people and dismissed hashtags travel with the transaction row), and every Cashcaval table except the exchange-rate cache: custom currencies, custom
   rates, pinned transactions, scanner templates, budget spans, composites and the external-account and rename-rule
   tables. A shared file from before schema 1005 has no people or dismissed hashtags: the merge keeps the local
-  ones, and reads the notes of the transactions it took for people.
+  ones, and reads the notes of the transactions it took for people. A shared file from before schema 1011 has no
+  budget spans: when it changes a budget, the merge first keeps the values that the budget had in earlier periods
+  ([features/budget-history.md §9](features/budget-history.md#9-sync-backups-and-export)).
 - **Settings.** The upload carries the settings row without secrets (§3). A device restores the
   shared settings on its first sync after signing in (`shouldSyncSettings`), and keeps its own values
   for device settings such as theme, locale, sign-in state and sync switches. The Gemini models picked on

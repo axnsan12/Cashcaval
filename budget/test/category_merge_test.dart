@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/budgetHistory.dart';
+import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
@@ -213,6 +215,116 @@ void main() {
           await db.getCategoryInstance("lunch"), await db.getCategoryInstance("dinner"));
       expect(await limits(db, "b"), {"dinner": 65});
     });
+  });
+
+  group('the past periods of a budget', () {
+    Future<void> addSpan(FinanceDatabase db, String untilDay,
+            {List<String>? counted,
+            List<String>? leftOut,
+            bool absolute = true,
+            List<(String, double, String)> limits = const []}) =>
+        db.into(db.budgetSpans).insert(BudgetSpansCompanion.insert(
+              budgetSpanPk: "b:$untilDay",
+              budgetFk: "b",
+              untilDay: untilDay,
+              amount: 1000,
+              walletFk: "0",
+              income: false,
+              startDate: DateTime(2026, 3),
+              periodLength: 1,
+              reoccurrence: const Value(BudgetReoccurence.monthly),
+              categoryFks: Value(counted),
+              categoryFksExclude: Value(leftOut),
+              isAbsoluteSpendingLimit: absolute,
+              categoryLimits: [
+                for ((String, double, String) l in limits)
+                  SpanCategoryLimit(categoryFk: l.$1, amount: l.$2, walletFk: l.$3),
+              ],
+              dateTimeModified: Value(DateTime(2026, 9)),
+            ));
+
+    Future<void> addRepeatingBudget(FinanceDatabase db, {List<String>? counted}) async {
+      await addBudget(db, "b", counted: counted);
+      await (db.update(db.budgets)..where((b) => b.budgetPk.equals("b"))).write(
+          const BudgetsCompanion(reoccurrence: Value(BudgetReoccurence.monthly)));
+    }
+
+    Future<Map<String, BudgetSpan>> spans(FinanceDatabase db) async => {
+          for (BudgetSpan span in await db.select(db.budgetSpans).get()) span.untilDay: span,
+        };
+
+    Map<String, double> limitsOf(BudgetSpan span) =>
+        {for (SpanCategoryLimit l in span.categoryLimits) l.categoryFk: l.amount};
+
+    test('go on counting the merged category, and no span begins', () async {
+      await spend("food", 40);
+      await spend("travel", 5);
+      // The budget counts only travel now, and counted food as well until August.
+      await addRepeatingBudget(db, counted: ["travel"]);
+      await addSpan(db, "2026-07-01", counted: ["food", "travel"]);
+      await addSpan(db, "2026-08-01", leftOut: ["food"]);
+      await addSpan(db, "2026-09-01", counted: ["travel"]);
+
+      Future<double> spentInJune() async {
+        BudgetPeriod june = (await loadBudgetHistory(db, "b")).periodAt(DateTime(2026, 6, 10));
+        double? total = await db
+            .watchTotalOfBudget(
+              allWallets: await allWalletsOf(db),
+              start: june.range.start,
+              end: june.range.end,
+              categoryFks: june.values.categoryFks,
+              categoryFksExclude: june.values.categoryFksExclude,
+              budgetTransactionFilters: null,
+              memberTransactionFilters: null,
+            )
+            .first;
+        return (total ?? 0).abs();
+      }
+
+      expect(await spentInJune(), 45);
+      await merge(db, "food", "dining");
+      expect(await spentInJune(), 45);
+      Map<String, BudgetSpan> after = await spans(db);
+      expect(after.keys.toSet(), {"2026-07-01", "2026-08-01", "2026-09-01"});
+      expect(after["2026-07-01"]!.categoryFks, ["dining", "travel"]);
+      expect(after["2026-08-01"]!.categoryFksExclude, isNull);
+      // A span that doesn't name the category is not written.
+      expect(after["2026-09-01"]!.dateTimeModified, DateTime(2026, 9));
+      expect(after["2026-07-01"]!.dateTimeModified!.isAfter(DateTime(2026, 9)), true);
+    });
+
+    test('move their limits by their own values', () async {
+      await addRepeatingBudget(db);
+      await addLimit(db, "b", "food", 500);
+      await addSpan(db, "2026-07-01", limits: [("food", 300, "0")]);
+      await addSpan(db, "2026-08-01", limits: [("food", 10, "1"), ("dining", 200, "0")]);
+      await addSpan(db, "2026-09-01", absolute: false, limits: [
+        ("food", 30, "0"),
+        ("snacks", 50, "0"),
+        ("dining", 20, "0"),
+        ("lunch", 25, "0"),
+      ]);
+      await merge(db, "food", "dining");
+      Map<String, BudgetSpan> after = await spans(db);
+      expect(limitsOf(after["2026-07-01"]!), {"dining": 300});
+      expect(limitsOf(after["2026-08-01"]!), {"dining": 250});
+      expect(limitsOf(after["2026-09-01"]!), {"dining": 50, "snacks": 30, "lunch": 10});
+      expect(await limits(db, "b"), {"dining": 500});
+    });
+
+    test('of a budget with a custom period move along too', () async {
+      await addBudget(db, "b", counted: ["travel"]);
+      await addSpan(db, "2026-07-01", counted: ["food"]);
+      await merge(db, "food", "dining");
+      expect((await spans(db))["2026-07-01"]!.categoryFks, ["dining"]);
+    });
+  });
+
+  test('a limit that moves alone keeps its key', () async {
+    await addBudget(db, "b");
+    await addLimit(db, "b", "food", 300);
+    await merge(db, "food", "dining");
+    expect((await db.select(db.categoryBudgetLimits).getSingle()).categoryLimitPk, "b-food");
   });
 
   test('a rename rule gives the other category', () async {

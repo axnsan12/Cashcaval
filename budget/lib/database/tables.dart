@@ -2,6 +2,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/homePage/homePageLineGraph.dart';
 import 'package:budget/pages/objectivesListPage.dart';
 import 'package:budget/pages/transactionFilters.dart';
+import 'package:budget/struct/budgetHistoryStorage.dart' show deleteSpansOfBudget;
 import 'package:budget/struct/bulkEdit.dart';
 import 'package:budget/struct/calendarGrid.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -5827,6 +5828,7 @@ class FinanceDatabase extends _$FinanceDatabase {
 
     await shiftBudgets(-1, budget.order);
     await deleteCategoryBudgetLimitsInBudget(budget.budgetPk);
+    await deleteSpansOfBudget(this, budget.budgetPk);
     await createDeleteLog(DeleteLogType.Budget, budget.budgetPk);
     return (delete(budgets)..where((b) => b.budgetPk.equals(budget.budgetPk)))
         .go();
