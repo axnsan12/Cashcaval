@@ -109,6 +109,16 @@ final SyncChoice _pairChoice = SyncChoice(
           newer["kind"] == ExternalDecisionKind.rejected.index),
 );
 
+// The link to a whole composite. Taking it off writes linkTakenOff, so a null that is newer than a link comes
+// from a version without the column.
+final SyncChoice _wholeLinkChoice = SyncChoice(
+  const ["linked_composite_fk", "link_type"],
+  alsoReads: const ["linked_transaction_fk"],
+  isMade: (row) => (row["linked_composite_fk"] ?? linkTakenOff) != linkTakenOff,
+  appliesTo: (newer, _) =>
+      newer["linked_composite_fk"] == null && newer["linked_transaction_fk"] == null,
+);
+
 final List<SyncedTable> syncedTables = [
   SyncedTable(
     "wallets",
@@ -147,7 +157,7 @@ final List<SyncedTable> syncedTables = [
     "transaction_pk",
     DeleteLogType.Transaction.index,
     updateLogType: UpdateLogType.Transaction,
-    choices: [_repeatDayChoice, _originalAmountChoice],
+    choices: [_repeatDayChoice, _originalAmountChoice, _wholeLinkChoice],
   ),
   SyncedTable(
     "associated_titles",

@@ -1,4 +1,5 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
@@ -82,6 +83,38 @@ void main() {
     Transaction t = await museum();
     await db.moveWalletTransactions(await allWalletsOf(db), null, "eur2", transactionsToMove: [t]);
     expect(await stored(), ["eur2", -80, 5.2, "ron", FixedRateOrigin.user]);
+  });
+
+  // A receipt of 80 euros with a kept total: a ticket of 60 and a rest of 20.
+  Future<String> receipt() async => (await saveComposite(
+      db,
+      CompositeDraft(name: "Museum", walletPk: "eur", date: DateTime(2026, 6, 1, 12), total: -80, items: [
+        for ((String, double) item in [("Ticket", -60), ("", -20)])
+          CompositeItemDraft(
+              name: item.$1, amount: item.$2, kind: CompositeItemKind.expense, categoryPk: "travel"),
+      ])))!;
+
+  Future<(List<double>, double?)> amountsOf(String pk) async {
+    CompositeDraft draft = (await loadCompositeDraft(db, pk))!;
+    expect(draft.notItemized, 0);
+    return ([for (CompositeItemDraft item in draft.items) item.amount], draft.total);
+  }
+
+  test('a move to another currency converts the kept total of a receipt with its items', () async {
+    String pk = await receipt();
+    await db.moveWalletTransactions(await allWalletsOf(db), null, "usd", transactionsToMove: await itemsOf(db, pk));
+    expect(await repairComposites(db), isFalse);
+    var (List<double> amounts, double? total) = await amountsOf(pk);
+    expect([...amounts, total], [closeTo(-75, 1e-9), closeTo(-25, 1e-9), closeTo(-100, 1e-9)]);
+  });
+
+  test('a receipt whose items do not add up to its total keeps the amounts of the items', () async {
+    String pk = await receipt();
+    await db.customStatement("UPDATE composite_transactions SET total = -400");
+    expect(await repairComposites(db), isTrue);
+    var (List<double> amounts, double? total) = await amountsOf(pk);
+    expect([...amounts, total], [-60, -20, -80]);
+    expect(await repairComposites(db), isFalse);
   });
 
   test('merging an account into one in another currency drops the rate', () async {

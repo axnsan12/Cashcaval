@@ -17,7 +17,7 @@ import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/struct/accountMerge.dart';
 import 'package:budget/struct/categoryMerge.dart';
 import 'package:budget/struct/compositeCategory.dart';
-import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
+import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, totalsFollowItems;
 import 'package:budget/struct/depositsCategory.dart' show depositsCategoryPk;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/syncClient.dart';
@@ -48,7 +48,7 @@ import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 1015;
+int schemaVersionGlobal = 1016;
 
 // Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
 // is linked to: on that transaction's date and side ("Count with the Purchase").
@@ -428,6 +428,10 @@ class Wallets extends Table {
 @TableIndex.sql(
     'CREATE INDEX transactions_linked ON transactions (linked_transaction_fk) '
     'WHERE linked_transaction_fk IS NOT NULL')
+// Holds the rows linked to a whole composite only, like transactions_linked.
+@TableIndex.sql(
+    'CREATE INDEX transactions_linked_composite ON transactions (linked_composite_fk) '
+    'WHERE linked_composite_fk IS NOT NULL')
 @DataClassName('Transaction')
 class Transactions extends Table {
   TextColumn get transactionPk => text().clientDefault(() => uuid.v4())();
@@ -513,13 +517,13 @@ class Transactions extends Table {
   // fuel and loose goods print three decimals; amount stays the signed, rounded value that every
   // total reads.
   RealColumn get unitPrice => real().nullable()();
-  // Cashcaval: the transaction this one gives money back for: a refund, cashback, or a third party's
-  // reimbursement. The linked row has the opposite sign of its target, and a target is never linked
-  // itself.
+  // Cashcaval: the main transaction that this one belongs to: the purchase that a refund, cashback or a
+  // third party's reimbursement gives money back for, or the transaction that a fee was paid for. A main
+  // transaction is never linked itself. `struct/transactionLinks.dart` holds the rules.
   TextColumn get linkedTransactionFk =>
       text().nullable().references(Transactions, #transactionPk)();
-  // Cashcaval: how this transaction relates to the one it is linked to. Set exactly when
-  // linkedTransactionFk is.
+  // Cashcaval: how this transaction relates to the one it is linked to. Set exactly when linkedTransactionFk
+  // or linkedCompositeFk names one.
   IntColumn get linkType => intEnum<TransactionLinkType>().nullable()();
   // Cashcaval: the day of the month that a monthly or yearly repeat falls on, from 1 to 31, where a
   // shorter month uses its last day. 0 means the day of dateCreated. Null means the same, on a row that
@@ -533,14 +537,25 @@ class Transactions extends Table {
   TextColumn get originalCurrency => text().nullable()();
   // Cashcaval: where amount comes from while there is an original amount.
   IntColumn get amountSource => intEnum<AccountAmountSource>().nullable()();
+  // Cashcaval: the composite that this transaction is linked to as a whole. At most one of
+  // linkedTransactionFk and linkedCompositeFk is set. The composite of which this row is an item is in
+  // compositeFk. Null means no link, or a row written by a version without this column. Taking the link off
+  // writes linkTakenOff instead, so that a merge can tell the two apart (SyncChoice).
+  TextColumn get linkedCompositeFk => text()
+      .nullable()
+      .references(CompositeTransactions, #compositePk)();
 
   @override
   Set<Column> get primaryKey => {transactionPk};
 }
 
-// Cashcaval: how a linked transaction gives money back. Stored by index in transactions.link_type;
-// append only.
-enum TransactionLinkType { refund, cashback, reimbursement }
+// Cashcaval: how a linked transaction relates to its main one: it gives money back for it, or it is a fee
+// that was paid with it. Stored by index in transactions.link_type; append only.
+enum TransactionLinkType { refund, cashback, reimbursement, fee }
+
+// Cashcaval: the value of transactions.linked_composite_fk on a row whose link to a whole composite was taken
+// off.
+const String linkTakenOff = "";
 
 // Cashcaval: the header of a composite transaction, one payment split into items. Each item is a row in
 // transactions whose compositeFk names this row. The payment's total is the sum of its items.
@@ -1787,6 +1802,12 @@ class FinanceDatabase extends _$FinanceDatabase {
               ]) {
                 await _addColumnOnce(m, schema.transactions, column);
               }
+            },
+            // Links to a whole composite, and the link type `fee`. Existing links stay as they are.
+            from1015To1016: (m, schema) async {
+              await _addColumnOnce(
+                  m, schema.transactions, schema.transactions.linkedCompositeFk);
+              await createLocalIndexes(schema.entities.whereType<Index>());
             },
           ),
         );
@@ -5902,13 +5923,21 @@ class FinanceDatabase extends _$FinanceDatabase {
     return deleted;
   }
 
-  // Clears the link of each row whose target is gone. Runs after a delete, so a refund whose
+  // Clears the link of each row whose main transaction is gone. Runs after a delete, so a refund whose
   // purchase was deleted stays as plain income.
   Future<void> clearDanglingLinks() async {
     await customUpdate(
       "UPDATE transactions SET linked_transaction_fk = NULL, link_type = NULL, "
       "date_time_modified = ? WHERE linked_transaction_fk IS NOT NULL AND "
       "linked_transaction_fk NOT IN (SELECT transaction_pk FROM transactions)",
+      variables: [Variable<DateTime>(DateTime.now())],
+      updates: {transactions},
+      updateKind: UpdateKind.update,
+    );
+    await customUpdate(
+      "UPDATE transactions SET linked_composite_fk = '$linkTakenOff', link_type = NULL, "
+      "date_time_modified = ? WHERE linked_composite_fk <> '$linkTakenOff' AND "
+      "linked_composite_fk NOT IN (SELECT composite_pk FROM composite_transactions)",
       variables: [Variable<DateTime>(DateTime.now())],
       updates: {transactions},
       updateKind: UpdateKind.update,
@@ -7713,37 +7742,56 @@ class FinanceDatabase extends _$FinanceDatabase {
                 _isOnDay(date, startDate) |
                 date.isBetweenValues(startDate, endDate);
     if (!attributeLinked) return inRange(transactions.dateCreated);
-    // Unlinked rows compare their own date, and linked rows look for their target among the rows in
-    // the range, so each side of the OR can use an index (the dates, and transactions_linked).
+    // Rows that count on their own date compare it, and the others look for their main transaction among the
+    // rows in the range, so each side of the OR can use an index (the dates, transactions_linked and
+    // transactions_linked_composite). The items of a composite share their date.
     final $TransactionsTable target = alias(transactions, 'link_target');
-    return (transactions.linkedTransactionFk.isNull() &
+    return (countsWithMain(transactions).not() &
             inRange(transactions.dateCreated)) |
-        transactions.linkedTransactionFk.isInQuery(selectOnly(target)
-          ..addColumns([target.transactionPk])
-          ..where(inRange(target.dateCreated)));
+        (isNotFee(transactions) &
+            (transactions.linkedTransactionFk.isInQuery(selectOnly(target)
+                  ..addColumns([target.transactionPk])
+                  ..where(inRange(target.dateCreated))) |
+                transactions.linkedCompositeFk.isInQuery(selectOnly(target)
+                  ..addColumns([target.compositeFk])
+                  ..where(target.compositeFk.isNotNull() &
+                      inRange(target.dateCreated)))));
   }
+
+  // Whether a row is no fee, for a linked row.
+  Expression<bool> isNotFee($TransactionsTable tbl) =>
+      tbl.linkType.equalsValue(TransactionLinkType.fee).not();
+
+  // Whether a row gives money back for a main transaction, and so counts with it when "Count with the
+  // Purchase" is on. A fee is an expense of its own and counts like any other.
+  Expression<bool> countsWithMain($TransactionsTable tbl) =>
+      tbl.linkType.isNotNull() & isNotFee(tbl);
 
   Expression<bool> _isOnDay(Expression<DateTime> date, DateTime day) =>
       date.isBetweenValues(day.justDay(),
           day.justDay(dayOffset: 1).subtract(Duration(milliseconds: 1)));
 
-  // Returns the date a transaction counts on in budgets and the Summary: the date of the transaction
-  // it is linked to, or its own date.
+  // Returns the date a transaction counts on in budgets and the Summary: the date of its main transaction for
+  // money that comes back, or its own date.
   Expression<DateTime> countsOnDate($TransactionsTable tbl) {
     final $TransactionsTable target = alias(transactions, 'link_target');
     return CaseWhenExpression<DateTime>(
-      cases: [CaseWhen(tbl.linkedTransactionFk.isNull(), then: tbl.dateCreated)],
+      cases: [CaseWhen(countsWithMain(tbl).not(), then: tbl.dateCreated)],
       orElse: coalesce([
         subqueryExpression<DateTime>(selectOnly(target)
           ..addColumns([target.dateCreated])
           ..where(target.transactionPk.equalsExp(tbl.linkedTransactionFk))),
+        subqueryExpression<DateTime>(selectOnly(target)
+          ..addColumns([target.dateCreated])
+          ..where(target.compositeFk.equalsExp(tbl.linkedCompositeFk))
+          ..limit(1)),
         tbl.dateCreated,
       ]),
     );
   }
 
-  // Returns whether a transaction counts as income in totals by side. With attributeLinked, a linked
-  // row counts on the side of what it is linked to, the side opposite its own sign. With
+  // Returns whether a transaction counts as income in totals by side. With attributeLinked, money that comes
+  // back counts on the side of what it is linked to, the side opposite its own sign. With
   // itemsOnCategorySide, as in budgets and the Summary, an unlinked item of a composite counts on its
   // category's side, so a discount line in an expense category is less spending. So does any
   // unlinked row in the Deposits category: deposit money that comes back lowers deposit spending.
@@ -7761,12 +7809,12 @@ class FinanceDatabase extends _$FinanceDatabase {
     return CaseWhenExpression<bool>(
       cases: [
         if (attributeLinked)
-          CaseWhen(tbl.linkedTransactionFk.isNotNull(), then: tbl.income.not()),
+          CaseWhen(countsWithMain(tbl), then: tbl.income.not()),
         if (itemsOnCategorySide)
           CaseWhen(
               (tbl.compositeFk.isNotNull() |
                       tbl.categoryFk.equals(depositsCategoryPk)) &
-                  tbl.linkedTransactionFk.isNull() &
+                  countsWithMain(tbl).not() &
                   tbl.categoryFk.equals("0").not(),
               then: categorySide),
       ],
@@ -7888,7 +7936,7 @@ class FinanceDatabase extends _$FinanceDatabase {
             onlyShowIfCertainBudget(
                 transactions, onlyShowTransactionsBelongingToBudgetPk) &
             (linkedOnly
-                ? transactions.linkedTransactionFk.isNotNull()
+                ? countsWithMain(transactions)
                 : Constant(true)) &
             (mainCategoryPkIfSubCategories == null
                 ? Constant(true)
@@ -8191,11 +8239,30 @@ class FinanceDatabase extends _$FinanceDatabase {
     DateTimeRange? forcedDateTimeRange,
   }) {
     List<Stream<TotalWithCount?>> mergedStreams = [];
-    for (TransactionWallet wallet in accountsToTotal(allWallets, searchFilters?.walletPks)) {
+    List<TransactionWallet> accounts =
+        accountsToTotal(allWallets, searchFilters?.walletPks).toList();
+    // A composite counts as one payment. The row that its transfer item names is part of it when the total has the
+    // composite's account too.
+    final $TransactionsTable item = alias(transactions, 'item_of_leg');
+    final entry = CaseWhenExpression<String>(
+      cases: [
+        CaseWhen(
+          transactions.categoryFk.equals("0") &
+              existsQuery(selectOnly(item)
+                ..addColumns([item.transactionPk])
+                ..where(item.pairedTransactionFk.equalsExp(transactions.transactionPk) &
+                    item.compositeFk.isNotNull() &
+                    item.walletFk.isIn([for (TransactionWallet w in accounts) w.walletPk]))),
+          then: const Constant<String>(null),
+        ),
+      ],
+      orElse: coalesce([transactions.compositeFk, transactions.transactionPk]),
+    );
+    for (TransactionWallet wallet in accounts) {
       final flow = flowAmount(this, transactions,
           accountCurrency: wallet.currency, to: primaryCurrency(allWallets));
       final totalAmt = flow.amount.sum();
-      final totalCount = transactions.transactionPk.count();
+      final totalCount = entry.count(distinct: true);
       final $CategoriesTable subCategories = alias(categories, 'subCategories');
       final query = selectOnly(transactions)
         ..addColumns([totalAmt, totalCount])

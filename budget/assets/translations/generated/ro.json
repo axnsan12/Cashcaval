@@ -1615,7 +1615,7 @@
   "transfer-item-own-account": "Un transfer nu poate merge în contul bonului",
   "transfer-to": "Către",
   "unit-price": "Preț unitar",
-  "cannot-split": "Transferurile, împrumuturile, tranzacțiile recurente și articolele nu pot fi împărțite",
+  "cannot-split": "Transferurile, împrumuturile și articolele nu pot fi împărțite",
   "split": "Împarte",
   "shared-changes-whole-receipts": "Modificările de dată, cont și Include suma se aplică bonurilor întregi: {} bonuri, {} articole",
   "partial-delete-line": "{} articole din {}: totalul devine {}",
@@ -3802,5 +3802,8 @@
   "external-transaction-you-linked-pair-undated": "Le-ai legat tu",
   "balance-refunded-later": "Rambursate mai târziu",
   "changelog-cancelled-pairs": "Plăți anulate de o rambursare",
-  "changelog-cancelled-pairs-description": "Leagă între ele o plată din bancă și rambursarea ei. Niciuna nu are nevoie de o tranzacție."
+  "changelog-cancelled-pairs-description": "Leagă între ele o plată din bancă și rambursarea ei. Niciuna nu are nevoie de o tranzacție.",
+  "link-fee": "Comision",
+  "link-to-subtitle-fee": "Pentru ce a fost plătit comisionul",
+  "linked-export-note-fee": "Comision pentru {}, {}"
 }

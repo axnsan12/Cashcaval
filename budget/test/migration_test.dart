@@ -27,6 +27,7 @@ const Map<String, List<String>> cashcavalColumns = {
     'quantity_unit',
     'unit_price',
     'linked_transaction_fk',
+    'linked_composite_fk',
     'link_type',
     'repeat_day',
     'original_amount',
@@ -682,6 +683,28 @@ void main() {
     expect([boat.amount, boat.exchangeRate, boat.exchangeRateOrigin],
         [-101.8, 0.19646, FixedRateOrigin.statement]);
     expect(boat.dateTimeModified, DateTime.fromMillisecondsSinceEpoch(200000));
+    await db.close();
+  });
+
+  test('a v1015 file keeps its links as they are, and nothing is linked to a whole composite', () async {
+    final schema = await verifier.schemaAt(1015);
+    for (final (String pk, double amount, String? link) in [("shoes", -80.0, null), ("back", 20.0, "shoes")]) {
+      schema.rawDatabase.execute(
+        "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, wallet_fk, date_created, "
+        "date_time_modified, income, paid, skip_paid, linked_transaction_fk, link_type) "
+        "VALUES (?, ?, ?, '', 'c', '0', 1000, 100, ?, 1, 0, ?, ?)",
+        [pk, pk, amount, amount > 0 ? 1 : 0, link, link == null ? null : 0],
+      );
+    }
+    FinanceDatabase db = FinanceDatabase(schema.newConnection());
+    Map<String, Transaction> rows = {
+      for (Transaction t in await db.select(db.transactions).get()) t.transactionPk: t
+    };
+    expect((rows["back"]!.linkedTransactionFk, rows["back"]!.linkType), ("shoes", TransactionLinkType.refund));
+    for (Transaction t in rows.values) {
+      expect(t.linkedCompositeFk, isNull);
+      expect(t.dateTimeModified, DateTime.fromMillisecondsSinceEpoch(100000));
+    }
     await db.close();
   });
 

@@ -1615,7 +1615,7 @@
   "transfer-item-own-account": "A transfer item can't go to the receipt's own account",
   "transfer-to": "To",
   "unit-price": "Unit price",
-  "cannot-split": "Transfers, loans, repeating transactions and items can't be split",
+  "cannot-split": "Transfers, loans and items can't be split",
   "split": "Split",
   "shared-changes-whole-receipts": "Date, account and Include Amount changes apply to whole receipts: {} receipts, {} items",
   "partial-delete-line": "{} items of {}: its total becomes {}",
@@ -3802,5 +3802,8 @@
   "external-transaction-you-linked-pair-undated": "You linked them",
   "balance-refunded-later": "Refunded later",
   "changelog-cancelled-pairs": "Payments That a Refund Cancels Out",
-  "changelog-cancelled-pairs-description": "Link a payment and its refund from the bank to each other. Neither needs a transaction."
+  "changelog-cancelled-pairs-description": "Link a payment and its refund from the bank to each other. Neither needs a transaction.",
+  "link-fee": "Fee",
+  "link-to-subtitle-fee": "What the fee was paid for",
+  "linked-export-note-fee": "Fee for {}, {}"
 }

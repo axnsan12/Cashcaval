@@ -225,6 +225,18 @@ Future<void> rebuildCompositesFromCsv(
   await repairComposites(db);
 }
 
+// Returns the key of each composite that rebuildCompositesFromCsv made, by its id in the file.
+Future<Map<String, String>> importedComposites(
+    FinanceDatabase db, List<(String, CompositeCsvCells)> rows) async {
+  Map<String, String> keys = {};
+  for ((String, CompositeCsvCells) row in rows) {
+    if (row.$2.isLeg || keys.containsKey(row.$2.compositeId)) continue;
+    String? key = (await db.tryGetTransactionFromPk(row.$1))?.compositeFk;
+    if (key != null) keys[row.$2.compositeId] = key;
+  }
+  return keys;
+}
+
 // Formats a quantity for an item's exported title, as "2" or "0.512".
 String _quantity(double value) {
   if (value == value.roundToDouble()) return value.toInt().toString();

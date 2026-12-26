@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/transactionCurrency.dart';
+import 'package:budget/struct/transactionLinks.dart' show isLinked;
 
 /// Returns the date of [day] at the time of day of [original].
 ///
@@ -54,7 +55,7 @@ Transaction withIncome(Transaction transaction, bool income) {
 bool canBulkSetIncome(Transaction transaction, {bool isTarget = false}) {
   if (transaction.type == TransactionSpecialType.credit ||
       transaction.type == TransactionSpecialType.debt) return false;
-  if (transaction.linkedTransactionFk != null || isTarget) return false;
+  if (isLinked(transaction) || isTarget) return false;
   return transaction.categoryFk != "0";
 }
 

@@ -24,12 +24,15 @@ double cachedUnitsPerUsd(String currency) {
 String localDaySql(String table) =>
     "date(\"$table\".\"date_created\", 'unixepoch', 'localtime')";
 
-// The local date a transaction counts on in budgets and the Summary: the date of the transaction it
-// is linked to, or its own date.
+// The local date a transaction counts on in budgets and the Summary: the date of its main transaction for
+// money that comes back, or its own date. A fee counts on its own date.
 String countsOnDaySql(String table) =>
-    "date(CASE WHEN \"$table\".\"linked_transaction_fk\" IS NULL THEN \"$table\".\"date_created\" "
+    "date(CASE WHEN COALESCE(\"$table\".\"link_type\", ${TransactionLinkType.fee.index}) = "
+    "${TransactionLinkType.fee.index} THEN \"$table\".\"date_created\" "
     "ELSE COALESCE((SELECT g.date_created FROM transactions g "
-    "WHERE g.transaction_pk = \"$table\".\"linked_transaction_fk\"), \"$table\".\"date_created\") END, "
+    "WHERE g.transaction_pk = \"$table\".\"linked_transaction_fk\"), "
+    "(SELECT i.date_created FROM transactions i "
+    "WHERE i.composite_fk = \"$table\".\"linked_composite_fk\" LIMIT 1), \"$table\".\"date_created\") END, "
     "'unixepoch', 'localtime')";
 
 // Returns SQL for units of a currency per US dollar on a day. `currency` is SQL: a quoted code or a

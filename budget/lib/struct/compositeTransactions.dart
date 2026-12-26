@@ -15,19 +15,31 @@ import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeCurrency.dart';
 import 'package:budget/struct/labels.dart' show UnsavedLabels;
 import 'package:budget/struct/transactionCurrency.dart';
+import 'package:budget/struct/transactionLinks.dart'
+    show
+        isLinked,
+        isWholeComposite,
+        linkedCompositeOf,
+        linkFits,
+        mainTransaction,
+        mainTransactions,
+        wholeCompositeKey,
+        withLink;
 import 'package:drift/drift.dart' hide Column;
+import 'package:easy_localization/easy_localization.dart';
 
 // Composite transactions: one payment split into items. Each item is a row in `transactions` whose
 // `compositeFk` names a row of `composite_transactions`, the header. A transfer item is a Balance
 // Correction row of the composite, paired through `pairedTransactionFk` with a leg in another account.
 //
 // This file is the only code that writes items and their paired legs. It keeps these invariants:
-// 1. The items of a composite share the account, date, paid state, method and exchange rate.
-// 2. Items have no type, recurrence or loan.
+// 1. The items of a composite share the account, date, paid state, method, exchange rate and schedule
+//    (CompositeSchedule).
+// 2. Items have no loan, and are neither credit nor debt.
 // 3. An expense or income item has a category other than "0" and no paired transaction. A transfer
 //    item has category "0", no subcategory or quantity, and names its leg in pairedTransactionFk.
-// 4. A leg is a row in another account with category "0", the opposite sign, and the item's date and
-//    paid state. In one currency its amount is the item's amount negated.
+// 4. A leg is a row in another account with category "0", the opposite sign, and the item's date,
+//    paid state and schedule. In one currency its amount is the item's amount negated.
 // 5. A composite has at least two items: with one it dissolves, with none it goes.
 // 6. compositeOrder runs 0…n−1 within a composite.
 // 7. One save stamps every row it writes with the same modification time, in one database
@@ -40,6 +52,61 @@ enum CompositeItemKind { expense, income, transfer }
 
 // The id of the Balance Correction category, which transfers and transfer items use.
 const String balanceCorrectionCategoryPk = "0";
+
+// When a transaction is due and how it repeats: the fields that a scheduled transaction has, which every item
+// of a composite shares.
+class CompositeSchedule {
+  const CompositeSchedule({
+    this.type,
+    this.reoccurrence,
+    this.periodLength,
+    this.repeatDay,
+    this.endDate,
+    this.createdAnotherFutureTransaction,
+    this.originalDateDue,
+    this.upcomingTransactionNotification,
+  });
+
+  // Lent and borrowed transactions have no composites, so their type is left out.
+  CompositeSchedule.of(Transaction t)
+      : this(
+          type: isScheduledType(t.type) ? t.type : null,
+          reoccurrence: t.reoccurrence,
+          periodLength: t.periodLength,
+          repeatDay: t.repeatDay,
+          endDate: t.endDate,
+          createdAnotherFutureTransaction: t.createdAnotherFutureTransaction,
+          originalDateDue: t.originalDateDue,
+          upcomingTransactionNotification: t.upcomingTransactionNotification,
+        );
+
+  final TransactionSpecialType? type;
+  final BudgetReoccurence? reoccurrence;
+  final int? periodLength;
+  final int? repeatDay;
+  final DateTime? endDate;
+  final bool? createdAnotherFutureTransaction;
+  final DateTime? originalDateDue;
+  final bool? upcomingTransactionNotification;
+
+  // Returns `t` with this schedule.
+  Transaction on(Transaction t) => t.copyWith(
+        type: Value(type),
+        reoccurrence: Value(reoccurrence),
+        periodLength: Value(periodLength),
+        repeatDay: Value(repeatDay),
+        endDate: Value(endDate),
+        createdAnotherFutureTransaction: Value(createdAnotherFutureTransaction),
+        originalDateDue: Value(originalDateDue ?? t.originalDateDue),
+        upcomingTransactionNotification: Value(upcomingTransactionNotification),
+      );
+}
+
+// Whether a transaction of this type is due on a day and can repeat: upcoming, subscription or repetitive.
+bool isScheduledType(TransactionSpecialType? type) =>
+    type == TransactionSpecialType.upcoming ||
+    type == TransactionSpecialType.subscription ||
+    type == TransactionSpecialType.repetitive;
 
 // What a transaction counts toward besides its category: a goal, the manual budget it was added to and the
 // budgets that leave it out.
@@ -68,11 +135,13 @@ class CompositeItemDraft {
     this.quantityUnit,
     this.unitPrice,
     this.transferWalletPk,
+    this.transfersIn = false,
     this.legPk,
     this.legAmount,
     this.savedAmount,
     this.savedLegAmount,
     this.linkedTransactionFk,
+    this.linkedCompositeFk,
     this.linkType,
     this.payment,
   })  : tagPks = tagPks ?? [],
@@ -101,6 +170,8 @@ class CompositeItemDraft {
   // currency when the user set it, which fixes the transfer's rate. A null legAmount scales the
   // saved leg with the item, or converts the item at the known rate.
   String? transferWalletPk;
+  // For a transfer whose amount is 0: whether it moves money into the composite's account.
+  bool transfersIn;
   String? legPk;
   double? legAmount;
   // The item's amount and its leg's amount as saved, for showing the leg before the next save.
@@ -108,13 +179,39 @@ class CompositeItemDraft {
   double? savedLegAmount;
   // The transaction this item gives money back for, such as a returned item of a refund receipt.
   String? linkedTransactionFk;
+  // The composite that this item is linked to as a whole, instead of a transaction.
+  String? linkedCompositeFk;
   TransactionLinkType? linkType;
   // The two amounts of an item that was paid in another currency, while other items are in the account's, such as a
   // payment that was combined with its exchange fee. `amount` is the account's then. Null in a draft that has a
   // currency of its own.
   TransactionCurrency? payment;
 
+  bool get isLinked => linkedTransactionFk != null || linkedCompositeFk != null;
+
+  // The key of the item's main transaction (mainKeyOf), or null.
+  String? get mainKey =>
+      linkedTransactionFk ??
+      (linkedCompositeFk == null ? null : wholeCompositeKey(linkedCompositeFk!));
+
+  void clearLink() => linkTo(null, null);
+
+  // Links the item to `main`, a row or a whole composite, or takes its link off when that is null.
+  void linkTo(Transaction? main, TransactionLinkType? type) {
+    bool whole = main != null && isWholeComposite(main);
+    linkedTransactionFk = main == null || whole ? null : main.transactionPk;
+    linkedCompositeFk = whole ? main.compositeFk : null;
+    linkType = main == null ? null : type;
+  }
+
   bool get isTransfer => kind == CompositeItemKind.transfer;
+
+  // Whether the item brings money into the composite's account. An item keeps its direction at an amount of 0.
+  bool get income => switch (kind) {
+        CompositeItemKind.expense => false,
+        CompositeItemKind.income => true,
+        CompositeItemKind.transfer => amount == 0 ? transfersIn : amount > 0,
+      };
 
   // The rest takes up the difference when the total is kept: an expense or income item without a
   // name, a quantity or a link.
@@ -122,7 +219,7 @@ class CompositeItemDraft {
       !isTransfer &&
       name.trim() == "" &&
       quantity == null &&
-      linkedTransactionFk == null;
+      !isLinked;
 
   // Whether the item holds what only a user adds. Tags and people can come from the whole composite, and
   // so can the goal and the budgets in `shared`.
@@ -157,11 +254,13 @@ class CompositeItemDraft {
         quantityUnit: quantityUnit,
         unitPrice: unitPrice,
         transferWalletPk: transferWalletPk,
+        transfersIn: transfersIn,
         legPk: legPk,
         legAmount: legAmount,
         savedAmount: savedAmount,
         savedLegAmount: savedLegAmount,
         linkedTransactionFk: linkedTransactionFk,
+        linkedCompositeFk: linkedCompositeFk,
         linkType: linkType,
         payment: payment,
       );
@@ -187,7 +286,9 @@ class CompositeDraft {
     this.restCategoryPk,
     this.restSubCategoryPk,
     this.restLinkedTransactionFk,
+    this.restLinkedCompositeFk,
     this.restLinkType,
+    this.schedule = const CompositeSchedule(),
     this.adoptPk,
     this.exchangeRate,
     this.exchangeRateCurrency,
@@ -225,9 +326,13 @@ class CompositeDraft {
   // saved with a difference left. Null when the line follows the composite's category.
   String? restCategoryPk;
   String? restSubCategoryPk;
-  // The link of the "Not itemized" line: the link of the transaction being split, which it keeps.
+  // The link of the "Not itemized" line: the link of the transaction being split. Every new item without a
+  // link of its own takes it too, so that the composite stays linked as a whole.
   String? restLinkedTransactionFk;
+  String? restLinkedCompositeFk;
   TransactionLinkType? restLinkType;
+  // When the composite is due and how it repeats.
+  CompositeSchedule schedule;
   // A row that is not an item yet and becomes one on save, keeping its primary key: the transaction
   // being split. It becomes the rest, or else the first expense or income item without a row.
   String? adoptPk;
@@ -257,6 +362,13 @@ class CompositeDraft {
   bool get hasOwnTotal => keepTotal && total != 0 && total == ownTotal;
 
   double get itemsSum => sumOf(items.map((item) => item.amount));
+
+  // Whether the composite is income as a whole (isIncomeAsWhole).
+  bool get income {
+    double sum = total ?? itemsSum;
+    if (sum != 0) return sum > 0;
+    return (items.where((item) => !item.isTransfer).firstOrNull ?? items.firstOrNull)?.income ?? false;
+  }
 
   // The two amounts of a composite in another currency. An estimate follows the items, and a final amount stays, with
   // their sign.
@@ -332,6 +444,18 @@ List<(CategoryChoice, double)> categoryParts(Iterable<CompositeItemDraft> items)
             item.amount
           ),
     ];
+
+// Whether a composite with this total is income as a whole. At 0 its first expense or income item says so, or its
+// first transfer item when it has no other.
+bool isIncomeAsWhole(double total, Iterable<Transaction> items) {
+  if (total != 0) return total > 0;
+  bool isTransfer(Transaction t) => t.categoryFk == balanceCorrectionCategoryPk;
+  return items
+      .reduce((a, b) => isTransfer(a) == isTransfer(b)
+          ? ((b.compositeOrder ?? 0) < (a.compositeOrder ?? 0) ? b : a)
+          : (isTransfer(a) ? b : a))
+      .income;
+}
 
 double sumOf(Iterable<double> amounts) =>
     roundToDecimals(amounts.fold(0.0, (sum, amount) => sum + amount), 9);
@@ -507,9 +631,10 @@ bool _moveToRest(CompositeDraft draft) {
   double amount = rest == null ? draft.notItemized : restAmount(draft)!;
   if (amount != 0 && amount.isNegative != draft.total!.isNegative) return false;
   if (rest == null) return amount == 0 || draft.restCategory != null;
-  draft.items[rest]
-    ..amount = amount
-    ..kind = amount > 0 ? CompositeItemKind.income : CompositeItemKind.expense;
+  draft.items[rest].amount = amount;
+  if (amount != 0) {
+    draft.items[rest].kind = amount > 0 ? CompositeItemKind.income : CompositeItemKind.expense;
+  }
   return true;
 }
 
@@ -558,12 +683,12 @@ void applyQuantity(
   }
 }
 
-// Whether a transaction can be split into items: not a transfer, a loan, a credit or debt, a
-// scheduled or repeating transaction, and not already an item.
+// Whether a transaction can be split into items: not a transfer, a loan, a credit or debt, and not
+// already an item. One that is due or repeats can.
 bool canSplit(Transaction t) =>
     t.categoryFk != balanceCorrectionCategoryPk &&
     t.pairedTransactionFk == null &&
-    t.type == null &&
+    (t.type == null || isScheduledType(t.type)) &&
     t.objectiveLoanFk == null &&
     t.compositeFk == null &&
     t.sharedKey == null;
@@ -591,7 +716,9 @@ CompositeDraft draftFromTransaction(Transaction t,
     categoryPk: t.categoryFk,
     subCategoryPk: t.subCategoryFk,
     restLinkedTransactionFk: t.linkedTransactionFk,
+    restLinkedCompositeFk: linkedCompositeOf(t),
     restLinkType: t.linkType,
+    schedule: CompositeSchedule.of(t),
     adoptPk: t.transactionPk == unsavedTransactionPk ? null : t.transactionPk,
     exchangeRate: currency == null ? t.exchangeRate : null,
     exchangeRateCurrency: currency == null ? t.exchangeRateCurrency : null,
@@ -708,7 +835,7 @@ List<CompositeItemDraft> foldByCategory(List<CompositeItemDraft> items) {
   for (CompositeItemDraft item in items) {
     if (item.isTransfer ||
         item.categoryPk == null ||
-        item.linkedTransactionFk != null) {
+        item.isLinked) {
       result.add(item.copy());
       continue;
     }
@@ -727,6 +854,7 @@ List<CompositeItemDraft> foldByCategory(List<CompositeItemDraft> items) {
     }
   }
   for (CompositeItemDraft folded in byCategory.values) {
+    if (folded.amount == 0) continue;
     folded.kind = folded.amount > 0
         ? CompositeItemKind.income
         : CompositeItemKind.expense;
@@ -773,14 +901,24 @@ class ResolvedEntry {
     required this.walletPk,
     required this.total,
     required this.name,
+    this.categoryName,
+    bool? income,
     this.originalAmount,
     this.originalCurrency,
     this.source,
-  });
+  }) : income = income ?? total > 0;
   final DateTime date;
   final String walletPk;
   final double total;
+  // The direction of the entry, also when its total is 0.
+  final bool income;
   final String name;
+  // The name of the category of a transaction without a name of its own.
+  final String? categoryName;
+
+  // What cards and lists call the entry: its name, or else its category, or a receipt.
+  String get title => name.trim() != "" ? name.trim() : categoryName ?? "receipt".tr();
+
   // What was paid in another currency, that currency, and where the total comes from then.
   final double? originalAmount;
   final String? originalCurrency;
@@ -794,7 +932,7 @@ Future<ResolvedEntry?> resolveEntry(FinanceDatabase db, CashcavalEntryRef ref) a
     (await resolveEntries(db, {ref}))[ref];
 
 // Resolves many entries as resolveEntry does, and leaves out the ones that no longer exist. Runs at
-// most three queries, however many entries there are.
+// most four queries, however many entries there are.
 Future<Map<CashcavalEntryRef, ResolvedEntry>> resolveEntries(
     FinanceDatabase db, Set<CashcavalEntryRef> refs) async {
   Set<String> compositePks = {
@@ -820,23 +958,42 @@ Future<Map<CashcavalEntryRef, ResolvedEntry>> resolveEntries(
       List<Transaction>? own = items[header.compositePk];
       if (own == null) continue;
       TransactionCurrency? currency = currencyOfItems(own);
+      double total = header.total ?? sumOf(own.map((t) => t.amount));
       composites[header.compositePk] = ResolvedEntry(
         date: own.first.dateCreated,
         walletPk: own.first.walletFk,
-        total: header.total ?? sumOf(own.map((t) => t.amount)),
+        total: total,
         name: header.name,
+        income: isIncomeAsWhole(total, own),
         originalAmount: currency?.originalAmount,
         originalCurrency: currency?.originalCurrency,
         source: currency?.source,
       );
     }
   }
-  Map<String, ResolvedEntry> transactions = {
+  List<Transaction> plain = [
     if (transactionPks.isNotEmpty)
-      for (Transaction t in await (db.select(db.transactions)
+      ...await (db.select(db.transactions)
             ..where((t) => t.transactionPk.isIn(transactionPks)))
+          .get()
+  ];
+  Set<String> unnamed = {
+    for (Transaction t in plain)
+      if (t.name.trim() == "") t.subCategoryFk ?? t.categoryFk
+  };
+  Map<String, String> categoryNames = {
+    if (unnamed.isNotEmpty)
+      for (TransactionCategory c in await (db.select(db.categories)
+            ..where((c) => c.categoryPk.isIn(unnamed)))
           .get())
-        t.transactionPk: resolvedTransaction(t),
+        c.categoryPk: c.name
+  };
+  Map<String, ResolvedEntry> transactions = {
+    for (Transaction t in plain)
+      t.transactionPk: resolvedTransaction(t,
+          categoryName: t.name.trim() == ""
+              ? categoryNames[t.subCategoryFk ?? t.categoryFk]
+              : null),
   };
   Map<CashcavalEntryRef, ResolvedEntry> resolved = {};
   for (CashcavalEntryRef ref in refs) {
@@ -849,11 +1006,12 @@ Future<Map<CashcavalEntryRef, ResolvedEntry>> resolveEntries(
 }
 
 // A transaction as the entry it is on its own.
-ResolvedEntry resolvedTransaction(Transaction t) => ResolvedEntry(
+ResolvedEntry resolvedTransaction(Transaction t, {String? categoryName}) => ResolvedEntry(
       date: t.dateCreated,
       walletPk: t.walletFk,
       total: t.amount,
       name: t.name,
+      categoryName: categoryName,
       originalAmount: t.originalAmount,
       originalCurrency: t.originalCurrency,
       source: t.amountSource,
@@ -943,10 +1101,12 @@ CompositeItemDraft itemDraftOf(Transaction t,
       quantityUnit: t.quantityUnit,
       unitPrice: t.unitPrice,
       transferWalletPk: leg?.walletFk,
+      transfersIn: t.income,
       legPk: t.pairedTransactionFk,
       savedAmount: amount,
       savedLegAmount: leg?.amount,
       linkedTransactionFk: t.linkedTransactionFk,
+      linkedCompositeFk: linkedCompositeOf(t),
       linkType: t.linkType,
       payment: currency == null ? currencyOfTransaction(t, decimals: decimals) : null,
     );
@@ -999,6 +1159,7 @@ Future<CompositeDraft?> loadCompositeDraft(
     exchangeRateCurrency: shared == null ? first.exchangeRateCurrency : null,
     exchangeRateOrigin: shared == null ? first.exchangeRateOrigin : null,
     currency: currency,
+    schedule: CompositeSchedule.of(first),
   );
 }
 
@@ -1031,9 +1192,10 @@ class CompositeError implements Exception {
 // transaction with one modification time. Items the draft no longer holds are deleted with their
 // legs. A Not itemized difference becomes an unnamed item in the rest category. With fewer than two
 // items the composite dissolves into a plain transaction. Returns the composite's key, or null when
-// it dissolved. `modifiedAt` replaces the current time as the rows' modification time.
+// it dissolved. `modifiedAt` replaces the current time as the rows' modification time. With `keepEmptyRest`, a
+// rest that nothing is left for stays as an item of 0, so that a payment never takes an item off its composite.
 Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
-    {DateTime? modifiedAt}) async {
+    {DateTime? modifiedAt, bool keepEmptyRest = false}) async {
   String? blocker = saveBlocker(draft);
   if (blocker != null) throw CompositeError(blocker);
   List<CompositeItemDraft> items = [...draft.items];
@@ -1048,14 +1210,27 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
       tagPks: [...draft.newItemTagPks],
       personPks: [...draft.newItemPersonPks],
       linkedTransactionFk: draft.restLinkedTransactionFk,
+      linkedCompositeFk: draft.restLinkedCompositeFk,
       linkType: draft.restLinkType,
     )..takeGoalAndBudgets(goalAndBudgetsOfNewItem(draft)));
     if (items.last.categoryPk == null) throw CompositeError("item-needs-category");
   }
-  // Nothing is left to itemize, so the item that held the amount goes.
+  // The items of a linked transaction that is split stay linked with it.
+  if (draft.restLinkedTransactionFk != null || draft.restLinkedCompositeFk != null) {
+    for (CompositeItemDraft item in items) {
+      if (item.isTransfer || item.isLinked || item.transactionPk != null) continue;
+      item
+        ..linkedTransactionFk = draft.restLinkedTransactionFk
+        ..linkedCompositeFk = draft.restLinkedCompositeFk
+        ..linkType = draft.restLinkType;
+    }
+  }
+  // Nothing is left to itemize, so the item that held the amount goes. One that is saved at 0 stays.
   int? held = draft.notItemizedIndex;
   if (held != null &&
+      !keepEmptyRest &&
       items[held].amount == 0 &&
+      items[held].savedAmount != 0 &&
       items.length > 1 &&
       !items[held].hasOwnDetails(goalAndBudgetsOfNewItem(draft))) {
     String? pk = items.removeAt(held).transactionPk;
@@ -1131,24 +1306,18 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
       item.subCategoryPk = category.$2;
     }
 
-    // A link holds only while its target is there with the opposite sign of the item.
-    Map<String, Transaction> targets = {
-      for (Transaction t in await (db.select(db.transactions)
-            ..where((t) => t.transactionPk.isIn([
-                  for (CompositeItemDraft item in items)
-                    if (item.linkedTransactionFk != null) item.linkedTransactionFk!
-                ])))
-          .get())
-        t.transactionPk: t
-    };
+    // A link holds only while its main transaction is there and the rules allow it.
+    Map<String, Transaction> mains =
+        await mainTransactions(db, [for (CompositeItemDraft item in items) ?item.mainKey]);
     for (CompositeItemDraft item in items) {
-      if (item.linkedTransactionFk == null) continue;
-      Transaction? target = targets[item.linkedTransactionFk];
+      if (!item.isLinked) continue;
+      Transaction? main = mains[item.mainKey];
+      item.linkType ??= TransactionLinkType.refund;
       if (item.isTransfer ||
-          target == null ||
-          target.income == (signedForKind(item.amount, item.kind) > 0)) {
-        item.linkedTransactionFk = null;
-        item.linkType = null;
+          main == null ||
+          (draft.compositePk != null && main.compositeFk == draft.compositePk) ||
+          !linkFits(main, income: item.income, type: item.linkType!)) {
+        item.clearLink();
       }
     }
 
@@ -1211,11 +1380,10 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
         dateCreated: draft.date,
         dateTimeModified: now,
         originalDateDue: old?.originalDateDue,
-        income: amount > 0,
+        income: item.income,
         paid: draft.paid,
         skipPaid: draft.skipPaid,
         methodAdded: draft.methodAdded,
-        createdAnotherFutureTransaction: old?.createdAnotherFutureTransaction,
         transactionOwnerEmail: old?.transactionOwnerEmail,
         transactionOriginalOwnerEmail: old?.transactionOriginalOwnerEmail,
         objectiveFk: item.isTransfer ? null : item.objectiveFk,
@@ -1230,11 +1398,12 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
         quantityUnit: hasQuantity ? item.quantityUnit : null,
         unitPrice: hasQuantity ? item.unitPrice : null,
         linkedTransactionFk: item.linkedTransactionFk,
-        linkType: item.linkedTransactionFk == null
-            ? null
-            : item.linkType ?? TransactionLinkType.refund,
+        linkedCompositeFk: item.linkedCompositeFk ??
+            (old?.linkedCompositeFk == null ? null : linkTakenOff),
+        linkType: item.isLinked ? item.linkType : null,
       );
       row = _withItemCurrency(row, amounts.whole, original: original);
+      row = draft.schedule.on(row);
       categoriesUsed.add(categoryPk);
       if (row.subCategoryFk != null) categoriesUsed.add(row.subCategoryFk!);
 
@@ -1262,7 +1431,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
         String legPk = oldLeg?.transactionPk ?? item.legPk ?? uuid.v4();
         item.legPk = legPk;
         item.savedLegAmount = leg;
-        rows.add(Transaction(
+        rows.add(draft.schedule.on(Transaction(
           transactionPk: legPk,
           name: name,
           amount: leg,
@@ -1271,14 +1440,14 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
           walletFk: other.walletPk,
           dateCreated: draft.date,
           dateTimeModified: now,
-          income: leg > 0,
+          income: leg == 0 ? !item.income : leg > 0,
           paid: draft.paid,
           skipPaid: draft.skipPaid,
           methodAdded: oldLeg?.methodAdded ?? draft.methodAdded,
           exchangeRate: oldLeg?.exchangeRate,
           exchangeRateCurrency: oldLeg?.exchangeRateCurrency,
           exchangeRateOrigin: oldLeg?.exchangeRateOrigin,
-        ));
+        )));
         row = row.copyWith(pairedTransactionFk: Value(legPk));
       }
       item.savedAmount = signedForKind(item.amount, item.kind);
@@ -1297,6 +1466,14 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
       if (chosen.$2 != null) categoriesUsed.add(chosen.$2!);
     }
     await _touchCategories(db, categoriesUsed, now);
+    // What was linked to a deleted item belongs to the composite as a whole from now on.
+    if (deletedItems.isNotEmpty && draft.compositePk != null) {
+      await (db.update(db.transactions)..where((t) => t.linkedTransactionFk.isIn(deletedItems)))
+          .write(TransactionsCompanion(
+              linkedTransactionFk: const Value(null),
+              linkedCompositeFk: Value(draft.compositePk),
+              dateTimeModified: Value(now)));
+    }
     if (toDelete.isNotEmpty) {
       await db.deleteTransactions(toDelete.toSet().toList());
     }
@@ -1318,6 +1495,9 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
 
     if (dissolve) {
       if (draft.compositePk != null) {
+        if (items.length == 1) {
+          await _moveLinksToRow(db, draft.compositePk!, items.single.transactionPk!, now);
+        }
         await _deleteHeader(db, draft.compositePk!);
         if (items.length == 1) {
           for (var hook in CompositeHooks.onMerge) {
@@ -1343,10 +1523,12 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
           );
       result = compositePk;
       if (draft.adoptPk != null && draft.compositePk == null) {
+        await _moveLinksToComposite(db, draft.adoptPk!, compositePk, now);
         for (var hook in CompositeHooks.onSplit) {
           await hook(draft.adoptPk!, compositePk);
         }
       }
+      if (deletedItems.isNotEmpty) await _dropUnfitLinks(db, compositePk, now);
     }
   });
   for (String pk in draft.emptiedPks) {
@@ -1551,7 +1733,55 @@ Future<void> _touchCategories(
   }
 }
 
+// Links what was linked to the transaction `transactionPk`, which is being split, to its composite.
+Future<void> _moveLinksToComposite(
+        FinanceDatabase db, String transactionPk, String compositePk, DateTime now) =>
+    (db.update(db.transactions)..where((t) => t.linkedTransactionFk.equals(transactionPk)))
+        .write(TransactionsCompanion(
+            linkedTransactionFk: const Value(null),
+            linkedCompositeFk: Value(compositePk),
+            dateTimeModified: Value(now)));
+
+// Links what was linked to a whole composite to the row `transactionPk`, which takes its place. A link that
+// the rules don't allow there is cleared, such as a refund of what is now only a transfer.
+Future<void> _moveLinksToRow(
+    FinanceDatabase db, String compositePk, String transactionPk, DateTime now) async {
+  Transaction? main = await db.tryGetTransactionFromPk(transactionPk);
+  for (Transaction t in await (db.select(db.transactions)
+        ..where((t) => t.linkedCompositeFk.equals(compositePk)))
+      .get()) {
+    bool fits = main != null &&
+        linkFits(withoutComposite(main), income: t.income, type: t.linkType ?? TransactionLinkType.refund);
+    await db.into(db.transactions).insert(
+        withLink(t, fits ? main : null, t.linkType)
+            .copyWith(dateTimeModified: Value(now))
+            .toCompanion(true),
+        mode: InsertMode.insertOrReplace);
+  }
+}
+
+// Clears the links to a whole composite that the rules don't allow, such as money back for an item that was the only
+// expense of an income.
+Future<void> _dropUnfitLinks(FinanceDatabase db, String compositePk, DateTime now) async {
+  Transaction? whole = await mainTransaction(db, wholeCompositeKey(compositePk));
+  for (Transaction t in await (db.select(db.transactions)
+        ..where((t) => t.linkedCompositeFk.equals(compositePk)))
+      .get()) {
+    if (whole != null &&
+        linkFits(whole, income: t.income, type: t.linkType ?? TransactionLinkType.refund)) continue;
+    await db.into(db.transactions).insert(
+        withLink(t, null, null).copyWith(dateTimeModified: Value(now)).toCompanion(true),
+        mode: InsertMode.insertOrReplace);
+  }
+}
+
+// Deletes the header of a composite. What is still linked to the whole composite loses its link.
 Future<void> _deleteHeader(FinanceDatabase db, String compositePk) async {
+  await (db.update(db.transactions)..where((t) => t.linkedCompositeFk.equals(compositePk)))
+      .write(TransactionsCompanion(
+          linkedCompositeFk: const Value(linkTakenOff),
+          linkType: const Value(null),
+          dateTimeModified: Value(DateTime.now())));
   await db.createDeleteLog(DeleteLogType.CompositeTransaction, compositePk);
   await (db.delete(db.compositeTransactions)
         ..where((c) => c.compositePk.equals(compositePk)))
@@ -1610,7 +1840,7 @@ Future<String?> mergeComposite(
               .toCompanion(true),
           mode: InsertMode.insertOrReplace);
     }
-    // Refunds of the merged items follow the row that holds them all.
+    // What is linked to the merged items or to the whole composite follows the row that holds them all.
     List<String> merged = [
       for (Transaction t in flows)
         if (t.transactionPk != survivor.transactionPk) t.transactionPk
@@ -1640,7 +1870,7 @@ Future<String?> mergeComposite(
                   .where((n) => n.trim() != "")
                   .join("\n"),
               amount: total,
-              income: total > 0,
+              income: total == 0 ? survivor.income : total > 0,
               categoryFk: categoryPk,
               subCategoryFk: subCategoryPk.present
                   ? subCategoryPk
@@ -1658,6 +1888,7 @@ Future<String?> mergeComposite(
         mode: InsertMode.insertOrReplace);
     await db.setTransactionTags(survivor.transactionPk, allTags);
     await db.setTransactionPeople(survivor.transactionPk, allPeople);
+    await _moveLinksToRow(db, compositePk, survivor.transactionPk, now);
     await _deleteHeader(db, compositePk);
     for (var hook in CompositeHooks.onMerge) {
       await hook(compositePk, survivor.transactionPk);
@@ -1879,6 +2110,7 @@ Future<CashcavalEntryRef> combineIntoComposite(
         tagPks: tags[t.transactionPk] ?? [],
         personPks: people[t.transactionPk] ?? [],
         transferWalletPk: other?.walletFk,
+        transfersIn: t.income,
         legPk: other?.transactionPk,
         legAmount: other?.amount,
         savedAmount: amountOf(t),
@@ -1900,6 +2132,7 @@ Future<CashcavalEntryRef> combineIntoComposite(
         manualBudgetFk: t.sharedReferenceBudgetPk,
         budgetFksExclude: t.budgetFksExclude,
         linkedTransactionFk: t.linkedTransactionFk,
+        linkedCompositeFk: linkedCompositeOf(t),
         linkType: t.linkType,
       ));
     }
@@ -1927,6 +2160,7 @@ Future<CashcavalEntryRef> combineIntoComposite(
       exchangeRate: currency == null ? first.exchangeRate : null,
       exchangeRateCurrency: currency == null ? first.exchangeRateCurrency : null,
       exchangeRateOrigin: currency == null ? first.exchangeRateOrigin : null,
+      schedule: CompositeSchedule.of(first),
     ),
   );
   return CashcavalEntryRef(compositePk: pk);
@@ -1972,6 +2206,7 @@ Future<bool> repairComposites(FinanceDatabase db) async {
           name: last.name.trim() == "" ? header.name : last.name,
           note: [header.note, last.note].where((n) => n.trim() != "").join("\n"),
         ));
+        await _moveLinksToRow(db, header.compositePk, last.transactionPk, now);
         await _deleteHeader(db, header.compositePk);
         changed = true;
         continue;
@@ -1980,6 +2215,17 @@ Future<bool> repairComposites(FinanceDatabase db) async {
           (b.dateTimeModified ?? DateTime(0)).isAfter(a.dateTimeModified ?? DateTime(0))
               ? b
               : a);
+      // Gives a row the schedule of the newest item. Without one only the fields that would repeat it go, so
+      // a composite that isn't scheduled is not written again for what no one reads there.
+      Transaction scheduled(Transaction t) => isScheduledType(newest.type)
+          ? CompositeSchedule.of(newest).on(t)
+          : t.copyWith(
+              type: Value(null),
+              reoccurrence: Value(null),
+              periodLength: Value(null),
+              repeatDay: Value(null),
+              endDate: Value(null),
+            );
       items.sort((a, b) {
         int byOrder = (a.compositeOrder ?? 1 << 30).compareTo(b.compositeOrder ?? 1 << 30);
         return byOrder != 0 ? byOrder : a.transactionPk.compareTo(b.transactionPk);
@@ -1987,23 +2233,18 @@ Future<bool> repairComposites(FinanceDatabase db) async {
       TransactionWallet? from = await db.getWalletInstanceOrNull(newest.walletFk);
       List<Transaction> sharing = [
         for (int i = 0; i < items.length; i++)
-          items[i].copyWith(
-          walletFk: newest.walletFk,
-          dateCreated: newest.dateCreated,
-          paid: newest.paid,
-          skipPaid: newest.skipPaid,
-          methodAdded: Value(newest.methodAdded),
-          exchangeRate: Value(newest.exchangeRate),
-          exchangeRateCurrency: Value(newest.exchangeRateCurrency),
-          exchangeRateOrigin: Value(newest.exchangeRateOrigin),
-          type: Value(null),
-          reoccurrence: Value(null),
-          periodLength: Value(null),
-          repeatDay: Value(null),
-          endDate: Value(null),
-          objectiveLoanFk: Value(null),
-          compositeOrder: Value(i),
-        ),
+          scheduled(items[i].copyWith(
+            walletFk: newest.walletFk,
+            dateCreated: newest.dateCreated,
+            paid: newest.paid,
+            skipPaid: newest.skipPaid,
+            methodAdded: Value(newest.methodAdded),
+            exchangeRate: Value(newest.exchangeRate),
+            exchangeRateCurrency: Value(newest.exchangeRateCurrency),
+            exchangeRateOrigin: Value(newest.exchangeRateOrigin),
+            objectiveLoanFk: Value(null),
+            compositeOrder: Value(i),
+          )),
       ];
       sharing = repairedItemsCurrency(sharing,
           accountCurrency: from?.currency, decimals: from?.decimals ?? 2);
@@ -2025,29 +2266,58 @@ Future<bool> repairComposites(FinanceDatabase db) async {
           } else if (legAmount != 0 && legAmount.isNegative == fixed.amount.isNegative) {
             legAmount = -legAmount;
           }
-          Transaction fixedLeg = leg.copyWith(
+          Transaction fixedLeg = scheduled(leg.copyWith(
             dateCreated: fixed.dateCreated,
             paid: fixed.paid,
+            skipPaid: isScheduledType(newest.type) ? fixed.skipPaid : leg.skipPaid,
             amount: legAmount,
-            income: legAmount > 0,
+            income: legAmount == 0 ? !fixed.income : legAmount > 0,
             compositeFk: Value(null),
             compositeOrder: Value(null),
             pairedTransactionFk: Value(null),
             quantity: Value(null),
             quantityUnit: Value(null),
             unitPrice: Value(null),
-          );
+          ));
           if (fixedLeg != leg) await write(fixedLeg);
         }
       }
-      // The items of a payment in another currency always make up its total.
-      if (sharing.any((t) => t.originalAmount != null)) {
-        double? before = header.total;
-        double total = sumOf(sharing.map((t) => t.amount));
-        if (before != null && before != total) {
+      double? total = header.total;
+      double sum = sumOf(sharing.map((t) => t.amount));
+      if (total != null && sharing.any((t) => t.originalAmount != null)) {
+        // The items of a payment in another currency always make up its total.
+        if (total != sum) {
           changed = true;
           await totalsFollowItems(db, {header.compositePk}, modifiedAt: now);
-          headers[header.compositePk] = header.copyWith(total: Value(total));
+          headers[header.compositePk] = header.copyWith(total: Value(sum));
+        }
+        continue;
+      }
+      // Two devices can change the total and the items of a bill apart. The rest then takes the difference. Without a
+      // rest that can, and in a composite without a schedule, the total becomes the sum of the items instead.
+      double missing = total == null ? 0 : roundToDecimals(total - sum, 9);
+      if (total != null && missing != 0) {
+        Transaction? rest = sharing
+            .where((t) =>
+                isScheduledType(t.type) &&
+                t.categoryFk != balanceCorrectionCategoryPk &&
+                t.name.trim() == "" &&
+                t.quantity == null &&
+                !isLinked(t))
+            .firstOrNull;
+        double amount = rest == null ? 0 : roundToDecimals(rest.amount + missing, 9);
+        bool income = total == 0 ? rest?.income == true : total > 0;
+        if (rest != null && (amount == 0 || (amount > 0) == income)) {
+          await write((await db.getTransactionFromPk(rest.transactionPk))
+              .copyWith(amount: amount, income: amount == 0 ? rest.income : amount > 0));
+        } else {
+          CompositeTransaction fixed =
+              header.copyWith(total: Value(roundToDecimals(total - missing, 9)));
+          headers[entry.key] = fixed;
+          await db.into(db.compositeTransactions).insert(
+              fixed.copyWith(dateTimeModified: Value(now)).toCompanion(true),
+              mode: InsertMode.insertOrReplace);
+          changed = true;
         }
       }
     }

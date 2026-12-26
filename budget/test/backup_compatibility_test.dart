@@ -83,7 +83,7 @@ void main() {
     await db.customStatement('VACUUM INTO ?', [snapshot.path]);
     List<String> indexNames =
         db.localIndexes.map((index) => index.entityName).toList();
-    expect(indexNames, hasLength(15));
+    expect(indexNames, hasLength(16));
     await db.close();
 
     prepareExportSnapshot(sqlite3.open(snapshot.path), indexNames);

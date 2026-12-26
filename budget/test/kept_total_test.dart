@@ -541,15 +541,16 @@ void main() {
     expect(await sums(), {"card": -26, "food": -20, "home": -6});
   });
 
-  test('a refund of the deleted item stays, and restoring the item leaves it unlinked', () async {
-    await receipt(market(), total: -22);
+  test('a refund of the deleted item belongs to the whole receipt from then on, also when the item is restored', () async {
+    String pk = await receipt(market(), total: -22);
     Transaction cheese = await row("Cheese");
     String refund = (await addAsRefund(db, cheese.transactionPk, amount: 12))!;
     await delete("Cheese");
     Transaction left = (await db.tryGetTransactionFromPk(refund))!;
-    expect([left.amount, left.linkedTransactionFk, left.linkType], [12, null, null]);
+    expect([left.amount, mainKeyOf(left), left.linkType], [12, wholeCompositeKey(pk), TransactionLinkType.refund]);
     await restoreDeletedTransaction(db, cheese);
     expect((await row("Cheese")).amount, -12);
+    expect(mainKeyOf((await db.tryGetTransactionFromPk(refund))!), wholeCompositeKey(pk));
     expect(await repairLinks(db), isFalse);
   });
 

@@ -1199,7 +1199,8 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
         await linkTransfersByTime(database, among: correctionRows);
       }
       if (linkRows.any((row) => row.$2.linkedToId != null)) {
-        await restoreLinksFromCsv(database, linkRows);
+        await restoreLinksFromCsv(database, linkRows,
+            composites: await importedComposites(database, compositeRows));
       }
       if (noteRows.isNotEmpty) {
         await linkImportedNotes(database, widget.noteLabels!, noteRows);

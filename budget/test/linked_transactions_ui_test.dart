@@ -261,9 +261,9 @@ void main() {
       Finder jacketRow = find.byKey(ValueKey("link-candidate-${jacket.transactionPk}"));
       expect(jacketRow, findsNothing);
       expect(find.text("Mall"), findsNWidgets(2));
-      await tester.ensureVisible(find.byKey(ValueKey("link-composite-Best match$mallPk")));
+      await tester.ensureVisible(find.byKey(ValueKey("link-expand-Best match$mallPk")));
       await settle(tester);
-      await tester.tap(find.byKey(ValueKey("link-composite-Best match$mallPk")));
+      await tester.tap(find.byKey(ValueKey("link-expand-Best match$mallPk")));
       await settle(tester);
       expect(jacketRow, findsOneWidget);
       await tester.ensureVisible(jacketRow);
@@ -646,11 +646,11 @@ void main() {
 
     // Opens the Mall receipt in both sections of the picker and chooses its jacket and snack.
     Future<void> chooseBoth(WidgetTester tester, Transaction jacket, Transaction snack) async {
-      // The receipt's header, in each section that holds one of its items.
+      // The arrow in the receipt's header, in each section that holds one of its items.
       List<Key> headers = tester
           .widgetList(find.byWidgetPredicate((w) =>
               w.key is ValueKey<String> &&
-              (w.key as ValueKey<String>).value.startsWith("link-composite-") &&
+              (w.key as ValueKey<String>).value.startsWith("link-expand-") &&
               (w.key as ValueKey<String>).value.endsWith(mallPk)))
           .map((w) => w.key!)
           .toList();

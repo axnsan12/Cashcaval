@@ -3602,6 +3602,21 @@ class $TransactionsTable extends Transactions
       ).withConverter<AccountAmountSource?>(
         $TransactionsTable.$converteramountSourcen,
       );
+  static const VerificationMeta _linkedCompositeFkMeta = const VerificationMeta(
+    'linkedCompositeFk',
+  );
+  @override
+  late final GeneratedColumn<String> linkedCompositeFk =
+      GeneratedColumn<String>(
+        'linked_composite_fk',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'REFERENCES composite_transactions (composite_pk)',
+        ),
+      );
   @override
   List<GeneratedColumn> get $columns => [
     transactionPk,
@@ -3649,6 +3664,7 @@ class $TransactionsTable extends Transactions
     originalAmount,
     originalCurrency,
     amountSource,
+    linkedCompositeFk,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3964,6 +3980,15 @@ class $TransactionsTable extends Transactions
         ),
       );
     }
+    if (data.containsKey('linked_composite_fk')) {
+      context.handle(
+        _linkedCompositeFkMeta,
+        linkedCompositeFk.isAcceptableOrUnknown(
+          data['linked_composite_fk']!,
+          _linkedCompositeFkMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -4170,6 +4195,10 @@ class $TransactionsTable extends Transactions
           data['${effectivePrefix}amount_source'],
         ),
       ),
+      linkedCompositeFk: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}linked_composite_fk'],
+      ),
     );
   }
 
@@ -4272,6 +4301,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
   final double? originalAmount;
   final String? originalCurrency;
   final AccountAmountSource? amountSource;
+  final String? linkedCompositeFk;
   const Transaction({
     required this.transactionPk,
     this.pairedTransactionFk,
@@ -4318,6 +4348,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     this.originalAmount,
     this.originalCurrency,
     this.amountSource,
+    this.linkedCompositeFk,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4463,6 +4494,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
         $TransactionsTable.$converteramountSourcen.toSql(amountSource),
       );
     }
+    if (!nullToAbsent || linkedCompositeFk != null) {
+      map['linked_composite_fk'] = Variable<String>(linkedCompositeFk);
+    }
     return map;
   }
 
@@ -4584,6 +4618,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       amountSource: amountSource == null && nullToAbsent
           ? const Value.absent()
           : Value(amountSource),
+      linkedCompositeFk: linkedCompositeFk == null && nullToAbsent
+          ? const Value.absent()
+          : Value(linkedCompositeFk),
     );
   }
 
@@ -4673,6 +4710,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       amountSource: $TransactionsTable.$converteramountSourcen.fromJson(
         serializer.fromJson<int?>(json['amountSource']),
       ),
+      linkedCompositeFk: serializer.fromJson<String?>(
+        json['linkedCompositeFk'],
+      ),
     );
   }
   @override
@@ -4750,6 +4790,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       'amountSource': serializer.toJson<int?>(
         $TransactionsTable.$converteramountSourcen.toJson(amountSource),
       ),
+      'linkedCompositeFk': serializer.toJson<String?>(linkedCompositeFk),
     };
   }
 
@@ -4799,6 +4840,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     Value<double?> originalAmount = const Value.absent(),
     Value<String?> originalCurrency = const Value.absent(),
     Value<AccountAmountSource?> amountSource = const Value.absent(),
+    Value<String?> linkedCompositeFk = const Value.absent(),
   }) => Transaction(
     transactionPk: transactionPk ?? this.transactionPk,
     pairedTransactionFk: pairedTransactionFk.present
@@ -4881,6 +4923,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
         ? originalCurrency.value
         : this.originalCurrency,
     amountSource: amountSource.present ? amountSource.value : this.amountSource,
+    linkedCompositeFk: linkedCompositeFk.present
+        ? linkedCompositeFk.value
+        : this.linkedCompositeFk,
   );
   Transaction copyWithCompanion(TransactionsCompanion data) {
     return Transaction(
@@ -4993,6 +5038,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       amountSource: data.amountSource.present
           ? data.amountSource.value
           : this.amountSource,
+      linkedCompositeFk: data.linkedCompositeFk.present
+          ? data.linkedCompositeFk.value
+          : this.linkedCompositeFk,
     );
   }
 
@@ -5049,7 +5097,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           ..write('repeatDay: $repeatDay, ')
           ..write('originalAmount: $originalAmount, ')
           ..write('originalCurrency: $originalCurrency, ')
-          ..write('amountSource: $amountSource')
+          ..write('amountSource: $amountSource, ')
+          ..write('linkedCompositeFk: $linkedCompositeFk')
           ..write(')'))
         .toString();
   }
@@ -5101,6 +5150,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     originalAmount,
     originalCurrency,
     amountSource,
+    linkedCompositeFk,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -5153,7 +5203,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           other.repeatDay == this.repeatDay &&
           other.originalAmount == this.originalAmount &&
           other.originalCurrency == this.originalCurrency &&
-          other.amountSource == this.amountSource);
+          other.amountSource == this.amountSource &&
+          other.linkedCompositeFk == this.linkedCompositeFk);
 }
 
 class TransactionsCompanion extends UpdateCompanion<Transaction> {
@@ -5202,6 +5253,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
   final Value<double?> originalAmount;
   final Value<String?> originalCurrency;
   final Value<AccountAmountSource?> amountSource;
+  final Value<String?> linkedCompositeFk;
   final Value<int> rowid;
   const TransactionsCompanion({
     this.transactionPk = const Value.absent(),
@@ -5249,6 +5301,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     this.originalAmount = const Value.absent(),
     this.originalCurrency = const Value.absent(),
     this.amountSource = const Value.absent(),
+    this.linkedCompositeFk = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   TransactionsCompanion.insert({
@@ -5297,6 +5350,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     this.originalAmount = const Value.absent(),
     this.originalCurrency = const Value.absent(),
     this.amountSource = const Value.absent(),
+    this.linkedCompositeFk = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : name = Value(name),
        amount = Value(amount),
@@ -5348,6 +5402,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Expression<double>? originalAmount,
     Expression<String>? originalCurrency,
     Expression<int>? amountSource,
+    Expression<String>? linkedCompositeFk,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -5405,6 +5460,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       if (originalAmount != null) 'original_amount': originalAmount,
       if (originalCurrency != null) 'original_currency': originalCurrency,
       if (amountSource != null) 'amount_source': amountSource,
+      if (linkedCompositeFk != null) 'linked_composite_fk': linkedCompositeFk,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -5455,6 +5511,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Value<double?>? originalAmount,
     Value<String?>? originalCurrency,
     Value<AccountAmountSource?>? amountSource,
+    Value<String?>? linkedCompositeFk,
     Value<int>? rowid,
   }) {
     return TransactionsCompanion(
@@ -5510,6 +5567,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       originalAmount: originalAmount ?? this.originalAmount,
       originalCurrency: originalCurrency ?? this.originalCurrency,
       amountSource: amountSource ?? this.amountSource,
+      linkedCompositeFk: linkedCompositeFk ?? this.linkedCompositeFk,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -5688,6 +5746,9 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
         $TransactionsTable.$converteramountSourcen.toSql(amountSource.value),
       );
     }
+    if (linkedCompositeFk.present) {
+      map['linked_composite_fk'] = Variable<String>(linkedCompositeFk.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -5748,6 +5809,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
           ..write('originalAmount: $originalAmount, ')
           ..write('originalCurrency: $originalCurrency, ')
           ..write('amountSource: $amountSource, ')
+          ..write('linkedCompositeFk: $linkedCompositeFk, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -24986,6 +25048,10 @@ abstract class _$FinanceDatabase extends GeneratedDatabase {
     'transactions_linked',
     'CREATE INDEX transactions_linked ON transactions (linked_transaction_fk) WHERE linked_transaction_fk IS NOT NULL',
   );
+  late final Index transactionsLinkedComposite = Index(
+    'transactions_linked_composite',
+    'CREATE INDEX transactions_linked_composite ON transactions (linked_composite_fk) WHERE linked_composite_fk IS NOT NULL',
+  );
   late final Index transactionToTagLinksTag = Index(
     'transaction_to_tag_links_tag',
     'CREATE INDEX transaction_to_tag_links_tag ON transaction_to_tag_links (tag_pk, transaction_pk)',
@@ -25067,6 +25133,7 @@ abstract class _$FinanceDatabase extends GeneratedDatabase {
     transactionsDateWalletTotals,
     transactionsComposite,
     transactionsLinked,
+    transactionsLinkedComposite,
     transactionToTagLinksTag,
     transactionToPersonLinksPerson,
     externalRowsSourceRef,
@@ -27404,27 +27471,6 @@ final class $$CompositeTransactionsTableReferences
       manager.$state.copyWith(prefetchedData: [item]),
     );
   }
-
-  static MultiTypedResultKey<$TransactionsTable, List<Transaction>>
-  _transactionsRefsTable(_$FinanceDatabase db) => MultiTypedResultKey.fromTable(
-    db.transactions,
-    aliasName:
-        'composite_transactions__composite_pk__transactions__composite_fk',
-  );
-
-  $$TransactionsTableProcessedTableManager get transactionsRefs {
-    final manager = $$TransactionsTableTableManager($_db, $_db.transactions)
-        .filter(
-          (f) => f.compositeFk.compositePk.sqlEquals(
-            $_itemColumn<String>('composite_pk')!,
-          ),
-        );
-
-    final cache = $_typedResult.readTableOrNull(_transactionsRefsTable($_db));
-    return ProcessedTableManager(
-      manager.$state.copyWith(prefetchedData: cache),
-    );
-  }
 }
 
 class $$CompositeTransactionsTableFilterComposer
@@ -27516,31 +27562,6 @@ class $$CompositeTransactionsTableFilterComposer
           ),
     );
     return composer;
-  }
-
-  Expression<bool> transactionsRefs(
-    Expression<bool> Function($$TransactionsTableFilterComposer f) f,
-  ) {
-    final $$TransactionsTableFilterComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.compositePk,
-      referencedTable: $db.transactions,
-      getReferencedColumn: (t) => t.compositeFk,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$TransactionsTableFilterComposer(
-            $db: $db,
-            $table: $db.transactions,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return f(composer);
   }
 }
 
@@ -27716,31 +27737,6 @@ class $$CompositeTransactionsTableAnnotationComposer
     );
     return composer;
   }
-
-  Expression<T> transactionsRefs<T extends Object>(
-    Expression<T> Function($$TransactionsTableAnnotationComposer a) f,
-  ) {
-    final $$TransactionsTableAnnotationComposer composer = $composerBuilder(
-      composer: this,
-      getCurrentColumn: (t) => t.compositePk,
-      referencedTable: $db.transactions,
-      getReferencedColumn: (t) => t.compositeFk,
-      builder:
-          (
-            joinBuilder, {
-            $addJoinBuilderToRootComposer,
-            $removeJoinBuilderFromRootComposer,
-          }) => $$TransactionsTableAnnotationComposer(
-            $db: $db,
-            $table: $db.transactions,
-            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
-            joinBuilder: joinBuilder,
-            $removeJoinBuilderFromRootComposer:
-                $removeJoinBuilderFromRootComposer,
-          ),
-    );
-    return f(composer);
-  }
 }
 
 class $$CompositeTransactionsTableTableManager
@@ -27756,11 +27752,7 @@ class $$CompositeTransactionsTableTableManager
           $$CompositeTransactionsTableUpdateCompanionBuilder,
           (CompositeTransaction, $$CompositeTransactionsTableReferences),
           CompositeTransaction,
-          PrefetchHooks Function({
-            bool categoryFk,
-            bool subCategoryFk,
-            bool transactionsRefs,
-          })
+          PrefetchHooks Function({bool categoryFk, bool subCategoryFk})
         > {
   $$CompositeTransactionsTableTableManager(
     _$FinanceDatabase db,
@@ -27843,89 +27835,56 @@ class $$CompositeTransactionsTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback:
-              ({
-                categoryFk = false,
-                subCategoryFk = false,
-                transactionsRefs = false,
-              }) {
-                return PrefetchHooks(
-                  db: db,
-                  explicitlyWatchedTables: [
-                    if (transactionsRefs) db.transactions,
-                  ],
-                  addJoins:
-                      <
-                        T extends TableManagerState<
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic,
-                          dynamic
-                        >
-                      >(state) {
-                        if (categoryFk) {
-                          state = state.withJoin(
-                            currentTable: table,
-                            currentColumn: table.categoryFk,
-                            referencedTable:
-                                $$CompositeTransactionsTableReferences
-                                    ._categoryFkTable(db),
-                            referencedColumn:
-                                $$CompositeTransactionsTableReferences
-                                    ._categoryFkTable(db)
-                                    .categoryPk,
-                          ) as T;
-                        }
-                        if (subCategoryFk) {
-                          state = state.withJoin(
-                            currentTable: table,
-                            currentColumn: table.subCategoryFk,
-                            referencedTable:
-                                $$CompositeTransactionsTableReferences
-                                    ._subCategoryFkTable(db),
-                            referencedColumn:
-                                $$CompositeTransactionsTableReferences
-                                    ._subCategoryFkTable(db)
-                                    .categoryPk,
-                          ) as T;
-                        }
+          prefetchHooksCallback: ({categoryFk = false, subCategoryFk = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (categoryFk) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.categoryFk,
+                        referencedTable: $$CompositeTransactionsTableReferences
+                            ._categoryFkTable(db),
+                        referencedColumn: $$CompositeTransactionsTableReferences
+                            ._categoryFkTable(db)
+                            .categoryPk,
+                      ) as T;
+                    }
+                    if (subCategoryFk) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.subCategoryFk,
+                        referencedTable: $$CompositeTransactionsTableReferences
+                            ._subCategoryFkTable(db),
+                        referencedColumn: $$CompositeTransactionsTableReferences
+                            ._subCategoryFkTable(db)
+                            .categoryPk,
+                      ) as T;
+                    }
 
-                        return state;
-                      },
-                  getPrefetchedDataCallback: (items) async {
-                    return [
-                      if (transactionsRefs)
-                        await $_getPrefetchedDataByColumns<
-                          CompositeTransaction,
-                          $CompositeTransactionsTable,
-                          Transaction,
-                          $TransactionsTable
-                        >(
-                          currentTable: table,
-                          referencedTable:
-                              $$CompositeTransactionsTableReferences
-                                  ._transactionsRefsTable(db),
-                          managerFromTypedResult: (p0) =>
-                              $$CompositeTransactionsTableReferences(
-                                db,
-                                table,
-                                p0,
-                              ).transactionsRefs,
-                          currentColumn: 'composite_pk',
-                          referencedColumn: 'composite_fk',
-                          typedResults: items,
-                        ),
-                    ];
+                    return state;
                   },
-                );
+              getPrefetchedDataCallback: (items) async {
+                return [];
               },
+            );
+          },
         ),
       );
 }
@@ -27942,11 +27901,7 @@ typedef $$CompositeTransactionsTableProcessedTableManager =
       $$CompositeTransactionsTableUpdateCompanionBuilder,
       (CompositeTransaction, $$CompositeTransactionsTableReferences),
       CompositeTransaction,
-      PrefetchHooks Function({
-        bool categoryFk,
-        bool subCategoryFk,
-        bool transactionsRefs,
-      })
+      PrefetchHooks Function({bool categoryFk, bool subCategoryFk})
     >;
 typedef $$TransactionsTableCreateCompanionBuilder =
     TransactionsCompanion Function({
@@ -27995,6 +27950,7 @@ typedef $$TransactionsTableCreateCompanionBuilder =
       Value<double?> originalAmount,
       Value<String?> originalCurrency,
       Value<AccountAmountSource?> amountSource,
+      Value<String?> linkedCompositeFk,
       Value<int> rowid,
     });
 typedef $$TransactionsTableUpdateCompanionBuilder =
@@ -28044,6 +28000,7 @@ typedef $$TransactionsTableUpdateCompanionBuilder =
       Value<double?> originalAmount,
       Value<String?> originalCurrency,
       Value<AccountAmountSource?> amountSource,
+      Value<String?> linkedCompositeFk,
       Value<int> rowid,
     });
 
@@ -28191,6 +28148,26 @@ final class $$TransactionsTableReferences
       $_db.transactions,
     ).filter((f) => f.transactionPk.sqlEquals($_column));
     final item = $_typedResult.readTableOrNull(_linkedTransactionFkTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $CompositeTransactionsTable _linkedCompositeFkTable(
+    _$FinanceDatabase db,
+  ) => db.compositeTransactions.createAlias(
+    'transactions__linked_composite_fk__composite_transactions__composite_pk',
+  );
+
+  $$CompositeTransactionsTableProcessedTableManager? get linkedCompositeFk {
+    final $_column = $_itemColumn<String>('linked_composite_fk');
+    if ($_column == null) return null;
+    final manager = $$CompositeTransactionsTableTableManager(
+      $_db,
+      $_db.compositeTransactions,
+    ).filter((f) => f.compositePk.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_linkedCompositeFkTable($_db));
     if (item == null) return manager;
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: [item]),
@@ -28706,6 +28683,30 @@ class $$TransactionsTableFilterComposer
     return composer;
   }
 
+  $$CompositeTransactionsTableFilterComposer get linkedCompositeFk {
+    final $$CompositeTransactionsTableFilterComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.linkedCompositeFk,
+          referencedTable: $db.compositeTransactions,
+          getReferencedColumn: (t) => t.compositePk,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$CompositeTransactionsTableFilterComposer(
+                $db: $db,
+                $table: $db.compositeTransactions,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
+
   Expression<bool> transactionToTagLinksRefs(
     Expression<bool> Function($$TransactionToTagLinksTableFilterComposer f) f,
   ) {
@@ -29195,6 +29196,30 @@ class $$TransactionsTableOrderingComposer
     );
     return composer;
   }
+
+  $$CompositeTransactionsTableOrderingComposer get linkedCompositeFk {
+    final $$CompositeTransactionsTableOrderingComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.linkedCompositeFk,
+          referencedTable: $db.compositeTransactions,
+          getReferencedColumn: (t) => t.compositePk,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$CompositeTransactionsTableOrderingComposer(
+                $db: $db,
+                $table: $db.compositeTransactions,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
 }
 
 class $$TransactionsTableAnnotationComposer
@@ -29559,6 +29584,30 @@ class $$TransactionsTableAnnotationComposer
     return composer;
   }
 
+  $$CompositeTransactionsTableAnnotationComposer get linkedCompositeFk {
+    final $$CompositeTransactionsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.linkedCompositeFk,
+          referencedTable: $db.compositeTransactions,
+          getReferencedColumn: (t) => t.compositePk,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$CompositeTransactionsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.compositeTransactions,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
+
   Expression<T> transactionToTagLinksRefs<T extends Object>(
     Expression<T> Function($$TransactionToTagLinksTableAnnotationComposer a) f,
   ) {
@@ -29690,6 +29739,7 @@ class $$TransactionsTableTableManager
             bool objectiveLoanFk,
             bool compositeFk,
             bool linkedTransactionFk,
+            bool linkedCompositeFk,
             bool transactionToTagLinksRefs,
             bool transactionToPersonLinksRefs,
             bool transactionDismissedHashtagsRefs,
@@ -29760,6 +29810,7 @@ class $$TransactionsTableTableManager
                 Value<double?> originalAmount = const Value.absent(),
                 Value<String?> originalCurrency = const Value.absent(),
                 Value<AccountAmountSource?> amountSource = const Value.absent(),
+                Value<String?> linkedCompositeFk = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TransactionsCompanion(
                 transactionPk: transactionPk,
@@ -29809,6 +29860,7 @@ class $$TransactionsTableTableManager
                 originalAmount: originalAmount,
                 originalCurrency: originalCurrency,
                 amountSource: amountSource,
+                linkedCompositeFk: linkedCompositeFk,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -29862,6 +29914,7 @@ class $$TransactionsTableTableManager
                 Value<double?> originalAmount = const Value.absent(),
                 Value<String?> originalCurrency = const Value.absent(),
                 Value<AccountAmountSource?> amountSource = const Value.absent(),
+                Value<String?> linkedCompositeFk = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TransactionsCompanion.insert(
                 transactionPk: transactionPk,
@@ -29911,6 +29964,7 @@ class $$TransactionsTableTableManager
                 originalAmount: originalAmount,
                 originalCurrency: originalCurrency,
                 amountSource: amountSource,
+                linkedCompositeFk: linkedCompositeFk,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -29931,6 +29985,7 @@ class $$TransactionsTableTableManager
                 objectiveLoanFk = false,
                 compositeFk = false,
                 linkedTransactionFk = false,
+                linkedCompositeFk = false,
                 transactionToTagLinksRefs = false,
                 transactionToPersonLinksRefs = false,
                 transactionDismissedHashtagsRefs = false,
@@ -30050,6 +30105,17 @@ class $$TransactionsTableTableManager
                                 .transactionPk,
                           ) as T;
                         }
+                        if (linkedCompositeFk) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.linkedCompositeFk,
+                            referencedTable: $$TransactionsTableReferences
+                                ._linkedCompositeFkTable(db),
+                            referencedColumn: $$TransactionsTableReferences
+                                ._linkedCompositeFkTable(db)
+                                .compositePk,
+                          ) as T;
+                        }
 
                         return state;
                       },
@@ -30164,6 +30230,7 @@ typedef $$TransactionsTableProcessedTableManager =
         bool objectiveLoanFk,
         bool compositeFk,
         bool linkedTransactionFk,
+        bool linkedCompositeFk,
         bool transactionToTagLinksRefs,
         bool transactionToPersonLinksRefs,
         bool transactionDismissedHashtagsRefs,
