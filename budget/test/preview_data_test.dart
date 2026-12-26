@@ -44,9 +44,13 @@ void main() {
 
   DateTime lastWeek() => DateTime.now().subtract(const Duration(days: 7));
 
-  // The user's own accounts, budgets and goals.
+  // The user's own accounts, budgets and goals, and a default category that they renamed.
   Future<void> fillUsed() async {
     FinanceDatabase db = global.database = used.db;
+    await createDefaultCategories();
+    await db.createOrUpdateCategory(
+        (await db.getCategoryInstanceOrNull("1"))!.copyWith(name: "Restaurants"),
+        customDateTimeModified: lastWeek());
     for (String pk in ["0", "10", "11"]) {
       await db.into(db.wallets).insert(WalletsCompanion.insert(
           walletPk: Value(pk), name: "Account $pk", currency: Value("ron"), order: 0,
@@ -63,7 +67,7 @@ void main() {
   }
 
   Future<Map<String, String>> names(Device d) async => {
-        for (String table in ["wallets", "budgets", "objectives"])
+        for (String table in ["wallets", "budgets", "objectives", "categories"])
           for (QueryRow row in await d.db.customSelect("SELECT * FROM $table").get())
             "$table ${row.data[syncedTables.firstWhere((t) => t.name == table).primaryKey]}":
                 "${row.data["name"]} ${row.data["currency"]}",
@@ -86,8 +90,26 @@ void main() {
 
     await mergeSharedDatabase(fresh.db, used.db);
     await mergeSharedDatabase(used.db, fresh.db);
-    expect(await names(used), before);
+    // The new device also brings the Deposits category.
+    expect((await names(used))..removeWhere((key, _) => !before.containsKey(key)), before);
     expect(await names(fresh), await names(used));
+  });
+
+  test("the demo keeps a default category that the user changed in it", () async {
+    await loadTestSettings({
+      "selectedWalletPk": "0",
+      "cachedCurrencyExchange": {"eur": 0.9, "ron": 4.5, "btc": 0.00001, "usd": 1},
+    });
+    global.database = fresh.db;
+    await initializeDefaultDatabase();
+    await generatePreviewData();
+    await fresh.db.createOrUpdateCategory(
+        (await fresh.db.getCategoryInstanceOrNull("1"))!.copyWith(name: "Restaurants"));
+    await deletePreviewData();
+    TransactionCategory category = (await fresh.db.getCategoryInstanceOrNull("1"))!;
+    expect(category.name, "Restaurants");
+    expect(category.dateTimeModified!.year, greaterThan(1970));
+    expect((await fresh.db.getCategoryInstanceOrNull("2"))!.dateTimeModified!.year, lessThan(1970));
   });
 
   test("clearing the delete logs also forgets the deletions", () async {

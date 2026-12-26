@@ -4,6 +4,7 @@ import 'package:budget/database/initializeDefaultDatabase.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/defaultCategories.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/notificationsSettings.dart';
@@ -12,6 +13,7 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart';
 import 'package:budget/widgets/walletEntry.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -69,9 +71,27 @@ Future deletePreviewData({bool resetOnboard = false}) async {
   await database.deleteAllDeleteLogs();
 
   await createDefaultCategories();
+  await _resetDefaultCategoryTimes();
 
   loadingIndeterminateKey.currentState?.setVisibility(false);
   updateSettings("previewDemo", false, updateGlobalState: false);
+}
+
+// Cashcaval: a new transaction marks its category as changed. Gives the default categories that the user left alone
+// their oldest time again, so that none from the demo wins over a renamed one in a sync.
+Future<void> _resetDefaultCategoryTimes() async {
+  for (TransactionCategory category in defaultCategories()) {
+    TransactionCategory? stored =
+        await database.getCategoryInstanceOrNull(category.categoryPk);
+    bool leftAlone = stored?.copyWith(
+          dateCreated: category.dateCreated,
+          dateTimeModified: Value(category.dateTimeModified),
+        ) ==
+        category;
+    if (!leftAlone) continue;
+    await database.createOrUpdateCategory(stored!,
+        customDateTimeModified: DateTime(0));
+  }
 }
 
 Future generatePreviewData() async {
