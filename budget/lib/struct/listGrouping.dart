@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/transactionLinks.dart' show isFee, isLinked, mainKeyOf, wholeCompositeKey;
 import 'package:budget/struct/transferPairs.dart';
 
 /// Says how an entry of a list renders after grouping.
@@ -10,8 +11,11 @@ enum ListEntryRole {
   /// The first leg of a transfer: the pair's header, then this leg's row.
   transferFirst,
 
-  /// The second leg of a transfer, under the first.
+  /// The second leg of a transfer, under the first and its fees.
   transferSecond,
+
+  /// A fee of a grouped transfer, under the leg that it is linked to.
+  transferFee,
 
   /// The first listed item of a composite: the composite's header, then this item's row.
   compositeHeader,
@@ -22,7 +26,7 @@ enum ListEntryRole {
   /// The leg of a transfer item, right after its composite's items.
   compositeLeg,
 
-  /// A linked row, such as a refund, right under the row it is linked to.
+  /// A linked row, such as a refund, under the row that it is linked to, or under the items of its composite.
   linkedChild,
 }
 
@@ -35,6 +39,8 @@ class ListGroupedEntry<T> {
     this.compositePk,
     this.listedItems = const [],
     this.lastItem = false,
+    this.linkedBelow = false,
+    this.namesItem = false,
   });
   final T item;
   final ListEntryRole role;
@@ -49,8 +55,32 @@ class ListGroupedEntry<T> {
   /// For a composite's entries, the items of it that the list shows, in the composite's order.
   final List<T> listedItems;
 
-  /// Whether this is the last listed item of its composite, or the last linked row under its target.
+  /// Whether this is the last listed item of its composite, the last row of its transfer, or the last linked
+  /// row under its main transaction.
   final bool lastItem;
+
+  /// For a composite's entries, whether linked rows follow its items.
+  final bool linkedBelow;
+
+  /// Whether this is a linked row under a composite that is linked to one of its items.
+  final bool namesItem;
+
+  bool get isTransferRow =>
+      role == ListEntryRole.transferFirst ||
+      role == ListEntryRole.transferSecond ||
+      role == ListEntryRole.transferFee;
+
+  ListGroupedEntry<T> _with({ListEntryRole? role, bool? lastItem, bool? linkedBelow, bool? namesItem}) =>
+      ListGroupedEntry(
+        item,
+        role ?? this.role,
+        partner: partner,
+        compositePk: compositePk,
+        listedItems: listedItems,
+        lastItem: lastItem ?? this.lastItem,
+        linkedBelow: linkedBelow ?? this.linkedBelow,
+        namesItem: namesItem ?? this.namesItem,
+      );
 
   bool get isCompositeRow =>
       role == ListEntryRole.compositeHeader || role == ListEntryRole.compositeItem;
@@ -69,8 +99,9 @@ class ListGroupedEntry<T> {
 ///   composite is not grouped;
 /// - with [groupTransfers], the remaining transfer legs pair up as `groupTransferPairs` pairs them.
 ///   Transfer items and their legs never pair as transfers;
-/// - a linked row whose target is a single row of the same list moves right under it, as a
-///   [ListEntryRole.linkedChild].
+/// - a linked row moves under its main transaction when that is in the same list: under a single row or the
+///   items of a grouped composite as a [ListEntryRole.linkedChild], and under a leg of a grouped transfer as a
+///   [ListEntryRole.transferFee].
 List<ListGroupedEntry<T>> groupListEntries<T>(
   List<T> entries,
   Transaction Function(T item) transactionOf,
@@ -166,40 +197,62 @@ List<ListGroupedEntry<T>> groupListEntries<T>(
   return _nestLinkedRows(out, transactionOf);
 }
 
-// Moves each single linked row right under its target when the target is a single row of the list,
-// keeping the linked rows of one target in list order.
+// Moves each single linked row under its main transaction when the list has that one too: a single row, a leg of
+// a grouped transfer, or a grouped composite, which stands for its items too. The linked rows of one main
+// transaction keep the order of the list.
 List<ListGroupedEntry<T>> _nestLinkedRows<T>(
     List<ListGroupedEntry<T>> entries, Transaction Function(T item) transactionOf) {
-  Set<String> singlePks = {
-    for (ListGroupedEntry<T> e in entries)
-      if (e.role == ListEntryRole.single) transactionOf(e.item).transactionPk
-  };
-  Map<String, List<ListGroupedEntry<T>>> children = {};
+  // The place where the linked rows of each main transaction go: the key of a row, or of a whole composite.
+  Map<String, String> places = {};
+  Set<String> legs = {};
   for (ListGroupedEntry<T> e in entries) {
     Transaction t = transactionOf(e.item);
-    if (e.role != ListEntryRole.single || t.linkedTransactionFk == null) continue;
-    if (!singlePks.contains(t.linkedTransactionFk)) continue;
-    children.putIfAbsent(t.linkedTransactionFk!, () => []).add(ListGroupedEntry(
-          e.item,
-          ListEntryRole.linkedChild,
-          compositePk: e.compositePk,
+    if (e.isCompositeRow) {
+      String whole = wholeCompositeKey(e.compositePk!);
+      places[whole] = whole;
+      places[t.transactionPk] = whole;
+    } else if (e.isTransferRow) {
+      places[t.transactionPk] = t.transactionPk;
+      legs.add(t.transactionPk);
+    } else if (e.role == ListEntryRole.single && !isLinked(t)) {
+      places[t.transactionPk] = t.transactionPk;
+    }
+  }
+  Map<String, List<ListGroupedEntry<T>>> children = {};
+  Set<String> moved = {};
+  for (ListGroupedEntry<T> e in entries) {
+    Transaction t = transactionOf(e.item);
+    String? place = e.role == ListEntryRole.single ? places[mainKeyOf(t)] : null;
+    if (place == null || (legs.contains(place) && !isFee(t))) continue;
+    moved.add(t.transactionPk);
+    children.putIfAbsent(place, () => []).add(e._with(
+          role: legs.contains(place) ? ListEntryRole.transferFee : ListEntryRole.linkedChild,
+          namesItem: place != t.linkedTransactionFk && t.linkedTransactionFk != null,
         ));
   }
-  if (children.isEmpty) return entries;
-  for (List<ListGroupedEntry<T>> list in children.values) {
-    ListGroupedEntry<T> last = list.removeLast();
-    list.add(ListGroupedEntry(last.item, ListEntryRole.linkedChild,
-        compositePk: last.compositePk, lastItem: true));
+  List<ListGroupedEntry<T>> under(String key) {
+    List<ListGroupedEntry<T>> rows = children[key] ?? [];
+    return [
+      for (int i = 0; i < rows.length; i++)
+        rows[i].role == ListEntryRole.linkedChild
+            ? rows[i]._with(lastItem: i == rows.length - 1)
+            : rows[i]
+    ];
   }
-  Set<String> moved = {
-    for (List<ListGroupedEntry<T>> list in children.values)
-      for (ListGroupedEntry<T> e in list) transactionOf(e.item).transactionPk
-  };
-  return [
-    for (ListGroupedEntry<T> e in entries)
-      if (!moved.contains(transactionOf(e.item).transactionPk)) ...[
-        e,
-        ...?children[transactionOf(e.item).transactionPk],
-      ],
-  ];
+
+  List<ListGroupedEntry<T>> out = [];
+  for (ListGroupedEntry<T> e in entries) {
+    String pk = transactionOf(e.item).transactionPk;
+    if (moved.contains(pk)) continue;
+    if (e.isCompositeRow) {
+      List<ListGroupedEntry<T>> linked = under(wholeCompositeKey(e.compositePk!));
+      out.add(e._with(linkedBelow: linked.isNotEmpty));
+      if (e.lastItem) out.addAll(linked);
+      continue;
+    }
+    out.add(e);
+    out.addAll(under(pk));
+    if (e.role == ListEntryRole.transferSecond) out.add(out.removeLast()._with(lastItem: true));
+  }
+  return out;
 }

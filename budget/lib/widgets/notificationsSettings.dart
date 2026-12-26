@@ -4,21 +4,20 @@ import 'dart:math';
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/struct/notificationPlans.dart';
 import 'package:budget/struct/notificationsGlobal.dart';
+import 'package:budget/struct/scheduledEntries.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
-import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/radioItems.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/transactionEntry/transactionLabel.dart';
 import 'package:budget/widgets/util/showTimePicker.dart';
-import 'package:drift/drift.dart' hide Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -237,7 +236,9 @@ class _UpcomingTransactionsNotificationsSettingsState
                 borderRadius: BorderRadiusDirectional.circular(
                     getPlatform() == PlatformOS.isIOS ? 10 : 15),
                 child: StreamBuilder<List<Transaction>>(
-                  stream: database.watchAllOverdueUpcomingTransactions(false),
+                  stream: database
+                      .watchAllOverdueUpcomingTransactions(false)
+                      .asyncMap((rows) => transactionsToRemind(database, rows)),
                   builder: (context, snapshot) {
                     if (snapshot.hasData) {
                       return Column(
@@ -250,26 +251,10 @@ class _UpcomingTransactionsNotificationsSettingsState
                               builder: (context, snapshot) {
                                 if (snapshot.hasData) {
                                   return SettingsContainerSwitch(
-                                    onLongPress: () {
-                                      pushRoute(
-                                        context,
-                                        AddTransactionPage(
-                                          transaction: transaction,
-                                          routesToPopAfterDelete:
-                                              RoutesToPopAfterDelete.One,
-                                        ),
-                                      );
-                                    },
-                                    onTap: () {
-                                      pushRoute(
-                                        context,
-                                        AddTransactionPage(
-                                          transaction: transaction,
-                                          routesToPopAfterDelete:
-                                              RoutesToPopAfterDelete.One,
-                                        ),
-                                      );
-                                    },
+                                    onLongPress: () => openStoredTransaction(
+                                        context, transaction),
+                                    onTap: () => openStoredTransaction(
+                                        context, transaction),
                                     icon: getTransactionTypeIcon(
                                         transaction.type),
                                     title: getTransactionLabelSync(
@@ -280,10 +265,8 @@ class _UpcomingTransactionsNotificationsSettingsState
                                         getWordedTime(
                                             null, transaction.dateCreated),
                                     onSwitched: (value) async {
-                                      await database.createOrUpdateTransaction(
-                                          transaction.copyWith(
-                                              upcomingTransactionNotification:
-                                                  Value(value)));
+                                      await setReminder(
+                                          database, transaction, value);
                                       await initializeNotificationsPlatform();
                                       await scheduleUpcomingTransactionsNotification(
                                           context);
@@ -433,10 +416,12 @@ const String _upcomingNotificationPayload = 'upcomingTransaction';
 // of them again when their shared values changed or Android lost an alarm.
 Future<bool> scheduleUpcomingTransactionsNotification(context) async {
   DateTime now = DateTime.now();
-  List<Transaction> upcomingTransactions =
-      await database.getAllUpcomingTransactions(
-    startDate: now.justDay(dayOffset: -1),
-    endDate: now.justDay(yearOffset: 1),
+  List<Transaction> upcomingTransactions = await transactionsToRemind(
+    database,
+    await database.getAllUpcomingTransactions(
+      startDate: now.justDay(dayOffset: -1),
+      endDate: now.justDay(yearOffset: 1),
+    ),
   );
   String title = 'notification-upcoming-transaction-title'.tr();
   List<PlannedNotification> wanted = [

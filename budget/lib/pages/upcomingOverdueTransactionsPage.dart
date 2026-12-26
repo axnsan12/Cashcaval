@@ -3,6 +3,9 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/subscriptionsPage.dart';
+import 'package:budget/struct/scheduledEntries.dart';
+import 'package:budget/widgets/scheduledEntryRow.dart';
+import 'package:budget/widgets/watchAllWallets.dart' show allCompositesOf;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/struct/settings.dart';
@@ -252,42 +255,37 @@ class UpcomingOverdueTransactionsState
                     ),
                   );
                 }
-                return SliverImplicitlyAnimatedList<Transaction>(
+                List<ScheduledEntry> entries =
+                    scheduledEntries(snapshot.data!, allCompositesOf(context));
+                return SliverImplicitlyAnimatedList<ScheduledEntry>(
                   spawnIsolate: false,
-                  items: snapshot.data!,
-                  areItemsTheSame: (a, b) => a.transactionPk == b.transactionPk,
+                  items: entries,
+                  areItemsTheSame: (a, b) =>
+                      a.first.transactionPk == b.first.transactionPk,
                   insertDuration: Duration(milliseconds: 500),
                   removeDuration: Duration(milliseconds: 500),
                   updateDuration: Duration(milliseconds: 500),
                   itemBuilder: (BuildContext context,
                       Animation<double> animation,
-                      Transaction item,
+                      ScheduledEntry item,
                       int index) {
                     return SizeFadeTransition(
                       sizeFraction: 0.7,
                       curve: Curves.easeInOut,
                       animation: animation,
                       child: Column(
-                        key: ValueKey(item.transactionPk),
+                        key: ValueKey(item.first.transactionPk),
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           HorizontalBreak(
                               padding: EdgeInsetsDirectional.only(
                                   top: 4, bottom: 6)),
-                          TransactionEntry(
-                            aboveWidget: UpcomingTransactionDateHeader(
-                              selectedType: selectedType,
-                              transaction: item,
-                            ),
-                            openPage: AddTransactionPage(
-                              transaction: item,
-                              routesToPopAfterDelete:
-                                  RoutesToPopAfterDelete.One,
-                            ),
-                            transaction: item,
+                          ScheduledEntryRow(
+                            entry: item,
+                            selectedType: selectedType,
                             listID: pageId,
                           ),
-                          if (index == (snapshot.data?.length ?? 0) - 1)
+                          if (index == entries.length - 1)
                             HorizontalBreak(
                                 padding: EdgeInsetsDirectional.only(
                                     top: 4, bottom: 6)),

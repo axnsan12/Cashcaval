@@ -189,17 +189,18 @@ class _TransactionEntriesState extends State<TransactionEntries> {
     String? itemPk = item.transaction.compositeFk != null
         ? item.transaction.transactionPk
         : composites.itemByLegPk[item.transaction.transactionPk]?.transactionPk;
-    bool transferLeg = grouped?.role == ListEntryRole.transferFirst ||
-        grouped?.role == ListEntryRole.transferSecond;
+    bool transferLeg = grouped?.isTransferRow ?? false;
     bool linkedChild = grouped?.role == ListEntryRole.linkedChild;
     Widget row = TransactionEntry(
       nestedUnderTarget: linkedChild,
+      namesItem: grouped?.namesItem ?? false,
+      transferFeeRow: grouped?.role == ListEntryRole.transferFee,
       customPadding: linkedChild
           ? const EdgeInsetsDirectional.only(
               start: 13 + compositeLeadingWidth, end: 13)
           : null,
       transferLegRow: transferLeg,
-      transferPairEnd: grouped?.role == ListEntryRole.transferSecond,
+      transferPairEnd: transferLeg && grouped!.lastItem,
       transferPartner: transferLeg ? grouped?.partner?.transaction : null,
       aboveWidget: grouped?.role == ListEntryRole.transferFirst
           ? TransferPairHeader(

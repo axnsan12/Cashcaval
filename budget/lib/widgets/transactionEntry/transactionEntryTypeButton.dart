@@ -11,6 +11,7 @@ import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/tappable.dart';
+import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/transactionLabel.dart';
 import 'package:easy_localization/src/public_ext.dart';
 import 'package:flutter/material.dart';
@@ -62,6 +63,53 @@ class TransactionEntryActionButton extends StatelessWidget {
             containerColor: containerColor,
             iconColor: iconColor,
             iconData: getTransactionLoanIcon(transaction),
+          ),
+      ],
+    );
+  }
+}
+
+/// Marks the action button of a repeating transaction with the number of occurrences that remain.
+class RepeatsLeftBadge extends StatelessWidget {
+  const RepeatsLeftBadge({
+    required this.transaction,
+    required this.padding,
+    required this.child,
+    super.key,
+  });
+  final Transaction transaction;
+  // The padding of the button.
+  final EdgeInsetsDirectional padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    int? numberRepeats = transactionRepeatsLeft(transaction);
+    return Stack(
+      clipBehavior: Clip.none,
+      alignment: AlignmentDirectional.bottomStart,
+      children: [
+        child,
+        if (numberRepeats != null)
+          PositionedDirectional(
+            bottom: -2,
+            start: -2,
+            child: IgnorePointer(
+              child: Container(
+                transform: Matrix4.translationValues(
+                    (padding.start - padding.end) / 2, 0, 0),
+                decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(100),
+                    color: Theme.of(context).colorScheme.secondary),
+                padding: EdgeInsetsDirectional.symmetric(
+                    vertical: 2, horizontal: 4),
+                child: TextFont(
+                  textColor: Theme.of(context).colorScheme.onSecondary,
+                  text: " ×" + numberRepeats.toString() + " ",
+                  fontSize: 10,
+                ),
+              ),
+            ),
           ),
       ],
     );

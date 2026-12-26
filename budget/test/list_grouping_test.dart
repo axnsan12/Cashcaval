@@ -12,6 +12,8 @@ Transaction row(
   int? order,
   String? paired,
   String? linkedTo,
+  String? linkedToWhole,
+  TransactionLinkType type = TransactionLinkType.refund,
   int second = 0,
 }) =>
     Transaction(
@@ -29,7 +31,8 @@ Transaction row(
       compositeOrder: order,
       pairedTransactionFk: paired,
       linkedTransactionFk: linkedTo,
-      linkType: linkedTo == null ? null : TransactionLinkType.refund,
+      linkedCompositeFk: linkedToWhole,
+      linkType: linkedTo == null && linkedToWhole == null ? null : type,
     );
 
 void main() {
@@ -90,7 +93,7 @@ void main() {
     expect(
         describe(groupListEntries(
             [inn, friends, row("z"), leg, out], (t) => t, composites)),
-        ["out:transferFirst", "in:transferSecond", "friends:single#", "z:single", "leg:single#"]);
+        ["out:transferFirst", "in:transferSecond!", "friends:single#", "z:single", "leg:single#"]);
   });
 
   test('without transfer grouping, transfers stay single and composites still group', () {
@@ -113,13 +116,62 @@ void main() {
         ["coffee:single", "shoes:single", "cash:linkedChild", "back:linkedChild!", "tea:single"]);
   });
 
-  test('a refund stays where it is without its purchase, or when the purchase is a grouped item',
-      () {
+  test('a refund stays where it is without its purchase', () {
     Transaction back = row("back", amount: 40, linkedTo: "shoes");
     expect(describe(groupListEntries([back, row("tea")], (t) => t, composites)),
         ["back:single", "tea:single"]);
+  });
+
+  test('what is linked to a receipt or to its items hangs under the items, before the leg', () {
     Transaction soapBack = row("soap-back", amount: 1, linkedTo: "soap");
-    expect(describe(groupListEntries([soapBack, milk, soap], (t) => t, composites)),
-        ["soap-back:single", "milk:compositeHeader", "soap:compositeItem!"]);
+    Transaction fee = row("fee", linkedToWhole: "r", type: TransactionLinkType.fee);
+    List<ListGroupedEntry<Transaction>> grouped = groupListEntries(
+        [soapBack, leg, milk, row("tea"), fee, soap, friends], (t) => t, composites);
+    expect(describe(grouped), [
+      "milk:compositeHeader",
+      "soap:compositeItem",
+      "friends:compositeItem!",
+      "soap-back:linkedChild",
+      "fee:linkedChild!",
+      "leg:compositeLeg#",
+      "tea:single",
+    ]);
+    expect([for (var e in grouped) if (e.namesItem) e.item.transactionPk], ["soap-back"]);
+    expect([for (var e in grouped) if (e.linkedBelow) e.item.transactionPk], ["milk", "soap", "friends"]);
+  });
+
+  test('what is linked to a whole receipt stays where it is when the list has only one item of it', () {
+    Transaction fee = row("fee", linkedToWhole: "r", type: TransactionLinkType.fee);
+    expect(describe(groupListEntries([fee, soap], (t) => t, composites)), ["fee:single", "soap:single#"]);
+  });
+
+  group('the fees of a transfer', () {
+    Transaction out = row("out", category: "0", paired: "in", second: 30);
+    Transaction inn = row("in", amount: 1, category: "0", wallet: "pending", second: 31);
+    Transaction outFee = row("out-fee", category: "fees", linkedTo: "out", type: TransactionLinkType.fee);
+    Transaction inFee = row("in-fee",
+        category: "fees", wallet: "pending", linkedTo: "in", type: TransactionLinkType.fee);
+
+    test('follow the amount of their side', () {
+      expect(
+          describe(groupListEntries(
+              [inFee, row("a"), inn, outFee, out, row("b")], (t) => t, composites)),
+          ["a:single", "out:transferFirst", "out-fee:transferFee", "in:transferSecond", "in-fee:transferFee!", "b:single"]);
+      expect(describe(groupListEntries([outFee, inn, out], (t) => t, composites)),
+          ["out:transferFirst", "out-fee:transferFee", "in:transferSecond!"]);
+    });
+
+    test('hang under their side when it stands alone', () {
+      expect(describe(groupListEntries([outFee, out], (t) => t, composites)),
+          ["out:single", "out-fee:linkedChild!"]);
+      expect(
+          describe(groupListEntries([inn, outFee, out], (t) => t, composites, groupTransfers: false)),
+          ["in:single", "out:single", "out-fee:linkedChild!"]);
+    });
+
+    test('stay where they are without their side', () {
+      expect(describe(groupListEntries([outFee, inn], (t) => t, composites)),
+          ["out-fee:single", "in:single"]);
+    });
   });
 }

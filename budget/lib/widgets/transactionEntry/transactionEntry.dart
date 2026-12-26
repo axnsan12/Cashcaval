@@ -30,6 +30,7 @@ import 'package:budget/colors.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'package:budget/widgets/transactionEntry/swipeToSelectTransactions.dart';
+import 'package:budget/widgets/transactionEntry/compositeRows.dart' show ChipLinePlaceholder;
 import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryNote.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
@@ -162,9 +163,16 @@ class TransactionEntry extends StatelessWidget {
     this.receiptChip,
     this.onOpen,
     this.nestedUnderTarget = false,
+    this.namesItem = false,
+    this.transferFeeRow = false,
   }) : super(key: key);
-  // Whether the row hangs under the transaction it is linked to, which then needs no chip.
+  // Whether the row hangs under the transaction it is linked to, which then needs no chip. The row has the
+  // layout of an item of a composite.
   final bool nestedUnderTarget;
+  // Whether a nested row shows the chip of its main transaction, because that is an item of the composite above.
+  final bool namesItem;
+  // Draws the row as a fee of a grouped transfer: a leg's row with the chip of the fee's category.
+  final bool transferFeeRow;
 
   final Widget openPage;
   final Transaction transaction;
@@ -421,8 +429,8 @@ class TransactionEntry extends StatelessWidget {
         categoryPk: useSubcategoryIcon
             ? subCategory!.categoryPk
             : transaction.categoryFk,
-        size: 27,
-        sizePadding: 20,
+        size: nestedUnderTarget ? 18 : 27,
+        sizePadding: nestedUnderTarget ? 12 : 20,
         margin: EdgeInsetsDirectional.zero,
         borderRadius: 100,
         onTap: onRowTap,
@@ -461,7 +469,7 @@ class TransactionEntry extends StatelessWidget {
           iconColor: iconColor,
           containerColor: containerColor,
           allowOpenIntoObjectiveLoanPage: allowOpenIntoObjectiveLoanPage,
-          compact: transferLegRow,
+          compact: transferLegRow || nestedUnderTarget,
         );
         if (highlightActionButton) {
           actionButton = BreathingWidget(
@@ -476,39 +484,15 @@ class TransactionEntry extends StatelessWidget {
               ? Container(child: actionButton)
               : actionButton,
         );
-        return Stack(
-            clipBehavior: Clip.none,
-            alignment: AlignmentDirectional.bottomStart,
-            children: [
-              actionButton,
-              PositionedDirectional(
-                bottom: -2,
-                start: -2,
-                child: IgnorePointer(
-                  child: Builder(builder: (context) {
-                    int? numberRepeats = transactionRepeatsLeft(transaction);
-                    if (numberRepeats == null) return SizedBox.shrink();
-                    return Container(
-                      transform: Matrix4.translationValues(
-                          (padding.start - padding.end) / 2, 0, 0),
-                      decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(100),
-                          color: Theme.of(context).colorScheme.secondary),
-                      padding: EdgeInsetsDirectional.symmetric(
-                          vertical: 2, horizontal: 4),
-                      child: TextFont(
-                        textColor: Theme.of(context).colorScheme.onSecondary,
-                        text: " ×" + numberRepeats.toString() + " ",
-                        fontSize: 10,
-                      ),
-                    );
-                  }),
-                ),
-              ),
-            ]);
+        return RepeatsLeftBadge(
+          transaction: transaction,
+          padding: padding,
+          child: actionButton,
+        );
       }
 
-      double fontSize = getIsFullScreen(context) == false ? 15.5 : 16.5;
+      double fontSize = (getIsFullScreen(context) == false ? 15.5 : 16.5) -
+          (nestedUnderTarget ? 1 : 0);
       Widget transactionLabel = TransactionLabel(
         fontSize: fontSize,
         transaction: transaction,
@@ -533,8 +517,9 @@ class TransactionEntry extends StatelessWidget {
         showExcludedBudgetTag: showExcludedBudgetTag,
         shrinkWrap: transferLegRow,
         receiptChip: receiptChip,
-        nestedUnderTarget: nestedUnderTarget,
-        layoutTypeOverride: layoutTypeOverride,
+        nestedUnderTarget: (nestedUnderTarget && !namesItem) || transferFeeRow,
+        categoryChip: transferFeeRow ? category : null,
+        layoutTypeOverride: nestedUnderTarget ? 0 : layoutTypeOverride,
       );
       Widget noteIcon = TransactionEntryNote(
         transaction: transaction,
@@ -582,9 +567,10 @@ class TransactionEntry extends StatelessWidget {
             amount,
           ],
         );
-      Widget finalTransactionContainer = (layoutTypeOverride ??
-                  appStateSettings["transactionEntryLayoutType"]) ==
-              1
+      Widget finalTransactionContainer = !nestedUnderTarget &&
+              (layoutTypeOverride ??
+                      appStateSettings["transactionEntryLayoutType"]) ==
+                  1
           ? Padding(
               padding: enableSelectionCheckmark
                   ? const EdgeInsetsDirectional.only(end: 5)
@@ -685,16 +671,16 @@ class TransactionEntry extends StatelessWidget {
                 children: [
                   transactionSelectionCheck,
                   categoryIcon,
-                  SizedBox(width: 5),
+                  SizedBox(width: nestedUnderTarget ? 4 : 5),
                   actionButton(
                     EdgeInsetsDirectional.only(
                       start: 3,
-                      top: transferLegRow ? 1 : 5.5,
-                      bottom: transferLegRow ? 1 : 5.5,
+                      top: transferLegRow || nestedUnderTarget ? 1 : 5.5,
+                      bottom: transferLegRow || nestedUnderTarget ? 1 : 5.5,
                       end: 0,
                     ),
                   ),
-                  SizedBox(width: 5),
+                  SizedBox(width: nestedUnderTarget ? 4 : 5),
                   Expanded(
                     child: transferLegRow
                         // The tags take their own width and leave at least a
@@ -733,12 +719,20 @@ class TransactionEntry extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              if (nestedUnderTarget) SizedBox(height: 3),
                               Padding(
                                 padding:
                                     const EdgeInsetsDirectional.only(start: 3),
                                 child: transactionLabel,
                               ),
-                              tags,
+                              // The line of chips keeps its room without a chip, as in the row of an item.
+                              if (nestedUnderTarget)
+                                Stack(
+                                  children: [const ChipLinePlaceholder(), tags],
+                                )
+                              else
+                                tags,
+                              if (nestedUnderTarget) SizedBox(height: 3),
                             ],
                           ),
                   ),

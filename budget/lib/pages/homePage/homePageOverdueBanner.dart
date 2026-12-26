@@ -2,10 +2,12 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/scheduledEntries.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/watchAllWallets.dart' show allCompositesOf;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
@@ -80,7 +82,8 @@ class HomePageOverdueBanner extends StatelessWidget {
     return StreamBuilder<List<Transaction>>(
       stream: database.watchAllOverdueUpcomingTransactions(true),
       builder: (context, snapshot) {
-        int count = snapshot.data?.length ?? 0;
+        int count =
+            scheduledEntries(snapshot.data ?? [], allCompositesOf(context)).length;
         return AnimatedSizeSwitcher(
           child: count == 0
               ? SizedBox.shrink(key: ValueKey(0))

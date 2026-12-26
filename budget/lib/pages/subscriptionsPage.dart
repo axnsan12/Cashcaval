@@ -3,6 +3,9 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/upcomingOverdueTransactionsPage.dart';
+import 'package:budget/struct/scheduledEntries.dart';
+import 'package:budget/widgets/scheduledEntryRow.dart';
+import 'package:budget/widgets/watchAllWallets.dart' show allCompositesOf;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
@@ -135,37 +138,30 @@ class SubscriptionsPageState extends State<SubscriptionsPage> {
                           ),
                           message: "no-subscription-transactions".tr()));
                 }
+                List<ScheduledEntry> entries =
+                    scheduledEntries(snapshot.data!, allCompositesOf(context));
                 return SliverList(
                   delegate: SliverChildBuilderDelegate(
                     (BuildContext context, int index) {
-                      Transaction transaction = snapshot.data![index];
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           HorizontalBreak(
                               padding: EdgeInsetsDirectional.only(
                                   top: 4, bottom: 6)),
-                          TransactionEntry(
-                            aboveWidget: UpcomingTransactionDateHeader(
-                              selectedType: selectedType,
-                              transaction: transaction,
-                            ),
-                            openPage: AddTransactionPage(
-                              transaction: transaction,
-                              routesToPopAfterDelete:
-                                  RoutesToPopAfterDelete.One,
-                            ),
-                            transaction: transaction,
+                          ScheduledEntryRow(
+                            entry: entries[index],
+                            selectedType: selectedType,
                             listID: pageId,
                           ),
-                          if (index == (snapshot.data?.length ?? 0) - 1)
+                          if (index == entries.length - 1)
                             HorizontalBreak(
                                 padding: EdgeInsetsDirectional.only(
                                     top: 4, bottom: 6)),
                         ],
                       );
                     },
-                    childCount: snapshot.data?.length,
+                    childCount: entries.length,
                   ),
                 );
               } else {
@@ -205,7 +201,8 @@ class UpcomingTransactionDateHeader extends StatelessWidget {
         Flexible(
           child: Padding(
             padding: const EdgeInsetsDirectional.only(bottom: 3, end: 5),
-            child: Row(
+            // The days go on a line of their own when large text leaves no room beside the date.
+            child: Wrap(
               children: [
                 TextFont(
                   text: getWordedDateShortMore(
@@ -214,26 +211,23 @@ class UpcomingTransactionDateHeader extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                   fontSize: 17,
                 ),
-                daysDifference != 0
-                    ? Flexible(
-                        child: TextFont(
-                          fontSize: 17,
-                          textColor: daysDifference > 0
-                              ? getColor(context, "unPaidOverdue")
-                              : getColor(context, "textLight"),
-                          text: " • " +
-                              daysDifference.abs().toString() +
-                              " " +
-                              (daysDifference.abs() == 1
-                                  ? "day".tr()
-                                  : "days".tr()) +
-                              (daysDifference > 0
-                                  ? " " + "overdue".tr().toLowerCase()
-                                  : ""),
-                          fontWeight: FontWeight.bold,
-                        ),
-                      )
-                    : SizedBox(),
+                if (daysDifference != 0)
+                  TextFont(
+                    fontSize: 17,
+                    textColor: daysDifference > 0
+                        ? getColor(context, "unPaidOverdue")
+                        : getColor(context, "textLight"),
+                    text: " • " +
+                        daysDifference.abs().toString() +
+                        " " +
+                        (daysDifference.abs() == 1
+                            ? "day".tr()
+                            : "days".tr()) +
+                        (daysDifference > 0
+                            ? " " + "overdue".tr().toLowerCase()
+                            : ""),
+                    fontWeight: FontWeight.bold,
+                  ),
               ],
             ),
           ),

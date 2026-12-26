@@ -7,7 +7,8 @@ import 'package:budget/struct/listGrouping.dart';
 import 'package:budget/struct/listenableSelector.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart' show TransactionCurrency;
-import 'package:budget/struct/transactionLinks.dart' show AllLinks, MoneyBack;
+import 'package:budget/struct/transactionLinks.dart'
+    show AllLinks, isFee, mainKeyOf, MoneyBack, wholeCompositeKey;
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/categoryIcon.dart';
@@ -18,6 +19,7 @@ import 'package:budget/widgets/transactionEntry/chipLine.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryTypeButton.dart';
 import 'package:budget/widgets/watchAllWallets.dart' show allLinksOf;
 import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
@@ -157,6 +159,7 @@ class CompositeListEntry extends StatelessWidget {
     this.useHorizontalPaddingConstrained = true,
     this.enableFutureTransactionsDivider = false,
     this.onHeaderTap,
+    this.aboveHeader,
     this.containerColor,
     super.key,
   });
@@ -173,6 +176,8 @@ class CompositeListEntry extends StatelessWidget {
   // Runs on a tap of the header outside selection. Without it, the tap expands or collapses the
   // items.
   final VoidCallback? onHeaderTap;
+  // Stands above the header, in its frame.
+  final Widget? aboveHeader;
   // The background of the rows; the list's row colour by default.
   final Color? containerColor;
 
@@ -214,6 +219,8 @@ class CompositeListEntry extends StatelessWidget {
                 mainCategoryPk:
                     composites.categoryByComposite[compositePk]?.categoryPk,
                 lastItem: entry.lastItem,
+                linkedBelow: entry.linkedBelow,
+                sharedMainKey: _sharedMainKey(entry.listedItems),
                 transferAccountName: Provider.of<AllWallets>(context)
                     .indexedByPk[composites.legAccountByItemPk[item
                         .transaction
@@ -247,6 +254,8 @@ class CompositeListEntry extends StatelessWidget {
                 itemCount: composites.itemCounts[compositePk] ?? listed.length,
                 fullTotal: composites.totalOf(compositePk),
                 expanded: expanded,
+                linkedBelow: entry.linkedBelow,
+                aboveWidget: aboveHeader,
                 selected: selected,
                 background: containerColor,
                 onTap: () {
@@ -391,6 +400,8 @@ class CompositeHeaderRow extends StatelessWidget {
     required this.fullTotal,
     required this.expanded,
     required this.onToggle,
+    this.linkedBelow = false,
+    this.aboveWidget,
     this.onTap,
     this.onLongPress,
     this.selected = false,
@@ -407,6 +418,9 @@ class CompositeHeaderRow extends StatelessWidget {
   final int itemCount;
   final double fullTotal;
   final bool expanded;
+  // Whether linked rows hang under the composite, so the connector starts at the icon without the items too.
+  final bool linkedBelow;
+  final Widget? aboveWidget;
   final VoidCallback onToggle;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -427,7 +441,7 @@ class CompositeHeaderRow extends StatelessWidget {
     // The amount widget formats and colours a transaction, so the header shows its total as one.
     Transaction totalRow = first.copyWith(
       amount: listedTotal,
-      income: listedTotal > 0,
+      income: isIncomeAsWhole(listedTotal, [for (var e in listedItems) e.transaction]),
       categoryFk: categories.firstOrNull?.categoryPk ?? first.categoryFk,
     );
     // What the listed items paid in another currency shows below their total.
@@ -440,6 +454,29 @@ class CompositeHeaderRow extends StatelessWidget {
       );
     }
     TransactionCategory icon = category ?? receiptWithoutCategory();
+    AllLinks links = allLinksOf(context);
+    MoneyBack? back = links.backByTarget[wholeCompositeKey(compositePk)];
+    Transaction? linkTarget =
+        _sharedMainKey(listedItems) == null ? null : links.targetOf(first);
+    // One circle pays the whole composite.
+    Widget? action = first.type == null
+        ? null
+        : RepeatsLeftBadge(
+            transaction: first,
+            padding: _actionPadding,
+            child: TransactionEntryActionButton(
+              key: const ValueKey("composite-pay"),
+              padding: _actionPadding,
+              transaction: first,
+              iconColor: dynamicPastel(
+                context,
+                Theme.of(context).colorScheme.primary,
+                amount: 0.3,
+              ),
+              containerColor: background,
+              allowOpenIntoObjectiveLoanPage: false,
+            ),
+          );
     double fontSize = getIsFullScreen(context) == false ? 15.5 : 16.5;
     Color light = getColor(context, "textLight");
     // The count chip is the toggle. Its padding makes the tap target taller than the chip, and the
@@ -488,6 +525,22 @@ class CompositeHeaderRow extends StatelessWidget {
             entry: CashcavalEntryRef(compositePk: compositePk),
           ),
         countChip,
+        if (linkTarget != null)
+          KeyedSubtree(
+            key: const ValueKey("composite-link-chip"),
+            child: TransactionTag(
+              color: getColor(context, "incomeAmount"),
+              name: linkChipName(linkTarget, name, fee: isFee(first)),
+            ),
+          ),
+        if (back != null && back.amount != 0)
+          KeyedSubtree(
+            key: const ValueKey("composite-back-chip"),
+            child: TransactionTag(
+              color: getColor(context, "incomeAmount"),
+              name: backChipName(wallets, back, account),
+            ),
+          ),
         if (partial)
           TransactionTag(
             color: Colors.grey,
@@ -557,7 +610,11 @@ class CompositeHeaderRow extends StatelessWidget {
           : BorderRadius.circular(12),
       onTap: onTap ?? onToggle,
       onLongPress: onLongPress,
-      child: IntrinsicHeight(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (aboveWidget != null) aboveWidget!,
+          IntrinsicHeight(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -566,7 +623,9 @@ class CompositeHeaderRow extends StatelessWidget {
               child: CustomPaint(
                 painter: _ConnectorPainter(
                   color: connectorColor(context),
-                  part: expanded ? _ConnectorPart.start : _ConnectorPart.none,
+                  part: expanded || linkedBelow
+                      ? _ConnectorPart.start
+                      : _ConnectorPart.none,
                 ),
                 child: Center(
                   child: CategoryIcon(
@@ -583,7 +642,12 @@ class CompositeHeaderRow extends StatelessWidget {
                 ),
               ),
             ),
-            SizedBox(width: 10),
+            SizedBox(width: action == null ? 10 : 5),
+            // The circle is level with the icon, which stands at the top.
+            if (action != null) ...[
+              Align(alignment: AlignmentDirectional.topCenter, child: action),
+              SizedBox(width: 5),
+            ],
             Expanded(
               child: Padding(
                 padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
@@ -628,8 +692,20 @@ class CompositeHeaderRow extends StatelessWidget {
           ],
         ),
       ),
+        ],
+      ),
     );
   }
+}
+
+const EdgeInsetsDirectional _actionPadding =
+    EdgeInsetsDirectional.only(start: 3, top: 5.5, bottom: 5.5);
+
+// The main transaction that every listed item is linked to, such as the purchase of an itemized refund. The header
+// names it, and the items don't repeat it.
+String? _sharedMainKey(List<TransactionWithCategory> items) {
+  String? key = mainKeyOf(items.first.transaction);
+  return items.every((e) => mainKeyOf(e.transaction) == key) ? key : null;
 }
 
 // The room of one line of chips, empty, for an item row without chips. Every item row then has the
@@ -659,6 +735,8 @@ class CompositeItemRow extends StatelessWidget {
     required this.category,
     required this.mainCategoryPk,
     required this.lastItem,
+    this.linkedBelow = false,
+    this.sharedMainKey,
     this.transferAccountName,
     this.onTap,
     this.onLongPress,
@@ -671,6 +749,10 @@ class CompositeItemRow extends StatelessWidget {
   final TransactionCategory? category;
   final String? mainCategoryPk;
   final bool lastItem;
+  // Whether linked rows hang under the last item, so the connector goes on.
+  final bool linkedBelow;
+  // The link that the header shows for all items.
+  final String? sharedMainKey;
   // For a transfer item, the other account's name.
   final String? transferAccountName;
   final VoidCallback? onTap;
@@ -682,7 +764,7 @@ class CompositeItemRow extends StatelessWidget {
   Widget build(BuildContext context) {
     bool transfer = item.categoryFk == balanceCorrectionCategoryPk;
     bool unnamed = item.name.trim() == "";
-    bool outgoing = item.amount <= 0;
+    bool outgoing = !item.income;
     String title = !unnamed
         ? item.name
         : transfer
@@ -695,7 +777,8 @@ class CompositeItemRow extends StatelessWidget {
     double fontSize = getIsFullScreen(context) == false ? 15.5 : 16.5;
     AllWallets wallets = Provider.of<AllWallets>(context);
     AllLinks links = allLinksOf(context);
-    Transaction? linkTarget = links.targets[item.linkedTransactionFk];
+    Transaction? linkTarget =
+        mainKeyOf(item) == sharedMainKey ? null : links.targetOf(item);
     MoneyBack? back = links.backByTarget[item.transactionPk];
     List<Widget> chips = [
       if (linkTarget != null)
@@ -703,7 +786,7 @@ class CompositeItemRow extends StatelessWidget {
           key: const ValueKey("item-link-chip"),
           child: TransactionTag(
             color: getColor(context, "incomeAmount"),
-            name: linkChipName(linkTarget, item.name),
+            name: linkChipName(linkTarget, item.name, fee: isFee(item)),
           ),
         ),
       if (back != null && back.amount != 0)
@@ -767,21 +850,27 @@ class CompositeItemRow extends StatelessWidget {
                 key: const ValueKey("composite-connector"),
                 painter: _ConnectorPainter(
                   color: connectorColor(context),
-                  part: lastItem ? _ConnectorPart.last : _ConnectorPart.middle,
+                  part: lastItem && !linkedBelow
+                      ? _ConnectorPart.last
+                      : _ConnectorPart.middle,
                 ),
               ),
             ),
+            // The height keeps the icon in the middle, where the connector ends. On its own it stands at the top.
             Center(
-              child: CategoryIcon(
-                cacheImage: true,
-                category: category,
-                categoryPk: item.categoryFk,
-                size: 18,
-                sizePadding: 12,
-                margin: EdgeInsetsDirectional.zero,
-                borderRadius: 100,
-                canEditByLongPress: false,
-                onTap: onTap,
+              child: SizedBox(
+                height: 30,
+                child: CategoryIcon(
+                  cacheImage: true,
+                  category: category,
+                  categoryPk: item.categoryFk,
+                  size: 18,
+                  sizePadding: 12,
+                  margin: EdgeInsetsDirectional.zero,
+                  borderRadius: 100,
+                  canEditByLongPress: false,
+                  onTap: onTap,
+                ),
               ),
             ),
             SizedBox(width: 8),
