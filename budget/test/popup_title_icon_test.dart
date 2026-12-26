@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/widget_harness.dart';
 
-// The icon beside a sheet's title, such as the seconds of a running AI request or the category of a limit. On a
-// wide screen the sheet has a close button in the same corner.
+// The icon beside a sheet's title, such as the category of a limit. On a wide screen the sheet has a close button
+// in the same corner.
 
 const Key iconKey = ValueKey("icon");
 
@@ -18,6 +18,7 @@ void main() {
     required double width,
     double textScale = 1,
     TextDirection direction = TextDirection.ltr,
+    bool hideCloseButton = false,
   }) async {
     tester.view.physicalSize = Size(width, 800);
     tester.view.devicePixelRatio = 1;
@@ -33,6 +34,7 @@ void main() {
             width: width < 500 ? width : 500,
             child: PopupFramework(
               title: "Reading Receipt",
+              hideCloseButton: hideCloseButton,
               icon: const SizedBox(key: iconKey, width: 35, height: 35),
               child: const SizedBox(height: 50, width: double.infinity),
             ),
@@ -58,6 +60,12 @@ void main() {
   testWidgets('leaves room for the close button from right to left', (tester) async {
     await show(tester, width: 1280, direction: TextDirection.rtl);
     expect(tester.getRect(icon).left, greaterThanOrEqualTo(tester.getRect(close).right));
+  });
+
+  testWidgets('ends with the content when the close button is hidden', (tester) async {
+    await show(tester, width: 1280, hideCloseButton: true);
+    expect(close, findsNothing);
+    expect(tester.getRect(icon).right, 1280 / 2 + 500 / 2 - 18);
   });
 
   testWidgets('ends with the content on a phone, which has no close button', (tester) async {

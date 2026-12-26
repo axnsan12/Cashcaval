@@ -513,6 +513,8 @@ class _AskAiSheetState extends State<AskAiSheet> {
     if (asking) {
       return PopupFramework(
         title: widget.askingTitle,
+        // It would drop what the user picked. Cancel brings the sheet back with it.
+        hideCloseButton: true,
         icon: seconds >= aiCountAfter.inSeconds
             ? Padding(
                 key: const ValueKey("gemini-elapsed"),

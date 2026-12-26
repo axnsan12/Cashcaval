@@ -19,6 +19,7 @@ class PopupFramework extends StatelessWidget {
     this.aboveTitleSpace = true,
     this.bottomSafeAreaExtraPadding = true,
     this.showCloseButton = false,
+    this.hideCloseButton = false,
     this.icon,
     this.outsideExtraWidget,
     this.titleAction,
@@ -33,6 +34,8 @@ class PopupFramework extends StatelessWidget {
   final bool aboveTitleSpace;
   final bool bottomSafeAreaExtraPadding;
   final bool showCloseButton;
+  // Leaves out the close button that a sheet has on a wide screen, for a sheet that must not be closed yet.
+  final bool hideCloseButton;
   // Stands beside the title, at the end of its line, or on iOS at the start.
   final Widget? icon;
   final Widget? outsideExtraWidget;
@@ -47,7 +50,7 @@ class PopupFramework extends StatelessWidget {
   static const double _sidePadding = 18;
 
   bool hasCloseButton(BuildContext context) =>
-      getIsFullScreen(context) || showCloseButton;
+      !hideCloseButton && (getIsFullScreen(context) || showCloseButton);
 
   // The buttons at the end of the title's line.
   Widget titleButtons(BuildContext context) => Row(
@@ -226,9 +229,7 @@ class PopupFramework extends StatelessWidget {
             children: [
               if (outsideExtraWidget != null)
                 Transform.translate(
-                  offset: Offset(
-                      (getIsFullScreen(context) || showCloseButton) ? 20 : 0,
-                      0),
+                  offset: Offset(hasCloseButton(context) ? 20 : 0, 0),
                   child: outsideExtraWidget!,
                 ),
               if (hasCloseButton(context) && titleAction == null)

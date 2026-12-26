@@ -722,7 +722,7 @@ void main() {
       });
     }
 
-    testWidgets('the elapsed seconds stay clear of the close button on a wide screen', (tester) async {
+    testWidgets('Cancel is the only way out while a request runs on a wide screen', (tester) async {
       tester.view.physicalSize = Size(1280, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -730,12 +730,19 @@ void main() {
       Completer<Object?> pending = Completer();
       answer = (_, __) => pending.future;
       await runSheet(tester, sheet(), act: () async {
+        // The close button that every sheet has on a wide screen.
+        expect(find.byType(IconButton), findsOneWidget);
         await tester.tap(find.text("Agree and Send"));
         await tester.pump(const Duration(seconds: 119));
         await tester.pump();
+        expect(find.byType(IconButton), findsNothing);
         expect(tester.getRect(find.text("119\u00A0s")).right,
-            lessThanOrEqualTo(tester.getRect(find.byType(IconButton)).left));
-        pending.complete("answer");
+            closeTo(tester.getRect(find.byType(LinearProgressIndicator)).right, 1));
+        await tester.tap(find.text("Cancel"));
+        await tester.pumpAndSettle();
+        expect(find.text("Send"), findsOneWidget);
+        expect(find.byType(IconButton), findsOneWidget);
+        await tester.tap(find.byType(IconButton));
       });
     });
 
