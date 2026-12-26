@@ -1033,6 +1033,154 @@ void main() {
     await b.db.close();
   });
 
+  group('the two sides of a transfer', () {
+    Future<void> insert(Device d, String pk, double amount, String wallet,
+            {String? names, DateTime? modified, int second = 0}) =>
+        d.db.into(d.db.transactions).insert(
+              TransactionsCompanion.insert(
+                transactionPk: Value(pk),
+                name: pk,
+                amount: amount,
+                note: "",
+                categoryFk: "0",
+                walletFk: Value(wallet),
+                income: Value(amount > 0),
+                pairedTransactionFk: Value(names),
+                dateCreated: Value(DateTime(2026, 1, 1, 8, 0, second + (amount > 0 ? 31 : 30))),
+                originalDateDue: Value(at(0)),
+                dateTimeModified: Value(modified ?? at(1)),
+              ),
+              mode: InsertMode.insertOrReplace,
+            );
+
+    Future<Map<String, String?>> linksOf(Device d) async => {
+          for (Transaction t in await d.db.select(d.db.transactions).get())
+            t.transactionPk: t.pairedTransactionFk,
+        };
+
+    Future<void> prepare(List<Device> devices) async {
+      for (Device d in devices) {
+        for (String wallet in ["card", "cash", "trip"]) {
+          await d.db.into(d.db.wallets).insert(WalletsCompanion.insert(
+              walletPk: Value(wallet), name: wallet, order: 0, dateTimeModified: Value(at(0))));
+        }
+        await d.db.into(d.db.categories).insert(CategoriesCompanion.insert(
+            categoryPk: Value("0"), name: "Balance Correction", order: 0,
+            dateTimeModified: Value(at(0))));
+      }
+    }
+
+    // Syncs the devices in turn until one round uploads nothing, and returns the number of rounds with an upload.
+    Future<int> settleSync(List<Device> devices) async {
+      for (int round = 0; ; round++) {
+        bool uploaded = false;
+        for (Device d in devices) {
+          uploaded = (await d.sync(remote, clock: clock)).uploaded || uploaded;
+        }
+        if (!uploaded) return round;
+        expect(round, lessThan(3), reason: "the devices keep answering each other");
+      }
+    }
+
+    test('stay one to one when two devices link the same row', () async {
+      Device a = Device("a", folder);
+      Device b = Device("b", folder);
+      await prepare([a, b]);
+      await insert(a, "in", 100, "cash");
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+      await insert(a, "out-a", -100, "card", names: "in");
+      await insert(b, "out-b", -40, "trip", names: "in");
+      expect(await settleSync([a, b]), lessThanOrEqualTo(2));
+      for (Device d in [a, b]) {
+        expect(await linksOf(d), {"in": null, "out-a": "in", "out-b": null}, reason: d.name);
+      }
+      await a.db.close();
+      await b.db.close();
+    });
+
+    test('lose the link on every device when one side is deleted, and keep a change of the other', () async {
+      Device a = Device("a", folder);
+      Device b = Device("b", folder);
+      await prepare([a, b]);
+      await insert(a, "in", 100, "cash");
+      await insert(a, "out", -100, "card", names: "in");
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+      await insert(b, "out", -90, "card", names: "in", modified: at(5));
+      await a.deleteTransaction("in");
+      expect(await linksOf(a), {"out": null});
+      expect(await settleSync([a, b]), lessThanOrEqualTo(2));
+      for (Device d in [a, b]) {
+        expect(await linksOf(d), {"out": null}, reason: d.name);
+        expect((await d.db.getTransactionFromPk("out")).amount, -90, reason: d.name);
+      }
+      await a.db.close();
+      await b.db.close();
+    });
+
+    // Two devices that upgraded with different rows linked "both" to a row that only they had.
+    for (bool bothIsNamed in [false, true]) {
+      test('stay one to one when two upgrades link different rows, '
+          '${bothIsNamed ? "to the same one" : "from the same one"}', () async {
+        for (String name in ["a", "b"]) {
+          await databaseWithTransfers('${folder.path}/$name.sqlite', modified: at(1), rows: [
+            bothIsNamed ? ("both", 900, "cash", 1, null) : ("both", -900, "cash", 0, null),
+            bothIsNamed ? ("only-$name", -900, "card", 0, null) : ("only-$name", 900, "card", 1, null),
+          ]);
+        }
+        Device a = Device("a", folder);
+        Device b = Device("b", folder);
+        for (Device d in [a, b]) {
+          expect((await linksOf(d)).values.nonNulls, hasLength(1), reason: d.name);
+        }
+        expect(await settleSync([a, b]), lessThanOrEqualTo(2));
+        Map<String, String?> links = await linksOf(a);
+        expect(links.values.nonNulls, hasLength(1));
+        expect(links, hasLength(3));
+        expect(await linksOf(b), links);
+        await a.db.close();
+        await b.db.close();
+      });
+    }
+
+    test('get the same links on two devices that upgrade, also with different rows', () async {
+      // Each device has the same old transfers. The second one also holds a correction that it never synced, so the
+      // sides of one transfer have two candidates there.
+      Future<File> oldFile(String name, {bool withAnother = false}) => databaseWithTransfers(
+            '${folder.path}/$name.sqlite',
+            modified: at(1),
+            rows: [
+              ("rent-out", -900, "card", 0, null),
+              ("rent-in", 900, "cash", 1, null),
+              ("trip-out", -50, "card", 3600, null),
+              ("trip-in", 50, "cash", 3601, null),
+              if (withAnother) ("trip-too", 50, "trip", 3601, null),
+            ],
+          );
+      await oldFile("a");
+      await oldFile("b", withAnother: true);
+      File shared = await oldFile("old-upload");
+      await remote.shared.upload(sharedDatabaseName, "", shared.readAsBytesSync());
+      Device a = Device("a", folder);
+      Device b = Device("b", folder);
+      expect((await linksOf(a))["trip-out"], "trip-in");
+      expect((await linksOf(b))["trip-out"], isNull);
+      expect(await settleSync([a, b]), lessThanOrEqualTo(2));
+      for (Device d in [a, b]) {
+        expect(await linksOf(d), {
+          "rent-out": "rent-in",
+          "rent-in": null,
+          "trip-out": "trip-in",
+          "trip-in": null,
+          "trip-too": null,
+        }, reason: d.name);
+      }
+      await a.db.close();
+      await b.db.close();
+    });
+  });
+
   group("an open list", () {
     late Device a, b;
     late ExternalAccount account;

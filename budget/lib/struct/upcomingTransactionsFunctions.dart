@@ -79,10 +79,12 @@ Future<SnackbarMessage?> _seriesEnd(
   );
 }
 
-/// Adds the occurrence that follows [transaction] and returns the snackbar that tells its date.
+/// Adds the occurrence that follows [transaction] and returns the snackbar that tells its date. For a
+/// side of a transfer, [pairedTransactionFk] is the next occurrence of the other side, or null when
+/// that one holds the link or doesn't exist.
 Future<SnackbarMessage> _addNextOccurrence(
     BuildContext context, Transaction transaction,
-    {String? closelyRelatedPairedTransactionFk}) async {
+    {String? pairedTransactionFk}) async {
   DateTime newDate = _nextOccurrenceDate(transaction);
   Transaction newTransaction = transaction.copyWith(
     paid: false,
@@ -95,9 +97,7 @@ Future<SnackbarMessage> _addNextOccurrence(
       date: newDate,
       repeatDay: repeatDayOn(transaction.dateCreated, transaction.repeatDay),
     )),
-    pairedTransactionFk: closelyRelatedPairedTransactionFk != null
-        ? Value(updatePredictableKey(closelyRelatedPairedTransactionFk))
-        : Value(null),
+    pairedTransactionFk: Value(pairedTransactionFk),
   );
   await database.createOrUpdateTransaction(insert: false, newTransaction);
   // The next instance keeps the tags and the people of the instance it copies.
@@ -486,9 +486,14 @@ Future<Transaction?> _otherLegOf(Transaction transaction) async =>
             .getCloselyRelatedBalanceCorrectionTransaction(transaction)
         : null;
 
-bool _areLinked(Transaction a, Transaction b) =>
-    a.pairedTransactionFk == b.transactionPk ||
-    b.pairedTransactionFk == a.transactionPk;
+/// Returns the key of the next occurrence of [leg] when it exists and is in no pair yet, or null.
+Future<String?> _unpairedNextOccurrence(Transaction leg) async {
+  Transaction? next = await database
+      .tryGetTransactionFromPk(updatePredictableKey(leg.transactionPk));
+  return next != null && await database.canTakePartner(next)
+      ? next.transactionPk
+      : null;
+}
 
 /// Replaces [transaction] and [otherLeg], the other leg when it is a transfer, with what [finish]
 /// makes of them, and adds their next occurrences. [finish] gets a leg, and for the other leg also
@@ -530,13 +535,7 @@ Future<OccurrencePayment> _finishOccurrence(
     ].where(_needsNextOccurrence).toList();
     if (repeating.isEmpty) return null;
 
-    // A leg that only shares the time and was paid before may belong to another transfer.
-    List<Transaction> legs = [
-      transaction,
-      if (otherLeg != null &&
-          (_areLinked(transaction, otherLeg) || !_isFinished(otherLeg)))
-        otherLeg,
-    ];
+    List<Transaction> legs = [transaction, if (otherLeg != null) otherLeg];
     SnackbarMessage? end;
     for (Transaction leg in legs) {
       // A goal or loan counts the rows that were just written, and the ones that were paid before.
@@ -550,15 +549,19 @@ Future<OccurrencePayment> _finishOccurrence(
       return end;
     }
 
+    // The next occurrences form a pair as soon as both exist. When only one is added now, it names the
+    // one that is there already, and stays alone until the other leg gets its own.
+    String? paired = otherLeg == null
+        ? null
+        : repeating.length == 2
+            ? updatePredictableKey(otherLeg.transactionPk)
+            : await _unpairedNextOccurrence(
+                repeating.single == transaction ? otherLeg : transaction);
     SnackbarMessage? next;
     for (Transaction leg in repeating) {
       added.add(updatePredictableKey(leg.transactionPk));
       SnackbarMessage message = await _addNextOccurrence(context, leg,
-          closelyRelatedPairedTransactionFk: leg == transaction &&
-                  (otherFinished != null ||
-                      transaction.pairedTransactionFk == otherLeg?.transactionPk)
-              ? otherLeg?.transactionPk
-              : null);
+          pairedTransactionFk: leg == repeating.first ? paired : null);
       next ??= message;
     }
     return next;
@@ -868,8 +871,6 @@ Future<bool> markSubscriptionsAsPaid(BuildContext context,
       Transaction transaction = due.remove(due.keys.first)!;
       Transaction? otherLeg = await _otherLegOf(transaction);
       bool bothDue = due.remove(otherLeg?.transactionPk) != null;
-      if (otherLeg != null && !bothDue && !_areLinked(transaction, otherLeg))
-        otherLeg = null;
       // The leg that names the other one gets a next occurrence that does the same.
       if (bothDue && otherLeg?.pairedTransactionFk == transaction.transactionPk)
         (transaction, otherLeg) = (otherLeg!, transaction);

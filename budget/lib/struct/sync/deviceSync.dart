@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:budget/database/rowVersions.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/database/transferLinks.dart';
 import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/external/externalImporter.dart';
@@ -190,10 +191,11 @@ class _Run {
       if (sync.takeSettings != null && _settingsJSON != null) await sync.takeSettings!(_settingsJSON!);
 
       // Another device may have changed one item of a composite alone, deleted a purchase that this device linked a
-      // refund to, imported rows of purchases that this device's sources saw too, or deleted a budget whose past
-      // periods this device changed. The repairs restore the rules and merge the external transactions. Their changes
-      // go up with the rest.
+      // refund to, linked one side of a transfer that this device linked to another row, imported rows of purchases that
+      // this device's sources saw too, or deleted a budget whose past periods this device changed. The repairs restore
+      // the rules and merge the external transactions. Their changes go up with the rest.
       await repairComposites(local);
+      await repairTransferLinks(local);
       await repairLinks(local);
       await repairExternalAccounts(local);
       await repairBudgetSpans(local);

@@ -185,9 +185,9 @@ What stays as it is:
   back: its older rows are gone on some devices, so they go on all of them. Without the tombstones, a device that knows
   only the newer version of the account would keep its rows.
 - `SyncChoice`, for columns that an older version doesn't know.
-- `repairComposites`, `repairLinks` and `repairExternalAccounts` after each merge. Two devices can now
-  repair the same data at the same time. They write the same content, and one more sync settles the
-  versions.
+- `repairComposites`, `repairTransferLinks`, `repairLinks` and `repairExternalAccounts` after each merge. Two
+  devices can now repair the same data at the same time. They write the same content, and one more sync
+  settles the versions.
 - The safety snapshot before a merge that deletes 20 or more rows.
 
 ### 5.3 The files

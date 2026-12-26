@@ -45,14 +45,14 @@ void main() {
     );
   });
 
-  test('pairs unlinked legs one second apart', () {
+  test('keeps two corrections of the same time apart without a link', () {
     DateTime t = DateTime(2026, 12, 14, 9);
     expect(
       group([
         tx("a", date: t),
         tx("b", income: true, date: t.add(Duration(seconds: 1))),
       ]),
-      [("a", TransferRole.first), ("b", TransferRole.second)],
+      [("a", TransferRole.single), ("b", TransferRole.single)],
     );
   });
 
@@ -63,18 +63,18 @@ void main() {
 
   test('does not pair two legs in the same direction', () {
     expect(
-      group([tx("a"), tx("b")]),
+      group([tx("a", paired: "b"), tx("b")]),
       [("a", TransferRole.single), ("b", TransferRole.single)],
     );
   });
 
-  test('does not pair legs far apart in time', () {
+  test('pairs linked legs far apart in time', () {
     expect(
       group([
-        tx("a", date: DateTime(2026, 12, 14, 9)),
+        tx("a", date: DateTime(2026, 12, 14, 9), paired: "b"),
         tx("b", income: true, date: DateTime(2026, 12, 14, 12)),
       ]),
-      [("a", TransferRole.single), ("b", TransferRole.single)],
+      [("a", TransferRole.first), ("b", TransferRole.second)],
     );
   });
 

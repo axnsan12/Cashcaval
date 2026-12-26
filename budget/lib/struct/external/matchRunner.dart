@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/database/transferLinks.dart' show transferSideKeys;
 import 'package:budget/struct/databaseGlobal.dart' show database;
 import 'package:budget/struct/external/cleanSlates.dart';
 import 'package:budget/struct/external/entryCallbacks.dart';
@@ -22,34 +23,6 @@ import 'package:flutter/foundation.dart' show compute;
 const int matchingIsolateThreshold = 400;
 
 DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
-
-// Returns the keys of the balance correction transactions in `rows` that are legs of a transfer:
-// one names the other in pairedTransactionFk, or two of opposite directions in different accounts
-// lie at most one second apart. `others` are further balance corrections the pairs may use.
-Set<String> transferLegKeys(List<Transaction> rows, List<Transaction> others) {
-  List<Transaction> all = [...rows, ...others];
-  Set<String> pointedAt = {
-    for (Transaction t in all)
-      if (t.pairedTransactionFk != null) t.pairedTransactionFk!,
-  };
-  Set<String> legs = {};
-  for (Transaction t in rows) {
-    if (t.pairedTransactionFk != null || pointedAt.contains(t.transactionPk)) {
-      legs.add(t.transactionPk);
-      continue;
-    }
-    for (Transaction o in all) {
-      if (o.transactionPk == t.transactionPk || o.walletFk == t.walletFk || o.income == t.income) {
-        continue;
-      }
-      if (o.dateCreated.difference(t.dateCreated).inMilliseconds.abs() <= 1000) {
-        legs.add(t.transactionPk);
-        break;
-      }
-    }
-  }
-  return legs;
-}
 
 // The entry keys that some external transaction links, through a decision or an automatic match,
 // in any account.
@@ -236,13 +209,8 @@ Future<MatchInput?> loadMatchInput(
             t.dateCreated.isBiggerOrEqualValue(from) &
             t.dateCreated.isSmallerThanValue(to)))
       .get();
-  // Two clean slates set in the same minute would look like the two legs of a transfer.
-  List<Transaction> corrections = [
-    for (Transaction t in qualifying)
-      if (t.categoryFk == "0" && !isSlateCorrection(t.transactionPk)) t,
-  ];
-  Set<String> legKeys = transferLegKeys(corrections, const []);
-  List<MatchEntry> allEntries = await matchEntriesOf(db, qualifying, legKeys: legKeys);
+  List<MatchEntry> allEntries =
+      await matchEntriesOf(db, qualifying, legKeys: await transferSideKeys(db));
   Map<String, String> currencyOfWallet = {
     for (TransactionWallet w in await db.getAllWallets()) w.walletPk: w.currency ?? "",
   };

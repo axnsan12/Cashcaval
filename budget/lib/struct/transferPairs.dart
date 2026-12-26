@@ -26,9 +26,8 @@ class TransferGroupedItem<T> {
 /// position of whichever leg came first.
 ///
 /// Two Balance Correction transactions (category "0") with opposite directions
-/// form a pair when one names the other in `pairedTransactionFk`. Legs without
-/// that link pair up when they share the type and lie at most one second
-/// apart. A leg whose partner is missing from the list stays a single row.
+/// form a pair when one names the other in `pairedTransactionFk`. A leg whose
+/// partner is missing from the list stays a single row.
 List<TransferGroupedItem<T>> groupTransferPairs<T>(
   List<T> day,
   Transaction Function(T item) transactionOf,
@@ -54,29 +53,6 @@ List<TransferGroupedItem<T>> groupTransferPairs<T>(
     if (j != null && canPair(i, j)) {
       partnerOf[i] = j;
       partnerOf[j] = i;
-    }
-  }
-
-  for (int i = 0; i < day.length; i++) {
-    if (partnerOf[i] != null || transactionOf(day[i]).categoryFk != "0") {
-      continue;
-    }
-    Transaction ti = transactionOf(day[i]);
-    int? best;
-    int bestGap = 1001;
-    for (int j = 0; j < day.length; j++) {
-      if (!canPair(i, j)) continue;
-      Transaction tj = transactionOf(day[j]);
-      if (tj.type != ti.type) continue;
-      int gap = tj.dateCreated.difference(ti.dateCreated).inMilliseconds.abs();
-      if (gap <= 1000 && gap < bestGap) {
-        best = j;
-        bestGap = gap;
-      }
-    }
-    if (best != null) {
-      partnerOf[i] = best;
-      partnerOf[best] = i;
     }
   }
 

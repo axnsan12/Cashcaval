@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
+import 'package:budget/database/transferLinks.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/transactionLinks.dart';
@@ -1087,6 +1088,9 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
       List<(String, LinkCsvCells)> linkRows = [];
       // Cashcaval: the key and note of each row that names a tag or a person (TP-31).
       List<(String, String)> noteRows = [];
+      // Cashcaval: the keys of the balance corrections. The file holds no link between the two sides of a
+      // transfer, so their times pair them after the insert.
+      Set<String> correctionRows = {};
 
       int headersIndex = csvHeaderRowIndex(fileContents);
       int firstEntryIndex = csvFirstEntryRowIndex(fileContents, headersIndex);
@@ -1137,8 +1141,13 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
         String importedNote = transactionAndTitle.transaction.note;
         bool linksNote = widget.noteLabels != null &&
             widget.noteLabels!.labelsIn(importedNote).isNotEmpty;
-        if (compositeCells != null || linkCells != null || linksNote) {
+        bool isCorrection = transactionAndTitle.transaction.categoryFk == "0";
+        if (compositeCells != null ||
+            linkCells != null ||
+            linksNote ||
+            isCorrection) {
           String pk = uuid.v4();
+          if (isCorrection) correctionRows.add(pk);
           if (linksNote) noteRows.add((pk, importedNote));
           if (compositeCells != null) compositeRows.add((pk, compositeCells));
           if (linkCells != null) linkRows.add((pk, linkCells));
@@ -1171,6 +1180,9 @@ class _ImportingEntriesPopupState extends State<ImportingEntriesPopup> {
       await database.createBatchTransactionsOnly(transactionsInserting);
       if (compositeRows.isNotEmpty) {
         await rebuildCompositesFromCsv(database, compositeRows);
+      }
+      if (correctionRows.isNotEmpty) {
+        await linkTransfersByTime(database, among: correctionRows);
       }
       if (linkRows.any((row) => row.$2.linkedToId != null)) {
         await restoreLinksFromCsv(database, linkRows);

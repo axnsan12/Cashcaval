@@ -2392,9 +2392,10 @@ For external account A, linked to wallet W:
     while open). `skip_paid` doesn't count: Cashew sets it on every ordinary transaction, and a
     skipped scheduled entry is unpaid anyway. Pending entries are separate, below;
   - dated between the clean slate minus 12 days and tomorrow;
-  - not a balance correction, unless it is a transfer leg (`paired_transaction_fk` set). The legs of
-    a plain transfer, a transfer item inside a composite, and the paired leg that another account's
-    transfer item keeps in W all count, so settle-ups and friends' shares can be matched;
+  - not a balance correction, unless it is a transfer leg: `paired_transaction_fk` links it with another
+    balance correction, from either side (`transferSideKeys`). The legs of a plain transfer, a transfer
+    item inside a composite, and the paired leg that another account's transfer item keeps in W all
+    count, so settle-ups and friends' shares can be matched;
   - in an entry that no other external transaction links (§7.4.4), except inside a group.
 - **Pending entries**: the upcoming, subscription and repetitive transactions of W that are neither paid
   nor skipped, by due date, from the clean slate minus 12 days to 7 days after the newest external
@@ -3138,9 +3139,10 @@ and change of a transaction. The run writes a correction only when its amount ch
 and deletes one that comes to 0. The run that this write starts finds nothing to change, and devices with the
 same data come to the same amounts.
 
-**What must know about it.** The engine leaves balance corrections out already, unless they look like the two
-legs of a transfer: opposite signs in two accounts, at most a second apart. Two clean slates set in the same
-minute can look like that, so the search for transfer legs skips the keys that start with `correction-`.
+**What must know about it.** The engine leaves balance corrections out already, unless `paired_transaction_fk`
+links two of them as the legs of a transfer. The correction of a clean slate never has that link. Two clean
+slates set in the same minute can look like an old transfer without a link, so the search for those
+(`linkTransfersByTime`) skips the keys that start with `correction-`.
 
 #### 7.9.6 Deleting rows
 

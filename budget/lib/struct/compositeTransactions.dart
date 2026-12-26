@@ -1481,6 +1481,7 @@ Future<void> restoreDeletedTransaction(FinanceDatabase db, Transaction t) async 
   if (t.transactionPk == unsavedTransactionPk) {
     t = t.copyWith(transactionPk: uuid.v4());
   }
+  if (t.compositeFk == null) t = await db.freeTransferLink(t);
   String? legPk = t.pairedTransactionFk;
   Transaction? leg = legPk == null ? null : await db.tryGetTransactionFromPk(legPk);
   Transaction? deletedLeg = legPk == null || leg != null || t.compositeFk == null

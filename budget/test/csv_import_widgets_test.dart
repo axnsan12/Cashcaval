@@ -5,7 +5,7 @@ import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/widgets/exportExternalTools.dart';
 import 'package:budget/widgets/importCSV.dart';
 import 'package:budget/widgets/importCSVDateFormat.dart';
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart' show driftRuntimeOptions, Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -72,21 +72,24 @@ void main() {
     Future<int?> runImport(
       WidgetTester tester, {
       required String userPattern,
+      List<List<String>> rows = templateRows,
+      Map<String, Map<String, dynamic>>? columns,
+      AllWallets? wallets,
     }) async {
       int? errors;
       CsvDateFormatGuess? guess = guessCsvDateFormat([
-        for (List<String> row in templateRows.skip(1)) row[0],
+        for (List<String> row in rows.skip(1)) row[0],
       ]);
       await tester.pumpWidget(
         Provider<AllWallets>.value(
-          value: AllWallets(list: [], indexedByPk: {}),
+          value: wallets ?? AllWallets(list: [], indexedByPk: {}),
           child: cashcavalTestApp(
             ImportingEntriesPopup(
-              assignedColumns: templateColumns(),
+              assignedColumns: columns ?? templateColumns(),
               dateFormat: userPattern,
               dateGuess: guess,
               dateLocale: "en",
-              fileContents: templateRows,
+              fileContents: rows,
               next: (numberOfErrors) => errors = numberOfErrors,
             ),
           ),
@@ -116,6 +119,53 @@ void main() {
       );
       await tester.pumpWidget(Container());
       await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('links the two sides of a transfer, and no other corrections', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        for (String wallet in ["Card", "Cash"]) {
+          await db.into(db.wallets).insert(WalletsCompanion.insert(
+              walletPk: Value(wallet), name: wallet, order: 0, currency: Value("ron")));
+        }
+        await db.into(db.categories).insert(CategoriesCompanion.insert(
+            categoryPk: Value("0"), name: "Balance Correction", order: 0));
+        // A correction that was there before the import, in the same minute.
+        await db.into(db.transactions).insert(TransactionsCompanion.insert(
+            transactionPk: Value("before"),
+            name: "Before",
+            amount: -500,
+            note: "",
+            categoryFk: "0",
+            walletFk: Value("Card"),
+            dateCreated: Value(DateTime(2026, 12, 14, 10, 0, 30))));
+      });
+      List<String> row(String date, String amount, String account) =>
+          [date, amount, "Balance Correction", "$account $amount", "", account];
+      int? errors = await runImport(
+        tester,
+        userPattern: "",
+        rows: [
+          templateRows.first,
+          row("2026-12-13 09:00:30.000", "-250.0", "Card"),
+          row("2026-12-13 09:00:31.000", "250.0", "Cash"),
+          row("2026-12-13 09:00:31.000", "12.5", "Cash"),
+          row("2026-12-14 10:00:31.000", "500.0", "Cash"),
+        ],
+        columns: {
+          ...templateColumns(),
+          "wallet": {"setHeaderValue": "Account", "setHeaderIndex": 5},
+        },
+      );
+      expect(errors, 0);
+      List<Transaction> all =
+          (await tester.runAsync(() => db.select(db.transactions).get()))!;
+      Map<String, String> nameOf = {for (Transaction t in all) t.transactionPk: t.name};
+      expect({
+        for (Transaction t in all)
+          if (t.pairedTransactionFk != null) t.name: nameOf[t.pairedTransactionFk!],
+      }, {"Card -250.0": "Cash 250.0"});
     });
 
     testWidgets("skips the rows the user's pattern cannot read", (

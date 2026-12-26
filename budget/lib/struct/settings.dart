@@ -4,6 +4,7 @@ import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/struct/morePageEntries.dart';
 import 'dart:convert';
 import 'package:budget/database/tables.dart';
+import 'package:budget/database/transferLinks.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/main.dart';
 import 'package:budget/pages/editHomePage.dart';
@@ -86,11 +87,16 @@ Future<bool> initializeSettings() async {
       userSettings["databaseJustImported"] = false;
       print("Settings were restored");
       // A restored backup may hold composites that other code changed one item at a time, and links
-      // that break the rules.
+      // of transfers and refunds that break the rules.
       try {
         await repairComposites(database);
       } catch (e) {
         print("Error repairing composite transactions " + e.toString());
+      }
+      try {
+        await repairTransferLinks(database);
+      } catch (e) {
+        print("Error repairing the links of transfers " + e.toString());
       }
       try {
         await repairLinks(database);

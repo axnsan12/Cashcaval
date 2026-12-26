@@ -290,6 +290,18 @@ void main() {
     });
   }
 
+  testWidgets("a repeating correction in the minute of a transfer is paid alone", (tester) async {
+    FinanceDatabase db = await openWithLegs(tester);
+    await dbRun(tester, () async {
+      await insertLeg(db, "lone", -40, wallet: "cash");
+      await markAsPaid(transaction: await db.getTransactionFromPk("lone"));
+      expect((await rows(db, paid: true)).map((t) => t.transactionPk), ["lone"]);
+      expect((await db.getTransactionFromPk("lone::predict::1")).pairedTransactionFk, isNull);
+      expect(await db.tryGetTransactionFromPk("in::predict::1"), isNull);
+    });
+    await dismissSnackbars(tester);
+  });
+
   testWidgets("a paid leg without a next occurrence gets one, and keeps its payment", (tester) async {
     FinanceDatabase db = await openWithLegs(tester);
     await dbRun(

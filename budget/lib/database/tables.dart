@@ -3703,7 +3703,9 @@ class FinanceDatabase extends _$FinanceDatabase {
       Transaction? transactionToDelete =
           await database.tryGetTransactionFromPk(deletedPk);
       if (transactionToDelete != null)
-        addTransactionToRecentlyDeleted(transactionToDelete, save: true);
+        addTransactionToRecentlyDeleted(
+            await namingItsOtherSide(transactionToDelete),
+            save: true);
     }
     await into(deleteLogs).insert(
       DeleteLogsCompanion.insert(
@@ -3732,7 +3734,9 @@ class FinanceDatabase extends _$FinanceDatabase {
       if (type == DeleteLogType.Transaction) {
         Transaction? transactionToDelete =
             await database.tryGetTransactionFromPk(deletePk);
-        fetchedTransactions[deletePk] = transactionToDelete;
+        fetchedTransactions[deletePk] = transactionToDelete == null
+            ? null
+            : await namingItsOtherSide(transactionToDelete);
       }
     }));
 
@@ -4489,6 +4493,16 @@ class FinanceDatabase extends _$FinanceDatabase {
     transaction = cleanseTransactionForLongTermLoan(transaction);
 
 
+    // Cashcaval: only a balance correction is a side of a transfer. The other side loses its link below.
+    bool leavesTransfer = false;
+    if (transaction.categoryFk != "0") {
+      transaction = transaction.copyWith(pairedTransactionFk: Value(null));
+      leavesTransfer = insert == false &&
+          (await tryGetTransactionFromPk(transaction.transactionPk))
+                  ?.categoryFk ==
+              "0";
+    }
+
     transaction = transaction.copyWith(dateTimeModified: Value(DateTime.now()));
     TransactionsCompanion companionToInsert = transaction.toCompanion(true);
 
@@ -4502,8 +4516,10 @@ class FinanceDatabase extends _$FinanceDatabase {
       companionToInsert = companionToInsert.copyWith(methodAdded: Value(null));
     }
 
-    return into(transactions)
+    int rowId = await into(transactions)
         .insert((companionToInsert), mode: InsertMode.insertOrReplace);
+    if (leavesTransfer) await clearLostTransferLinks(this);
+    return rowId;
   }
 
   // ************************************************************
@@ -5825,6 +5841,7 @@ class FinanceDatabase extends _$FinanceDatabase {
           ..where((t) => t.transactionPk.equals(transactionPk)))
         .go();
     await clearDanglingLinks();
+    await clearLostTransferLinks(this);
     return deleted;
   }
 
@@ -5845,6 +5862,7 @@ class FinanceDatabase extends _$FinanceDatabase {
           ..where((t) => t.transactionPk.isIn(transactionPks)))
         .go();
     await clearDanglingLinks();
+    await clearLostTransferLinks(this);
     return deleted;
   }
 
@@ -5860,6 +5878,40 @@ class FinanceDatabase extends _$FinanceDatabase {
       updateKind: UpdateKind.update,
     );
   }
+
+  // Returns a transaction that is about to be deleted as the activity log keeps it: a side of a transfer names the
+  // other side, also when that one holds the link. The deletion clears the link of the side that stays, so this lets a
+  // restored side find its partner again (freeTransferLink).
+  Future<Transaction> namingItsOtherSide(Transaction transaction) async {
+    if (transaction.pairedTransactionFk != null) return transaction;
+    Transaction? other =
+        await getCloselyRelatedBalanceCorrectionTransaction(transaction);
+    return other == null || other.compositeFk != null
+        ? transaction
+        : transaction.copyWith(pairedTransactionFk: Value(other.transactionPk));
+  }
+
+  // Returns a transaction that is about to be restored without its link when the row that it names can't be its other
+  // side any more: it has a partner, or it is no balance correction now.
+  Future<Transaction> freeTransferLink(Transaction transaction) async {
+    if (transaction.pairedTransactionFk == null) return transaction;
+    Transaction? other =
+        await tryGetTransactionFromPk(transaction.pairedTransactionFk!);
+    if (other == null || await canTakePartner(other)) return transaction;
+    return transaction.copyWith(pairedTransactionFk: Value(null));
+  }
+
+  // Whether a row can become the other side of a transfer: a plain balance correction that is in no pair.
+  Future<bool> canTakePartner(Transaction transaction) async =>
+      transaction.categoryFk == "0" &&
+      transaction.compositeFk == null &&
+      transaction.pairedTransactionFk == null &&
+      await (select(transactions)
+                ..where((t) =>
+                    t.pairedTransactionFk.equals(transaction.transactionPk))
+                ..limit(1))
+              .getSingleOrNull() ==
+          null;
 
   // Returns the keys among `transactionPks` that other rows link to.
   Future<Set<String>> linkTargetsAmong(Iterable<String> transactionPks) async {
@@ -6294,7 +6346,11 @@ class FinanceDatabase extends _$FinanceDatabase {
       }
     }
 
-    return await updateBatchTransactionsOnly(allTransactionsToUpdate);
+    await updateBatchTransactionsOnly(allTransactionsToUpdate);
+    if (transactionsToMove.any((t) => t.categoryFk == "0")) {
+      await clearLostTransferLinks(this);
+    }
+    return true;
   }
 
   // Scanner templates are not synced, so their deletion needs no delete log.
@@ -6429,6 +6485,7 @@ class FinanceDatabase extends _$FinanceDatabase {
           dateTimeModified: Value(DateTime.now())));
     }
     await updateBatchTransactionsOnly(transactionsEdited);
+    if (categoryFrom.categoryPk == "0") await clearLostTransferLinks(this);
     // The subcategories move along below, so a composite keeps the one it has.
     await moveCompositeCategory(this, categoryFrom.categoryPk,
         categoryPk: categoryTo.categoryPk);
@@ -8944,73 +9001,36 @@ class FinanceDatabase extends _$FinanceDatabase {
     });
   }
 
-  // Created within a second, is of the opposite polarity
-  // category type of balance transaction
-  // Is not the current balance transaction
+  // Returns the other side of a transfer, or null for a transaction without one: the balance correction that it names
+  // in pairedTransactionFk, or the one that names it. Null too when a third row takes part in the link, so that nothing
+  // changes a row that belongs to another transfer. repairTransferLinks settles such a case.
   Future<Transaction?> getCloselyRelatedBalanceCorrectionTransaction(
       Transaction originalBalanceCorrection) async {
-    bool isOtherIncome = !originalBalanceCorrection.income;
-    DateTime otherDateTime = originalBalanceCorrection.dateCreated;
-    try {
-      // In the future can take advantage of pairedTransactionFk!
-      Transaction? pairedTransaction = await (select(transactions)
-            ..where((t) =>
-                t.pairedTransactionFk
-                    .equals(originalBalanceCorrection.transactionPk) |
-                t.transactionPk.equals(
-                    originalBalanceCorrection.pairedTransactionFk ?? "")))
-          .getSingleOrNull();
-      if (pairedTransaction != null) {
-        print("Found related transaction with pairing!");
-        return pairedTransaction;
-      }
-
-      List<Transaction> sameTime = await (select(transactions)
-                ..where(
-                  (t) =>
-                      t.categoryFk.equals("0") &
-                      evaluateIfNull(
-                        t.type
-                            .equals(originalBalanceCorrection.type?.index ?? 0),
-                        originalBalanceCorrection.type?.index,
-                        true,
-                      ) &
-                      t.transactionPk
-                          .equals(originalBalanceCorrection.transactionPk)
-                          .not() &
-                      t.income.equals(isOtherIncome) &
-                      t.dateCreated.isBetweenValues(
-                        DateTime(
-                          otherDateTime.year,
-                          otherDateTime.month,
-                          otherDateTime.day,
-                          otherDateTime.hour,
-                          otherDateTime.minute,
-                          otherDateTime.second - 1,
-                        ),
-                        DateTime(
-                          otherDateTime.year,
-                          otherDateTime.month,
-                          otherDateTime.day,
-                          otherDateTime.hour,
-                          otherDateTime.minute,
-                          otherDateTime.second + 1,
-                        ),
-                      ),
-                ))
-              .get();
-      // Several transfers can share a minute. The other leg has the opposite amount.
-      return sameTime
-              .where((t) =>
-                  t.paid == originalBalanceCorrection.paid &&
-                  t.pairedTransactionFk == null &&
-                  t.amount == -originalBalanceCorrection.amount)
-              .firstOrNull ??
-          sameTime.firstOrNull;
-    } catch (e) {
-      print("No relating transfer transaction found");
-    }
-    return null;
+    if (originalBalanceCorrection.categoryFk != "0") return null;
+    String pk = originalBalanceCorrection.transactionPk;
+    String? named = originalBalanceCorrection.pairedTransactionFk;
+    List<Transaction> linked = await (select(transactions)
+          ..where((t) =>
+              t.transactionPk.equals(pk).not() &
+              (t.pairedTransactionFk.equals(pk) |
+                  (named == null
+                      ? const Constant(false)
+                      : t.transactionPk.equals(named) |
+                          t.pairedTransactionFk.equals(named))))
+          ..limit(2))
+        .get();
+    Transaction? other = linked.length == 1 ? linked.single : null;
+    if (other == null || other.categoryFk != "0") return null;
+    if (other.pairedTransactionFk == null) return other;
+    if (other.pairedTransactionFk != pk) return null;
+    // The query above covers the rows that name this one, and not those that name the other side.
+    Transaction? third = await (select(transactions)
+          ..where((t) =>
+              t.pairedTransactionFk.equals(other.transactionPk) &
+              t.transactionPk.equals(pk).not())
+          ..limit(1))
+        .getSingleOrNull();
+    return third == null ? other : null;
   }
 
   // This corresponds to the logic set out when adding a transaction

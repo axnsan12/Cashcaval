@@ -49,8 +49,9 @@ other account and counts in neither.
 - Cashew has no split transactions. One transaction has one category and one subcategory.
 - Attachments: a photo or file goes to the user's Drive and its link is appended to the note.
 - A transfer is two Balance Correction rows (category "0") in two accounts, with opposite signs. One
-  leg names the other in `paired_transaction_fk` (`struct/balanceTransfer.dart`, `saveBalanceTransfer`);
-  legs without that link pair up when they lie at most one second apart. Editing or deleting one leg
+  leg names the other in `paired_transaction_fk` (`struct/balanceTransfer.dart`, `saveBalanceTransfer`).
+  Only that link makes a pair, and a row is in one pair at most
+  ([storage-format.md §2.6](../storage-format.md#26-the-two-sides-of-a-transfer)). Editing or deleting one leg
   offers to update or delete the other (`updateCloselyRelatedBalanceTransfer`,
   `checkToDeleteCloselyRelatedBalanceCorrectionTransaction`). Summary category totals and budgets
   leave category "0" out by default; account balances count it.

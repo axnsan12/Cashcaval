@@ -1,4 +1,5 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/database/transferLinks.dart';
 import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
@@ -241,7 +242,7 @@ void main() {
     await dismissSnackbars(tester);
   });
 
-  testWidgets("automatic payment ends both legs of a transfer without a pair key", (tester) async {
+  testWidgets("automatic payment ends both legs of an old transfer that the upgrade linked", (tester) async {
     FinanceDatabase db = await openApp(tester);
     appStateSettings["automaticallyPayRepetitive"] = true;
     DateTime now = DateTime.now();
@@ -253,6 +254,7 @@ void main() {
       await insertRow(db, "other-out", -25, category: "0", inTarget: false, date: date);
       await insertTransfer(db, date: date);
       await db.customStatement("UPDATE transactions SET paired_transaction_fk = NULL");
+      expect(await linkTransfersByTime(db), 2);
       await markSubscriptionsAsPaid(navigatorKey.currentContext!);
       List<Transaction> rows = await db.select(db.transactions).get();
       expect(rows.where((t) => t.amount == 60 && t.paid), hasLength(3));
@@ -385,7 +387,7 @@ void main() {
     await dismissSnackbars(tester);
   });
 
-  testWidgets("automatic payment links the next occurrence to a leg that is due later",
+  testWidgets("the next occurrences form a pair once the leg that is due later is paid too",
       (tester) async {
     FinanceDatabase db = await openApp(tester);
     appStateSettings["automaticallyPayRepetitive"] = true;
@@ -398,8 +400,15 @@ void main() {
       await markSubscriptionsAsPaid(navigatorKey.currentContext!);
       expect((await db.getTransactionFromPk("out")).paid, isTrue);
       expect((await db.getTransactionFromPk("in")).paid, isFalse);
-      expect(
-          (await db.getTransactionFromPk("out::predict::1")).pairedTransactionFk, "in::predict::1");
+      // No link names a row that doesn't exist yet.
+      expect(await db.tryGetTransactionFromPk("in::predict::1"), isNull);
+      expect((await db.getTransactionFromPk("out::predict::1")).pairedTransactionFk, isNull);
+      await markAsPaid(transaction: await db.getTransactionFromPk("in"));
+      for ((String, String) legs in [("in", "out"), ("out", "in")]) {
+        Transaction next = await db.getTransactionFromPk("${legs.$1}::predict::1");
+        expect((await db.getCloselyRelatedBalanceCorrectionTransaction(next))?.transactionPk,
+            "${legs.$2}::predict::1");
+      }
     });
     await dismissSnackbars(tester);
   });
