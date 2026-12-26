@@ -15,6 +15,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/cleanSlates.dart' show slateOf;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
+import 'package:budget/struct/transactionLinks.dart' show mainTransaction, wholeCompositeKey;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -118,16 +119,16 @@ Future<_ChipData> _loadChip(FinanceDatabase db, CashcavalEntryRef ref) async {
   List<ExternalRowOfEntry> rows = await externalRowsOfEntry(db, ref);
   if (rows.isNotEmpty) return _ChipData(rows);
   Transaction? due;
-  if (ref.transactionPk != null) {
-    Transaction? transaction = await db.tryGetTransactionFromPk(ref.transactionPk!);
-    if (transaction == null) return const _ChipData([]);
-    // No bank row can be near enough yet when the due date is further ahead than the picker looks.
-    if (isPendingEntry(transaction) &&
-        transaction.dateCreated.isBefore(DateTime.now().add(const Duration(days: pickBankRowDays)))) {
-      due = transaction;
-    }
-    if (!transaction.paid && due == null) return const _ChipData([]);
+  Transaction? transaction = ref.compositePk != null
+      ? await mainTransaction(db, wholeCompositeKey(ref.compositePk!))
+      : await db.tryGetTransactionFromPk(ref.transactionPk!);
+  if (transaction == null) return const _ChipData([]);
+  // No bank row can be near enough yet when the due date is further ahead than the picker looks.
+  if (isPendingEntry(transaction) &&
+      transaction.dateCreated.isBefore(DateTime.now().add(const Duration(days: pickBankRowDays)))) {
+    due = transaction;
   }
+  if (!transaction.paid && due == null) return const _ChipData([]);
   ResolvedEntry? entry = await resolveEntry(db, ref);
   if (entry == null) return const _ChipData([]);
   ExternalAccount? account = await db.externalAccountsDao.accountOfWallet(entry.walletPk);
@@ -470,7 +471,7 @@ class _PickBankRowsSheetState extends State<_PickBankRowsSheet> {
       title: "external-pick-title".tr(),
       subtitle: [
         [
-          entry.name.trim().isEmpty ? "receipt".tr() : entry.name,
+          entry.title,
           widget.pending ? "review-due".tr(args: [day]) : day,
           externalAmountText(context, entry.total, account: account),
         ].join(" · "),

@@ -220,7 +220,7 @@ Widget _entryLine(
   bool due = false,
 }) => ReviewPairLine(
   badge: reviewCashcavalTag(context, walletName: walletName),
-  name: entry.resolved.name.trim() == "" ? "receipt".tr() : entry.resolved.name,
+  name: entry.resolved.title,
   date: due
       ? "review-due".tr(args: [externalDateText(entry.resolved.date)])
       : externalDateText(entry.resolved.date),

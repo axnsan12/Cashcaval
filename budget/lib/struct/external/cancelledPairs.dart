@@ -6,6 +6,7 @@ import 'package:budget/struct/external/cleanSlates.dart' show rowsBeforeSlate;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/merge.dart' show dayGap;
+import 'package:budget/struct/transactionLinks.dart' show isLinked;
 import 'package:drift/drift.dart';
 
 // Payments that a refund cancels out (docs/features/cancelled-pairs.md): a payment and its refund, two
@@ -90,7 +91,7 @@ Future<double> pairUnitOf(FinanceDatabase db, ExternalAccount account) async =>
     halfMinorUnit((await db.getWalletInstanceOrNull(account.walletFk))?.decimals ?? 2);
 
 // Returns those of the entry `keys` that a cancelled payment may let go of: plain transactions that only one
-// external transaction links, without a refund. Receipts, transfers, loans and repeating transactions stay
+// external transaction links, without a refund or a fee. Receipts, transfers, loans and repeating transactions stay
 // with their bank row.
 Future<Set<String>> pairableEntries(
   FinanceDatabase db,
@@ -116,7 +117,7 @@ Future<Set<String>> pairableEntries(
       if (t.compositeFk == null &&
           t.categoryFk != balanceCorrectionCategoryPk &&
           t.type == null &&
-          t.linkedTransactionFk == null &&
+          !isLinked(t) &&
           !refunded.contains(t.transactionPk))
         "t:" + t.transactionPk,
   };

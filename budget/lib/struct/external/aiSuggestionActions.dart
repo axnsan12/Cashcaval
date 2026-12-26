@@ -1,5 +1,5 @@
 import 'package:budget/database/tables.dart';
-import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
+import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, entryRefOf;
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/aiReconcile.dart';
 import 'package:budget/struct/external/linkState.dart';
@@ -31,7 +31,7 @@ Future<List<AiSuggestion>> applicableSuggestions(
   ]);
   Set<String> pending = {
     for (Transaction t in await (db.select(db.transactions)..where((t) => t.paid.equals(false))).get())
-      if (isPendingEntry(t)) "t:" + t.transactionPk,
+      if (isPendingEntry(t)) entryKey(entryRefOf(t)),
   };
   bool free(String key) =>
       existing.contains(key) && !linked.contains(key) && !pending.contains(key);

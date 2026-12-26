@@ -522,7 +522,7 @@ class SuggestionCard extends StatelessWidget {
                 : e.linked
                     ? "gemini-tag-linked".tr()
                     : "gemini-tag-cashcaval".tr(),
-            name: e.entry.resolved.name.trim().isEmpty ? "receipt".tr() : e.entry.resolved.name.trim(),
+            name: e.entry.resolved.title,
             date: externalDateText(e.entry.resolved.date),
             amount: e.entry.resolved.total,
             amountText: entryAmountText(context, e.entry.resolved, account: account),

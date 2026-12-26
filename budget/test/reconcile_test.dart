@@ -53,7 +53,7 @@ void main() {
         confirmed: confirmed,
         statusUnknown: statusUnknown,
         linkKey: link,
-        pendingKey: pending,
+        pendingKey: pending == null ? null : "t:$pending",
         timeKnown: date.hour != 0 || date.minute != 0,
       );
 

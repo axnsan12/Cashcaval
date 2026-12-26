@@ -218,7 +218,7 @@ class ExternalRowInput {
   final String? linkKey;
   // The other half of a payment and the refund that cancels it out (cancelledPairs.dart).
   final String? pairKey;
-  // The pending transaction that the matching engine proposes for it.
+  // The stored ref of the pending entry that the matching engine proposes for it.
   final String? pendingKey;
 
   // Whether the bank lists it as pending.
@@ -991,17 +991,20 @@ class BalanceReconciler {
     required Set<String> newerEntries,
   }) {
     List<BalanceCandidate> found = [];
-    Map<String, CashcavalRowInput> pending = {
-      for (CashcavalRowInput k in input.cashcaval)
-        if (k.pending) k.key: k,
-    };
+    // The pending entries by their stored ref, each with its first transaction and its amount. The items of a
+    // composite wait together.
+    Map<String, (CashcavalRowInput, double)> pending = {};
+    for (CashcavalRowInput k in input.cashcaval) {
+      if (!k.pending) continue;
+      pending.update(k.entryKey, (e) => (e.$1, e.$2 + k.amount), ifAbsent: () => (k, k.amount));
+    }
     // The pending entries that a bank row pays. Row and entry are one change, not two that explain the
     // same amount.
     Set<String> paidByRow = {};
     for (ExternalRowInput x in input.externals) {
       if (!_open(x) || !counted(x) || !inWindow(x.eventDate)) continue;
-      CashcavalRowInput? due = pending[x.pendingKey];
-      if (due != null) paidByRow.add(due.key);
+      CashcavalRowInput? due = pending[x.pendingKey]?.$1;
+      if (due != null) paidByRow.add(due.entryKey);
       found.add(BalanceCandidate(
         kind: due == null ? BalanceCandidateKind.missingInCashcaval : BalanceCandidateKind.unpaid,
         effect: x.amount!,
@@ -1011,7 +1014,7 @@ class BalanceReconciler {
         entryKey: due?.entryKey,
         transactionKey: due?.key,
         bankAmount: x.amount,
-        cashcavalAmount: due?.amount,
+        cashcavalAmount: pending[x.pendingKey]?.$2,
       ));
     }
     // A bill can be paid as long before its due date as the matching engine looks ahead.
@@ -1036,19 +1039,20 @@ class BalanceReconciler {
           ));
         }
       }
-      for (CashcavalRowInput k in rows) {
-        if (!k.pending || paidByRow.contains(k.key) || !afterSlate(k.date)) continue;
-        if (!k.date.isBefore(dueUntil) || !(k.date.isAfter(until) || inWindow(k.date))) continue;
-        found.add(BalanceCandidate(
-          kind: BalanceCandidateKind.unpaid,
-          effect: k.amount,
-          minor: minorOf(k.amount),
-          date: k.date,
-          entryKey: entryKey,
-          transactionKey: k.key,
-          cashcavalAmount: k.amount,
-        ));
-      }
+      (CashcavalRowInput, double)? due = pending[entryKey];
+      if (due == null || paidByRow.contains(entryKey)) return;
+      DateTime date = due.$1.date;
+      if (!afterSlate(date) || !date.isBefore(dueUntil)) return;
+      if (!date.isAfter(until) && !inWindow(date)) return;
+      found.add(BalanceCandidate(
+        kind: BalanceCandidateKind.unpaid,
+        effect: due.$2,
+        minor: minorOf(due.$2),
+        date: date,
+        entryKey: entryKey,
+        transactionKey: due.$1.key,
+        cashcavalAmount: due.$2,
+      ));
     });
     _linked.forEach((entryKey, links) {
       if (leftOutEntries.contains(entryKey)) return;
@@ -1463,9 +1467,9 @@ Future<Set<String>> _leftBehindCorrections(
   return bySlate.values.toSet();
 }
 
-// Returns the pending transaction that a match proposes to mark paid.
+// Returns the stored ref of the pending entry that a match proposes to mark paid.
 String? _pendingKeyOf(ExternalMatch? match) => match?.kind == ExternalMatchKind.markPaidSuggested
-    ? match!.entryRef?.transactionPk
+    ? (match!.entryRef == null ? null : storedEntryRef(match.entryRef!))
     : null;
 
 // Returns what an amount in another currency is worth in `currency` at the rate of the payment's day, or

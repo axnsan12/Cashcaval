@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:budget/database/tables.dart';
 import 'package:budget/database/transferLinks.dart' show transferSideKeys;
 import 'package:budget/struct/compositeCurrency.dart' show currencyOfItems;
+import 'package:budget/struct/compositeTransactions.dart' show isIncomeAsWhole;
 import 'package:budget/struct/databaseGlobal.dart' show database;
 import 'package:budget/struct/external/cancelledPairs.dart' show namesCounterpart, pairableEntries;
 import 'package:budget/struct/external/cleanSlates.dart';
@@ -95,11 +96,12 @@ Future<List<MatchEntry>> matchEntriesOf(
       if (header == null) continue;
       List<Transaction> items = allItems[entry.key] ?? entry.value;
       TransactionCurrency? currency = currencyOfItems(items);
+      double total = header.total ?? items.fold(0.0, (s, t) => s + t.amount);
       entries.add(MatchEntry(
         key: "c:" + entry.key,
         walletPk: items.first.walletFk,
         date: items.first.dateCreated,
-        total: header.total ?? items.fold(0.0, (s, t) => s + t.amount),
+        total: total,
         name: header.name,
         note: header.note,
         composite: true,
@@ -107,6 +109,7 @@ Future<List<MatchEntry>> matchEntriesOf(
         originalCurrency: currency?.originalCurrency,
         estimated: isEstimateSource(currency?.source),
         fromBank: isBankSource(currency?.source),
+        income: isIncomeAsWhole(total, items),
       ));
     }
   }
@@ -264,7 +267,7 @@ Future<MatchInput?> loadMatchInput(
 
   // The due date may still lie ahead: a bill can be paid before it.
   DateTime dueTo = _day(latest).add(const Duration(days: markPaidDays + 1));
-  List<MatchDue> dues = [
+  List<Transaction> waiting = [
     for (Transaction t in await (db.select(db.transactions)
           ..where((t) =>
               t.walletFk.equals(wallet.walletPk) &
@@ -273,7 +276,30 @@ Future<MatchInput?> loadMatchInput(
               t.dateCreated.isBiggerOrEqualValue(from) &
               t.dateCreated.isSmallerThanValue(dueTo)))
         .get())
-      if (isPendingEntry(t) && !linked.contains("t:" + t.transactionPk))
+      if (isPendingEntry(t)) t,
+  ];
+  // A composite waits as one entry with its total.
+  List<MatchEntry> composites = await matchEntriesOf(
+    db,
+    [for (Transaction t in waiting) if (t.compositeFk != null) t],
+    legKeys: const {},
+  );
+  List<MatchDue> dues = [
+    for (MatchEntry e in composites)
+      if (!linked.contains(e.key))
+        MatchDue(
+          key: e.key,
+          walletPk: e.walletPk,
+          date: e.date,
+          amount: e.total,
+          name: e.name,
+          originalAmount: e.originalAmount,
+          originalCurrency: e.originalCurrency,
+          estimated: e.estimated,
+          income: e.income,
+        ),
+    for (Transaction t in waiting)
+      if (t.compositeFk == null && !linked.contains("t:" + t.transactionPk))
         MatchDue(
           key: "t:" + t.transactionPk,
           walletPk: t.walletFk,

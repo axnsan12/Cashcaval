@@ -374,10 +374,12 @@ Future<int> reviewAddSeveral(
 
 // A Cashcaval entry the link picker offers, with the transaction that shows its category.
 class ReviewEntryChoice {
-  const ReviewEntryChoice(this.entry, {this.transaction});
+  const ReviewEntryChoice(this.entry, {this.transaction, this.pending = false});
   final ReviewEntry entry;
   // The plain transaction, for its category icon. Null for a composite.
   final Transaction? transaction;
+  // Whether linking a bank row marks it paid.
+  final bool pending;
 }
 
 // Returns the Cashcaval entries of the account's wallet within `days` of the bank rows, closest to
@@ -409,14 +411,16 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
           .get();
   Map<String, ReviewEntryChoice> found = {};
   for (Transaction t in transactions) {
-    if (!t.paid && !(isPendingEntry(t) && (incoming ?? t.income) == t.income)) continue;
+    if (!t.paid && !isPendingEntry(t)) continue;
     CashcavalEntryRef ref = entryRefOf(t);
     String key = entryKey(ref);
     if (found.containsKey(key) || except.contains(key)) continue;
-    if (ref.compositePk != null) {
-      ResolvedEntry? resolved = await resolveEntry(db, ref);
-      if (resolved == null) continue;
-      found[key] = ReviewEntryChoice(ReviewEntry(ref: ref, resolved: resolved));
+    ResolvedEntry? composite = ref.compositePk == null ? null : await resolveEntry(db, ref);
+    if (ref.compositePk != null && composite == null) continue;
+    bool income = composite == null ? t.income : composite.income;
+    if (!t.paid && (incoming ?? income) != income) continue;
+    if (composite != null) {
+      found[key] = ReviewEntryChoice(ReviewEntry(ref: ref, resolved: composite), pending: !t.paid);
     } else {
       found[key] = ReviewEntryChoice(
         ReviewEntry(
@@ -424,6 +428,7 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
           resolved: resolvedTransaction(t),
         ),
         transaction: t,
+        pending: !t.paid,
       );
     }
   }
@@ -611,7 +616,7 @@ class _EntryPickerSheet extends StatelessWidget {
       context,
     ).indexedByPk[account.walletFk]?.name;
     double? total = totalOfRows(rows);
-    bool anyPending = choices.any((c) => c.transaction != null && isPendingEntry(c.transaction!));
+    bool anyPending = choices.any((c) => c.pending);
     return PopupFramework(
       title: "review-link-title".tr(),
       subtitle: [
@@ -641,6 +646,7 @@ class _EntryPickerSheet extends StatelessWidget {
               entry: choice.entry,
               account: account,
               transaction: choice.transaction,
+              pending: choice.pending,
               category: categories[choice.transaction?.categoryFk],
               sameAmount:
                   total != null && (choice.entry.resolved.total - total).abs() < 0.005,
@@ -664,6 +670,7 @@ class ReviewEntryRow extends StatelessWidget {
     required this.entry,
     required this.account,
     this.transaction,
+    this.pending,
     this.category,
     this.sameAmount = false,
     this.onTap,
@@ -673,6 +680,8 @@ class ReviewEntryRow extends StatelessWidget {
   final ReviewEntry entry;
   final ExternalAccount account;
   final Transaction? transaction;
+  // Whether the entry waits to be paid. Null reads it from the transaction.
+  final bool? pending;
   final TransactionCategory? category;
   final bool sameAmount;
   final VoidCallback? onTap;
@@ -685,7 +694,8 @@ class ReviewEntryRow extends StatelessWidget {
         : entry.isComposite
         ? "receipt".tr()
         : category?.name ?? "";
-    bool pending = transaction != null && isPendingEntry(transaction!);
+    bool pending = this.pending ??
+        (transaction != null && isPendingEntry(transaction!));
     String day = externalDateText(entry.resolved.date);
     String meta = [
       pending ? "review-due".tr(args: [day]).capitalizeFirst : day,

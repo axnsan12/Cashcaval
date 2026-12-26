@@ -135,6 +135,7 @@ class MatchEntry {
     this.originalCurrency,
     this.estimated = false,
     this.fromBank = false,
+    this.income,
   });
   final String key;
   final String walletPk;
@@ -150,6 +151,8 @@ class MatchEntry {
   final bool estimated;
   // Whether `total` came from the bank, which may still correct it.
   final bool fromBank;
+  // The direction of an entry whose amount is still 0. Null follows the amount's sign.
+  final bool? income;
 
   String get text => note.isEmpty ? name : "$name $note";
 }
@@ -167,12 +170,10 @@ class MatchDue extends MatchEntry {
     super.originalCurrency,
     super.estimated,
     this.transfer = false,
-    this.income,
+    super.income,
   }) : super(total: amount);
   // Whether it is a leg of a transfer between two Cashcaval accounts.
   final bool transfer;
-  // The direction of an entry whose amount is still 0. Null follows the amount's sign.
-  final bool? income;
 
   bool get outgoing => income == null ? total.isNegative : !income!;
 }

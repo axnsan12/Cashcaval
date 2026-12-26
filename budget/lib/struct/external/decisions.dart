@@ -1,7 +1,18 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/compositeCategory.dart' show existingCategory;
-import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, ResolvedEntry, combineIntoComposite, entryRefOf, resolveEntry, setCompositeCurrency;
+import 'package:budget/struct/compositePayments.dart' show applyPaidTotal;
+import 'package:budget/struct/compositeTransactions.dart'
+    show
+        CashcavalEntryRef,
+        CompositeDraft,
+        ResolvedEntry,
+        combineIntoComposite,
+        entryRefOf,
+        loadCompositeDraft,
+        resolveEntry,
+        saveComposite,
+        setCompositeCurrency;
 import 'package:budget/struct/external/cancelledPairs.dart';
 import 'package:budget/struct/external/externalImporter.dart' show ExternalImporter;
 import 'package:budget/struct/external/linkState.dart' show AccountLinkState, loadLinkState;
@@ -12,7 +23,8 @@ import 'package:budget/struct/external/reconcile.dart' show estimateOf;
 import 'package:budget/struct/external/settlement.dart';
 import 'package:budget/struct/external/statementRates.dart';
 import 'package:budget/struct/transactionCurrency.dart';
-import 'package:budget/struct/transactionLinks.dart' show addAsRefund;
+import 'package:budget/struct/transactionLinks.dart'
+    show addAsRefund, mainTransaction, wholeCompositeKey;
 import 'package:drift/drift.dart';
 
 // The user's decisions on external transactions (docs/features/external-accounts.md §5.6, §6.2):
@@ -404,26 +416,15 @@ Future<void> dismissConflict(
 bool conflictDismissed(ExternalMatchDecision? decision, ExternalConflict conflict) =>
     ((decision?.dismissedConflicts ?? 0) & (1 << conflict.index)) != 0;
 
-// Sets the linked transaction's amount to the bank's ("Use bank amount"), and the other leg of a transfer with
-// it. Composites keep theirs, because the user edits a composite's items. One in another currency takes it when its
-// items add up to what the bank says was paid.
+// Sets the linked transaction's amount to the bank's ("Use bank amount"), and the other leg of a transfer with it.
+// A composite gets it as its total, and its rest takes the difference. One in another currency keeps its items
+// while they add up to what the bank says was paid, and what the account pays for them changes.
 Future<bool> useBankAmount(FinanceDatabase db, String externalTransactionPk) async {
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);
   EffectiveLink? link = await linkOf(db, externalTransactionPk);
   if (x.amount == null || link == null) return false;
   if (link.ref.compositePk != null) {
-    ForeignPayment? entry = await foreignPaymentOf(db, link.ref);
-    BankPayment? bank = entry == null ? null : bankPaymentOf([x], entry.accountCurrency)?.without(entry.exact);
-    if (bank == null || !sameOriginalAmounts(entry!.currency, bank)) return false;
-    await setCompositeCurrency(
-      db,
-      link.ref.compositePk!,
-      entry.currency.withAccountAmount(
-        bank.amount,
-        source: bank.booked ? AccountAmountSource.bankBooked : AccountAmountSource.bankPending,
-      ),
-      modifiedAt: DateTime.now(),
-    );
+    if (!await _payCompositeAsBank(db, link.ref, x)) return false;
     await _confirmLink(db, x, link);
     return true;
   }
@@ -444,6 +445,42 @@ Future<bool> useBankAmount(FinanceDatabase db, String externalTransactionPk) asy
     );
   }
   await _confirmLink(db, x, link);
+  return true;
+}
+
+// Gives a composite the amount of a bank row. Returns false when the row says nothing that fits it.
+Future<bool> _payCompositeAsBank(FinanceDatabase db, CashcavalEntryRef ref, ExternalTransaction x) async {
+  CompositeDraft? draft = await loadCompositeDraft(db, ref.compositePk!);
+  if (draft == null) return false;
+  ForeignPayment? entry = await foreignPaymentOf(db, ref);
+  if (entry == null) {
+    applyPaidTotal(draft, x.amount!);
+    await saveComposite(db, draft, keepEmptyRest: true);
+    return true;
+  }
+  BankPayment? bank = bankPaymentOf([x], entry.accountCurrency)?.without(entry.exact);
+  if (bank == null) return false;
+  TransactionCurrency payment = entry.currency;
+  if (!sameOriginalAmounts(payment, bank)) {
+    // The bank says that another amount was paid in the currency of the items, such as one with a tip.
+    if (draft.currency == null ||
+        bank.originalAmount == null ||
+        bank.originalCurrency != payment.originalCurrency ||
+        bank.amount == 0 ||
+        (bank.amount > 0) != draft.income) return false;
+    applyPaidTotal(draft, bank.originalAmount!);
+    await saveComposite(db, draft, keepEmptyRest: true);
+    payment = (await foreignPaymentOf(db, ref))!.currency;
+  }
+  await setCompositeCurrency(
+    db,
+    ref.compositePk!,
+    payment.withAccountAmount(
+      bank.amount,
+      source: bank.booked ? AccountAmountSource.bankBooked : AccountAmountSource.bankPending,
+    ),
+    modifiedAt: DateTime.now(),
+  );
   return true;
 }
 
@@ -893,8 +930,9 @@ Future<PaymentMisfit?> linkRowsToEntry(
   CashcavalEntryRef? replacing,
   bool asPayment = false,
 }) async {
-  Transaction? t =
-      ref.transactionPk == null ? null : await db.tryGetTransactionFromPk(ref.transactionPk!);
+  Transaction? t = ref.compositePk != null
+      ? await mainTransaction(db, wholeCompositeKey(ref.compositePk!))
+      : await db.tryGetTransactionFromPk(ref.transactionPk!);
   bool pending = t != null && isPendingEntry(t);
   List<ExternalTransaction> rows = [
     for (String pk in externalTransactionPks) await _externalOf(db, pk),
@@ -908,7 +946,7 @@ Future<PaymentMisfit?> linkRowsToEntry(
     await markPaid(
       t,
       // A payment in another currency is paid at the rate of its day. The link then gives it the bank's amount.
-      t.originalAmount == null ? totalOfRows(rows) : null,
+      await foreignPaymentOf(db, ref) == null ? totalOfRows(rows) : null,
       rows.map(paymentTimeOf).reduce((a, b) => b.isAfter(a) ? b : a),
     );
   }
