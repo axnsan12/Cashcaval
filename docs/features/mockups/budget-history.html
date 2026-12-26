@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cashcaval mockups: budgets that keep past periods</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  /* Additions for this page only; everything else comes from kit.css. */
+  .box { border: 1.5px solid var(--outline); border-radius: 16px; padding: 12px 14px; text-align: center; }
+  .box .name { font-size: 27px; font-weight: 700; padding-bottom: 6px; border-bottom: 1.5px solid var(--outline); display: inline-block; min-width: 180px; }
+  .box .amount-line { display: flex; justify-content: center; align-items: baseline; gap: 6px; margin-top: 12px; }
+  .box .amount-line .big { font-size: 27px; font-weight: 700; border-bottom: 1.5px solid var(--outline); }
+  .box .amount-line .unit { font-size: 19px; border-bottom: 1.5px solid var(--outline); }
+  .box .begin { margin-top: 10px; font-size: 15px; }
+  .box .begin b { border-bottom: 1.5px solid var(--outline); }
+  .box .now { margin-top: 12px; font-size: 13px; color: var(--text-2); }
+  .tile { border: 1.5px solid var(--outline); border-radius: 14px; padding: 12px 14px; display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 600; }
+  .tile .ic { width: 22px; text-align: center; font-size: 17px; flex: none; }
+  .value { margin-left: auto; background: var(--container); border-radius: 10px; padding: 6px 10px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+  .value.off { color: var(--text-3); }
+  .bottom-btn { flex: none; margin: 0 12px 12px; }
+  .radio { width: 18px; height: 18px; border-radius: 9px; border: 2px solid var(--outline); flex: none; box-sizing: border-box; }
+  .radio.on { border-color: var(--accent); background: radial-gradient(var(--accent) 35%, transparent 42%); }
+  .choice { display: flex; align-items: center; gap: 14px; padding: 8px 4px; }
+  .choice .t { font-size: 16px; font-weight: 600; }
+  .choice .d { font-size: 13px; color: var(--text-2); margin-top: 2px; }
+  .range { display: flex; gap: 10px; padding-left: 36px; }
+  .pick { flex: 1; min-width: 0; border: 1.5px solid var(--outline); border-radius: 12px; padding: 7px 12px; font-size: 14px; }
+  .pick .label { font-size: 11px; color: var(--text-2); }
+  .period { display: flex; align-items: center; background: var(--surface); border-radius: 16px; padding: 11px 16px; }
+  .period .t { font-size: 18px; font-weight: 700; }
+  .period .s { font-size: 12px; margin-top: 3px; }
+  .period .s b { font-size: 15px; }
+  .ring { margin-left: auto; width: 54px; height: 54px; border-radius: 27px; display: flex; align-items: center; justify-content: center; flex: none; }
+  .ring > span { width: 44px; height: 44px; border-radius: 22px; background: var(--surface); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; }
+  .change { display: flex; align-items: center; gap: 8px; padding: 1px 6px; font-size: 12.5px; color: var(--text-2); }
+  .change .dot { width: 8px; height: 8px; border-radius: 4px; background: var(--accent); flex: none; }
+  .change .txt { flex: 1; min-width: 0; }
+  .change .go { color: var(--text-3); }
+  .kv { display: flex; align-items: baseline; gap: 12px; font-size: 14px; padding: 5px 0; }
+  .kv > span:last-child { margin-left: auto; text-align: right; }
+  .graph svg { display: block; width: 100%; }
+  .cat { width: 40px; height: 40px; border-radius: 20px; flex: none; display: flex; align-items: center; justify-content: center; font-size: 19px; background: #33394a; }
+  .limit-row { display: flex; align-items: center; gap: 12px; padding: 5px 6px; }
+  .limit-row .n { font-size: 16px; }
+  .limit-row .p { font-size: 12.5px; color: var(--text-2); margin-top: 1px; }
+  .limit-row .a { margin-left: auto; font-size: 20px; font-weight: 700; border-bottom: 1.5px solid var(--outline); }
+  .menu { position: absolute; right: 12px; top: 74px; width: 200px; background: #2c303c; border-radius: 14px; padding: 6px 0; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); }
+  .menu > div { padding: 11px 16px; font-size: 15px; display: flex; gap: 12px; }
+  .head { background: #232838; margin: 0 -12px; padding: 4px 18px 16px; }
+  .head .big { font-size: 25px; font-weight: 700; }
+  .stepper { display: flex; justify-content: center; align-items: center; gap: 26px; font-size: 16px; font-weight: 700; margin: 0 -12px; padding: 0 0 8px; background: #232838; }
+  .key { background: var(--surface-2); border-radius: 12px; padding: 12px 0; text-align: center; font-size: 19px; }
+  .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .chips.wrap { flex-wrap: wrap; }
+  .strike { text-decoration: line-through; color: var(--text-3); }
+</style>
+</head>
+<body>
+<h1 class="gallery">Budgets that keep past periods</h1>
+<p class="gallery-note">Mockups for <a href="../budget-history.md" style="color: var(--link)">budget-history.md</a>. The example is
+"Household", a monthly budget in RON. Its limit went from 1,000.00 to 1,200.00 on December 5, 2026, and today is December 12.
+All names and amounts are invented.</p>
+
+<div class="row-of-phones">
+
+  <!-- BH-01 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title"></div><div class="icon">🗑</div><div class="icon">ⓘ</div></div>
+      <div class="big-title">Edit Budget</div>
+      <div class="content">
+        <div class="segmented"><div class="on">Expense Budget</div><div>Savings Budget</div></div>
+        <div class="box">
+          <div class="name">Household</div>
+          <div class="amount-line"><span class="big">1,200.00 RON</span><span class="unit">/ month</span></div>
+          <div class="begin">beginning <b>March 1</b></div>
+          <div class="now">Current Period: December 1 – December 31</div>
+        </div>
+        <div class="tile"><span class="ic">🗓</span>Applies To<span class="value">From Dec 1 ▾</span></div>
+        <div class="tile"><span class="ic">☑</span>Set Category Spending Limits</div>
+        <div class="chips"><span class="cat" style="background:#5c8f63">✓</span><span class="cat" style="background:#5b7bb8"></span><span class="cat" style="background:#a8703a"></span><span class="cat" style="background:#8a5aa3"></span><span class="cat" style="background:#a34f5e"></span><span class="cat" style="background:#3f8f8c"></span></div>
+        <div class="segmented"><div class="on">Automatic</div><div>Manual</div></div>
+        <div class="section-header">Included Transaction Types</div>
+        <div class="chips"><span class="chip on">✓ Default</span><span class="chip">Income</span><span class="chip">Lent, Borrowed</span></div>
+        <div class="section-header">Included Accounts</div>
+      </div>
+      <div class="btn bottom-btn">Save Changes</div>
+      <div class="note" style="left: 196px; top: 92px;">Applies To is new. Saving asks nothing</div>
+    </div>
+    <div class="caption"><b>BH-01 Edit Budget.</b> One new row, Applies To, under the limit. It starts at the current period, so
+      saving leaves November and earlier as they were. The name and the colour always count for the whole budget. A new budget and one
+      with a custom period don't have the row.</div>
+  </div>
+
+  <!-- BH-02 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title"></div><div class="icon">🗑</div><div class="icon">ⓘ</div></div>
+      <div class="big-title">Edit Budget</div>
+      <div class="content">
+        <div class="segmented"><div class="on">Expense Budget</div><div>Savings Budget</div></div>
+        <div class="box">
+          <div class="name">Household</div>
+          <div class="amount-line"><span class="big">1,200.00 RON</span><span class="unit">/ month</span></div>
+          <div class="begin">beginning <b>March 1</b></div>
+          <div class="now">Current Period: December 1 – December 31</div>
+        </div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Applies To</div>
+        <div class="choice"><span class="radio on"></span><div><div class="t">From This Period On</div><div class="d">Dec 1, 2026 and later</div></div></div>
+        <div class="choice"><span class="radio"></span><div><div class="t">This Period Only</div><div class="d">Dec 1 – Dec 31, 2026</div></div></div>
+        <div class="choice"><span class="radio"></span><div><div class="t">All Periods</div><div class="d">Past periods change too</div></div></div>
+        <div class="choice"><span class="radio"></span><div><div class="t">Choose Periods</div></div></div>
+      </div>
+    </div>
+    <div class="caption"><b>BH-02 Applies To.</b> A tap on the row opens the four choices, each with its dates. Only what is changed
+      on the page is written into these periods. When the length or the start day was changed, This Period Only and Choose Periods are
+      greyed out.</div>
+  </div>
+
+  <!-- BH-03 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title"></div><div class="icon">🗑</div><div class="icon">ⓘ</div></div>
+      <div class="big-title">Edit Budget</div>
+      <div class="content">
+        <div class="segmented"><div class="on">Expense Budget</div><div>Savings Budget</div></div>
+        <div class="box">
+          <div class="name">Household</div>
+          <div class="amount-line"><span class="big">1,300.00 RON</span><span class="unit">/ month</span></div>
+          <div class="begin">beginning <b>March 1</b></div>
+        </div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Applies To</div>
+        <div class="choice"><span class="radio"></span><div><div class="t">From This Period On</div><div class="d">Dec 1, 2026 and later</div></div></div>
+        <div class="choice"><span class="radio"></span><div><div class="t">This Period Only</div><div class="d">Dec 1 – Dec 31, 2026</div></div></div>
+        <div class="choice"><span class="radio"></span><div><div class="t">All Periods</div><div class="d">Past periods change too</div></div></div>
+        <div class="choice"><span class="radio on"></span><div><div class="t">Choose Periods</div><div class="d">Jan 1, 2027 and later</div></div></div>
+        <div class="range">
+          <div class="pick"><div class="label">From</div>January 2027 ▾</div>
+          <div class="pick"><div class="label">To</div>No end ▾</div>
+        </div>
+        <div class="btn block" style="margin-top: 6px;">Done</div>
+      </div>
+    </div>
+    <div class="caption"><b>BH-03 Choose Periods.</b> Next year's limit, set in December: December keeps 1,200.00. The same two lists
+      correct the past, from "First period" to "August 2026" for instance. A budget with weeks lists their first days.</div>
+  </div>
+
+  <!-- BH-04 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title"></div></div>
+      <div class="big-title">Spending Limits</div>
+      <div class="content">
+        <div class="card" style="padding: 0;">
+          <div style="padding: 13px 16px; font-size: 13.5px; line-height: 1.4;">A category limit sets aside an amount or a share of the budget for one category. The budget page then shows how each category is doing during the period.</div>
+          <div class="divider" style="margin: 0;"></div>
+          <div class="setting" style="padding: 9px 14px;"><div class="ic">🗓</div><div class="text"><div class="t">Applies To</div></div><span class="value">From Dec 1 ▾</span></div>
+          <div class="setting" style="padding: 9px 14px;"><div class="ic">◎</div><div class="text"><div class="t">Limit Total Type</div></div><span class="value">Spent</span></div>
+          <div class="setting" style="padding: 9px 14px;"><div class="ic">▤</div><div class="text"><div class="t">Spending Limit Type</div></div><span class="value">Amount ▾</span></div>
+        </div>
+        <div class="hstack" style="padding: 4px 4px 0;"><span class="section-header" style="padding: 0;">Category Spending Limits</span><span class="right small muted">900.00 / 1,200.00<br>300.00 remaining</span></div>
+        <div class="limit-row"><span class="cat">🛒</span><div><div class="n">Groceries</div><div class="p">41.67% of budget</div></div><span class="a">500.00</span></div>
+        <div class="limit-row"><span class="cat">🍽</span><div><div class="n">Eating Out</div><div class="p">20.83% of budget</div></div><span class="a">250.00</span></div>
+        <div class="limit-row"><span class="cat">🚋</span><div><div class="n">Transport</div><div class="p">12.5% of budget</div></div><span class="a">150.00</span></div>
+        <div class="limit-row"><span class="cat">🏠</span><div><div class="n">Household</div><div class="p">0% of budget</div></div><span class="a faint">0.00</span></div>
+      </div>
+    </div>
+    <div class="caption"><b>BH-04 Spending Limits.</b> The same row on the page of the category limits. Each limit is still saved
+      at once, for these periods. Groceries keeps its earlier 400.00 in November.</div>
+  </div>
+
+  <!-- BH-05 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title"></div><div class="icon">◫</div><div class="icon">✎</div></div>
+      <div style="padding: 0 16px 8px;"><div class="bold" style="font-size: 20px;">Household</div><div style="font-size: 28px; font-weight: 700;">History</div></div>
+      <div class="content">
+        <div class="graph">
+          <svg viewBox="0 0 336 132" height="132" role="img" aria-label="Spending per month with a limit line that steps up in December">
+            <g stroke="#2c2f3a" stroke-width="1"><line x1="30" y1="20" x2="330" y2="20"/><line x1="30" y1="55" x2="330" y2="55"/><line x1="30" y1="90" x2="330" y2="90"/></g>
+            <g fill="#6f7486" font-size="9"><text x="0" y="23">1.2K</text><text x="0" y="58">800</text><text x="0" y="93">400</text><text x="30" y="128">May</text><text x="115" y="128">Jul</text><text x="201" y="128">Sep</text><text x="284" y="128">Nov</text></g>
+            <polyline points="38,62 79,46 120,50 161,57 202,43 243,37 284,43 325,68" fill="none" stroke="#b9c3ff" stroke-width="2.5" stroke-linejoin="round"/>
+            <g fill="#b9c3ff"><circle cx="38" cy="62" r="3"/><circle cx="79" cy="46" r="3"/><circle cx="120" cy="50" r="3"/><circle cx="161" cy="57" r="3"/><circle cx="202" cy="43" r="3"/><circle cx="243" cy="37" r="3"/><circle cx="284" cy="43" r="3"/><circle cx="325" cy="68" r="3"/></g>
+            <polyline points="30,37.5 304,37.5 304,20 330,20" fill="none" stroke="#e0b44c" stroke-width="1.8" stroke-dasharray="4 4"/>
+          </svg>
+        </div>
+        <div class="period"><div><div class="t">Current Period</div><div class="s"><b>545.00</b> left of 1,200.00</div></div><div class="ring" style="background: conic-gradient(var(--accent) 55%, #33394a 0);"><span>55%</span></div></div>
+        <div class="change"><span class="dot"></span><span class="txt">Dec 1 · Limit 1,000.00 → 1,200.00 · + 1 more</span><span class="go">›</span></div>
+        <div class="period"><div><div class="t">November 1</div><div class="s"><b>60.00</b> left of 1,000.00</div></div><div class="ring" style="background: conic-gradient(var(--accent) 94%, #33394a 0);"><span>94%</span></div></div>
+        <div class="period"><div><div class="t">October 1</div><div class="s"><b>10.00</b> overspent of 1,000.00</div></div><div class="ring" style="background: conic-gradient(var(--expense) 1%, var(--accent) 0);"><span>101%</span></div></div>
+        <div class="period"><div><div class="t">September 1</div><div class="s"><b>65.00</b> left of 1,000.00</div></div><div class="ring" style="background: conic-gradient(var(--accent) 94%, #33394a 0);"><span>94%</span></div></div>
+        <div class="period"><div><div class="t">August 1</div><div class="s"><b>220.00</b> left of 1,000.00</div></div><div class="ring" style="background: conic-gradient(var(--accent) 78%, #33394a 0);"><span>78%</span></div></div>
+      </div>
+      <div class="note" style="left: 196px; top: 122px;">The limit line has a step</div>
+    </div>
+    <div class="caption"><b>BH-05 History.</b> Each period has its own limit: October stays 10.00 overspent, where today's app would
+      show 190.00 left of 1,200.00. A line between two periods says what changed there. A tap on it opens BH-06.</div>
+  </div>
+
+  <!-- BH-06 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title"></div><div class="icon">◫</div><div class="icon">✎</div></div>
+      <div style="padding: 0 16px 8px;"><div class="bold" style="font-size: 20px;">Household</div><div style="font-size: 28px; font-weight: 700;">History</div></div>
+      <div class="content">
+        <div class="period"><div><div class="t">Current Period</div><div class="s"><b>545.00</b> left of 1,200.00</div></div><div class="ring" style="background: conic-gradient(var(--accent) 55%, #33394a 0);"><span>55%</span></div></div>
+        <div class="change"><span class="dot"></span><span class="txt">Dec 1 · Limit 1,000.00 → 1,200.00 · + 1 more</span><span class="go">›</span></div>
+        <div class="period"><div><div class="t">November 1</div><div class="s"><b>60.00</b> left of 1,000.00</div></div><div class="ring" style="background: conic-gradient(var(--accent) 94%, #33394a 0);"><span>94%</span></div></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Changed on Dec 1</div>
+        <div class="card" style="padding: 8px 14px;">
+          <div class="kv"><span>Limit</span><span><span class="muted">1,000.00 →</span> <b>1,200.00</b></span></div>
+          <div class="kv"><span>Groceries limit</span><span><span class="muted">400.00 →</span> <b>500.00</b></span></div>
+        </div>
+        <div class="small muted" style="line-height: 1.45;">Applying it earlier replaces these values in all periods up to Nov 30, 2026.</div>
+        <div class="btn block secondary">Apply to Earlier Periods</div>
+      </div>
+    </div>
+    <div class="caption"><b>BH-06 A change.</b> Every difference between the two periods: limits, currency, categories, accounts, types and
+      the length of the period. The button is for a change that was meant for the past too. With an earlier change in the history, the
+      sentence names the range: "in all periods from Sep 1 to Nov 30, 2026".</div>
+  </div>
+
+  <!-- BH-07 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar" style="background: #232838;"><div class="icon">←</div><div class="title"></div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="head">
+          <div class="bold" style="font-size: 16px;">60.00 <span class="small" style="font-weight: 400;">left of 1,000.00</span></div>
+          <div class="big">Household</div>
+          <div class="hstack small muted" style="margin-top: 12px;"><span>Nov 1</span><div class="bar" style="flex: 1; height: 22px; border-radius: 11px;"><span style="width: 94%; border-radius: 11px;"></span></div><span>Nov 30</span></div>
+        </div>
+        <div class="stepper" style="margin-top: -10px;"><span>‹</span><span>Nov 1 – Nov 30</span><span>›</span></div>
+        <div style="width: 150px; height: 150px; margin: 14px auto 4px; border-radius: 75px; background: conic-gradient(#5c8f63 0 46%, #a8703a 46% 70%, #5b7bb8 70% 82%, #8a5aa3 82% 100%); display: flex; align-items: center; justify-content: center;"><div style="width: 86px; height: 86px; border-radius: 43px; background: var(--bg);"></div></div>
+        <div class="limit-row"><span class="cat">🛒</span><div style="flex: 1;"><div class="n">Groceries</div><div class="bar" style="height: 6px; margin-top: 5px;"><span style="width: 100%; background: var(--expense);"></span></div></div><div style="text-align: right;"><b>432.40</b><div class="p">of 400.00</div></div></div>
+        <div class="limit-row"><span class="cat">🍽</span><div style="flex: 1;"><div class="n">Eating Out</div><div class="bar" style="height: 6px; margin-top: 5px;"><span style="width: 90%"></span></div></div><div style="text-align: right;"><b>225.60</b><div class="p">of 250.00</div></div></div>
+        <div class="limit-row"><span class="cat">🏠</span><div style="flex: 1;"><div class="n">Household</div><div class="p">18% of spending</div></div><div style="text-align: right;"><b>169.20</b></div></div>
+        <div class="limit-row"><span class="cat">🚋</span><div style="flex: 1;"><div class="n">Transport</div><div class="bar" style="height: 6px; margin-top: 5px;"><span style="width: 75%"></span></div></div><div style="text-align: right;"><b>112.80</b><div class="p">of 150.00</div></div></div>
+      </div>
+      <div class="menu"><div><span>✎</span>Edit Period</div><div><span>☑</span>Spending Limits</div><div><span>⇅</span>Sort Transactions</div></div>
+    </div>
+    <div class="caption"><b>BH-07 A past period.</b> November with its own limit, category limits and categories. Its menu has Edit Period in
+      place of Edit Budget. Spending Limits opens BH-04 for November only.</div>
+  </div>
+
+  <!-- BH-08 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title"></div></div>
+      <div style="padding: 0 16px 10px;"><div class="muted" style="font-size: 14px;">Household · Nov 1 – Nov 30, 2026</div><div style="font-size: 30px; font-weight: 700;">Edit Period</div></div>
+      <div class="content">
+        <div class="segmented"><div class="on">Expense Budget</div><div>Savings Budget</div></div>
+        <div class="box"><div class="amount-line" style="margin-top: 2px;"><span class="big">1,000.00 RON</span></div></div>
+        <div class="tile"><span class="ic">🗓</span>Applies To<span class="value">This Period Only ▾</span></div>
+        <div class="tile"><span class="ic">☑</span>Set Category Spending Limits</div>
+        <div class="section-header">Included Transaction Types</div>
+        <div class="chips"><span class="chip on">✓ Default</span><span class="chip">Income</span><span class="chip">Lent, Borrowed</span></div>
+        <div class="section-header">Included Accounts</div>
+        <div class="chips"><span class="chip on">✓ All Accounts</span><span class="chip">Card</span><span class="chip">Cash</span></div>
+        <div class="section-header">Included Categories</div>
+        <div class="chips"><span class="cat" style="background: var(--container);">✓</span><span class="cat">🛒</span><span class="cat">🍽</span><span class="cat">🚋</span><span class="cat">🏠</span><span class="cat">🎁</span></div>
+        <div class="section-header">Excluded Categories</div>
+        <div class="chips"><span class="cat">🛒</span><span class="cat">🍽</span><span class="cat">🚋</span><span class="cat">🏠</span><span class="cat">🎁</span></div>
+      </div>
+      <div class="btn bottom-btn" style="opacity: 0.45;">Save Changes</div>
+    </div>
+    <div class="caption"><b>BH-08 Edit Period.</b> The edit page of the budget with only what belongs to a period. It preselects This Period
+      Only. To say that the limit was 800.00 until August, a user opens August, sets 800.00 and chooses "First period" to "August 2026".</div>
+  </div>
+
+  <!-- BH-09 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title"></div><div class="icon">◫</div><div class="icon">✎</div></div>
+      <div style="padding: 0 16px 8px;"><div class="bold" style="font-size: 20px;">Household</div><div style="font-size: 28px; font-weight: 700;">History</div></div>
+      <div class="content">
+        <div class="change"><span class="dot" style="background: transparent; border: 1.5px solid var(--accent); box-sizing: border-box;"></span><span class="txt">Jan 10 · Limit 1,000.00 → 1,300.00</span><span class="go">›</span></div>
+        <div class="period"><div><div class="t">Current Period</div><div class="s"><b>982.00</b> left of 1,000.00</div></div><div class="ring" style="background: conic-gradient(var(--accent) 2%, #33394a 0);"><span>2%</span></div></div>
+        <div class="change"><span class="dot"></span><span class="txt">Dec 10 · Start day 1 → 10</span><span class="go">›</span></div>
+        <div class="period"><div><div class="t">December 1 – 9</div><div class="s"><b>363.00</b> left of 1,000.00</div></div><div class="ring" style="background: conic-gradient(var(--accent) 64%, #33394a 0);"><span>64%</span></div></div>
+        <div class="period"><div><div class="t">November 1</div><div class="s"><b>60.00</b> left of 1,000.00</div></div><div class="ring" style="background: conic-gradient(var(--accent) 94%, #33394a 0);"><span>94%</span></div></div>
+        <div class="period"><div><div class="t">October 1</div><div class="s"><b>10.00</b> overspent of 1,000.00</div></div><div class="ring" style="background: conic-gradient(var(--expense) 1%, var(--accent) 0);"><span>101%</span></div></div>
+      </div>
+      <div class="note" style="left: 24px; top: 572px; max-width: 260px;">December 1 – 9: a shorter period names both of its days</div>
+    </div>
+    <div class="caption"><b>BH-09 A new start day.</b> On December 12, a user moved the start of the month from the 1st to the 10th. The new
+      period began on December 10. December 1 to 9 stays as a shorter period with its full limit, and earlier months are untouched. The
+      first line is a change planned for January.</div>
+  </div>
+
+  <!-- BH-10 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar" style="background: #232838;"><div class="icon">←</div><div class="title"></div><div class="icon">⋮</div></div>
+      <div class="content">
+        <div class="head">
+          <div class="bold" style="font-size: 16px;">545.00 <span class="small" style="font-weight: 400;">left of 1,200.00</span></div>
+          <div class="big">Household</div>
+        </div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="hstack"><div><div class="sheet-title">Enter Limit</div><div class="muted" style="font-size: 15px; margin-top: 2px;">Groceries · From Dec 1, 2026</div></div><span class="cat right">🛒</span></div>
+        <div style="font-size: 34px; font-weight: 700; text-align: right; padding: 6px 4px;">500.00 <span class="muted" style="font-size: 18px;">RON</span></div>
+        <div class="keys"><div class="key">1</div><div class="key">2</div><div class="key">3</div><div class="key">4</div><div class="key">5</div><div class="key">6</div><div class="key">7</div><div class="key">8</div><div class="key">9</div><div class="key">.</div><div class="key">0</div><div class="key">⌫</div></div>
+        <div class="btn block">Set Limit</div>
+      </div>
+    </div>
+    <div class="caption"><b>BH-10 The limit of a category.</b> A long press on a category of the budget page opens this sheet, as today. It now
+      names the periods next to the category. On the page of a past period it reads "Groceries · Nov 1 – Nov 30, 2026".</div>
+  </div>
+
+</div>
+</body>
+</html>
