@@ -5,6 +5,7 @@ import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/struct/bulkEdit.dart';
 import 'package:budget/struct/calendarGrid.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/database/budgetSpansTable.dart';
 import 'package:budget/database/externalAccountsDao.dart';
 import 'package:budget/database/externalTables.dart';
 import 'package:budget/database/rowVersions.dart';
@@ -26,6 +27,7 @@ import 'dart:async';
 import 'package:async/async.dart';
 import 'package:drift/drift.dart';
 export 'platform/shared.dart';
+export 'package:budget/database/budgetSpansTable.dart';
 export 'package:budget/database/externalTables.dart';
 export 'package:budget/database/externalAccountsDao.dart';
 import 'dart:convert';
@@ -41,7 +43,7 @@ import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 1010;
+int schemaVersionGlobal = 1011;
 
 // Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
 // is linked to: on that transaction's date and side ("Count with the Purchase").
@@ -53,6 +55,9 @@ const int newestCashewSchemaVersion = 49;
 
 // The first schema version with people, their links and the dismissed hashtags.
 const int peopleSchemaVersion = 1005;
+
+// The first schema version with the values of budgets in their past periods.
+const int budgetSpansSchemaVersion = 1011;
 
 // Marks a database file as Cashcaval's. The value spells "CCVL". Cashew's files carry 0. Every open
 // writes it, so an imported Cashew file carries it from then on.
@@ -316,6 +321,7 @@ enum DeleteLogType {
   ExternalParseTemplate,
   MerchantRenameRule,
   Person,
+  BudgetSpan,
 }
 
 // Mirrors DeleteLogType.
@@ -347,6 +353,7 @@ enum UpdateLogType {
   ExternalParseTemplate,
   MerchantRenameRule,
   Person,
+  BudgetSpan,
 }
 
 @DataClassName('DeleteLog')
@@ -1089,6 +1096,7 @@ class CategoryWithTotal {
   // Labels,
   AssociatedTitles,
   Budgets,
+  BudgetSpans,
   AppSettings,
   ScannerTemplates,
   DeleteLogs,
@@ -1721,6 +1729,11 @@ class FinanceDatabase extends _$FinanceDatabase {
                 for (TableInfo table in schema.entities.whereType<TableInfo>())
                   table.actualTableName,
               });
+            },
+            // The values that budgets have in their past and planned periods. The table starts empty: a past period
+            // without a span has the values of the budget's row.
+            from1010To1011: (m, schema) async {
+              await m.createTable(schema.budgetSpans);
             },
           ),
         );
@@ -8795,6 +8808,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     streamGroup.add(select(wallets).watch());
     streamGroup.add(select(budgets).watch());
     streamGroup.add(select(categoryBudgetLimits).watch());
+    streamGroup.add(select(budgetSpans).watch());
     streamGroup.add(select(associatedTitles).watch());
     streamGroup.add(select(objectives).watch());
     streamGroup.add(select(scannerTemplates).watch());

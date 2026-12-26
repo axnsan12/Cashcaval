@@ -551,6 +551,25 @@ void main() {
     }
   });
 
+  test('a v1010 file keeps its budgets as they are, and no past period gets values of its own', () async {
+    final schema = await verifier.schemaAt(1010);
+    schema.rawDatabase.execute(
+      "INSERT INTO budgets (budget_pk, name, amount, start_date, end_date, period_length, reoccurrence, "
+      "date_created, date_time_modified, \"order\") VALUES ('b', 'Household', 1000, 0, 0, 1, 3, 0, 100, 0)",
+    );
+    schema.rawDatabase.execute(
+      "INSERT INTO row_versions (synced_table, row_pk, changed_at, origin, deleted, unsent) "
+      "VALUES ('budgets', 'b', 100250, 'other', 0, 0)",
+    );
+    FinanceDatabase db = FinanceDatabase(schema.newConnection());
+    expect(await db.select(db.budgetSpans).get(), isEmpty);
+    Budget budget = await db.select(db.budgets).getSingle();
+    expect((budget.amount, budget.dateTimeModified), (1000, DateTime.fromMillisecondsSinceEpoch(100000)));
+    expect((await readRowVersions(db)).map((table, rows) => MapEntry(table, rows.toString())),
+        {"budgets": {"b": const RowVersion(100250, origin: "other")}.toString()});
+    await db.close();
+  });
+
   test('recreates indexes that an imported file lacks', () async {
     final schema = await verifier.schemaAt(schemaVersionGlobal);
     for (final row in schema.rawDatabase

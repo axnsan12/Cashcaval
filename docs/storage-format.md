@@ -276,8 +276,8 @@ Cashcaval uses the v47+ numbering. Its v47 migration, which runs on a file with 
 deletes rows of type 6 and moves types 7 and 8 down by one. Tombstones only matter for sync, so this is
 a safety measure rather than a compatibility requirement. Cashcaval's own types follow `Tag`: 9
 `CustomCurrency`, 10 `CustomRate`, 11 `PinnedTransaction`, 12 `ScannerTemplate` (Cashcaval syncs scanner
-templates again), 13 `CompositeTransaction`, 14–24 the external-account tables, 25 `MerchantRenameRule`
-and 26 `Person` (`DeleteLogType` in `tables.dart`). A new type goes at the end. Export to Cashew removes
+templates again), 13 `CompositeTransaction`, 14–24 the external-account tables, 25 `MerchantRenameRule`,
+26 `Person` and 27 `BudgetSpan` (`DeleteLogType` in `tables.dart`). A new type goes at the end. Export to Cashew removes
 delete logs of these types.
 
 Biweekly and quarterly repeats are 2 × weekly and 3 × monthly through `period_length`, not separate
@@ -301,6 +301,7 @@ version migrates from the one before; a Cashew file migrates through v47–v49 f
 | 1008 | The value `manual` of `external_sources.kind`, for the external transactions that the user inserts by hand. No table changes. The version rises so that an older app refuses a file with a source kind that it doesn't know. See [features/external-accounts.md](features/external-accounts.md#68-accuracy-clean-slates-and-rows-typed-by-hand) |
 | 1009 | Clean slates: column `clean_slate` on `external_balances`, and the value `cashcaval` of its `type`. Each external account gets one without a balance on its `match_from` day, with the key `slate-<external_account_pk>` and the account's `date_created` as its modified time, so every device adds the same row. The balance correction of a clean slate is a transaction with the key `correction-<external_balance_pk>`; the upgrade writes none. See the same section |
 | 1010 | Row versions: table `row_versions`, the version of each synced row and of each deletion. Existing rows and delete logs start with their modification time. Temporary triggers write it from then on (`database/rowVersions.dart`). See [features/storage.md §5.1](features/storage.md#51-row-versions) |
+| 1011 | Budgets that keep their past periods: table `budget_spans`, the values that a budget has in its periods before a day. It starts empty. The `budgets` row and `category_budget_limits` hold the values of the last periods. See [features/budget-history.md §7](features/budget-history.md#7-data-model-and-calculations) |
 
 **The key "-1".** The add page gives a transaction this key until it is saved, and no stored row may have
 it. Cashcaval up to 7.1.0 could store one item of a new refund receipt there. `rekeyPlaceholderTransaction`
@@ -517,7 +518,7 @@ Cashcaval devices share one database in the `sync` folder of the Drive appDataFo
   deletes the old `syncdb.sqlite`, renames the pending file and deletes its lock.
 - **What syncs.** Cashew's tables, tags and tag links, people and person links, and the dismissed
   hashtags (a transaction's tags, people and dismissed hashtags travel with the transaction row), and every Cashcaval table except the exchange-rate cache: custom currencies, custom
-  rates, pinned transactions, scanner templates, composites and the external-account and rename-rule
+  rates, pinned transactions, scanner templates, budget spans, composites and the external-account and rename-rule
   tables. A shared file from before schema 1005 has no people or dismissed hashtags: the merge keeps the local
   ones, and reads the notes of the transactions it took for people.
 - **Settings.** The upload carries the settings row without secrets (§3). A device restores the

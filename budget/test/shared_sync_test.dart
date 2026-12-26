@@ -1175,8 +1175,8 @@ void main() {
       StreamSubscription<dynamic> changes = b.db
           .watchAllForAutoSync()
           .listen((_) => syncing ? during++ : after++);
-      await waitUntil(() => after == 12);
-      expect(after, 12);
+      await waitUntil(() => after == 13);
+      expect(after, 13);
       after = 0;
 
       global.database = a.db;

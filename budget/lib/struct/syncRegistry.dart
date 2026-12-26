@@ -106,6 +106,14 @@ final List<SyncedTable> syncedTables = [
     DeleteLogType.CategoryBudgetLimit.index,
     updateLogType: UpdateLogType.CategoryBudgetLimit,
   ),
+  // The values of budgets in past and planned periods. Two devices that change a budget in the same period
+  // write the same key.
+  SyncedTable(
+    "budget_spans",
+    "budget_span_pk",
+    DeleteLogType.BudgetSpan.index,
+    parents: [SyncParent(DeleteLogType.Budget.index, "budget_fk")],
+  ),
   SyncedTable(
     "transactions",
     "transaction_pk",

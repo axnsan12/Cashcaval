@@ -8188,6 +8188,1034 @@ class AssociatedTitlesCompanion
   }
 }
 
+class $BudgetSpansTable extends BudgetSpans
+    with TableInfo<$BudgetSpansTable, BudgetSpan> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $BudgetSpansTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _budgetSpanPkMeta = const VerificationMeta(
+    'budgetSpanPk',
+  );
+  @override
+  late final GeneratedColumn<String> budgetSpanPk = GeneratedColumn<String>(
+    'budget_span_pk',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _budgetFkMeta = const VerificationMeta(
+    'budgetFk',
+  );
+  @override
+  late final GeneratedColumn<String> budgetFk = GeneratedColumn<String>(
+    'budget_fk',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES budgets (budget_pk)',
+    ),
+  );
+  static const VerificationMeta _untilDayMeta = const VerificationMeta(
+    'untilDay',
+  );
+  @override
+  late final GeneratedColumn<String> untilDay = GeneratedColumn<String>(
+    'until_day',
+    aliasedName,
+    false,
+    additionalChecks: GeneratedColumn.checkTextLength(
+      minTextLength: 10,
+      maxTextLength: 10,
+    ),
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _amountMeta = const VerificationMeta('amount');
+  @override
+  late final GeneratedColumn<double> amount = GeneratedColumn<double>(
+    'amount',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _walletFkMeta = const VerificationMeta(
+    'walletFk',
+  );
+  @override
+  late final GeneratedColumn<String> walletFk = GeneratedColumn<String>(
+    'wallet_fk',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _incomeMeta = const VerificationMeta('income');
+  @override
+  late final GeneratedColumn<bool> income = GeneratedColumn<bool>(
+    'income',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("income" IN (0, 1))',
+    ),
+  );
+  static const VerificationMeta _startDateMeta = const VerificationMeta(
+    'startDate',
+  );
+  @override
+  late final GeneratedColumn<DateTime> startDate = GeneratedColumn<DateTime>(
+    'start_date',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _periodLengthMeta = const VerificationMeta(
+    'periodLength',
+  );
+  @override
+  late final GeneratedColumn<int> periodLength = GeneratedColumn<int>(
+    'period_length',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<BudgetReoccurence?, int>
+  reoccurrence =
+      GeneratedColumn<int>(
+        'reoccurrence',
+        aliasedName,
+        true,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+      ).withConverter<BudgetReoccurence?>(
+        $BudgetSpansTable.$converterreoccurrencen,
+      );
+  @override
+  late final GeneratedColumnWithTypeConverter<List<String>?, String> walletFks =
+      GeneratedColumn<String>(
+        'wallet_fks',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      ).withConverter<List<String>?>($BudgetSpansTable.$converterwalletFksn);
+  @override
+  late final GeneratedColumnWithTypeConverter<List<String>?, String>
+  categoryFks = GeneratedColumn<String>(
+    'category_fks',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  ).withConverter<List<String>?>($BudgetSpansTable.$convertercategoryFksn);
+  @override
+  late final GeneratedColumnWithTypeConverter<List<String>?, String>
+  categoryFksExclude =
+      GeneratedColumn<String>(
+        'category_fks_exclude',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      ).withConverter<List<String>?>(
+        $BudgetSpansTable.$convertercategoryFksExcluden,
+      );
+  @override
+  late final GeneratedColumnWithTypeConverter<
+    List<BudgetTransactionFilters>?,
+    String
+  >
+  budgetTransactionFilters =
+      GeneratedColumn<String>(
+        'budget_transaction_filters',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      ).withConverter<List<BudgetTransactionFilters>?>(
+        $BudgetSpansTable.$converterbudgetTransactionFiltersn,
+      );
+  static const VerificationMeta _isAbsoluteSpendingLimitMeta =
+      const VerificationMeta('isAbsoluteSpendingLimit');
+  @override
+  late final GeneratedColumn<bool> isAbsoluteSpendingLimit =
+      GeneratedColumn<bool>(
+        'is_absolute_spending_limit',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: true,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("is_absolute_spending_limit" IN (0, 1))',
+        ),
+      );
+  @override
+  late final GeneratedColumnWithTypeConverter<List<SpanCategoryLimit>, String>
+  categoryLimits =
+      GeneratedColumn<String>(
+        'category_limits',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<List<SpanCategoryLimit>>(
+        $BudgetSpansTable.$convertercategoryLimits,
+      );
+  static const VerificationMeta _dateTimeModifiedMeta = const VerificationMeta(
+    'dateTimeModified',
+  );
+  @override
+  late final GeneratedColumn<DateTime> dateTimeModified =
+      GeneratedColumn<DateTime>(
+        'date_time_modified',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  @override
+  List<GeneratedColumn> get $columns => [
+    budgetSpanPk,
+    budgetFk,
+    untilDay,
+    amount,
+    walletFk,
+    income,
+    startDate,
+    periodLength,
+    reoccurrence,
+    walletFks,
+    categoryFks,
+    categoryFksExclude,
+    budgetTransactionFilters,
+    isAbsoluteSpendingLimit,
+    categoryLimits,
+    dateTimeModified,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'budget_spans';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<BudgetSpan> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('budget_span_pk')) {
+      context.handle(
+        _budgetSpanPkMeta,
+        budgetSpanPk.isAcceptableOrUnknown(
+          data['budget_span_pk']!,
+          _budgetSpanPkMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_budgetSpanPkMeta);
+    }
+    if (data.containsKey('budget_fk')) {
+      context.handle(
+        _budgetFkMeta,
+        budgetFk.isAcceptableOrUnknown(data['budget_fk']!, _budgetFkMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_budgetFkMeta);
+    }
+    if (data.containsKey('until_day')) {
+      context.handle(
+        _untilDayMeta,
+        untilDay.isAcceptableOrUnknown(data['until_day']!, _untilDayMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_untilDayMeta);
+    }
+    if (data.containsKey('amount')) {
+      context.handle(
+        _amountMeta,
+        amount.isAcceptableOrUnknown(data['amount']!, _amountMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_amountMeta);
+    }
+    if (data.containsKey('wallet_fk')) {
+      context.handle(
+        _walletFkMeta,
+        walletFk.isAcceptableOrUnknown(data['wallet_fk']!, _walletFkMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_walletFkMeta);
+    }
+    if (data.containsKey('income')) {
+      context.handle(
+        _incomeMeta,
+        income.isAcceptableOrUnknown(data['income']!, _incomeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_incomeMeta);
+    }
+    if (data.containsKey('start_date')) {
+      context.handle(
+        _startDateMeta,
+        startDate.isAcceptableOrUnknown(data['start_date']!, _startDateMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startDateMeta);
+    }
+    if (data.containsKey('period_length')) {
+      context.handle(
+        _periodLengthMeta,
+        periodLength.isAcceptableOrUnknown(
+          data['period_length']!,
+          _periodLengthMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_periodLengthMeta);
+    }
+    if (data.containsKey('is_absolute_spending_limit')) {
+      context.handle(
+        _isAbsoluteSpendingLimitMeta,
+        isAbsoluteSpendingLimit.isAcceptableOrUnknown(
+          data['is_absolute_spending_limit']!,
+          _isAbsoluteSpendingLimitMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_isAbsoluteSpendingLimitMeta);
+    }
+    if (data.containsKey('date_time_modified')) {
+      context.handle(
+        _dateTimeModifiedMeta,
+        dateTimeModified.isAcceptableOrUnknown(
+          data['date_time_modified']!,
+          _dateTimeModifiedMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {budgetSpanPk};
+  @override
+  BudgetSpan map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return BudgetSpan(
+      budgetSpanPk: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}budget_span_pk'],
+      )!,
+      budgetFk: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}budget_fk'],
+      )!,
+      untilDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}until_day'],
+      )!,
+      amount: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}amount'],
+      )!,
+      walletFk: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}wallet_fk'],
+      )!,
+      income: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}income'],
+      )!,
+      startDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}start_date'],
+      )!,
+      periodLength: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}period_length'],
+      )!,
+      reoccurrence: $BudgetSpansTable.$converterreoccurrencen.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.int,
+          data['${effectivePrefix}reoccurrence'],
+        ),
+      ),
+      walletFks: $BudgetSpansTable.$converterwalletFksn.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}wallet_fks'],
+        ),
+      ),
+      categoryFks: $BudgetSpansTable.$convertercategoryFksn.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}category_fks'],
+        ),
+      ),
+      categoryFksExclude: $BudgetSpansTable.$convertercategoryFksExcluden
+          .fromSql(
+            attachedDatabase.typeMapping.read(
+              DriftSqlType.string,
+              data['${effectivePrefix}category_fks_exclude'],
+            ),
+          ),
+      budgetTransactionFilters: $BudgetSpansTable
+          .$converterbudgetTransactionFiltersn
+          .fromSql(
+            attachedDatabase.typeMapping.read(
+              DriftSqlType.string,
+              data['${effectivePrefix}budget_transaction_filters'],
+            ),
+          ),
+      isAbsoluteSpendingLimit: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_absolute_spending_limit'],
+      )!,
+      categoryLimits: $BudgetSpansTable.$convertercategoryLimits.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}category_limits'],
+        )!,
+      ),
+      dateTimeModified: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}date_time_modified'],
+      ),
+    );
+  }
+
+  @override
+  $BudgetSpansTable createAlias(String alias) {
+    return $BudgetSpansTable(attachedDatabase, alias);
+  }
+
+  static JsonTypeConverter2<BudgetReoccurence, int, int>
+  $converterreoccurrence = const EnumIndexConverter<BudgetReoccurence>(
+    BudgetReoccurence.values,
+  );
+  static JsonTypeConverter2<BudgetReoccurence?, int?, int?>
+  $converterreoccurrencen = JsonTypeConverter2.asNullable(
+    $converterreoccurrence,
+  );
+  static TypeConverter<List<String>, String> $converterwalletFks =
+      const StringListInColumnConverter();
+  static TypeConverter<List<String>?, String?> $converterwalletFksn =
+      NullAwareTypeConverter.wrap($converterwalletFks);
+  static TypeConverter<List<String>, String> $convertercategoryFks =
+      const StringListInColumnConverter();
+  static TypeConverter<List<String>?, String?> $convertercategoryFksn =
+      NullAwareTypeConverter.wrap($convertercategoryFks);
+  static TypeConverter<List<String>, String> $convertercategoryFksExclude =
+      const StringListInColumnConverter();
+  static TypeConverter<List<String>?, String?> $convertercategoryFksExcluden =
+      NullAwareTypeConverter.wrap($convertercategoryFksExclude);
+  static TypeConverter<List<BudgetTransactionFilters>, String>
+  $converterbudgetTransactionFilters =
+      const BudgetTransactionFiltersListInColumnConverter();
+  static TypeConverter<List<BudgetTransactionFilters>?, String?>
+  $converterbudgetTransactionFiltersn = NullAwareTypeConverter.wrap(
+    $converterbudgetTransactionFilters,
+  );
+  static TypeConverter<List<SpanCategoryLimit>, String>
+  $convertercategoryLimits = const SpanCategoryLimitsConverter();
+}
+
+class BudgetSpan extends DataClass implements Insertable<BudgetSpan> {
+  final String budgetSpanPk;
+  final String budgetFk;
+  final String untilDay;
+  final double amount;
+  final String walletFk;
+  final bool income;
+  final DateTime startDate;
+  final int periodLength;
+  final BudgetReoccurence? reoccurrence;
+  final List<String>? walletFks;
+  final List<String>? categoryFks;
+  final List<String>? categoryFksExclude;
+  final List<BudgetTransactionFilters>? budgetTransactionFilters;
+  final bool isAbsoluteSpendingLimit;
+  final List<SpanCategoryLimit> categoryLimits;
+  final DateTime? dateTimeModified;
+  const BudgetSpan({
+    required this.budgetSpanPk,
+    required this.budgetFk,
+    required this.untilDay,
+    required this.amount,
+    required this.walletFk,
+    required this.income,
+    required this.startDate,
+    required this.periodLength,
+    this.reoccurrence,
+    this.walletFks,
+    this.categoryFks,
+    this.categoryFksExclude,
+    this.budgetTransactionFilters,
+    required this.isAbsoluteSpendingLimit,
+    required this.categoryLimits,
+    this.dateTimeModified,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['budget_span_pk'] = Variable<String>(budgetSpanPk);
+    map['budget_fk'] = Variable<String>(budgetFk);
+    map['until_day'] = Variable<String>(untilDay);
+    map['amount'] = Variable<double>(amount);
+    map['wallet_fk'] = Variable<String>(walletFk);
+    map['income'] = Variable<bool>(income);
+    map['start_date'] = Variable<DateTime>(startDate);
+    map['period_length'] = Variable<int>(periodLength);
+    if (!nullToAbsent || reoccurrence != null) {
+      map['reoccurrence'] = Variable<int>(
+        $BudgetSpansTable.$converterreoccurrencen.toSql(reoccurrence),
+      );
+    }
+    if (!nullToAbsent || walletFks != null) {
+      map['wallet_fks'] = Variable<String>(
+        $BudgetSpansTable.$converterwalletFksn.toSql(walletFks),
+      );
+    }
+    if (!nullToAbsent || categoryFks != null) {
+      map['category_fks'] = Variable<String>(
+        $BudgetSpansTable.$convertercategoryFksn.toSql(categoryFks),
+      );
+    }
+    if (!nullToAbsent || categoryFksExclude != null) {
+      map['category_fks_exclude'] = Variable<String>(
+        $BudgetSpansTable.$convertercategoryFksExcluden.toSql(
+          categoryFksExclude,
+        ),
+      );
+    }
+    if (!nullToAbsent || budgetTransactionFilters != null) {
+      map['budget_transaction_filters'] = Variable<String>(
+        $BudgetSpansTable.$converterbudgetTransactionFiltersn.toSql(
+          budgetTransactionFilters,
+        ),
+      );
+    }
+    map['is_absolute_spending_limit'] = Variable<bool>(isAbsoluteSpendingLimit);
+    {
+      map['category_limits'] = Variable<String>(
+        $BudgetSpansTable.$convertercategoryLimits.toSql(categoryLimits),
+      );
+    }
+    if (!nullToAbsent || dateTimeModified != null) {
+      map['date_time_modified'] = Variable<DateTime>(dateTimeModified);
+    }
+    return map;
+  }
+
+  BudgetSpansCompanion toCompanion(bool nullToAbsent) {
+    return BudgetSpansCompanion(
+      budgetSpanPk: Value(budgetSpanPk),
+      budgetFk: Value(budgetFk),
+      untilDay: Value(untilDay),
+      amount: Value(amount),
+      walletFk: Value(walletFk),
+      income: Value(income),
+      startDate: Value(startDate),
+      periodLength: Value(periodLength),
+      reoccurrence: reoccurrence == null && nullToAbsent
+          ? const Value.absent()
+          : Value(reoccurrence),
+      walletFks: walletFks == null && nullToAbsent
+          ? const Value.absent()
+          : Value(walletFks),
+      categoryFks: categoryFks == null && nullToAbsent
+          ? const Value.absent()
+          : Value(categoryFks),
+      categoryFksExclude: categoryFksExclude == null && nullToAbsent
+          ? const Value.absent()
+          : Value(categoryFksExclude),
+      budgetTransactionFilters: budgetTransactionFilters == null && nullToAbsent
+          ? const Value.absent()
+          : Value(budgetTransactionFilters),
+      isAbsoluteSpendingLimit: Value(isAbsoluteSpendingLimit),
+      categoryLimits: Value(categoryLimits),
+      dateTimeModified: dateTimeModified == null && nullToAbsent
+          ? const Value.absent()
+          : Value(dateTimeModified),
+    );
+  }
+
+  factory BudgetSpan.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return BudgetSpan(
+      budgetSpanPk: serializer.fromJson<String>(json['budgetSpanPk']),
+      budgetFk: serializer.fromJson<String>(json['budgetFk']),
+      untilDay: serializer.fromJson<String>(json['untilDay']),
+      amount: serializer.fromJson<double>(json['amount']),
+      walletFk: serializer.fromJson<String>(json['walletFk']),
+      income: serializer.fromJson<bool>(json['income']),
+      startDate: serializer.fromJson<DateTime>(json['startDate']),
+      periodLength: serializer.fromJson<int>(json['periodLength']),
+      reoccurrence: $BudgetSpansTable.$converterreoccurrencen.fromJson(
+        serializer.fromJson<int?>(json['reoccurrence']),
+      ),
+      walletFks: serializer.fromJson<List<String>?>(json['walletFks']),
+      categoryFks: serializer.fromJson<List<String>?>(json['categoryFks']),
+      categoryFksExclude: serializer.fromJson<List<String>?>(
+        json['categoryFksExclude'],
+      ),
+      budgetTransactionFilters: serializer
+          .fromJson<List<BudgetTransactionFilters>?>(
+            json['budgetTransactionFilters'],
+          ),
+      isAbsoluteSpendingLimit: serializer.fromJson<bool>(
+        json['isAbsoluteSpendingLimit'],
+      ),
+      categoryLimits: serializer.fromJson<List<SpanCategoryLimit>>(
+        json['categoryLimits'],
+      ),
+      dateTimeModified: serializer.fromJson<DateTime?>(
+        json['dateTimeModified'],
+      ),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'budgetSpanPk': serializer.toJson<String>(budgetSpanPk),
+      'budgetFk': serializer.toJson<String>(budgetFk),
+      'untilDay': serializer.toJson<String>(untilDay),
+      'amount': serializer.toJson<double>(amount),
+      'walletFk': serializer.toJson<String>(walletFk),
+      'income': serializer.toJson<bool>(income),
+      'startDate': serializer.toJson<DateTime>(startDate),
+      'periodLength': serializer.toJson<int>(periodLength),
+      'reoccurrence': serializer.toJson<int?>(
+        $BudgetSpansTable.$converterreoccurrencen.toJson(reoccurrence),
+      ),
+      'walletFks': serializer.toJson<List<String>?>(walletFks),
+      'categoryFks': serializer.toJson<List<String>?>(categoryFks),
+      'categoryFksExclude': serializer.toJson<List<String>?>(
+        categoryFksExclude,
+      ),
+      'budgetTransactionFilters': serializer
+          .toJson<List<BudgetTransactionFilters>?>(budgetTransactionFilters),
+      'isAbsoluteSpendingLimit': serializer.toJson<bool>(
+        isAbsoluteSpendingLimit,
+      ),
+      'categoryLimits': serializer.toJson<List<SpanCategoryLimit>>(
+        categoryLimits,
+      ),
+      'dateTimeModified': serializer.toJson<DateTime?>(dateTimeModified),
+    };
+  }
+
+  BudgetSpan copyWith({
+    String? budgetSpanPk,
+    String? budgetFk,
+    String? untilDay,
+    double? amount,
+    String? walletFk,
+    bool? income,
+    DateTime? startDate,
+    int? periodLength,
+    Value<BudgetReoccurence?> reoccurrence = const Value.absent(),
+    Value<List<String>?> walletFks = const Value.absent(),
+    Value<List<String>?> categoryFks = const Value.absent(),
+    Value<List<String>?> categoryFksExclude = const Value.absent(),
+    Value<List<BudgetTransactionFilters>?> budgetTransactionFilters =
+        const Value.absent(),
+    bool? isAbsoluteSpendingLimit,
+    List<SpanCategoryLimit>? categoryLimits,
+    Value<DateTime?> dateTimeModified = const Value.absent(),
+  }) => BudgetSpan(
+    budgetSpanPk: budgetSpanPk ?? this.budgetSpanPk,
+    budgetFk: budgetFk ?? this.budgetFk,
+    untilDay: untilDay ?? this.untilDay,
+    amount: amount ?? this.amount,
+    walletFk: walletFk ?? this.walletFk,
+    income: income ?? this.income,
+    startDate: startDate ?? this.startDate,
+    periodLength: periodLength ?? this.periodLength,
+    reoccurrence: reoccurrence.present ? reoccurrence.value : this.reoccurrence,
+    walletFks: walletFks.present ? walletFks.value : this.walletFks,
+    categoryFks: categoryFks.present ? categoryFks.value : this.categoryFks,
+    categoryFksExclude: categoryFksExclude.present
+        ? categoryFksExclude.value
+        : this.categoryFksExclude,
+    budgetTransactionFilters: budgetTransactionFilters.present
+        ? budgetTransactionFilters.value
+        : this.budgetTransactionFilters,
+    isAbsoluteSpendingLimit:
+        isAbsoluteSpendingLimit ?? this.isAbsoluteSpendingLimit,
+    categoryLimits: categoryLimits ?? this.categoryLimits,
+    dateTimeModified: dateTimeModified.present
+        ? dateTimeModified.value
+        : this.dateTimeModified,
+  );
+  BudgetSpan copyWithCompanion(BudgetSpansCompanion data) {
+    return BudgetSpan(
+      budgetSpanPk: data.budgetSpanPk.present
+          ? data.budgetSpanPk.value
+          : this.budgetSpanPk,
+      budgetFk: data.budgetFk.present ? data.budgetFk.value : this.budgetFk,
+      untilDay: data.untilDay.present ? data.untilDay.value : this.untilDay,
+      amount: data.amount.present ? data.amount.value : this.amount,
+      walletFk: data.walletFk.present ? data.walletFk.value : this.walletFk,
+      income: data.income.present ? data.income.value : this.income,
+      startDate: data.startDate.present ? data.startDate.value : this.startDate,
+      periodLength: data.periodLength.present
+          ? data.periodLength.value
+          : this.periodLength,
+      reoccurrence: data.reoccurrence.present
+          ? data.reoccurrence.value
+          : this.reoccurrence,
+      walletFks: data.walletFks.present ? data.walletFks.value : this.walletFks,
+      categoryFks: data.categoryFks.present
+          ? data.categoryFks.value
+          : this.categoryFks,
+      categoryFksExclude: data.categoryFksExclude.present
+          ? data.categoryFksExclude.value
+          : this.categoryFksExclude,
+      budgetTransactionFilters: data.budgetTransactionFilters.present
+          ? data.budgetTransactionFilters.value
+          : this.budgetTransactionFilters,
+      isAbsoluteSpendingLimit: data.isAbsoluteSpendingLimit.present
+          ? data.isAbsoluteSpendingLimit.value
+          : this.isAbsoluteSpendingLimit,
+      categoryLimits: data.categoryLimits.present
+          ? data.categoryLimits.value
+          : this.categoryLimits,
+      dateTimeModified: data.dateTimeModified.present
+          ? data.dateTimeModified.value
+          : this.dateTimeModified,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BudgetSpan(')
+          ..write('budgetSpanPk: $budgetSpanPk, ')
+          ..write('budgetFk: $budgetFk, ')
+          ..write('untilDay: $untilDay, ')
+          ..write('amount: $amount, ')
+          ..write('walletFk: $walletFk, ')
+          ..write('income: $income, ')
+          ..write('startDate: $startDate, ')
+          ..write('periodLength: $periodLength, ')
+          ..write('reoccurrence: $reoccurrence, ')
+          ..write('walletFks: $walletFks, ')
+          ..write('categoryFks: $categoryFks, ')
+          ..write('categoryFksExclude: $categoryFksExclude, ')
+          ..write('budgetTransactionFilters: $budgetTransactionFilters, ')
+          ..write('isAbsoluteSpendingLimit: $isAbsoluteSpendingLimit, ')
+          ..write('categoryLimits: $categoryLimits, ')
+          ..write('dateTimeModified: $dateTimeModified')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    budgetSpanPk,
+    budgetFk,
+    untilDay,
+    amount,
+    walletFk,
+    income,
+    startDate,
+    periodLength,
+    reoccurrence,
+    walletFks,
+    categoryFks,
+    categoryFksExclude,
+    budgetTransactionFilters,
+    isAbsoluteSpendingLimit,
+    categoryLimits,
+    dateTimeModified,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BudgetSpan &&
+          other.budgetSpanPk == this.budgetSpanPk &&
+          other.budgetFk == this.budgetFk &&
+          other.untilDay == this.untilDay &&
+          other.amount == this.amount &&
+          other.walletFk == this.walletFk &&
+          other.income == this.income &&
+          other.startDate == this.startDate &&
+          other.periodLength == this.periodLength &&
+          other.reoccurrence == this.reoccurrence &&
+          other.walletFks == this.walletFks &&
+          other.categoryFks == this.categoryFks &&
+          other.categoryFksExclude == this.categoryFksExclude &&
+          other.budgetTransactionFilters == this.budgetTransactionFilters &&
+          other.isAbsoluteSpendingLimit == this.isAbsoluteSpendingLimit &&
+          other.categoryLimits == this.categoryLimits &&
+          other.dateTimeModified == this.dateTimeModified);
+}
+
+class BudgetSpansCompanion extends UpdateCompanion<BudgetSpan> {
+  final Value<String> budgetSpanPk;
+  final Value<String> budgetFk;
+  final Value<String> untilDay;
+  final Value<double> amount;
+  final Value<String> walletFk;
+  final Value<bool> income;
+  final Value<DateTime> startDate;
+  final Value<int> periodLength;
+  final Value<BudgetReoccurence?> reoccurrence;
+  final Value<List<String>?> walletFks;
+  final Value<List<String>?> categoryFks;
+  final Value<List<String>?> categoryFksExclude;
+  final Value<List<BudgetTransactionFilters>?> budgetTransactionFilters;
+  final Value<bool> isAbsoluteSpendingLimit;
+  final Value<List<SpanCategoryLimit>> categoryLimits;
+  final Value<DateTime?> dateTimeModified;
+  final Value<int> rowid;
+  const BudgetSpansCompanion({
+    this.budgetSpanPk = const Value.absent(),
+    this.budgetFk = const Value.absent(),
+    this.untilDay = const Value.absent(),
+    this.amount = const Value.absent(),
+    this.walletFk = const Value.absent(),
+    this.income = const Value.absent(),
+    this.startDate = const Value.absent(),
+    this.periodLength = const Value.absent(),
+    this.reoccurrence = const Value.absent(),
+    this.walletFks = const Value.absent(),
+    this.categoryFks = const Value.absent(),
+    this.categoryFksExclude = const Value.absent(),
+    this.budgetTransactionFilters = const Value.absent(),
+    this.isAbsoluteSpendingLimit = const Value.absent(),
+    this.categoryLimits = const Value.absent(),
+    this.dateTimeModified = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  BudgetSpansCompanion.insert({
+    required String budgetSpanPk,
+    required String budgetFk,
+    required String untilDay,
+    required double amount,
+    required String walletFk,
+    required bool income,
+    required DateTime startDate,
+    required int periodLength,
+    this.reoccurrence = const Value.absent(),
+    this.walletFks = const Value.absent(),
+    this.categoryFks = const Value.absent(),
+    this.categoryFksExclude = const Value.absent(),
+    this.budgetTransactionFilters = const Value.absent(),
+    required bool isAbsoluteSpendingLimit,
+    required List<SpanCategoryLimit> categoryLimits,
+    this.dateTimeModified = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : budgetSpanPk = Value(budgetSpanPk),
+       budgetFk = Value(budgetFk),
+       untilDay = Value(untilDay),
+       amount = Value(amount),
+       walletFk = Value(walletFk),
+       income = Value(income),
+       startDate = Value(startDate),
+       periodLength = Value(periodLength),
+       isAbsoluteSpendingLimit = Value(isAbsoluteSpendingLimit),
+       categoryLimits = Value(categoryLimits);
+  static Insertable<BudgetSpan> custom({
+    Expression<String>? budgetSpanPk,
+    Expression<String>? budgetFk,
+    Expression<String>? untilDay,
+    Expression<double>? amount,
+    Expression<String>? walletFk,
+    Expression<bool>? income,
+    Expression<DateTime>? startDate,
+    Expression<int>? periodLength,
+    Expression<int>? reoccurrence,
+    Expression<String>? walletFks,
+    Expression<String>? categoryFks,
+    Expression<String>? categoryFksExclude,
+    Expression<String>? budgetTransactionFilters,
+    Expression<bool>? isAbsoluteSpendingLimit,
+    Expression<String>? categoryLimits,
+    Expression<DateTime>? dateTimeModified,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (budgetSpanPk != null) 'budget_span_pk': budgetSpanPk,
+      if (budgetFk != null) 'budget_fk': budgetFk,
+      if (untilDay != null) 'until_day': untilDay,
+      if (amount != null) 'amount': amount,
+      if (walletFk != null) 'wallet_fk': walletFk,
+      if (income != null) 'income': income,
+      if (startDate != null) 'start_date': startDate,
+      if (periodLength != null) 'period_length': periodLength,
+      if (reoccurrence != null) 'reoccurrence': reoccurrence,
+      if (walletFks != null) 'wallet_fks': walletFks,
+      if (categoryFks != null) 'category_fks': categoryFks,
+      if (categoryFksExclude != null)
+        'category_fks_exclude': categoryFksExclude,
+      if (budgetTransactionFilters != null)
+        'budget_transaction_filters': budgetTransactionFilters,
+      if (isAbsoluteSpendingLimit != null)
+        'is_absolute_spending_limit': isAbsoluteSpendingLimit,
+      if (categoryLimits != null) 'category_limits': categoryLimits,
+      if (dateTimeModified != null) 'date_time_modified': dateTimeModified,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  BudgetSpansCompanion copyWith({
+    Value<String>? budgetSpanPk,
+    Value<String>? budgetFk,
+    Value<String>? untilDay,
+    Value<double>? amount,
+    Value<String>? walletFk,
+    Value<bool>? income,
+    Value<DateTime>? startDate,
+    Value<int>? periodLength,
+    Value<BudgetReoccurence?>? reoccurrence,
+    Value<List<String>?>? walletFks,
+    Value<List<String>?>? categoryFks,
+    Value<List<String>?>? categoryFksExclude,
+    Value<List<BudgetTransactionFilters>?>? budgetTransactionFilters,
+    Value<bool>? isAbsoluteSpendingLimit,
+    Value<List<SpanCategoryLimit>>? categoryLimits,
+    Value<DateTime?>? dateTimeModified,
+    Value<int>? rowid,
+  }) {
+    return BudgetSpansCompanion(
+      budgetSpanPk: budgetSpanPk ?? this.budgetSpanPk,
+      budgetFk: budgetFk ?? this.budgetFk,
+      untilDay: untilDay ?? this.untilDay,
+      amount: amount ?? this.amount,
+      walletFk: walletFk ?? this.walletFk,
+      income: income ?? this.income,
+      startDate: startDate ?? this.startDate,
+      periodLength: periodLength ?? this.periodLength,
+      reoccurrence: reoccurrence ?? this.reoccurrence,
+      walletFks: walletFks ?? this.walletFks,
+      categoryFks: categoryFks ?? this.categoryFks,
+      categoryFksExclude: categoryFksExclude ?? this.categoryFksExclude,
+      budgetTransactionFilters:
+          budgetTransactionFilters ?? this.budgetTransactionFilters,
+      isAbsoluteSpendingLimit:
+          isAbsoluteSpendingLimit ?? this.isAbsoluteSpendingLimit,
+      categoryLimits: categoryLimits ?? this.categoryLimits,
+      dateTimeModified: dateTimeModified ?? this.dateTimeModified,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (budgetSpanPk.present) {
+      map['budget_span_pk'] = Variable<String>(budgetSpanPk.value);
+    }
+    if (budgetFk.present) {
+      map['budget_fk'] = Variable<String>(budgetFk.value);
+    }
+    if (untilDay.present) {
+      map['until_day'] = Variable<String>(untilDay.value);
+    }
+    if (amount.present) {
+      map['amount'] = Variable<double>(amount.value);
+    }
+    if (walletFk.present) {
+      map['wallet_fk'] = Variable<String>(walletFk.value);
+    }
+    if (income.present) {
+      map['income'] = Variable<bool>(income.value);
+    }
+    if (startDate.present) {
+      map['start_date'] = Variable<DateTime>(startDate.value);
+    }
+    if (periodLength.present) {
+      map['period_length'] = Variable<int>(periodLength.value);
+    }
+    if (reoccurrence.present) {
+      map['reoccurrence'] = Variable<int>(
+        $BudgetSpansTable.$converterreoccurrencen.toSql(reoccurrence.value),
+      );
+    }
+    if (walletFks.present) {
+      map['wallet_fks'] = Variable<String>(
+        $BudgetSpansTable.$converterwalletFksn.toSql(walletFks.value),
+      );
+    }
+    if (categoryFks.present) {
+      map['category_fks'] = Variable<String>(
+        $BudgetSpansTable.$convertercategoryFksn.toSql(categoryFks.value),
+      );
+    }
+    if (categoryFksExclude.present) {
+      map['category_fks_exclude'] = Variable<String>(
+        $BudgetSpansTable.$convertercategoryFksExcluden.toSql(
+          categoryFksExclude.value,
+        ),
+      );
+    }
+    if (budgetTransactionFilters.present) {
+      map['budget_transaction_filters'] = Variable<String>(
+        $BudgetSpansTable.$converterbudgetTransactionFiltersn.toSql(
+          budgetTransactionFilters.value,
+        ),
+      );
+    }
+    if (isAbsoluteSpendingLimit.present) {
+      map['is_absolute_spending_limit'] = Variable<bool>(
+        isAbsoluteSpendingLimit.value,
+      );
+    }
+    if (categoryLimits.present) {
+      map['category_limits'] = Variable<String>(
+        $BudgetSpansTable.$convertercategoryLimits.toSql(categoryLimits.value),
+      );
+    }
+    if (dateTimeModified.present) {
+      map['date_time_modified'] = Variable<DateTime>(dateTimeModified.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BudgetSpansCompanion(')
+          ..write('budgetSpanPk: $budgetSpanPk, ')
+          ..write('budgetFk: $budgetFk, ')
+          ..write('untilDay: $untilDay, ')
+          ..write('amount: $amount, ')
+          ..write('walletFk: $walletFk, ')
+          ..write('income: $income, ')
+          ..write('startDate: $startDate, ')
+          ..write('periodLength: $periodLength, ')
+          ..write('reoccurrence: $reoccurrence, ')
+          ..write('walletFks: $walletFks, ')
+          ..write('categoryFks: $categoryFks, ')
+          ..write('categoryFksExclude: $categoryFksExclude, ')
+          ..write('budgetTransactionFilters: $budgetTransactionFilters, ')
+          ..write('isAbsoluteSpendingLimit: $isAbsoluteSpendingLimit, ')
+          ..write('categoryLimits: $categoryLimits, ')
+          ..write('dateTimeModified: $dateTimeModified, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $AppSettingsTable extends AppSettings
     with TableInfo<$AppSettingsTable, AppSetting> {
   @override
@@ -23541,6 +24569,7 @@ abstract class _$FinanceDatabase extends GeneratedDatabase {
   late final $AssociatedTitlesTable associatedTitles = $AssociatedTitlesTable(
     this,
   );
+  late final $BudgetSpansTable budgetSpans = $BudgetSpansTable(this);
   late final $AppSettingsTable appSettings = $AppSettingsTable(this);
   late final $ScannerTemplatesTable scannerTemplates = $ScannerTemplatesTable(
     this,
@@ -23667,6 +24696,7 @@ abstract class _$FinanceDatabase extends GeneratedDatabase {
     budgets,
     categoryBudgetLimits,
     associatedTitles,
+    budgetSpans,
     appSettings,
     scannerTemplates,
     deleteLogs,
@@ -28847,6 +29877,25 @@ final class $$BudgetsTableReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<$BudgetSpansTable, List<BudgetSpan>>
+  _budgetSpansRefsTable(_$FinanceDatabase db) => MultiTypedResultKey.fromTable(
+    db.budgetSpans,
+    aliasName: 'budgets__budget_pk__budget_spans__budget_fk',
+  );
+
+  $$BudgetSpansTableProcessedTableManager get budgetSpansRefs {
+    final manager = $$BudgetSpansTableTableManager($_db, $_db.budgetSpans)
+        .filter(
+          (f) =>
+              f.budgetFk.budgetPk.sqlEquals($_itemColumn<String>('budget_pk')!),
+        );
+
+    final cache = $_typedResult.readTableOrNull(_budgetSpansRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $$BudgetsTableFilterComposer
@@ -29040,6 +30089,31 @@ class $$BudgetsTableFilterComposer
           }) => $$CategoryBudgetLimitsTableFilterComposer(
             $db: $db,
             $table: $db.categoryBudgetLimits,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> budgetSpansRefs(
+    Expression<bool> Function($$BudgetSpansTableFilterComposer f) f,
+  ) {
+    final $$BudgetSpansTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.budgetPk,
+      referencedTable: $db.budgetSpans,
+      getReferencedColumn: (t) => t.budgetFk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BudgetSpansTableFilterComposer(
+            $db: $db,
+            $table: $db.budgetSpans,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -29384,6 +30458,31 @@ class $$BudgetsTableAnnotationComposer
         );
     return f(composer);
   }
+
+  Expression<T> budgetSpansRefs<T extends Object>(
+    Expression<T> Function($$BudgetSpansTableAnnotationComposer a) f,
+  ) {
+    final $$BudgetSpansTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.budgetPk,
+      referencedTable: $db.budgetSpans,
+      getReferencedColumn: (t) => t.budgetFk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BudgetSpansTableAnnotationComposer(
+            $db: $db,
+            $table: $db.budgetSpans,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$BudgetsTableTableManager
@@ -29399,7 +30498,11 @@ class $$BudgetsTableTableManager
           $$BudgetsTableUpdateCompanionBuilder,
           (Budget, $$BudgetsTableReferences),
           Budget,
-          PrefetchHooks Function({bool walletFk, bool categoryBudgetLimitsRefs})
+          PrefetchHooks Function({
+            bool walletFk,
+            bool categoryBudgetLimitsRefs,
+            bool budgetSpansRefs,
+          })
         > {
   $$BudgetsTableTableManager(_$FinanceDatabase db, $BudgetsTable table)
     : super(
@@ -29551,11 +30654,16 @@ class $$BudgetsTableTableManager
               )
               .toList(),
           prefetchHooksCallback:
-              ({walletFk = false, categoryBudgetLimitsRefs = false}) {
+              ({
+                walletFk = false,
+                categoryBudgetLimitsRefs = false,
+                budgetSpansRefs = false,
+              }) {
                 return PrefetchHooks(
                   db: db,
                   explicitlyWatchedTables: [
                     if (categoryBudgetLimitsRefs) db.categoryBudgetLimits,
+                    if (budgetSpansRefs) db.budgetSpans,
                   ],
                   addJoins:
                       <
@@ -29609,6 +30717,26 @@ class $$BudgetsTableTableManager
                           referencedColumn: 'budget_fk',
                           typedResults: items,
                         ),
+                      if (budgetSpansRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Budget,
+                          $BudgetsTable,
+                          BudgetSpan,
+                          $BudgetSpansTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$BudgetsTableReferences
+                              ._budgetSpansRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$BudgetsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).budgetSpansRefs,
+                          currentColumn: 'budget_pk',
+                          referencedColumn: 'budget_fk',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -29629,7 +30757,11 @@ typedef $$BudgetsTableProcessedTableManager =
       $$BudgetsTableUpdateCompanionBuilder,
       (Budget, $$BudgetsTableReferences),
       Budget,
-      PrefetchHooks Function({bool walletFk, bool categoryBudgetLimitsRefs})
+      PrefetchHooks Function({
+        bool walletFk,
+        bool categoryBudgetLimitsRefs,
+        bool budgetSpansRefs,
+      })
     >;
 typedef $$CategoryBudgetLimitsTableCreateCompanionBuilder =
     CategoryBudgetLimitsCompanion Function({
@@ -30563,6 +31695,572 @@ typedef $$AssociatedTitlesTableProcessedTableManager =
       (TransactionAssociatedTitle, $$AssociatedTitlesTableReferences),
       TransactionAssociatedTitle,
       PrefetchHooks Function({bool categoryFk})
+    >;
+typedef $$BudgetSpansTableCreateCompanionBuilder =
+    BudgetSpansCompanion Function({
+      required String budgetSpanPk,
+      required String budgetFk,
+      required String untilDay,
+      required double amount,
+      required String walletFk,
+      required bool income,
+      required DateTime startDate,
+      required int periodLength,
+      Value<BudgetReoccurence?> reoccurrence,
+      Value<List<String>?> walletFks,
+      Value<List<String>?> categoryFks,
+      Value<List<String>?> categoryFksExclude,
+      Value<List<BudgetTransactionFilters>?> budgetTransactionFilters,
+      required bool isAbsoluteSpendingLimit,
+      required List<SpanCategoryLimit> categoryLimits,
+      Value<DateTime?> dateTimeModified,
+      Value<int> rowid,
+    });
+typedef $$BudgetSpansTableUpdateCompanionBuilder =
+    BudgetSpansCompanion Function({
+      Value<String> budgetSpanPk,
+      Value<String> budgetFk,
+      Value<String> untilDay,
+      Value<double> amount,
+      Value<String> walletFk,
+      Value<bool> income,
+      Value<DateTime> startDate,
+      Value<int> periodLength,
+      Value<BudgetReoccurence?> reoccurrence,
+      Value<List<String>?> walletFks,
+      Value<List<String>?> categoryFks,
+      Value<List<String>?> categoryFksExclude,
+      Value<List<BudgetTransactionFilters>?> budgetTransactionFilters,
+      Value<bool> isAbsoluteSpendingLimit,
+      Value<List<SpanCategoryLimit>> categoryLimits,
+      Value<DateTime?> dateTimeModified,
+      Value<int> rowid,
+    });
+
+final class $$BudgetSpansTableReferences
+    extends BaseReferences<_$FinanceDatabase, $BudgetSpansTable, BudgetSpan> {
+  $$BudgetSpansTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $BudgetsTable _budgetFkTable(_$FinanceDatabase db) =>
+      db.budgets.createAlias('budget_spans__budget_fk__budgets__budget_pk');
+
+  $$BudgetsTableProcessedTableManager get budgetFk {
+    final $_column = $_itemColumn<String>('budget_fk')!;
+
+    final manager = $$BudgetsTableTableManager(
+      $_db,
+      $_db.budgets,
+    ).filter((f) => f.budgetPk.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_budgetFkTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$BudgetSpansTableFilterComposer
+    extends Composer<_$FinanceDatabase, $BudgetSpansTable> {
+  $$BudgetSpansTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get budgetSpanPk => $composableBuilder(
+    column: $table.budgetSpanPk,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get untilDay => $composableBuilder(
+    column: $table.untilDay,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get amount => $composableBuilder(
+    column: $table.amount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get walletFk => $composableBuilder(
+    column: $table.walletFk,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get income => $composableBuilder(
+    column: $table.income,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get startDate => $composableBuilder(
+    column: $table.startDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get periodLength => $composableBuilder(
+    column: $table.periodLength,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<BudgetReoccurence?, BudgetReoccurence, int>
+  get reoccurrence => $composableBuilder(
+    column: $table.reoccurrence,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<List<String>?, List<String>, String>
+  get walletFks => $composableBuilder(
+    column: $table.walletFks,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<List<String>?, List<String>, String>
+  get categoryFks => $composableBuilder(
+    column: $table.categoryFks,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<List<String>?, List<String>, String>
+  get categoryFksExclude => $composableBuilder(
+    column: $table.categoryFksExclude,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<
+    List<BudgetTransactionFilters>?,
+    List<BudgetTransactionFilters>,
+    String
+  >
+  get budgetTransactionFilters => $composableBuilder(
+    column: $table.budgetTransactionFilters,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<bool> get isAbsoluteSpendingLimit => $composableBuilder(
+    column: $table.isAbsoluteSpendingLimit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<
+    List<SpanCategoryLimit>,
+    List<SpanCategoryLimit>,
+    String
+  >
+  get categoryLimits => $composableBuilder(
+    column: $table.categoryLimits,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<DateTime> get dateTimeModified => $composableBuilder(
+    column: $table.dateTimeModified,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$BudgetsTableFilterComposer get budgetFk {
+    final $$BudgetsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.budgetFk,
+      referencedTable: $db.budgets,
+      getReferencedColumn: (t) => t.budgetPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BudgetsTableFilterComposer(
+            $db: $db,
+            $table: $db.budgets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$BudgetSpansTableOrderingComposer
+    extends Composer<_$FinanceDatabase, $BudgetSpansTable> {
+  $$BudgetSpansTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get budgetSpanPk => $composableBuilder(
+    column: $table.budgetSpanPk,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get untilDay => $composableBuilder(
+    column: $table.untilDay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get amount => $composableBuilder(
+    column: $table.amount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get walletFk => $composableBuilder(
+    column: $table.walletFk,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get income => $composableBuilder(
+    column: $table.income,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get startDate => $composableBuilder(
+    column: $table.startDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get periodLength => $composableBuilder(
+    column: $table.periodLength,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get reoccurrence => $composableBuilder(
+    column: $table.reoccurrence,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get walletFks => $composableBuilder(
+    column: $table.walletFks,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get categoryFks => $composableBuilder(
+    column: $table.categoryFks,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get categoryFksExclude => $composableBuilder(
+    column: $table.categoryFksExclude,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get budgetTransactionFilters => $composableBuilder(
+    column: $table.budgetTransactionFilters,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isAbsoluteSpendingLimit => $composableBuilder(
+    column: $table.isAbsoluteSpendingLimit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get categoryLimits => $composableBuilder(
+    column: $table.categoryLimits,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get dateTimeModified => $composableBuilder(
+    column: $table.dateTimeModified,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$BudgetsTableOrderingComposer get budgetFk {
+    final $$BudgetsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.budgetFk,
+      referencedTable: $db.budgets,
+      getReferencedColumn: (t) => t.budgetPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BudgetsTableOrderingComposer(
+            $db: $db,
+            $table: $db.budgets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$BudgetSpansTableAnnotationComposer
+    extends Composer<_$FinanceDatabase, $BudgetSpansTable> {
+  $$BudgetSpansTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get budgetSpanPk => $composableBuilder(
+    column: $table.budgetSpanPk,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get untilDay =>
+      $composableBuilder(column: $table.untilDay, builder: (column) => column);
+
+  GeneratedColumn<double> get amount =>
+      $composableBuilder(column: $table.amount, builder: (column) => column);
+
+  GeneratedColumn<String> get walletFk =>
+      $composableBuilder(column: $table.walletFk, builder: (column) => column);
+
+  GeneratedColumn<bool> get income =>
+      $composableBuilder(column: $table.income, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get startDate =>
+      $composableBuilder(column: $table.startDate, builder: (column) => column);
+
+  GeneratedColumn<int> get periodLength => $composableBuilder(
+    column: $table.periodLength,
+    builder: (column) => column,
+  );
+
+  GeneratedColumnWithTypeConverter<BudgetReoccurence?, int> get reoccurrence =>
+      $composableBuilder(
+        column: $table.reoccurrence,
+        builder: (column) => column,
+      );
+
+  GeneratedColumnWithTypeConverter<List<String>?, String> get walletFks =>
+      $composableBuilder(column: $table.walletFks, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<List<String>?, String> get categoryFks =>
+      $composableBuilder(
+        column: $table.categoryFks,
+        builder: (column) => column,
+      );
+
+  GeneratedColumnWithTypeConverter<List<String>?, String>
+  get categoryFksExclude => $composableBuilder(
+    column: $table.categoryFksExclude,
+    builder: (column) => column,
+  );
+
+  GeneratedColumnWithTypeConverter<List<BudgetTransactionFilters>?, String>
+  get budgetTransactionFilters => $composableBuilder(
+    column: $table.budgetTransactionFilters,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isAbsoluteSpendingLimit => $composableBuilder(
+    column: $table.isAbsoluteSpendingLimit,
+    builder: (column) => column,
+  );
+
+  GeneratedColumnWithTypeConverter<List<SpanCategoryLimit>, String>
+  get categoryLimits => $composableBuilder(
+    column: $table.categoryLimits,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get dateTimeModified => $composableBuilder(
+    column: $table.dateTimeModified,
+    builder: (column) => column,
+  );
+
+  $$BudgetsTableAnnotationComposer get budgetFk {
+    final $$BudgetsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.budgetFk,
+      referencedTable: $db.budgets,
+      getReferencedColumn: (t) => t.budgetPk,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$BudgetsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.budgets,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$BudgetSpansTableTableManager
+    extends
+        RootTableManager<
+          _$FinanceDatabase,
+          $BudgetSpansTable,
+          BudgetSpan,
+          $$BudgetSpansTableFilterComposer,
+          $$BudgetSpansTableOrderingComposer,
+          $$BudgetSpansTableAnnotationComposer,
+          $$BudgetSpansTableCreateCompanionBuilder,
+          $$BudgetSpansTableUpdateCompanionBuilder,
+          (BudgetSpan, $$BudgetSpansTableReferences),
+          BudgetSpan,
+          PrefetchHooks Function({bool budgetFk})
+        > {
+  $$BudgetSpansTableTableManager(_$FinanceDatabase db, $BudgetSpansTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$BudgetSpansTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$BudgetSpansTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$BudgetSpansTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> budgetSpanPk = const Value.absent(),
+                Value<String> budgetFk = const Value.absent(),
+                Value<String> untilDay = const Value.absent(),
+                Value<double> amount = const Value.absent(),
+                Value<String> walletFk = const Value.absent(),
+                Value<bool> income = const Value.absent(),
+                Value<DateTime> startDate = const Value.absent(),
+                Value<int> periodLength = const Value.absent(),
+                Value<BudgetReoccurence?> reoccurrence = const Value.absent(),
+                Value<List<String>?> walletFks = const Value.absent(),
+                Value<List<String>?> categoryFks = const Value.absent(),
+                Value<List<String>?> categoryFksExclude = const Value.absent(),
+                Value<List<BudgetTransactionFilters>?>
+                    budgetTransactionFilters =
+                    const Value.absent(),
+                Value<bool> isAbsoluteSpendingLimit = const Value.absent(),
+                Value<List<SpanCategoryLimit>> categoryLimits =
+                    const Value.absent(),
+                Value<DateTime?> dateTimeModified = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => BudgetSpansCompanion(
+                budgetSpanPk: budgetSpanPk,
+                budgetFk: budgetFk,
+                untilDay: untilDay,
+                amount: amount,
+                walletFk: walletFk,
+                income: income,
+                startDate: startDate,
+                periodLength: periodLength,
+                reoccurrence: reoccurrence,
+                walletFks: walletFks,
+                categoryFks: categoryFks,
+                categoryFksExclude: categoryFksExclude,
+                budgetTransactionFilters: budgetTransactionFilters,
+                isAbsoluteSpendingLimit: isAbsoluteSpendingLimit,
+                categoryLimits: categoryLimits,
+                dateTimeModified: dateTimeModified,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String budgetSpanPk,
+                required String budgetFk,
+                required String untilDay,
+                required double amount,
+                required String walletFk,
+                required bool income,
+                required DateTime startDate,
+                required int periodLength,
+                Value<BudgetReoccurence?> reoccurrence = const Value.absent(),
+                Value<List<String>?> walletFks = const Value.absent(),
+                Value<List<String>?> categoryFks = const Value.absent(),
+                Value<List<String>?> categoryFksExclude = const Value.absent(),
+                Value<List<BudgetTransactionFilters>?>
+                    budgetTransactionFilters =
+                    const Value.absent(),
+                required bool isAbsoluteSpendingLimit,
+                required List<SpanCategoryLimit> categoryLimits,
+                Value<DateTime?> dateTimeModified = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => BudgetSpansCompanion.insert(
+                budgetSpanPk: budgetSpanPk,
+                budgetFk: budgetFk,
+                untilDay: untilDay,
+                amount: amount,
+                walletFk: walletFk,
+                income: income,
+                startDate: startDate,
+                periodLength: periodLength,
+                reoccurrence: reoccurrence,
+                walletFks: walletFks,
+                categoryFks: categoryFks,
+                categoryFksExclude: categoryFksExclude,
+                budgetTransactionFilters: budgetTransactionFilters,
+                isAbsoluteSpendingLimit: isAbsoluteSpendingLimit,
+                categoryLimits: categoryLimits,
+                dateTimeModified: dateTimeModified,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$BudgetSpansTable, BudgetSpan>(table),
+                  $$BudgetSpansTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({budgetFk = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (budgetFk) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.budgetFk,
+                        referencedTable: $$BudgetSpansTableReferences
+                            ._budgetFkTable(db),
+                        referencedColumn: $$BudgetSpansTableReferences
+                            ._budgetFkTable(db)
+                            .budgetPk,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$BudgetSpansTableProcessedTableManager =
+    ProcessedTableManager<
+      _$FinanceDatabase,
+      $BudgetSpansTable,
+      BudgetSpan,
+      $$BudgetSpansTableFilterComposer,
+      $$BudgetSpansTableOrderingComposer,
+      $$BudgetSpansTableAnnotationComposer,
+      $$BudgetSpansTableCreateCompanionBuilder,
+      $$BudgetSpansTableUpdateCompanionBuilder,
+      (BudgetSpan, $$BudgetSpansTableReferences),
+      BudgetSpan,
+      PrefetchHooks Function({bool budgetFk})
     >;
 typedef $$AppSettingsTableCreateCompanionBuilder =
     AppSettingsCompanion Function({
@@ -42926,6 +44624,8 @@ class $FinanceDatabaseManager {
       $$CategoryBudgetLimitsTableTableManager(_db, _db.categoryBudgetLimits);
   $$AssociatedTitlesTableTableManager get associatedTitles =>
       $$AssociatedTitlesTableTableManager(_db, _db.associatedTitles);
+  $$BudgetSpansTableTableManager get budgetSpans =>
+      $$BudgetSpansTableTableManager(_db, _db.budgetSpans);
   $$AppSettingsTableTableManager get appSettings =>
       $$AppSettingsTableTableManager(_db, _db.appSettings);
   $$ScannerTemplatesTableTableManager get scannerTemplates =>
