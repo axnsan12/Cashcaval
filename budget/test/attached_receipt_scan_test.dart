@@ -257,9 +257,9 @@ void main() {
     await settle(tester);
 
     await tap(tester, scanButton(link));
-    await waitFor(tester, find.text("Ask Gemini"));
-    // The Ask Gemini sheet lists the file; nothing went out yet.
-    expect(find.text("Ask Gemini"), findsOneWidget);
+    await waitFor(tester, find.text("Ask AI"));
+    // The Ask AI sheet lists the file; nothing went out yet.
+    expect(find.text("Ask AI"), findsOneWidget);
     expect(find.textContaining("receipt-1.pdf"), findsWidgets);
     expect(sent, isEmpty);
 
@@ -305,7 +305,7 @@ void main() {
     tester.view.viewPadding = const FakeViewPadding(top: 100, bottom: 120);
     addTearDown(tester.view.resetViewPadding);
     await tap(tester, scanButton(link));
-    await waitFor(tester, find.text("Ask Gemini"));
+    await waitFor(tester, find.text("Ask AI"));
     await tap(tester, find.text("Send"));
     await waitFor(tester, find.text("Review Receipt"));
 
@@ -799,8 +799,8 @@ void main() {
           button: "Sign In");
       attachmentDriveFiles = () async => files;
       await tap(tester, find.text("Sign In"));
-      await waitFor(tester, find.text("Ask Gemini"));
-      expect(find.text("Ask Gemini"), findsOneWidget);
+      await waitFor(tester, find.text("Ask AI"));
+      expect(find.text("Ask AI"), findsOneWidget);
       await closeAll(tester);
     });
 
@@ -840,8 +840,8 @@ void main() {
       expect(asked, [
         ["cashew-file-1"]
       ]);
-      await waitFor(tester, find.text("Ask Gemini"));
-      expect(find.text("Ask Gemini"), findsOneWidget);
+      await waitFor(tester, find.text("Ask AI"));
+      expect(find.text("Ask AI"), findsOneWidget);
       await closeAll(tester);
     });
 

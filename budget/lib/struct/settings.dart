@@ -420,6 +420,7 @@ const List<String> restoreKeepsDeviceKeys = [
   "allowAutomationBroadcasts",
   geminiConsentSetting,
   geminiSheetSkippedSetting,
+  openRouterAllowTrainingSetting,
   cashewSupportLastShownSetting,
   cashewAttachmentsOfferSetting,
 ];
@@ -494,6 +495,7 @@ const List<String> deviceSettingsKeys = [
   "googlePhotoUrl",
   geminiConsentSetting,
   geminiSheetSkippedSetting,
+  openRouterAllowTrainingSetting,
   cashewSupportLastShownSetting,
   cashewAttachmentsOfferSetting,
 ];

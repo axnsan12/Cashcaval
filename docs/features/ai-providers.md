@@ -1,8 +1,8 @@
 # AI providers
 
 Lets a user answer Cashcaval's AI requests with models from Gemini, from OpenRouter, or from the user's own
-server with Ollama or vLLM. Status: the design is agreed (§9). AP1 and AP2 of §10 are built:
-Cashcaval can talk to OpenRouter, but no screen links it yet, and a busy Gemini is tried again (AP-07).
+server with Ollama or vLLM. Status: Gemini and OpenRouter are built (AP1 to AP3 of §10). Ollama and vLLM (AP4)
+are designed and not built.
 
 - Mockups: [mockups/ai-providers.html](mockups/ai-providers.html). Screens are cited as **AP-nn**, parts as
   APn.
@@ -80,10 +80,11 @@ sheet opens the same sheet for one request ([gemini-prompts.md](gemini-prompts.m
 
 **AP-05 All OpenRouter models.** "All OpenRouter Models" on AP-04 loads OpenRouter's list and shows it with a
 search field. It holds only models that can answer: for text, those that read images and follow a JSON
-schema; for decisions, those of the decision list. Batch variants, which answer later, are left out. On
+schema; for decisions, those of the decision list. Batch variants, which answer later, and routers
+that pick a model themselves at an unknown price are left out. On
 2026-12-26 that left 247 text and 57 decision models. "Other model ID" takes any ID.
 
-**AP-06 Ask AI sheet.** "Ask Gemini" becomes "Ask AI". The Model row names the model and its provider, and
+**AP-06 Ask AI sheet.** The Model row names the model and its provider, and
 the privacy line is the provider's (§5.4). The first request of a kind to a provider asks for consent, so a
 user who agreed to send receipts to Gemini is asked again for OpenRouter.
 
@@ -101,7 +102,8 @@ requests don't work yet", why, and the two ways out, Allow Training and Pick Mod
 "Off until you allow training". The card goes when either is done. The Decision Model works at once.
 
 **AP-11 Ask AI sheet with a blocked model.** The same is said on the sheet, before anything is sent: a card with
-Allow Training, the Model row to pick another one, and Send greyed out.
+Allow Training, the Model row to pick another one, and Send greyed out. The privacy line comes back once the
+model can answer.
 
 **AP-12 Allow training.** A popup that asks before the switch goes on, from AP-02, AP-10 and AP-11: "Allow
 training on your data?" with "Companies that run OpenRouter models may keep what you send, such as receipts and
@@ -307,16 +309,16 @@ the code, one entry per model with its kind, its certainty limit and whether it 
 | Model | Kind | Tested for | Certainty limit |
 |---|---|---|---|
 | `google/gemini-3.5-flash-lite` | Text | All uses, through Gemini directly | — |
-| `particle-ai/particle-1:free`, the default; needs training allowed | Text | Receipts | — |
-| `particle-ai/particle-1` | Text | Receipts, with the free variant | — |
+| `particle-ai/particle-1:free`, the default; needs training allowed | Text | Receipts, statement and scan templates | — |
+| `particle-ai/particle-1` | Text | The same, with the free variant | — |
 | `respan/span-01-lite:free`, the default | Decision | Reconciliation | 50 % |
 | `google/gemini-decision-2` | Decision | Reconciliation, through Gemini directly | 50 % |
 
 - The certainty limit is the one of [external-accounts.md](external-accounts.md) §7.8. An untested decision
   model gets 50 % too. AP-05 marks the tested models. An untested one can be less sure of itself than the
   tested ones, and then it suggests less.
-- Statement and scan templates were tested only with Gemini. AP3 tests them with Particle-1 first, because it is
-  the default without a Gemini key. If it writes them badly, the default for those uses is decided again.
+- The list says nothing about uses that a model wasn't tested for. The user's confirmation and the local checks are
+  the same for every model.
 - A model that OpenRouter no longer lists leaves the sheet once the list is loaded. A pick of it fails with
   "doesn't offer the model" and Pick Model.
 
@@ -420,6 +422,18 @@ At a limit of 70 %, Span falls to 74 and 74, and Gemini has 81 and 77.
 | Median time, with retries | 40 s (8 to 75 s, nine receipts) | 2.4 s |
 | Tokens per receipt | 1,900 in, 1,150 out | 2,400 in, 330 out |
 
+**Templates:** 11 invented cases, seven statements and four app screens, with digits masked, through the app's own
+sessions and checks. "Next month" is a later statement or scan of the same layout, read with the same template.
+
+| | Particle-1, free | Gemini Flash-Lite |
+|---|---|---|
+| Reads everything right | 10 | 11 |
+| Next month right | 10 | 11 |
+| Time per case | 16 to 147 s | 1 to 7 s |
+
+Particle's miss was a US statement whose dates all fall in the first twelve days. It took them as day first, and the
+statement's totals can't show that. One request was still refused after six tries.
+
 **Prices** on OpenRouter on that day come to about $0.0007 a receipt for the paid Particle-1, $0.0015 for
 Gemini 3.5 Flash Lite, and less than $0.001 to reconcile an account with Gemini Decision 2. A free account has
 50 free requests a day for all models together. Only answered requests counted.
@@ -488,3 +502,14 @@ Tests that each part needs:
   cloud models are left out; the body of both kinds of request for both servers, with `num_ctx` for Ollama; every
   row of the error table in §5.7; that a changed address drops the consent; two servers side by side; AP-14 with the
   permission refused; restore on a device without the servers.
+
+## 11. Code and tests
+
+| Part | Files | Tests |
+|---|---|---|
+| Clients, errors, retries, schema | `struct/ai/aiClient.dart`, `aiProvider.dart`, `aiProviders.dart`, `aiRetry.dart`, `geminiClient.dart`, `openRouterClient.dart`, `jsonSchema.dart` | `test/gemini_client_test.dart`, `test/openrouter_client_test.dart`, `test/ai_retry_test.dart` |
+| Which model answers, keys, consent, training | `struct/ai/aiSettings.dart`, `aiTestedModels.dart`, `aiModels.dart`, `openRouterModels.dart` | `test/ai_providers_test.dart`, `test/ai_ui_test.dart` |
+| AP-01, AP-03, AP-04, AP-09, AP-10 | `pages/aiSettingsPage.dart` | `test/ai_providers_test.dart`, `test/ai_ui_test.dart` |
+| AP-02, AP-12 | `pages/aiProviderPage.dart` | `test/ai_providers_test.dart` |
+| AP-05 | `pages/openRouterModelsPage.dart` | `test/ai_providers_test.dart` |
+| AP-06 to AP-08, AP-11 | `widgets/askAiSheet.dart` | `test/ai_providers_test.dart`, `test/ai_ui_test.dart` |

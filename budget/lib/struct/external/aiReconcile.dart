@@ -14,7 +14,7 @@ import 'package:drift/drift.dart';
 // Gemini's suggestions for rows that Cashcaval could not pair (docs/features/external-accounts.md
 // §5.6 "Gemini's suggestions", §7.8, §11.2): the rows, how names and numbers are hidden, the request,
 // and the model of a suggestion. reconcilePairs.dart finds which rows can belong together. Nothing here
-// calls Gemini or writes a decision; the Ask Gemini sheet starts every request and a confirmation
+// calls Gemini or writes a decision; the Ask AI sheet starts every request and a confirmation
 // writes every decision.
 
 // The most rows of each side that are compared.
@@ -31,7 +31,7 @@ const int reconcileMaskedRun = 5;
 const int reconcileMaskedGrouped = 9;
 
 // The note a confirmed suggestion leaves on the decision it writes.
-const String geminiDecisionNote = "Suggested by Gemini";
+const String geminiDecisionNote = "Suggested by AI";
 
 // How long a suggestion that nobody confirmed or rejected stays on the device.
 const Duration aiSuggestionLifetime = Duration(days: 30);
@@ -292,7 +292,7 @@ String reconcileText(String text, ReconcileHiding? hiding) {
 }
 
 // Returns the request that asks Gemini about `candidates`, at most reconcileQuestionLimit of them. The Ask
-// Gemini sheet, the Prompt Preview and the send path all take this object. The names of people and the
+// AI sheet, the Prompt Preview and the send path all take this object. The names of people and the
 // long numbers are hidden unless the user turned that off (`hidden` false).
 AiRequest buildReconcileRequest(
   List<ReconcileCandidate> candidates,

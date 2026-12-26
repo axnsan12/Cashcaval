@@ -70,7 +70,7 @@ String geminiBody(Object answer) => jsonEncode({
 });
 
 // The upload of a PDF statement in a layout that no parser reads (EA9a): the unknown layout sheet,
-// Ask Gemini, the template preview, the stored template, and Send to the developers. Data is
+// Ask AI, the template preview, the stored template, and Send to the developers. Data is
 // invented.
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -154,7 +154,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey("statement-ask-gemini")));
       await settle(tester);
-      // The Ask Gemini sheet lists what goes out, with the mask switch on.
+      // The Ask AI sheet lists what goes out, with the mask switch on.
       expect(find.text("Statement Format"), findsOneWidget);
       expect(find.text("Mask Digits"), findsOneWidget);
       expect(find.text("Statement lines"), findsOneWidget);
@@ -200,7 +200,7 @@ void main() {
       expect(find.text("Import 3 Rows"), findsOneWidget);
       expect(find.text("FRESHMART STORE"), findsOneWidget);
       expect(
-        find.textContaining("Format drafted by Gemini for Aurora Bank"),
+        find.textContaining("Format drafted by AI for Aurora Bank"),
         findsOneWidget,
       );
       // Nothing is stored before the import.
@@ -249,7 +249,7 @@ void main() {
   );
 
   testWidgets(
-    'a failed request stays on the Ask Gemini sheet, and Send tries again',
+    'a failed request stays on the Ask AI sheet, and Send tries again',
     (tester) async {
       picks = [auroraFile()];
       answers = [auroraAnswer()];
@@ -271,7 +271,7 @@ void main() {
       await settle(tester);
 
       expect(sent, hasLength(1));
-      expect(find.text("Couldn't ask Gemini"), findsOneWidget);
+      expect(find.text("Couldn't ask AI"), findsOneWidget);
       expect(find.textContaining("too many requests"), findsOneWidget);
       expect(find.text("Mask Digits"), findsOneWidget);
 
@@ -297,7 +297,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey("statement-ask-gemini")));
       await settle(tester);
-      expect(find.text("gemini-flash-lite-latest"), findsOneWidget);
+      expect(find.text("Gemini · gemini-flash-lite-latest"), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey("gemini-send-model")));
       await settle(tester);
       await tester.tap(
@@ -306,7 +306,7 @@ void main() {
       await settle(tester);
       await tester.tap(find.text("Agree and Send"));
       await settle(tester);
-      expect(find.text("Gemini's Format Didn't Fit"), findsOneWidget);
+      expect(find.text("The Drafted Format Didn't Fit"), findsOneWidget);
 
       // Back returns to the first sheet, and asking from there is the second try.
       await tester.tap(find.byKey(const ValueKey("statement-template-back")));
@@ -314,7 +314,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey("statement-ask-gemini")));
       await settle(tester);
       expect(find.text("Second Try"), findsOneWidget);
-      expect(find.text("gemini-flash-latest"), findsOneWidget);
+      expect(find.text("Gemini · gemini-flash-latest"), findsOneWidget);
       await tester.tap(find.text("Send"));
       await settle(tester);
       expect(
@@ -371,8 +371,8 @@ void main() {
       expect(find.text("Send to the Developers"), findsOneWidget);
       expect(sent, isEmpty);
 
-      // Cancelling the Ask Gemini sheet returns to the same preview.
-      await tester.tap(find.text("Ask Gemini for a New Format"));
+      // Cancelling the Ask AI sheet returns to the same preview.
+      await tester.tap(find.text("Ask AI for a New Format"));
       await settle(tester);
       expect(find.text("Statement Format"), findsOneWidget);
       await tester.tap(find.text("Cancel").last);
@@ -380,7 +380,7 @@ void main() {
       expect(sent, isEmpty);
       expect(newLayoutActions, findsOneWidget);
 
-      await tester.tap(find.text("Ask Gemini for a New Format"));
+      await tester.tap(find.text("Ask AI for a New Format"));
       await settle(tester);
       await tester.tap(find.text("Agree and Send"));
       await settle(tester);
@@ -511,7 +511,7 @@ void main() {
         await tester.tap(find.text("Agree and Send"));
         await settle(tester);
 
-        expect(find.text("Gemini's Format Isn't Confirmed"), findsOneWidget);
+        expect(find.text("The Drafted Format Isn't Confirmed"), findsOneWidget);
         expect(find.textContaining("found no total on the statement"), findsOneWidget);
         double last = 0;
         for (String key in [
@@ -551,7 +551,7 @@ void main() {
       await tester.tap(find.text("Agree and Send"));
       await settle(tester);
       expect(sent, hasLength(1));
-      expect(find.text("Gemini's Format Didn't Fit"), findsOneWidget);
+      expect(find.text("The Drafted Format Didn't Fit"), findsOneWidget);
       expect(
         find.textContaining("don't add up to the totals printed"),
         findsOneWidget,
@@ -579,17 +579,17 @@ void main() {
       expect(parts[2]["text"], contains("do not reproduce the totals"));
 
       // No third round: the sheet offers the developers instead.
-      expect(find.text("Gemini's Format Didn't Fit"), findsOneWidget);
+      expect(find.text("The Drafted Format Didn't Fit"), findsOneWidget);
       expect(
         find.byKey(const ValueKey("statement-template-ask-again")),
         findsNothing,
       );
       expect(
-        find.text("Gemini has used its second try.", findRichText: true),
+        find.text("The model has used its second try.", findRichText: true),
         findsNothing,
       );
       expect(
-        find.textContaining("Gemini has used its second try."),
+        find.textContaining("The model has used its second try."),
         findsOneWidget,
       );
       expect(find.text("Statement Preview"), findsNothing);

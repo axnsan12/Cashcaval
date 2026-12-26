@@ -307,8 +307,8 @@ void main() {
       ("suggested titles", "Adding Steps", "Title"),
       ("future transaction", "Edit Home", "Transactions List"),
       ("heatmap", "Edit Home", "Heatmap"),
-      ("decision model", "Gemini", "Decision Model"),
-      ("consent", "Gemini", "Consent"),
+      ("decision model", "AI", "Decision Model"),
+      ("consent", "AI", "Consent"),
       ("changelog", "About", "Changelog"),
       ("rates by date", "Exchange Rates", "Rates by Date"),
       // In the ⋮ menu of a page outside the settings.

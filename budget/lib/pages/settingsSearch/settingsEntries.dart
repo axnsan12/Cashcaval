@@ -17,6 +17,7 @@ import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/exchangeRatesPage.dart';
 import 'package:budget/pages/aiPromptsPage.dart';
+import 'package:budget/pages/aiProviderPage.dart';
 import 'package:budget/pages/aiSettingsPage.dart';
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
 import 'package:budget/pages/notificationsPage.dart';
@@ -30,6 +31,7 @@ import 'package:budget/struct/automationReceiver.dart';
 import 'package:budget/struct/cashewAttachments.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/ai/aiPrompts.dart';
+import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/languageMap.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
@@ -843,8 +845,19 @@ List<SettingsEntry> _importAndExport() => [
     ];
 
 List<SettingsEntry> _gemini() => [
-      const SettingsEntry("gemini-api-key"),
-      const SettingsEntry("gemini-model"),
+      for (AiProvider provider in AiProvider.values)
+        SettingsPageEntry(
+          "ai-provider",
+          name: provider.label,
+          words: "search-words-ai-provider",
+          page: () => AiProviderPage(provider: provider),
+          settings: [
+            const SettingsEntry("gemini-api-key"),
+            if (provider == AiProvider.openRouter)
+              const SettingsEntry("ai-allow-training", description: "ai-allow-training-description"),
+          ],
+        ),
+      const SettingsEntry("ai-text-model"),
       const SettingsEntry(
         "gemini-decision-model",
         description: "gemini-decision-model-subtitle",

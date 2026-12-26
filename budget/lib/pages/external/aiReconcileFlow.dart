@@ -22,7 +22,7 @@ import 'package:flutter/material.dart';
 
 // Asking Gemini which of the rows that Cashcaval could not pair belong together (EA-46,
 // docs/features/external-accounts.md §5.6, §7.8, §11.2). Every request starts from the user's tap on
-// "Ask Gemini" in the review queue's row actions or in the balance check, and goes through the Ask Gemini
+// "Ask AI" in the review queue's row actions or in the balance check, and goes through the Ask AI
 // sheet that lists what is sent.
 
 // Thrown when a request still holds the name of a person. Nothing is sent.
@@ -176,7 +176,7 @@ Future<bool?> _savedOrAsk(BuildContext context, int saved) async {
   return picked is bool ? picked : null;
 }
 
-// Describes the questions of a request, for the Ask Gemini sheet.
+// Describes the questions of a request, for the Ask AI sheet.
 String _questionsSummary(int candidates) => candidates > reconcileQuestionLimit
     ? "gemini-reconcile-questions-limited".tr(namedArgs: {
         "asked": reconcileQuestionLimit.toString(),
@@ -274,7 +274,7 @@ Future<void> _showLeak(BuildContext context) => openPopup(
       onSubmit: () => popRoute(context),
     );
 
-// Returns the error for the Ask Gemini sheet, or null for Gemini's own message. An answer that can't be
+// Returns the error for the Ask AI sheet, or null for the provider's own message. An answer that can't be
 // read can go to the developers from there.
 AiSheetError? _describeFailure(Object error, AiRequest request, String accountPk) {
   if (error is ReconcileLeakException) {

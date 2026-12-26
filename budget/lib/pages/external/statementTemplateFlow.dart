@@ -20,7 +20,7 @@ import 'package:flutter/material.dart';
 // What the upload does with a PDF statement that no parser reads (docs/features/external-accounts.md
 // §5.4 item 4, EA-10): offer Gemini, which drafts a template from the statement's masked text, and
 // offer to send the statement to the developers. Nothing goes anywhere until the user presses a
-// button: every Gemini request starts from the Ask Gemini sheet, and the statement leaves the app
+// button: every AI request starts from the Ask AI sheet, and the statement leaves the app
 // only through the confirmation sheet of diagnosticsSheet.dart.
 //
 // The preview offers the same two for a statement that a stored template misreads.
@@ -243,7 +243,7 @@ StatementTemplateSession _newSession(StatementReadAttempt attempt) =>
       maskSeed: DateTime.now().microsecondsSinceEpoch,
     );
 
-// Asks Gemini for a template in place of the stored one that misread `attempt`, with the Ask Gemini
+// Asks Gemini for a template in place of the stored one that misread `attempt`, with the Ask AI
 // sheet before each request. Returns null when the user stopped or no template passed.
 Future<StatementLayoutResult?> askAiForNewLayout(
   BuildContext context,
@@ -252,7 +252,7 @@ Future<StatementLayoutResult?> askAiForNewLayout(
 
 const String _maskOption = "mask-digits";
 
-// Asks Gemini for a template, once and then once more after a rejection, with the Ask Gemini sheet
+// Asks Gemini for a template, once and then once more after a rejection, with the Ask AI sheet
 // before each request. Returns the accepted template, or null when the user stopped or no template
 // passed.
 Future<StatementLayoutResult?> _askAi(

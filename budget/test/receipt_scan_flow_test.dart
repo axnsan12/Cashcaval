@@ -272,8 +272,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey("receipt-source-file")));
     await settle(tester);
 
-    // The Ask Gemini sheet lists the file, the date and the category names; nothing has gone out yet.
-    expect(find.text("Ask Gemini"), findsOneWidget);
+    // The Ask AI sheet lists the file, the date and the category names; nothing has gone out yet.
+    expect(find.text("Ask AI"), findsOneWidget);
     expect(find.text("Share Category Names"), findsOneWidget);
     expect(find.text("Category names"), findsOneWidget);
     expect(find.text("Today's date"), findsOneWidget);
@@ -425,7 +425,7 @@ void main() {
     await tester.tap(find.text("Send"));
     await settle(tester);
     expect(find.text("Couldn't read a receipt in this photo"), findsOneWidget);
-    expect(find.text("Ask Gemini"), findsOneWidget);
+    expect(find.text("Ask AI"), findsOneWidget);
     expect(find.text("Send"), findsOneWidget);
 
     await tester.tap(find.text("Pick Another Photo"));
@@ -541,7 +541,7 @@ void main() {
       (tester) async {
     await seed(tester);
     await openScan(tester);
-    expect(find.text("gemini-flash-lite-latest"), findsOneWidget);
+    expect(find.text("Gemini · gemini-flash-lite-latest"), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey("gemini-send-model")));
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey("gemini-model-gemini-flash-latest")));
@@ -554,7 +554,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey("receipt-source-kept")));
     await settle(tester);
-    expect(find.text("gemini-flash-latest"), findsOneWidget);
+    expect(find.text("Gemini · gemini-flash-latest"), findsOneWidget);
     expect(currentGeminiModel(), "gemini-flash-lite-latest");
     await tester.tap(find.text("Cancel").last);
     await settle(tester);
@@ -572,7 +572,7 @@ void main() {
     // A tap outside closes the sheet that waits for Send.
     await tester.tapAt(const Offset(250, 20));
     await settle(tester);
-    expect(find.text("Ask Gemini"), findsNothing);
+    expect(find.text("Ask AI"), findsNothing);
     expect(sent, isEmpty);
 
     await tester.tap(find.text("Scan Receipt"));
@@ -1134,7 +1134,7 @@ void main() {
           expect(find.text("4 lines"), findsOneWidget);
           expect(find.text("Household"), findsOneWidget);
 
-          // The switch changes this scan only; Gemini settings hold the default.
+          // The switch changes this scan only; AI settings hold the default.
           await tester.tap(find.byKey(const ValueKey("receipt-attach-photo")));
           await settle(tester);
           expect(appStateSettings["receiptScanAttachPhoto"], isTrue);

@@ -12,7 +12,7 @@ import 'package:budget/struct/ai/aiRequest.dart';
 // confirmation sheet and sent only when the user confirms.
 //
 // An attempt lives in memory, for the latest request of each account. It is never written to disk,
-// and it holds no key: the request is the text that the Ask Gemini sheet showed, with people's names and
+// and it holds no key: the request is the text that the Ask AI sheet showed, with people's names and
 // long numbers hidden unless the user turned that off.
 
 // One request to Gemini, with its answer or its failure.

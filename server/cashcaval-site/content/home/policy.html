@@ -23,7 +23,7 @@
 <main class="wrap">
 <article>
   <h1>Privacy policy and terms of use</h1>
-  <p class="updated">Last updated December 21, 2026</p>
+  <p class="updated">Last updated December 26, 2026</p>
 
   <p>Cashcaval is a budget and expense tracker for Android and the web. This page covers the Cashcaval
     app, the web app at <code>cashcaval.cvjd.me/app</code> and this website: first how Cashcaval
@@ -35,7 +35,7 @@
       receives your financial data.</li>
     <li>Cashcaval shows no ads and contains no analytics, tracking or crash-reporting code.</li>
     <li>Backups and sync use your own Google Drive, only when you sign in with Google.</li>
-    <li>Optional features that talk to other services (Gemini, the bank connection) use keys you
+    <li>Optional features that talk to other services (Gemini, OpenRouter, the bank connection) use keys you
       provide and run only when you turn them on or ask for them.</li>
   </ul>
 
@@ -74,11 +74,15 @@
     data about you or your transactions; like any web request, they reveal your IP address to those
     services.</p>
 
-  <h2 id="gemini">Gemini (optional)</h2>
-  <p>Receipt scanning and other Gemini features work only with a Gemini API key you enter, and run
-    only when you ask. Before each request Cashcaval shows what it will send, such as a receipt photo or
-    lines of a statement. The request goes from your device to Google's Gemini API under your key,
-    and Google handles it under the terms of your Gemini API account.</p>
+  <h2 id="gemini">AI: Gemini and OpenRouter (optional)</h2>
+  <p>Receipt scanning and the other AI features work only with an API key you enter, from Google's
+    Gemini or from OpenRouter, and run only when you ask. Before each request Cashcaval shows what it will
+    send, such as a receipt photo or lines of a statement, and which of the two gets it. The request
+    goes from your device to them under your key, and they handle it under the terms of your account
+    there.</p>
+  <p>OpenRouter passes the request to a company that runs the model you picked. Cashcaval tells it to
+    leave out companies that keep what you send or train on it, unless you allow that in the AI
+    settings. That depends on what OpenRouter knows about those companies.</p>
 
   <h2 id="notifications">Notifications (optional, Android)</h2>
   <p>If you give Cashcaval access to notifications, it reads notifications from the apps you choose,
@@ -132,12 +136,12 @@
     purpose.</p>
   <p><strong>Not financial advice.</strong> Cashcaval records and sums up what you enter or import.
     Its totals, budgets, currency conversions, matches with bank data and suggestions, including
-    Gemini's, can be wrong or incomplete. None of it is financial, tax, legal or investment advice.
+    those of AI models, can be wrong or incomplete. None of it is financial, tax, legal or investment advice.
     Check figures that matter against your bank's own records before you rely on them.</p>
   <p><strong>Your data.</strong> You are responsible for your data and for keeping backups of it.
     Data can be lost, for example when a device is lost, the app is uninstalled, the browser's
     storage is cleared, or a sync or import goes wrong. Export or back up regularly.</p>
-  <p><strong>Other services.</strong> Google sign-in and Drive, the Gemini API, Enable Banking, your
+  <p><strong>Other services.</strong> Google sign-in and Drive, the Gemini API, OpenRouter, Enable Banking, your
     bank, GitHub, Cloudflare and the exchange-rate sources are run by others, under their own terms.
     Cashcaval doesn't control them and isn't responsible for their availability, their accuracy,
     their charges or what they do with the data you send them. The optional ones need your own

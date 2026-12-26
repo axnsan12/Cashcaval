@@ -13,7 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'diagnostics_envelope_test.dart' show testPrivateKey, testPublicKey;
 import 'fakes/fake_pdf_reader.dart';
-import 'ai_ui_test.dart' show pumpApp, phone;
+import 'ai_ui_test.dart' show phone;
+import 'helpers/app_harness.dart';
 import 'helpers/template_statement_fixtures.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/widget_harness.dart';
@@ -226,7 +227,7 @@ void main() {
         );
         expect(
           find.textContaining(
-            "Never included: the statement's password, your Gemini key",
+            "Never included: the statement's password, your API keys",
           ),
           findsOneWidget,
         );

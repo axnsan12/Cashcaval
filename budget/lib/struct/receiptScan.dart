@@ -185,7 +185,7 @@ class ReceiptCategoryKeys {
   bool get isEmpty => byKey.isEmpty;
 }
 
-// The data part that shares category names. Its first line, which the Ask Gemini sheet shows, says
+// The data part that shares category names. Its first line, which the Ask AI sheet shows, says
 // how many there are.
 String receiptCategoriesDataPart(ReceiptCategoryKeys keys) =>
     "${keys.byKey.length} categories, as key: name\n" + keys.listing;
@@ -458,6 +458,8 @@ ReceiptScanResult parseReceipt(Object? json, {bool dayFirst = true, DateTime? no
     double? amount = _number(entry["amount"]);
     String? text = _text(entry["text"]);
     if (amount == null || (text == null && amount == 0)) continue;
+    // Free shipping, which some models return as a charge of 0.
+    if (amount == 0 && entry["kind"] == "fee") continue;
     if (_text(entry["kind"]) == receiptCorrectionKind) {
       _cancelEarlierLine(lines, text ?? "", amount.abs());
       continue;

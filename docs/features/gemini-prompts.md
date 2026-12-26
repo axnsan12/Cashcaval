@@ -4,7 +4,7 @@ The page that lets a user edit the system prompt of each kind of Gemini request.
 mockups: its screens are a settings row, a list of settings rows and a text editor built from the app's
 own page, settings-row and popup widgets.
 
-- Gemini background: the Ask Gemini sheet and Prompt Preview are in the composite plan's receipt scan
+- Gemini background: the Ask AI sheet and Prompt Preview are in the composite plan's receipt scan
   (screens 12 and 13) and the external-accounts plan (§7.8, §11.2).
 - Storage background: [../storage-format.md](../storage-format.md) §3 (settings JSON), §4 (backups)
   and §5.3 (sync).
@@ -14,7 +14,7 @@ own page, settings-row and popup widgets.
 ## 1. User stories
 
 1. A user finds that Gemini reads their supermarket's receipts badly, for example by splitting a
-   product's name from its amount. The user opens Gemini settings › Prompts, opens Receipt Scan, adds
+   product's name from its amount. The user opens AI settings › Prompts, opens Receipt Scan, adds
    a sentence about that receipt layout and saves. The next scan sends the changed prompt.
 2. A user who changed a prompt wants Cashcaval's own prompt back, for example after an update that
    improved it. Reset to Built-in deletes the user's prompt after asking, and the next request sends
@@ -48,12 +48,12 @@ it, so a prompt that confuses Gemini yields an error or a poor read, never data 
 
 ## 3. Screens
 
-**GP-1 Gemini settings › Prompts.** A row under Model, with an edit-note icon and a chevron. Its
-description is "What Cashcaval tells Gemini for each kind of request", or "Your own: Receipt Scan"
+**GP-1 AI settings › Prompts.** A row under Model, with an edit-note icon and a chevron. Its
+description is "What Cashcaval tells the model for each kind of request", or "Your own: Receipt Scan"
 when the user changed one or more prompts.
 
-**GP-2 Prompts page.** An intro: each request sends Gemini a system prompt, the instructions that say
-what to read and how to answer; editing one changes how Gemini answers; the prompts are backed up
+**GP-2 Prompts page.** An intro: each request sends the model a system prompt, the instructions that say
+what to read and how to answer; editing one changes how the model answers; the prompts are backed up
 and synced with the other settings. Then one settings row per kind of request: its name, its
 description, and on a second line "Built-in prompt" or "Your own prompt". A row opens GP-3.
 
@@ -64,7 +64,7 @@ description, and on a second line "Built-in prompt" or "Your own prompt". A row 
 - A multi-line field with the prompt that requests send now. It has a fixed height of about 14
   lines and scrolls inside, so the note and Reset stay close below even for a long prompt. The field
   turns off autocorrect and sentence capitals, since prompts hold field names and quoted values.
-- A note: Cashcaval reads Gemini's answer by the field names the prompt mentions, so keep them; an
+- A note: Cashcaval reads the answer by the field names the prompt mentions, so keep them; an
   empty prompt sends the built-in one.
 - **Reset to Built-in**, a button. Enabled when the user has a prompt of their own or the field
   differs from the built-in prompt. It asks first (GP-4).
@@ -76,15 +76,18 @@ description, and on a second line "Built-in prompt" or "Your own prompt". A row 
 Cashcaval's built-in prompt again." Buttons Cancel and Reset. Reset deletes the stored prompt, fills
 the field with the built-in prompt and stays on the page.
 
-**Ask Gemini sheet (composite screen 12).** The instructions row reads "Cashcaval's instructions" with
+**Ask AI sheet (composite screen 12).** The instructions row reads "Cashcaval's instructions" with
 the feature's summary while the built-in prompt applies. With the user's own prompt it reads "Your
 instructions" with the prompt's length, because the summary describes the built-in prompt. Prompt
 Preview (screen 13) shows the text that is sent, whichever it is.
 
 ### 3.1 The model
 
-The Model row of Gemini settings holds the default model, `gemini-flash-lite-latest` until the user
-picks another. The Model row of the Ask Gemini sheet starts from it and picks a model for that request
+This section is about Gemini's models. A model can also come from OpenRouter, and which one answers when is in
+[ai-providers.md](ai-providers.md) §5.1. The prompts are the same for every provider.
+
+The Model row of AI settings holds the default model, `gemini-flash-lite-latest` until the user
+picks another. The Model row of the Ask AI sheet starts from it and picks a model for that request
 only. The pick holds while the sheet comes back after an error, for a rescan, and for the second try of
 a template. For a statement, the second try keeps it after Back too. It never changes the default, so
 trying a stronger model on one hard receipt doesn't move every later request to it. With the sheet
@@ -104,7 +107,7 @@ Both rows open the same model sheet:
 
 **The decision model.** Reconciliation needs a model that answers yes/no questions, which no text model
 does. The Decision Model row under Model holds it, `gemini-decision-2` until the user picks another, and
-the Decision Model row of the Ask Gemini sheet picks one for a single request. Both open the same model
+the Decision Model row of the Ask AI sheet picks one for a single request. Both open the same model
 sheet, which then lists only decision models: `gemini-decision-2` and `gemini-decision-1` before a list is
 loaded, or when the kept list has none because an earlier version loaded it.
 
@@ -130,13 +133,13 @@ Lookup, in `struct/ai/aiPrompts.dart`:
 - `aiPrompt(purpose)` returns the user's prompt when there is one, otherwise the built-in
   prompt. Every request builder takes its `instructions` from it.
 - `setAiPrompt(purpose, text)` and `resetAiPrompt(purpose)` write the setting.
-- `isAiPromptCustom(purpose)` tells the page and the Ask Gemini sheet which prompt applies.
+- `isAiPromptCustom(purpose)` tells the page and the Ask AI sheet which prompt applies.
 
 ## 5. Code and tests
 
 - `struct/ai/aiPrompts.dart`: the built-in prompts and the lookup.
 - `pages/aiPromptsPage.dart`: GP-2, GP-3 and GP-4. GP-1 is a row of `pages/aiSettingsPage.dart`.
-- `widgets/askAiSheet.dart`: the instructions row and the Model row of the Ask Gemini sheet.
+- `widgets/askAiSheet.dart`: the instructions row and the Model row of the Ask AI sheet.
 - `struct/ai/aiModels.dart`: the order of the models and the list kept on the device. The model
   sheet is `AiModelSheet` in `pages/aiSettingsPage.dart`.
 - Tests: `test/ai_prompts_test.dart`; the model in `test/ai_ui_test.dart`.
@@ -147,7 +150,7 @@ Lookup, in `struct/ai/aiPrompts.dart`:
 |---|---|---|
 | A changed prompt drops a field name or asks for another shape | Gemini answers in a shape Cashcaval can't read, or reads worse | The response schema stays Cashcaval's; answers are validated as before; the note on GP-3 asks to keep the field names; Reset to Built-in is one tap away |
 | A user keeps an old changed prompt after Cashcaval improves the built-in one | The improvement doesn't reach them | Only real changes are stored; the Prompts page shows which prompts are the user's own; Reset brings the new built-in prompt |
-| A prompt from a restored backup or another device surprises the user | Requests send a prompt the user doesn't remember writing | The Ask Gemini sheet names it "Your instructions", and Prompt Preview shows it in full |
+| A prompt from a restored backup or another device surprises the user | Requests send a prompt the user doesn't remember writing | The Ask AI sheet names it "Your instructions", and Prompt Preview shows it in full |
 
 ## 7. Decisions
 
@@ -157,4 +160,4 @@ Lookup, in `struct/ai/aiPrompts.dart`:
   this device, unlike consent, which stays per device.
 - **Only the system prompt is editable.** The schema and the data parts stay as they are, so every
   answer still goes through the same validation.
-- **A model picked on the Ask Gemini sheet is for that request.** Gemini settings hold the default.
+- **A model picked on the Ask AI sheet is for that request.** AI settings hold the default.

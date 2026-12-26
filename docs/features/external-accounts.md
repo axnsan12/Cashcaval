@@ -293,7 +293,7 @@ Works on every platform and needs no external service. It is the first source to
      values, so the date format and the decimal separator apply only to cells that hold text. "Save
      as this account's format" stores a template.
    - **PDF** (EA9a): a sheet, "Cashcaval Can't Read This Statement Yet", with three actions.
-     "Ask Gemini" opens the Ask Gemini sheet (EA-10, §11; EA-45, §7.8), which lists what is sent,
+     "Ask AI" opens the Ask AI sheet (EA-10, §11; EA-45, §7.8), which lists what is sent,
      offers "Mask Digits" and has a "See prompt" link. Gemini's template runs on the statement and
      is checked against the statement's own totals. When nothing on the statement checks it, the user
      can ask once more or use it anyway. The preview shows the rows it read, and the
@@ -314,7 +314,7 @@ Works on every platform and needs no external service. It is the first source to
    statement, 1,240.10 in the rows. 22.20 is missing." Actions: Review rows (edit a row, add a
    missing one), Import anyway (the import is marked "totals not verified"), Cancel. When a stored
    Gemini template read the statement, the bank may have changed its layout, so the preview also
-   offers "Ask Gemini for a New Format" (the Ask Gemini sheet of item 4) and "Send to the
+   offers "Ask AI for a New Format" (the Ask AI sheet of item 4) and "Send to the
    Developers". The new template's rows replace the preview, and importing puts the new template in
    place of the stored one. Until then the stored one stays.
 7. **Same file again** (same SHA-256): "You imported this statement on Nov 8. Importing it again
@@ -651,7 +651,7 @@ joins the statement's transaction when the scan shows that it is the same one (�
 
 **When the shape rules fail: a template from Gemini (EA-44, EA-45).** When more than 20 % of the
 transaction lists' rows don't parse (no amount, two amounts, an unknown date format, status words that
-change the meaning), the preview offers "Ask Gemini for a template". It also offers it when the scan
+change the meaning), the preview offers "Ask AI for a template". It also offers it when the scan
 read no row at all and a screen shows at least two rows that may be payments: a row that holds a word
 and a number, which leaves out the keys of a PIN pad. The samples come from the screen with the most
 such rows. Gemini is never asked to parse the user's data, only to describe the app's row format:
@@ -688,7 +688,7 @@ such rows. Gemini is never asked to parse the user's data, only to describe the 
    outside the merchant is the amount, and a sign right in front of it counts even when the pattern
    leaves it out. The self-check compares the captured date text, and then looks for dates that the
    template and Gemini both missed (§7.8). The repair round is a second request and goes through the Ask
-   Gemini sheet like the first, so every call to Gemini starts with the user's tap on Send.
+   AI sheet like the first, so every call to Gemini starts with the user's tap on Send.
 8. A template can also say where the list is: `list_view_id` and `list_class` name the scrollable
    node whose children are the rows, for an app whose list is not the node with the most rows. The
    classifier looks for a node that matches the hint first and falls back to its own search when none
@@ -899,7 +899,7 @@ A tap on a row under Unmatched opens the row actions sheet, which offers:
 - Add as refund, cashback or reimbursement… (§9), on a credit row: picks the purchase in the
   linked plan's picker and creates the linked row. Reimbursement is for a third party such as an
   employer or an insurer; a friend's payment is a settle-up instead (below).
-- Ask Gemini: about this row and the other unmatched ones (EA-46, below).
+- Ask AI: about this row and the other unmatched ones (EA-46, below).
 - Go to Transaction (below).
 - Ignore, with an optional reason. "Ignore everything before this date" also opens the clean slate sheet for
   that day (§5.11).
@@ -992,7 +992,7 @@ the link into a `confirmed` decision, so the dismissal stays with it. Link one a
 `confirmed` and sets the bit too, so the kept entry doesn't move on to another equal bank row. "Ignore everything before this
 date" writes the clean slate that the user then saves.
 
-**Gemini's suggestions** (EA-46). From Unmatched ("Ask Gemini") or from a balance check that no
+**Gemini's suggestions** (EA-46). From Unmatched ("Ask AI") or from a balance check that no
 small set explains (EA-32), the user can ask Gemini about the rows that no link settles yet:
 
 - Cashcaval compares the unlinked external transactions with the unlinked Cashcaval entries (§9) after
@@ -1005,12 +1005,12 @@ small set explains (EA-32), the user can ask Gemini about the rows that no link 
   the same currency whose amount equals an unmatched bank row's. An equal number in another currency is
   another amount, and Move keeps the number.
 - Gemini judges the texts alone: one yes/no question per combination, without amounts or dates, with names
-  hidden as §11.2 says. The Ask Gemini sheet shows how many possible matches there are, the terms, the
+  hidden as §11.2 says. The Ask AI sheet shows how many possible matches there are, the terms, the
   switch "Hide Names and Numbers" (on for every request), the decision model and a "See prompt" link
   (EA-45). With the switch off, the texts go out as they are, because hidden data can make the answer
   worse, above all for nicknames. When no amounts fit, nothing is sent, and the page opens at once.
-- When suggestions from an earlier request are still on the device, "Ask Gemini" first offers to open
-  them or to ask again. The page has an "Ask Gemini again" button as well.
+- When suggestions from an earlier request are still on the device, "Ask AI" first offers to open
+  them or to ask again. The page has an "Ask AI again" button as well.
 - The page opens with the counts it works from: "7 bank rows · 7 transactions · 10 possible matches". They
   count the rows that aren't linked yet. When no card follows, the line ends with "no sure match" or "no
   possible matches".
@@ -1027,14 +1027,14 @@ small set explains (EA-32), the user can ask Gemini about the rows that no link 
 - Each card needs its own confirmation: Link, Move, or "Delete one…", which asks which entry
   and confirms before deleting. When one of the two entries is linked already, the card says so, and
   "Delete Extra" deletes the other after the same confirmation. A confirmed card writes the same decision the queue's own action
-  writes, with the note "Suggested by Gemini". Reject hides that suggestion for good.
+  writes, with the note "Suggested by AI". Reject hides that suggestion for good.
 - Nothing is written before a confirmation, and a card is checked again against the current rows
   when it is confirmed: when a row was linked or deleted meanwhile, the card says so and goes away.
   A transaction of another account counts as linked when a bank row of any external account links it,
   and it no longer fits when it is in another currency or part of a composite.
   Suggestions that are neither confirmed nor rejected stay on the device for 30 days and are never
   synced (§6.6).
-- Cancel or Back while Gemini works drops the answer and returns to the Ask Gemini sheet (§7.8): the
+- Cancel or Back while Gemini works drops the answer and returns to the Ask AI sheet (§7.8): the
   suggestions of the earlier request stay.
 - Unlinking the external account removes its suggestions, its rejected fingerprints and what its last
   request asked about.
@@ -1058,7 +1058,7 @@ Both pages open with the balance card, which §5.11 describes. Below it:
   Monthly card fee −12.50 on Dec 1, bank row not in Cashcaval", with its own action (Add). Below: "All rows
   since Nov 30" and "Balance history". When no small set explains the difference: "No single change explains
   the 31.80 difference. 9 scanned rows and 3 Cashcaval transactions since Nov 5 are unmatched." with
-  "Review them" and "Ask Gemini" (EA-46). As a last resort, "Clean slate…" corrects the account, which can be
+  "Review them" and "Ask AI" (EA-46). As a last resort, "Clean slate…" corrects the account, which can be
   undone by deleting the clean slate (§5.11). Correct Balance stays in the Cashcaval account's own menu.
 - **An old balance**: what the user entered since then is named apart, because no balance could confirm it yet:
   "8 newer transactions • 12.50 without them • Last match Nov 30". The
@@ -1149,7 +1149,7 @@ the source; the rows below them go with the parent (§6.5).
 | No network | Silent | — | Retry with backoff |
 | Notification template finds no amount | Source (EA-35) | "3 notifications couldn't be read." | Edit template |
 | Notification access revoked | External account page | "Notification access is off." | Open settings, asking first (§5.4) |
-| Statement totals don't add up | Preview (EA-09) | "22.20 is missing." | Review rows, Import anyway, Cancel; for a stored Gemini template also Ask Gemini for a new format, Send to the developers |
+| Statement totals don't add up | Preview (EA-09) | "22.20 is missing." | Review rows, Import anyway, Cancel; for a stored Gemini template also Ask AI for a new format, Send to the developers |
 | Statement format unknown | Upload | "This format isn't supported yet." | Column mapping for CSV and XLSX; Gemini for PDF |
 | Password-protected XLSX | Upload | "Cashcaval can't open password-protected Excel files. Save a copy without the password, or export CSV." | Pick another file |
 | Old binary `.xls` file | Upload | "Cashcaval reads .xlsx files. Save this one as .xlsx or CSV first." | Pick another file |
@@ -1157,12 +1157,12 @@ the source; the rows below them go with the parent (§6.5).
 | Saved password doesn't open a statement | Password prompt | "The saved password didn't open this statement." | Type the new one; "Remember" replaces the saved one |
 | Statement file not saved to Drive | Statement source, after an import | "The statement was imported, but Cashcaval couldn't save the file to Drive." | Try again. The import stays |
 | A reading far from Cashcaval, or with the wrong sign | Record balance sheet | "Did the app show available credit?" | Change "Shown as", or save anyway |
-| Scan rows don't parse (over 20 %) | Scan preview | "Most rows couldn't be read." | Ask Gemini for a template, Cancel |
+| Scan rows don't parse (over 20 %) | Scan preview | "Most rows couldn't be read." | Ask AI for a template, Cancel |
 | A template that fails its self-check after one repair | Scan preview | "Gemini's template doesn't read the samples the way Gemini does. Cashcaval won't use it." | Try again later, Cancel |
 | Rows hidden from accessibility services | Scan source | "Meridian Pay hides its rows from Cashcaval." | None; use statements or notifications |
 | Accessibility service turned off | Scan source | "Scanning is off in Android's settings." | Turn on |
 | API key rejected (HTTP 401) | Source | "The Splitwise key no longer works." | Paste a new key |
-| Gemini HTTP 402, 429 or invalid key | Where Gemini was asked | "Gemini refused: this project has prepaid billing and no credit left" (402), "too many requests" (429), "key not valid" | On the Ask Gemini sheet: Send again, or Open Gemini Settings |
+| Gemini HTTP 402, 429 or invalid key | Where Gemini was asked | "Gemini refused: this project has prepaid billing and no credit left" (402), "too many requests" (429), "key not valid" | On the Ask AI sheet: Send again, or Open AI Settings |
 | Gemini's limit per minute (HTTP 429 that names a minute) | Where Gemini was asked | "Gemini's limit per minute is used up. Wait a minute, then send again." | Send again |
 | Gemini's answer can't be read | Where Gemini was asked | "Gemini's answer couldn't be read, so Cashcaval didn't use it." | Send again; for a reconciliation also Send to the developers |
 | Secrets missing on this device (restored backup) | Source | "Set up on this device to keep updating." | Set up |
@@ -2607,7 +2607,7 @@ Steps:
    - Two or three sets of the same size: state the amount and list the candidates without picking
      one. With more, so many combinations fit that none says anything, and the
      result is the same as none.
-   - None: "No single change explains it", with "Ask Gemini" (EA-46).
+   - None: "No single change explains it", with "Ask AI" (EA-46).
    - When no complete source covers the days after the anchor, the card adds "Rows from
      notifications and scans may be missing."
 
@@ -2801,9 +2801,12 @@ The next statement's end is the last one's end plus one month, the usual stateme
 
 ### 7.8 Gemini requests and Prompt Preview
 
+Where this section says Gemini, a model of OpenRouter can answer in its place when the user picks one
+([ai-providers.md](ai-providers.md)).
+
 Gemini is used in three places, each only when the user asks: a statement template (EA-10), a scan
 template (EA-44), and suggestions for unmatched rows (EA-46). Cashcaval never calls Gemini in the
-background or on its own; every request starts from a button the user pressed in an "Ask Gemini"
+background or on its own; every request starts from a button the user pressed in an "Ask AI"
 sheet. Each uses the user's own key and asks for consent before its first use of that
 kind (§11.2).
 
@@ -2830,7 +2833,7 @@ class AiRequest {
 - **Two kinds of model.** A text model writes an answer (`generateContent`). A decision model answers
   yes/no questions, each with a probability, and writes nothing (`POST /v1beta/decisions`).
   Reconciliation uses a decision model, everything else a text model. Each kind has its own model in the
-  Gemini settings ([gemini-prompts.md](gemini-prompts.md) §3.1).
+  AI settings ([gemini-prompts.md](gemini-prompts.md) §3.1).
 - A request for a text model takes its instructions from `aiPrompt(purpose)`. Each kind adds its
   built-in prompt to `builtInAiPrompts`, and the user can change it on the Gemini Prompts page
   ([gemini-prompts.md](gemini-prompts.md)). The questions of a decision request can't be edited, because
@@ -2911,7 +2914,7 @@ with a date or an amount were left over. The user can use such a template anyway
 that the totals are not verified. A second one that is no better is accepted as unchecked, because some
 statements print no totals.
 
-A rejected template gets one repair round: a second request, behind its own Ask Gemini confirmation, that
+A rejected template gets one repair round: a second request, behind its own Ask AI confirmation, that
 carries the previous template and a report of what was wrong (no figures from the statement) and the rows
 that no pattern read, masked the same way. A template that is still rejected ends in "Send to the
 Developers". The user confirms the preview of parsed rows before anything is stored.
@@ -2967,7 +2970,7 @@ required, and a figure that the statement doesn't print is null.
   balance (§7.9.4) counts only when a suggestion uses it. Otherwise neither the difference nor the entries
   left over contain it.
 - The suggestions are shown in EA-46 and kept on the device (§6.6). Confirming one writes the same
-  decision as the queue's own action, with the note "Suggested by Gemini". Rejecting one stores its
+  decision as the queue's own action, with the note "Suggested by AI". Rejecting one stores its
   fingerprint (kind and the rows' keys), so the same suggestion is not shown again.
 
 ### 7.9 Accuracy: lines, sums, corrections and typed or deleted rows
@@ -3521,7 +3524,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 - **EA-08 departs from its mockup.** It has the counts and the rows of the scan's preview (EA-19), built from the
   same widgets (`importPreview.dart`), instead of a match with Cashcaval on each row.
 - **EA-46 departs from its mockup.** Its footer has no "See prompt" link, because the request is not kept
-  after the sheet and the preview open before it is sent; the page offers "Ask Gemini again" instead. The
+  after the sheet and the preview open before it is sent; the page offers "Ask AI again" instead. The
   cards for a duplicate and a row in the wrong account use the layout of the link card. A card gives how
   sure Gemini is in place of a reason in Gemini's words, the explanation of the difference is a list of
   sums that Cashcaval works out, and the bank rows left over share one card that opens the review queue
@@ -3552,24 +3555,27 @@ Nothing goes to a Cashcaval server, because there is none.
 
 ### 11.2 Gemini
 
+Requests can also go to OpenRouter, with the same rules and a consent of its own
+([ai-providers.md](ai-providers.md) §5.4). This section describes Gemini.
+
 - Only with the user's own key, kept in secure storage.
 - The text model is `gemini-flash-lite-latest` and the decision model is `gemini-decision-2`, unless the
-  user picks others in Gemini settings, or for one request on the Ask Gemini sheet (the suggested ones,
+  user picks others in AI settings, or for one request on the Ask AI sheet (the suggested ones,
   the models listed for their key, or a typed ID; [gemini-prompts.md](gemini-prompts.md) §3.1). The free
   tier allows Flash-Lite hundreds of requests a day and Flash about twenty. For a decision model the limit
   that counts is 50,000 tokens a minute.
 - A statement leaves the device only through a sheet that shows what goes out: to Gemini through the Ask
-  Gemini sheet, to the developers through the "Send to the Developers" sheet. The second one says
+  AI sheet, to the developers through the "Send to the Developers" sheet. The second one says
   that the statement goes without its password and without protection of its content, that a person
   reads it, and that nothing is sent automatically.
-- Only on request: every call starts from the user's tap in an Ask Gemini sheet. Nothing runs in the
+- Only on request: every call starts from the user's tap in an Ask AI sheet. Nothing runs in the
   background, after a sync, or on a schedule (§7.8).
 - Consent per kind of use (statement template, statement rows, scan template, suggestions for
   unmatched rows), asked before the first call of that kind (EA-10, EA-44). The dialog says what is
   sent, and that on the unpaid tier Google may use inputs and outputs to improve its products, and
   Google's human reviewers may read them. Google's terms say "human reviewers";
   they don't say these are only Google employees, so Cashcaval's wording doesn't either. Consent is kept
-  per device and can be withdrawn in the Gemini settings.
+  per device and can be withdrawn in the AI settings.
 - Every dialog has a "See prompt" link (EA-45), which shows the request object that the send path sends
   (§7.8), so what the user reviews is what goes out.
 - Send the least: a statement's transaction table without its header block; up to 10 scan rows as

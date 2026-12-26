@@ -5,6 +5,7 @@ import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiRetry.dart';
 import 'package:budget/struct/ai/jsonSchema.dart';
+import 'package:budget/struct/ai/openRouterModels.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:http/http.dart' as http;
 
@@ -219,6 +220,29 @@ class OpenRouterClient implements AiClient {
   }
 
   static num? _number(Object? value) => value is num ? value : null;
+
+  // Returns the models that can answer the app's requests.
+  Future<List<OpenRouterModel>> listModels() async {
+    String key = await _key();
+    Future<List<OpenRouterModel>> load(AiModelKind kind, String query) async {
+      http.Response response = await callAiProvider(
+        _httpClient,
+        (client) =>
+            client.get(Uri.parse(openRouterApiBase + "/models" + query), headers: _headers(key)),
+        provider: AiProvider.openRouter,
+        timeout: timeout,
+      );
+      if (response.statusCode != 200) throw errorFor(response);
+      List<OpenRouterModel> models = readOpenRouterModels(_decode(response.body), kind);
+      if (models.isEmpty) throw _malformed("no models");
+      return models;
+    }
+
+    return [
+      ...await load(AiModelKind.text, ""),
+      ...await load(AiModelKind.decision, "?output_modalities=decisions"),
+    ];
+  }
 
   static Object? _decode(String body) {
     try {

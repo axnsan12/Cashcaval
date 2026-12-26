@@ -21,8 +21,8 @@ import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/schemaValidator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'ai_ui_test.dart'
-    show bodyTexts, previewTexts, pumpApp, scrolling, phone;
+import 'ai_ui_test.dart' show bodyTexts, previewTexts, phone;
+import 'helpers/app_harness.dart';
 import 'helpers/template_statement_fixtures.dart';
 import 'helpers/widget_harness.dart';
 

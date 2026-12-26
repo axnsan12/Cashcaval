@@ -16,7 +16,7 @@ import 'package:flutter/material.dart';
 IconData _icon(IconData outlined, IconData rounded) =>
     appStateSettings["outlinedIcons"] == true ? outlined : rounded;
 
-// Returns the Gemini settings row's description: what the page holds, or which prompts are the
+// Returns the AI settings row's description: what the page holds, or which prompts are the
 // user's own.
 String aiPromptsSummary() {
   List<String> custom = [

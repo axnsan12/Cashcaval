@@ -150,7 +150,7 @@ Future<void> _deleteUnusedScanTemplates(FinanceDatabase db, String package) asyn
   }
 }
 
-// Whether the preview offers to ask Gemini again: more than 20 % of the rows did not parse, and the
+// Whether the preview offers to ask AI again: more than 20 % of the rows did not parse, and the
 // app is not at the version its template was built for.
 bool offerScanTemplateRefresh(ScanOutcome outcome, StoredScanTemplate? template, String? appVersion) =>
     template != null &&

@@ -2,14 +2,19 @@ import 'package:budget/struct/ai/aiClient.dart';
 import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiRetry.dart';
+import 'package:budget/struct/ai/aiSettings.dart';
 import 'package:budget/struct/ai/geminiClient.dart';
 import 'package:budget/struct/ai/openRouterClient.dart';
+import 'package:budget/struct/ai/openRouterModels.dart';
 
 // The app's way to a model: it finds the client of the model's provider and tries again while the
 // provider is busy.
 
 // The client the app uses for OpenRouter. Tests replace it with one on a fake HTTP client.
-OpenRouterClient openRouterClient = OpenRouterClient();
+OpenRouterClient openRouterClient = OpenRouterClient(
+  allowTraining: openRouterTrainingAllowed,
+  takesTemperature: openRouterModelTakesTemperature,
+);
 
 AiClient aiClientFor(String model) => switch (aiProviderOf(model)) {
       AiProvider.gemini => geminiClient,

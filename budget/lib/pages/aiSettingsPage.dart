@@ -1,12 +1,16 @@
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/ai/aiClient.dart';
+import 'package:budget/struct/ai/aiProvider.dart';
+import 'package:budget/struct/ai/aiTestedModels.dart';
 import 'package:budget/struct/ai/geminiClient.dart';
 import 'package:budget/struct/ai/aiModels.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiSettings.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/pages/aiPromptsPage.dart';
+import 'package:budget/pages/aiProviderPage.dart';
+import 'package:budget/pages/openRouterModelsPage.dart';
 import 'package:budget/pages/promptPreviewPage.dart';
 import 'package:budget/pages/receiptReviewPage.dart'
     show receiptScanAttachPhotoSetting;
@@ -14,17 +18,13 @@ import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
-import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/settingHighlight.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-
-const String geminiKeyPageUrl = "https://aistudio.google.com/apikey";
 
 class AiSettingsPage extends StatelessWidget {
   const AiSettingsPage({super.key});
@@ -40,21 +40,11 @@ class AiSettingsPage extends StatelessWidget {
   }
 }
 
-const EdgeInsetsDirectional _keyButtonPadding =
-    EdgeInsetsDirectional.symmetric(horizontal: 8, vertical: 13);
-
 IconData _icon(IconData outlined, IconData rounded) =>
     appStateSettings["outlinedIcons"] == true ? outlined : rounded;
 
-// The result of the last Test Key on the page.
-class _KeyCheck {
-  const _KeyCheck({required this.ok, required this.message});
-  final bool ok;
-  final String message;
-}
-
-// The user's own Gemini key (masked, with Replace, Test Key and Clear), the model, the prompts, and the
-// consent given on this device for each kind of use.
+// The providers with their keys, the model of each kind, the prompts, and the consent given on this device for
+// each kind of use and provider (AP-01).
 class AiSettings extends StatefulWidget {
   const AiSettings({super.key});
 
@@ -63,82 +53,22 @@ class AiSettings extends StatefulWidget {
 }
 
 class _AiSettingsState extends State<AiSettings> {
-  String? savedKey;
-  bool loaded = false;
-  bool testing = false;
-  _KeyCheck? lastCheck;
-  late final TapGestureRecognizer keyLinkRecognizer = TapGestureRecognizer()
-    ..onTap = () => openUrl(geminiKeyPageUrl);
+  // The saved key of each linked provider, or null until they are read.
+  Map<AiProvider, String>? keys;
 
   @override
   void initState() {
     super.initState();
-    reloadKey();
+    reload();
   }
 
-  @override
-  void dispose() {
-    keyLinkRecognizer.dispose();
-    super.dispose();
-  }
-
-  Future<void> reloadKey() async {
-    String? key = await readGeminiKey();
-    if (!mounted) return;
-    setState(() {
-      savedKey = key;
-      loaded = true;
-    });
-  }
-
-  Future<void> enterKey() async {
-    dynamic saved = await openBottomSheet(
-      context,
-      popupWithKeyboard: true,
-      GeminiKeySheet(replacing: savedKey != null),
-    );
-    if (saved == true) {
-      lastCheck = null;
-      await reloadKey();
+  Future<void> reload() async {
+    await loadLinkedAiProviders();
+    Map<AiProvider, String> read = {};
+    for (AiProvider provider in linkedAiProviders) {
+      if (await readAiKey(provider) case String key) read[provider] = key;
     }
-  }
-
-  Future<void> clearKey() async {
-    dynamic result = await openPopup(
-      context,
-      title: "gemini-clear-key-title".tr(),
-      description: "gemini-clear-key-description".tr(),
-      icon: _icon(Icons.key_off_outlined, Icons.key_off_rounded),
-      onCancel: () => popRoute(context, false),
-      onCancelLabel: "cancel".tr(),
-      onSubmit: () => popRoute(context, true),
-      onSubmitLabel: "gemini-clear-key".tr(),
-    );
-    if (result != true) return;
-    await saveGeminiKey(null);
-    lastCheck = null;
-    await reloadKey();
-  }
-
-  Future<void> testKey() async {
-    String model = currentGeminiModel();
-    setState(() {
-      testing = true;
-      lastCheck = null;
-    });
-    _KeyCheck check;
-    try {
-      await geminiClient.checkKey(model: model);
-      check = _KeyCheck(
-          ok: true, message: "gemini-key-works".tr(args: [model]));
-    } on AiException catch (e) {
-      check = _KeyCheck(ok: false, message: e.message(model: model));
-    }
-    if (!mounted) return;
-    setState(() {
-      testing = false;
-      lastCheck = check;
-    });
+    if (mounted) setState(() => keys = read);
   }
 
   Future<void> chooseModel(AiModelKind kind) async {
@@ -146,132 +76,77 @@ class _AiSettingsState extends State<AiSettings> {
       context,
       fullSnap: true,
       AiModelSheet(
-          hasKey: savedKey != null, current: currentModelOf(kind), kind: kind),
+        hasKey: linkedAiProviders.contains(AiProvider.gemini),
+        hasOpenRouterKey: linkedAiProviders.contains(AiProvider.openRouter),
+        current: currentModelOf(kind),
+        kind: kind,
+      ),
     );
     if (picked is! String) return;
     await setModelOf(kind, picked);
-    if (mounted) setState(() => lastCheck = null);
+    if (mounted) setState(() {});
+  }
+
+  Widget modelRow(AiModelKind kind) {
+    String model = currentModelOf(kind);
+    bool text = kind == AiModelKind.text;
+    return SettingsContainer(
+      key: ValueKey(text ? "gemini-model-row" : "gemini-decision-model-row"),
+      title: (text ? "ai-text-model" : "gemini-decision-model").tr(),
+      description: aiModelLabel(model) +
+          (aiModelNeedsTraining(model) ? "\n" + "ai-off-until-training".tr() : ""),
+      icon: text
+          ? _icon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded)
+          : _icon(Icons.rule_outlined, Icons.rule_rounded),
+      onTap: () => chooseModel(kind),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    List<AiPurpose> consented = aiConsentedPurposes();
-    List<AiPurpose> skipped = aiSkippedPurposes();
+    List<AiUse> consented = aiConsentedUses();
+    List<AiUse> skipped = aiSkippedUses();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
           child: TextFont(
-            text: "",
+            text: "ai-settings-intro".tr(),
             fontSize: 14,
             maxLines: 10,
-            richTextSpan: [
-              TextSpan(
-                text: "gemini-settings-intro".tr() + " ",
-                style: TextStyle(
-                  color: aiSecondaryText(context),
-                  fontFamily: textFontFamily(),
-                  fontFamilyFallback: ['Inter'],
-                ),
-              ),
-              TextSpan(
-                text: "gemini-get-key-link".tr(),
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.primary,
-                  fontWeight: FontWeight.bold,
-                  fontFamily: textFontFamily(),
-                  fontFamilyFallback: ['Inter'],
-                ),
-                recognizer: keyLinkRecognizer,
-              ),
-            ],
-          ),
-        ),
-        SizedBox(height: 6),
-        SettingsContainer(
-          key: ValueKey("gemini-key-row"),
-          title: "gemini-api-key".tr(),
-          description: !loaded
-              ? ""
-              : savedKey == null
-                  ? "gemini-key-not-set".tr()
-                  : maskAiKey(savedKey!),
-          icon: _icon(Icons.key_outlined, Icons.key_rounded),
-          onTap: enterKey,
-        ),
-        if (loaded)
-          Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 18, vertical: 4),
-            child: savedKey == null
-                ? Button(label: "gemini-add-key".tr(), onTap: enterKey)
-                : _KeyActions(
-                    children: [
-                      Button(
-                        label: "gemini-replace-key".tr(),
-                        expandedLayout: true,
-                        padding: _keyButtonPadding,
-                        onTap: enterKey,
-                      ),
-                      Button(
-                        label: "gemini-test-key".tr(),
-                        expandedLayout: true,
-                        padding: _keyButtonPadding,
-                        disabled: testing,
-                        onTap: testKey,
-                      ),
-                      Button(
-                        label: "gemini-clear-key".tr(),
-                        expandedLayout: true,
-                        padding: _keyButtonPadding,
-                        textColor: Theme.of(context).colorScheme.error,
-                        onTap: clearKey,
-                      ),
-                    ],
-                  ),
-          ),
-        if (testing || lastCheck != null)
-          Padding(
-            padding: const EdgeInsetsDirectional.symmetric(
-                horizontal: 18, vertical: 6),
-            child: TextFont(
-              key: ValueKey("gemini-key-check"),
-              text: testing ? "gemini-testing-key".tr() : lastCheck!.message,
-              fontSize: 14,
-              maxLines: 5,
-              textColor: testing
-                  ? aiSecondaryText(context)
-                  : lastCheck!.ok
-                      ? getColor(context, "incomeAmount")
-                      : getColor(context, "warningOrange"),
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsetsDirectional.symmetric(
-              horizontal: 18, vertical: 6),
-          child: TextFont(
-            text: "gemini-key-stays-here".tr(),
-            fontSize: 13,
-            maxLines: 5,
             textColor: aiSecondaryText(context),
           ),
         ),
-        SizedBox(height: 4),
-        SettingsContainer(
-          key: ValueKey("gemini-model-row"),
-          title: "gemini-model".tr(),
-          description: currentGeminiModel(),
-          icon: _icon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded),
-          onTap: () => chooseModel(AiModelKind.text),
-        ),
-        SettingsContainer(
-          key: ValueKey("gemini-decision-model-row"),
-          title: "gemini-decision-model".tr(),
-          description: currentModelOf(AiModelKind.decision),
-          icon: _icon(Icons.rule_outlined, Icons.rule_rounded),
-          onTap: () => chooseModel(AiModelKind.decision),
-        ),
+        SettingsHeader(title: "ai-providers".tr()),
+        for (AiProvider provider in AiProvider.values)
+          SettingsContainerOpenPage(
+            key: ValueKey("ai-provider-" + provider.name),
+            openPage: AiProviderPage(provider: provider),
+            onClosed: reload,
+            title: provider.label,
+            description: keys == null
+                ? ""
+                : keys![provider] == null
+                    ? "gemini-key-not-set".tr()
+                    : maskAiKey(keys![provider]!),
+            icon: _icon(Icons.key_outlined, Icons.key_rounded),
+          ),
+        SettingsHeader(title: "ai-models".tr()),
+        if (keys != null && aiModelNeedsTraining(currentModelOf(AiModelKind.text)))
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
+            child: AiNeedsTrainingCard(
+              title: "ai-text-requests-off".tr(),
+              message: "ai-text-requests-off-description".tr(args: [
+                testedAiModel(currentModelOf(AiModelKind.text))!.name,
+              ]),
+              onAllowed: () => setState(() {}),
+              onPickModel: () => chooseModel(AiModelKind.text),
+            ),
+          ),
+        modelRow(AiModelKind.text),
+        modelRow(AiModelKind.decision),
         SettingsContainerOpenPage(
           key: ValueKey("gemini-prompts-row"),
           openPage: AiPromptsPage(),
@@ -311,11 +186,12 @@ class _AiSettingsState extends State<AiSettings> {
               textColor: aiSecondaryText(context),
             ),
           ),
-        for (AiPurpose purpose in consented)
+        for (var (:purpose, :provider) in consented)
           SettingsContainer(
-            title: aiPurposeName(purpose).capitalizeFirst,
+            key: ValueKey("ai-consent-${provider.name}-${purpose.name}"),
+            title: aiPurposeName(purpose).capitalizeFirst + " · " + provider.label,
             description: "gemini-agreed-on".tr(args: [
-              getWordedDateShort(aiConsentDate(purpose)!,
+              getWordedDateShort(aiConsentDate(purpose, provider: provider)!,
                   includeYear: true, showTodayTomorrow: false),
             ]),
             icon: _icon(Icons.verified_user_outlined,
@@ -325,21 +201,21 @@ class _AiSettingsState extends State<AiSettings> {
               padding: const EdgeInsetsDirectional.symmetric(
                   horizontal: 14, vertical: 10),
               onTap: () async {
-                await setAiConsent(purpose, false);
-                await setAiSheetSkipped(purpose, false);
+                await setAiConsent(purpose, false, provider: provider);
+                await setAiSheetSkipped(purpose, false, provider: provider);
                 if (mounted) setState(() {});
               },
             ),
           ),
-        for (AiPurpose purpose in skipped)
+        for (var (:purpose, :provider) in skipped)
           SettingsContainerSwitch(
             title: "gemini-show-sheet-for"
-                .tr(args: [aiPurposeName(purpose)]),
+                .tr(args: [aiPurposeName(purpose) + " · " + provider.label]),
             description: "gemini-sheet-skipped-description".tr(),
             initialValue: false,
             icon: _icon(Icons.fact_check_outlined, Icons.fact_check_rounded),
             onSwitched: (value) async {
-              if (value) await setAiSheetSkipped(purpose, false);
+              if (value) await setAiSheetSkipped(purpose, false, provider: provider);
               if (mounted) setState(() {});
             },
           ),
@@ -349,34 +225,71 @@ class _AiSettingsState extends State<AiSettings> {
   }
 }
 
-// The key's buttons: one row of equal height, or a column once large text would squeeze three
-// labels into one row.
-class _KeyActions extends StatelessWidget {
-  const _KeyActions({required this.children});
+// Says that a free model is off until the user allows training on what is sent, with the ways out (AP-10,
+// AP-11).
+class AiNeedsTrainingCard extends StatelessWidget {
+  const AiNeedsTrainingCard({
+    required this.title,
+    required this.message,
+    required this.onAllowed,
+    this.onPickModel,
+    super.key,
+  });
 
-  final List<Widget> children;
+  final String title;
+  final String message;
+  final VoidCallback onAllowed;
+  // Without it, the user picks another model on the row below.
+  final VoidCallback? onPickModel;
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.textScalerOf(context).scale(14) / 14 > 1.35) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (int i = 0; i < children.length; i++) ...[
-            if (i > 0) SizedBox(height: 8),
-            children[i],
-          ],
-        ],
-      );
-    }
-    return IntrinsicHeight(
+    Color color = getColor(context, "warningOrange");
+    // Large text makes a label wider than the card, so each button then has a line of its own to wrap in.
+    bool large = MediaQuery.textScalerOf(context).scale(14) / 14 > 1.35;
+    Widget button(String label, VoidCallback onTap) => Button(
+          label: label,
+          fontSize: 14,
+          expandedLayout: large,
+          padding: const EdgeInsetsDirectional.symmetric(horizontal: 14, vertical: 10),
+          onTap: onTap,
+        );
+    return Container(
+      key: const ValueKey("ai-needs-training"),
+      padding: const EdgeInsetsDirectional.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.13),
+        borderRadius: BorderRadius.circular(14),
+      ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (int i = 0; i < children.length; i++) ...[
-            if (i > 0) SizedBox(width: 8),
-            Expanded(child: children[i]),
-          ],
+          SizedBox(
+            width: 28,
+            child: Icon(_icon(Icons.error_outline, Icons.error_rounded), size: 21, color: color),
+          ),
+          SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextFont(text: title, fontSize: 15, fontWeight: FontWeight.bold, maxLines: 3),
+                SizedBox(height: 2),
+                TextFont(text: message, fontSize: 14, maxLines: 10),
+                SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    button("ai-allow-training-button".tr(), () async {
+                      if (await askToAllowTraining(context)) onAllowed();
+                    }),
+                    if (onPickModel != null) button("gemini-pick-model".tr(), onPickModel!),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -384,16 +297,17 @@ class _KeyActions extends StatelessWidget {
 }
 
 // Asks for the key and saves it in the secret store. Pops true after a save.
-class GeminiKeySheet extends StatefulWidget {
-  const GeminiKeySheet({this.replacing = false, super.key});
+class AiKeySheet extends StatefulWidget {
+  const AiKeySheet({required this.provider, this.replacing = false, super.key});
 
+  final AiProvider provider;
   final bool replacing;
 
   @override
-  State<GeminiKeySheet> createState() => _GeminiKeySheetState();
+  State<AiKeySheet> createState() => _AiKeySheetState();
 }
 
-class _GeminiKeySheetState extends State<GeminiKeySheet> {
+class _AiKeySheetState extends State<AiKeySheet> {
   final TextEditingController controller = TextEditingController();
 
   @override
@@ -405,7 +319,7 @@ class _GeminiKeySheetState extends State<GeminiKeySheet> {
   Future<void> save() async {
     String key = controller.text.trim();
     if (key.isEmpty) return;
-    await saveGeminiKey(key);
+    await saveAiKey(widget.provider, key);
     if (mounted) popRoute(context, true);
   }
 
@@ -415,7 +329,10 @@ class _GeminiKeySheetState extends State<GeminiKeySheet> {
       title: widget.replacing
           ? "gemini-replace-key".tr()
           : "gemini-add-key".tr(),
-      subtitle: "gemini-key-sheet-subtitle".tr(),
+      subtitle: switch (widget.provider) {
+        AiProvider.gemini => "gemini-key-sheet-subtitle".tr(),
+        AiProvider.openRouter => "openrouter-key-sheet-subtitle".tr(),
+      },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -430,6 +347,15 @@ class _GeminiKeySheetState extends State<GeminiKeySheet> {
             onSubmitted: (_) => save(),
             onChanged: (_) => setState(() {}),
           ),
+          if (widget.provider == AiProvider.openRouter) ...[
+            SizedBox(height: 8),
+            TextFont(
+              text: "openrouter-key-limit-hint".tr(),
+              fontSize: 13,
+              maxLines: 4,
+              textColor: aiSecondaryText(context),
+            ),
+          ],
           SizedBox(height: 12),
           Row(
             children: [
@@ -469,13 +395,16 @@ class _GeminiKeySheetState extends State<GeminiKeySheet> {
 class AiModelSheet extends StatefulWidget {
   const AiModelSheet({
     required this.hasKey,
+    this.hasOpenRouterKey = false,
     required this.current,
     this.kind = AiModelKind.text,
     this.subtitle,
     super.key,
   });
 
+  // Whether a Gemini key is saved. Gemini's models are offered with it, or while no provider is linked.
   final bool hasKey;
+  final bool hasOpenRouterKey;
   // The kind of the models to pick from.
   final AiModelKind kind;
   // The model that is ticked.
@@ -521,6 +450,15 @@ class _AiModelSheetState extends State<AiModelSheet> {
     popRoute(context, GeminiClient.modelId(model));
   }
 
+  Future<void> openAllModels() async {
+    dynamic picked =
+        await pushRoute(context, OpenRouterModelsPage(kind: widget.kind, current: widget.current));
+    if (picked is String && mounted) popRoute(context, picked);
+  }
+
+  // Whether Gemini's models are listed.
+  bool get showsGemini => widget.hasKey || !widget.hasOpenRouterKey;
+
   @override
   Widget build(BuildContext context) {
     bool decision = widget.kind == AiModelKind.decision;
@@ -532,11 +470,12 @@ class _AiModelSheetState extends State<AiModelSheet> {
           : [for (String id in suggestedModelsOf(widget.kind)) AiModelInfo(id: id)],
       kind: widget.kind,
     );
-    if (!models.any((model) => model.id == widget.current)) {
+    if (aiProviderOf(widget.current) == AiProvider.gemini &&
+        !models.any((model) => model.id == widget.current)) {
       models = [AiModelInfo(id: widget.current), ...models];
     }
     return PopupFramework(
-      title: decision ? "gemini-decision-model".tr() : "gemini-model".tr(),
+      title: decision ? "gemini-decision-model".tr() : "ai-text-model".tr(),
       subtitle: widget.subtitle ??
           (decision
               ? "gemini-decision-model-subtitle".tr()
@@ -544,113 +483,174 @@ class _AiModelSheetState extends State<AiModelSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (list != null)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(bottom: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextFont(
-                      text: loading
-                          ? "gemini-loading-models".tr()
-                          : "gemini-models-loaded-on".tr(args: [
-                              getWordedDateShort(list!.loadedAt,
-                                  includeYear: true, showTodayTomorrow: false)
-                            ]),
-                      fontSize: 13,
-                      maxLines: 3,
-                      textColor: aiSecondaryText(context),
-                    ),
-                  ),
-                  SizedBox(width: 10),
-                  Button(
-                    key: ValueKey("gemini-refresh-models"),
-                    label: "gemini-refresh-models".tr(),
-                    fontSize: 13,
-                    padding: const EdgeInsetsDirectional.symmetric(
-                        horizontal: 14, vertical: 8),
-                    disabled: loading,
-                    onTap: loadModels,
-                  ),
-                ],
-              ),
-            ),
-          if (loadError != null)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(bottom: 10),
-              child: TextFont(
-                key: ValueKey("gemini-models-error"),
-                text: loadError!,
-                fontSize: 14,
-                maxLines: 5,
-                textColor: getColor(context, "warningOrange"),
-              ),
-            ),
-          for (AiModelInfo model in models)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(bottom: 6),
-              child: Tappable(
-                key: ValueKey("gemini-model-" + model.id),
-                onTap: () => pick(model.id),
-                borderRadius: 12,
-                color: model.id == widget.current
-                    ? Theme.of(context).colorScheme.secondaryContainer
-                    : getColor(context, "lightDarkAccentHeavyLight"),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                      horizontal: 14, vertical: 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            TextFont(text: model.id, fontSize: 15, maxLines: 2),
-                            if (model.displayName != null)
-                              TextFont(
-                                text: model.displayName!,
-                                fontSize: 13,
-                                maxLines: 2,
-                                textColor: aiSecondaryText(context),
-                              ),
-                          ],
-                        ),
+          if (showsGemini) ...[
+            if (widget.hasOpenRouterKey) _GroupTitle(AiProvider.gemini.label),
+            if (list != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextFont(
+                        text: loading
+                            ? "gemini-loading-models".tr()
+                            : "gemini-models-loaded-on".tr(args: [
+                                getWordedDateShort(list!.loadedAt,
+                                    includeYear: true, showTodayTomorrow: false)
+                              ]),
+                        fontSize: 13,
+                        maxLines: 3,
+                        textColor: aiSecondaryText(context),
                       ),
-                      if (model.id == widget.current)
-                        Icon(Icons.check_rounded,
-                            color: Theme.of(context).colorScheme.primary),
-                    ],
+                    ),
+                    SizedBox(width: 10),
+                    Button(
+                      key: ValueKey("gemini-refresh-models"),
+                      label: "gemini-refresh-models".tr(),
+                      fontSize: 13,
+                      padding: const EdgeInsetsDirectional.symmetric(
+                          horizontal: 14, vertical: 8),
+                      disabled: loading,
+                      onTap: loadModels,
+                    ),
+                  ],
+                ),
+              ),
+            if (loadError != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(bottom: 10),
+                child: TextFont(
+                  key: ValueKey("gemini-models-error"),
+                  text: loadError!,
+                  fontSize: 14,
+                  maxLines: 5,
+                  textColor: getColor(context, "warningOrange"),
+                ),
+              ),
+            for (AiModelInfo model in models)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(bottom: 6),
+                child: Tappable(
+                  key: ValueKey("gemini-model-" + model.id),
+                  onTap: () => pick(model.id),
+                  borderRadius: 12,
+                  color: model.id == widget.current
+                      ? Theme.of(context).colorScheme.secondaryContainer
+                      : getColor(context, "lightDarkAccentHeavyLight"),
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.symmetric(
+                        horizontal: 14, vertical: 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              TextFont(text: model.id, fontSize: 15, maxLines: 2),
+                              if (model.displayName != null)
+                                TextFont(
+                                  text: model.displayName!,
+                                  fontSize: 13,
+                                  maxLines: 2,
+                                  textColor: aiSecondaryText(context),
+                                ),
+                            ],
+                          ),
+                        ),
+                        if (model.id == widget.current)
+                          Icon(Icons.check_rounded,
+                              color: Theme.of(context).colorScheme.primary),
+                      ],
+                    ),
                   ),
                 ),
               ),
+            if (widget.hasKey && list == null) ...[
+              SizedBox(height: 4),
+              Button(
+                label: loading
+                    ? "gemini-loading-models".tr()
+                    : "gemini-load-models".tr(),
+                expandedLayout: true,
+                disabled: loading,
+                onTap: loadModels,
+              ),
+            ],
+            SizedBox(height: 14),
+            TextInput(
+              key: ValueKey("gemini-model-input"),
+              labelText: "gemini-other-model".tr(),
+              controller: controller,
+              autocorrect: false,
+              padding: EdgeInsetsDirectional.zero,
+              onSubmitted: pick,
+              onChanged: (_) => setState(() {}),
             ),
-          if (widget.hasKey && list == null) ...[
-            SizedBox(height: 4),
+            SizedBox(height: 10),
             Button(
-              label: loading
-                  ? "gemini-loading-models".tr()
-                  : "gemini-load-models".tr(),
-              disabled: loading,
-              onTap: loadModels,
+              label: "gemini-use-model".tr(),
+              disabled: controller.text.trim().isEmpty,
+              onTap: () => pick(controller.text),
             ),
           ],
-          SizedBox(height: 14),
-          TextInput(
-            key: ValueKey("gemini-model-input"),
-            labelText: "gemini-other-model".tr(),
-            controller: controller,
-            autocorrect: false,
-            padding: EdgeInsetsDirectional.zero,
-            onSubmitted: pick,
-            onChanged: (_) => setState(() {}),
-          ),
-          SizedBox(height: 10),
-          Button(
-            label: "gemini-use-model".tr(),
-            disabled: controller.text.trim().isEmpty,
-            onTap: () => pick(controller.text),
-          ),
+          if (widget.hasOpenRouterKey) ...[
+            if (showsGemini) SizedBox(height: 18),
+            _GroupTitle("ai-tested-models".tr(args: [AiProvider.openRouter.label])),
+            for (TestedAiModel model in testedAiModelsOf(widget.kind))
+              OpenRouterModelRow(
+                id: model.id,
+                name: model.name,
+                inputPrice: model.inputPrice,
+                outputPrice: model.outputPrice,
+                note: [
+                  if (model.needsTraining) "ai-may-train".tr(),
+                  if (model.oftenBusy) "ai-often-busy".tr(),
+                ].join(" · "),
+                selected: openRouterModel(model.id) == widget.current,
+                onTap: () => popRoute(context, openRouterModel(model.id)),
+              ),
+            if (aiProviderOf(widget.current) == AiProvider.openRouter &&
+                testedAiModel(widget.current) == null)
+              OpenRouterModelRow(
+                id: aiModelId(widget.current),
+                selected: true,
+                onTap: () => popRoute(context, widget.current),
+              ),
+            TextFont(
+              text: "ai-prices-note".tr(),
+              fontSize: 12,
+              maxLines: 2,
+              textColor: aiSecondaryText(context),
+            ),
+            SizedBox(height: 10),
+            Button(
+              key: const ValueKey("openrouter-all-models"),
+              label: "openrouter-all-models".tr(),
+              expandedLayout: true,
+              onTap: openAllModels,
+            ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _GroupTitle extends StatelessWidget {
+  const _GroupTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: 8),
+      child: TextFont(
+        text: text,
+        fontSize: 14,
+        fontWeight: FontWeight.bold,
+        maxLines: 2,
+        textColor: Theme.of(context).colorScheme.primary,
       ),
     );
   }

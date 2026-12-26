@@ -130,7 +130,7 @@ class PromptPreviewPage extends StatelessWidget {
   const PromptPreviewPage({required this.request, this.sendLabel, super.key});
 
   final AiRequest request;
-  // The send button's label when the page opens from the Ask Gemini sheet. The page then pops true
+  // The send button's label when the page opens from the Ask AI sheet. The page then pops true
   // when the user presses it. Without a label the page only shows the request.
   final String? sendLabel;
 

@@ -33,6 +33,11 @@ const List<CashcavalChange> nextVersionChanges = [
     "changelog-gemini-busy-description",
     Icons.update_rounded,
   ),
+  CashcavalChange(
+    "changelog-openrouter",
+    "changelog-openrouter-description",
+    Icons.hub_rounded,
+  ),
 ];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.

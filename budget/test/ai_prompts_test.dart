@@ -22,7 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'helpers/external_pages_harness.dart';
 import 'helpers/widget_harness.dart';
 
-// The Ask Gemini sheet's summary of the built-in receipt prompt, as the scan passes it.
+// The Ask AI sheet's summary of the built-in receipt prompt, as the scan passes it.
 const String receiptSummary = "Read the receipt's lines, amounts and categories";
 
 // An invented prompt.
@@ -350,12 +350,12 @@ void main() {
   });
 
   group('Where the prompts show', () {
-    testWidgets('Gemini settings opens the prompts and names the changed ones',
+    testWidgets('AI settings opens the prompts and names the changed ones',
         (tester) async {
       phoneScreen(tester, width: 360);
       await pumpExternalApp(
           tester, Scaffold(body: SingleChildScrollView(child: AiSettings())));
-      expect(find.text("What Cashcaval tells Gemini for each kind of request"),
+      expect(find.text("What Cashcaval tells the model for each kind of request"),
           findsOneWidget);
 
       await setAiPrompt(AiPurpose.receipt, customPrompt);
@@ -370,7 +370,7 @@ void main() {
       expect(find.byType(AiPromptsPage), findsOneWidget);
     });
 
-    testWidgets('the Ask Gemini sheet names a prompt of the user\'s own',
+    testWidgets('the Ask AI sheet names a prompt of the user\'s own',
         (tester) async {
       phoneScreen(tester, width: 360);
       await pumpExternalApp(

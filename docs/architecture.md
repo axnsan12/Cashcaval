@@ -213,7 +213,7 @@ scanner-template editor; Cashcaval edits notification templates in its external-
 
 Cashcaval adds, among others: Tags, People, Calendar, Pinned Transactions, Transfer Balance and Correct Balance
 pages, Add Transaction Steps (input prompts), composite transactions with receipt review, external
-accounts with their review queue, merchant rename rules, Gemini settings with editable prompts, and Prompt
+accounts with their review queue, merchant rename rules, AI settings with editable prompts, and Prompt
 Preview. [features/README.md](features/README.md) lists the documents of these features.
 
 ---

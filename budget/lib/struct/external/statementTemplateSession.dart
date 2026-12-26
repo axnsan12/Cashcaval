@@ -49,7 +49,7 @@ List<String> statementLines(PdfStatementText text, {String Function(int index, S
   ];
 }
 
-// The first line of the statement data part: how many lines it holds. The Ask Gemini sheet shows it.
+// The first line of the statement data part: how many lines it holds. The Ask AI sheet shows it.
 String statementLinesSummary(int count, {required bool masked}) =>
     "$count lines${masked ? ", digits masked" : ""}";
 

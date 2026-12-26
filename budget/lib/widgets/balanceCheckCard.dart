@@ -113,7 +113,7 @@ class BalanceCheckActions {
   final Future<void> Function(BuildContext context, ExternalAccount account) reviewUnmatched;
   final Future<void> Function(BuildContext context, ExternalAccount account) recordBalance;
   final Future<void> Function(BuildContext context, ExternalAccount account) uploadStatement;
-  // Hidden while null. Opens the Ask Gemini sheet by default.
+  // Hidden while null. Opens the Ask AI sheet by default.
   final Future<void> Function(BuildContext context, ExternalAccount account)? askAi;
 }
 

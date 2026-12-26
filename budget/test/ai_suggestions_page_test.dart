@@ -30,7 +30,7 @@ import 'helpers/statement_harness.dart' show setUpStatementTests;
 import 'helpers/widget_harness.dart';
 
 // The suggestions page (EA-46) and its entries: the cards, their confirmation, rejection and
-// layout, and the path from the review queue's row actions through the Ask Gemini sheet. Data is
+// layout, and the path from the review queue's row actions through the Ask AI sheet. Data is
 // invented, and a fake HTTP client stands in for Gemini.
 
 class _Secrets implements SecretStore {
@@ -166,7 +166,7 @@ void main() {
     expect(find.text("Confidence 94%"), findsNWidgets(4));
     expect(find.text("Entered twice in Cashcaval"), findsOneWidget);
     expect(find.text("In the wrong account"), findsOneWidget);
-    expect(find.text("Ask Gemini again"), findsOneWidget);
+    expect(find.text("Ask AI again"), findsOneWidget);
     expect(find.textContaining(" transactions · 6 possible matches"), findsOneWidget);
     expect(await decisions(tester, f), isEmpty);
     expect(tester.takeException(), isNull);
@@ -239,7 +239,7 @@ void main() {
     ExternalMatchDecision d = (await decisions(tester, f)).single;
     expect(d.externalTransactionFk, link.externalPks.single);
     expect(d.kind, ExternalDecisionKind.confirmed);
-    expect(d.note, "Suggested by Gemini");
+    expect(d.note, "Suggested by AI");
     expect(find.byKey(ValueKey("gemini-outcome-" + link.fingerprint)), findsOneWidget);
     expect(find.text("Linked"), findsOneWidget);
     expect(await store.pending(f.accountPk), hasLength(3));
@@ -431,17 +431,17 @@ void main() {
     await settleLong(tester);
     expect(sent, hasLength(1));
 
-    // Cancel goes back to the Ask Gemini sheet, and the answer that arrives later is dropped.
+    // Cancel goes back to the Ask AI sheet, and the answer that arrives later is dropped.
     await tester.tap(find.byKey(const ValueKey("gemini-cancel-asking")));
     await tester.pump();
     late.complete(decisionResponse(sent.single, yes));
     await settleLong(tester);
     expect(find.byKey(const ValueKey("gemini-cancel-asking")), findsNothing);
-    expect(find.text("Ask Gemini"), findsOneWidget);
+    expect(find.text("Ask AI"), findsOneWidget);
     expect(find.byKey(const ValueKey("gemini-send-questions")), findsOneWidget);
     await tester.tap(find.text("Cancel"));
     await settleLong(tester);
-    expect(find.text("Ask Gemini"), findsNothing);
+    expect(find.text("Ask AI"), findsNothing);
     expect(find.byType(AiSuggestionsPage), findsOneWidget);
     expect(await store.pending(f.accountPk), hasLength(4));
     expect(tester.takeException(), isNull);
@@ -464,14 +464,14 @@ void main() {
     await tester.tap(find.text("Agree and Send"));
     await settleLong(tester);
     expect(find.byKey(const ValueKey("gemini-error")), findsOneWidget);
-    expect(find.text("Couldn't ask Gemini"), findsOneWidget);
+    expect(find.text("Couldn't ask AI"), findsOneWidget);
     expect(find.byKey(const ValueKey("gemini-send-questions")), findsOneWidget);
     expect(await store.pending(f.accountPk), hasLength(4));
 
     status = 200;
     await tester.tap(find.text("Send"));
     await settleLong(tester);
-    expect(find.text("Ask Gemini"), findsNothing);
+    expect(find.text("Ask AI"), findsNothing);
     expect(sent, hasLength(2));
     expect(sent.last.body, sent.first.body);
     await dismissSnackbars(tester);
@@ -480,8 +480,8 @@ void main() {
   testWidgets('with nothing stored, the page says so and offers to ask again', (tester) async {
     MatchingFixture f = await seeded(tester);
     await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk));
-    expect(find.textContaining("Gemini hasn't been asked about"), findsOneWidget);
-    expect(find.text("Ask Gemini"), findsOneWidget);
+    expect(find.textContaining("AI hasn't been asked about"), findsOneWidget);
+    expect(find.text("Ask AI"), findsOneWidget);
     expect(find.byKey(const ValueKey("gemini-ask-again")), findsOneWidget);
     expect(sent, isEmpty);
     await dismissSnackbars(tester);
@@ -547,7 +547,7 @@ void main() {
   }
 
   testWidgets(
-      'Ask Gemini from a row: the sheet shows what is sent, nothing goes out before Send, '
+      'Ask AI from a row: the sheet shows what is sent, nothing goes out before Send, '
       'and the checked suggestions open', (tester) async {
     MatchingFixture f = await seeded(tester);
     ExternalTransaction gadget = await dbWork(tester, () => f.external("GADGETHUB"));
@@ -566,11 +566,11 @@ void main() {
     await tapKey(tester, "review-unmatched-" + gadget.externalTransactionPk);
     await tapKey(tester, "review-action-ask-gemini");
 
-    // The Ask Gemini sheet lists the parts of the request and sends nothing yet.
-    expect(find.text("Ask Gemini"), findsOneWidget);
+    // The Ask AI sheet lists the parts of the request and sends nothing yet.
+    expect(find.text("Ask AI"), findsOneWidget);
     expect(find.text("6 possible matches. Only the texts are sent, without amounts or dates."), findsOneWidget);
     expect(find.text("Decision Model"), findsOneWidget);
-    expect(find.text("gemini-decision-2"), findsOneWidget);
+    expect(find.text("Gemini · gemini-decision-2"), findsOneWidget);
     expect(sent, isEmpty);
     expect(await decisions(tester, f), isEmpty);
 
@@ -637,7 +637,7 @@ void main() {
         size: const Size(400, 2400));
     await tapKey(tester, "gemini-ask-again");
     await settleLong(tester);
-    expect(find.text("Ask Gemini"), findsNothing);
+    expect(find.text("Ask AI"), findsNothing);
     expect(sent, isEmpty);
     expect(find.text("1 bank row · 1 transaction · no possible matches"), findsOneWidget);
     expect(find.textContaining("1 bank row has no sure match"), findsOneWidget);

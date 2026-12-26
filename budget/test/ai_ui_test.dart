@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:budget/colors.dart';
 import 'package:budget/pages/aiSettingsPage.dart';
 import 'package:budget/pages/promptPreviewPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/defaultPreferences.dart';
+import 'package:budget/pages/aiProviderPage.dart';
 import 'package:budget/struct/ai/aiClient.dart';
+import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/geminiClient.dart';
 import 'package:budget/struct/ai/aiModels.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
@@ -15,7 +16,6 @@ import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/button.dart';
-import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -28,6 +28,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sliding_sheet/sliding_sheet.dart';
 
+import 'helpers/app_harness.dart';
 import 'helpers/widget_harness.dart';
 
 // An invented key. The screens must never show it in full.
@@ -165,40 +166,6 @@ List<String> previewAttachments(WidgetTester tester) => [
         row.attachment.mimeType + ":" + base64Encode(row.attachment.bytes)
     ]..sort();
 
-// Shows `home` with Cashcaval's English strings, as a user reads them, and a snackbar host.
-Future<void> pumpApp(WidgetTester tester, Widget home,
-    {double textScale = 1}) async {
-  await tester.pumpWidget(EasyLocalization(
-    supportedLocales: [Locale("en")],
-    startLocale: Locale("en"),
-    fallbackLocale: Locale("en"),
-    saveLocale: false,
-    path: "unused",
-    assetLoader: const EnglishTranslations(),
-    child: Builder(
-      builder: (context) => MaterialApp(
-        navigatorKey: navigatorKey,
-        theme: getLightTheme(),
-        localizationsDelegates: context.localizationDelegates,
-        supportedLocales: context.supportedLocales,
-        locale: context.locale,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(textScale)),
-          child: Stack(children: [child!, GlobalSnackbar(key: snackbarKey)]),
-        ),
-        home: home,
-      ),
-    ),
-  ));
-  for (int i = 0; i < 5; i++) {
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-}
-
-Widget scrolling(Widget child) =>
-    Scaffold(body: SingleChildScrollView(child: child));
-
 void phone(WidgetTester tester, {double height = 1600}) {
   tester.view.physicalSize = Size(360, height);
   tester.view.devicePixelRatio = 1;
@@ -257,6 +224,7 @@ void main() {
   setUp(() async {
     await loadTestSettings();
     await global.sharedPreferences.clear();
+    linkedAiProviders = {};
     store = FakeSecretStore();
     secretStore = store;
     gemini = FakeGemini();
@@ -370,7 +338,7 @@ void main() {
     });
   });
 
-  group('Ask Gemini sheet', () {
+  group('Ask AI sheet', () {
     // The requests the sheet sent, and what answers them.
     late List<AiRequest> asked;
     late AiSend<Object?> answer;
@@ -412,7 +380,7 @@ void main() {
       phone(tester);
       store.values[geminiApiKeySecret] = testKey;
       Object? result = await runSheet(tester, sheet(), act: () async {
-        expect(find.text("Ask Gemini"), findsOneWidget);
+        expect(find.text("Ask AI"), findsOneWidget);
         expect(find.text("2 images"), findsOneWidget);
         expect(
             find.textContaining("Resized to 1600 px, no location data"),
@@ -421,9 +389,9 @@ void main() {
         expect(find.text("How to read lines, discounts and deposits"),
             findsOneWidget);
         expect(find.text("Category names"), findsOneWidget);
-        expect(find.text("gemini-flash-latest"), findsOneWidget);
+        expect(find.text("Gemini · gemini-flash-latest"), findsOneWidget);
         expect(find.text(
-            "Asked once for receipts on this device. Change it in Gemini settings."), findsOneWidget);
+            "Asked once for receipts with Gemini on this device. Change it in AI settings."), findsOneWidget);
         expect(find.text("Send"), findsNothing);
         // The sheet sends nothing before Send.
         expect(asked, isEmpty);
@@ -462,7 +430,7 @@ void main() {
           () => setAiConsent(AiPurpose.receipt, true));
       Object? result = await runSheet(tester, sheet(), act: () async {
         expect(find.text(
-            "Asked once for receipts on this device. Change it in Gemini settings."), findsNothing);
+            "Asked once for receipts with Gemini on this device. Change it in AI settings."), findsNothing);
         expect(find.text("Agree and Send"), findsNothing);
         await tester.tap(find.text("Send"));
       });
@@ -565,7 +533,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(asked, hasLength(1));
-        expect(find.text("Ask Gemini"), findsOneWidget);
+        expect(find.text("Ask AI"), findsOneWidget);
         expect(find.text("Couldn't scan the receipt"), findsOneWidget);
         expect(find.text("Gemini didn't answer. Try again later."), findsOneWidget);
         expect(find.text("2 images"), findsOneWidget);
@@ -594,7 +562,7 @@ void main() {
       Object? result = await runSheet(tester, sheet(), act: () async {
         await tester.tap(find.text("Agree and Send"));
         await tester.pumpAndSettle();
-        await tester.tap(find.text("Open Gemini Settings"));
+        await tester.tap(find.text("Open AI Settings"));
         await tester.pumpAndSettle();
         expect(find.byType(AiSettingsPage), findsOneWidget);
         store.values.remove(geminiApiKeySecret);
@@ -664,14 +632,14 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(cancellation.isCancelled, isTrue);
-        expect(find.text("Ask Gemini"), findsOneWidget);
+        expect(find.text("Ask AI"), findsOneWidget);
         expect(find.text("2 images"), findsOneWidget);
         expect(find.byKey(const ValueKey("gemini-error")), findsNothing);
 
         // The answer that arrives later doesn't close the sheet.
         late.complete("late");
         await tester.pumpAndSettle();
-        expect(find.text("Ask Gemini"), findsOneWidget);
+        expect(find.text("Ask AI"), findsOneWidget);
 
         // The next request counts from the start.
         Completer<Object?> second = Completer();
@@ -765,19 +733,19 @@ void main() {
         await tester.pump();
         await tester.tap(find.byKey(const ValueKey("gemini-send-model")));
         await tester.pumpAndSettle();
-        expect(find.text("For this request only. Gemini settings hold the default."),
+        expect(find.text("For this request only. AI settings hold the default."),
             findsOneWidget);
         await tester.tap(
             find.byKey(const ValueKey("gemini-model-gemini-flash-lite-latest")));
         await tester.pumpAndSettle();
         expect(find.byType(AiModelSheet), findsNothing);
-        expect(find.text("gemini-flash-lite-latest"), findsOneWidget);
+        expect(find.text("Gemini · gemini-flash-lite-latest"), findsOneWidget);
         expect(find.text("Category names"), findsNothing);
 
         // The pick holds after a failure too.
         await tester.tap(find.text("Agree and Send"));
         await tester.pumpAndSettle();
-        expect(find.text("gemini-flash-lite-latest"), findsOneWidget);
+        expect(find.text("Gemini · gemini-flash-lite-latest"), findsOneWidget);
         answer = (_, __) async => "second";
         await tester.tap(find.text("Send"));
       });
@@ -878,7 +846,7 @@ void main() {
         await frames(tester);
         expect(cancellation.isCancelled, isTrue);
         expect(closed, isFalse);
-        expect(find.text("Ask Gemini"), findsOneWidget);
+        expect(find.text("Ask AI"), findsOneWidget);
         expect(find.text("2 images"), findsOneWidget);
         // The sheet grew back to its full height, with its buttons on the screen.
         await tester.pumpAndSettle();
@@ -906,7 +874,7 @@ void main() {
           await open(tester, size: const Size(360, 800));
           double bottom = tester.getRect(find.widgetWithText(Button, "Agree and Send")).bottom;
           expect(bottom, lessThanOrEqualTo(800 - 48));
-          expect(tester.getRect(find.text("Ask Gemini")).top, greaterThan(24));
+          expect(tester.getRect(find.text("Ask AI")).top, greaterThan(24));
           await tester.tap(find.text("Cancel"));
           await tester.pumpAndSettle();
           expect(closed, isTrue);
@@ -918,13 +886,13 @@ void main() {
         answer = (_, __) async =>
             throw const AiException(AiErrorKind.quota);
         await open(tester, size: const Size(322, 700));
-        await tester.drag(find.text("Ask Gemini"), const Offset(0, -400));
+        await tester.drag(find.text("Ask AI"), const Offset(0, -400));
         await tester.pumpAndSettle();
         await tester.tap(find.text("Agree and Send"));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
         SheetController sheet =
-            SheetController.of(tester.element(find.text("Ask Gemini")))!;
+            SheetController.of(tester.element(find.text("Ask AI")))!;
         sheet.snapToExtent(0.6, clamp: false);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
@@ -943,7 +911,7 @@ void main() {
           Completer<Object?> pending = Completer();
           answer = (_, __) => pending.future;
           await open(tester, size: const Size(390, 844));
-          await tester.drag(find.text("Ask Gemini"), const Offset(0, -400));
+          await tester.drag(find.text("Ask AI"), const Offset(0, -400));
           await tester.pumpAndSettle();
           await tester.tap(find.text("Agree and Send"));
           await frames(tester);
@@ -962,7 +930,7 @@ void main() {
           await tester.pump();
           await tester.pumpAndSettle();
           expectButtonsShown(tester, "Send");
-          expect(tester.getRect(find.text("Ask Gemini")).top, greaterThan(0));
+          expect(tester.getRect(find.text("Ask AI")).top, greaterThan(0));
           await tester.tap(find.text("Cancel"));
           await tester.pumpAndSettle();
           expect(closed, isTrue);
@@ -1095,7 +1063,7 @@ void main() {
     }
   });
 
-  group('Gemini settings', () {
+  group('AI settings', () {
     Future<void> pumpSettings(WidgetTester tester,
         {double textScale = 1}) async {
       phone(tester);
@@ -1103,13 +1071,23 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // Shows the page of Gemini's key.
+    Future<void> pumpGeminiKey(WidgetTester tester, {double textScale = 1}) async {
+      phone(tester);
+      await pumpApp(tester, scrolling(AiProviderSettings(provider: AiProvider.gemini)),
+          textScale: textScale);
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('without a key: Add Key, and no Test or Clear', (tester) async {
-      await pumpSettings(tester);
+      await pumpGeminiKey(tester);
       expect(find.text("Not set"), findsOneWidget);
       expect(find.text("Add Key"), findsOneWidget);
       expect(find.text("Test Key"), findsNothing);
       expect(find.text("Clear Key"), findsNothing);
-      expect(find.text("gemini-flash-lite-latest"), findsOneWidget);
+      await pumpSettings(tester);
+      expect(find.text("Not set"), findsNWidgets(2));
+      expect(find.text("Gemini · gemini-flash-lite-latest"), findsOneWidget);
       expect(find.text("Cashcaval asks before the first request of each kind."), findsOneWidget);
     });
 
@@ -1126,7 +1104,7 @@ void main() {
     testWidgets('a saved key shows masked, with Replace, Test Key and Clear',
         (tester) async {
       store.values[geminiApiKeySecret] = testKey;
-      await pumpSettings(tester);
+      await pumpGeminiKey(tester);
       expect(find.text("••••••••6789"), findsOneWidget);
       expect(find.textContaining(testKey), findsNothing);
       expect(find.textContaining("fake-gemini"), findsNothing);
@@ -1141,7 +1119,7 @@ void main() {
       store.values[geminiApiKeySecret] = testKey;
       gemini.respond = (_) => http.Response(
           jsonEncode({"name": "models/gemini-flash-lite-latest"}), 200);
-      await pumpSettings(tester);
+      await pumpGeminiKey(tester);
       await tester.tap(find.text("Test Key"));
       await tester.runAsync(pumpEventQueue);
       await tester.pumpAndSettle();
@@ -1153,7 +1131,7 @@ void main() {
     testWidgets('Test Key explains a billing refusal', (tester) async {
       store.values[geminiApiKeySecret] = testKey;
       gemini.respond = (_) => http.Response("{}", 402);
-      await pumpSettings(tester);
+      await pumpGeminiKey(tester);
       await tester.tap(find.text("Test Key"));
       await tester.runAsync(pumpEventQueue);
       await tester.pumpAndSettle();
@@ -1163,7 +1141,7 @@ void main() {
 
     testWidgets('Clear asks first, then removes the key', (tester) async {
       store.values[geminiApiKeySecret] = testKey;
-      await pumpSettings(tester);
+      await pumpGeminiKey(tester);
       await tester.tap(find.text("Clear Key"));
       await tester.pumpAndSettle();
       expect(find.textContaining("removes the key from this device"), findsOneWidget);
@@ -1183,7 +1161,7 @@ void main() {
         (tester) async {
       phone(tester);
       Object? result =
-          await runSheet(tester, GeminiKeySheet(), act: () async {
+          await runSheet(tester, AiKeySheet(provider: AiProvider.gemini), act: () async {
         await tester.enterText(
             find.descendant(
                 of: find.byKey(ValueKey("gemini-key-input")),
@@ -1265,7 +1243,7 @@ void main() {
       store.values[geminiApiKeySecret] = testKey;
       await pumpSettings(tester);
       Finder row = find.byKey(ValueKey("gemini-decision-model-row"));
-      expect(find.descendant(of: row, matching: find.text("gemini-decision-2")), findsOneWidget);
+      expect(find.descendant(of: row, matching: find.text("Gemini · gemini-decision-2")), findsOneWidget);
       gemini.respond = (_) => http.Response(
           jsonEncode({
             "models": [
@@ -1329,7 +1307,7 @@ void main() {
       await tester.tap(find.byKey(ValueKey("gemini-model-gemini-4-helium")));
       await tester.pumpAndSettle();
       expect(find.byType(AiModelSheet), findsNothing);
-      expect(find.text("gemini-4-helium"), findsOneWidget);
+      expect(find.text("Gemini · gemini-4-helium"), findsOneWidget);
       expect(currentGeminiModel(), "gemini-4-helium");
       Map<String, dynamic> next =
           (await tester.runAsync<Map<String, dynamic>>(getUserSettings))!;
@@ -1423,8 +1401,8 @@ void main() {
       });
       await pumpSettings(tester);
       expect(find.text("Cashcaval asks before the first request of each kind."), findsNothing);
-      expect(find.text("Receipts"), findsOneWidget);
-      expect(find.text("Ask before sending receipts"), findsOneWidget);
+      expect(find.text("Receipts · Gemini"), findsOneWidget);
+      expect(find.text("Ask before sending receipts · Gemini"), findsOneWidget);
       await tester.tap(find.text("Withdraw"));
       await tester.pumpAndSettle();
       expect(hasAiConsent(AiPurpose.receipt), isFalse);
@@ -1439,7 +1417,7 @@ void main() {
     testWidgets('the key buttons share one row and one height at text scale 1.3',
         (tester) async {
       store.values[geminiApiKeySecret] = testKey;
-      await pumpSettings(tester, textScale: 1.3);
+      await pumpGeminiKey(tester, textScale: 1.3);
       expect(tester.takeException(), isNull);
       Rect replace = buttonRect(tester, "Replace Key");
       Rect test = buttonRect(tester, "Test Key");
@@ -1456,12 +1434,14 @@ void main() {
           () => setAiConsent(AiPurpose.receipt, true));
       await pumpSettings(tester, textScale: 2);
       expect(tester.takeException(), isNull);
+      expect(find.text("Withdraw"), findsOneWidget);
+      await pumpGeminiKey(tester, textScale: 2);
+      expect(tester.takeException(), isNull);
       // The key buttons stack once three labels can't share a row.
       expect(buttonRect(tester, "Replace Key").bottom,
           lessThanOrEqualTo(buttonRect(tester, "Test Key").top));
       expect(buttonRect(tester, "Test Key").bottom,
           lessThanOrEqualTo(buttonRect(tester, "Clear Key").top));
-      expect(find.text("Withdraw"), findsOneWidget);
     });
 
     test('consent and skipped sheets stay with the device', () {

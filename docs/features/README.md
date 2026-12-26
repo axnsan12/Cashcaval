@@ -16,7 +16,7 @@ code comments also call them plans, as in "rename plan §6.1".
 | Backup and sync (data settings in synced tables, visible cloud backups, tiered retention, safety snapshots) | [backup-and-sync.md](backup-and-sync.md) | — |
 | Attachment compression (a Compress box on each upload; AVIF or JPEG at 1080p) | [attachment-compression.md](attachment-compression.md) | — |
 | Gemini prompts (one page to edit the system prompt of each kind of Gemini request) | [gemini-prompts.md](gemini-prompts.md) | — |
-| AI providers (OpenRouter, Ollama and vLLM beside Gemini; a design, not built) | [ai-providers.md](ai-providers.md) | 15 screens |
+| AI providers (OpenRouter beside Gemini; Ollama and vLLM are designed, not built) | [ai-providers.md](ai-providers.md) | 15 screens |
 
 The mockups are built on [mockups/kit.css](mockups/kit.css). Open [mockups/index.html](mockups/index.html)
 in a browser.
@@ -71,7 +71,7 @@ finished to the standard of the rest of the app:
   navigation bar in a darker shade and keep the system's icons readable on it. Buttons in a sheet stay
   above the bar: a sheet that ends in buttons opens with `fullSnap: true`, so it shows all of its content
   when that fits the screen.
-- Every Gemini request goes through an "Ask Gemini" sheet that lists what is sent, with a "See prompt"
+- Every Gemini request goes through an "Ask AI" sheet that lists what is sent, with a "See prompt"
   link to the exact request (Prompt Preview), built from the same object that is sent.
 - Each screen is checked on a phone at 360 dp width and at text scale 1.3 before its pull request is
   opened.
@@ -113,7 +113,7 @@ The main decisions behind these features. Each document records its own in full.
   category when it has one) is offered unchecked, and again from the rule's page and on every save; rules
   are offered only for transactions linked to an external row; account rules become global when the
   account is unlinked.
-- **Gemini:** only on request, never in the background, always through the Ask Gemini sheet with
-  Prompt Preview. The system prompt of each kind of request is editable on one page (Gemini settings ›
-  Prompts); the response schema stays Cashcaval's. Gemini settings hold the default model, and the sheet
+- **AI (Gemini and OpenRouter):** only on request, never in the background, always through the Ask AI sheet with
+  Prompt Preview. The system prompt of each kind of request is editable on one page (AI settings ›
+  Prompts); the response schema stays Cashcaval's. AI settings hold the default model, and the sheet
   can pick another for one request.

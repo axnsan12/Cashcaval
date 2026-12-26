@@ -462,7 +462,7 @@ Flow:
    sent as it is. The files attached to the transaction come first in the sheet. When an earlier scan
    left photos that no receipt used, the sheet offers them next, with small pictures of them: "Use the
    Last Photo".
-2. **Ask Gemini** sheet (screen 12): what will be sent (the photos, Cashcaval's instructions, today's
+2. **Ask AI** sheet (screen 12): what will be sent (the photos, Cashcaval's instructions, today's
    date, and the category names when "Share category names" is on, switchable here), the model, which a
    tap on its row changes for this scan ([gemini-prompts.md](gemini-prompts.md) §3.1), and the privacy
    line "With a free-tier key, Google may use what you send to improve its products, and Google's human
@@ -478,7 +478,7 @@ Flow:
      "Show Prompt" still shows the request that was sent.
 3. "Reading receipt…" with a progress indicator and Cancel, on the same sheet. Nothing leaves the device
    except what the sheet listed. After 3 seconds it counts the elapsed seconds, after 15 it says that
-   Gemini is taking longer than usual, and the request gives up after two minutes. Cancel and Back close the connection and bring the Ask Gemini
+   Gemini is taking longer than usual, and the request gives up after two minutes. Cancel and Back close the connection and bring the Ask AI
    sheet back as it was. A swipe or a tap outside does nothing while the request runs.
 4. **Review Receipt** page (screen 7):
    - App bar: back, title, ⋮ with "Keep Discounts as Separate Lines" and "Show Prompt".
@@ -561,11 +561,11 @@ States (screen 8):
   receipt total, so the items add up to the bank charge, and drops the unit prices, which stay in EUR
   in the line's note. A typed amount gets the same option. Otherwise the amounts are taken as they are.
 - **A failed request** (no network, no answer in time, a quota, a refused key, an answer that can't be
-  read): the Ask Gemini sheet is back as it was before Send, with the photos and the user's choices,
-  the error in a card at the top, and Send. Errors that the Gemini settings can fix link to them. When
+  read): the Ask AI sheet is back as it was before Send, with the photos and the user's choices,
+  the error in a card at the top, and Send. Errors that the AI settings can fix link to them. When
   the sheet is off, it opens with the error.
-- **No key:** the Ask Gemini sheet says so and offers to add one. The editor stays usable by hand.
-- **Unreadable photo:** "Couldn't read a receipt in this photo" on the Ask Gemini sheet, with "Pick
+- **No key:** the Ask AI sheet says so and offers to add one. The editor stays usable by hand.
+- **Unreadable photo:** "Couldn't read a receipt in this photo" on the Ask AI sheet, with "Pick
   Another Photo". Send tries the same photo again.
 - **A scan that was closed:** the photos stay in memory, and the next scan offers them again. They go
   once a receipt uses them ("Use Items"), once the transaction that the scan was started in is saved,
@@ -610,7 +610,7 @@ when the user starts a scan. Other links, Google Docs among them, get no icon.
 - Cancelling before "Use Items" leaves a split that is not saved. The edits made on the add page are saved
   with the transaction, which stays whole when the user leaves the editor.
 
-Categories: with "Share Category Names" on (a switch on the Ask Gemini sheet), the prompt lists the
+Categories: with "Share Category Names" on (a switch on the Ask AI sheet), the prompt lists the
 user's category names with short keys ("c1: Groceries", "c1.1: Groceries › Fruit"), and the model
 returns a key per line. Each line's category comes from, in order: an associated title equal to the line
 text; the model's key; an associated title found inside the line text; and else the transaction's or
@@ -806,8 +806,8 @@ Settings keys (`struct/defaultPreferences.dart`):
 | `compositeItemsExpanded` | `false` | Lists show composites expanded |
 | `receiptScanDetail` | `"lines"` | `"lines"` or `"categories"` in the review step |
 | `receiptScanMergeDiscounts` | `true` | Discount lines merge into the line above |
-| `receiptScanAttachPhoto` | `true` | How the review step's "Attach the photo" switch starts; "Attach Receipt Photos" in Gemini settings |
-| `receiptScanShareCategories` | `true` | The Ask Gemini sheet's "Share Category Names" switch; holds the last choice |
+| `receiptScanAttachPhoto` | `true` | How the review step's "Attach the photo" switch starts; "Attach Receipt Photos" in AI settings |
+| `receiptScanShareCategories` | `true` | The Ask AI sheet's "Share Category Names" switch; holds the last choice |
 | `receiptScanReceiptDiscounts` | `"lines"` | A discount on the whole receipt: spread over the lines (`"lines"`) or one item per category (`"categories"`) |
 
 ### Invariants
@@ -1106,7 +1106,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
   be misread. The review step is mandatory; nothing is saved straight from a scan. Each scan costs the
   user's own API quota, and Gemini runs only when the user asks.
 - **Privacy.** Receipt photos can show a card's last digits, a loyalty number or a name. The Ask
-  Gemini sheet and the prompt preview show exactly what goes out, and nothing is sent without Send
+  AI sheet and the prompt preview show exactly what goes out, and nothing is sent without Send
   unless the user turned the sheet off. Attached photos go to the user's own Drive.
 - **Rounding.** Folding lines by category, scaling to a charged total and quantity × unit price produce
   sums that can be one cent off; the rest absorbs it.

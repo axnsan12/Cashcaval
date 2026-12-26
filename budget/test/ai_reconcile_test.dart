@@ -711,7 +711,7 @@ void main() {
       expect(d.externalTransactionFk, x.key);
       expect(d.kind, ExternalDecisionKind.confirmed);
       expect(entryKey(d.entryRef!), c.key);
-      expect(d.note, "Suggested by Gemini");
+      expect(d.note, "Suggested by AI");
       // The row no longer fits a second suggestion.
       expect(await applicableSuggestions(f.db, account, [s]), isEmpty);
     });
@@ -729,7 +729,7 @@ void main() {
       ExternalMatchDecision linked =
           (await decisions()).firstWhere((d) => d.externalTransactionFk == fresh.key);
       expect(linked.kind, ExternalDecisionKind.confirmed);
-      expect(linked.note, "Suggested by Gemini");
+      expect(linked.note, "Suggested by AI");
 
       // The fee and the pizza have no entry. Adding one from the queue leaves the other.
       expect(outcome.missing, hasLength(2));

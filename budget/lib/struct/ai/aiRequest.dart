@@ -55,7 +55,7 @@ class AiQuestion {
   final String no;
 }
 
-// Everything a Gemini call sends. The Ask Gemini sheet, the Prompt Preview page and the send path
+// Everything an AI request sends. The Ask AI sheet, the Prompt Preview page and the send path
 // all take this object, so what the user reviews is what goes out. Only GeminiClient turns it into
 // an HTTP body.
 class AiRequest {

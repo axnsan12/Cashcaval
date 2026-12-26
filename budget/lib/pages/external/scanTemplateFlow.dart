@@ -14,7 +14,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 // Asking Gemini for a scan template from the scan preview (EA-44, EA-45). Every request goes through
-// the Ask Gemini sheet, which shows the sample rows and has the "See prompt" link, so each call to
+// the Ask AI sheet, which shows the sample rows and has the "See prompt" link, so each call to
 // Gemini, the repair round included, starts with the user's tap on Send.
 
 const String _maskOption = "mask-digits";

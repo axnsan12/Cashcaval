@@ -262,7 +262,7 @@ void main() {
 
     // An unknown PDF layout offers Gemini and the developers, and nothing else happens.
     expect(find.text("Cashcaval Can't Read This Statement Yet"), findsOneWidget);
-    expect(find.text("Ask Gemini"), findsOneWidget);
+    expect(find.text("Ask AI"), findsOneWidget);
     expect(find.text("Send to the Developers"), findsOneWidget);
     await tester.tap(find.text("Pick Another File"));
     await settle(tester);

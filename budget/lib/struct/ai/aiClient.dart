@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
+import 'package:budget/struct/ai/aiTestedModels.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -130,7 +131,7 @@ class AiException implements Exception {
 
   String _message(String? model) {
     String name = provider.label;
-    String shownModel = model == null ? name : aiModelId(model);
+    String shownModel = model == null ? name : testedAiModel(model)?.name ?? aiModelId(model);
     return switch (kind) {
       AiErrorKind.noKey => "ai-error-no-key".tr(args: [name]),
       AiErrorKind.keyRejected => "ai-error-key-rejected".tr(args: [name]),

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/pages/aiProviderPage.dart';
 import 'package:budget/pages/aiSettingsPage.dart';
 import 'package:budget/pages/promptPreviewPage.dart';
 import 'package:budget/struct/ai/aiClient.dart';
@@ -9,6 +10,7 @@ import 'package:budget/struct/ai/aiPrompts.dart';
 import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiSettings.dart';
+import 'package:budget/struct/ai/aiTestedModels.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -20,7 +22,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:sliding_sheet/sliding_sheet.dart';
 
-// A switch on the Ask Gemini sheet that changes what is sent, such as sharing category names.
+// A switch on the Ask AI sheet that changes what is sent, such as sharing category names.
 class AiSendOption {
   const AiSendOption({
     required this.key,
@@ -47,7 +49,7 @@ class AiAnswer<T> {
   final T value;
 }
 
-// Why a request failed, as the Ask Gemini sheet shows it, with one button at most.
+// Why a request failed, as the Ask AI sheet shows it, with one button at most.
 class AiSheetError {
   const AiSheetError({
     this.title,
@@ -73,15 +75,24 @@ typedef AiSend<T> = Future<T> Function(
 typedef AiRequestBuilder = AiRequest Function(
     Map<String, bool> options, String model);
 
+// The errors of OpenRouter after which another model can answer.
+const Set<AiErrorKind> _anotherModelHelps = {
+  AiErrorKind.billing,
+  AiErrorKind.quota,
+  AiErrorKind.busy,
+  AiErrorKind.unavailable,
+  AiErrorKind.imagesNotRead,
+};
+
 // How long a request runs before the sheet counts its seconds.
 const Duration aiCountAfter = Duration(seconds: 3);
 
 // How long a request runs before the sheet says that it takes longer than usual.
 const Duration aiSlowAfter = Duration(seconds: 15);
 
-// Shows the Ask Gemini sheet for the request that `buildRequest` returns, and rebuilds the request when
+// Shows the Ask AI sheet for the request that `buildRequest` returns, and rebuilds the request when
 // the user flips an option or picks another model. The model starts from `initialModel`, or else from
-// the one in the Gemini settings, and picking one here leaves the settings alone. Send calls `send`
+// the one in the AI settings, and picking one here leaves the settings alone. Send calls `send`
 // while the sheet stays open and shows `askingTitle` with a progress bar and Cancel. Returns the answer
 // once `send` completes, or null when the user closes the sheet. The first Send of a kind on this
 // device records consent for that kind.
@@ -89,7 +100,7 @@ const Duration aiSlowAfter = Duration(seconds: 15);
 // When `send` throws, the sheet is back as it was before Send, with the error on it, so nothing the user
 // picked is lost. Cancel and Back stop the request and do the same without an error. A swipe or a tap
 // outside changes nothing while the request runs. `describeError` returns the error to show, or null
-// for Gemini's own message.
+// for the provider's own message.
 //
 // When the user earlier chose "Don't ask again" for this kind (only offered with
 // `offerDontAskAgain`), the request goes out at once: the button that started the request is then the
@@ -112,14 +123,16 @@ Future<AiAnswer<T>?> askAi<T>(
   AiModelKind modelKind = AiModelKind.text,
   Widget Function(BuildContext context, AiRequest request)? detailsBuilder,
 }) async {
-  AiPurpose purpose = buildRequest(
-          _initialOptions(options), initialModel ?? currentModelOf(modelKind))
-      .purpose;
-  // The sheet opens at the height of its content, and the content depends on the key.
-  bool hasKey = await readGeminiKey() != null;
+  // The sheet opens at the height of its content, and the content depends on the keys.
+  await loadLinkedAiProviders();
+  String model = initialModel ?? currentModelOf(modelKind);
+  AiProvider provider = aiProviderOf(model);
+  AiPurpose purpose = buildRequest(_initialOptions(options), model).purpose;
+  bool hasKey = linkedAiProviders.contains(provider);
   bool sendNow = offerDontAskAgain &&
-      isAiSheetSkipped(purpose) &&
-      hasAiConsent(purpose) &&
+      isAiSheetSkipped(purpose, provider: provider) &&
+      hasAiConsent(purpose, provider: provider) &&
+      !aiModelNeedsTraining(model) &&
       hasKey;
   if (!context.mounted) return null;
   GlobalKey<_AskAiSheetState> sheet = GlobalKey();
@@ -156,8 +169,8 @@ Future<AiAnswer<T>?> askAi<T>(
       : null;
 }
 
-// Lists what a Gemini request sends, with the terms, a "See prompt" link to the Prompt Preview and
-// the Send button. Pops an AiAnswer once Gemini answered, and nothing on Cancel.
+// Lists what a request sends, with the terms, a "See prompt" link to the Prompt Preview and
+// the Send button. Pops an AiAnswer once the model answered, and nothing on Cancel.
 class AskAiSheet extends StatefulWidget {
   const AskAiSheet({
     required this.buildRequest,
@@ -202,7 +215,7 @@ class AskAiSheet extends StatefulWidget {
   final bool sendNow;
   // Whether a key is saved on this device, or null for the sheet to read it itself.
   final bool? hasKey;
-  // The model the sheet starts with, when it is not the one in the Gemini settings.
+  // The model the sheet starts with, when it is not the one in the AI settings.
   final String? initialModel;
   // The kind of model that answers the request.
   final AiModelKind modelKind;
@@ -216,20 +229,19 @@ class AskAiSheet extends StatefulWidget {
 
 class _AskAiSheetState extends State<AskAiSheet> {
   late Map<String, bool> optionValues = _initialOptions(widget.options);
-  // Whether a key is saved on this device, or null until the first read ends.
+  // Whether the provider of the request's model is linked on this device, or null until the first read ends.
   late bool? hasKey = widget.hasKey;
   late final TapGestureRecognizer seePromptRecognizer = TapGestureRecognizer()
     ..onTap = openPreview;
 
-  // The model picked on this sheet, or null for the one in the Gemini settings.
+  // The model picked on this sheet, or null for the one in the AI settings.
   late String? pickedModel = widget.initialModel;
 
   // The request as the options and the model stand. It is rebuilt when one of them changes and after a
-  // visit to the Gemini settings.
+  // visit to the AI settings.
   late AiRequest request = buildRequest();
 
-  late bool dontAskAgain =
-      widget.offerDontAskAgain && isAiSheetSkipped(request.purpose);
+  late bool dontAskAgain = skipped;
 
   // The request on its way, or null while the sheet waits for the user.
   AiCancellation? running;
@@ -250,7 +262,16 @@ class _AskAiSheetState extends State<AskAiSheet> {
 
   bool get asking => running != null;
 
-  bool get consented => hasAiConsent(request.purpose);
+  AiProvider get provider => aiProviderOf(request.model);
+
+  bool get consented => hasAiConsent(request.purpose, provider: provider);
+
+  // Whether the user chose "Don't ask again" for this kind of request to this provider.
+  bool get skipped =>
+      widget.offerDontAskAgain && isAiSheetSkipped(request.purpose, provider: provider);
+
+  // Whether the model is off because the user doesn't allow training on what is sent.
+  bool get blocked => hasKey == true && aiModelNeedsTraining(request.model);
 
   String get sendLabel =>
       consented ? "gemini-send".tr() : "gemini-agree-and-send".tr();
@@ -280,9 +301,19 @@ class _AskAiSheetState extends State<AskAiSheet> {
     super.dispose();
   }
 
+  // Reads which providers are linked. The default model depends on it, so the request is built again.
   Future<void> readKey() async {
-    bool saved = await readGeminiKey() != null;
-    if (mounted) setState(() => hasKey = saved);
+    await loadLinkedAiProviders();
+    if (mounted) setState(updateModel);
+  }
+
+  // Builds the request again after its model may have changed. "Don't ask again" counts for one provider, so
+  // the box shows the stored choice when the provider changed, and keeps the user's tick when it didn't.
+  void updateModel() {
+    AiProvider before = provider;
+    request = buildRequest();
+    hasKey = linkedAiProviders.contains(provider);
+    if (provider != before) dontAskAgain = skipped;
   }
 
   void send(AiRequest sent) {
@@ -315,8 +346,9 @@ class _AskAiSheetState extends State<AskAiSheet> {
     bool dropped() => !mounted || cancellation.isCancelled;
     Object? value;
     try {
-      if (!hasAiConsent(sent.purpose)) {
-        await setAiConsent(sent.purpose, true);
+      AiProvider provider = aiProviderOf(sent.model);
+      if (!hasAiConsent(sent.purpose, provider: provider)) {
+        await setAiConsent(sent.purpose, true, provider: provider);
       }
       value = await widget.send(sent, cancellation);
     } catch (e) {
@@ -325,8 +357,8 @@ class _AskAiSheetState extends State<AskAiSheet> {
     }
     if (dropped()) return;
     if (widget.offerDontAskAgain &&
-        dontAskAgain != isAiSheetSkipped(sent.purpose)) {
-      await setAiSheetSkipped(sent.purpose, dontAskAgain);
+        dontAskAgain != isAiSheetSkipped(sent.purpose, provider: aiProviderOf(sent.model))) {
+      await setAiSheetSkipped(sent.purpose, dontAskAgain, provider: aiProviderOf(sent.model));
       if (dropped()) return;
     }
     clock?.cancel();
@@ -376,7 +408,9 @@ class _AskAiSheetState extends State<AskAiSheet> {
     int left = (wait.length.inMilliseconds / 1000).ceil() - (seconds - since);
     String model = request.model;
     return "ai-model-busy".tr(args: [
-          aiProviderOf(model) == AiProvider.gemini ? AiProvider.gemini.label : aiModelId(model),
+          aiProviderOf(model) == AiProvider.gemini
+              ? AiProvider.gemini.label
+              : testedAiModel(model)?.name ?? aiModelId(model),
         ]) +
         "\n" +
         "ai-next-try".tr(args: [
@@ -403,7 +437,21 @@ class _AskAiSheetState extends State<AskAiSheet> {
     if (error is! AiException) {
       return AiSheetError(message: error.toString());
     }
-    if (error.kind == AiErrorKind.modelNotFound) {
+    if (error.kind == AiErrorKind.trainingNotAllowed) {
+      // The user's account at OpenRouter can deny training too, and the app can't change that.
+      bool byAccount = openRouterTrainingAllowed();
+      return AiSheetError(
+        message: byAccount
+            ? "ai-error-training-not-allowed-by-account".tr()
+            : error.message(model: sent.model),
+        actionLabel: (byAccount ? "open-openrouter" : "open-openrouter-settings").tr(),
+        onAction: (_) => byAccount
+            ? openUrl("https://openrouter.ai/settings/privacy")
+            : openSettings(AiProviderPage(provider: AiProvider.openRouter)),
+      );
+    }
+    if (error.kind == AiErrorKind.modelNotFound ||
+        (error.provider == AiProvider.openRouter && _anotherModelHelps.contains(error.kind))) {
       return AiSheetError(
         message: error.message(model: sent.model),
         actionLabel: "gemini-pick-model".tr(),
@@ -428,12 +476,10 @@ class _AskAiSheetState extends State<AskAiSheet> {
     if (result == true && mounted) send(shown);
   }
 
-  // Opens the Gemini settings. The key, the model and the prompt can change there.
-  Future<void> openSettings() async {
-    await pushRoute(context, AiSettingsPage());
-    if (!mounted) return;
-    setState(() => request = buildRequest());
-    await readKey();
+  // Opens the AI settings, or another page of them. The keys, the model and the prompt can change there.
+  Future<void> openSettings([Widget page = const AiSettingsPage()]) async {
+    await pushRoute(context, page);
+    if (mounted) await readKey();
   }
 
   Future<void> pickModel() async {
@@ -443,7 +489,8 @@ class _AskAiSheetState extends State<AskAiSheet> {
       context,
       fullSnap: true,
       AiModelSheet(
-        hasKey: hasKey == true,
+        hasKey: linkedAiProviders.contains(AiProvider.gemini),
+        hasOpenRouterKey: linkedAiProviders.contains(AiProvider.openRouter),
         current: request.model,
         kind: widget.modelKind,
         subtitle: "gemini-model-for-request".tr(),
@@ -453,7 +500,7 @@ class _AskAiSheetState extends State<AskAiSheet> {
     bool hadError = error != null;
     setState(() {
       pickedModel = picked;
-      request = buildRequest();
+      updateModel();
       // The error was about the model before.
       error = null;
     });
@@ -495,6 +542,19 @@ class _AskAiSheetState extends State<AskAiSheet> {
             _AiErrorCard(
               error: error!,
               title: error!.title ?? widget.failedTitle,
+            )
+          else if (blocked)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(bottom: 10),
+              child: AiNeedsTrainingCard(
+                title: "ai-model-needs-permission".tr(),
+                message: "ai-model-needs-permission-description"
+                    .tr(args: [testedAiModel(current.model)!.name]),
+                onAllowed: () {
+                  setState(() {});
+                  fitSheet();
+                },
+              ),
             ),
           AiSendList(
             request: current,
@@ -513,37 +573,47 @@ class _AskAiSheetState extends State<AskAiSheet> {
                 request = buildRequest();
               }),
             ),
-          SizedBox(height: 12),
-          TextFont(
-            text: "",
-            fontSize: 14,
-            maxLines: 10,
-            richTextSpan: [
-              TextSpan(
-                text: "gemini-privacy-line".tr() + " ",
-                style: TextStyle(
-                  color: aiSecondaryText(context),
-                  fontFamily: textFontFamily(),
-                  fontFamilyFallback: ['Inter'],
+          // A model that is off gets nothing, so what happens to the data comes back once it can answer.
+          if (!blocked) ...[
+            SizedBox(height: 12),
+            TextFont(
+              text: "",
+              fontSize: 14,
+              maxLines: 10,
+              richTextSpan: [
+                TextSpan(
+                  text: switch (provider) {
+                        AiProvider.gemini => "gemini-privacy-line",
+                        AiProvider.openRouter => openRouterTrainingAllowed()
+                            ? "openrouter-privacy-line-training"
+                            : "openrouter-privacy-line",
+                      }
+                          .tr() +
+                      " ",
+                  style: TextStyle(
+                    color: aiSecondaryText(context),
+                    fontFamily: textFontFamily(),
+                    fontFamilyFallback: ['Inter'],
+                  ),
                 ),
-              ),
-              TextSpan(
-                text: "gemini-see-prompt".tr(),
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.primary,
-                  fontWeight: FontWeight.bold,
-                  fontFamily: textFontFamily(),
-                  fontFamilyFallback: ['Inter'],
+                TextSpan(
+                  text: "gemini-see-prompt".tr(),
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.primary,
+                    fontWeight: FontWeight.bold,
+                    fontFamily: textFontFamily(),
+                    fontFamilyFallback: ['Inter'],
+                  ),
+                  recognizer: seePromptRecognizer,
                 ),
-                recognizer: seePromptRecognizer,
-              ),
-            ],
-          ),
-          if (hasKey == true && !consented) ...[
+              ],
+            ),
+          ],
+          if (hasKey == true && !consented && !blocked) ...[
             SizedBox(height: 8),
             TextFont(
               text: "gemini-consent-once".tr(
-                  args: [aiPurposeName(current.purpose)]),
+                  args: [aiPurposeName(current.purpose), provider.label]),
               fontSize: 13,
               maxLines: 5,
               textColor: aiSecondaryText(context),
@@ -553,7 +623,7 @@ class _AskAiSheetState extends State<AskAiSheet> {
             SizedBox(height: 10),
             TextFont(
               key: ValueKey("gemini-no-key"),
-              text: "gemini-error-no-key".tr(),
+              text: AiException(AiErrorKind.noKey, provider: provider).message(),
               fontSize: 14,
               maxLines: 5,
               textColor: getColor(context, "warningOrange"),
@@ -611,7 +681,7 @@ class _AskAiSheetState extends State<AskAiSheet> {
                     ? Button(
                         label: sendLabel,
                         expandedLayout: true,
-                        disabled: hasKey == null,
+                        disabled: hasKey == null || blocked,
                         onTap: () => send(current),
                       )
                     : Button(
@@ -854,7 +924,7 @@ class AiSendList extends StatelessWidget {
         title: request.modelKind == AiModelKind.decision
             ? "gemini-decision-model".tr()
             : "gemini-model".tr(),
-        description: request.model,
+        description: aiModelLabel(request.model),
         onTap: onPickModel,
       ),
     ];

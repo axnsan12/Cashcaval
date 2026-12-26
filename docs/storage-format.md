@@ -53,8 +53,9 @@ points:
 | Android OS backup | As in Cashew, without the diagnostics folders `scan_diagnostics/` and `diagnostics/` and Gemini's suggestions `externalGeminiSuggestions.json` of the app support directory, which stay on the phone (`res/xml/data_extraction_rules.xml`, `res/xml/backup_rules.xml`) |
 | Attachments | Folder `Cashcaval` in My Drive |
 | Manual export | `cashcaval-<timestamp>.sql`, Cashcaval's own format (§4). **Export to Cashew** writes `cashew-<timestamp>.sql` at schema v49 |
-| Secrets | The Gemini API key, the saved statement passwords and the Enable Banking application and sessions live in secure storage: Keystore-backed on Android, browser storage encrypted with WebCrypto on the web (`struct/secureSecrets.dart`). They never enter the settings JSON, the database, backups, exports or sync |
+| Secrets | The API keys of Gemini and OpenRouter, the saved statement passwords and the Enable Banking application and sessions live in secure storage: Keystore-backed on Android, browser storage encrypted with WebCrypto on the web (`struct/secureSecrets.dart`). They never enter the settings JSON, the database, backups, exports or sync |
 | Gemini's model list | SharedPreferences key `geminiModelList`: the models Gemini listed for the saved key, and when. Kept until the key changes, and never in the settings JSON, backups, exports or sync (`struct/ai/aiModels.dart`) |
+| OpenRouter's model list | SharedPreferences key `openRouterModelList`: the models of OpenRouter that can answer, and when they were loaded. Kept until the key changes, and never in the settings JSON, backups, exports or sync (`struct/ai/openRouterModels.dart`) |
 | Web build | sqlite3 WASM over IndexedDB (§5.2) |
 
 ### Is there a server?
