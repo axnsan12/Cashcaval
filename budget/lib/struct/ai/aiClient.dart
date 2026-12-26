@@ -41,7 +41,7 @@ Future<http.Response> callAiProvider(
         cancellation.whenCancelled.then((_) => throw const AiCancelledException()),
     ]);
   } on TimeoutException {
-    throw AiException(AiErrorKind.network, provider: provider);
+    throw AiException(AiErrorKind.tooSlow, provider: provider);
   } on AiException {
     rethrow;
   } on AiCancelledException {
@@ -82,8 +82,10 @@ enum AiErrorKind {
   filesNeedCredit,
   // HTTP 5xx: the provider failed or is overloaded.
   unavailable,
-  // The request didn't reach the provider, or no answer came back in time.
+  // The request didn't reach the provider, or the connection broke off.
   network,
+  // No answer came back in time.
+  tooSlow,
   // The model answered, but not in the shape asked for.
   malformedAnswer,
   // The model declined to answer, for example on safety grounds.
@@ -145,6 +147,7 @@ class AiException implements Exception {
       AiErrorKind.filesNeedCredit => "ai-error-files-need-credit".tr(args: [name]),
       AiErrorKind.unavailable => "ai-error-unavailable".tr(args: [name]),
       AiErrorKind.network => "ai-error-network".tr(args: [name]),
+      AiErrorKind.tooSlow => "ai-error-too-slow".tr(args: [shownModel]),
       AiErrorKind.malformedAnswer => "ai-error-malformed".tr(),
       AiErrorKind.blocked => "ai-error-blocked".tr(),
       AiErrorKind.rejected =>
@@ -171,6 +174,8 @@ class AiException implements Exception {
         return "gemini-error-unavailable".tr();
       case AiErrorKind.network:
         return "gemini-error-network".tr();
+      case AiErrorKind.tooSlow:
+        return "ai-error-too-slow".tr(args: [provider.label]);
       case AiErrorKind.malformedAnswer:
         return "gemini-error-malformed".tr();
       case AiErrorKind.blocked:

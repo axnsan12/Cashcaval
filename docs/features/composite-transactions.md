@@ -478,8 +478,9 @@ Flow:
      "Show Prompt" still shows the request that was sent.
 3. "Reading receipt…" with a progress indicator and Cancel, on the same sheet. Nothing leaves the device
    except what the sheet listed. After 3 seconds it counts the elapsed seconds, after 15 it says that
-   Gemini is taking longer than usual, and the request gives up after two minutes. Cancel and Back close the connection and bring the Ask AI
-   sheet back as it was. A swipe or a tap outside does nothing while the request runs.
+   the model is taking longer than usual, and the request gives up after two minutes with Gemini and after
+   three with OpenRouter. Cancel and Back close the connection and bring the Ask AI sheet back as it was. A
+   swipe or a tap outside does nothing while the request runs.
 4. **Review Receipt** page (screen 7):
    - App bar: back, title, ⋮ with "Keep Discounts as Separate Lines" and "Show Prompt".
    - Header card: the icon and the name of the receipt's category, which follows the lines until a tap

@@ -81,6 +81,7 @@ const Set<AiErrorKind> _anotherModelHelps = {
   AiErrorKind.quota,
   AiErrorKind.busy,
   AiErrorKind.unavailable,
+  AiErrorKind.tooSlow,
   AiErrorKind.imagesNotRead,
 };
 

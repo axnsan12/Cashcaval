@@ -537,6 +537,17 @@ void main() {
       expect(find.byType(AiModelSheet), findsOneWidget);
     });
 
+    testWidgets('a model that takes too long is no connection problem, and leads to another one', (tester) async {
+      link(openRouter: true);
+      await setModelOf(AiModelKind.text, paidReader);
+      answer = () async => throw refusal(AiErrorKind.tooSlow);
+      await open(tester);
+      await tester.tap(find.text("Agree and Send"));
+      await settle(tester);
+      expect(find.text("Particle-1 took too long to answer. Try again later."), findsOneWidget);
+      expect(find.text("Pick Another Model"), findsOneWidget);
+    });
+
     for (bool allowed in [false, true]) {
       testWidgets(
           'a refusal over training names ${allowed ? "the account" : "the settings"} that denies it',

@@ -45,7 +45,8 @@ class OpenRouterClient implements AiClient {
     Future<String?> Function()? readKey,
     bool Function()? allowTraining,
     bool Function(String id)? takesTemperature,
-    this.timeout = const Duration(seconds: 120),
+    this.answerTimeout = const Duration(minutes: 3),
+    this.timeout = const Duration(seconds: 30),
   })  : _httpClient = httpClient ?? http.Client.new,
         _readKey = readKey ?? (() => secretStore.read(openRouterApiKeySecret)),
         _allowTraining = allowTraining ?? (() => false),
@@ -57,6 +58,10 @@ class OpenRouterClient implements AiClient {
   final bool Function() _allowTraining;
   // Whether a model takes a temperature. A model that doesn't would refuse the whole request.
   final bool Function(String id) _takesTemperature;
+  // How long a model has to answer. The free text model can need almost two minutes for a long receipt, and a
+  // request that is given up can still count as one of the day's free requests.
+  final Duration answerTimeout;
+  // How long OpenRouter itself has to answer, about the key or the models.
   final Duration timeout;
 
   static final Uri chatUri = Uri.parse(openRouterApiBase + "/chat/completions");
@@ -169,7 +174,7 @@ class OpenRouterClient implements AiClient {
       _httpClient,
       (client) => client.post(uri, headers: _headers(key), body: jsonEncode(encodeBody(request))),
       provider: AiProvider.openRouter,
-      timeout: timeout,
+      timeout: answerTimeout,
       cancellation: cancellation,
     );
     if (response.statusCode == 200) return response.body;
@@ -359,7 +364,7 @@ class OpenRouterClient implements AiClient {
       404 when step == "Filter by Image Support" => AiErrorKind.imagesNotRead,
       404 => AiErrorKind.modelNotFound,
       400 when message?.contains("is not a valid model ID") == true => AiErrorKind.modelNotFound,
-      408 => AiErrorKind.network,
+      408 => AiErrorKind.tooSlow,
       // Free models have a limit per minute and one per day. The first ends while the request can wait.
       429 when ownLimitEnds != null && ownLimitEnds <= aiLongestWait => AiErrorKind.minuteLimit,
       429 when ownLimitEnds != null => AiErrorKind.quota,

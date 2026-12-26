@@ -228,8 +228,9 @@ read in the end. Cashcaval therefore repeats a request that was refused before a
   last two, the provider may have answered and charged for it.
 - **When:** after 4, 8, 16, 30 and 30 seconds, each up to 20 % more or less. A longer `Retry-After` wins. When
   it asks for more than 60 seconds, Cashcaval doesn't wait and shows the error.
-- **How long:** six tries at most, the last about 90 seconds after the first. Each try has two minutes to
-  answer, as today.
+- **How long:** six tries at most, the last about 90 seconds after the first. A model on OpenRouter has three
+  minutes to answer each try. The free text model can need almost two for a long receipt, and a request that is
+  given up can still count for the day. Gemini has two minutes. Cancel works at any time.
 - **What:** the same request, byte for byte. The user's tap on Send covers its repeats.
 
 | Tries | Waits | Result |
@@ -288,8 +289,9 @@ confirms them where it can.
 | 400 "… is not a valid model ID" (seen) | "OpenRouter doesn't offer the model {}." | Pick Model |
 | 429 of the provider (seen), after the last try | "{model} is busy." | Pick Model |
 | 429 of the free requests per minute, after the last try | "OpenRouter's limit per minute is used up. Wait a minute, then send again." | — |
-| 429 of the free requests per day | "Today's free OpenRouter requests are used up." | Pick Model |
+| 429 of the free requests per day (seen) | "Today's free OpenRouter requests are used up." | Pick Model |
 | 502, 503, 504, 529 (seen), after the last try | "OpenRouter didn't answer. Try again later." | Pick Model |
+| 408, or no answer in time (seen) | "{model} took too long to answer. Try again later." | Pick Model |
 | 200 with an `error`, an empty answer, or one that breaks the schema | "The answer couldn't be read, so Cashcaval didn't use it." | — |
 | A refusal, in a text answer or as a decision of type `refusal` | "The model declined to answer." | — |
 

@@ -436,6 +436,24 @@ void main() {
       expect(day.canRetry, isFalse);
     });
 
+    test('a model has longer to answer than OpenRouter itself', () async {
+      OpenRouterClient slow({Duration answer = const Duration(days: 1), Duration other = const Duration(days: 1)}) =>
+          OpenRouterClient(
+            httpClient: () => MockClient((_) => Completer<http.Response>().future),
+            readKey: () async => testKey,
+            answerTimeout: answer,
+            timeout: other,
+          );
+      const Duration soon = Duration(milliseconds: 10);
+      AiException e = await failure(slow(answer: soon).send(scanRequest()));
+      expect(e.kind, AiErrorKind.tooSlow);
+      expect(e.canRetry, isFalse);
+      expect((await failure(slow(answer: soon).decide(decisionRequest()))).kind, AiErrorKind.tooSlow);
+      expect((await failure(slow(other: soon).checkKey())).kind, AiErrorKind.tooSlow);
+      expect((await failure(slow(other: soon).listModels())).kind, AiErrorKind.tooSlow);
+      expect(OpenRouterClient().answerTimeout, greaterThan(OpenRouterClient().timeout));
+    });
+
     test('a paid model has no daily limit to ask about', () async {
       AiException e = await failure(client((_) => http.Response(error(429, "busy"), 429))
           .send(scanRequest(model: "openrouter:maker/reader")));

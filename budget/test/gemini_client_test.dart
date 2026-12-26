@@ -427,11 +427,13 @@ void main() {
       expect((await sendExpectingError(client)).kind, AiErrorKind.network);
     });
 
-    test('no answer in time is a network error', () async {
+    test('no answer in time is no network error', () async {
       GeminiClient client = clientAnswering(
           Recorder(), (_) => Completer<http.Response>().future,
           timeout: const Duration(milliseconds: 10));
-      expect((await sendExpectingError(client)).kind, AiErrorKind.network);
+      AiException e = await sendExpectingError(client);
+      expect(e.kind, AiErrorKind.tooSlow);
+      expect(e.canRetry, isFalse);
     });
 
     test('an answer that is not JSON, or has no text, is malformed', () async {

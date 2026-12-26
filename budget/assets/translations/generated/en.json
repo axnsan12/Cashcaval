@@ -3629,6 +3629,7 @@
   "ai-error-images-not-read": "This model doesn't read images.",
   "ai-error-unavailable": "{} didn't answer. Try again later.",
   "ai-error-network": "Couldn't reach {}. Check the connection and try again.",
+  "ai-error-too-slow": "{} took too long to answer. Try again later.",
   "ai-error-malformed": "The answer couldn't be read, so Cashcaval didn't use it.",
   "ai-error-blocked": "The model declined to answer.",
   "ai-error-rejected": "{} refused the request: {}",

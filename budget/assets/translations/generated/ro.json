@@ -3629,6 +3629,7 @@
   "ai-error-images-not-read": "Acest model nu citește imagini.",
   "ai-error-unavailable": "{} nu a răspuns. Încearcă din nou mai târziu.",
   "ai-error-network": "Nu s-a putut contacta {}. Verifică conexiunea și încearcă din nou.",
+  "ai-error-too-slow": "{} a răspuns prea greu. Încearcă din nou mai târziu.",
   "ai-error-malformed": "Răspunsul nu a putut fi citit, așa că Cashcaval nu l-a folosit.",
   "ai-error-blocked": "Modelul a refuzat să răspundă.",
   "ai-error-rejected": "{} a refuzat cererea: {}",
