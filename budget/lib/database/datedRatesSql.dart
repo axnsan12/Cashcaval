@@ -99,6 +99,28 @@ Expression<double> convertedAmountExpression(
       precedence: Precedence.primary,
     );
 
+// Returns what each row counts toward a goal or loan in `objectiveCurrency`, for rows of an account in
+// `accountCurrency` and in its currency. A payment in the goal's own currency counts what was paid, at today's rate: a
+// debt of 100 dollars is settled by 100 dollars, whatever the account paid for them.
+Expression<double> amountTowardObjective(
+  $TransactionsTable table, {
+  required String? objectiveCurrency,
+  required String? accountCurrency,
+}) {
+  if (objectiveCurrency == null || accountCurrency == null || objectiveCurrency == accountCurrency) {
+    return table.amount;
+  }
+  return CaseWhenExpression<double>(
+    cases: [
+      CaseWhen(
+        table.originalCurrency.equals(objectiveCurrency) & table.originalAmount.isNotNull(),
+        then: table.originalAmount * Variable(todaysRatio(objectiveCurrency, accountCurrency)),
+      ),
+    ],
+    orElse: table.amount,
+  );
+}
+
 // Returns the amount of each row in `to`, for rows of any account: a CASE over the accounts picks each
 // row's currency. With rates by date off, rows convert at today's rate.
 Expression<double> anyAccountAmountIn(

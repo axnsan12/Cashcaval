@@ -37,6 +37,7 @@ import 'package:budget/struct/external/newRowAsks.dart' show NewRowAsk;
 import 'package:budget/struct/external/notificationRuntime.dart' show newRowAsks;
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart' show refundItemsDraft;
 import 'package:budget/struct/upcomingTransactionsFunctions.dart'
     show OccurrencePayment, markAsPaid, undoPayment;
@@ -795,6 +796,10 @@ Future<Object?> _otherLegAmount(
       other.currency == wallets.indexedByPk[account.walletFk]?.currency) {
     return null;
   }
+  // The bank names what the other account got, as for a cash withdrawal abroad.
+  if (x.originalAmount != null && x.originalCurrency?.toLowerCase() == other.currency) {
+    return -x.originalAmount!;
+  }
   double? amount = await askReviewAmount(
     context,
     walletPk: otherWalletPk,
@@ -1057,7 +1062,18 @@ Future<bool> _refundSeveral(
   );
   draft.walletPk = account.walletFk;
   draft.date = paymentTimeOf(x);
-  draft.total = await worthOf(database, x, account);
+  double? worth = await worthOf(database, x, account);
+  TransactionCurrency? payment = await paymentOf(database, x, account);
+  if (draft.currency != null && worth != null) {
+    // The items came back in the currency of the purchase. The bank row says what the account got for them.
+    bool same = payment?.originalCurrency == draft.currency!.originalCurrency;
+    draft.total = same ? payment!.originalAmount : draft.itemsSum;
+    draft.currency = same
+        ? payment
+        : draft.currency!.withOriginalAmount(draft.itemsSum).withAccountAmount(worth);
+  } else {
+    draft.total = worth;
+  }
   draft.source = CompositeSource.external;
   if (!context.mounted) return false;
   return _openCompositeFor(context, x, draft);

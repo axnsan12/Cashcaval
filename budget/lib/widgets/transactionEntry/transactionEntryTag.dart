@@ -93,7 +93,7 @@ class TransactionEntryTag extends StatelessWidget {
               transaction.linkedTransactionFk == null || nestedUnderTarget
               ? null
               : links.targets[transaction.linkedTransactionFk!];
-          double? back = links.backByTarget[transaction.transactionPk];
+          MoneyBack? back = links.backByTarget[transaction.transactionPk];
           List<bool> tagsToShow = [
             appStateSettings["showAccountLabelTagInTransactionEntry"] ==
                 true, //0
@@ -277,19 +277,23 @@ String linkChipName(Transaction target, String rowName) {
           showTodayTomorrow: false);
 }
 
-// The text of the chip on a purchase that money came back for: "↩ 40.00 back".
-String backChipName(String money) => "↩ " + "amount-back".tr(args: [money]);
+// The text of the chip on a purchase in `account` that money came back for: "↩ 40.00 back".
+String backChipName(AllWallets wallets, MoneyBack back, TransactionWallet? account) =>
+    "↩ " +
+    "amount-back".tr(args: [
+      convertToMoney(wallets, back.amount.abs(),
+          currencyKey: back.currency ?? account?.currency,
+          decimals: back.currency == null ? account?.decimals : 2),
+    ]);
 
 extension on TransactionEntryTag {
   // The chips of a link, in tag slots 7 and 8: on a refund, the purchase it belongs to (its date
   // alone when the refund has the purchase's title); on a purchase, what came back. A tap on the
   // refund's chip opens the purchase.
-  List<Widget> linkChips(BuildContext context, Transaction? target, double? back) {
+  List<Widget> linkChips(BuildContext context, Transaction? target, MoneyBack? back) {
     AllWallets wallets = Provider.of<AllWallets>(context);
     TransactionWallet? account = wallets.indexedByPk[transaction.walletFk];
     Color green = getColor(context, "incomeAmount");
-    String money(double amount) => convertToMoney(wallets, amount.abs(),
-        currencyKey: account?.currency, decimals: account?.decimals);
     return [
       // 7
       target == null
@@ -309,7 +313,7 @@ extension on TransactionEntryTag {
               key: const ValueKey("back-chip"),
               child: TransactionTag(
                 color: green,
-                name: backChipName(money(back)),
+                name: backChipName(wallets, back, account),
               ),
             ),
     ];

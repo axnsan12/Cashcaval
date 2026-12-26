@@ -240,14 +240,25 @@ extension LoansPageQueries on FinanceDatabase {
   /// total, in the primary currency: one-time loans that match [filter] and
   /// [search], and every transaction of the long-term loans in
   /// [longTermLoanPks]. Transactions on an account missing from [allWallets]
-  /// are left out.
+  /// are left out. A payment in the currency of its long-term loan counts what
+  /// was paid, so the loan settles at the amount that is owed.
   Stream<TotalWithCount> watchLoanTransactionsTotal({
     required AllWallets allWallets,
     required LoanFilter filter,
     required String? search,
     required List<String> longTermLoanPks,
   }) {
-    final totalAmt = transactions.amount.sum();
+    // The currency that a row counts in when it isn't its account's.
+    final Expression<String> countedCurrency = CustomExpression<String>(
+      "CASE WHEN transactions.original_amount IS NOT NULL AND transactions.original_currency = "
+      "(SELECT w.currency FROM objectives o JOIN wallets w ON w.wallet_pk = o.wallet_fk "
+      "WHERE o.objective_pk = transactions.objective_loan_fk) THEN transactions.original_currency END",
+      watchedTables: [objectives, wallets],
+    );
+    final Expression<double> totalAmt = CaseWhenExpression<double>(
+      cases: [CaseWhen(countedCurrency.isNotNull(), then: transactions.originalAmount)],
+      orElse: transactions.amount,
+    ).sum();
     final totalCount = transactions.transactionPk.count();
     final $CategoriesTable subCategories = alias(categories, 'subCategories');
     Expression<bool> oneTimeType;
@@ -279,7 +290,7 @@ extension LoansPageQueries on FinanceDatabase {
         ? const Constant(false)
         : transactions.objectiveLoanFk.isIn(longTermLoanPks);
     final query = selectOnly(transactions)
-      ..addColumns([transactions.walletFk, totalAmt, totalCount])
+      ..addColumns([transactions.walletFk, countedCurrency, totalAmt, totalCount])
       ..join([
         innerJoin(categories,
             categories.categoryPk.equalsExp(transactions.categoryFk)),
@@ -287,7 +298,7 @@ extension LoansPageQueries on FinanceDatabase {
             subCategories.categoryPk.equalsExp(transactions.subCategoryFk)),
       ])
       ..where(transactions.paid.equals(true) & (oneTime | longTerm))
-      ..groupBy([transactions.walletFk]);
+      ..groupBy([transactions.walletFk, countedCurrency]);
     return query.watch().map((List<TypedResult> rows) {
       double total = 0;
       int count = 0;
@@ -296,7 +307,8 @@ extension LoansPageQueries on FinanceDatabase {
             allWallets.indexedByPk[row.read(transactions.walletFk)];
         if (wallet == null) continue;
         total += (row.read(totalAmt) ?? 0) *
-            amountRatioToPrimaryCurrency(allWallets, wallet.currency);
+            amountRatioToPrimaryCurrency(
+                allWallets, row.read(countedCurrency) ?? wallet.currency);
         count += row.read(totalCount) ?? 0;
       }
       return TotalWithCount(total: total, count: count);

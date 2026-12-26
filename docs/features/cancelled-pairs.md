@@ -116,8 +116,9 @@ the external transaction, and only exact amounts. It **differs** in three ways:
 - **A hold that disappears without a refund row**: covered today. The bank connection drops it, or it shows as "Not on the
   statements", where Delete removes it, with its transaction if the user wants.
 - **A partial refund** stays with the refund feature.
-- **A refund in another currency** comes later. −61.18 and +60.31 RON for the same 12.00 EUR leave 0.87 that has to count
-  somewhere, and part TC5 of the currency design counts it.
+- **A refund that the bank converts at another rate** comes later. −61.18 and +60.31 RON for the same 12.00 EUR leave 0.87
+  that has to count somewhere. Added as a refund of its purchase, it does
+  ([transaction-currency.md §6](transaction-currency.md#6-worked-examples), example 10).
 
 **Risk:** a real purchase and its return within 3 days look like a cancelled payment. The totals are the same either way,
 and Add as Refund keeps the history.
@@ -135,7 +136,7 @@ and Add as Refund keeps the history.
 |---|---|
 | CP1 The right purchase | A bug fix of its own, without a schema change: the refund card takes the payment of exactly its amount, and the newest one only when there is none |
 | CP2 Pairs, the small version | Everything above |
-| CP3 The larger version | Same-day pairs without asking, with Undo under Matched. Link Both for two selected rows. Refunds in another currency, after TC5. A payment that comes back in several parts |
+| CP3 The larger version | Same-day pairs without asking, with Undo under Matched. Link Both for two selected rows. Refunds that the bank converts at another rate. A payment that comes back in several parts |
 
 ### Code and tests
 

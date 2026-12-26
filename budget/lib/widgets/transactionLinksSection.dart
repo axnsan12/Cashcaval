@@ -6,6 +6,7 @@ import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTrans
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/linkPickerSheet.dart';
@@ -101,11 +102,14 @@ class RefundsCard extends StatelessWidget {
     AllWallets wallets = Provider.of<AllWallets>(context);
     TransactionWallet? account = wallets.indexedByPk[target.walletFk];
     String? currency = account?.currency;
+    // A purchase in another currency counts in it while everything that came back is in it too.
+    bool inOriginal = target.originalAmount != null &&
+        linked.every((t) => t.originalAmount != null && t.originalCurrency == target.originalCurrency);
     String money(double amount) => convertToMoney(
       wallets,
       amount,
-      currencyKey: currency,
-      decimals: account?.decimals,
+      currencyKey: inOriginal ? target.originalCurrency : currency,
+      decimals: inOriginal ? 2 : account?.decimals,
     );
     double back = 0;
     for (Transaction t in linked) {
@@ -116,6 +120,16 @@ class RefundsCard extends StatelessWidget {
       back += t.amount.abs() * ratio;
     }
     double paid = target.amount.abs();
+    double? difference;
+    if (inOriginal) {
+      double paidOriginal = target.originalAmount!.abs();
+      double backOriginal = linked.fold(0.0, (sum, t) => sum + t.originalAmount!.abs());
+      // What the account got back less what it had paid for the same part of the purchase.
+      difference = paidOriginal == 0 ? null : (back - paid * backOriginal / paidOriginal) * (target.income ? -1 : 1);
+      paid = paidOriginal;
+      back = backOriginal;
+    }
+    bool estimated = [target, ...linked].any(hasEstimatedAmount);
     bool outlined = appStateSettings["outlinedIcons"] == true;
     return Padding(
       key: const ValueKey("refunds-card"),
@@ -148,6 +162,20 @@ class RefundsCard extends StatelessWidget {
               maxLines: 3,
               textColor: getColor(context, "textLight"),
             ),
+            if (difference != null && difference.abs() >= 0.005)
+              TextFont(
+                key: const ValueKey("refunds-exchange-difference"),
+                text: "exchange-difference".tr(
+                  args: [
+                    (estimated ? "≈ " : "") +
+                        signedMoneyText(wallets, difference,
+                            currency: currency, decimals: account?.decimals ?? 2),
+                  ],
+                ),
+                fontSize: 14,
+                maxLines: 3,
+                textColor: getColor(context, "textLight"),
+              ),
             if (back > paid + 0.0049)
               Padding(
                 padding: const EdgeInsetsDirectional.only(top: 4),
@@ -214,20 +242,38 @@ class _LinkedRow extends StatelessWidget {
             SizedBox(width: 10),
             Expanded(child: TextFont(text: label, fontSize: 15, maxLines: 2)),
             SizedBox(width: 8),
-            TextFont(
-              text:
-                  (row.amount < 0 ? "−" : "+") +
-                  convertToMoney(
-                    wallets,
-                    row.amount.abs(),
-                    currencyKey: account?.currency,
-                    decimals: account?.decimals,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                TextFont(
+                  text:
+                      (hasEstimatedAmount(row) ? "≈ " : "") +
+                      (row.amount < 0 ? "−" : "+") +
+                      convertToMoney(
+                        wallets,
+                        row.amount.abs(),
+                        currencyKey: account?.currency,
+                        decimals: account?.decimals,
+                      ),
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  textColor: row.amount < 0
+                      ? getColor(context, "expenseAmount")
+                      : getColor(context, "incomeAmount"),
+                ),
+                if (row.originalAmount != null)
+                  TextFont(
+                    text: (row.originalAmount! < 0 ? "−" : "+") +
+                        convertToMoney(
+                          wallets,
+                          row.originalAmount!.abs(),
+                          currencyKey: row.originalCurrency,
+                          decimals: 2,
+                        ),
+                    fontSize: 12,
+                    textColor: getColor(context, "textLight"),
                   ),
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              textColor: row.amount < 0
-                  ? getColor(context, "expenseAmount")
-                  : getColor(context, "incomeAmount"),
+              ],
             ),
           ],
         ),

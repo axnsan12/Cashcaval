@@ -12,6 +12,7 @@ import 'package:budget/struct/logging.dart';
 import 'package:budget/struct/noteLabels.dart';
 import 'package:budget/struct/settingsTables.dart' show dayOf;
 import 'package:budget/struct/transactionCurrency.dart';
+import 'package:budget/struct/transactionLinks.dart' show MoneyBack;
 import 'package:budget/widgets/noteLabelWidgets.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
@@ -1464,8 +1465,8 @@ class _EditorItemRow extends StatelessWidget {
   final int index;
   // The transaction the item gives money back for.
   final Transaction? linkTarget;
-  // The money that came back for the item, signed, when rows are linked to it.
-  final double? back;
+  // The money that came back for the item, when rows are linked to it.
+  final MoneyBack? back;
   final CompositeItemDraft item;
   // The tags made in the editor, which the list of all tags lacks until the composite is saved.
   final List<Label> unsavedTags;
@@ -1520,13 +1521,12 @@ class _EditorItemRow extends StatelessWidget {
             name: linkChipName(linkTarget!, item.name),
           ),
         ),
-      if (back != null && back != 0)
+      if (back != null && back!.amount != 0)
         KeyedSubtree(
           key: const ValueKey("item-back-chip"),
           child: TransactionTag(
             color: getColor(context, "incomeAmount"),
-            name: backChipName(convertToMoney(wallets, back!.abs(),
-                currencyKey: account?.currency, decimals: account?.decimals)),
+            name: backChipName(wallets, back!, account),
           ),
         ),
       if (item.quantity != null && item.unitPrice != null)

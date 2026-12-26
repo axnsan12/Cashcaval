@@ -408,18 +408,32 @@ Future<OccurrencePayment> markAsPaid({
   return _finishOccurrence(transaction, otherLeg, showMessage: showMessage,
       (leg, otherLegOf) {
     double? amount = paidAmount;
+    TransactionWallet? accountOf(Transaction t) =>
+        Provider.of<AllWallets>(navigatorKey.currentContext!, listen: false)
+            .indexedByPk[t.walletFk];
+    TransactionWallet? account = leg.originalAmount == null ? null : accountOf(leg);
     if (amount != null && otherLegOf != null) {
-      amount = pairedLegPaidAmount(
-        scheduledAmount: otherLegOf.amount,
-        pairedScheduledAmount: leg.amount,
-        paidAmount: amount,
-        currentRate: _currentRateBetween(otherLegOf, leg),
-      );
+      if (leg.originalAmount != null &&
+          leg.originalCurrency == accountOf(otherLegOf)?.currency) {
+        // This leg has the paid leg's amount as its original one, and follows it at its rate.
+        leg = withTransactionCurrency(
+            leg,
+            currencyOfTransaction(leg, decimals: account?.decimals ?? 2)!
+                .withOriginalAmount(-amount));
+        amount = null;
+      } else if (otherLegOf.originalAmount != null &&
+          otherLegOf.originalCurrency == accountOf(leg)?.currency) {
+        // What the account of the paid leg was charged says nothing about this leg.
+        amount = null;
+      } else {
+        amount = pairedLegPaidAmount(
+          scheduledAmount: otherLegOf.amount,
+          pairedScheduledAmount: leg.amount,
+          paidAmount: amount,
+          currentRate: _currentRateBetween(otherLegOf, leg),
+        );
+      }
     }
-    TransactionWallet? account = leg.originalAmount == null
-        ? null
-        : Provider.of<AllWallets>(navigatorKey.currentContext!, listen: false)
-            .indexedByPk[leg.walletFk];
     Transaction paid = leg.copyWith(
       paid: true,
       dateCreated: paidDate ??

@@ -808,27 +808,30 @@ Future<String?> createCorrectionTransaction(
   String? pairedTransactionFk,
   String? objectiveLoanPk,
   MethodAdded? methodAdded,
+  TransactionCurrency? currency,
 }) async {
   await initializeBalanceCorrectionCategory();
 
+  Transaction correction = Transaction(
+    pairedTransactionFk: pairedTransactionFk,
+    transactionPk: "-1",
+    name: title ?? "",
+    amount: amount,
+    note: note ?? "",
+    categoryFk: "0",
+    walletFk: wallet.walletPk,
+    dateCreated: dateTime ?? DateTime.now(),
+    income: amount > 0,
+    paid: true,
+    skipPaid: false,
+    objectiveLoanFk: objectiveLoanPk,
+    methodAdded: methodAdded,
+  );
   int? rowId = await database.createOrUpdateTransaction(
     insert: true,
     updateSharedEntry: false,
-    Transaction(
-      pairedTransactionFk: pairedTransactionFk,
-      transactionPk: "-1",
-      name: title ?? "",
-      amount: amount,
-      note: note ?? "",
-      categoryFk: "0",
-      walletFk: wallet.walletPk,
-      dateCreated: dateTime ?? DateTime.now(),
-      income: amount > 0,
-      paid: true,
-      skipPaid: false,
-      objectiveLoanFk: objectiveLoanPk,
-      methodAdded: methodAdded,
-    ),
+    // Cashcaval: the side of a transfer that follows the other one keeps that one's amount as its original one.
+    currency == null ? correction : withTransactionCurrency(correction, currency),
   );
   if (rowId != null) {
     final Transaction transactionJustAdded =

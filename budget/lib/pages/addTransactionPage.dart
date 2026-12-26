@@ -104,7 +104,6 @@ import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/widgets/transactionExchangeRate.dart';
 import 'package:budget/widgets/paymentRateSheet.dart';
-import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/exchangeRateHistory.dart' show loadMissingRatesOn;
 import 'package:budget/struct/settingsTables.dart' show dayOf;
 import 'package:budget/struct/transactionCurrency.dart';

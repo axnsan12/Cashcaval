@@ -7,7 +7,7 @@ import 'package:budget/struct/listGrouping.dart';
 import 'package:budget/struct/listenableSelector.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart' show TransactionCurrency;
-import 'package:budget/struct/transactionLinks.dart' show AllLinks;
+import 'package:budget/struct/transactionLinks.dart' show AllLinks, MoneyBack;
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/categoryIcon.dart';
@@ -696,7 +696,7 @@ class CompositeItemRow extends StatelessWidget {
     AllWallets wallets = Provider.of<AllWallets>(context);
     AllLinks links = allLinksOf(context);
     Transaction? linkTarget = links.targets[item.linkedTransactionFk];
-    double? back = links.backByTarget[item.transactionPk];
+    MoneyBack? back = links.backByTarget[item.transactionPk];
     List<Widget> chips = [
       if (linkTarget != null)
         KeyedSubtree(
@@ -706,17 +706,12 @@ class CompositeItemRow extends StatelessWidget {
             name: linkChipName(linkTarget, item.name),
           ),
         ),
-      if (back != null && back != 0)
+      if (back != null && back.amount != 0)
         KeyedSubtree(
           key: const ValueKey("item-back-chip"),
           child: TransactionTag(
             color: getColor(context, "incomeAmount"),
-            name: backChipName(convertToMoney(
-              wallets,
-              back.abs(),
-              currencyKey: wallets.indexedByPk[item.walletFk]?.currency,
-              decimals: wallets.indexedByPk[item.walletFk]?.decimals,
-            )),
+            name: backChipName(wallets, back, wallets.indexedByPk[item.walletFk]),
           ),
         ),
       if (transfer && transferAccountName != null && !unnamed)

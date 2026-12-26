@@ -373,6 +373,8 @@ Future<MatchInput?> loadMatchInput(
       eventDate: x.eventDate,
       amount: x.amount!,
       entryKey: link.key,
+      originalAmount: namedOriginal(x, account.currency)?.amount,
+      originalCurrency: namedOriginal(x, account.currency)?.currency,
     ));
   }
 

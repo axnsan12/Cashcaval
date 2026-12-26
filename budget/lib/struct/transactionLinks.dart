@@ -13,6 +13,7 @@ import 'package:budget/struct/currencyFunctions.dart' show todaysRatio;
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
 import 'package:budget/struct/depositsCategory.dart';
 import 'package:budget/struct/textSearch.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:drift/drift.dart';
 import 'package:sqlite3/common.dart' hide Row;
 import 'package:sqlite3/common.dart' as sqlite show Row;
@@ -60,20 +61,37 @@ Future<List<Transaction>> linkedRowsOf(FinanceDatabase db, String targetPk) =>
           ..orderBy([(t) => OrderingTerm.asc(t.dateCreated)]))
         .get();
 
-// Returns how much came back for `targetPk`: the sum of its linked rows' amounts, unsigned.
-// Returns how much came back for `targetPk`, unsigned, in the target's currency.
-Future<double> amountBack(FinanceDatabase db, String targetPk) async =>
-    ((await _signedBack(db, targetPks: [targetPk]))[targetPk] ?? 0).abs();
+// What the rows linked to a target add up to, signed, such as +40.00 for a refunded purchase.
+class MoneyBack {
+  const MoneyBack({required this.account, this.original, this.currency});
+  // In the currency of the target's account, at today's rate.
+  final double account;
+  // In `currency`, the target's original one, while every linked row has an original amount in it too.
+  final double? original;
+  final String? currency;
 
-// Returns the signed sum of the rows linked to each target, in the target's currency at today's
-// rate. `targetPks` limits the sums to those targets; null sums every target.
-Future<Map<String, double>> _signedBack(FinanceDatabase db,
+  // The sum in the currency that it counts in: `currency`, or the account's when that is null.
+  double get amount => original ?? account;
+}
+
+// Returns how much came back for `targetPk`, unsigned, in the currency of the target's account.
+Future<double> amountBack(FinanceDatabase db, String targetPk) async =>
+    ((await _signedBack(db, targetPks: [targetPk]))[targetPk]?.account ?? 0).abs();
+
+// Returns what the rows linked to each target add up to. `targetPks` limits the sums to those targets; null
+// sums every target.
+Future<Map<String, MoneyBack>> _signedBack(FinanceDatabase db,
     {Iterable<String>? targetPks}) async {
   List<String>? pks = targetPks?.toList();
   if (pks != null && pks.isEmpty) return {};
   Map<String, double> sums = {};
+  // The sums in the original currencies, null from the first row on that has none.
+  Map<String, double?> originals = {};
+  Map<String, String> currencies = {};
   for (QueryRow row in await db.customSelect(
     "SELECT t.linked_transaction_fk AS target, t.amount AS amount, "
+    "CASE WHEN t.original_currency = g.original_currency THEN t.original_amount END AS original, "
+    "g.original_currency AS original_currency, "
     "rw.currency AS row_currency, tw.currency AS target_currency "
     "FROM transactions t "
     "JOIN transactions g ON g.transaction_pk = t.linked_transaction_fk "
@@ -90,9 +108,31 @@ Future<Map<String, double>> _signedBack(FinanceDatabase db,
     String? from = row.readNullable<String>("row_currency");
     String? to = row.readNullable<String>("target_currency");
     double ratio = from == null || to == null ? 1 : todaysRatio(from, to);
+    double? original = row.readNullable<double>("original");
+    double? before = originals.containsKey(target) ? originals[target] : 0;
+    originals[target] = original == null || before == null ? null : before + original;
+    if (row.readNullable<String>("original_currency") case String currency) currencies[target] = currency;
     sums[target] = (sums[target] ?? 0) + row.read<double>("amount") * ratio;
   }
-  return sums.map((pk, sum) => MapEntry(pk, double.parse(sum.toStringAsFixed(9))));
+  double rounded(double sum) => double.parse(sum.toStringAsFixed(9));
+  return {
+    for (MapEntry<String, double> sum in sums.entries)
+      sum.key: MoneyBack(
+        account: rounded(sum.value),
+        original: originals[sum.key] == null ? null : rounded(originals[sum.key]!),
+        currency: originals[sum.key] == null ? null : currencies[sum.key],
+      ),
+  };
+}
+
+// Returns what hasn't come back for `target` yet, unsigned and at least 0, and its currency: the target's original one,
+// or null for the account's.
+({double amount, String? currency}) _stillOpen(Transaction target, MoneyBack? back) {
+  bool original = target.originalAmount != null && (back == null || back.original != null);
+  double open = original
+      ? target.originalAmount!.abs() - (back?.original ?? 0).abs()
+      : target.amount.abs() - (back?.account ?? 0).abs();
+  return (amount: open < 0 ? 0 : roundAmount(open, 9), currency: original ? target.originalCurrency : null);
 }
 
 // Links `row` to `target` as `type`, and copies the target's category, subcategory and budget
@@ -129,19 +169,36 @@ Future<void> unlinkTransaction(FinanceDatabase db, Transaction row) async {
 }
 
 // Returns a new transaction that gives money back for `target`, unsaved: the opposite sign, the
-// target's title, category, subcategory and budget exclusions, and the link. `amount` defaults to
-// what is still open (the target's amount less what came back, at least 0).
+// target's title, category, subcategory and budget exclusions, and the link. `amount`, in the currency of its
+// account, defaults to what is still open (the target's amount less what came back, at least 0). For a purchase in
+// another currency that is open in its currency, at the rate of the refund's day. `payment` holds both amounts of a
+// bank row.
 Future<Transaction> refundDraft(
   FinanceDatabase db,
   Transaction target, {
   double? amount,
+  TransactionCurrency? payment,
   DateTime? date,
   String? walletPk,
   TransactionLinkType type = TransactionLinkType.refund,
 }) async {
-  double open = target.amount.abs() - await amountBack(db, target.transactionPk);
-  double value = (amount ?? (open < 0 ? 0 : open)).abs();
-  return Transaction(
+  TransactionWallet? account = await db.getWalletInstanceOrNull(walletPk ?? target.walletFk);
+  double value = amount?.abs() ?? 0;
+  if (amount == null && payment == null) {
+    var open = _stillOpen(target, (await _signedBack(db, targetPks: [target.transactionPk]))[target.transactionPk]);
+    value = open.amount;
+    if (open.currency != null && open.currency != account?.currency) {
+      payment = TransactionCurrency.atRate(
+        originalAmount: open.amount,
+        originalCurrency: open.currency!,
+        rate: accountRateOn(date ?? DateTime.now(),
+                currency: open.currency!, accountCurrency: account?.currency ?? "") ??
+            currencyOfTransaction(target)!.rate,
+        decimals: account?.decimals ?? 2,
+      );
+    }
+  }
+  Transaction draft = Transaction(
     transactionPk: uuid.v4(),
     name: target.name,
     amount: target.income ? -value : value,
@@ -157,6 +214,8 @@ Future<Transaction> refundDraft(
     linkedTransactionFk: target.transactionPk,
     linkType: type,
   );
+  if (payment == null) return draft;
+  return withTransactionCurrency(draft, target.income ? payment.unsigned.negated : payment.unsigned);
 }
 
 // Creates and saves a transaction that gives money back for the transaction `targetPk` names, for
@@ -165,6 +224,7 @@ Future<String?> addAsRefund(
   FinanceDatabase db,
   String targetPk, {
   double? amount,
+  TransactionCurrency? payment,
   DateTime? date,
   String? walletPk,
   TransactionLinkType type = TransactionLinkType.refund,
@@ -172,7 +232,7 @@ Future<String?> addAsRefund(
   Transaction? target = await db.tryGetTransactionFromPk(targetPk);
   if (target == null || !canBeTarget(target)) return null;
   Transaction draft = await refundDraft(db, target,
-      amount: amount, date: date, walletPk: walletPk, type: type);
+      amount: amount, payment: payment, date: date, walletPk: walletPk, type: type);
   await db.createOrUpdateTransaction(draft);
   return draft.transactionPk;
 }
@@ -180,8 +240,9 @@ Future<String?> addAsRefund(
 // Builds a receipt of money back for several items of a purchase: one item for each of `targets`,
 // linked to it as `type`, with what has not come back for it yet. With `refund`, the transaction
 // being split, the receipt keeps its amount as the total, the items keep its goal and budgets, and the
-// part no item covers keeps its link; a refund of 0 takes the items' total. Without it the receipt is new, named `name`, dated now in the first target's account, and its
-// total follows the items.
+// part no item covers keeps its link; a refund of 0 takes the items' total. Without it the receipt is new, named `name`,
+// dated now in the first target's account, and its total follows the items. It is in the original currency of the
+// purchase when all of `targets` have one.
 Future<CompositeDraft> refundItemsDraft(
   FinanceDatabase db,
   List<Transaction> targets, {
@@ -191,12 +252,26 @@ Future<CompositeDraft> refundItemsDraft(
   List<String>? tagPks,
   List<String>? personPks,
 }) async {
-  Map<String, double> back =
-      await _amountsBack(db, targets.map((t) => t.transactionPk));
+  Map<String, MoneyBack> back =
+      await _signedBack(db, targetPks: targets.map((t) => t.transactionPk));
+  ({double amount, String? currency}) openOf(Transaction target) =>
+      _stillOpen(target, back[target.transactionPk]);
+  TransactionWallet? account = await db.getWalletInstanceOrNull((refund ?? targets.first).walletFk);
+  TransactionCurrency? currency = refund == null
+      ? currencyOfTransaction(targets.first, decimals: account?.decimals ?? 2)
+      : currencyOfTransaction(refund, decimals: account?.decimals ?? 2);
+  // Whether the items count in that currency. Otherwise they count in the account's.
+  bool inCurrency =
+      currency != null && targets.every((t) => openOf(t).currency == currency!.originalCurrency);
+  if (refund == null && !inCurrency) currency = null;
   List<CompositeItemDraft> items = [];
   for (Transaction target in targets) {
-    double open = target.amount.abs() - (back[target.transactionPk] ?? 0);
-    double value = open < 0 ? 0 : open;
+    double value = openOf(target).amount;
+    if (!inCurrency) {
+      double open = target.amount.abs() - (back[target.transactionPk]?.account ?? 0).abs();
+      value = open < 0 ? 0 : open;
+      if (currency != null && currency.rate != 0) value = roundAmount(value / currency.rate, 2);
+    }
     List<String> excluded =
         {...?target.budgetFksExclude, ...?refund?.budgetFksExclude}.toList();
     items.add(CompositeItemDraft(
@@ -221,10 +296,14 @@ Future<CompositeDraft> refundItemsDraft(
     if (refund.amount == 0) draft.total = null;
     return draft;
   }
+  DateTime now = DateTime.now();
   return CompositeDraft(
     name: name,
     walletPk: targets.first.walletFk,
-    date: DateTime.now(),
+    date: now,
+    currency: currency?.atDayRate(accountRateOn(now,
+            currency: currency.originalCurrency, accountCurrency: account?.currency ?? "") ??
+        currency.rate),
     items: items,
     newItemTagPks: [...?tagPks],
     newItemPersonPks: [...?personPks],
@@ -237,11 +316,11 @@ Future<List<LinkCandidate>> refundableItemsOf(
     FinanceDatabase db, String compositePk) async {
   List<Transaction> items =
       (await itemsOf(db, compositePk)).where(canAddRefund).toList();
-  Map<String, double> back =
-      await _amountsBack(db, items.map((t) => t.transactionPk));
+  Map<String, MoneyBack> back =
+      await _signedBack(db, targetPks: items.map((t) => t.transactionPk));
   return [
     for (Transaction t in items)
-      LinkCandidate(transaction: t, amountBack: back[t.transactionPk] ?? 0),
+      LinkCandidate(transaction: t, back: back[t.transactionPk]),
   ];
 }
 
@@ -249,12 +328,14 @@ Future<List<LinkCandidate>> refundableItemsOf(
 class LinkCandidate {
   const LinkCandidate({
     required this.transaction,
-    required this.amountBack,
+    this.back,
     this.bestMatch = false,
     this.sameAmount = false,
   });
   final Transaction transaction;
-  final double amountBack;
+  final MoneyBack? back;
+  // Unsigned, in the currency of `back`.
+  double get amountBack => back?.amount.abs() ?? 0;
   // In the row's category, as large as the row at least, within linkBestMatchDays.
   final bool bestMatch;
   final bool sameAmount;
@@ -305,21 +386,27 @@ Future<List<LinkCandidate>> linkCandidates(
       if (canBeLinkSide(t) &&
           !(row.compositeFk != null && row.compositeFk == t.compositeFk) &&
           (query.matchesAny([t.name, t.note, receiptNames[t.compositeFk]]) ||
-              t.amount.abs().toStringAsFixed(2).startsWith(query.folded)))
+              t.amount.abs().toStringAsFixed(2).startsWith(query.folded) ||
+              (t.originalAmount?.abs().toStringAsFixed(2).startsWith(query.folded) ?? false)))
         t,
   ];
-  Map<String, double> back = await _amountsBack(db, rows.map((t) => t.transactionPk));
+  Map<String, MoneyBack> back =
+      await _signedBack(db, targetPks: rows.map((t) => t.transactionPk));
   DateTime bestFrom = day.subtract(const Duration(days: linkBestMatchDays));
   List<LinkCandidate> best = [];
   List<LinkCandidate> rest = [];
   for (Transaction t in rows) {
-    bool sameAmount = (t.amount.abs() - row.amount.abs()).abs() < 0.005;
+    // Two payments in one original currency compare in it.
+    bool original = row.originalAmount != null && t.originalCurrency == row.originalCurrency;
+    double paid = (original ? t.originalAmount! : t.amount).abs();
+    double returned = (original ? row.originalAmount! : row.amount).abs();
+    bool sameAmount = (paid - returned).abs() < 0.005;
     bool isBest = t.categoryFk == row.categoryFk &&
-        t.amount.abs() >= row.amount.abs() - 0.005 &&
+        paid >= returned - 0.005 &&
         !t.dateCreated.isBefore(bestFrom);
     LinkCandidate candidate = LinkCandidate(
       transaction: t,
-      amountBack: back[t.transactionPk] ?? 0,
+      back: back[t.transactionPk],
       bestMatch: isBest,
       sameAmount: sameAmount,
     );
@@ -350,12 +437,6 @@ Future<Transaction?> suggestedLinkTarget(FinanceDatabase db, Transaction row) as
   }
   return null;
 }
-
-// Returns how much came back for each of `targetPks` that has linked rows, unsigned.
-Future<Map<String, double>> _amountsBack(
-        FinanceDatabase db, Iterable<String> targetPks) async =>
-    (await _signedBack(db, targetPks: targetPks))
-        .map((pk, sum) => MapEntry(pk, sum.abs()));
 
 // Moves the rows linked to `targetPk` to the target's new category and subcategory, after the user
 // agreed to move them along.
@@ -478,9 +559,8 @@ class AllLinks {
         countByTarget = const {},
         targets = const {};
 
-  // The signed sum of the rows linked to each target in the target's currency, such as +40.00 for a
-  // refunded purchase.
-  final Map<String, double> backByTarget;
+  // What the rows linked to each target add up to.
+  final Map<String, MoneyBack> backByTarget;
   final Map<String, int> countByTarget;
   // The targets of linked rows, by key.
   final Map<String, Transaction> targets;
@@ -499,7 +579,7 @@ Stream<AllLinks> watchAllLinks(FinanceDatabase db) {
 }
 
 Future<AllLinks> loadAllLinks(FinanceDatabase db) async {
-  Map<String, double> back = await _signedBack(db);
+  Map<String, MoneyBack> back = await _signedBack(db);
   Map<String, int> counts = {};
   for (QueryRow row in await db.customSelect(
     "SELECT linked_transaction_fk AS target, COUNT(*) AS n "

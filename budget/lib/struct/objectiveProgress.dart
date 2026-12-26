@@ -19,22 +19,26 @@ Future<bool> isObjectiveReached(
   Transaction? stillDue,
 }) async {
   if (getIsDifferenceOnlyLoan(objective)) return false;
+  String? currency = allWallets.indexedByPk[objective.walletFk]?.currency;
   double dueAmount = 0;
   if (stillDue != null &&
       objective.objectivePk ==
           (stillDue.objectiveFk ?? stillDue.objectiveLoanFk))
-    dueAmount = stillDue.amount *
-        amountRatioToPrimaryCurrencyGivenPk(allWallets, stillDue.walletFk);
+    dueAmount = stillDue.originalAmount != null && stillDue.originalCurrency == currency
+        ? stillDue.originalAmount! * amountRatioToPrimaryCurrency(allWallets, currency)
+        : stillDue.amount *
+            amountRatioToPrimaryCurrencyGivenPk(allWallets, stillDue.walletFk);
   double total = dueAmount +
       await database.getTotalTowardsObjective(
-          allWallets, objective.objectivePk, objective.type);
+          allWallets, objective.objectivePk, objective.type,
+          objectiveCurrency: currency);
   double amount = objectiveAmountToPrimaryCurrency(allWallets, objective);
   double done;
   if (objective.type == ObjectiveType.loan) {
     // Transactions of the opposite direction are what was lent or borrowed. The rest pays it back.
     double lent = await database.getTotalTowardsObjective(
         allWallets, objective.objectivePk, objective.type,
-        income: !objective.income);
+        income: !objective.income, objectiveCurrency: currency);
     if (stillDue?.income == !objective.income) lent += dueAmount;
     amount += lent * (objective.income ? -1 : 1);
     done = (total - lent) * (objective.income ? 1 : -1);

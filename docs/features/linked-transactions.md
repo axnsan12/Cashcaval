@@ -131,7 +131,10 @@ On the add page in edit mode, for a transaction that has linked rows, a card und
 - Title "Refunds and Returns".
 - One row per linked transaction: kind icon, kind and date ("Refund · Apr 3"), account if it differs,
   the amount in green. A tap opens that transaction.
-- A summary line: "Paid 120.00 · back 40.00 · net 80.00".
+- A summary line: "Paid 120.00 · back 40.00 · net 80.00". A purchase in another currency counts in it while
+  everything that came back is in it too, and the line "Exchange difference −lei0.87" follows
+  ([transaction-currency.md](transaction-currency.md#56-other-features)). Otherwise it counts in the currency of the
+  purchase's account.
 - When the linked amounts exceed the purchase: an amber line "More came back than was paid".
 - Button "Add Refund". It opens the add page for a new income transaction with:
   - the amount still open (purchase minus what came back, at least 0), editable;

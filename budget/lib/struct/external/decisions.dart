@@ -430,14 +430,16 @@ Future<bool> useBankAmount(FinanceDatabase db, String externalTransactionPk) asy
   Transaction? t = await db.tryGetTransactionFromPk(link.ref.transactionPk!);
   if (t == null) return false;
   Transaction? leg = await _mirroredLeg(db, t);
+  Transaction changed = await _withBankAmount(db, t, x);
   await db.createOrUpdateTransaction(
-    (await _withBankAmount(db, t, x)).copyWith(dateTimeModified: Value(DateTime.now())),
+    changed.copyWith(dateTimeModified: Value(DateTime.now())),
     originalTransaction: t,
   );
   if (leg != null) {
+    // The leg in the original currency holds what the bank says was paid there.
+    double amount = t.originalAmount != null ? -changed.originalAmount! : -x.amount!;
     await db.createOrUpdateTransaction(
-      leg.copyWith(
-          amount: -x.amount!, income: x.amount! < 0, dateTimeModified: Value(DateTime.now())),
+      leg.copyWith(amount: amount, income: amount > 0, dateTimeModified: Value(DateTime.now())),
       originalTransaction: leg,
     );
   }
@@ -477,13 +479,14 @@ Future<Transaction> _withBankAmount(FinanceDatabase db, Transaction t, ExternalT
   );
 }
 
-// Returns the other leg of a transfer when it has the same amount in the same currency, so it has to follow a
-// change. Null for one that a bank row of its own accounts for, and for a transaction that is no transfer.
+// Returns the other leg of a transfer when it has the same amount in the same currency, or the leg's original amount,
+// so it has to follow a change. Null for one that a bank row of its own accounts for, and for a transaction that is
+// no transfer.
 Future<Transaction?> _mirroredLeg(FinanceDatabase db, Transaction t) async {
   Transaction? leg =
       t.categoryFk == "0" ? await db.getCloselyRelatedBalanceCorrectionTransaction(t) : null;
-  if (leg == null || (leg.amount + t.amount).abs() >= 0.005) return null;
-  String? currency = (await db.getWalletInstanceOrNull(t.walletFk))?.currency;
+  if (leg == null || (leg.amount + (t.originalAmount ?? t.amount)).abs() >= 0.005) return null;
+  String? currency = t.originalCurrency ?? (await db.getWalletInstanceOrNull(t.walletFk))?.currency;
   if (currency != (await db.getWalletInstanceOrNull(leg.walletFk))?.currency) return null;
   return (await linkedEntryKeys(db)).contains(entryKey(entryRefOf(leg))) ? null : leg;
 }
@@ -682,36 +685,46 @@ Future<(String, String)> _writeTransfer(
   required DateTime date,
   required String title,
   String note = "",
+  TransactionCurrency? sourceCurrency,
+  TransactionCurrency? destinationCurrency,
 }) async {
+  Transaction withCurrency(Transaction leg, TransactionCurrency? currency) =>
+      currency == null ? leg : withTransactionCurrency(leg, currency);
   String destinationPk = await _insertTransaction(
     db,
-    Transaction(
-      transactionPk: "-1",
-      name: title,
-      amount: destinationAmount,
-      note: note,
-      categoryFk: "0",
-      walletFk: destinationWalletPk,
-      dateCreated: date.add(const Duration(seconds: 1)),
-      income: destinationAmount > 0,
-      paid: true,
-      skipPaid: false,
+    withCurrency(
+      Transaction(
+        transactionPk: "-1",
+        name: title,
+        amount: destinationAmount,
+        note: note,
+        categoryFk: "0",
+        walletFk: destinationWalletPk,
+        dateCreated: date.add(const Duration(seconds: 1)),
+        income: destinationAmount > 0,
+        paid: true,
+        skipPaid: false,
+      ),
+      destinationCurrency,
     ),
   );
   String sourcePk = await _insertTransaction(
     db,
-    Transaction(
-      transactionPk: "-1",
-      pairedTransactionFk: destinationPk,
-      name: title,
-      amount: sourceAmount,
-      note: note,
-      categoryFk: "0",
-      walletFk: sourceWalletPk,
-      dateCreated: date,
-      income: sourceAmount > 0,
-      paid: true,
-      skipPaid: false,
+    withCurrency(
+      Transaction(
+        transactionPk: "-1",
+        pairedTransactionFk: destinationPk,
+        name: title,
+        amount: sourceAmount,
+        note: note,
+        categoryFk: "0",
+        walletFk: sourceWalletPk,
+        dateCreated: date,
+        income: sourceAmount > 0,
+        paid: true,
+        skipPaid: false,
+      ),
+      sourceCurrency,
     ),
   );
   return (sourcePk, destinationPk);
@@ -749,16 +762,20 @@ Future<(String, String)?> createTransferAndLink(
 // Records a bank row as a transfer between this account and another Cashcaval account ("Transfer to or
 // from another account…"), with the bank's amount, date and note. The bank row links to the leg in
 // this account. Returns that leg's key. A transfer across currencies converts the other leg with
-// `otherAmount`, signed for the other account; without it the other leg mirrors the bank amount.
+// `otherAmount`, signed for the other account; without it the other leg mirrors the bank amount. A bank row that names
+// an amount in the other account's currency, such as a cash withdrawal abroad, gives the other leg that amount.
 Future<String?> transferWithWallet(FinanceDatabase db, String externalTransactionPk,
     {required String otherWalletPk, String? title, double? otherAmount}) async {
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);
   ExternalAccount? account = await db.externalAccountsDao.getAccount(x.externalAccountFk);
   if (account == null || otherWalletPk == account.walletFk) return null;
-  double? amount = await worthOf(db, x, account);
+  TransactionCurrency? payment = await paymentOf(db, x, account);
+  TransactionWallet? otherWallet = await db.getWalletInstanceOrNull(otherWalletPk);
+  if (payment?.originalCurrency != otherWallet?.currency) payment = null;
+  double? amount = payment?.accountAmount ?? await worthOf(db, x, account);
   if (amount == null) return null;
   bool incoming = amount > 0;
-  double other = otherAmount ?? -amount;
+  double other = payment != null ? -payment.originalAmount : otherAmount ?? -amount;
   String name = title ?? (x.displayName ?? x.counterparty ?? "").trim();
   DateTime date = paymentTimeOf(x);
   (String, String) legs = await _writeTransfer(
@@ -770,6 +787,8 @@ Future<String?> transferWithWallet(FinanceDatabase db, String externalTransactio
     date: date,
     title: name,
     note: x.note ?? "",
+    sourceCurrency: incoming ? null : payment,
+    destinationCurrency: incoming ? payment : null,
   );
   String here = incoming ? legs.$2 : legs.$1;
   await recordCreated(db, externalTransactionPk, CashcavalEntryRef(transactionPk: here));
@@ -800,10 +819,15 @@ Future<String?> addRefundAndLink(FinanceDatabase db, String externalTransactionP
     {TransactionLinkType type = TransactionLinkType.refund}) async {
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);
   ExternalAccount? account = await db.externalAccountsDao.getAccount(x.externalAccountFk);
+  TransactionCurrency? payment = account == null ? null : await paymentOf(db, x, account);
   double? amount = account == null ? null : await worthOf(db, x, account);
   if (account == null || amount == null) return null;
   String? pk = await addAsRefund(db, targetPk,
-      amount: amount.abs(), date: x.eventDate, walletPk: account.walletFk, type: type);
+      amount: amount.abs(),
+      payment: payment,
+      date: x.eventDate,
+      walletPk: account.walletFk,
+      type: type);
   if (pk == null) return null;
   await recordCreated(db, externalTransactionPk, CashcavalEntryRef(transactionPk: pk));
   return pk;

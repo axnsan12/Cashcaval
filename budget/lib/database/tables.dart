@@ -2,6 +2,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/homePage/homePageLineGraph.dart';
 import 'package:budget/pages/objectivesListPage.dart';
 import 'package:budget/pages/transactionFilters.dart';
+import 'package:budget/struct/balanceTransfer.dart' show followingLeg;
 import 'package:budget/struct/budgetHistoryStorage.dart' show deleteSpansOfBudget;
 import 'package:budget/struct/bulkEdit.dart';
 import 'package:budget/struct/calendarGrid.dart';
@@ -6818,8 +6819,12 @@ class FinanceDatabase extends _$FinanceDatabase {
       AllWallets allWallets, Objective objective) {
     List<Stream<double?>> mergedStreams = [];
     for (TransactionWallet wallet in allWallets.list) {
-      final totalAmt =
-          transactions.amount.sum(filter: transactions.paid.equals(true));
+      // Cashcaval: a payment in the currency of the loan counts what was paid.
+      final totalAmt = amountTowardObjective(
+        transactions,
+        objectiveCurrency: allWallets.indexedByPk[objective.walletFk]?.currency,
+        accountCurrency: wallet.currency,
+      ).sum(filter: transactions.paid.equals(true));
       JoinedSelectStatement<$TransactionsTable, Transaction> query;
 
       query = selectOnly(transactions)
@@ -6841,8 +6846,11 @@ class FinanceDatabase extends _$FinanceDatabase {
       AllWallets allWallets, Objective objective) {
     List<Stream<double?>> mergedStreams = [];
     for (TransactionWallet wallet in allWallets.list) {
-      final totalAmt =
-          transactions.amount.sum(filter: transactions.paid.equals(true));
+      final totalAmt = amountTowardObjective(
+        transactions,
+        objectiveCurrency: allWallets.indexedByPk[objective.walletFk]?.currency,
+        accountCurrency: wallet.currency,
+      ).sum(filter: transactions.paid.equals(true));
       JoinedSelectStatement<$TransactionsTable, Transaction> query;
 
       query = selectOnly(transactions)
@@ -6862,14 +6870,17 @@ class FinanceDatabase extends _$FinanceDatabase {
   }
 
   // Returns the paid total of a goal or loan in the primary currency. With `income`, only counts the
-  // transactions of that direction.
+  // transactions of that direction. Payments in `objectiveCurrency`, the one of its account, count what was paid.
   Future<double> getTotalTowardsObjective(AllWallets allWallets,
       String objectivePk, ObjectiveType objectiveType,
-      {bool? income}) async {
+      {bool? income, String? objectiveCurrency}) async {
     double totalAmount = 0;
     for (TransactionWallet wallet in allWallets.list) {
-      final totalAmt =
-          transactions.amount.sum(filter: transactions.paid.equals(true));
+      final totalAmt = amountTowardObjective(
+        transactions,
+        objectiveCurrency: objectiveCurrency,
+        accountCurrency: wallet.currency,
+      ).sum(filter: transactions.paid.equals(true));
       JoinedSelectStatement<$TransactionsTable, Transaction> query;
 
       query = selectOnly(transactions)
@@ -9113,30 +9124,14 @@ class FinanceDatabase extends _$FinanceDatabase {
   }) async {
     String? editedCurrency =
         allWallets.indexedByPk[originalBalanceCorrection.walletFk]?.currency;
-    String? otherCurrency =
-        allWallets.indexedByPk[closeBalanceCorrection.walletFk]?.currency;
-    double? scaledAmount;
-    if (editedLegBefore != null &&
-        editedLegBefore.amount != 0 &&
-        editedCurrency != otherCurrency) {
-      scaledAmount = closeBalanceCorrection.amount.abs() *
-          (originalBalanceCorrection.amount.abs() /
-              editedLegBefore.amount.abs()) *
-          (closeBalanceCorrection.income ? 1 : -1);
-    }
-    closeBalanceCorrection = originalBalanceCorrection.copyWith(
-      // Don't change the paired transactionFk either
-      pairedTransactionFk: Value(closeBalanceCorrection.pairedTransactionFk),
-      transactionPk: closeBalanceCorrection.transactionPk,
-      walletFk: closeBalanceCorrection.walletFk,
-      name: closeBalanceCorrection.name,
-      note: closeBalanceCorrection.note,
-      income: closeBalanceCorrection.income,
-      objectiveFk: Value(closeBalanceCorrection.objectiveFk),
-      objectiveLoanFk: Value(closeBalanceCorrection.objectiveLoanFk),
-      amount: scaledAmount ??
-          originalBalanceCorrection.amount.abs() *
-          double.parse(
+    // Cashcaval: across two currencies, the other side keeps its rate or the amount that it was entered with.
+    closeBalanceCorrection = followingLeg(
+      edited: originalBalanceCorrection,
+      before: editedLegBefore,
+      other: closeBalanceCorrection,
+      editedCurrency: editedCurrency,
+      otherAccount: allWallets.indexedByPk[closeBalanceCorrection.walletFk],
+      ratio: () => double.parse(
             (closeBalanceCorrection.income
                     ? getAmountRatioWalletTransferTo(
                         allWallets,

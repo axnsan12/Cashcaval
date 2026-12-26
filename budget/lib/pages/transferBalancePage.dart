@@ -7,7 +7,9 @@ import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/exchangeRatesPage.dart';
 import 'package:budget/struct/balanceTransfer.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/exchangeRateHistory.dart' show loadMissingRatesOn;
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -90,37 +92,63 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
       Provider.of<AllWallets>(context, listen: false)
           .indexedByPk[appStateSettings["selectedWalletPk"]];
   late TransactionWallet? destination = widget.initialWalletTo;
-  late double amount = (widget.initialAmount ?? 0).abs();
+  // What the user typed. A rate entered for this transfer only is dropped when either account changes.
+  late TransferAmounts typed = TransferAmounts(
+    source: (widget.initialAmount ?? 0) == 0 ? null : widget.initialAmount!.abs(),
+    typedRate: widget.initialWalletTo != null &&
+            widget.initialWalletTo?.currency != source?.currency
+        ? widget.initialRate
+        : null,
+  );
   late bool sourceReceives = widget.initialIsNegative ?? false;
-  // A rate entered for this transfer only. It is dropped when either account
-  // changes.
-  late double? customRate = widget.initialWalletTo != null &&
-          widget.initialWalletTo?.currency != source?.currency
-      ? widget.initialRate
-      : null;
   late DateTime selectedDate = widget.initialDate ?? DateTime.now();
   late String title = widget.initialTitle ?? "";
 
   @override
   void initState() {
     super.initState();
-    if (amount == 0) {
+    if (typed.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) selectSourceAmount();
       });
     }
+    fetchRateOfItsDay();
   }
 
-  double? get rate {
+  // The rate of the transfer's day, or null when none is known.
+  double? get knownRate {
+    String? from = source?.currency;
+    String? to = destination?.currency;
     if (destination == null) return null;
-    return customRate ??
-        defaultTransferRate(source?.currency, destination?.currency);
+    if (from == null || to == null || from == to) return defaultTransferRate(from, to);
+    return accountRateOn(selectedDate, currency: from, accountCurrency: to) ??
+        defaultTransferRate(from, to);
   }
 
-  double get destinationAmountAbs {
-    double? currentRate = rate;
-    if (currentRate == null) return 0;
-    return roundToDecimals(amount * currentRate, destination?.decimals ?? 2);
+  double? get rate => destination == null ? null : typed.rate(knownRate);
+
+  double get sourceAmountAbs => typed.sourceAmount(knownRate, source?.decimals ?? 2);
+  double get destinationAmountAbs =>
+      typed.destinationAmount(knownRate, destination?.decimals ?? 2);
+
+  // The two amounts of the side that follows the typed one, or null for a side that the user typed.
+  TransactionCurrency? currencyOf({required bool ofSource}) =>
+      source == null || destination == null
+          ? null
+          : typed.currencyOf(
+              ofSource: ofSource,
+              knownRate: knownRate,
+              from: source!,
+              to: destination!,
+              sourceReceives: sourceReceives,
+            );
+
+  // Downloads the rate of the transfer's day when it isn't cached.
+  Future<void> fetchRateOfItsDay() async {
+    String? from = source?.currency;
+    String? to = destination?.currency;
+    if (from == null || to == null || from == to) return;
+    if (await loadMissingRatesOn(database, selectedDate, {from, to}) && mounted) setState(() {});
   }
 
   Future<void> selectSourceAmount() async {
@@ -133,7 +161,7 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
         underTitleSpace: false,
         child: SelectAmount(
           padding: EdgeInsetsDirectional.symmetric(horizontal: 18),
-          amountPassed: amount == 0 ? "" : amount.toString(),
+          amountPassed: sourceAmountAbs == 0 ? "" : sourceAmountAbs.toString(),
           allowZero: true,
           enableWalletPicker: true,
           selectedWalletPk: source?.walletPk,
@@ -142,12 +170,14 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
             setState(() {
               source = Provider.of<AllWallets>(context, listen: false)
                   .indexedByPk[walletPk];
-              customRate = null;
+              typed = typed.withoutRate();
             });
+            fetchRateOfItsDay();
           },
           setSelectedAmount: (value, _) {
+            if (value.abs() == sourceAmountAbs) return;
             setState(() {
-              amount = value.abs();
+              typed = typed.withSource(value.abs());
             });
           },
           onClear: () => popRoute(context),
@@ -179,18 +209,8 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
       ),
     );
     if (result is! num || result == 0) return;
-    double destinationValue = result.abs().toDouble();
     setState(() {
-      if (amount == 0) {
-        // Without a source amount, the known rate gives one.
-        double? currentRate = rate;
-        if (currentRate != null && currentRate != 0)
-          amount = roundToDecimals(
-              destinationValue / currentRate, source?.decimals ?? 2);
-      } else {
-        // The destination amount sets this transfer's rate.
-        customRate = destinationValue / amount;
-      }
+      typed = typed.withDestination(result.abs().toDouble());
     });
   }
 
@@ -221,7 +241,7 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
     );
     if (result is! num || result <= 0) return;
     setState(() {
-      customRate = result.toDouble();
+      typed = typed.withRate(result.toDouble());
     });
   }
 
@@ -234,8 +254,9 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
     if (result == null) return;
     setState(() {
       source = result;
-      customRate = null;
+      typed = typed.withoutRate();
     });
+    fetchRateOfItsDay();
   }
 
   Future<void> selectDestination() async {
@@ -247,8 +268,9 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
     if (result == null) return;
     setState(() {
       destination = result;
-      customRate = null;
+      typed = typed.withoutRate();
     });
+    fetchRateOfItsDay();
   }
 
   void openInfo() {
@@ -289,7 +311,7 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
       );
       return;
     }
-    if (amount == 0) {
+    if (typed.isEmpty) {
       await selectSourceAmount();
       return;
     }
@@ -299,11 +321,9 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
       return;
     }
 
-    BalanceTransferLegs legs = buildBalanceTransferLegs(
-      amount: amount,
-      rate: currentRate,
-      sourceReceives: sourceReceives,
-      destinationDecimals: destination.decimals,
+    BalanceTransferLegs legs = BalanceTransferLegs(
+      sourceAmount: sourceReceives ? sourceAmountAbs : -sourceAmountAbs,
+      destinationAmount: sourceReceives ? -destinationAmountAbs : destinationAmountAbs,
     );
     String transferString =
         source.name + (sourceReceives ? " ← " : " → ") + destination.name;
@@ -323,6 +343,8 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
           ? trimmedTitle
           : defaultTitle(destination, !legs.sourceSends),
       objectiveLoanPk: widget.initialObjectiveLoanPk,
+      sourceCurrency: currencyOf(ofSource: true),
+      destinationCurrency: currencyOf(ofSource: false),
     );
     openSnackbar(
       SnackbarMessage(
@@ -380,14 +402,15 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
               ? SizedBox.shrink()
               : TransferAccountCard(
                   wallet: source!,
-                  signedAmount: sourceReceives ? amount : -amount,
+                  signedAmount: sourceReceives ? sourceAmountAbs : -sourceAmountAbs,
+                  estimated: currencyOf(ofSource: true) != null,
                   onTap: selectSource,
                   onAmountTap: selectSourceAmount,
-                  onClear: amount == 0
+                  onClear: typed.isEmpty
                       ? null
                       : () {
                           setState(() {
-                            amount = 0;
+                            typed = const TransferAmounts();
                           });
                         },
                 ),
@@ -479,6 +502,7 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
                     signedAmount: sourceReceives
                         ? -destinationAmountAbs
                         : destinationAmountAbs,
+                    estimated: currencyOf(ofSource: false) != null,
                     onTap: selectDestination,
                     onAmountTap: selectDestinationAmount,
                   ),
@@ -496,8 +520,11 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
             initialSelectedTime: TimeOfDay(
                 hour: selectedDate.hour, minute: selectedDate.minute),
             setSelectedDate: (date) {
-              selectedDate = date.copyWith(
-                  hour: selectedDate.hour, minute: selectedDate.minute);
+              setState(() {
+                selectedDate = date.copyWith(
+                    hour: selectedDate.hour, minute: selectedDate.minute);
+              });
+              fetchRateOfItsDay();
             },
             setSelectedTime: (time) {
               selectedDate =
@@ -552,12 +579,15 @@ class TransferAccountCard extends StatelessWidget {
     required this.signedAmount,
     required this.onTap,
     required this.onAmountTap,
+    this.estimated = false,
     this.onClear,
     super.key,
   });
   final TransactionWallet wallet;
   // The amount this account gets: negative when it sends.
   final double signedAmount;
+  // Whether the amount follows the other side at a rate, so the bank's amount can replace it.
+  final bool estimated;
   final VoidCallback onTap;
   final VoidCallback onAmountTap;
   final VoidCallback? onClear;
@@ -681,7 +711,7 @@ class TransferAccountCard extends StatelessWidget {
                             applyTextScaling: true,
                           ),
                         TextFont(
-                          text: money(signedAmount.abs()),
+                          text: (estimated && !isZero ? "≈ " : "") + money(signedAmount.abs()),
                           fontSize: 24,
                           fontWeight: FontWeight.bold,
                           textColor: amountColor,

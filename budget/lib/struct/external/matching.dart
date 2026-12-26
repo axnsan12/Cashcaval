@@ -202,11 +202,25 @@ class MatchPastDebit {
     required this.eventDate,
     required this.amount,
     required this.entryKey,
+    this.originalAmount,
+    this.originalCurrency,
   });
   final String merchantKey;
   final DateTime eventDate;
   final double amount;
   final String entryKey;
+  // What was paid, when a source names it, and its lower-case currency.
+  final double? originalAmount;
+  final String? originalCurrency;
+
+  // The size of the debit and of a credit in one currency: the original one when both have the same, else the account's.
+  // Null when they don't compare.
+  (double, double)? comparedWith(MatchExternal credit) {
+    if (originalAmount != null && credit.originalAmount != null && originalCurrency == credit.originalCurrency) {
+      return (originalAmount!.abs(), credit.originalAmount!.abs());
+    }
+    return credit.amount == null ? null : (amount.abs(), credit.amount!.abs());
+  }
 }
 
 // A payment that the user's decision links to a transaction which it can let go of, for the pairs of a
@@ -972,9 +986,13 @@ class _Engine {
     );
   }
 
-  int _comparePastDebits(MatchPastDebit a, MatchPastDebit b, double credit) {
-    bool exactA = equal(a.amount, -credit);
-    if (exactA != equal(b.amount, -credit)) return exactA ? -1 : 1;
+  int _comparePastDebits(MatchPastDebit a, MatchPastDebit b, MatchExternal credit) {
+    bool exact(MatchPastDebit d) => switch (d.comparedWith(credit)) {
+          (double paid, double back) => equal(paid, back),
+          null => false,
+        };
+    bool exactA = exact(a);
+    if (exactA != exact(b)) return exactA ? -1 : 1;
     int byDate = b.eventDate.compareTo(a.eventDate);
     return byDate != 0 ? byDate : a.entryKey.compareTo(b.entryKey);
   }
@@ -984,13 +1002,16 @@ class _Engine {
   void refundPass() {
     if (!input.refundsEnabled) return;
     for (MatchExternal x in externals) {
-      if (done(x) || (x.amount ?? 0) <= 0 || (x.merchantKey ?? "").isEmpty || x.fromPerson) continue;
+      if (done(x) || (x.amount ?? x.originalAmount ?? 0) <= 0 || (x.merchantKey ?? "").isEmpty || x.fromPerson) {
+        continue;
+      }
       MatchPastDebit? debit;
       for (MatchPastDebit d in input.pastDebits) {
         int gap = dayGap(d.eventDate, x.eventDate);
         if (d.merchantKey != x.merchantKey || gap < 0 || gap > refundDays) continue;
-        if (d.amount.abs() + unit < x.amount! || x.rejected.contains(d.entryKey)) continue;
-        if (debit == null || _comparePastDebits(d, debit, x.amount!) < 0) debit = d;
+        (double, double)? sizes = d.comparedWith(x);
+        if (sizes == null || sizes.$1 + unit < sizes.$2 || x.rejected.contains(d.entryKey)) continue;
+        if (debit == null || _comparePastDebits(d, debit, x) < 0) debit = d;
       }
       if (debit == null) continue;
       results[x.pk] = MatchOutcome(

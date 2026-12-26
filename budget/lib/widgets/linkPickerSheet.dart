@@ -548,8 +548,8 @@ class _CandidateRow extends StatelessWidget {
                               convertToMoney(
                                 wallets,
                                 candidate.amountBack,
-                                currencyKey: account?.currency,
-                                decimals: account?.decimals,
+                                currencyKey: candidate.back?.currency ?? account?.currency,
+                                decimals: candidate.back?.currency == null ? account?.decimals : 2,
                               ),
                             ],
                           ),

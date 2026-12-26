@@ -1,6 +1,6 @@
 # Transactions in another currency
 
-Status: design, not built. Mockups:
+Status: built. Mockups:
 [mockups/transaction-currency.html](mockups/transaction-currency.html), screens TC-01 to TC-14, TC-16 and TC-17.
 
 Paths are relative to `budget/lib/` unless they start with `docs/` or `test/`. Banks, merchants, rates and
@@ -261,6 +261,9 @@ Schema 1015 adds the three columns with `_addColumnOnce` and fills in nothing.
 - Settling and the repair leave the modification time alone, because every device does them by itself. Two devices write
   the same values, and a change that the user made on another device wins over them. The match run after the merge then
   settles the payment again.
+- When one device unlinks a bank row and another one edits an item of the same receipt before it has seen that, the edit
+  wins and the receipt keeps the bank's amount without a linked row. Nothing turns it back into an estimate, because
+  the payments of a removed external account are in the same state and keep what the bank booked.
 
 ### 4.4 Backups, CSV, links and Cashew
 
@@ -387,21 +390,26 @@ often, and the soft rules less. It comes before the text parsers.
 
 - **Transfers.** The side that the user typed is an ordinary amount. The other side, when the rate worked it out, gets
   the typed side as its original amount, with `dayRate`, or `userRate` when the user typed the transfer's rate. A
-  side that the user typed as well is an ordinary amount too. A transfer has no third currency. A fee on it is an exact
+  side that the user typed as well is an ordinary amount too. The rate is the one of the transfer's day. A transfer has
+  no third currency. A bank row that names what was paid out, such as a cash withdrawal abroad, becomes a transfer to
+  an account in that currency without asking for the other amount. A fee on a transfer is an exact
   item (§5.3, rule 5).
-- **The typed side is saved as typed.** In 7.2.0, 500.00 RON typed on the receiving side of a transfer from EUR becomes
-  499.98, because the page works it out again from the rounded 100.60 EUR.
-- **Editing one side** works an estimate on the other side out again. A final one scales with it, as today.
+- **The typed side is saved as typed.** 500.00 RON typed on the receiving side of a transfer from EUR stay 500.00, and
+  the other side is the one that is rounded, to 100.60 EUR.
+- **Editing one side** works an estimate on the other side out again. A final one scales with it. When only the side
+  with the original amount changes in the account's currency, the other side stays.
 - **Refunds.** A refund starts with the currency of its purchase. What came back, and whether anything is left, is
-  counted in the original currency when both have the same one, else in the account's. The difference in RON stays in the
+  counted in the original currency when both have the same one, else in the account's. A bank row that is suggested as a
+  refund compares with its purchase in the same way. The difference in RON stays in the
   totals: it is money that the user lost or won.
 - **Repeating payments.** Each occurrence is worked out when it is added, and again when it is paid. Matching a
   bank row to a pending entry uses rule 1 of §5.4 first. Mark Paid settles it.
 - **Receipt scan.** The AI scan already returns the receipt's currency. When it isn't the account's, the composite takes
   it as its original currency, and the card "Receipt in EUR, account in RON" goes, with its option to scale the
   items. An amount in RON that the user typed becomes the amount charged.
-- **Loans.** A one-time loan of 50.00 EUR is owed in EUR. The document of the loans says how lists and repayments
-  show it.
+- **Goals and loans** in the original currency count what was paid (§5.2), on their cards, on the total of the Loans page
+  and when a payment decides whether they are reached. A one-time loan of 50.00 EUR is entered and shown like any other
+  payment in EUR.
 
 ## 6. Worked examples
 
@@ -512,17 +520,12 @@ Decided within the design, because they follow from what exists:
 - Splitting the difference between estimate and settlement out as a category of its own.
 - Working out what earlier transactions were in their own currency without a bank row that says so.
 
-## 10. Parts
+## 10. Code and tests
 
-Each part is a pull request that leaves `main` ready to release. TC2 needs TC1, and the others need TC2.
-
-| Part | Contents | Code it touches |
+| Part | Code | Tests |
 |---|---|---|
-| TC1 Schema and showing | The columns, the writer and its invariants, sync, CSV, Export to Cashew, totals in the original currency. Rows and pages show the original amount, for statement rates too | `database/tables.dart` (columns, migration), `database/datedRatesSql.dart`, `struct/transactionCurrency.dart` (new), `struct/currencyFunctions.dart`, `struct/syncRegistry.dart`, `struct/sharedSync.dart`, `widgets/transactionEntry/transactionEntryAmount.dart` |
-| TC2 Entering | The pad, the picker, the add and edit page, the sheet, repeats, copies, moving to another account, the amount filter, app links | `pages/addTransactionPage.dart`, `widgets/selectAmount.dart`, `widgets/currencyPicker.dart`, `widgets/transactionExchangeRate.dart`, `struct/upcomingTransactionsFunctions.dart`, `pages/transactionFilters.dart`, `database/tables.dart` (`moveWalletTransactions`, the amount filter) |
-| TC3 The bank | Settlement, matching, merging, Add, Add directly, the cards, `instructed_amount`, the balance check | `struct/external/` (`statementRates.dart`, `decisions.dart`, `matching.dart`, `merge.dart`, `reconcile.dart`, `enableBanking/psd2Rows.dart`), `pages/external/` |
-| TC4 Receipts | Composites in another currency, the split of the bank's amount, the receipt scan | `struct/compositeTransactions.dart`, `pages/compositeTransactionPage.dart`, `pages/receiptReviewPage.dart` |
-| TC5 Transfers, refunds, goals and loans | The estimated side of a transfer, refunds in the purchase's currency, goals and loans that count original amounts | `pages/transferBalancePage.dart`, `struct/transactionLinks.dart`, `struct/loansPage.dart`, `struct/objectiveProgress.dart`, `database/tables.dart` (`updateCloselyRelatedBalanceTransfer`) |
-
-Until TC4, a transaction with an original amount can't be split into items, and a receipt in another currency works as
-it does today. Until TC5, both sides of a transfer stay ordinary amounts.
+| TC1 Columns and showing | `struct/transactionCurrency.dart` (the writer and the repair), `database/datedRatesSql.dart`, `struct/currencyFunctions.dart`, `struct/syncRegistry.dart`, `widgets/transactionEntry/transactionEntryAmount.dart`, `widgets/totalConversionSheet.dart` | `test/transaction_currency_test.dart`, `test/dated_rates_sql_test.dart`, `test/shared_sync_test.dart`, `test/migration_test.dart` |
+| TC2 Entering | `pages/addTransactionPage.dart`, `widgets/selectAmount.dart`, `widgets/selectCurrencySheet.dart`, `widgets/paymentRateSheet.dart`, `struct/bulkEdit.dart`, `struct/upcomingTransactionsFunctions.dart`, `struct/appLinkRoutes.dart` | `test/payment_currency_page_test.dart`, `test/payment_currency_edits_test.dart` |
+| TC3 The bank | `struct/external/settlement.dart` (§5.3), `matching.dart`, `matchRunner.dart`, `merge.dart`, `decisions.dart` and `enableBanking/psd2Rows.dart` beside it, `widgets/externalMatchCard.dart`, `pages/external/reviewQueuePage.dart` | `test/external_settlement_test.dart`, `test/external_settlement_page_test.dart`, `test/external_settlement_sync_test.dart`, `test/cancelled_pairs_currency_test.dart`, `test/psd2_rows_test.dart` |
+| TC4 Receipts | `struct/compositeCurrency.dart` (the split), `struct/compositeTransactions.dart`, `pages/compositeTransactionPage.dart`, `struct/receiptScan.dart`, `pages/receiptReviewPage.dart` | `test/composite_currency_test.dart`, `test/composite_currency_page_test.dart`, `test/receipt_scan_flow_test.dart` |
+| TC5 Transfers, refunds, goals and loans | `struct/balanceTransfer.dart` (`TransferAmounts`, `followingLeg`), `pages/transferBalancePage.dart`, `struct/transactionLinks.dart` (`MoneyBack`), `widgets/transactionLinksSection.dart`, `database/datedRatesSql.dart` (`amountTowardObjective`), `struct/loansPage.dart` | `test/transfer_currency_test.dart`, `test/refund_currency_test.dart` |
