@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.9"
+# dependencies = ["cryptography"]
+# ///
 """Decrypts a Cashcaval diagnostics file (.ccdg) into a folder.
 
-    python scripts/decrypt_diagnostics.py <envelope.ccdg> <private-key.pem> <output-folder>
+    uv run scripts/decrypt_diagnostics.py <envelope.ccdg> <private-key.pem> <output-folder>
 
 The envelope format is in docs/diagnostics.md. The private key is the developers' X25519 key
 (PKCS#8 PEM). The output folder receives the files of the bundle: report.json and the files that
 explain the failure, such as the decrypted statement. They hold real personal data: keep them on an
 encrypted disk and delete them when the investigation ends.
 
-Needs the `cryptography` package. With uv:
-
-    uv run --default-index https://registry.skygate.cc/pypi/simple/ --with cryptography \
-        python scripts/decrypt_diagnostics.py <envelope.ccdg> <private-key.pem> <output-folder>
+uv installs the `cryptography` package that the script block above lists. To run the script with
+plain Python, install that package first.
 """
 
 import argparse

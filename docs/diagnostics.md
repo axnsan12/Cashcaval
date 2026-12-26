@@ -107,10 +107,11 @@ which key a file needs.
 ## 5. Decrypting
 
 `scripts/decrypt_diagnostics.py` takes the envelope, the private key (PKCS#8 PEM) and an output
-folder, and unpacks the zip into it. It needs Python 3 and the `cryptography` package:
+folder, and unpacks the zip into it. It lists its one dependency, the `cryptography` package, in a
+[PEP 723](https://peps.python.org/pep-0723/) block, so `uv run` installs it:
 
 ```
-uv run --default-index https://registry.skygate.cc/pypi/simple/ --with cryptography scripts/decrypt_diagnostics.py <envelope.ccdg> <private-key.pem> <output-folder>
+uv run scripts/decrypt_diagnostics.py <envelope.ccdg> <private-key.pem> <output-folder>
 ```
 
 It refuses an envelope whose key ID does not match the key and an archive entry that would write
