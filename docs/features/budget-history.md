@@ -299,6 +299,7 @@ with a delete log.
 | Delete a category | Its transactions are deleted, so past totals drop. A limit for it in a span is ignored |
 | Merge a category into another | Every span changes with the budget, by its own values: the lists of categories name the other one, and the limits add up. A past period goes on counting what it counted. A merge is no edit of the budget, so no span begins |
 | Delete an account | Its transactions are deleted. A period in its currency falls back to the primary currency, as the budget itself does |
+| Merge an account into another | Every span changes with the budget, by its own values: the accounts that count name the other one, and an amount in the merged account's currency goes to an account in that currency, or converts. A limit in percent keeps its number. No span begins. The same happens when an account takes the place of the main one |
 | Add a transaction with a past date | It counts in its period, with that period's categories and accounts |
 | A refund linked to a purchase in a past period | It counts in the purchase's period |
 
@@ -453,6 +454,6 @@ own each month, reading old limits from old backups, and a past length of the pe
 
 | Part | Code | Tests |
 |---|---|---|
-| BH1 Periods with values of their own: the table, saving, sync, Export to Cashew, rates | `database/budgetSpansTable.dart`, `struct/budgetHistory.dart`, `struct/budgetHistoryStorage.dart`, `struct/sharedSync.dart`, `struct/cashewExport.dart`, `struct/exchangeRateHistory.dart`, `struct/categoryMerge.dart` | `test/budget_history_test.dart` (the examples of §8), `test/budget_history_sync_test.dart` (the table of §9), `test/migration_test.dart`, `test/cashew_export_test.dart`, `test/exchange_rate_history_test.dart`, `test/category_merge_test.dart` |
+| BH1 Periods with values of their own: the table, saving, sync, Export to Cashew, rates | `database/budgetSpansTable.dart`, `struct/budgetHistory.dart`, `struct/budgetHistoryStorage.dart`, `struct/sharedSync.dart`, `struct/cashewExport.dart`, `struct/exchangeRateHistory.dart`, `struct/categoryMerge.dart`, `struct/accountMerge.dart` | `test/budget_history_test.dart` (the examples of §8), `test/budget_history_sync_test.dart` (the table of §9), `test/migration_test.dart`, `test/cashew_export_test.dart`, `test/exchange_rate_history_test.dart`, `test/category_merge_test.dart`, `test/account_merge_test.dart` |
 | BH2 Applies To (BH-01 to BH-04, BH-10) | `widgets/budgetHistory/budgetAppliesTo.dart`, `pages/addBudgetPage.dart`, `pages/editBudgetLimitsPage.dart`, `widgets/categoryLimits.dart` | `test/budget_history_pages_test.dart` |
 | BH3 History (BH-05 to BH-09) | `widgets/budgetHistory/budgetChange.dart`, `pages/pastBudgetsPage.dart`, `widgets/budgetHistoryLineGraph.dart`, `pages/budgetPage.dart` | `test/budget_history_pages_test.dart` |

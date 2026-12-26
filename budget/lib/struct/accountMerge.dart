@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
+import 'package:budget/struct/budgetHistory.dart';
+import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/currencyFunctions.dart' show amountRatioFromToCurrency;
 import 'package:budget/struct/settings.dart';
 import 'package:drift/drift.dart';
@@ -64,20 +66,16 @@ Future<void> moveAccountReferences(FinanceDatabase db, String from, String to) =
             target.copyWith(homePageWidgetDisplay: Value([...shown, ...added])));
       }
 
-      Map<String, bool> absoluteLimits = {};
+      // Changes the values that each budget has now and the ones of its past and planned periods, each by its own
+      // currency. A merge is no edit of the budget, so it begins no new span.
       for (Budget budget in await db.select(db.budgets).get()) {
-        absoluteLimits[budget.budgetPk] = budget.isAbsoluteSpendingLimit;
-        Budget moved = budgetWithMergedAccount(budget, from, to, move);
-        if (moved != budget) await db.createOrUpdateBudget(moved, updateSharedEntry: false);
-      }
-      for (CategoryBudgetLimit limit in await (db.select(db.categoryBudgetLimits)
-            ..where((l) => l.walletFk.equals(from)))
-          .get()) {
-        await db.createOrUpdateCategoryLimit(limit.copyWith(
-          walletFk: move.walletPk,
-          // A limit in percent has no currency.
-          amount: absoluteLimits[limit.budgetFk] == true ? move.convert(limit.amount) : null,
-        ));
+        BudgetEdit edit = BudgetEdit(await loadBudgetHistory(db, budget.budgetPk))
+          ..changeEveryPeriod((values, limits) => (
+                budgetWithMergedAccount(values, from, to, move),
+                limitsWithMergedAccount(limits, from, move,
+                    absolute: values.isAbsoluteSpendingLimit),
+              ));
+        await storeBudgetEdit(db, edit);
       }
       for (Objective objective in await (db.select(db.objectives)
             ..where((o) => o.walletFk.equals(from)))
@@ -128,6 +126,25 @@ Budget budgetWithMergedAccount(Budget budget, String from, String to, AmountMove
     amount: ownCurrency ? move.convert(budget.amount) : null,
   );
 }
+
+// Returns the category limits of a period after the account `from` was merged. A limit in percent has no currency, so
+// only its account changes.
+List<SpanCategoryLimit> limitsWithMergedAccount(
+  List<SpanCategoryLimit> limits,
+  String from,
+  AmountMove move, {
+  required bool absolute,
+}) =>
+    [
+      for (SpanCategoryLimit limit in limits)
+        limit.walletFk == from
+            ? SpanCategoryLimit(
+                categoryFk: limit.categoryFk,
+                amount: absolute ? move.convert(limit.amount) : limit.amount,
+                walletFk: move.walletPk,
+              )
+            : limit,
+    ];
 
 // Moves the account of the notification templates that come from Cashew's configurations, and of these.
 Future<void> _moveTemplates(FinanceDatabase db, String from, String to) async {

@@ -3,8 +3,11 @@ import 'dart:io';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/accountMerge.dart';
+import 'package:budget/struct/budgetHistory.dart';
+import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/sharedSync.dart' show SharedSyncResult;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -242,6 +245,151 @@ void main() {
       await addLimit("b", 30, "card");
       await merge("card", "bank");
       expect([await budget("b"), await limit("b")], [(1250, "usd"), (30, "usd")]);
+    });
+  });
+
+  group('the past periods of a budget', () {
+    final DateTime before = DateTime(2026, 9);
+
+    Future<void> addRepeatingBudget({List<String>? counted, FinanceDatabase? of}) async {
+      await addBudget(of ?? db, "b", counted: counted);
+      await (of ?? db).update((of ?? db).budgets).write(
+          const BudgetsCompanion(reoccurrence: Value(BudgetReoccurence.monthly)));
+    }
+
+    Future<void> addSpan(String untilDay,
+            {List<String>? counted,
+            String currencyOf = "0",
+            double amount = 1000,
+            bool absolute = true,
+            (double, String)? limit,
+            FinanceDatabase? of}) =>
+        (of ?? db).into((of ?? db).budgetSpans).insert(BudgetSpansCompanion.insert(
+              budgetSpanPk: "b:$untilDay",
+              budgetFk: "b",
+              untilDay: untilDay,
+              amount: amount,
+              walletFk: currencyOf,
+              income: false,
+              startDate: DateTime(2026, 6),
+              periodLength: 1,
+              reoccurrence: const Value(BudgetReoccurence.monthly),
+              walletFks: Value(counted),
+              isAbsoluteSpendingLimit: absolute,
+              categoryLimits: [
+                if (limit != null)
+                  SpanCategoryLimit(categoryFk: "food", amount: limit.$1, walletFk: limit.$2),
+              ],
+              dateTimeModified: Value(before),
+            ));
+
+    Future<Map<String, BudgetSpan>> spans() async => {
+          for (BudgetSpan span in await db.select(db.budgetSpans).get()) span.untilDay: span,
+        };
+
+    Future<double> spentInJune() async {
+      BudgetPeriod june = (await loadBudgetHistory(db, "b")).periodAt(DateTime(2026, 6, 10));
+      double? total = await db
+          .watchTotalOfBudget(
+            allWallets: await allWallets(),
+            start: june.range.start,
+            end: june.range.end,
+            categoryFks: null,
+            categoryFksExclude: null,
+            budgetTransactionFilters: null,
+            memberTransactionFilters: null,
+            budget: june.values,
+          )
+          .first;
+      return (total ?? 0).abs();
+    }
+
+    test('go on counting the merged account, and no span begins', () async {
+      await spend("old", 40);
+      // The budget counts only the bank account now, and counted another one as well until July.
+      await addRepeatingBudget(counted: ["bank"]);
+      await addSpan("2026-07-01", counted: ["old", "bank"]);
+      await addSpan("2026-08-01", counted: ["bank"]);
+      expect(await spentInJune(), 40);
+      await merge("old", "0");
+      expect(await spentInJune(), 40);
+      Map<String, BudgetSpan> after = await spans();
+      expect(after.keys.toSet(), {"2026-07-01", "2026-08-01"});
+      expect(after["2026-07-01"]!.walletFks, ["0", "bank"]);
+      expect(after["2026-07-01"]!.dateTimeModified!.isAfter(before), true);
+      // A span that doesn't name the account is not written.
+      expect(after["2026-08-01"]!.dateTimeModified, before);
+    });
+
+    test('move their amounts by their own currency and limit type', () async {
+      await addRepeatingBudget();
+      await addSpan("2026-07-01", currencyOf: "card", amount: 200, limit: (80, "card"));
+      await addSpan("2026-08-01",
+          currencyOf: "card", amount: 400, absolute: false, limit: (30, "card"));
+      await addSpan("2026-09-01", amount: 900, limit: (40, "card"));
+      await merge("card", "bank");
+      expect({
+        for (MapEntry<String, BudgetSpan> span in (await spans()).entries)
+          span.key: (
+            span.value.amount,
+            span.value.walletFk,
+            span.value.categoryLimits.single.amount,
+            span.value.categoryLimits.single.walletFk
+          ),
+      }, {
+        "2026-07-01": (250, "bank", 100, "bank"),
+        "2026-08-01": (500, "bank", 30, "bank"),
+        "2026-09-01": (900, "0", 50, "bank"),
+      });
+      expect(await budget("b"), (1000, "ron"));
+    });
+
+    test('follow an account that takes the place of the main one', () async {
+      await spend("old", 7);
+      await addRepeatingBudget(counted: ["bank"]);
+      await addSpan("2026-07-01", counted: ["old"], currencyOf: "old", limit: (30, "old"));
+      TransactionWallet main = await db.getWalletInstance("0");
+      await db.deleteWallet("0", main.order);
+      expect(await spentInJune(), 7);
+      BudgetSpan span = (await spans()).values.single;
+      expect((span.walletFks!.single, span.walletFk, span.categoryLimits.single.walletFk),
+          ("0", "0", "0"));
+    });
+
+    test('reach another device, in another currency than the budget has now', () async {
+      Directory folder = Directory.systemTemp.createTempSync('cashcaval-merge-past');
+      DateTime now = DateTime(2026, 12, 14, 10);
+      FakeRemote remote = FakeRemote(() => now);
+      Device a = Device("a", folder);
+      Device b = Device("b", folder);
+      for ((String, String) account in accounts) {
+        await addAccount(a.db, account.$1, account.$2);
+      }
+      await addRepeatingBudget(of: a.db);
+      await addSpan("2026-07-01",
+          counted: ["card"], currencyOf: "card", amount: 200, limit: (80, "card"), of: a.db);
+      await a.sync(remote, clock: () => now);
+      await b.sync(remote, clock: () => now);
+      expect((await b.db.select(b.db.budgetSpans).getSingle()).walletFk, "card");
+
+      global.database = a.db;
+      await merge("card", "bank", of: a.db);
+      await a.sync(remote, clock: () => now);
+      await b.sync(remote, clock: () => now);
+      for (Device device in [a, b]) {
+        BudgetSpan span = await device.db.select(device.db.budgetSpans).getSingle();
+        expect((span.untilDay, span.walletFks!.single, span.walletFk, span.amount),
+            ("2026-07-01", "bank", "bank", 250), reason: device.name);
+        expect(span.categoryLimits,
+            [const SpanCategoryLimit(categoryFk: "food", amount: 100, walletFk: "bank")]);
+        Budget budget = await device.db.getBudgetInstance("b");
+        expect((budget.amount, budget.walletFk), (1000, "0"));
+        // Nothing is left to exchange.
+        SharedSyncResult again = await device.sync(remote, clock: () => now);
+        expect((again.merge!.appliedChanges, again.uploaded), (0, false), reason: device.name);
+        await device.db.close();
+      }
+      folder.deleteSync(recursive: true);
     });
   });
 
