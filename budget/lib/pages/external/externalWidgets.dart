@@ -224,34 +224,31 @@ String externalAmountText(
   bool symbol = true,
 }) {
   AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
-  int decimals = wallets.indexedByPk[account.walletFk]?.decimals ?? 2;
-  String sign = amount < 0 ? "−" : (plus && amount > 0 ? "+" : "");
-  return sign +
-      convertToMoney(
-        wallets,
-        amount.abs(),
-        currencyKey: account.currency,
-        decimals: decimals,
-        allDecimals: true,
-        forceHideCurrencyName: !symbol,
-        customSymbol: symbol ? null : "",
-      ).trim();
+  return _accountAmountText(wallets, amount, account, plus: plus, symbol: symbol);
 }
 
-// Formats an amount in another currency, as a source stated it: "−12.00 EUR".
-String externalOriginalAmountText(BuildContext context, double amount, String currency) {
-  AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
-  return (amount < 0 ? "−" : "") +
-      convertToMoney(
-        wallets,
-        amount.abs(),
-        currencyKey: currency.toLowerCase(),
-        decimals: 2,
-        allDecimals: true,
-        addCurrencyName: true,
-        customSymbol: "",
-      );
-}
+String _accountAmountText(
+  AllWallets wallets,
+  double amount,
+  ExternalAccount account, {
+  bool plus = true,
+  bool symbol = true,
+}) =>
+    signedMoneyText(
+      wallets,
+      amount,
+      currency: symbol ? account.currency : null,
+      decimals: wallets.indexedByPk[account.walletFk]?.decimals ?? 2,
+      plus: plus,
+    );
+
+// Formats an amount in another currency, as a source stated it: "−€12.00".
+String externalOriginalAmountText(BuildContext context, double amount, String currency) => signedMoneyText(
+      Provider.of<AllWallets>(context, listen: false),
+      amount,
+      currency: currency,
+      plus: false,
+    );
 
 // The amount that a bank row shows, and its currency: in the account's currency, else as its source stated it.
 // Null when no source gave one.
@@ -262,21 +259,24 @@ String externalOriginalAmountText(BuildContext context, double amount, String cu
       _ => null,
     };
 
-// Formats the amount that a bank row shows: "−84.00 RON", or "−12.00 EUR" while its amount in the account's
+// Formats the amount that a bank row shows: "−lei84.00", or "−€12.00" while its amount in the account's
 // currency isn't known. A dash stands for no amount at all.
 String externalRowAmountText(
   BuildContext context,
   ExternalTransaction x, {
   required ExternalAccount account,
 }) =>
+    bankRowAmountText(Provider.of<AllWallets>(context, listen: false), x, account);
+
+// Formats the amount of a bank row like externalRowAmountText, for code without a context.
+String bankRowAmountText(AllWallets wallets, ExternalTransaction x, ExternalAccount account) =>
     switch (externalRowAmount(x, account)) {
       null => "–",
-      (double amount, _) when x.amount != null =>
-        externalAmountText(context, amount, account: account),
-      (double amount, String currency) => externalOriginalAmountText(context, amount, currency),
+      (double amount, _) when x.amount != null => _accountAmountText(wallets, amount, account),
+      (double amount, String currency) => signedMoneyText(wallets, amount, currency: currency, plus: false),
     };
 
-// Formats what a bank row is worth to a new transaction: "−84.00 RON", or "−12.00 EUR · ≈ −59.62 RON" when
+// Formats what a bank row is worth to a new transaction: "−lei84.00", or "−€12.00 · ≈ −lei59.62" when
 // `amount` is an estimate.
 String externalWorthText(
   BuildContext context,

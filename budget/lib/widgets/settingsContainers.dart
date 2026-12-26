@@ -301,6 +301,7 @@ class SettingsContainerDropdown extends StatefulWidget {
     this.enableBorderRadius = false,
     this.faintValues = const [],
     this.backgroundColor,
+    this.belowTitleAtLargeText = false,
   }) : super(key: key);
 
   final String title;
@@ -314,6 +315,9 @@ class SettingsContainerDropdown extends StatefulWidget {
   final bool enableBorderRadius;
   final List<String> faintValues;
   final Color? backgroundColor;
+  // Moves the dropdown below the title at a large text size. For long values in a narrow place, such as a sheet,
+  // where the title and the value don't fit beside each other.
+  final bool belowTitleAtLargeText;
 
   @override
   State<SettingsContainerDropdown> createState() =>
@@ -325,6 +329,25 @@ class _SettingsContainerDropdownState extends State<SettingsContainerDropdown> {
 
   @override
   Widget build(BuildContext context) {
+    bool belowTitle = widget.belowTitleAtLargeText &&
+        MediaQuery.textScalerOf(context).scale(1) > 1.1;
+    Widget dropdown = Padding(
+      padding: belowTitle
+          ? const EdgeInsetsDirectional.only(top: 6)
+          : const EdgeInsetsDirectional.only(start: 10),
+      child: DropdownSelect(
+        key: _dropdownKey,
+        compact: true,
+        initial: widget.items.contains(widget.initial) == false
+            ? widget.items[0]
+            : widget.initial,
+        items: widget.items,
+        onChanged: widget.onChanged,
+        backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+        getLabel: widget.getLabel,
+        faintValues: widget.faintValues,
+      ),
+    );
     return SettingsContainer(
       enableBorderRadius: widget.enableBorderRadius,
       verticalPadding: widget.verticalPadding,
@@ -335,21 +358,8 @@ class _SettingsContainerDropdownState extends State<SettingsContainerDropdown> {
       onTap: () {
         _dropdownKey!.currentState!.openDropdown();
       },
-      afterWidget: Padding(
-        padding: const EdgeInsetsDirectional.only(start: 10),
-        child: DropdownSelect(
-          key: _dropdownKey,
-          compact: true,
-          initial: widget.items.contains(widget.initial) == false
-              ? widget.items[0]
-              : widget.initial,
-          items: widget.items,
-          onChanged: widget.onChanged,
-          backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
-          getLabel: widget.getLabel,
-          faintValues: widget.faintValues,
-        ),
-      ),
+      descriptionWidget: belowTitle ? dropdown : null,
+      afterWidget: belowTitle ? null : dropdown,
     );
   }
 }

@@ -64,6 +64,9 @@ finished to the standard of the rest of the app:
 
 - Nothing is squeezed, clipped or overlapping; rows that don't fit wrap or scroll.
 - Icons, dots and chevrons are vertically centred on the text they belong to, in a fixed-width column.
+- Amounts follow the Number Format setting: they come from `convertToMoney`, or from `signedMoneyText` when they
+  carry a sign. Its Currency Label shows the symbol ("lei123") or the code ("RON 123"). Only the total on an account's
+  page, the list in Edit Accounts and the net worth show both, "€140 EUR".
 - Amounts in a list share one right-aligned column; nested rows (receipt items) hang from one continuous
   connector line.
 - Outlined and dashed boxes keep at least 8 dp inside and 6 dp outside.

@@ -720,11 +720,6 @@ List<SettingsEntry> _languageAndFormats() => [
         "primary-currency",
         words: "search-words-primary-currency",
       ),
-      SettingsEntry(
-        "currency-label",
-        description: "currency-label-description",
-        isShown: ShowCurrencyLabelSettingToggle.isShown,
-      ),
       const SettingsEntry("date-time-picker-style"),
       const SettingsEntry("clock-format", words: "search-words-clock-format"),
       const SettingsEntry("date-format"),
@@ -746,6 +741,7 @@ List<SettingsEntry> _languageAndFormats() => [
         words: "search-words-number-format",
         settings: [
           SettingsEntry("short-number-format"),
+          SettingsEntry("currency-label"),
           SettingsEntry("delimiter"),
           SettingsEntry("symbol"),
           SettingsEntry("decimal"),

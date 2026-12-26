@@ -209,7 +209,6 @@ Map<String, String> accountsWidgetData(
   List<WalletWithDetails> wallets,
   WidgetColors colors,
 ) {
-  bool showCurrency = allWallets.allContainSameCurrency() == false;
   return {
     "accountsListData": jsonEncode([
       for (WalletWithDetails details in accountsForWidget(wallets))
@@ -228,7 +227,6 @@ Map<String, String> accountsWidgetData(
               details.totalSpent ?? 0,
               currencyKey: details.wallet.currency,
               decimals: details.wallet.decimals,
-              addCurrencyName: showCurrency,
             ),
           };
         }(),

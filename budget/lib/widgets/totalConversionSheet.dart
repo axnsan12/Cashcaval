@@ -100,14 +100,15 @@ String _count(int count) => count == 1
     : "breakdown-transactions".tr(args: [count.toString()]);
 
 // Returns the line under a currency's sum: how its rows converted.
-String currencyBreakdownDetail(CurrencyBreakdown entry, String to) {
+String currencyBreakdownDetail(
+    AllWallets allWallets, CurrencyBreakdown entry, String to) {
   if (entry.currency == to) {
     return "breakdown-same-currency".tr(args: [_count(entry.count)]);
   }
   List<String> parts = [];
   if (entry.dayRateCount > 0) {
-    String low = entry.lowestRate!.toStringAsFixed(4);
-    String high = entry.highestRate!.toStringAsFixed(4);
+    String low = formatRate(allWallets, entry.lowestRate!);
+    String high = formatRate(allWallets, entry.highestRate!);
     parts.add(entry.dayRateCount == 1 || low == high
         ? "breakdown-day-rate-one"
             .tr(args: [entry.dayRateCount.toString(), low])
@@ -169,9 +170,7 @@ class TotalConversionSheet extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   TextFont(
-                    text: entry.currency.toUpperCase() +
-                        " " +
-                        money(entry.sum * polarity, entry.currency) +
+                    text: money(entry.sum * polarity, entry.currency) +
                         (entry.currency == breakdown.to
                             ? ""
                             : " → " +
@@ -183,7 +182,8 @@ class TotalConversionSheet extends StatelessWidget {
                   ),
                   SizedBox(height: 2),
                   TextFont(
-                    text: currencyBreakdownDetail(entry, breakdown.to),
+                    text: currencyBreakdownDetail(
+                        allWallets, entry, breakdown.to),
                     fontSize: 13,
                     maxLines: 3,
                     textColor: getColor(context, "textLight"),

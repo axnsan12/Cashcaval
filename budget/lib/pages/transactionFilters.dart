@@ -1476,9 +1476,7 @@ class AppliedFilterChips extends StatelessWidget {
     // Wallets
     for (String walletPk in hideAccounts ? [] : searchFilters.walletPks) {
       out.add(AppliedFilterChip(
-        label: getWalletStringName(
-            Provider.of<AllWallets>(context, listen: false),
-            allWallets.indexedByPk[walletPk]),
+        label: allWallets.indexedByPk[walletPk]?.name ?? "",
         customBorderColor: HexColor(
           allWallets.indexedByPk[walletPk]?.colour,
           defaultColor: Theme.of(context).colorScheme.primary,

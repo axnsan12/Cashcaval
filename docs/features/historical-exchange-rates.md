@@ -295,10 +295,10 @@ reads "200.00 of 300.00 EUR" with "100.00 EUR left".
 When a budget or a Summary period contains amounts in a currency other than the total's, an ⓘ sits
 next to the total. It opens the sheet "How This Total Is Converted":
 
-- One card per currency. For the Holiday 2025 budget in EUR: "EUR 150.00", "2 transactions in the
-  budget's currency"; then "RON 250.30 → 50.00 EUR", "1 at the rate of its day (4.9500) · 1 at a
-  statement rate (5.0900)". For a 2025 Summary in RON: "EUR 150.00 → 747.50 RON", "2 transactions ·
-  rates of their days, 4.9500 to 5.0500", then "RON 1,200.00".
+- One card per currency. For the Holiday 2025 budget in EUR: "150.00 EUR", "2 transactions in the
+  budget's currency"; then "250.30 RON → 50.00 EUR", "1 at the rate of its day (4.9500) · 1 at a
+  statement rate (5.0900)". For a 2025 Summary in RON: "150.00 EUR → 747.50 RON", "2 transactions ·
+  rates of their days, 4.9500 to 5.0500", then "1,200.00 RON".
 - The total ("Spent 200.00 EUR") and, for a budget, its limit ("Limit 300.00 EUR").
 - "At today's rate (5.1000)" in a muted line: the total at today's rates without fixed rates, which is
   what the switch off gives. For Holiday 2025: 199.08 EUR.

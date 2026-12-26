@@ -330,7 +330,6 @@ class LocalizationSettings extends StatelessWidget {
         SettingsHeader(title: "currency".tr()),
         ExchangeRateSettingPage(),
         PrimaryCurrencySetting(),
-        ShowCurrencyLabelSettingToggle(),
         SettingsHeader(title: "dates-and-times".tr()),
         DateTimePickerStyleSetting(),
         Time24HourFormatSetting(),

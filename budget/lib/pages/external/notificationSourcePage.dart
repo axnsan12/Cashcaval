@@ -28,6 +28,7 @@ import 'package:budget/widgets/util/saveFile.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 // The page of an account's notification source (EA-35): notifications that couldn't be read,
 // with Edit Template; notification access when Android turned it off; earlier notifications that
@@ -549,7 +550,6 @@ class _EarlierTile extends StatelessWidget {
   Widget build(BuildContext context) {
     NotificationParse parse = earlier.parse;
     double amount = parse.signedAmount ?? 0;
-    String sign = amount < 0 ? "\u2212" : "+";
     DateTime at = earlier.notification.postTime;
     String when = getWordedDateShort(at, includeYear: false) +
         ", " +
@@ -587,8 +587,11 @@ class _EarlierTile extends StatelessWidget {
               ),
               SizedBox(width: 8),
               TextFont(
-                text: "$sign${amount.abs().toStringAsFixed(2)}" +
-                    (parse.currency == null ? "" : " ${parse.currency!.toUpperCase()}"),
+                text: signedMoneyText(
+                  Provider.of<AllWallets>(context, listen: false),
+                  amount,
+                  currency: parse.currency,
+                ),
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
                 textColor: getColor(context, amount < 0 ? "expenseAmount" : "incomeAmount"),

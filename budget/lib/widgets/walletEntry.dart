@@ -350,8 +350,6 @@ class AmountAccount extends StatelessWidget {
         finalNumber: _finalTotal,
         currencyKey: walletWithDetails.wallet.currency,
         decimals: walletWithDetails.wallet.decimals,
-        addCurrencyName:
-            Provider.of<AllWallets>(context).allContainSameCurrency() == false,
       );
 
   // Returns the width of the arrow and the amount once the amount has counted up.

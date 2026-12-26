@@ -894,8 +894,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                   child: SelectChips(
                     allowMultipleSelected: false,
                     items: wallets.activeWith(draft.walletPk),
-                    getLabel: (TransactionWallet w) =>
-                        getWalletStringName(wallets, w),
+                    getLabel: (TransactionWallet w) => w.name,
                     getSelected: (TransactionWallet w) =>
                         w.walletPk == draft.walletPk,
                     onSelected: (TransactionWallet w) => setState(() {

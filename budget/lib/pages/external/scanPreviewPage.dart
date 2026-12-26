@@ -31,6 +31,7 @@ import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 // The scan preview (EA-19): the days the scan covered, how many transactions the import adds, matches,
 // changes and deletes, the rows it read and the rows that did not parse. It offers a template from Gemini when the shape rules fail (EA-44),
@@ -354,7 +355,12 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
                 key: const ValueKey("scan-preview-balance"),
                 text: "scan-preview-balance".tr(args: [
                   outcome.balance!.label,
-                  outcome.balance!.amount.toStringAsFixed(2) + " " + outcome.balance!.currency.toUpperCase(),
+                  signedMoneyText(
+                    Provider.of<AllWallets>(context, listen: false),
+                    outcome.balance!.amount,
+                    currency: outcome.balance!.currency,
+                    plus: false,
+                  ),
                 ]),
                 fontSize: 13,
                 maxLines: 3,
@@ -456,7 +462,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
       name: f.merchant ?? row.texts.join(" | "),
       day: f.date!,
       amount: f.amount ?? 0,
-      amountText: scanAmountText(f.amount ?? 0, f.currency),
+      amountText: scanAmountText(context, f.amount ?? 0, f.currency),
       status: f.status,
       change: change,
     );
@@ -469,7 +475,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
       name: t.displayName ?? t.counterparty ?? "\u2013",
       day: t.eventDate,
       amount: amount,
-      amountText: scanAmountText(amount, t.amount == null ? t.originalCurrency : widget.account.currency),
+      amountText: scanAmountText(context, amount, t.amount == null ? t.originalCurrency : widget.account.currency),
       status: t.status,
       change: other,
     );

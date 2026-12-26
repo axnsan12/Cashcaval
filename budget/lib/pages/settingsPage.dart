@@ -1099,7 +1099,8 @@ class NumberFormattingSetting extends StatelessWidget {
             appStateSettings["customNumberFormat"].toString() +
                 appStateSettings["numberFormatDelimiter"].toString() +
                 appStateSettings["numberFormatDecimal"].toString() +
-                appStateSettings["numberFormatCurrencyFirst"].toString();
+                appStateSettings["numberFormatCurrencyFirst"].toString() +
+                appStateSettings["numberFormatCurrencyCode"].toString();
         await openBottomSheet(
           context,
           fullSnap: true,
@@ -1108,7 +1109,8 @@ class NumberFormattingSetting extends StatelessWidget {
         String newSetting = appStateSettings["customNumberFormat"].toString() +
             appStateSettings["numberFormatDelimiter"].toString() +
             appStateSettings["numberFormatDecimal"].toString() +
-            appStateSettings["numberFormatCurrencyFirst"].toString();
+            appStateSettings["numberFormatCurrencyFirst"].toString() +
+            appStateSettings["numberFormatCurrencyCode"].toString();
         await updateSettings(
           "customNumberFormat",
           appStateSettings["customNumberFormat"],
@@ -1174,6 +1176,25 @@ class _SetNumberFormatPopupState extends State<SetNumberFormatPopup> {
                 ? Icons.one_k_outlined
                 : Icons.one_k_rounded,
           ),
+          SettingsContainerDropdown(
+            title: "currency-label".tr(),
+            icon: appStateSettings["outlinedIcons"]
+                ? Icons.local_atm_outlined
+                : Icons.local_atm_rounded,
+            enableBorderRadius: true,
+            belowTitleAtLargeText: true,
+            initial: showsCurrencyCodes() ? "currency-code" : "symbol",
+            items: ["symbol", "currency-code"],
+            getLabel: (item) => item.tr(),
+            onChanged: (value) {
+              updateSettings(
+                "numberFormatCurrencyCode",
+                value == "currency-code",
+                updateGlobalState: false,
+              );
+              setState(() {});
+            },
+          ),
           HorizontalBreak(),
           SizedBox(height: 10),
           AnimatedOpacity(
@@ -1192,10 +1213,10 @@ class _SetNumberFormatPopupState extends State<SetNumberFormatPopup> {
                     afterWidget: Padding(
                       padding:
                           const EdgeInsetsDirectional.symmetric(vertical: 8),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          TextFont(
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: TextFont(
                             textAlign: TextAlign.center,
                             fontSize: 28,
                             fontWeight: FontWeight.bold,
@@ -1203,10 +1224,9 @@ class _SetNumberFormatPopupState extends State<SetNumberFormatPopup> {
                               allWallets,
                               -1234.56,
                               forceNonCustomNumberFormat: true,
-                              addCurrencyName: true,
                             ),
                           ),
-                        ],
+                        ),
                       ),
                     ),
                     iconData: appStateSettings["outlinedIcons"]
@@ -1307,21 +1327,24 @@ class _CustomNumberFormatPopupState extends State<CustomNumberFormatPopup> {
       allWallets,
       -1234.56,
       forceCustomNumberFormat: true,
-      addCurrencyName: true,
-      customSymbol: getCurrencyString(allWallets) == ""
-          ? "⬚"
-          : getCurrencyString(allWallets),
+      customSymbol:
+          showsCurrencyCodes() == false && getCurrencyString(allWallets) == ""
+              ? "⬚"
+              : null,
     );
     return Column(
       children: [
         SizedBox(height: 20),
         AnimatedSizeSwitcher(
-          child: TextFont(
+          child: FittedBox(
             key: ValueKey(formattedNumber),
-            textAlign: TextAlign.center,
-            fontSize: 28,
-            fontWeight: FontWeight.bold,
-            text: formattedNumber,
+            fit: BoxFit.scaleDown,
+            child: TextFont(
+              textAlign: TextAlign.center,
+              fontSize: 28,
+              fontWeight: FontWeight.bold,
+              text: formattedNumber,
+            ),
           ),
         ),
         SizedBox(height: 30),

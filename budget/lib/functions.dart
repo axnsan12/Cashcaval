@@ -168,6 +168,8 @@ bool hasDecimalPoints(double? value) {
   return false;
 }
 
+// Formats an amount as the Number Format setting says: with the symbol of its currency or with its code,
+// before or after the number. `addCurrencyName` shows the symbol and the code together, whatever the setting is.
 String convertToMoney(AllWallets allWallets, double amount,
     {String? currencyKey,
     double? finalNumber,
@@ -215,8 +217,13 @@ String convertToMoney(AllWallets allWallets, double amount,
   String? locale = appStateSettings["customNumberFormat"] == true
       ? "en-US"
       : Platform.localeName;
-  String? symbol =
-      customSymbol ?? getCurrencyString(allWallets, currencyKey: currencyKey);
+  bool showCode = customSymbol == null &&
+      addCurrencyName != true &&
+      showsCurrencyCodes();
+  String symbol = customSymbol ??
+      (showCode
+          ? getCurrencyCode(allWallets, currencyKey: currencyKey)
+          : getCurrencyString(allWallets, currencyKey: currencyKey));
 
   bool useCustomNumberFormat = forceCustomNumberFormat ||
       (forceNonCustomNumberFormat == false &&
@@ -248,6 +255,7 @@ String convertToMoney(AllWallets allWallets, double amount,
 
   // If there is no currency symbol, use the currency code
   if (forceHideCurrencyName == false &&
+      showCode == false &&
       getCurrencyString(allWallets, currencyKey: currencyKey) == "") {
     addCurrencyName = true;
   }
@@ -271,9 +279,11 @@ String convertToMoney(AllWallets allWallets, double amount,
       delimiter: appStateSettings["numberFormatDelimiter"],
       decimal: appStateSettings["numberFormatDecimal"],
       symbol: symbol,
+      symbolIsCode: showCode,
     );
-  } else if (useCustomNumberFormat == false && currencyName != null) {
-    formatOutput = formatOutput + currencyName;
+  } else {
+    if (showCode) formatOutput = spaceCurrencyCode(formatOutput, symbol);
+    if (currencyName != null) formatOutput = formatOutput + currencyName;
   }
 
   if (editFormattedOutput != null) {
@@ -304,6 +314,50 @@ String convertToMoney(AllWallets allWallets, double amount,
   // return currency.format(amount);
 }
 
+// Separates a currency code from the number beside it. The formats of languages that put the currency first have
+// no space for it: "RON123" becomes "RON 123".
+String spaceCurrencyCode(String text, String code) {
+  int start = code == "" ? -1 : text.indexOf(code);
+  if (start < 0) return text;
+  String before = text.substring(0, start);
+  String after = text.substring(start + code.length);
+  if (RegExp(r"[\p{N}\p{L}.]$", unicode: true).hasMatch(before))
+    before += "\u00A0";
+  if (RegExp(r"^\S").hasMatch(after)) after = "\u00A0" + after;
+  return before + code + after;
+}
+
+// Formats a signed amount with every decimal: "−€12.00", "+€5.00". `plus` adds the sign to amounts above zero.
+// Without a currency, it formats the number alone.
+String signedMoneyText(
+  AllWallets allWallets,
+  double amount, {
+  required String? currency,
+  int decimals = 2,
+  bool plus = true,
+}) =>
+    (amount < 0 ? "−" : (plus && amount > 0 ? "+" : "")) +
+    convertToMoney(
+      allWallets,
+      amount.abs(),
+      currencyKey: currency?.toLowerCase(),
+      decimals: decimals,
+      allDecimals: true,
+      forceHideCurrencyName: currency == null,
+      customSymbol: currency == null ? "" : null,
+    );
+
+// Formats an exchange rate with four decimals, in the user's number format: "4.9700".
+String formatRate(AllWallets allWallets, double rate) => convertToMoney(
+      allWallets,
+      rate,
+      decimals: 4,
+      forceAllDecimals: true,
+      forceHideCurrencyName: true,
+      forceDefaultNumberFormatter: true,
+      customSymbol: "",
+    );
+
 String formatOutputWithNewDelimiterAndDecimal({
   required double amount,
   required String input,
@@ -311,6 +365,7 @@ String formatOutputWithNewDelimiterAndDecimal({
   required String decimal,
   required String symbol,
   required String? currencyName,
+  bool symbolIsCode = false,
 }) {
   // Use a placeholder
   input = input.replaceAll(".", "\uFFFD");
@@ -324,11 +379,15 @@ String formatOutputWithNewDelimiterAndDecimal({
   if (appStateSettings["numberFormatCurrencyFirst"] == false) {
     return negativeSign +
         input +
-        (symbol.length > 0 ? "  " : "") +
+        (symbolIsCode ? "\u00A0" : (symbol.length > 0 ? "  " : "")) +
         symbol +
         (currencyName ?? "");
   } else {
-    return negativeSign + symbol + input + (currencyName ?? "");
+    return negativeSign +
+        symbol +
+        (symbolIsCode ? "\u00A0" : "") +
+        input +
+        (currencyName ?? "");
   }
 }
 
@@ -573,7 +632,13 @@ String getWordedNumber(
     BuildContext context, AllWallets allWallets, double value,
     {String? currencyKey}) {
   if (removeTrailingZeroes(value.toStringAsFixed(10)) == "0") {
-    return getCurrencyString(allWallets, currencyKey: currencyKey) + "0";
+    return convertToMoney(
+      allWallets,
+      0,
+      currencyKey: currencyKey,
+      forceHideCurrencyName: true,
+      forceDefaultNumberFormatter: true,
+    );
   }
   return convertToMoney(
     allWallets,
@@ -1318,26 +1383,6 @@ double removeNaNAndInfinity(double number) {
 String absoluteZeroString(String number) {
   if (number == "-0") return "0";
   return number;
-}
-
-// Will only include the currency if the user has wallets of different currencies
-// e.g. Wallet (USD)
-String getWalletStringName(AllWallets allWallets, TransactionWallet? wallet) {
-  if (wallet == null) return "";
-  if (wallet.name == wallet.currency.toString().toUpperCase()) {
-    return wallet.currency.toString().toUpperCase();
-  } else {
-    bool showCurrencyLabel = appStateSettings["showCurrencyLabel"] == true &&
-        allWallets.allContainSameCurrency() == false;
-    if (showCurrencyLabel) {
-      return wallet.name +
-          " (" +
-          wallet.currency.toString().toUpperCase() +
-          ")";
-    } else {
-      return wallet.name;
-    }
-  }
 }
 
 String addAmountToString(String string, int amount,

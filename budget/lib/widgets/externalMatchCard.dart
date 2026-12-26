@@ -106,7 +106,7 @@ class ReviewPairLine extends StatelessWidget {
   Widget build(BuildContext context) {
     ExternalAccount? account = _ReviewCardScope.of(context);
     String text = account == null
-        ? amount.toStringAsFixed(2)
+        ? signedMoneyText(Provider.of<AllWallets>(context, listen: false), amount, currency: null, plus: false)
         : externalAmountText(context, amount, account: account);
     ReviewColumnWidths? columns = ReviewColumns.of(context);
     // The badge, the date and the amount each take the width of the widest of their kind in the

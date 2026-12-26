@@ -621,7 +621,7 @@ class _ReadRow extends StatelessWidget {
           ),
           SizedBox(width: 8),
           TextFont(
-            text: scanAmountText(amount, f.currency),
+            text: scanAmountText(context, amount, f.currency),
             fontSize: 14,
             fontWeight: FontWeight.bold,
             textColor: getColor(context, amount < 0 ? "expenseAmount" : "incomeAmount"),

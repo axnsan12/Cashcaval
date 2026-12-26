@@ -877,9 +877,9 @@ the row to another entry, adds it or ignores it. Kinds:
 | Refund or cashback (needs linked transactions, §9) | "+49.00 GadgetHub looks like a refund of −249.00 on Nov 20" | Add as refund (Add as cashback when the row's kind hint says cashback) |
 
 **Unmatched** (EA-25): external transactions with no candidate. One whose amount in the account's currency
-isn't known yet shows the amount that its source stated, "−12.00 EUR", like everywhere else. Add, Split,
+isn't known yet shows the amount that its source stated, "−€12.00", like everywhere else. Add, Split,
 Transfer and Refund then start from what it is worth at the rate of the payment's day, as the balance check
-does (§7.9.1), and the add page marks it: "−12.00 EUR · ≈ −59.62 RON". When the bank's own amount arrives and
+does (§7.9.1), and the add page marks it: "−€12.00 · ≈ −lei59.62". When the bank's own amount arrives and
 differs, the queue shows "Amounts differ" with Use Bank Amount. Nothing adds such a row without the user, and
 without an exchange rate Cashcaval says so and adds nothing.
 

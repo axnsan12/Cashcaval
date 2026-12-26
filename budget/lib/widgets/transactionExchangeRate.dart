@@ -107,12 +107,12 @@ String rateLineText(RateLineInfo info, AllWallets allWallets) {
       currencyKey: info.amountCurrency);
   switch (info.kind) {
     case RateLineKind.fixedByUser:
-      return "rate-line-fixed".tr(args: [amount, info.label.toString()]);
+      return "rate-line-fixed".tr(args: [amount, info.label.text(allWallets)]);
     case RateLineKind.fixedByStatement:
-      return "rate-line-statement".tr(args: [amount, info.label.toString()]);
+      return "rate-line-statement".tr(args: [amount, info.label.text(allWallets)]);
     case RateLineKind.day:
       return "rate-line-day"
-          .tr(args: [amount, info.label.toString(), _wordedDay(info.rateDay)]);
+          .tr(args: [amount, info.label.text(allWallets), _wordedDay(info.rateDay)]);
     case RateLineKind.dayApproximate:
       return "rate-line-approximate".tr(args: [
         amount,
@@ -322,7 +322,7 @@ class _ExchangeRateSheetState extends State<ExchangeRateSheet> {
                 ? (statement ? "from-statement".tr() : "")
                 : "rate-on-day".tr(args: [
                       RateLabel(labelFrom, labelFromStoredRate(dayRate), labelTo)
-                          .toString(),
+                          .text(allWallets),
                       usedDay == null
                           ? ""
                           : getWordedDateShort(DateTime.parse(usedDay),

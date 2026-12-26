@@ -153,6 +153,19 @@ double? amountRatioFromToCurrency(
   return exchangeRateFromUSDToTarget * exchangeRateFromCurrentToUSD;
 }
 
+// Whether amounts name their currency by its code, "RON 123", in place of its symbol, "lei123". The user picks it
+// as the Currency Label in Number Format.
+bool showsCurrencyCodes() =>
+    appStateSettings["numberFormatCurrencyCode"] == true;
+
+// Returns the code of a currency, or of the primary one without `currencyKey`: "RON".
+String getCurrencyCode(AllWallets allWallets, {String? currencyKey}) =>
+    (currencyKey ??
+            allWallets
+                .indexedByPk[appStateSettings["selectedWalletPk"]]?.currency ??
+            "")
+        .toUpperCase();
+
 // assume selected wallets currency
 String getCurrencyString(AllWallets allWallets, {String? currencyKey}) {
   String? selectedWalletCurrency =

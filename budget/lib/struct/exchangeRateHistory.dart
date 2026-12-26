@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart' show formatRate;
 import 'package:budget/struct/cashewExport.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/datedRates.dart';
@@ -129,7 +130,13 @@ class RateLabel {
 
   @override
   String toString() =>
-      "1 ${from.toUpperCase()} = ${value.toStringAsFixed(4)} ${to.toUpperCase()}";
+      _text(value.toStringAsFixed(4));
+
+  // Formats the rate for a screen, in the user's number format.
+  String text(AllWallets allWallets) => _text(formatRate(allWallets, value));
+
+  String _text(String rate) =>
+      "1 ${from.toUpperCase()} = $rate ${to.toUpperCase()}";
 }
 
 // Returns how a fixed rate reads: per 1 unit of the currency that is not the primary one. A rate

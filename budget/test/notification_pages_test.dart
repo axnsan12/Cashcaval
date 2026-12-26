@@ -97,7 +97,7 @@ void main() {
     await tester.tap(token("4821"));
     await settle(tester);
 
-    expect(find.text("−23.40 · ZIPRIDE*TRIP · ••4821".replaceAll("−", "-")), findsOneWidget);
+    expect(find.text("−23.40 · ZIPRIDE*TRIP · ••4821"), findsOneWidget);
     expect(find.text("Not a transaction · ignored"), findsOneWidget);
     expect(find.text("paid at"), findsOneWidget);
 

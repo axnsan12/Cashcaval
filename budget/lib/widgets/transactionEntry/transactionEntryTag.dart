@@ -112,10 +112,10 @@ class TransactionEntryTag extends StatelessWidget {
             AccountTag(
               account: Provider.of<AllWallets>(context)
                   .indexedByPk[transaction.walletFk],
-              name: getWalletStringName(
-                  Provider.of<AllWallets>(context),
-                  Provider.of<AllWallets>(context)
-                      .indexedByPk[transaction.walletFk]),
+              name: Provider.of<AllWallets>(context)
+                      .indexedByPk[transaction.walletFk]
+                      ?.name ??
+                  "",
               // A bank row links a composite as a whole, so its items show no link.
               entry: transaction.compositeFk == null
                   ? CashcavalEntryRef(transactionPk: transaction.transactionPk)

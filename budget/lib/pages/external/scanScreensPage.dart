@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:budget/colors.dart';
+import 'package:budget/database/tables.dart' show AllWallets;
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/pages/external/externalWidgets.dart';
@@ -20,6 +21,7 @@ import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 // The recorded screens of a scan (EA-69): one screen at a time as a tree of its nodes, with the rows that
@@ -53,20 +55,19 @@ Future<ScanListHint?> openScanScreens(
   return picked is ScanListHint ? picked : null;
 }
 
-// Returns an amount that a scan read: "−9.50 RON".
-String scanAmountText(double amount, String? currency) =>
-    "${amount < 0 ? "\u2212" : "+"}${amount.abs().toStringAsFixed(2)}" +
-    (currency == null ? "" : " ${currency.toUpperCase()}");
+// Returns an amount that a scan read: "−lei9.50".
+String scanAmountText(BuildContext context, double amount, String? currency) =>
+    signedMoneyText(Provider.of<AllWallets>(context, listen: false), amount, currency: currency);
 
 String _dayText(DateTime day) => getWordedDateShort(day, includeYear: false, showTodayTomorrow: false);
 
 // Returns what a reading made of a row, in one line.
-String _rowText(ScanRow row) {
+String _rowText(BuildContext context, ScanRow row) {
   ScanFields? fields = row.fields;
   DateTime? day = row.date;
   return switch (row.kind) {
     ScanRowKind.transaction => [
-        if (fields?.amount != null) scanAmountText(fields!.amount!, fields.currency),
+        if (fields?.amount != null) scanAmountText(context, fields!.amount!, fields.currency),
         if (day != null) _dayText(day),
         if (fields?.merchant != null) fields!.merchant!,
       ].join(" · "),
@@ -391,7 +392,7 @@ class _TreeRow extends StatelessWidget {
                           color: row != null
                               ? _rowColor(context, row.kind)
                               : Theme.of(context).colorScheme.primary,
-                          text: row != null ? _rowText(row) : "scan-screens-list".tr(),
+                          text: row != null ? _rowText(context, row) : "scan-screens-list".tr(),
                         ),
                     ],
                   ),
@@ -537,7 +538,7 @@ class ScanNodeSheet extends StatelessWidget {
           if (row != null) ...[
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: 6),
-              child: _Mark(icon: _rowIcon(row.kind), color: _rowColor(context, row.kind), text: _rowText(row)),
+              child: _Mark(icon: _rowIcon(row.kind), color: _rowColor(context, row.kind), text: _rowText(context, row)),
             ),
             _NodeValue(name: "row", label: "scan-node-row".tr(), value: row.texts.join(scanRowSeparator)),
           ],

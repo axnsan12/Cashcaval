@@ -20,6 +20,7 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 // The template builder (EA-16): the user taps words in a sample to mark the amount, the merchant,
 // and optionally the currency, the card number and direction words. Cashcaval writes the pattern and
@@ -490,7 +491,12 @@ class _SampleResult extends StatelessWidget {
     } else if (parse.ok) {
       mark = "✓";
       color = getColor(context, "incomeAmount");
-      detail = "${parse.signedAmount!.toStringAsFixed(2)} · ${parse.merchant}" +
+      detail = signedMoneyText(
+            Provider.of<AllWallets>(context, listen: false),
+            parse.signedAmount!,
+            currency: parse.currency,
+          ) +
+          " · ${parse.merchant}" +
           (parse.number == null ? "" : " · ••${parse.number}");
     } else {
       mark = "✗";

@@ -92,7 +92,6 @@ class TransactionEntryAmount extends StatelessWidget {
                     transactionAmountInTotal(allWallets, transaction,
                             rates: watchDatedRatesOf(context))
                         .abs(),
-                    addCurrencyName: true,
                   ),
                   fontSize: 12,
                   textColor: getTransactionAmountColor(context, transaction),

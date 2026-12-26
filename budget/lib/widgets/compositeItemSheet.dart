@@ -787,8 +787,8 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
       String fromCode = (from.currency ?? "").toUpperCase();
       String toCode = (to.currency ?? "").toUpperCase();
       text += rate >= 1
-          ? " · 1 $fromCode = ${rate.toStringAsFixed(4)} $toCode"
-          : " · 1 $toCode = ${(1 / rate).toStringAsFixed(4)} $fromCode";
+          ? " · 1 $fromCode = ${formatRate(wallets, rate)} $toCode"
+          : " · 1 $toCode = ${formatRate(wallets, 1 / rate)} $fromCode";
     }
     return Padding(
       padding: const EdgeInsetsDirectional.only(start: 22, end: 22, top: 6),

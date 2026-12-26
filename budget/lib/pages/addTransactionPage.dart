@@ -2807,13 +2807,6 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                         ?.decimals,
                                     currencyKey: getSelectedWallet(listen: true)
                                         ?.currency,
-                                    addCurrencyName:
-                                        ((getSelectedWallet(listen: true)
-                                                ?.currency) !=
-                                            Provider.of<AllWallets>(context)
-                                                .indexedByPk[appStateSettings[
-                                                    "selectedWalletPk"]]
-                                                ?.currency),
                                   ),
                                   fontSize: 32,
                                   fontWeight: FontWeight.bold,

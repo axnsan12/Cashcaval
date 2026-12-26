@@ -717,7 +717,9 @@ class LineChartWrapper extends StatelessWidget {
 }
 
 double measureCurrencyStringExtraWidth(AllWallets allWallets) {
-  String currencyString = getCurrencyString(allWallets);
+  String currencyString = showsCurrencyCodes()
+      ? getCurrencyCode(allWallets)
+      : getCurrencyString(allWallets);
   if (currencyString.length == "1") {
     return 0;
   } else {

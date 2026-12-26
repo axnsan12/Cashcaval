@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/pages/external/externalWidgets.dart' show bankRowAmountText;
 import 'package:budget/pages/external/newRowPrompt.dart';
 import 'package:budget/struct/backgroundJobs.dart';
+import 'package:budget/struct/currencyFunctions.dart' show loadCurrencyJSON;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/exchangeRateHistory.dart' show loadDatedRates;
@@ -119,9 +121,6 @@ Future<void> startNotificationSource(FinanceDatabase db) async {
 // Drains the queue now, for pages that just changed a source.
 Future<void> drainNotificationsNow() async => _runtime?.drain();
 
-String _amountText(double amount) =>
-    (amount < 0 ? "−" : "+") + amount.abs().toStringAsFixed(2);
-
 String _rowName(ExternalTransaction x) => (x.displayName ?? x.counterparty ?? "").trim();
 
 int _notificationId(String externalTransactionPk) =>
@@ -177,9 +176,15 @@ class LocalNewRowNotifier implements NewRowNotifier {
   }) async {
     ExternalDraft? draft = await draftFromExternal(database, row.externalTransactionPk);
     String? category = await _categoryName(database, draft?.categoryPk);
+    List<TransactionWallet> wallets = await database.getAllWallets();
+    String amount = bankRowAmountText(
+      AllWallets(list: wallets, indexedByPk: {for (TransactionWallet w in wallets) w.walletPk: w}),
+      row,
+      account,
+    );
     await flutterLocalNotificationsPlugin.show(
       id: _notificationId(row.externalTransactionPk),
-      title: "${account.name} · ${_amountText(row.amount ?? 0)} ${_rowName(row)}",
+      title: "${account.name} · $amount ${_rowName(row)}",
       body: newRowNotificationText(category, candidate: candidate),
       notificationDetails: _details([
         AndroidNotificationAction("add", "add".tr(), showsUserInterface: true),
@@ -297,6 +302,7 @@ Future<void> drainNotificationsInBackground() async {
   clientID = device;
   appStateSettings = await getUserSettings();
   await _loadTranslations();
+  await loadCurrencyJSON();
   await flutterLocalNotificationsPlugin.initialize(
     settings: const InitializationSettings(
       android: AndroidInitializationSettings('ic_stat_cashcaval'),

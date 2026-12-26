@@ -299,16 +299,14 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
       return;
     }
 
-    AllWallets allWallets = Provider.of<AllWallets>(context, listen: false);
     BalanceTransferLegs legs = buildBalanceTransferLegs(
       amount: amount,
       rate: currentRate,
       sourceReceives: sourceReceives,
       destinationDecimals: destination.decimals,
     );
-    String transferString = getWalletStringName(allWallets, source) +
-        (sourceReceives ? " ← " : " → ") +
-        getWalletStringName(allWallets, destination);
+    String transferString =
+        source.name + (sourceReceives ? " ← " : " → ") + destination.name;
     String trimmedTitle = title.trim();
     String defaultTitle(TransactionWallet wallet, bool sends) =>
         wallet.name + " " + (sends ? "transfer-out" : "transfer-in").tr();
@@ -437,7 +435,8 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
                             text: "× " +
                                 (currentRate == null
                                     ? "?"
-                                    : formatTransferRate(currentRate)),
+                                    : formatTransferRate(currentRate)
+                                        .replaceAll(".", getDecimalSeparator())),
                             fontSize: 15,
                             textColor: getColor(context, "textLight"),
                           ),

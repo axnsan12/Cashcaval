@@ -174,7 +174,7 @@ class _AccountPickerSheet extends StatelessWidget {
   }
 }
 
-// Returns an account's balance as the picker shows it, with the name of its currency.
+// Returns an account's balance as the picker shows it.
 String accountBalanceText(
   AllWallets allWallets,
   TransactionWallet wallet,
@@ -186,7 +186,6 @@ String accountBalanceText(
       finalNumber: balance,
       currencyKey: wallet.currency,
       decimals: wallet.decimals,
-      addCurrencyName: true,
     );
 
 // Returns the colour of an account's radio button and checkbox, as Cashew's account popup draws it.
@@ -278,7 +277,6 @@ class _AccountChipsState extends State<AccountChips> {
 
   @override
   Widget build(BuildContext context) {
-    AllWallets allWallets = Provider.of<AllWallets>(context);
     return BrowsableChips<TransactionWallet?>(
       items: [if (widget.noAccountLabel != null) null, ...widget.accounts],
       browseFrom: widget.browseFrom,
@@ -290,7 +288,7 @@ class _AccountChipsState extends State<AccountChips> {
       onLongPress: widget.canEdit ? edit : null,
       getLabel: (wallet) => wallet == null
           ? widget.noAccountLabel ?? ""
-          : getWalletStringName(allWallets, wallet),
+          : wallet.name,
       getCustomBorderColor: (wallet) => wallet == null
           ? null
           : dynamicPastel(

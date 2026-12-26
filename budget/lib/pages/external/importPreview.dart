@@ -163,9 +163,9 @@ List<Widget> importOthers(
 String _before(BuildContext context, ExternalTransaction before, ExternalTransaction after) => [
       if (before.displayName != after.displayName) before.displayName ?? before.counterparty ?? "\u2013",
       if (dayGap(before.eventDate, after.eventDate) != 0) getWordedDateShort(before.eventDate, includeYear: false),
-      if (before.amount != after.amount && before.amount != null) scanAmountText(before.amount!, null),
+      if (before.amount != after.amount && before.amount != null) scanAmountText(context, before.amount!, null),
       if (before.originalAmount != after.originalAmount && before.originalAmount != null)
-        scanAmountText(before.originalAmount!, before.originalCurrency),
+        scanAmountText(context, before.originalAmount!, before.originalCurrency),
       if (before.status != after.status) externalStatusName(before.status),
     ].join(" · ");
 

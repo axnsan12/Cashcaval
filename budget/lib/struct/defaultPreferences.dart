@@ -384,7 +384,6 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "outlinedIcons": false,
     "previewDemo": false,
     "showAccountLabelTagInTransactionEntry": false,
-    "showCurrencyLabel": false,
     "showTransactionsMonthlySpendingSummary": true,
     "showTransactionsBalanceTransferTab": true,
     "hideAddAttachmentButton": false,
@@ -423,6 +422,8 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "numberFormatDelimiter": ",",
     "numberFormatDecimal": ".",
     "numberFormatCurrencyFirst": true,
+    // Whether amounts show the code of their currency in place of its symbol
+    "numberFormatCurrencyCode": false,
     "shortNumberFormat": null, //null, compact
     "netAllSpendingTotal": false,
     // Shows the Total and Average rows on the Summary page's History tab (Cashew's key)
