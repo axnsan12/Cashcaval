@@ -4,6 +4,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/struct/currencyFunctions.dart' show amountRatioToPrimaryCurrency;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/tappable.dart';
+import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -212,6 +213,26 @@ class ExternalCard extends StatelessWidget {
             ),
     );
   }
+}
+
+// The title of a section whose content starts at the page's edge, such as cards, plain rows and text
+// fields. `SettingsHeader` is for sections of settings with icons, and stands above their titles.
+class ExternalSectionHeader extends StatelessWidget {
+  const ExternalSectionHeader({required this.title, super.key});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(18, 15, 18, 7),
+        child: TextFont(
+          text: title,
+          fontSize: 15,
+          fontWeight: FontWeight.bold,
+          maxLines: 2,
+          textColor: Theme.of(context).colorScheme.primary,
+        ),
+      );
 }
 
 // Formats an amount of an external account with every decimal of its Cashcaval account: "−84.00",

@@ -197,7 +197,7 @@ class _NotificationSetupPageState extends State<NotificationSetupPage> with Widg
             ],
           ),
         ),
-        SettingsHeader(title: "notification-setup-choose-app".tr()),
+        ExternalSectionHeader(title: "notification-setup-choose-app".tr()),
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 2),
           child: TextFont(

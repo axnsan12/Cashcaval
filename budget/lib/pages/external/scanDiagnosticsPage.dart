@@ -273,7 +273,7 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
     List<ScanRejectionGroup> groups = scanRejectionGroups(data);
     if (groups.isEmpty) return const [];
     return [
-      SettingsHeader(title: "scan-diagnostics-rejected".tr()),
+      ExternalSectionHeader(title: "scan-diagnostics-rejected".tr()),
       for (ScanRejectionGroup group in groups)
         ExternalCard(
           key: ValueKey("scan-reason-" + group.reason.name),
@@ -306,7 +306,7 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
     Map<String, int> counts = scanScreenVerdictCounts(data);
     if (counts.isEmpty) return const [];
     return [
-      SettingsHeader(title: "scan-diagnostics-screens".tr()),
+      ExternalSectionHeader(title: "scan-diagnostics-screens".tr()),
       for (MapEntry<String, int> entry in counts.entries)
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 3),
@@ -326,7 +326,7 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
     ];
     if (attempts.isEmpty) return const [];
     return [
-      SettingsHeader(title: "scan-diagnostics-gemini".tr()),
+      ExternalSectionHeader(title: "scan-diagnostics-gemini".tr()),
       for (Map attempt in attempts)
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 3),

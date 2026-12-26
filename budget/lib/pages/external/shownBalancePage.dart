@@ -149,7 +149,7 @@ class _ShownBalanceSettings extends StatelessWidget {
           builder: (context, total) => _modeOptions(context, total),
         ),
         if (account.shownBalanceMode != ExternalShownBalanceMode.balance) ...[
-          SettingsHeader(
+          ExternalSectionHeader(
             title: limit ? "balance-limit-header".tr() : "balance-amount-header".tr(),
           ),
           if (offsets.isEmpty)
@@ -200,7 +200,7 @@ class _ShownBalanceSettings extends StatelessWidget {
               },
             ),
           ),
-          SettingsHeader(title: "balance-use-for".tr()),
+          ExternalSectionHeader(title: "balance-use-for".tr()),
           for (ExternalBalanceType type in shownBalanceUseFor)
             _CheckRow(
               key: ValueKey("balance-use-" + type.name),

@@ -3,7 +3,8 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalAccountCards.dart' show externalSecondaryText;
 import 'package:budget/pages/external/externalTransactionPage.dart' show externalStatusName;
-import 'package:budget/pages/external/externalWidgets.dart' show ExternalAmountRow;
+import 'package:budget/pages/external/externalWidgets.dart'
+    show ExternalAmountRow, ExternalSectionHeader;
 import 'package:budget/pages/external/scanScreensPage.dart' show scanAmountText;
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/merge.dart' show dayGap;
@@ -77,25 +78,6 @@ class ImportChangeCounts extends StatelessWidget {
   }
 }
 
-// The title of a list of rows in a preview, in line with the rows.
-class ImportPreviewHeader extends StatelessWidget {
-  const ImportPreviewHeader({required this.title, super.key});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(18, 15, 18, 7),
-        child: TextFont(
-          text: title,
-          fontSize: 15,
-          fontWeight: FontWeight.bold,
-          maxLines: 2,
-          textColor: Theme.of(context).colorScheme.primary,
-        ),
-      );
-}
-
 // Says that the import could not be tried out, so nothing tells what it would do, and offers to try again.
 class ImportPreviewFailed extends StatelessWidget {
   const ImportPreviewFailed({required this.onRetry, super.key});
@@ -143,7 +125,7 @@ List<Widget> importOthers(
   ];
   if (others.isEmpty) return const [];
   return [
-    ImportPreviewHeader(title: importChangeName(change)),
+    ExternalSectionHeader(title: importChangeName(change)),
     Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(18, 0, 18, 4),
       child: TextFont(

@@ -13,7 +13,6 @@ import 'package:budget/struct/external/notificationTemplate.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/selectChips.dart';
-import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -282,7 +281,7 @@ class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
             _Hint(text: "notification-mark-direction-hint".tr()),
         ],
         if (widget.samples.length > 1) ...[
-          SettingsHeader(title: "notification-template-other-samples".tr()),
+          ExternalSectionHeader(title: "notification-template-other-samples".tr()),
           for (int i = 0; i < widget.samples.length; i++)
             if (i != sampleIndex)
               _SampleResult(
@@ -291,7 +290,7 @@ class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
                 onTap: () => pickSample(i),
               ),
         ],
-        SettingsHeader(title: "notification-template-filter".tr()),
+        ExternalSectionHeader(title: "notification-template-filter".tr()),
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
           child: TextInput(
@@ -302,7 +301,7 @@ class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
             onChanged: (_) => setState(() => containsEdited = true),
           ),
         ),
-        SettingsHeader(title: "notification-template-route".tr()),
+        ExternalSectionHeader(title: "notification-template-route".tr()),
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
           child: Row(
@@ -329,7 +328,7 @@ class _NotificationTemplatePageState extends State<NotificationTemplatePage> {
           ),
         ),
         _Hint(text: "notification-template-number-hint".tr()),
-        SettingsHeader(title: "notification-new-rows".tr()),
+        ExternalSectionHeader(title: "notification-new-rows".tr()),
         NewRowActionChips(
           selected: newRowAction,
           onSelected: (a) => setState(() => newRowAction = a),

@@ -437,7 +437,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     List<ScanRow> rows = outcome.transactions;
     List<ImportedTransaction>? changes = effect?.rows;
     return [
-      ImportPreviewHeader(title: "scan-preview-rows-title".tr()),
+      ExternalSectionHeader(title: "scan-preview-rows-title".tr()),
       for (int i = 0; i < rows.length; i++) scannedRow(rows[i], changes?[i]),
     ];
   }
@@ -490,7 +490,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
       by.putIfAbsent(row.reason ?? ScanRejectReason.noAmount, () => []).add(row);
     }
     return [
-      ImportPreviewHeader(title: "scan-preview-unparsed".tr(args: [outcome.rejected.length.toString()])),
+      ExternalSectionHeader(title: "scan-preview-unparsed".tr(args: [outcome.rejected.length.toString()])),
       for (MapEntry<ScanRejectReason, List<ScanRow>> entry in by.entries)
         ExternalCard(
           key: ValueKey("scan-preview-unparsed-" + entry.key.name),

@@ -260,7 +260,7 @@ class _BankSourceDetailsState extends State<_BankSourceDetails> {
             ),
           ),
         if (imports.isNotEmpty) ...[
-          SettingsHeader(title: "eb-source-history".tr()),
+          ExternalSectionHeader(title: "eb-source-history".tr()),
           for (ExternalImport i in imports.take(10))
             Padding(
               padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 4),

@@ -373,7 +373,7 @@ class _NotificationSourceDetails extends StatelessWidget {
               icon: Icons.phone_android_outlined,
               onTap: here || !notificationBridge.available ? null : listenHere,
             ),
-            SettingsHeader(title: "notification-new-rows".tr()),
+            ExternalSectionHeader(title: "notification-new-rows".tr()),
             NewRowActionChips(
               selected: account.newRowAction,
               onSelected: (a) => database.externalAccountsDao.updateAccount(
@@ -509,7 +509,7 @@ class _EarlierNotificationsSectionState extends State<EarlierNotificationsSectio
       key: const ValueKey("notification-source-earlier"),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsHeader(title: "notification-earlier".tr()),
+        ExternalSectionHeader(title: "notification-earlier".tr()),
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(18, 0, 18, 8),
           child: TextFont(

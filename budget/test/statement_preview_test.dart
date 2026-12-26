@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes/fake_drive_files.dart';
+import 'helpers/external_pages_harness.dart' show pumpExternalApp;
 import 'helpers/statement_harness.dart';
 
 // The statement preview (EA-08, EA-09): the totals check, the import and its result line, the
@@ -428,6 +429,63 @@ void main() {
     ExternalImport stored = (await imports(tester)).single;
     expect(stored.keptCopy, ExternalKeptCopy.none);
     expect(stored.driveFileId, isNull);
+  });
+
+  for (double scale in [1.0, 1.5]) {
+    testWidgets('the marks of the totals stand in one column at text scale $scale', (tester) async {
+      phoneScreen(tester, width: 360);
+      await seed(tester);
+      const Map<String, double> amounts = {"Opening": -1200, "Out": 4153.5, "In": 0, "Closing": -5353.5};
+      await pumpExternalApp(
+        tester,
+        Material(
+          child: Column(
+            children: [
+              for (MapEntry<String, double> line in amounts.entries)
+                StatementTotalRow(
+                  label: line.key,
+                  value: line.value,
+                  rows: null,
+                  passed: true,
+                  format: (amount) => "lei${amount.toStringAsFixed(2)}",
+                ),
+            ],
+          ),
+        ),
+        textScale: scale,
+      );
+      Set<double> amountEnds = {
+        for (double amount in amounts.values)
+          tester.getTopRight(find.text("lei${amount.toStringAsFixed(2)}")).dx,
+      };
+      Set<double> markEnds = {
+        for (int i = 0; i < amounts.length; i++) tester.getTopRight(find.text("✓").at(i)).dx,
+      };
+      expect(amountEnds, {360 - 24});
+      expect(markEnds, {360});
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('every row of a long statement is listed', (tester) async {
+    phoneScreen(tester, width: 360, height: 1600);
+    await seed(tester);
+    await openPreview(
+      tester,
+      csvStatement("long.csv", [
+        "Date;Details;Debit;Credit;Balance",
+        for (int i = 1; i <= 120; i++)
+          "${(i ~/ 5 + 1).toString().padLeft(2, "0")}.11.2026;SHOP $i;1,00;;${(1000 - i).toString()},00",
+      ]),
+    );
+    await tester.scrollUntilVisible(
+      find.text("SHOP 120"),
+      900,
+      scrollable: find.byType(Scrollable).first,
+      maxScrolls: 60,
+    );
+    expect(find.text("SHOP 120"), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('at twice the text size the preview lays out and imports', (

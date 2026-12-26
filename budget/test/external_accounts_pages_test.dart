@@ -325,6 +325,31 @@ void main() {
     },
   );
 
+  for (double scale in [1.0, 1.5]) {
+    testWidgets('the statement source page lines its titles up with the content at text scale $scale', (
+      tester,
+    ) async {
+      await loadAppFonts();
+      phoneScreen(tester, width: 360, height: 1800);
+      FinanceDatabase db = await openTestDatabase(tester);
+      late ExternalSource source;
+      await dbRun(tester, () async {
+        source = (await seedCardAccount(db)).$2;
+        await seedImport(db, source, "nov");
+      });
+      await pumpExternalApp(
+        tester,
+        StatementSourcePage(externalSourcePk: source.externalSourcePk),
+        textScale: scale,
+      );
+      double left = tester.getTopLeft(find.text("Oct 6 – Nov 5, 2026")).dx;
+      for (String title in ["Imports", "Password", "Files in Drive"]) {
+        expect(tester.getTopLeft(find.text(title)).dx, left, reason: title);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'the statement source page changes the kept copy and removes an import',
     (tester) async {

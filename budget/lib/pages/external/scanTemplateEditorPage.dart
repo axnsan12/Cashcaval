@@ -483,7 +483,7 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
         ),
         ...scanRows(context),
         result(context),
-        SettingsHeader(title: "scan-editor-fields".tr()),
+        ExternalSectionHeader(title: "scan-editor-fields".tr()),
         input(patterns["amount"]!, "scan-editor-amount"),
         input(patterns["originalAmount"]!, "scan-editor-original-amount"),
         input(patterns["date"]!, "scan-editor-date"),
@@ -492,12 +492,12 @@ class _ScanTemplateEditorPageState extends State<ScanTemplateEditorPage> {
         input(patterns["status"]!, "scan-editor-status"),
         input(patterns["mcc"]!, "scan-editor-mcc"),
         input(patterns["balanceAfter"]!, "scan-editor-balance-after"),
-        SettingsHeader(title: "scan-editor-rows".tr()),
+        ExternalSectionHeader(title: "scan-editor-rows".tr()),
         input(heading, "scan-editor-heading"),
         input(ignore, "scan-editor-ignore", lines: 2),
         input(listViewId, "scan-editor-list-id"),
         input(listClass, "scan-editor-list-class"),
-        SettingsHeader(title: "scan-editor-words".tr()),
+        ExternalSectionHeader(title: "scan-editor-words".tr()),
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 4),
           child: Wrap(

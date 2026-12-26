@@ -537,6 +537,30 @@ void main() {
     },
   );
 
+  for (double scale in [1.0, 1.3]) {
+    testWidgets('Show Raw Data lines up with the text of its card at text scale $scale', (tester) async {
+      phoneScreen(tester, width: 360, height: 2400);
+      await seed(tester);
+      await openList(tester, textScale: scale);
+      await tester.tap(rowOf("e-zip"));
+      await settle(tester);
+
+      Finder card = find.byKey(const ValueKey("seen-by-zip-s"));
+      Rect textRect(Pattern text) =>
+          tester.getRect(find.descendant(of: card, matching: find.textContaining(text)));
+      Rect arrived = textRect("Arrived Nov 13");
+      Rect link = textRect("Show Raw Data");
+      expect(link.left, arrived.left);
+      expect(link.top - arrived.bottom, inInclusiveRange(0, 6));
+      // The card's own padding and little more.
+      expect(tester.getRect(card).bottom - link.bottom, lessThanOrEqualTo(12 + 4 + 2));
+      // The section titles start where the page's content does.
+      expect(tester.getTopLeft(find.text("Seen By")).dx, 18);
+      expect(tester.getTopLeft(find.text("In Cashcaval")).dx, 18);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('at twice the text size the amounts stay right-aligned', (
     tester,
   ) async {

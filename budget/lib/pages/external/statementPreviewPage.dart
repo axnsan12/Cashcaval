@@ -367,7 +367,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
                 if (firstUpload && flow.keepChoice == null && !done)
                   keepFileCard(),
                 if (current.hasRows)
-                  ImportPreviewHeader(key: rowsKey, title: "statement-preview-rows".tr()),
+                  ExternalSectionHeader(key: rowsKey, title: "statement-preview-rows".tr()),
                 for (int i = 0; i < current.parse.rows.length; i++)
                   statementRow(i, current.parse.rows[i]),
                 ...others(),
@@ -1035,7 +1035,7 @@ class StatementTotalRow extends StatelessWidget {
             children: [
               Expanded(child: TextFont(text: label, fontSize: 15, maxLines: 2)),
               SizedBox(width: 8),
-              Flexible(
+              Expanded(
                 child: TextFont(
                   text: value == null ? "–" : format(value!),
                   fontSize: 15,

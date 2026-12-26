@@ -33,7 +33,6 @@ import 'package:budget/widgets/externalTransactionChip.dart'
     show watchExternalLinks;
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/noResults.dart';
-import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/renameRulePrompt.dart' show renameMerchant;
 import 'package:budget/widgets/textWidgets.dart';
@@ -188,7 +187,7 @@ class _ExternalTransactionDetailState
                         statementImportOf(snapshot.data, details.sources),
                       ),
                     ),
-                    SettingsHeader(title: "external-transaction-seen-by".tr()),
+                    ExternalSectionHeader(title: "external-transaction-seen-by".tr()),
                     for (ExternalSourceRow row in snapshot.data?.$1 ?? const [])
                       ExternalSeenByCard(
                         key: ValueKey("seen-by-${row.externalSourceRowPk}"),
@@ -199,7 +198,7 @@ class _ExternalTransactionDetailState
                         statementImport:
                             snapshot.data?.$2[row.externalImportFk],
                       ),
-                    SettingsHeader(title: "external-transaction-in-cashcaval".tr()),
+                    ExternalSectionHeader(title: "external-transaction-in-cashcaval".tr()),
                     ExternalInCashcavalSection(
                       transaction: widget.transaction,
                       account: details.account!,
@@ -491,7 +490,7 @@ class _ExternalSeenByCardState extends State<ExternalSeenByCard> {
         borderRadius: 8,
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 4, vertical: 4),
+          padding: const EdgeInsetsDirectional.symmetric(vertical: 2),
           child: TextFont(
             text: label,
             fontSize: 13,

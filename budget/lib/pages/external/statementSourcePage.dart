@@ -122,7 +122,7 @@ class StatementSourceDetails extends StatelessWidget {
             textColor: externalSecondaryText(context),
           ),
         ),
-        SettingsHeader(title: "statement-source-imports".tr()),
+        ExternalSectionHeader(title: "statement-source-imports".tr()),
         _ImportsList(sourcePk: source.externalSourcePk),
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(
@@ -136,9 +136,9 @@ class StatementSourceDetails extends StatelessWidget {
           ),
         ),
         // The password saved on this device for the account's PDF statements.
-        SettingsHeader(title: "statement-password-title".tr()),
+        ExternalSectionHeader(title: "statement-password-title".tr()),
         StatementPasswordSetting(account: account),
-        SettingsHeader(title: "statement-source-keep-files".tr()),
+        ExternalSectionHeader(title: "statement-source-keep-files".tr()),
         KeepStatementFilesSetting(source: source, account: account),
         SizedBox(height: 10),
         SettingsContainer(

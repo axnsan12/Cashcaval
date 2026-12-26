@@ -421,7 +421,7 @@ class _Step extends StatelessWidget {
   final String title;
 
   @override
-  Widget build(BuildContext context) => SettingsHeader(title: "$number. $title");
+  Widget build(BuildContext context) => ExternalSectionHeader(title: "$number. $title");
 }
 
 class _Text extends StatelessWidget {
