@@ -492,7 +492,9 @@ class SettingsContainerOutlined extends StatelessWidget {
           bottom: verticalPadding ?? 14,
         ),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          mainAxisAlignment: isExpanded == false
+              ? MainAxisAlignment.center
+              : MainAxisAlignment.spaceAround,
           crossAxisAlignment: CrossAxisAlignment.center,
           mainAxisSize:
               isExpanded == false ? MainAxisSize.min : MainAxisSize.max,

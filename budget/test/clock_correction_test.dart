@@ -4,7 +4,7 @@ import 'dart:math';
 import 'package:budget/database/rowVersions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
-import 'package:budget/struct/sync/syncStorage.dart';
+import 'package:budget/struct/sync/serverClock.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';

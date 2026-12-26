@@ -42,6 +42,10 @@ import 'dart:io';
 import 'package:budget/struct/randomConstants.dart';
 import 'package:budget/struct/cloudBackups.dart';
 import 'package:budget/struct/driveFolders.dart';
+import 'package:budget/struct/storage/driveFileStorage.dart';
+import 'package:budget/struct/storage/fileStorage.dart';
+import 'package:budget/struct/storage/storageConnection.dart';
+import 'package:budget/pages/storage/storageFlow.dart';
 
 Future<bool> checkConnection() async {
   late bool isConnected;
@@ -555,7 +559,10 @@ Future<bool> signInGoogle(
 
     if (appStateSettings["hasSignedIn"] == false) {
       await updateSettings("hasSignedIn", true, updateGlobalState: false);
-      await updateSettings("shouldSyncSettings", true, updateGlobalState: false);
+      // With another storage, the user signs in for the attachments alone.
+      if (googleSignInConnectsStorage) {
+        await updateSettings("shouldSyncSettings", true, updateGlobalState: false);
+      }
     }
     if (silentSignIn != true) errorSigningInDuringCloud = false;
     await _clearFailedGoogleLaunches();
@@ -641,10 +648,12 @@ Future<void> recordGoogleSignInNeeded(bool needed) async {
       pagesNeedingRefresh: [0], updateGlobalState: false);
 }
 
+// Counts the sign-ins, sign-outs and changes of the storage. The widgets that show one of them listen to it.
+final ValueNotifier<int> loginChanges = ValueNotifier(0);
+
 void refreshUIAfterLoginChange() {
   sidebarStateKey.currentState?.refreshState();
-  accountsPageStateKey.currentState?.refreshState();
-  settingsGoogleAccountLoginButtonKey.currentState?.refreshState();
+  loginChanges.value++;
 }
 
 // Signs out of Google. With forgetAccount false, the account stays signed in for Cashcaval and its email
@@ -667,6 +676,34 @@ Future<bool> signOutGoogle({bool forgetAccount = true}) async {
   refreshUIAfterLoginChange();
   print("Signedout");
   return true;
+}
+
+// Signs in to Google, when that is still needed, for the files that Cashcaval has in the user's Drive. The sign-in at the
+// start of the app runs only while Google Drive is the storage, so with another storage this first tries the account of
+// the last sign-in, without any UI.
+Future<void> signInForDriveFiles() async {
+  if (googleUser != null &&
+      googleScopes.contains(drive.DriveApi.driveFileScope)) return;
+  if (!kIsWeb &&
+      googleUser == null &&
+      !isGoogleDriveStorage &&
+      appStateSettings["previewDemo"] != true &&
+      appStateSettings["hasSignedIn"] == true) {
+    GoogleUser? stored = GoogleUser.fromStoredAccount();
+    List<String> scopes = [...googleBaseScopes, drive.DriveApi.driveFileScope];
+    try {
+      await initializeGoogleSignIn();
+      if (await stored?.accessTokenFor(scopes) != null) {
+        googleUser = stored;
+        googleScopes = scopes;
+        refreshUIAfterLoginChange();
+        return;
+      }
+    } catch (e) {
+      print("Silent Google sign-in failed: " + e.toString());
+    }
+  }
+  await signInGoogle(drivePermissionsAttachments: true);
 }
 
 // Signs in again after Google refused the current credentials. Off web, this drops the access token
@@ -729,6 +766,7 @@ Future<bool> signInAndSync(BuildContext context,
       waitForCompletion: false,
       next: next,
     );
+    await useGoogleDriveStorage();
     if (appStateSettings["username"] == "" && googleUser != null) {
       await updateSettings("username", googleUser?.displayName ?? "",
           pagesNeedingRefresh: [0], updateGlobalState: false);
@@ -754,9 +792,10 @@ Future<bool> signInAndSync(BuildContext context,
 }
 
 Future<void> createBackupInBackground(context) async {
-  if (appStateSettings["hasSignedIn"] == false) return;
-  if (errorSigningInDuringCloud == true) return;
-  if (kIsWeb && !entireAppLoaded) return;
+  if (storageConnection == null) return;
+  if (storageSignInFailed) return;
+  // On the web, a sign-in to Google at the start would need the user.
+  if (kIsWeb && !entireAppLoaded && isGoogleDriveStorage) return;
   // print(entireAppLoaded);
   print("Last backup: " + appStateSettings["lastBackup"]);
   //Only run this once, don't run again if the global state changes (e.g. when changing a setting)
@@ -773,7 +812,7 @@ Future<void> createBackupInBackground(context) async {
       print("auto backing up");
 
       bool hasSignedIn = false;
-      if (googleUser == null) {
+      if (googleUser == null && isGoogleDriveStorage) {
         hasSignedIn = await signInGoogle(
             context: context,
             waitForCompletion: false,
@@ -851,24 +890,17 @@ Future<void> createBackup(
     );
   }
 
+  FileStorage? storage;
   try {
-    // Backups go to a folder in My Drive, which needs the drive.file scope. An automatic backup
-    // cannot ask for it, so it stops and the home page asks the user to sign in.
-    if (!await ensureDriveFileAccess(interactive: silentBackup != true)) {
-      throw DriveFileAccessMissing();
-    }
+    storage = await openBackupStorage(interactive: silentBackup != true);
+    CloudBackups backups = CloudBackups(storage);
     DBFileInfo currentDBFileInfo = await getCurrentDBFileInfo();
-
-    final authHeaders = await googleAuthHeaders();
-    final authenticateClient = GoogleAuthClient(authHeaders);
-    final driveApi = drive.DriveApi(authenticateClient);
-    CloudBackups backups = CloudBackups(DriveApiFiles(driveApi));
 
     DateTime now = DateTime.now();
     String name = cloudBackupName(
         now, getCurrentDeviceName(), schemaVersionGlobal,
         manual: silentBackup != true);
-    await backups.upload(name, currentDBFileInfo.dbFileBytes, now: now);
+    await backups.upload(name, currentDBFileInfo.dbFileBytes);
     if (deleteOldBackups) await backups.rotate(now);
 
     openSnackbar(
@@ -891,12 +923,17 @@ Future<void> createBackup(
     }
     bool expired = (e is DetailedApiRequestError && e.status == 401) ||
         e is PlatformException;
+    StorageProblem? problem = e is StorageException ? e.problem : null;
     await recordCloudBackupResult(
         error: e.toString(),
-        needsSignIn: expired || e is DriveFileAccessMissing);
+        needsSignIn: expired ||
+            e is DriveFileAccessMissing ||
+            problem == StorageProblem.refused);
+    // Home asks for a sign-in, and a server in the home network can't be reached on the way.
+    bool isExpected = e is DriveFileAccessMissing || problem?.isConnection == true;
     if (expired) {
       await refreshGoogleSignIn();
-    } else if (e is! DriveFileAccessMissing || silentBackup != true) {
+    } else if (!isExpected || silentBackup != true) {
       openSnackbar(
         SnackbarMessage(
             title: e.toString(),
@@ -905,8 +942,26 @@ Future<void> createBackup(
                 : Icons.error_rounded),
       );
     }
+  } finally {
+    storage?.close();
   }
 }
+
+// Opens the storage for cloud backups. In Google Drive they go to a folder in My Drive, which needs the drive.file
+// scope. An automatic backup cannot ask for it, so it stops and the home page asks the user to sign in.
+Future<FileStorage> openBackupStorage({required bool interactive}) async {
+  StorageConnection? connection = storageConnection;
+  // The user has just disconnected it.
+  if (connection == null) throw const StorageException(StorageProblem.failed);
+  if (connection.kind != StorageKind.googleDrive) return openFileStorage(connection, byUser: interactive);
+  if (!await ensureDriveFileAccess(interactive: interactive)) {
+    throw DriveFileAccessMissing();
+  }
+  return DriveFileStorage(await _driveFiles());
+}
+
+Future<DriveFiles> _driveFiles() async =>
+    DriveApiFiles(drive.DriveApi(GoogleAuthClient(await googleAuthHeaders())));
 
 class DriveFileAccessMissing implements Exception {
   @override
@@ -926,9 +981,9 @@ Future<void> recordCloudBackupResult(
       pagesNeedingRefresh: [0], updateGlobalState: false);
 }
 
-Future<void> deleteBackup(drive.DriveApi driveApi, String fileId) async {
+Future<void> deleteBackup(CloudBackup backup) async {
   try {
-    await driveApi.files.delete(fileId);
+    await backup.delete();
   } catch (e) {
     openSnackbar(SnackbarMessage(title: e.toString()));
   }
@@ -956,68 +1011,36 @@ Future<void> chooseBackup(context,
   }
 }
 
-Future<void> loadBackup(
-    BuildContext context, drive.DriveApi driveApi, drive.File file) async {
+Future<void> loadBackup(BuildContext context, CloudBackup backup) async {
   try {
     openLoadingPopup(context);
 
     await cancelAndPreventSyncOperation();
 
-    List<int> dataStore = [];
-    dynamic response = await driveApi.files
-        .get(file.id ?? "", downloadOptions: drive.DownloadOptions.fullMedia);
-    response.stream.listen(
-      (data) {
-        // print("Data: ${data.length}");
-        dataStore.insertAll(dataStore.length, data);
-      },
-      onDone: () async {
-        String? problem = databaseFileProblem(Uint8List.fromList(dataStore));
-        if (problem != null) {
-          popRoute(context);
-          openPopup(
-            context,
-            title: "an-error-occured".tr(),
-            description: problem,
-            icon: appStateSettings["outlinedIcons"]
-                ? Icons.error_outlined
-                : Icons.error_rounded,
-            onSubmit: () => popRoute(context),
-            onSubmitLabel: "ok".tr(),
-          );
-          return;
-        }
-        try {
-          await replaceAppData(Uint8List.fromList(dataStore));
-          await resetLanguageToSystem(context);
-        } catch (e) {
-          popRoute(context);
-          openSnackbar(
-            SnackbarMessage(
-                title: e.toString(),
-                icon: appStateSettings["outlinedIcons"]
-                    ? Icons.error_outlined
-                    : Icons.error_rounded),
-          );
-          return;
-        }
-        popRoute(context);
-        popRoute(context);
-        restartAppAfterDataChange(
-          description: kIsWeb
-              ? "refresh-required-to-load-backup".tr()
-              : "restart-required-to-load-backup".tr(),
-        );
-      },
-      onError: (error) {
-        openSnackbar(
-          SnackbarMessage(
-              title: error.toString(),
-              icon: appStateSettings["outlinedIcons"]
-                  ? Icons.error_outlined
-                  : Icons.error_rounded),
-        );
-      },
+    Uint8List content = await backup.read();
+    String? problem = databaseFileProblem(content);
+    if (problem != null) {
+      popRoute(context);
+      openPopup(
+        context,
+        title: "an-error-occured".tr(),
+        description: problem,
+        icon: appStateSettings["outlinedIcons"]
+            ? Icons.error_outlined
+            : Icons.error_rounded,
+        onSubmit: () => popRoute(context),
+        onSubmitLabel: "ok".tr(),
+      );
+      return;
+    }
+    await replaceAppData(content);
+    await resetLanguageToSystem(context);
+    popRoute(context);
+    popRoute(context);
+    restartAppAfterDataChange(
+      description: kIsWeb
+          ? "refresh-required-to-load-backup".tr()
+          : "restart-required-to-load-backup".tr(),
     );
   } catch (e) {
     popRoute(context);
@@ -1037,12 +1060,13 @@ class GoogleAccountLoginButton extends StatefulWidget {
     this.navigationSidebarButton = false,
     this.isButtonSelected = false,
     this.isOutlinedButton = true,
-    this.forceButtonName,
+    this.namesStorage = false,
   });
   final bool navigationSidebarButton;
   final bool isButtonSelected;
   final bool isOutlinedButton;
-  final String? forceButtonName;
+  // Whether the button goes by the storage, and not by the Google account.
+  final bool namesStorage;
 
   @override
   State<GoogleAccountLoginButton> createState() =>
@@ -1054,135 +1078,97 @@ class GoogleAccountLoginButtonState extends State<GoogleAccountLoginButton> {
     setState(() {});
   }
 
-  void openPage({VoidCallback? onNext}) {
-    if (widget.navigationSidebarButton) {
-      pageNavigationFrameworkKey.currentState!
-          .changePage(8, switchNavbar: true);
-      appStateKey.currentState?.refreshAppState();
-    } else {
-      if (onNext != null) onNext();
-    }
+  @override
+  void initState() {
+    super.initState();
+    loginChanges.addListener(refreshState);
   }
 
-  void loginWithSync({VoidCallback? onNext}) {
-    signInAndSync(
-      widget.navigationSidebarButton
-          ? navigatorKey.currentContext ?? context
-          : context,
-      next: () {
-        setState(() {});
-        openPage(onNext: onNext);
-      },
+  @override
+  void dispose() {
+    loginChanges.removeListener(refreshState);
+    super.dispose();
+  }
+
+  // Opens the page in the place of the main page, next to the sidebar.
+  void openPage() {
+    pageNavigationFrameworkKey.currentState!
+        .changePage(8, switchNavbar: true);
+    appStateKey.currentState?.refreshAppState();
+  }
+
+  // The name, the icon and the scale of the icon. Google's account goes by its name. Without a storage, or while the
+  // account needs a sign-in, the page lists the storages to pick from.
+  (String, IconData, double) get look {
+    bool outlined = appStateSettings["outlinedIcons"] == true;
+    StorageConnection? connection = storageConnection;
+    if (connection == null || !isStorageReady) {
+      return (
+        "sync-and-backup".tr(),
+        outlined ? Icons.cloud_sync_outlined : Icons.cloud_sync_rounded,
+        1,
+      );
+    }
+    if (connection.kind != StorageKind.googleDrive) {
+      return (connection.label, storageIcon(connection.kind), 1);
+    }
+    if (widget.namesStorage || getPlatform() == PlatformOS.isIOS) {
+      return (
+        widget.namesStorage ? connection.label : "backup".tr(),
+        MoreIcons.google_drive,
+        0.87,
+      );
+    }
+    return (
+      googleUser!.label,
+      outlined ? Icons.person_outlined : Icons.person_rounded,
+      1,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    var (String label, IconData icon, double iconScale) = look;
     if (widget.navigationSidebarButton == true) {
       return AnimatedSwitcher(
         duration: Duration(milliseconds: 600),
-        child: googleUser == null
-            ? getPlatform() == PlatformOS.isIOS
-                ? NavigationSidebarButton(
-                    key: ValueKey("login"),
-                    label: "backup".tr(),
-                    icon: MoreIcons.google_drive,
-                    iconScale: 0.87,
-                    onTap: loginWithSync,
-                    isSelected: false,
-                  )
-                : NavigationSidebarButton(
-                    key: ValueKey("login"),
-                    label: "login".tr(),
-                    icon: MoreIcons.google,
-                    onTap: loginWithSync,
-                    isSelected: false,
-                  )
-            : getPlatform() == PlatformOS.isIOS
-                ? NavigationSidebarButton(
-                    key: ValueKey("user"),
-                    label: "backup".tr(),
-                    icon: MoreIcons.google_drive,
-                    iconScale: 0.87,
-                    onTap: openPage,
-                    isSelected: widget.isButtonSelected,
-                  )
-                : NavigationSidebarButton(
-                    key: ValueKey("user"),
-                    label: googleUser!.label,
-                    icon: widget.forceButtonName == null
-                        ? appStateSettings["outlinedIcons"]
-                            ? Icons.person_outlined
-                            : Icons.person_rounded
-                        : MoreIcons.google_drive,
-                    iconScale: widget.forceButtonName == null ? 1 : 0.87,
-                    onTap: openPage,
-                    isSelected: widget.isButtonSelected,
-                  ),
+        child: NavigationSidebarButton(
+          key: ValueKey(label),
+          label: label,
+          icon: icon,
+          iconScale: iconScale,
+          onTap: openPage,
+          isSelected: widget.isButtonSelected,
+        ),
       );
     }
-    return googleUser == null
-        ? getPlatform() == PlatformOS.isIOS
-            ? SettingsContainerOpenPage(
-                openPage: AccountsPage(),
-                isOutlined: widget.isOutlinedButton,
-                onTap: (openContainer) {
-                  loginWithSync(onNext: openContainer);
-                },
-                title: widget.forceButtonName ?? "backup".tr(),
-                icon: MoreIcons.google_drive,
-                iconScale: 0.87,
-              )
-            : SettingsContainerOpenPage(
-                openPage: AccountsPage(),
-                isOutlined: widget.isOutlinedButton,
-                onTap: (openContainer) {
-                  loginWithSync(onNext: openContainer);
-                },
-                title: widget.forceButtonName ?? "login".tr(),
-                icon: widget.forceButtonName == null
-                    ? MoreIcons.google
-                    : MoreIcons.google_drive,
-                iconScale: widget.forceButtonName == null ? 1 : 0.87,
-              )
-        : getPlatform() == PlatformOS.isIOS
-            ? SettingsContainerOpenPage(
-                openPage: AccountsPage(),
-                title: widget.forceButtonName ?? "backup".tr(),
-                icon: MoreIcons.google_drive,
-                isOutlined: widget.isOutlinedButton,
-                iconScale: 0.87,
-              )
-            : SettingsContainerOpenPage(
-                openPage: AccountsPage(),
-                title: widget.forceButtonName ?? googleUser!.label,
-                icon: widget.forceButtonName == null
-                    ? appStateSettings["outlinedIcons"]
-                        ? Icons.person_outlined
-                        : Icons.person_rounded
-                    : MoreIcons.google_drive,
-                iconScale: widget.forceButtonName == null ? 1 : 0.87,
-                isOutlined: widget.isOutlinedButton,
-              );
+    return SettingsContainerOpenPage(
+      openPage: AccountsPage(),
+      isOutlined: widget.isOutlinedButton,
+      title: label,
+      icon: icon,
+      iconScale: iconScale,
+    );
   }
 }
 
-// The cloud backups for the restore and manage lists: the Backups folder first, then the older backups
-// of the app-data folder, whose ids the set holds. Without the drive.file scope Cashcaval cannot see the
-// Backups folder; the last field is then false and the list holds the older backups only.
-Future<(drive.DriveApi?, List<drive.File>?, Set<String>, bool)>
-    getCloudBackupFiles() async {
+// The cloud backups for the restore and manage lists. In Google Drive, the older backups of the app-data folder come
+// after those of the Backups folder. Without the drive.file scope Cashcaval cannot see the Backups folder there; the
+// second field is then false and the list holds the older backups only. Returns null when the list can't be read.
+Future<(List<CloudBackup>, bool)?> getCloudBackupFiles() async {
+  StorageConnection? connection = storageConnection;
   try {
+    if (connection == null) return null;
+    if (connection.kind != StorageKind.googleDrive) {
+      return (await CloudBackups(await openFileStorage(connection, byUser: true)).list(), true);
+    }
     bool folderVisible = await ensureDriveFileAccess();
-    drive.DriveApi driveApi =
-        drive.DriveApi(GoogleAuthClient(await googleAuthHeaders()));
-    CloudBackups backups = CloudBackups(DriveApiFiles(driveApi));
-    List<drive.File> current = folderVisible ? await backups.list() : [];
-    List<drive.File> older = await backups.listOlder(isSyncBackupFile);
+    DriveFiles files = await _driveFiles();
     return (
-      driveApi,
-      [...current, ...older],
-      {for (drive.File file in older) file.id ?? ""},
+      [
+        if (folderVisible) ...await CloudBackups(DriveFileStorage(files)).list(),
+        ...await listOlderDriveBackups(files, isSyncBackupFile),
+      ],
       folderVisible,
     );
   } catch (e) {
@@ -1200,7 +1186,7 @@ Future<(drive.DriveApi?, List<drive.File>?, Set<String>, bool)>
               : Icons.error_rounded),
     );
   }
-  return (null, null, <String>{}, false);
+  return null;
 }
 
 // The status line of the Backups section: when the last cloud backup succeeded, or why it failed.
@@ -1208,7 +1194,7 @@ String cloudBackupStatusText() {
   String error = appStateSettings["lastCloudBackupError"] ?? "";
   if (error != "") return "last-cloud-backup-failed".tr() + "\n" + error;
   DateTime? last = DateTime.tryParse(appStateSettings["lastBackup"] ?? "");
-  if (last == null || appStateSettings["hasSignedIn"] != true) return "";
+  if (last == null || storageConnection == null) return "";
   return "last-cloud-backup".tr() + " " + getTimeAgo(last);
 }
 
@@ -1227,13 +1213,10 @@ class BackupManagement extends StatefulWidget {
 }
 
 class _BackupManagementState extends State<BackupManagement> {
-  List<drive.File> filesState = [];
-  // The older backups, from the app-data folder.
-  Set<String> olderBackupIds = {};
+  List<CloudBackup> filesState = [];
   // Whether Cashcaval may see the Backups folder in My Drive.
   bool backupsFolderVisible = true;
   List<int> deletedIndices = [];
-  late drive.DriveApi driveApiState;
   UniqueKey dropDownKey = UniqueKey();
   bool isLoading = true;
   bool autoBackups = appStateSettings["autoBackups"];
@@ -1243,23 +1226,15 @@ class _BackupManagementState extends State<BackupManagement> {
     super.initState();
     Future.delayed(Duration.zero, () async {
       var backups = await getCloudBackupFiles();
-      drive.DriveApi? driveApi = backups.$1;
-      List<drive.File>? files = backups.$2;
-      olderBackupIds = backups.$3;
-      backupsFolderVisible = backups.$4;
-      if (files == null || driveApi == null) {
-        setState(() {
-          filesState = [];
-          isLoading = false;
-        });
-      } else {
-        setState(() {
-          filesState = files;
-          driveApiState = driveApi;
-          isLoading = false;
-        });
-        bottomSheetControllerGlobal.snapToExtent(0);
-      }
+      if (!mounted) return;
+      setState(() {
+        if (backups != null) {
+          filesState = backups.$1;
+          backupsFolderVisible = backups.$2;
+        }
+        isLoading = false;
+      });
+      if (backups != null) bottomSheetControllerGlobal.snapToExtent(0);
     });
   }
 
@@ -1268,12 +1243,14 @@ class _BackupManagementState extends State<BackupManagement> {
     if (filesState.length > 0) {
       updateSettings("numBackups", filesState.length, updateGlobalState: false);
     }
-    Iterable<MapEntry<int, drive.File>> filesMap = filesState.asMap().entries;
+    Iterable<MapEntry<int, CloudBackup>> filesMap = filesState.asMap().entries;
     return PopupFramework(
       title:
           widget.isManaging ? "backups".tr() : "restore-a-backup".tr(),
       subtitle: widget.isManaging
-          ? "cloud-backups-location".tr()
+          ? (isGoogleDriveStorage
+              ? "cloud-backups-location".tr()
+              : (storageConnection?.place ?? "") + " / " + backupsFolder)
           : "overwrite-warning".tr(),
       child: Column(
         children: [
@@ -1335,7 +1312,7 @@ class _BackupManagementState extends State<BackupManagement> {
               : SizedBox.shrink(),
           ...filesMap
               .map(
-                (MapEntry<int, drive.File> file) => AnimatedSizeSwitcher(
+                (MapEntry<int, CloudBackup> file) => AnimatedSizeSwitcher(
                   child: deletedIndices.contains(file.key)
                       ? Container(
                           key: ValueKey(1),
@@ -1350,9 +1327,7 @@ class _BackupManagementState extends State<BackupManagement> {
                                   context,
                                   title: "load-backup".tr(),
                                   subtitle: getWordedDateShortMore(
-                                        (file.value.modifiedTime ??
-                                                DateTime.now())
-                                            .toLocal(),
+                                        file.value.createdAt ?? DateTime.now(),
                                         includeTime: true,
                                         includeYear: true,
                                         showTodayTomorrow: false,
@@ -1361,16 +1336,14 @@ class _BackupManagementState extends State<BackupManagement> {
                                       getWordedTime(
                                           navigatorKey.currentContext?.locale
                                               .toString(),
-                                          (file.value.modifiedTime ??
-                                                  DateTime.now())
-                                              .toLocal()),
+                                          file.value.createdAt ?? DateTime.now()),
                                   beforeDescriptionWidget: Padding(
                                     padding: const EdgeInsetsDirectional.only(
                                       top: 8,
                                       bottom: 5,
                                     ),
                                     child: CodeBlock(
-                                        text: (file.value.name ?? "No name")),
+                                        text: file.value.name),
                                   ),
                                   description: "load-backup-warning".tr(),
                                   icon: appStateSettings["outlinedIcons"]
@@ -1386,25 +1359,8 @@ class _BackupManagementState extends State<BackupManagement> {
                                   },
                                 );
                                 if (result == true)
-                                  loadBackup(
-                                      context, driveApiState, file.value);
+                                  loadBackup(context, file.value);
                               }
-                              // else {
-                              //   await openPopup(
-                              //     context,
-                              //     title: "Backup Details",
-                              //     description: (file.value.name ?? "") +
-                              //         "\n" +
-                              //         (file.value.size ?? "") +
-                              //         "\n" +
-                              //         (file.value.description ?? ""),
-                              //     icon: appStateSettings["outlinedIcons"] ? Icons.warning_outlined : Icons.warning_rounded,
-                              //     onSubmit: () async {
-                              //       popRoute(context, true);
-                              //     },
-                              //     onSubmitLabel: "Close",
-                              //   );
-                              // }
                             },
                             borderRadius: 15,
                             color: appStateSettings["materialYou"]
@@ -1438,19 +1394,15 @@ class _BackupManagementState extends State<BackupManagement> {
                                             children: [
                                               TextFont(
                                                 text: getTimeAgo(
-                                                  (file.value.modifiedTime ??
-                                                          DateTime.now())
-                                                      .toLocal(),
+                                                  file.value.createdAt ?? DateTime.now(),
                                                 ).capitalizeFirst,
                                                 fontSize: 18,
                                                 fontWeight: FontWeight.bold,
                                                 maxLines: 2,
                                               ),
                                               TextFont(
-                                                text: (file.value.name ??
-                                                        "No name") +
-                                                    (olderBackupIds.contains(
-                                                            file.value.id)
+                                                text: file.value.name +
+                                                    (file.value.isOlder
                                                         ? "\n" +
                                                             "older-backup".tr()
                                                         : ""),
@@ -1504,13 +1456,10 @@ class _BackupManagementState extends State<BackupManagement> {
                                                                 .withOpacity(
                                                                     0.7),
                                                         onTap: () {
-                                                          saveDriveFileToDevice(
+                                                          saveCloudBackupToDevice(
                                                             boxContext:
                                                                 boxContext,
-                                                            driveApi:
-                                                                driveApiState,
-                                                            fileToSave:
-                                                                file.value,
+                                                            backup: file.value,
                                                           );
                                                         },
                                                         icon: Icons
@@ -1542,10 +1491,7 @@ class _BackupManagementState extends State<BackupManagement> {
                                                     title: "delete-backup".tr(),
                                                     subtitle:
                                                         getWordedDateShortMore(
-                                                              (file.value.modifiedTime ??
-                                                                      DateTime
-                                                                          .now())
-                                                                  .toLocal(),
+                                                              file.value.createdAt ?? DateTime.now(),
                                                               includeTime: true,
                                                               includeYear: true,
                                                               showTodayTomorrow:
@@ -1557,10 +1503,7 @@ class _BackupManagementState extends State<BackupManagement> {
                                                                     .currentContext
                                                                     ?.locale
                                                                     .toString(),
-                                                                (file.value.modifiedTime ??
-                                                                        DateTime
-                                                                            .now())
-                                                                    .toLocal()),
+                                                                file.value.createdAt ?? DateTime.now()),
                                                     beforeDescriptionWidget:
                                                         Padding(
                                                       padding:
@@ -1570,14 +1513,10 @@ class _BackupManagementState extends State<BackupManagement> {
                                                         bottom: 5,
                                                       ),
                                                       child: CodeBlock(
-                                                        text: (file.value
-                                                                    .name ??
-                                                                "No name") +
+                                                        text: file.value.name +
                                                             "\n" +
-                                                            convertBytesToMB(file
-                                                                        .value
-                                                                        .size ??
-                                                                    "0")
+                                                            (file.value.size /
+                                                                    (1024 * 1024))
                                                                 .toStringAsFixed(
                                                                     2) +
                                                             " MB",
@@ -1589,17 +1528,13 @@ class _BackupManagementState extends State<BackupManagement> {
                                                           .currentState
                                                           ?.setVisibility(true);
                                                       await deleteBackup(
-                                                          driveApiState,
-                                                          file.value.id ?? "");
+                                                          file.value);
                                                       openSnackbar(
                                                         SnackbarMessage(
                                                             title:
                                                                 "deleted-backup"
                                                                     .tr(),
-                                                            description: (file
-                                                                    .value
-                                                                    .name ??
-                                                                "No name"),
+                                                            description: file.value.name,
                                                             icon: Icons
                                                                 .delete_rounded),
                                                       );
@@ -1652,17 +1587,6 @@ class _BackupManagementState extends State<BackupManagement> {
         ],
       ),
     );
-  }
-}
-
-double convertBytesToMB(String bytesString) {
-  try {
-    int bytes = int.parse(bytesString);
-    double megabytes = bytes / (1024 * 1024);
-    return megabytes;
-  } catch (e) {
-    print("Error parsing bytes string: $e");
-    return 0.0; // or throw an exception, depending on your requirements
   }
 }
 
@@ -1769,27 +1693,33 @@ class LoadingShimmerDriveFiles extends StatelessWidget {
   }
 }
 
-Future<bool> saveDriveFileToDevice({
+Future<bool> saveCloudBackupToDevice({
   required BuildContext boxContext,
-  required drive.DriveApi driveApi,
-  required drive.File fileToSave,
+  required CloudBackup backup,
 }) async {
-  List<int> dataStore = [];
-  dynamic response = await driveApi.files
-      .get(fileToSave.id!, downloadOptions: drive.DownloadOptions.fullMedia);
-  await for (var data in response.stream) {
-    dataStore.insertAll(dataStore.length, data);
+  Uint8List content;
+  try {
+    content = await backup.read();
+  } catch (e) {
+    openSnackbar(SnackbarMessage(
+      title: "error-downloading".tr(),
+      description: e.toString(),
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.error_outlined
+          : Icons.error_rounded,
+    ));
+    return false;
   }
   String fileName = "cashcaval-" +
-      ((fileToSave.name ?? "") +
+      (backup.name +
               cleanFileNameString(
-                  (fileToSave.modifiedTime ?? DateTime.now()).toString()))
+                  (backup.createdAt ?? DateTime.now()).toString()))
           .replaceAll(".sqlite", "") +
       ".sql";
 
   return await saveFile(
     boxContext: boxContext,
-    dataStore: dataStore,
+    dataStore: content,
     dataString: null,
     fileName: fileName,
     successMessage: "backup-downloaded-success".tr(),
@@ -1798,22 +1728,23 @@ Future<bool> saveDriveFileToDevice({
 }
 
 bool openBackupReminderPopupCheck(BuildContext context) {
-  if ((appStateSettings["currentUserEmail"] == null ||
-          appStateSettings["currentUserEmail"] == "") &&
+  if (storageConnection == null &&
       ((appStateSettings["numLogins"] + 1) % 7 == 0) &&
       appStateSettings["canShowBackupReminderPopup"] == true) {
     openPopup(
       context,
-      icon: MoreIcons.google_drive,
-      iconScale: 0.9,
+      icon: appStateSettings["outlinedIcons"]
+          ? Icons.cloud_sync_outlined
+          : Icons.cloud_sync_rounded,
       title: "backup-your-data-reminder".tr(),
       description: "backup-your-data-reminder-description".tr() +
           " " +
-          "google-drive".tr(),
+          [for (StorageKind kind in StorageKind.values) storageLabel(kind)]
+              .join(" / "),
       onSubmitLabel: "backup".tr().capitalizeFirst,
       onSubmit: () async {
         popRoute(context);
-        await signInAndSync(context, next: () {});
+        pushRoute(context, AccountsPage());
       },
       onCancelLabel: "never".tr().capitalizeFirst,
       onCancel: () async {

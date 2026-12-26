@@ -6,7 +6,9 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/exchangeRateUpdates.dart';
 import 'package:budget/struct/external/matchRunner.dart' show matchScheduler;
 import 'package:budget/struct/localBackups.dart';
+import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/storageConnection.dart' show webDavPasswordSecret;
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/struct/webReload.dart';
 import 'package:flutter/foundation.dart';
@@ -87,7 +89,17 @@ Future<void> deleteAppData({bool deleteFile = false}) async {
     rethrow;
   }
   settingsDeleted = true;
+  await _deleteStoragePassword();
   await sharedPreferences.clear();
+}
+
+// Deletes the password of a WebDAV server. A secret store that fails doesn't keep the data from being deleted.
+Future<void> _deleteStoragePassword() async {
+  try {
+    await secretStore.write(webDavPasswordSecret, null);
+  } catch (e) {
+    print("Error deleting the password of the storage: " + e.toString());
+  }
 }
 
 // Finishes a deleteAppData that the end of the app cut off. Otherwise the app would start empty but
@@ -97,6 +109,7 @@ Future<void> finishDeletingAppData() async {
   if (sharedPreferences.getBool(deletingAppDataPreference) != true) return;
   try {
     await database.deleteEverything();
+    await _deleteStoragePassword();
     await sharedPreferences.clear();
   } catch (e) {
     print("Error deleting the rest of the data: " + e.toString());

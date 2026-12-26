@@ -34,7 +34,8 @@
     <li>Your financial data stays on your device. Cashcaval has no accounts, and no server of Cashcaval's
       receives your financial data.</li>
     <li>Cashcaval shows no ads and contains no analytics, tracking or crash-reporting code.</li>
-    <li>Backups and sync use your own Google Drive, only when you sign in with Google.</li>
+    <li>Backups and sync use your own Google Drive or your own WebDAV server, and only once you connect
+      one of them.</li>
     <li>Optional features that talk to other services (Gemini, OpenRouter, the bank connection) use keys you
       provide and run only when you turn them on or ask for them.</li>
   </ul>
@@ -67,6 +68,15 @@
     information received from Google APIs adheres to the
     <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services
     User Data Policy</a>, including the Limited Use requirements.</p>
+
+  <h2 id="webdav">Backups and sync on a WebDAV server (optional)</h2>
+  <p>Instead of Google Drive, you can connect a WebDAV server, such as a Nextcloud account or a NAS at
+    home. The data that syncs your devices and your backups then go into a folder there, directly from
+    your device and never through a server run by Cashcaval. The files aren't encrypted, so whoever
+    runs the server can read them. The server's address, your username and your password stay on your
+    device. When the server is in your home network, Android 17 and later ask you to let Cashcaval reach
+    nearby devices; it uses that only to reach your server. Transaction attachments still go to Google
+    Drive.</p>
 
   <h2 id="exchange-rates">Exchange rates</h2>
   <p>To convert between currencies, Cashcaval downloads public exchange-rate files from

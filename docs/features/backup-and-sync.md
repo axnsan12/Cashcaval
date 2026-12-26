@@ -1,6 +1,7 @@
 # Backup and sync
 
-What Cashcaval keeps in its backups, and what it syncs through Google Drive. Status: built. The web build has
+What Cashcaval keeps in its backups, and what it syncs. Google Drive holds both, or the WebDAV server that the user
+picked ([storage.md](storage.md) §6, §7). Status: built. The web build has
 no local backups, and it can't yet open the attachments of a Cashew import (§4.7).
 
 - Storage background: [../storage-format.md](../storage-format.md). §4 covers backup files and §5.3
@@ -13,7 +14,7 @@ no local backups, and it can't yet open the attachments of a Cashew import (§4.
 
 ## 1. What Cashcaval keeps where
 
-| Data | On the device | In backups (Drive and local) | Synced | Notes |
+| Data | On the device | In backups (cloud and local) | Synced | Notes |
 |---|---|---|---|---|
 | Cashew's data: wallets, categories, budgets, category limits, transactions, associated titles, objectives, tags | Database | Yes | Yes, through `syncedTables` | A transaction's tag links travel with it |
 | Cashcaval's data: people, composites, external accounts, rename rules | Database | Yes | Yes, through `syncedTables` | Person links and dismissed hashtags travel with the transaction |
@@ -22,11 +23,11 @@ no local backups, and it can't yet open the attachments of a Cashew import (§4.
 | `exchange_rates` (the cache of daily rates) | Database | Yes | Rows that a device lacks are copied to it | |
 | `delete_logs` | Database | Yes | Merged from all devices | |
 | Settings JSON | SharedPreferences, copied into `app_settings` before each backup or upload | Yes, without secrets | **Only on a device's first sync after sign-in** | Device keys keep their local values (`deviceSettingsKeys`) |
-| Secrets: the Gemini key, saved statement passwords, the Enable Banking application and sessions | Secure storage | No | No | By design. External plan §6.6 shows "Set up on this device" after a restore |
+| Secrets: the Gemini key, saved statement passwords, the Enable Banking application and sessions, the password of a WebDAV server | Secure storage | No | No | By design. External plan §6.6 shows "Set up on this device" after a restore |
 | Attachments, receipt photos, statement files | The user's Drive (`Cashcaval` folder) | Links only | Links travel with their rows | |
-| Home-screen widget data, `clientID`, the state of the sync, other SharedPreferences | Device | No | No | Device state |
+| Home-screen widget data, `clientID`, the state of the sync, the address of a WebDAV server, other SharedPreferences | Device | No | No | Device state |
 | Local backups | App-private folder: daily, the newest 7 kept, and up to 5 safety snapshots (§4.5) | — | — | Not on the web |
-| Cloud backups | My Drive › Cashcaval › Backups: daily, kept in tiers (§4.4) | — | — | |
+| Cloud backups | The `Backups` folder of the storage, in Google Drive My Drive › Cashcaval › Backups: daily, kept in tiers (§4.4) | — | — | |
 
 ## 2. The problems it solves
 
@@ -143,7 +144,9 @@ class PinnedTransactions extends Table {
 - **Restore.** The list shows the Backups folder, newest first. Below it, under "Older backups", are
   the backups in the app-data folder. Those can still be restored or deleted, but no new backup goes
   there.
-- **Files Cashcaval didn't write.** `drive.file` hides a backup that another app or the user put into the
+- **On a WebDAV server** the folder is `Backups` in the folder that the user picked, and holds no older backups. The list
+  also shows a `.sqlite` file that the user put there. It counts a backup's age by the time in its name.
+- **Files Cashcaval didn't write.** In Google Drive, `drive.file` hides a backup that another app or the user put into the
   folder. The user restores such a file through Import (the file picker), or picks it in the Google
   Picker (§4.7), which grants Cashcaval access to it.
 
@@ -190,7 +193,7 @@ backups, so it takes no snapshots.
   automatic backup records its error there.
 - When automatic backups are on and the last successful cloud backup is more than 3 days old, the home
   page shows a banner: "Cloud backups stopped 4 days ago", with "Sign in" when the Drive grant has
-  expired and "Back up now" otherwise.
+  expired or a WebDAV server refused the password, and "Back up now" otherwise.
 - When Google needs the user, the home page asks for a sign-in right away
   ([../google-cloud-setup.md](../google-cloud-setup.md#testing-and-production)).
 
@@ -263,7 +266,7 @@ Data all change the data under the running app. The app then restarts by itself.
   in place after the database had closed, a popup shows the error, and the data is as it was. The rest of
   the start waits until the user closes it. The notice waits in SharedPreferences, outside the settings,
   which the restore replaces.
-- **Sync** waits for the user after a restore, because it merges the backup into the data in Google Drive. The
+- **Sync** waits for the user after a restore, because it merges the backup into the data in the storage. The
   restored data may lack changes that this device had sent, so it starts over as a new device and merges its own last
   file too ([storage.md](storage.md) §5.3).
   Before the first sync, also the one that follows a sign-in, Cashcaval asks whether to sync now, turn
@@ -283,7 +286,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | Sync registry and merge | `struct/syncRegistry.dart`, `struct/sharedSync.dart`, `database/rowVersions.dart` | `test/sync_registry_test.dart`, `test/shared_sync_test.dart`, `test/row_versions_test.dart` |
 | Sync files and devices ([storage.md](storage.md) §5) | `struct/sync/`, `struct/syncClient.dart`, `widgets/syncSheet.dart` | `test/device_sync_test.dart`, `test/clock_correction_test.dart`, `test/shared_database_folder_test.dart`, `test/sync_file_test.dart`, `test/sync_sheet_test.dart` |
 | Synced tables for data settings (§4.1) | `struct/settingsTables.dart`, `struct/pinnedTransactions.dart` | `test/settings_tables_test.dart`, `test/pinned_transactions_test.dart` |
-| Cloud backups and tiers (§4.3, §4.4) | `struct/cloudBackups.dart`, `struct/backupRetention.dart`, `struct/driveFolders.dart`, `widgets/accountAndBackup.dart` | `test/cloud_backups_test.dart`, `test/backup_retention_test.dart` |
+| Cloud backups and tiers (§4.3, §4.4) | `struct/cloudBackups.dart`, `struct/backupRetention.dart`, `struct/storage/`, `widgets/accountAndBackup.dart` | `test/cloud_backups_test.dart`, `test/backup_retention_test.dart` |
 | Local backups and safety snapshots (§4.5) | `struct/localBackups.dart`, `widgets/localBackupsSettings.dart`, `database/platform/native.dart` | `test/safety_snapshots_test.dart` |
 | Backup status (§4.6) | `struct/backupRetention.dart` (`backupWarning`), `pages/homePage/homePageBackupBanner.dart` | `test/backup_retention_test.dart`, `test/google_sign_in_test.dart` |
 | Cashew attachments (§4.7) | `struct/cashewAttachments.dart`, `widgets/cashewAttachmentsAccess.dart` | `test/cashew_attachments_test.dart`, `test/cashew_attachments_offer_test.dart` |

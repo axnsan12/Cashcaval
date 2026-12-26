@@ -80,7 +80,8 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
 - daily notifications, default categories and wallet
 - notification and quick-action payloads
 - a local backup when one is due (Cashcaval)
-- **`runAllCloudFunctions`**: Google sign-in, Drive sync, auto backup. 5.4.3 also fetches exchange rates
+- **`runAllCloudFunctions`**: Google sign-in, Drive sync, auto backup. Cashcaval signs in only while Google Drive is
+  the storage, and syncs and backs up to the storage in use ([features/storage.md](features/storage.md) §7). 5.4.3 also fetches exchange rates
   here and runs Gmail parsing, the shared-budget queue, and store and purchase restore. Cashcaval asks
   before the first sync after a restore, once the dialogs above are closed, and checks the exchange
   rates again after a sync

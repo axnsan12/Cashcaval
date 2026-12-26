@@ -106,10 +106,7 @@ class UploadCancellation {
 // Cashcaval: signs in with Drive access when the user hasn't granted it yet, and returns a Drive client
 // for the files Cashcaval creates (the drive.file scope). A cancellation closes the client's connections.
 Future<drive.DriveApi> driveFileApi({UploadCancellation? cancellation}) async {
-  if (googleUser == null ||
-      !googleScopes.contains(drive.DriveApi.driveFileScope)) {
-    await signInGoogle(drivePermissionsAttachments: true);
-  }
+  await signInForDriveFiles();
 
   final authHeaders = await googleAuthHeaders();
   cancellation?.throwIfCancelled();

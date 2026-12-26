@@ -59,7 +59,10 @@ class FakeDriveFiles implements DriveFiles {
     }
     creates++;
     String id = add(file);
-    if (media != null) this.media[id] = media;
+    if (media != null) {
+      this.media[id] = media;
+      file.size = media.length?.toString();
+    }
     return file;
   }
 
@@ -100,7 +103,10 @@ class FakeDriveFiles implements DriveFiles {
       {void Function(int bytes)? onReceived}) async {
     _readable(fileId);
     downloads++;
-    Uint8List content = contents[fileId]!;
+    // The content of an uploaded file can be read from its media only once.
+    Uint8List content = contents[fileId] ??= Uint8List.fromList(
+      [for (List<int> chunk in await media[fileId]!.stream.toList()) ...chunk],
+    );
     onReceived?.call(content.length);
     return content;
   }

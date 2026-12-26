@@ -35,7 +35,8 @@ import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/languageMap.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/accountAndBackup.dart';
+import 'package:budget/struct/storage/storageConnection.dart';
+import 'package:budget/struct/syncClient.dart' show isStorageReady;
 import 'package:budget/widgets/notificationsSettings.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -810,12 +811,17 @@ List<SettingsEntry> _importAndExport() => [
           const SettingsEntry("backup-limit"),
         ],
       ),
-      // Signed out, the row signs in before it opens the page.
-      if (googleUser == null)
-        const SettingsEntry("google-drive", words: "search-words-google-drive")
+      // Without a storage, or signed out of Google Drive, the page lists the storages to pick from.
+      if (!isStorageReady)
+        SettingsPageEntry(
+          "sync-and-backup",
+          words: "search-words-google-drive",
+          page: () => AccountsPage(),
+        )
       else
         SettingsPageEntry(
           "google-drive",
+          name: storageConnection!.label,
           words: "search-words-google-drive",
           page: () => AccountsPage(),
           settings: [

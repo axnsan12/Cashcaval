@@ -5298,10 +5298,7 @@ Future<List<int>?> getGoogleDriveFileImageData(String url) async {
       String? fileId = getFileIdFromUrl(url);
       if (fileId == null) throw ("No file id found!");
 
-      if (googleUser == null ||
-          !googleScopes.contains(drive.DriveApi.driveFileScope)) {
-        await signInGoogle(drivePermissionsAttachments: true);
-      }
+      await signInForDriveFiles();
 
       final authHeaders = await googleAuthHeaders();
       final authenticateClient = GoogleAuthClient(authHeaders);

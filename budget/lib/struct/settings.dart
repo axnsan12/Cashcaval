@@ -29,6 +29,7 @@ import 'package:budget/struct/exchangeRateUpdates.dart';
 import 'package:budget/struct/ai/aiSettings.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settingsTables.dart';
+import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/colors.dart';
 import 'package:flutter/material.dart';
@@ -60,6 +61,7 @@ Future<bool> initializeSettings() async {
   packageInfoGlobal = await PackageInfo.fromPlatform();
 
   await finishDeletingAppData();
+  loadStorageConnection();
   Map<String, dynamic> userSettings = await getUserSettings();
   if (userSettings["databaseJustImported"] == true) {
     isDatabaseImportedOnThisSession = true;

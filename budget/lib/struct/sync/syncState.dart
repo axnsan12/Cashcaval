@@ -55,6 +55,7 @@ class SyncState {
   SyncState({
     String? device,
     this.number = 0,
+    this.delivered = true,
     List<String>? written,
     Map<String, List<String>>? merged,
     Map<String, SyncedDevice>? devices,
@@ -72,6 +73,9 @@ class SyncState {
   // The names of its last files, the newest last. A name is here before the file is written, so a file that the device
   // finds under its key and not here was written by another device.
   List<String> written;
+  // Whether the storage took the last of these files. After an upload that broke off, a server can hold a part of it
+  // under its name.
+  bool delivered;
   // The files that are merged into this database, by device.
   Map<String, List<String>> merged;
   // The devices that the sync sheet shows, this one included.
@@ -96,12 +100,14 @@ class SyncState {
     device = _newDeviceKey();
     number = 0;
     written = [];
+    delivered = true;
   }
 
   Map<String, dynamic> toJson() => {
         "device": device,
         "number": number,
         "written": written,
+        "delivered": delivered,
         "merged": merged,
         "devices": {for (var MapEntry(:key, :value) in devices.entries) key: value.toJson()},
         "formerDevices": formerDevices.toList(),
@@ -111,6 +117,7 @@ class SyncState {
         device: json["device"],
         number: json["number"],
         written: List<String>.from(json["written"]),
+        delivered: json["delivered"] != false,
         merged: {
           for (var MapEntry(:key, :value) in (json["merged"] as Map<String, dynamic>).entries)
             key: List<String>.from(value),

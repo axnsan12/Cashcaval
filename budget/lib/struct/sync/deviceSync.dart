@@ -208,6 +208,7 @@ class _Run {
       };
       List<String> ownFiles = [for (SyncFileName file in _filesOf(state.device)) file.toString()];
       bool publish = state.written.isEmpty ||
+          !state.delivered ||
           !ownFiles.contains(state.written.last) ||
           goneDevices.any(state.merged.containsKey) ||
           _mergedFormerDevice ||
@@ -399,8 +400,10 @@ class _Run {
     String name = file.toString();
     state.number = number;
     state.addWritten(name);
+    state.delivered = false;
     await _save();
     await storage.write(name, bytes);
+    state.delivered = true;
     await markVersionsSent(local, sent);
     state.devices[state.device] = SyncedDevice(
       name: sync.deviceName,

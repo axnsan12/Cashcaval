@@ -24,6 +24,7 @@ class MainActivity: FlutterFragmentActivity() {
     private var scrollCapture: ScrollCapture? = null
     private var scanBridge: CashcavalScanBridge? = null
     private var appRestart: AppRestart? = null
+    private var localNetworkAccess: LocalNetworkAccess? = null
     private var messenger: BinaryMessenger? = null
 
     // From Android 15 the system forces dark navigation icons on a window that starts with a light
@@ -60,6 +61,7 @@ class MainActivity: FlutterFragmentActivity() {
         backgroundSchedule = CashcavalBackgroundSchedule(this, flutterEngine.dartExecutor.binaryMessenger)
         scanBridge = CashcavalScanBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         appRestart = AppRestart(this, flutterEngine.dartExecutor.binaryMessenger)
+        localNetworkAccess = LocalNetworkAccess(this, flutterEngine.dartExecutor.binaryMessenger)
         messenger = flutterEngine.dartExecutor.binaryMessenger
         // The UI's Dart isolate lives as long as this engine, also while the activity is stopped, and
         // it drains the queue itself. Background jobs leave the database alone meanwhile.
@@ -87,6 +89,8 @@ class MainActivity: FlutterFragmentActivity() {
         scanBridge = null
         appRestart?.detach()
         appRestart = null
+        localNetworkAccess?.detach()
+        localNetworkAccess = null
         detachScrollCapture()
         messenger = null
         CashcavalBackground.uiActive = false

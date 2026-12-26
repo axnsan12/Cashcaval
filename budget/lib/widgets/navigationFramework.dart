@@ -42,6 +42,7 @@ import 'package:budget/pages/external/newRowPrompt.dart';
 import 'package:budget/struct/quickActions.dart';
 import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/struct/styleSettings.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
@@ -386,11 +387,12 @@ Future<bool> runAllCloudFunctions(BuildContext context,
   print("Running All Cloud Functions");
   runningCloudFunctions = true;
   errorSigningInDuringCloud = false;
+  storageRefused = false;
   try {
     loadingIndeterminateKey.currentState?.setVisibility(true);
     await runForceSignIn(liveContext(context));
     if (await confirmSyncAfterRestore(liveContext(context), atStart: atStart)) {
-      await syncData(liveContext(context));
+      await syncData(liveContext(context), quiet: atStart);
     }
     loadingIndeterminateKey.currentState?.setVisibility(true);
     await createBackupInBackground(liveContext(context));
@@ -413,7 +415,9 @@ Future<bool> runAllCloudFunctions(BuildContext context,
         runAllCloudFunctions(liveContext(context));
       }
     } else {
-      if (kIsWeb && appStateSettings["webForceLoginPopupOnLaunch"] == true) {
+      if (kIsWeb &&
+          isGoogleDriveStorage &&
+          appStateSettings["webForceLoginPopupOnLaunch"] == true) {
         signOutGoogle();
       }
     }
@@ -591,11 +595,11 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       print("Entire app loaded");
 
       database.watchAllForAutoSync().listen((event) {
-        // Must be logged in to perform an automatic sync - googleUser != null
+        // Must be logged in to perform an automatic sync - isStorageReady
         // If we remove this, it will ask the user to login though - but it can be annoying
         // Users can visually see the last time of sync, especially on web where sign-in is not automatic,
         // so it shouldn't be an issue
-        if (runningCloudFunctions == false && googleUser != null) {
+        if (runningCloudFunctions == false && isStorageReady) {
           syncAfterChange();
         }
       });

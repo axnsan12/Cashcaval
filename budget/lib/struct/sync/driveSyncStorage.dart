@@ -1,10 +1,10 @@
 import 'dart:typed_data';
 
+import 'package:budget/struct/sync/serverClock.dart';
 import 'package:budget/struct/sync/sharedDatabaseFolder.dart';
 import 'package:budget/struct/sync/syncStorage.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:http/http.dart' as http;
-import 'package:intl/intl.dart' show DateFormat;
 
 // Sync in the appDataFolder of Google Drive: the files of the devices in `devices`, and the shared database of the
 // versions up to 7.2.0 in `sync`.
@@ -19,16 +19,11 @@ class _ClockClient extends http.BaseClient {
   final http.Client _client;
   int? clockError;
 
-  // The format of RFC 9110, such as "Sat, 26 Dec 2026 14:29:31 GMT".
-  static final DateFormat _format = DateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", "en_US");
-
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     DateTime sent = DateTime.now();
     http.StreamedResponse response = await _client.send(request);
-    DateTime received = DateTime.now();
-    DateTime? server = _format.tryParse(response.headers["date"] ?? "", true);
-    clockError = server == null ? null : clockErrorFrom(server: server, sent: sent, received: received);
+    clockError = clockErrorOfAnswer(response.headers, sent: sent, received: DateTime.now());
     return response;
   }
 

@@ -61,6 +61,7 @@ const Set<String> rowsWithoutPopup = {
   "import-data-file",
   "cashew-attachments",
   "google-drive",
+  "sync-and-backup",
   // Its switches choose the lists of a single export.
   "export-for-external-tools",
   "exchange-rates-api",
@@ -389,6 +390,7 @@ void main() {
           "pinnedTransactionsDisplayType": 2,
           "cachedCurrencyExchange": {"usd": 1, "ron": 4.4, "eur": 0.9},
           "selectedWalletPk": "card",
+          "hasSignedIn": state.signedIn,
           ...state.settings,
         });
         debugPlatform = state.platform;

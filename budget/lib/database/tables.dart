@@ -73,6 +73,16 @@ const int cashcavalApplicationId = 0x4343564C;
 int databaseFileVersion(Uint8List bytes) =>
     ByteData.sublistView(bytes, 60, 64).getUint32(0);
 
+// Whether the end of a database file is missing, as after an upload that stopped halfway. The header holds the number of
+// pages. It is valid only when the two counters next to it match (SQLite file format, §1.3.7).
+bool _isCutOff(Uint8List bytes) {
+  ByteData header = ByteData.sublistView(bytes, 0, 100);
+  int pageSize = header.getUint16(16);
+  if (pageSize == 1) pageSize = 65536;
+  return header.getUint32(24) == header.getUint32(92) &&
+      bytes.length < pageSize * header.getUint32(28);
+}
+
 // Returns why a database file cannot be imported, as a message for the user, or null when it can. It
 // reads the SQLite header: the magic string and the schema version.
 String? databaseFileProblem(Uint8List bytes) {
@@ -83,6 +93,7 @@ String? databaseFileProblem(Uint8List bytes) {
   }
   int version = databaseFileVersion(bytes);
   if (version == 0) return "import-not-a-database".tr();
+  if (_isCutOff(bytes)) return "backup-incomplete".tr();
   bool isCashewFile = version < 1000;
   if (isCashewFile
       ? version <= newestCashewSchemaVersion

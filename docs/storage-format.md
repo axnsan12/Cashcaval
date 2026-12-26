@@ -47,13 +47,14 @@ points:
 
 | Data | Cashcaval |
 |---|---|
-| Cloud backups | My Drive › Cashcaval › Backups, visible to the user, named `cashcaval-<yyyy-MM-dd-HHmmss>-<device>-v<schema>.sqlite` with `-manual` before the extension for a backup the user started (`struct/cloudBackups.dart`). Automatic backups are kept in tiers: the newest of each of the last 7 days, 8 ISO weeks and 12 months. Manual backups are never deleted automatically (`struct/backupRetention.dart`). Backups from Cashcaval builds that wrote to appDataFolder are listed as older backups |
+| Cloud backups | My Drive › Cashcaval › Backups, or `Backups` in the user's folder on a WebDAV server, visible to the user, named `cashcaval-<yyyy-MM-dd-HHmmss>-<device>-v<schema>.sqlite` with `-manual` before the extension for a backup the user started (`struct/cloudBackups.dart`). Automatic backups are kept in tiers: the newest of each of the last 7 days, 8 ISO weeks and 12 months. Manual backups are never deleted automatically (`struct/backupRetention.dart`). Backups from Cashcaval builds that wrote to appDataFolder are listed as older backups |
 | Local backups | "Data Recovery" snapshots in the app's private storage (`cashcaval-recovery-…`), removed on uninstall. Safety snapshots (`cashcaval-safety-…`, at most 5) before a schema upgrade, a restore or an import of a data file, deleting 20 or more transactions at once, a sync merge that deletes 20 or more local rows, and adding tags from notes to 20 or more transactions (`struct/localBackups.dart`). The web build has none |
-| Cloud sync | One shared database in the `sync` folder of appDataFolder (§5.3) |
+| Cloud sync | One file per device, in the `devices` folder of appDataFolder or the `Sync` folder on a WebDAV server (§5.3) |
+| Storage connection | SharedPreferences key `storageConnection`: the kind, address, user name and folder of a WebDAV server, or `none` after the user disconnected one. Without the key, a device that is signed in to Google uses Google Drive (`struct/storage/storageConnection.dart`). |
 | Android OS backup | As in Cashew, without the diagnostics folders `scan_diagnostics/` and `diagnostics/` and Gemini's suggestions `externalGeminiSuggestions.json` of the app support directory, which stay on the phone (`res/xml/data_extraction_rules.xml`, `res/xml/backup_rules.xml`) |
 | Attachments | Folder `Cashcaval` in My Drive |
 | Manual export | `cashcaval-<timestamp>.sql`, Cashcaval's own format (§4). **Export to Cashew** writes `cashew-<timestamp>.sql` at schema v49 |
-| Secrets | The API keys of Gemini and OpenRouter, the saved statement passwords and the Enable Banking application and sessions live in secure storage: Keystore-backed on Android, browser storage encrypted with WebCrypto on the web (`struct/secureSecrets.dart`). They never enter the settings JSON, the database, backups, exports or sync |
+| Secrets | The API keys of Gemini and OpenRouter, the saved statement passwords, the password of a WebDAV server and the Enable Banking application and sessions live in secure storage: Keystore-backed on Android, browser storage encrypted with WebCrypto on the web (`struct/secureSecrets.dart`). They never enter the settings JSON, the database, backups, exports or sync |
 | Gemini's model list | SharedPreferences key `geminiModelList`: the models Gemini listed for the saved key, and when. Kept until the key changes, and never in the settings JSON, backups, exports or sync (`struct/ai/aiModels.dart`) |
 | OpenRouter's model list | SharedPreferences key `openRouterModelList`: the models of OpenRouter that can answer, and when they were loaded. Kept until the key changes, and never in the settings JSON, backups, exports or sync (`struct/ai/openRouterModels.dart`) |
 | Web build | sqlite3 WASM over IndexedDB (§5.2) |
@@ -532,13 +533,14 @@ app (§1). Cashcaval's web storage differs from Cashew's:
 
 ### 5.3 Cashcaval's sync
 
-Each Cashcaval device writes sync files of its own into the Drive appDataFolder, and reads those of the other
-devices. No file has two writers, so there is no lock. The design and its reasons are in
+Each Cashcaval device writes sync files of its own into the Drive appDataFolder, or into the `Sync` folder of a WebDAV
+server, and reads those of the other devices. No file has two writers, so there is no lock. The design and its reasons are in
 [features/storage.md §5](features/storage.md#5-sync). The code is in `budget/lib/struct/sync/`
-(`deviceSync.dart` for the protocol, `driveSyncStorage.dart` for Drive), `struct/sharedSync.dart` (merge) and
+(`deviceSync.dart` for the protocol, `driveSyncStorage.dart` for Drive, `folderSyncStorage.dart` for other storages),
+`struct/sharedSync.dart` (merge) and
 `struct/syncClient.dart` (app wiring).
 
-**Remote layout.**
+**Remote layout** in Google Drive. A WebDAV server has the files of the first row, in `Sync/`.
 
 | File | Purpose |
 |---|---|

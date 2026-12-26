@@ -6,12 +6,17 @@ import 'package:budget/functions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/fileStorage.dart';
+import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/struct/sync/deviceSync.dart';
 import 'package:budget/struct/sync/driveSyncStorage.dart';
+import 'package:budget/struct/sync/folderSyncStorage.dart';
 import 'package:budget/struct/sync/sharedDatabaseFolder.dart';
 import 'package:budget/struct/sync/syncDeviceName.dart';
 import 'package:budget/struct/sync/syncFile.dart';
 import 'package:budget/struct/sync/syncState.dart';
+import 'package:budget/struct/sync/syncStorage.dart';
+import 'package:budget/pages/storage/storageFlow.dart' show allowLocalNetwork, reconnectStorage;
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -28,6 +33,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:googleapis/drive/v3.dart' as drive;
+import 'package:http/http.dart' as http;
 import 'package:sqlite3/common.dart' show CommonDatabase;
 import 'dart:io';
 
@@ -46,16 +52,23 @@ String getCurrentDeviceName() {
   return (clientID).split("-")[0];
 }
 
+// Whether a sync can start without a sign-in to Google first.
+bool get isStorageReady => storageConnection != null && (!isGoogleDriveStorage || googleUser != null);
+
+// Whether the storage refused the user since the last sync that the app or the user started. Until the next one, no
+// change starts a sync, because some servers lock out a user after several wrong passwords.
+bool get storageSignInFailed => isGoogleDriveStorage ? errorSigningInDuringCloud : storageRefused;
+
 Debouncer syncAfterChangeDebounce = Debouncer(milliseconds: 5000);
 
 // Syncs 5 seconds after the last change, when the user turned on syncing every change. A change made
 // while a sync runs starts no new sync, and neither does one made before the user has answered
 // confirmSyncAfterRestore.
 void syncAfterChange() {
-  if (appStateSettings["hasSignedIn"] == false) return;
+  if (storageConnection == null) return;
   if (appStateSettings["backupSync"] == false) return;
   if (appStateSettings["syncEveryChange"] == false) return;
-  if (errorSigningInDuringCloud == true) return;
+  if (storageSignInFailed) return;
   if (canSyncData == false) return;
   if (sharedPreferences.getBool(askBeforeSyncPreference) == true) return;
   syncAfterChangeDebounce.run(() async {
@@ -63,7 +76,7 @@ void syncAfterChange() {
     if (context == null || canSyncData == false) return;
     loadingIndeterminateKey.currentState?.setVisibility(true, opacity: 0.4);
     try {
-      await syncData(context);
+      await syncData(context, quiet: true);
     } catch (e) {
       print("Error syncing after a change: " + e.toString());
     } finally {
@@ -117,7 +130,7 @@ Future<dynamic> cancelAndPreventSyncOperation() async {
 
 Future<bool> runForceSignIn(BuildContext context) async {
   if (appStateSettings["forceAutoLogin"] == false) return false;
-  if (appStateSettings["hasSignedIn"] == false) return false;
+  if (!isGoogleDriveStorage) return false;
   return await signInGoogle(
     waitForCompletion: false,
     silentSignIn: true,
@@ -164,8 +177,23 @@ Future<void> resetSyncStateForNewData() async {
   await _storeSyncState(loadSyncState()..startNewDevice(sameData: false));
 }
 
-// Runs a sync. With `removeDevice`, also removes that device's files.
-Future<bool> syncData(BuildContext context, {String? removeDevice, bool removeUnreadable = false}) async {
+// Forgets the devices and the time of the last sync, for a user who changes the storage. The next sync finds none of the
+// files that this device knows, and so writes one with all of its data.
+Future<void> forgetSyncedDevices() async {
+  if (sharedPreferences.getString(syncStatePreference) != null) {
+    await _storeSyncState(
+      loadSyncState()
+        ..devices.clear()
+        ..merged.clear(),
+    );
+  }
+  await updateSettings("lastSynced", null, pagesNeedingRefresh: [], updateGlobalState: false);
+}
+
+// Runs a sync. With `removeDevice`, also removes that device's files. A `quiet` sync says nothing when the storage can't be
+// reached, such as a server in the home network on the way to work. The app starts it by itself, unless `byUser` is set.
+Future<bool> syncData(BuildContext context,
+    {String? removeDevice, bool removeUnreadable = false, bool quiet = false, bool? byUser}) async {
   // Create a new instance of the completer
   if (syncDataCompleter.isCompleted) {
     syncDataCompleter = CancelableCompleter(onCancel: () {
@@ -173,12 +201,19 @@ Future<bool> syncData(BuildContext context, {String? removeDevice, bool removeUn
     });
   }
 
-  syncDataCompleter.complete(Future.value(_syncData(context, removeDevice, removeUnreadable)));
+  syncDataCompleter.complete(Future.value(_syncData(context, removeDevice, removeUnreadable, quiet, byUser ?? !quiet)));
   return syncDataCompleter.operation.value;
 }
 
 // Completes when the sync that runs now ends. Null when none runs.
 Completer<void>? _runningSync;
+
+// Stops the sync that runs now, before the user changes the storage.
+Future<void> stopRunningSync() async {
+  if (_runningSync == null) return;
+  requestSyncDataCancel = true;
+  await _runningSync?.future;
+}
 
 // Removes the files of another device, once a sync has written all of its data into this device's file. Waits for a sync
 // that runs already. `evenUnreadable` also removes a device whose latest file this one can't read. Returns false when
@@ -210,14 +245,14 @@ Future<bool> removeSyncDevice(BuildContext context, String device, {bool evenUnr
 }
 
 // Asks before the first sync after a restored backup that has sync turned on, because that sync merges
-// the backup into the data in Google Drive. Returns whether to sync now. `atStart` waits for the other
+// the backup into the data in the storage. Returns whether to sync now. `atStart` waits for the other
 // dialogs of a start to close. A question that the user closes without an answer, or that the end of
 // the app cuts off, comes again before the next sync.
 Future<bool> confirmSyncAfterRestore(BuildContext context,
     {bool atStart = false}) async {
   if (sharedPreferences.getBool(askBeforeSyncPreference) != true) return true;
   if (appStateSettings["backupSync"] != true ||
-      appStateSettings["hasSignedIn"] != true) return true;
+      storageConnection == null) return true;
   if (atStart) {
     // Nothing loads while the question waits.
     loadingIndeterminateKey.currentState?.setVisibility(false);
@@ -226,7 +261,7 @@ Future<bool> confirmSyncAfterRestore(BuildContext context,
   dynamic choice = await openPopup(
     context,
     title: "sync-restored-backup".tr(),
-    description: "sync-restored-backup-description".tr(),
+    description: "sync-restored-backup-description".tr(args: [storageConnection!.label]),
     icon: appStateSettings["outlinedIcons"]
         ? Icons.cloud_sync_outlined
         : Icons.cloud_sync_rounded,
@@ -268,17 +303,60 @@ Future<Uint8List> snapshotForSync(void Function(CommonDatabase snapshot) prepare
 }
 
 // Merges the files of the other devices into the database, and writes one with this device's changes. See
-// sync/deviceSync.dart.
-Future<bool> _syncData(BuildContext context, String? removeDevice, bool removeUnreadable) async {
+// sync/deviceSync.dart. Uses nothing of the UI.
+Future<SyncResult> syncWithStorage(
+  SyncStorage storage, {
+  SyncRemote? sharedFolder,
+  required bool Function() shouldCancel,
+  String? removeDevice,
+  bool removeUnreadable = false,
+}) async {
+  var (String deviceName, SyncDeviceKind deviceKind) = await describeDevice();
+  return DeviceSync(
+    storage,
+    sharedFolder: sharedFolder,
+    state: loadSyncState(),
+    saveState: saveSyncState,
+    deviceName: deviceName,
+    deviceKind: deviceKind,
+    beforeApplying: (int localDeletions) async {
+      if (localDeletions >= safetySnapshotDeleteThreshold) {
+        await createSafetySnapshot(SafetySnapshotReason.sync);
+      }
+    },
+    takeSettings: appStateSettings["shouldSyncSettings"] == true
+        ? restoreSyncedSettings
+        : null,
+  ).run(
+    local: database,
+    openShared: openSharedSyncDatabase,
+    snapshotLocal: snapshotForSync,
+    shouldCancel: shouldCancel,
+    removeDevice: removeDevice,
+    removeUnreadable: removeUnreadable,
+  );
+}
+
+// Whether the storage can't be reached, rather than having refused something.
+bool isConnectionProblem(Object error) =>
+    error is StorageException
+        ? error.problem.isConnection
+        : error is http.ClientException || error is SocketException || error is TimeoutException;
+
+// Syncs with the storage, and shows the progress and the errors.
+Future<bool> _syncData(
+    BuildContext context, String? removeDevice, bool removeUnreadable, bool quiet, bool byUser) async {
   if (canSyncData == false || appDataClosed) return false;
 
   if (appStateSettings["backupSync"] == false) return false;
-  if (appStateSettings["hasSignedIn"] == false) return false;
-  if (errorSigningInDuringCloud == true) return false;
+  StorageConnection? connection = storageConnection;
+  if (connection == null) return false;
+  if (storageSignInFailed) return false;
 
   // On web, a sign-in that is not user initiated reaches Google Drive only with a stored token, so the
   // sync on launch runs only with one, or when the user asked for the sign-in popup on launch.
   if (kIsWeb &&
+      isGoogleDriveStorage &&
       !entireAppLoaded &&
       googleUser == null &&
       !canSignInSilentlyOnWeb() &&
@@ -286,45 +364,36 @@ Future<bool> _syncData(BuildContext context, String? removeDevice, bool removeUn
 
   canSyncData = false;
   Completer<void> running = _runningSync = Completer();
+  FileStorage? files;
   try {
-    if (googleUser == null) {
-      try {
-        if (!await signInGoogle(waitForCompletion: false, silentSignIn: true)) {
+    SyncStorage storage;
+    SyncRemote? sharedFolder;
+    if (connection.kind == StorageKind.googleDrive) {
+      if (googleUser == null) {
+        try {
+          if (!await signInGoogle(waitForCompletion: false, silentSignIn: true)) {
+            return false;
+          }
+        } catch (e) {
+          // signInGoogle already told the user.
+          print("Sync skipped, signing in failed: " + e.toString());
           return false;
         }
-      } catch (e) {
-        // signInGoogle already told the user.
-        print("Sync skipped, signing in failed: " + e.toString());
-        return false;
       }
+      DriveSyncStorage driveStorage =
+          DriveSyncStorage(GoogleAuthClient(await googleAuthHeaders()));
+      storage = driveStorage;
+      sharedFolder = driveStorage.sharedFolder;
+    } else {
+      storage = FolderSyncStorage(files = await openFileStorage(connection, byUser: byUser));
     }
-
-    DriveSyncStorage storage =
-        DriveSyncStorage(GoogleAuthClient(await googleAuthHeaders()));
     DateTime syncStarted = DateTime.now();
     loadingIndeterminateKey.currentState?.setVisibility(true);
     loadingProgressKey.currentState?.setProgressPercentage(0);
 
-    var (String deviceName, SyncDeviceKind deviceKind) = await describeDevice();
-    SyncResult result = await DeviceSync(
+    SyncResult result = await syncWithStorage(
       storage,
-      sharedFolder: storage.sharedFolder,
-      state: loadSyncState(),
-      saveState: saveSyncState,
-      deviceName: deviceName,
-      deviceKind: deviceKind,
-      beforeApplying: (int localDeletions) async {
-        if (localDeletions >= safetySnapshotDeleteThreshold) {
-          await createSafetySnapshot(SafetySnapshotReason.sync);
-        }
-      },
-      takeSettings: appStateSettings["shouldSyncSettings"] == true
-          ? restoreSyncedSettings
-          : null,
-    ).run(
-      local: database,
-      openShared: openSharedSyncDatabase,
-      snapshotLocal: snapshotForSync,
+      sharedFolder: sharedFolder,
       shouldCancel: () => requestSyncDataCancel,
       removeDevice: removeDevice,
       removeUnreadable: removeUnreadable,
@@ -374,6 +443,15 @@ Future<bool> _syncData(BuildContext context, String? removeDevice, bool removeUn
     if ((e is drive.DetailedApiRequestError && e.status == 401) ||
         e is PlatformException) rethrow;
     loadingProgressKey.currentState?.setProgressPercentage(1);
+    if (quiet && isConnectionProblem(e)) return false;
+    StorageProblem? problem = e is StorageException ? e.problem : null;
+    // What the user can do about it, and the label of the button for it.
+    var (Future<void> Function(BuildContext context)? solve, String label) = switch (problem) {
+      StorageProblem.refused => (reconnectStorage, "reconnect"),
+      StorageProblem.localNetworkDenied => (allowLocalNetwork, "give-access"),
+      _ => (null, "ok"),
+    };
+    storageRefused = solve != null;
     await openPopup(
       liveContext(context),
       title: "syncing-failed".tr(),
@@ -391,11 +469,15 @@ Future<bool> _syncData(BuildContext context, String? removeDevice, bool removeUn
           : Icons.sync_problem_rounded,
       onSubmit: () {
         popRoute(liveContext(context));
+        solve?.call(liveContext(context));
       },
-      onSubmitLabel: "ok".tr(),
+      onSubmitLabel: label.tr(),
+      onCancel: solve != null ? () => popRoute(liveContext(context)) : null,
+      onCancelLabel: solve != null ? "later".tr() : null,
     );
     return false;
   } finally {
+    files?.close();
     requestSyncDataCancel = false;
     loadingIndeterminateKey.currentState?.setVisibility(false);
     canSyncData = true;

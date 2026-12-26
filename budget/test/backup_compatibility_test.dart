@@ -98,7 +98,10 @@ void main() {
     expect(exported.select('PRAGMA user_version').first['user_version'],
         schemaVersionGlobal);
     exported.dispose();
-    expect(databaseFileProblem(snapshot.readAsBytesSync()), isNull);
+    Uint8List bytes = snapshot.readAsBytesSync();
+    expect(databaseFileProblem(bytes), isNull);
+    // What an upload leaves that stopped before the end.
+    expect(databaseFileProblem(Uint8List.sublistView(bytes, 0, bytes.length - 1)), "backup-incomplete");
     folder.deleteSync(recursive: true);
   });
 }

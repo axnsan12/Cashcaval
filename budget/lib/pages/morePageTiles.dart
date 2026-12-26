@@ -75,7 +75,7 @@ String morePageEntryLabel(String key) {
     case "morePageFAQ":
       return "faq".tr();
     case "morePageGoogleAccountLogin":
-      return "login".tr();
+      return "sync-and-backup".tr();
     case "morePageNotifications":
       return navBarIconsData["notifications"]!.label.tr();
     case "morePageCalendar":
@@ -126,7 +126,7 @@ IconData morePageEntryIcon(String key) {
     case "morePageFAQ":
       return outlined ? Icons.live_help_outlined : Icons.live_help_rounded;
     case "morePageGoogleAccountLogin":
-      return outlined ? Icons.login_outlined : Icons.login_rounded;
+      return outlined ? Icons.cloud_sync_outlined : Icons.cloud_sync_rounded;
     case "morePageNotifications":
       return navBarIconsData["notifications"]!.iconData;
     case "morePageCalendar":

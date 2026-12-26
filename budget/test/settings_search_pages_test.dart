@@ -4,6 +4,7 @@ import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/pages/settingsSearch/settingsSearchView.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/secureSecrets.dart';
+import 'package:budget/struct/settings.dart' show appStateSettings;
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/noResults.dart';
 import 'package:budget/widgets/notificationsSettings.dart';
@@ -275,6 +276,7 @@ void main() {
       await search(tester, "sync data");
       expect(results(tester), isEmpty);
       googleUser = GoogleUser(email: "someone@example.com");
+      appStateSettings["hasSignedIn"] = true;
       await search(tester, "data sync");
       expect(results(tester), [
         ("Sync Data", "Import & Export › Google Drive › Sync"),
@@ -398,6 +400,7 @@ void main() {
       for (double scale in [1.0, 1.3]) {
         testWidgets('${language.$1} at text scale $scale', (tester) async {
           googleUser = GoogleUser(email: "someone@example.com");
+          appStateSettings["hasSignedIn"] = true;
           await openSettings(
             tester,
             locale: Locale(language.$1),

@@ -3,6 +3,7 @@ import 'package:budget/database/tables.dart' show schemaVersionGlobal;
 import 'package:budget/functions.dart';
 import 'package:budget/pages/aboutPage.dart' show AboutInfoBox;
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/struct/sync/syncFile.dart';
 import 'package:budget/struct/sync/syncState.dart';
 import 'package:budget/struct/syncClient.dart';
@@ -111,7 +112,7 @@ class _SyncSheetState extends State<SyncSheet> {
                   : b.value.writtenAt.compareTo(a.value.writtenAt));
         return PopupFramework(
           title: "sync".tr(),
-          subtitle: "google-drive".tr() +
+          subtitle: (storageConnection?.label ?? "") +
               (lastSynced == null ? "" : " · " + "last-sync-at".tr(args: [syncTimeText(lastSynced, inSentence: true)])),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

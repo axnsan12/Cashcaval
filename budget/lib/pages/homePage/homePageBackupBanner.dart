@@ -1,13 +1,15 @@
 import 'package:budget/pages/homePage/homePageOverdueBanner.dart';
+import 'package:budget/pages/storage/storageFlow.dart';
 import 'package:budget/struct/backupRetention.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 // Whether Home warns that cloud backups stopped, from the settings that record the last backup.
 BackupWarning currentBackupWarning({DateTime? now}) {
-  if (appStateSettings["hasSignedIn"] != true) return BackupWarning.none;
+  if (storageConnection == null) return BackupWarning.none;
   return backupWarning(
     autoBackups: appStateSettings["autoBackups"] == true,
     lastSuccess: DateTime.tryParse(appStateSettings["lastBackup"] ?? ""),
@@ -19,8 +21,7 @@ BackupWarning currentBackupWarning({DateTime? now}) {
 // Whether launches cannot reach the Google account or its Drive grant, and wait for the user to sign
 // in.
 bool googleSignInNeeded() =>
-    appStateSettings["hasSignedIn"] == true &&
-    appStateSettings["googleSignInNeeded"] == true;
+    isGoogleDriveStorage && appStateSettings["googleSignInNeeded"] == true;
 
 String backupBannerText(BackupWarning warning, int days) =>
     warning == BackupWarning.signIn
@@ -47,9 +48,9 @@ class HomePageBackupBanner extends StatelessWidget {
     return HomePageBannerBar(
       text: backupBannerText(warning, days),
       onTap: () async {
-        if (warning == BackupWarning.signIn &&
-            !await ensureDriveFileAccess(interactive: true)) {
-          return;
+        if (warning == BackupWarning.signIn) {
+          if (!isGoogleDriveStorage) return reconnectStorage(context);
+          if (!await ensureDriveFileAccess(interactive: true)) return;
         }
         await createBackup(context, deleteOldBackups: true);
       },

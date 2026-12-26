@@ -1,8 +1,8 @@
 # Storage for sync, backups and files
 
 Google Drive as one of several places that can hold a user's sync data, backups and files, next to WebDAV,
-S3 and a local folder that another app copies between devices. Status: ST1 (row versions) and ST2 (one sync file
-per device, on Google Drive) are built, the rest is an agreed design.
+S3 and a local folder that another app copies between devices. Status: ST1 (row versions), ST2 (one sync file per
+device) and ST3 (WebDAV for sync and backups) are built, the rest is an agreed design.
 
 - Mockups: [mockups/storage.html](mockups/storage.html). Screens are cited as **ST-nn**.
 - What the app does today: [backup-and-sync.md](backup-and-sync.md) and
@@ -229,7 +229,8 @@ There is something to send when:
 
 - a row is `unsent`. The mark goes once the storage has the file, and only from the versions that are in the file. A row
   that changes meanwhile waits for the next sync;
-- this device's newest file isn't in the folder;
+- this device's newest file isn't in the folder, or its upload broke off. Some servers keep a part of such a file under its
+  name;
 - the files of a device that it had merged went away. The data of that device may otherwise reach no new device;
 - it has merged a file under a key that it had before.
 
@@ -322,20 +323,27 @@ changes it. Every path is relative to that folder and is the same on every provi
 | `Statements/ING/2026-12.pdf` | A statement file, by the name of its external account |
 
 ```dart
-// The folder of a provider. Paths are relative to it, such as "Statements/ING/2026-12.pdf". A file is written
+// The folder of a storage provider. Paths are relative to it, such as "Statements/ING/2026-12.pdf". A file is written
 // once and never changes.
 abstract class FileStorage {
-  // The files directly in a folder, or none when the folder doesn't exist.
-  Future<List<StorageEntry>> list(String folder);
-  Future<Uint8List> read(String path, {void Function(int bytes)? onReceived});
+  // Lists the files directly in a folder, with the error of the device's clock (§5.6). The list is empty when the
+  // folder doesn't exist.
+  Future<StorageListing> list(String folder);
+  Future<Uint8List> read(String path);
   // Creates the folders that are missing.
-  Future<void> write(String path, Uint8List bytes,
-      {String? mimeType, void Function(int bytes)? onSent, UploadCancellation? cancellation});
+  Future<void> write(String path, Uint8List bytes, {String? mimeType});
+  // Does nothing when the file is gone.
   Future<void> delete(String path);
+  void close();
 }
 ```
 
-Errors are one `StorageException` with a kind: offline, refused, missing, full or failed.
+- **Attachments** need the progress of a transfer and a way to cancel an upload. ST6 adds both to `read` and `write`.
+- **Errors** are one `StorageException` with a `StorageProblem`, such as a refused password, a folder that can only be
+  read or a full storage, and the HTTP status. The errors of Google's API pass through, because the app renews a refused
+  sign-in there.
+- **Sync** goes through `SyncStorage`. `DriveSyncStorage` is its own class, because it lists the app-data folder and the
+  shared database of older versions with one request. `FolderSyncStorage` puts sync on any other `FileStorage`.
 
 | | Google Drive | WebDAV | Local folder | S3 |
 |---|---|---|---|---|
@@ -349,35 +357,70 @@ Errors are one `StorageException` with a kind: offline, refused, missing, full o
 - **WebDAV and S3** are small clients of Cashcaval's own on `http`, `crypto` and `xml`, which the app
   already ships with. Four or five requests each don't justify a package, and `webdav_client` doesn't list
   the web as a platform.
+- **WebDAV requests.** Each one signs in with Basic authentication. A new file goes up with one `PUT`. Only when the
+  server answers that its folder is missing, `MKCOL` creates the folders and the `PUT` runs again. A server that doesn't
+  answer within 20 seconds counts as unreachable. An upload may take longer, by its size.
+- **Half a file.** Some servers keep what arrived of an upload that broke off. A sync skips such a file, because its hash
+  doesn't match (§5.3). A restore refuses it, because the header of a database holds its number of pages.
 - **WebDAV in a browser.** Nextcloud sends no CORS headers by default, so a browser refuses the requests.
   The web app offers WebDAV, and a failed connection names this cause. Routing it through Cashcaval's server
   is out of scope, because the server would see the user's password and data.
 - **Local folder.** The user picks it in Android's own picker, and the permission survives restarts. Android
   doesn't allow the root of the storage or the Download folder itself, only folders inside them. The web
   equivalent works in Chromium browsers only and isn't planned.
-- **Plain HTTP** is accepted for a server at home, after a warning (ST-04). A certificate that the phone
+- **A server at home** needs Android's permission for the local network from Android 17 on. Without it, a connection gets
+  no answer. The form asks for it when the address leads to a local network, and only then, after a popup that says why, because
+  Android's own question speaks of the position of nearby devices. When it is missing later,
+  such as after an update of Android, a sync asks for it.
+- **Plain HTTP** is accepted for a server at home, with a warning in the form (ST-04). A certificate that the phone
   doesn't trust is refused.
+- **Another device with the server's address.** Addresses such as 192.168.1.20 exist in many networks, and syncs start by
+  themselves in all of them. Without HTTPS nothing proves which server answers. So the app stores how the server answers
+  a request without the password: the status, and the name (realm) in which it asks for one. In each connection over plain
+  HTTP, the first request goes without the password, and the app goes on only when the answer is the same. That keeps the
+  password from devices that have the address by chance, not from one that imitates the server. A missing folder counts as
+  an empty storage only when the server has the user's files at the address. Otherwise the sync ends, before anything is
+  sent and before the clock of that device counts.
+- **A server that names no realm** gives an answer that many devices give. Over plain HTTP, it gets the password only when
+  the user starts a sync or a backup, or opens the list of the backups. The syncs and backups that the app starts leave
+  it out. The standard for Basic authentication asks for a realm, so this is rare. A server that is open to everybody is
+  known by its WebDAV answer (207).
 
 ## 7. Connection and sign-in
 
-- `storageConnection` in the secret store holds the provider in use on this device: its kind, address, user
-  name, keys and folder. It never enters the settings, the database, backups or sync. After a restore, the
-  device keeps its own connection. Two devices can reach one provider by different addresses, or pick the
-  local folder at different places.
-- "Connected" takes the place of "signed in to Google" for sync, backups, the backup banner, pull to refresh
-  and onboarding. `hasSignedIn` and `googleUser` stay inside the Drive storage.
-- Google sign-in runs only when Drive is the storage, or when the user opens an attachment that is in Drive.
-- An existing device with `hasSignedIn` starts with Drive as its storage.
-- **Connecting** lists the storage and writes and deletes a small test file. A failure shows the server's
-  reason under the form.
-- **Changing the storage** connects the new one and publishes to it. The old storage keeps its files, and no
-  longer gets new ones.
+- **The connection** stays on the device: its kind, address, user name and folder in SharedPreferences
+  (`storageConnection`), and its password in the secret store. It never enters the settings, the database, backups or
+  sync. After a restore, the device keeps its own connection. Two devices can reach one provider by different addresses,
+  or pick the local folder at different places. A phone that Android sets up from another one gets the connection without
+  the password, and asks for it at the first sync.
+- **"Connected"** takes the place of "signed in to Google" for sync, backups, the backup banner, pull to refresh and
+  onboarding.
+- **Google Drive** has no stored connection. It is the storage of a device that is signed in to Google and never picked
+  another one, so nothing changes for existing users. After another storage was picked or disconnected, the choice of
+  Google Drive has to come from the user.
+- **Google sign-in** at the start of the app runs only while Drive is the storage. Attachments go to Drive until ST6, so
+  a user of WebDAV signs in to Google when they attach or open one. That doesn't change the storage. Data Backup shows the
+  account below the connected storage, and lets the user log out.
+- **Connecting** looks for WebDAV at the address, then writes, reads and deletes a small file in the folder. A server
+  that sends the request on to another address of the same host, such as from HTTP to HTTPS, is stored with that address.
+  The password never goes to another host, or from HTTPS to HTTP. A failure shows its reason under the field that it is
+  about.
+- **Changing the storage** connects the new one and publishes to it. The device takes the settings of the newest device
+  there, as in its first sync (§5.4), and its first backup is due at once. The old storage keeps its files, and no longer
+  gets new ones. The user disconnects the old storage, or logs out of it, before picking the new one.
+- **A storage that can't be reached**, such as a server at home while the user is out, is no error for a sync or a backup
+  that the app starts. When backups fail for three days, Home says so ([backup-and-sync.md](backup-and-sync.md) §4.6). A
+  sync that the user starts tells the reason.
+- **A refused password** opens a message that leads to the form, filled in apart from the password. Until the next sync
+  that the user or a start of the app begins, no change starts one, because some servers lock out a user after several
+  wrong passwords.
 
 ## 8. Backups and files
 
 **Backups** keep their names, their tiers and their retention ([backup-and-sync.md](backup-and-sync.md)
-§4.3, §4.4). `CloudBackups` works on `FileStorage` instead of Drive. Two devices can delete the same old
-backup, which is harmless.
+§4.3, §4.4). `CloudBackups` works on `FileStorage`. The age of a backup comes from its name, because the time of a file on
+a server can be the one at which the user copied it there. Rotation leaves files with other names alone. Two devices can
+delete the same old backup, which is harmless.
 
 **Files with a row.** Attachments and statement files get a row in a synced table:
 
@@ -437,12 +480,14 @@ class NamedFiles extends Table {
 | ST-08 | Sync sheet with a device on a newer version |
 | ST-09 | Last page of onboarding |
 
-ST-07 and ST-08 differ from their mockups in two ways. The name of the storage is Google Drive until ST3, and the link to
-the web app stays, below the devices. The sheet shows what the last sync saw, so it opens without a connection. The
+ST-07 and ST-08 differ from their mockups in one way: the link to the web app stays, below the devices. The sheet shows what the last sync saw, so it opens without a connection. The
 devices are hidden while sync is off.
 
-On the web, ST-01 leaves out Local Folder. The texts that name Google Drive ("Attachments are added to your
-Google Drive") get the name of the storage in use.
+ST-01 lists the storages that are built: Google Drive and WebDAV, then Local Folder with ST4 and S3 with ST5. For that
+reason ST-09 has a WebDAV button in the place of Other Storage until there is a second one. In ST-02, a user who is signed
+in to Google for the attachments has a row with that account below the buttons. On the web, ST-01 leaves out Local Folder.
+The texts that name Google Drive ("Attachments are added to your Google Drive") get the name of the storage in use with
+ST6.
 
 ## 10. Risks
 
@@ -484,7 +529,7 @@ Each part is one pull request and leaves `main` ready to release.
 |---|---|---|
 | ST1 (built) | Row versions, triggers and the order of §5.2, in schema 1010 | — |
 | ST2 (built) | One file per device on Google Drive, no lock, the change-over of §5.5, the correction of a wrong clock (§5.6, schema 1012), the list of devices (ST-07, ST-08) | ST1 |
-| ST3 | `FileStorage`, the connection, Google sign-in only for Drive, WebDAV for sync and backups (ST-01 to ST-04, ST-09) | ST2 |
+| ST3 (built) | `FileStorage`, the connection, Google sign-in only for Drive, WebDAV for sync and backups (ST-01 to ST-04, ST-09) | ST2 |
 | ST4 | Local folder on Android (ST-06) | ST3 |
 | ST5 | S3 (ST-05) | ST3 |
 | ST6 | Named files: attachments and statement files on every provider, with the upload queue (§8) | ST3 |
@@ -503,10 +548,15 @@ Code paths are relative to `budget/lib/` and tests to `budget/test/`.
 |---|---|---|
 | Row versions and the merge (§5.1, §5.2) | `database/rowVersions.dart`, `struct/sharedSync.dart`, `struct/syncRegistry.dart` | `row_versions_test.dart`, `shared_sync_test.dart`, `sync_registry_test.dart` |
 | Files and protocol (§5.3, §5.4) | `struct/sync/syncFile.dart`, `struct/sync/syncState.dart`, `struct/sync/deviceSync.dart` | `sync_file_test.dart`, `device_sync_test.dart` |
-| Google Drive | `struct/sync/driveSyncStorage.dart` behind `struct/sync/syncStorage.dart` | `sync_file_test.dart` |
+| Storages (§6) | `struct/storage/fileStorage.dart`, `struct/storage/webDavStorage.dart`, `struct/storage/driveFileStorage.dart` | `webdav_storage_test.dart`, `cloud_backups_test.dart` |
+| Sync on a storage | `struct/sync/driveSyncStorage.dart` and `struct/sync/folderSyncStorage.dart` behind `struct/sync/syncStorage.dart` | `sync_file_test.dart`, `webdav_sync_test.dart` |
+| Connection (§7) | `struct/storage/storageConnection.dart`, `pages/storage/storageFlow.dart` | `storage_connection_test.dart` |
+| Storage screens (ST-01 to ST-04) | `pages/accountsPage.dart`, `pages/storage/` | `storage_pages_test.dart` |
+| Cloud backups (§8) | `struct/cloudBackups.dart`, `widgets/accountAndBackup.dart` | `cloud_backups_test.dart` |
 | Change-over (§5.5) | `struct/sync/sharedDatabaseFolder.dart` | `shared_database_folder_test.dart` |
-| Wrong clock (§5.6) | `database/rowVersions.dart`, `clockErrorFrom` in `struct/sync/syncStorage.dart` | `clock_correction_test.dart` |
+| Wrong clock (§5.6) | `database/rowVersions.dart`, `struct/sync/serverClock.dart` | `clock_correction_test.dart` |
 | Sync sheet (ST-07, ST-08) | `widgets/syncSheet.dart`, `struct/syncClient.dart` | `sync_sheet_test.dart` |
 
 `helpers/sync_harness.dart` runs several devices, each with a clock of its own, on one storage. The storage can stop a
 sync at any step, run another device's sync in the middle of it, or bring the files late, in any order and in halves.
+`helpers/dav_server.dart` is a WebDAV server inside the test that answers as Nextcloud does.

@@ -1,8 +1,10 @@
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/main.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/pages/storage/storageChoices.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/storage/storageConnection.dart';
+import 'package:budget/struct/syncClient.dart' show isStorageReady;
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/button.dart';
@@ -13,7 +15,6 @@ import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/settingHighlight.dart';
-import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/syncSheet.dart';
 import 'package:budget/widgets/textWidgets.dart';
@@ -38,7 +39,87 @@ class AccountsPageState extends State<AccountsPage> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    loginChanges.addListener(refreshState);
+  }
+
+  @override
+  void dispose() {
+    loginChanges.removeListener(refreshState);
+    super.dispose();
+  }
+
+  // The Google account, and Logout.
+  List<Widget> googleAccount(BuildContext context, Widget profileWidget) => [
+        getPlatform() == PlatformOS.isIOS
+            ? Container(
+                padding: EdgeInsetsDirectional.all(20),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primary,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  MoreIcons.google_drive,
+                  size: 50,
+                  color: Theme.of(context).colorScheme.onPrimary,
+                ),
+              )
+            : ClipOval(
+                child: googleUser == null ||
+                        googleUser!.photoUrl == null
+                    ? profileWidget
+                    : FadeInImage.memoryNetwork(
+                        fadeInDuration:
+                            Duration(milliseconds: 100),
+                        fadeOutDuration:
+                            Duration(milliseconds: 100),
+                        placeholder: kTransparentImage,
+                        image: googleUser!.photoUrl.toString(),
+                        height: 95,
+                        width: 95,
+                        imageErrorBuilder: (BuildContext context,
+                            Object exception,
+                            StackTrace? stackTrace) {
+                          return profileWidget;
+                        },
+                      ),
+              ),
+        SizedBox(height: 10),
+        // Without a name, the email below stands alone.
+        if (getPlatform() == PlatformOS.isIOS ||
+            googleUser?.displayName != null)
+          TextFont(
+            text: getPlatform() == PlatformOS.isIOS
+                ? "google-drive-backup".tr()
+                : googleUser!.displayName!,
+            textAlign: TextAlign.center,
+            fontSize: 25,
+            fontWeight: FontWeight.bold,
+          ),
+        SizedBox(height: 2),
+        TextFont(
+          text: (appStateSettings["currentUserEmail"] ?? "")
+              .toString(),
+          textAlign: TextAlign.center,
+          fontSize: 15,
+        ),
+        SizedBox(height: 15),
+        IntrinsicWidth(
+          child: Button(
+            label: "logout".tr(),
+            onTap: () => signOutGoogle(),
+            padding: EdgeInsetsDirectional.symmetric(
+                horizontal: 17, vertical: 12),
+            fontSize: 15,
+          ),
+        ),
+      ];
+
+  @override
   Widget build(BuildContext context) {
+    // Without a signed-in account, Google Drive is one of the storages to pick again.
+    bool connected = isStorageReady;
     Widget profileWidget = Container(
       width: 100,
       height: 100,
@@ -79,102 +160,16 @@ class AccountsPageState extends State<AccountsPage> {
         SliverFillRemaining(
           hasScrollBody: false,
           child: Center(
-            child: googleUser == null
-                ? Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      SettingsContainerOutlined(
-                        title: getPlatform() == PlatformOS.isIOS
-                            ? "google-drive-backup".tr()
-                            : "sign-in-with-google".tr(),
-                        icon: getPlatform() == PlatformOS.isIOS
-                            ? MoreIcons.google_drive
-                            : MoreIcons.google,
-                        isExpanded: false,
-                        onTap: () async {
-                          await signInAndSync(context, next: () {});
-                        },
-                      )
-                    ],
-                  )
+            child: !connected
+                ? const StorageChoices()
                 : Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       SizedBox(height: 35),
-                      getPlatform() == PlatformOS.isIOS
-                          ? Container(
-                              padding: EdgeInsetsDirectional.all(20),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.primary,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                MoreIcons.google_drive,
-                                size: 50,
-                                color: Theme.of(context).colorScheme.onPrimary,
-                              ),
-                            )
-                          : ClipOval(
-                              child: googleUser == null ||
-                                      googleUser!.photoUrl == null
-                                  ? profileWidget
-                                  : FadeInImage.memoryNetwork(
-                                      fadeInDuration:
-                                          Duration(milliseconds: 100),
-                                      fadeOutDuration:
-                                          Duration(milliseconds: 100),
-                                      placeholder: kTransparentImage,
-                                      image: googleUser!.photoUrl.toString(),
-                                      height: 95,
-                                      width: 95,
-                                      imageErrorBuilder: (BuildContext context,
-                                          Object exception,
-                                          StackTrace? stackTrace) {
-                                        return profileWidget;
-                                      },
-                                    ),
-                            ),
-                      SizedBox(height: 10),
-                      // Without a name, the email below stands alone.
-                      if (getPlatform() == PlatformOS.isIOS ||
-                          googleUser?.displayName != null)
-                        TextFont(
-                          text: getPlatform() == PlatformOS.isIOS
-                              ? "google-drive-backup".tr()
-                              : googleUser!.displayName!,
-                          textAlign: TextAlign.center,
-                          fontSize: 25,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      SizedBox(height: 2),
-                      TextFont(
-                        text: (appStateSettings["currentUserEmail"] ?? "")
-                            .toString(),
-                        textAlign: TextAlign.center,
-                        fontSize: 15,
-                      ),
-                      SizedBox(height: 15),
-                      IntrinsicWidth(
-                        child: Button(
-                          label: "logout".tr(),
-                          onTap: () async {
-                            final result = await signOutGoogle();
-                            if (result == true) {
-                              if (getIsFullScreen(context) == false) {
-                                maybePopRoute(context);
-                                settingsPageStateKey.currentState
-                                    ?.refreshState();
-                              } else {
-                                pageNavigationFrameworkKey.currentState!
-                                    .changePage(0, switchNavbar: true);
-                              }
-                            }
-                          },
-                          padding: EdgeInsetsDirectional.symmetric(
-                              horizontal: 17, vertical: 12),
-                          fontSize: 15,
-                        ),
-                      ),
+                      if (isGoogleDriveStorage)
+                        ...googleAccount(context, profileWidget)
+                      else
+                        ConnectedStorageHeader(connection: storageConnection!),
                       SizedBox(height: 25),
                       Padding(
                         padding: const EdgeInsetsDirectional.symmetric(
@@ -250,6 +245,8 @@ class AccountsPageState extends State<AccountsPage> {
                           ],
                         ),
                       ),
+                      const SizedBox(height: 25),
+                      const AttachmentsAccountRow(),
                       // if (kIsWeb)
                       //   Padding(
                       //     padding: const EdgeInsetsDirectional.symmetric(

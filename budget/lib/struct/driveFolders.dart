@@ -78,9 +78,9 @@ const String cashcavalDriveFolderName = "Cashcaval";
 String _quotedForQuery(String value) =>
     "'" + value.replaceAll("\\", "\\\\").replaceAll("'", "\\'") + "'";
 
-// Returns the id of the folder `name`, inside `parentId` when given, and creates the folder when
-// Cashcaval can see none. Under the drive.file scope, Cashcaval sees only folders it created.
-Future<String> findOrCreateDriveFolder(
+// Returns the id of the folder `name`, inside `parentId` when given, or null when Cashcaval can see none. Under the
+// drive.file scope, Cashcaval sees only folders it created.
+Future<String?> findDriveFolder(
   DriveFiles files,
   String name, {
   String? parentId,
@@ -92,8 +92,18 @@ Future<String> findOrCreateDriveFolder(
   if (parentId != null) {
     query += " and " + _quotedForQuery(parentId) + " in parents";
   }
-  List<drive.File> found = await files.list(query);
-  if (found.isNotEmpty && found.first.id != null) return found.first.id!;
+  return (await files.list(query)).firstOrNull?.id;
+}
+
+// Returns the id of the folder `name`, inside `parentId` when given, and creates the folder when
+// Cashcaval can see none.
+Future<String> findOrCreateDriveFolder(
+  DriveFiles files,
+  String name, {
+  String? parentId,
+}) async {
+  String? found = await findDriveFolder(files, name, parentId: parentId);
+  if (found != null) return found;
   drive.File folder = drive.File()
     ..name = name
     ..mimeType = driveFolderMimeType;
@@ -102,9 +112,6 @@ Future<String> findOrCreateDriveFolder(
   if (created.id == null) throw "Folder could not be created in Google Drive";
   return created.id!;
 }
-
-Future<String> cashcavalDriveFolderId(DriveFiles files) =>
-    findOrCreateDriveFolder(files, cashcavalDriveFolderName);
 
 // Returns the id of the last folder of `path`, a chain of folder names that starts in My Drive, and
 // creates each folder Cashcaval can't see.

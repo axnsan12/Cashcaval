@@ -377,7 +377,7 @@ class ImportExportSettings extends StatelessWidget {
         if (!kIsWeb) LocalBackupsSettings(),
         GoogleAccountLoginButton(
           isOutlinedButton: false,
-          forceButtonName: "google-drive".tr(),
+          namesStorage: true,
         ),
         SettingsHeader(title: "external-integrations".tr()),
         ExportExternalToolsSetting(),

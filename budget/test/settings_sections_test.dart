@@ -171,12 +171,12 @@ void main() {
       "import-google-sheet",
       "Backups",
       "data-recovery",
-      "google-drive",
+      "sync-and-backup",
       "External-integrations",
       "export-for-external-tools",
     ]);
     double top(String text) => tester.getTopLeft(find.text(text)).dy;
-    expect(top("google-drive") < top("External-integrations"), isTrue);
+    expect(top("sync-and-backup") < top("External-integrations"), isTrue);
     expect(
       top("External-integrations") < top("export-for-external-tools"),
       isTrue,
