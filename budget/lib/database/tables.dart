@@ -6166,17 +6166,25 @@ class FinanceDatabase extends _$FinanceDatabase {
               }))
             .get());
     List<Transaction> allTransactionsToUpdate = [];
+    String toCurrency = allWallets.indexedByPk[toWalletPk]?.currency ?? "usd";
     for (Transaction transaction in transactionsForMove) {
-      allTransactionsToUpdate.add(transaction.copyWith(
-        amount: (amountRatioFromToCurrency(
-                    allWallets.indexedByPk[transaction.walletFk]?.currency ??
-                        "usd",
-                    allWallets.indexedByPk[toWalletPk]?.currency ?? "usd") ??
-                1) *
+      String fromCurrency =
+          allWallets.indexedByPk[transaction.walletFk]?.currency ?? "usd";
+      Transaction moved = transaction.copyWith(
+        amount: (amountRatioFromToCurrency(fromCurrency, toCurrency) ?? 1) *
             transaction.amount,
         dateTimeModified: Value(DateTime.now()),
         walletFk: toWalletPk,
-      ));
+      );
+      // Cashcaval: a fixed rate is per unit of the account's currency, so another currency drops it.
+      if (fromCurrency != toCurrency) {
+        moved = moved.copyWith(
+          exchangeRate: Value(null),
+          exchangeRateCurrency: Value(null),
+          exchangeRateOrigin: Value(null),
+        );
+      }
+      allTransactionsToUpdate.add(moved);
     }
     await updateBatchTransactionsOnly(allTransactionsToUpdate);
     return true;

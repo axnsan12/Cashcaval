@@ -105,7 +105,8 @@ enters, or one a bank statement gives.
    otherwise it converts onward at the day's rate from `exchange_rate_currency`. Fixed rates apply
    wherever a transaction converts on its own (rules 1 and 3); balances convert as a whole and do not
    use them. A rate the user set is never overwritten. A rate from a statement is replaced by a newer
-   statement rate ([Rates from statements](#rates-from-statements)).
+   statement rate ([Rates from statements](#rates-from-statements)). A move to an account in another
+   currency drops the rate, on the edit page, for selected transactions and when accounts are merged.
 5. **Missing days.** The rate of a day is the cached snapshot of that day, else of the nearest earlier
    day, else of the nearest later day, else today's rate. Days before 2024-03-02, the first snapshot,
    therefore use the earliest available rate; no second source fills them. A total that used anything
