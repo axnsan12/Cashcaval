@@ -1,6 +1,10 @@
+# /// script
+# requires-python = ">=3.9"
+# dependencies = ["pillow"]
+# ///
 """Builds one self-contained HTML page with each screenshot above its caption.
 
-Usage: python screenshot_sheet.py SPEC.json OUT.html
+Usage: uv run scripts/screenshot_sheet.py SPEC.json OUT.html
 
 SPEC.json:
   {"title": "...", "lead": "...",
@@ -8,7 +12,8 @@ SPEC.json:
 
 Relative "file" paths resolve against the folder of SPEC.json. The images are scaled to at most
 540 px wide and embedded as JPEG, so OUT.html is a single file that can be sent or attached.
-Needs Pillow.
+uv installs Pillow, which the script block above lists. To run the script with plain Python, install
+Pillow first.
 """
 import base64
 import html

@@ -326,7 +326,8 @@ One caption for a whole batch isn't enough.
 
 Put the set on one self-contained HTML page. Its lead line names the build, the device or viewport,
 and the data. Below it come the screenshots in a grid, each with its caption under it.
-`scripts/screenshot_sheet.py` builds the page from a JSON spec. It needs Python 3 and Pillow.
+`scripts/screenshot_sheet.py` builds the page from a JSON spec. It lists Pillow as its dependency, so
+`uv run` installs it.
 
 ```json
 {
@@ -342,7 +343,7 @@ and the data. Below it come the screenshots in a grid, each with its caption und
 ```
 
 ```
-python scripts/screenshot_sheet.py <scratch>/shots/spec.json <scratch>/shots/index.html
+uv run scripts/screenshot_sheet.py <scratch>/shots/spec.json <scratch>/shots/index.html
 ```
 
 Build the screenshots, the spec and the page in local scratch space, such as the session's scratchpad
