@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:budget/database/externalEnums.dart';
+import 'package:budget/struct/external/merge.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/merchantNames.dart';
 import 'package:crypto/crypto.dart';
@@ -86,6 +88,8 @@ class StoredSourceRow {
     required this.postingDate,
     this.eventDate,
     this.pending = false,
+    this.parserVersion,
+    this.listedBy,
   });
   final String pk;
   final String sourceRef;
@@ -93,6 +97,18 @@ class StoredSourceRow {
   final DateTime postingDate;
   final DateTime? eventDate;
   final bool pending;
+  // The parser that read the row, with its version or template.
+  final String? parserVersion;
+  // The import that wrote the row. Null when it is gone.
+  final ListingImport? listedBy;
+}
+
+// The import that wrote a stored row, and the days it covers.
+class ListingImport {
+  const ListingImport({required this.pk, required this.periodStart, required this.periodEnd});
+  final String pk;
+  final DateTime periodStart;
+  final DateTime periodEnd;
 }
 
 // What an import does to its source's stored rows: update the rows it saw again, insert the new
@@ -107,9 +123,31 @@ class ReplacementPlan {
 
 DateTime _midnight(DateTime d) => DateTime(d.year, d.month, d.day);
 
+// Returns whether two statement periods follow one another: each covers days before or after the
+// other's, and they share less than half of the shorter one. They overlap when a statement lists its
+// payments by the day they were made, because a payment from the last days of one statement can post
+// on the next. Two readings of one statement cover the same days, or most of them.
+bool _followOneAnother(ListingImport a, DateTime start, DateTime end) {
+  DateTime from = _midnight(a.periodStart);
+  DateTime to = _midnight(a.periodEnd);
+  bool before = from.isBefore(start) && to.isBefore(end);
+  bool after = from.isAfter(start) && to.isAfter(end);
+  if (!before && !after) return false;
+  int days(DateTime first, DateTime last) => dayGap(first, last) + 1;
+  int shared = before ? days(start, to) : days(from, end);
+  int shorter = min(days(start, end), days(from, to));
+  return shared * 2 < shorter;
+}
+
+// Returns the parser of a `parserVersion` such as "btDirect@1" or "statementText:<template>", without
+// its version or template. References compare only between rows of one parser.
+String? _parserOf(String? parserVersion) => parserVersion?.split(RegExp('[@:]')).first;
+
 // Plans a statement import (§7.3): a row with the same reference is updated in place, and the
 // source's other rows inside the period, by posting date, are deleted. Rows outside the period stay,
-// and so do rows of other sources, which never reach this plan.
+// and so do rows of other sources, which never reach this plan. The rows of a statement that follows
+// this one, or that this one follows, stay too, unless this one lists some of them: the two then
+// overlap, and this one says what the days they share hold.
 ReplacementPlan planStatementReplacement({
   required List<StoredSourceRow> stored,
   required List<(String sourceRef, ParsedRow row)> incoming,
@@ -131,11 +169,27 @@ ReplacementPlan planStatementReplacement({
   }
   DateTime start = _midnight(periodStart);
   DateTime end = _midnight(periodEnd);
+  Set<String?> parsers = {
+    for ((String, ParsedRow) entry in incoming) _parserOf(entry.$2.parserVersion),
+  };
+  Set<String> repeated = {
+    for (StoredSourceRow s in stored)
+      if (seen.contains(s.sourceRef)) ?s.listedBy?.pk,
+  };
+  bool ofAnotherStatement(StoredSourceRow s) {
+    ListingImport? import = s.listedBy;
+    return import != null &&
+        parsers.contains(_parserOf(s.parserVersion)) &&
+        !repeated.contains(import.pk) &&
+        _followOneAnother(import, start, end);
+  }
+
   List<String> deletes = [
     for (StoredSourceRow s in stored)
       if (!seen.contains(s.sourceRef) &&
           !_midnight(s.postingDate).isBefore(start) &&
-          !_midnight(s.postingDate).isAfter(end))
+          !_midnight(s.postingDate).isAfter(end) &&
+          !ofAnotherStatement(s))
         s.pk,
   ];
   return ReplacementPlan(updates: updates, inserts: inserts, deletes: deletes);

@@ -159,6 +159,48 @@ void main() {
     expect(statementChains(-1260.70, -1250.00), isFalse);
   });
 
+  // The statement after October's, whose first payment was made before October's closed and posted later.
+  List<List<PdfFixtureText>> latePayment() => btDirectStatement(
+        issued: "05.11.2026",
+        due: "30.11.2026",
+        previous: "398.40",
+        used: "91.50",
+        repaid: "0.00",
+        total: "489.90",
+        pages: const [
+          [
+            BtLine("04.10.2026", "CAFE LUNA", "-12.00"),
+            BtLine("18.10.2026", "FRESHMART 0423", "-79.50"),
+          ],
+        ],
+      );
+
+  test('an older statement imported after a newer one deletes none of its payments', () async {
+    await import(latePayment(), pdfFile("meridian-nov.pdf"));
+
+    // November started at its first row, so the two periods share October 4 and 5.
+    StatementPreview older = (await preview(october(), pdfFile("meridian-oct.pdf"))).$2;
+    expect(older.periodEnd, DateTime(2026, 10, 5));
+    ImportEffect effect =
+        (await tryStatement(db, account: account, source: source, preview: older)).effect;
+    expect(effect.others, isEmpty);
+    expect(effect.rows.map((r) => r.change), everyElement(ImportChange.added));
+
+    ExternalImportResult result = await import(october(), pdfFile("meridian-oct.pdf"));
+    expect([result.inserted, result.deleted], [3, 0]);
+    List<ExternalTransaction> stored = await db.select(db.externalTransactions).get();
+    expect(stored.map((t) => t.amount), unorderedEquals([-120.40, -78.0, -200.0, -12.0, -79.50]));
+
+    // Either file again changes nothing.
+    for ((List<List<PdfFixtureText>>, String) again in [
+      (latePayment(), "meridian-nov.pdf"),
+      (october(), "meridian-oct.pdf"),
+    ]) {
+      expect((await import(again.$1, pdfFile(again.$2))).importPk, isNull);
+    }
+    expect(await db.select(db.externalTransactions).get(), hasLength(5));
+  });
+
   test('a statement source keeps the original by default; a protected PDF can keep a decrypted copy',
       () async {
     expect(keptCopyOf({}), ExternalKeptCopy.original);

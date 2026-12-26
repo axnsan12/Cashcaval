@@ -233,6 +233,14 @@ class ExternalImporter {
         for (ExternalSource s in await dao.getSources(accountPk)) s.externalSourcePk: s.kind,
       };
 
+  Future<Map<String, ListingImport>> _importsOf(String sourcePk) async => {
+        for (ExternalImport i in await (db.select(db.externalImports)
+              ..where((i) => i.externalSourceFk.equals(sourcePk)))
+            .get())
+          i.externalImportPk:
+              ListingImport(pk: i.externalImportPk, periodStart: i.periodStart, periodEnd: i.periodEnd),
+      };
+
   Future<List<ExternalSourceRow>> _rowsOf(String externalTransactionPk) =>
       (db.select(db.externalSourceRows)
             ..where((r) => r.externalTransactionFk.equals(externalTransactionPk)))
@@ -260,6 +268,9 @@ class ExternalImporter {
       Map<String, ExternalSourceRow> storedByPk = {
         for (ExternalSourceRow s in stored) s.externalSourceRowPk: s,
       };
+      Map<String, ListingImport> imports = source.kind == ExternalSourceKind.statement
+          ? await _importsOf(source.externalSourcePk)
+          : const {};
       List<StoredSourceRow> storedRefs = [
         for (ExternalSourceRow s in stored)
           StoredSourceRow(
@@ -268,6 +279,8 @@ class ExternalImporter {
             postingDate: s.bookingDate ?? s.eventDate,
             eventDate: s.eventDate,
             pending: s.status == ExternalRowStatus.pending,
+            parserVersion: s.parserVersion,
+            listedBy: imports[s.externalImportFk],
           ),
       ];
       List<(String, ParsedRow)> incoming = [
