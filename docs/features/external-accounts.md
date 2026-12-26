@@ -2425,7 +2425,7 @@ entry nearest to it.
 | 4 | One external transaction equals 2–4 plain transactions of W, transfer legs included | ±3 | `splitSuggested`, only once composite transactions exist. "Combine" calls `combineIntoComposite` (§9) |
 | 5 | Same direction, amount within 5 % (at least 1.00) | −2 to +2 | `suggested`, "amount differs" |
 | 6 | Exact amount in another wallet | −4 to +4 | `otherAccountSuggested` |
-| 7 | Leftover rules: opposite amounts in two linked accounts within 3 days, or exchange pairs on the same day; a pending entry (below); a credit whose merchant key matches an earlier debit of at least that amount within 90 days, unless the row is from a person | As stated | `transferSuggested`, `markPaidSuggested`, `refundSuggested` (the last only once linked transactions exist) |
+| 7 | Leftover rules: opposite amounts in two linked accounts within 3 days, or exchange pairs on the same day; a pending entry (below); a credit whose merchant key matches an earlier debit of at least that amount within 90 days, unless the row is from a person: the debit of exactly that amount, else the newest one | As stated | `transferSuggested`, `markPaidSuggested`, `refundSuggested` (the last only once linked transactions exist) |
 | — | Nothing found | | `none` |
 
 Pass 5 runs after the group passes: run earlier, it takes rows that belong to an exact group.

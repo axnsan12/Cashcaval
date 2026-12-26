@@ -758,7 +758,15 @@ class _Engine {
     );
   }
 
-  // Pass 7: a credit whose merchant matches an earlier, larger debit within 90 days.
+  int _comparePastDebits(MatchPastDebit a, MatchPastDebit b, double credit) {
+    bool exactA = equal(a.amount, -credit);
+    if (exactA != equal(b.amount, -credit)) return exactA ? -1 : 1;
+    int byDate = b.eventDate.compareTo(a.eventDate);
+    return byDate != 0 ? byDate : a.entryKey.compareTo(b.entryKey);
+  }
+
+  // Pass 7: a credit whose merchant matches an earlier debit of at least its amount within 90 days. A debit
+  // of exactly its amount goes before the others, and then the newest one.
   void refundPass() {
     if (!input.refundsEnabled) return;
     for (MatchExternal x in externals) {
@@ -768,11 +776,7 @@ class _Engine {
         int gap = dayGap(d.eventDate, x.eventDate);
         if (d.merchantKey != x.merchantKey || gap < 0 || gap > refundDays) continue;
         if (d.amount.abs() + unit < x.amount! || x.rejected.contains(d.entryKey)) continue;
-        if (debit == null ||
-            d.eventDate.isAfter(debit.eventDate) ||
-            (d.eventDate == debit.eventDate && d.entryKey.compareTo(debit.entryKey) < 0)) {
-          debit = d;
-        }
+        if (debit == null || _comparePastDebits(d, debit, x.amount!) < 0) debit = d;
       }
       if (debit == null) continue;
       results[x.pk] = MatchOutcome(

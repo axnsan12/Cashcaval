@@ -449,6 +449,33 @@ void main() {
       expect(result["X"]!.entryKey, "t:P");
     });
 
+    test("a refund belongs to the purchase of its amount, else to the newest one", () {
+      MatchPastDebit ride(String key, int day, int hour, double amount) => MatchPastDebit(
+          merchantKey: "ZIPRIDE*TRIP",
+          eventDate: DateTime(2026, 12, day, hour),
+          amount: amount,
+          entryKey: "t:" + key);
+      String? refunded(double credit, List<MatchPastDebit> debits) => runMatching(MatchInput(
+            account: current,
+            externals: [x("X", 12, 13, credit, name: "ZipRide", merchantKey: "ZIPRIDE*TRIP")],
+            entries: [],
+            pastDebits: debits,
+          ))["X"]!
+              .entryKey;
+
+      List<MatchPastDebit> debits = [
+        ride("first", 3, 18, -14.12),
+        ride("fare", 3, 19, -14.99),
+        ride("trip", 9, 12, -80),
+      ];
+      expect(refunded(14.12, debits), "t:first");
+      expect(refunded(14.12, debits.reversed.toList()), "t:first");
+      // Of two purchases of the same amount, the newest.
+      expect(refunded(14.12, [...debits, ride("again", 5, 8, -14.12)]), "t:again");
+      // Part of a purchase.
+      expect(refunded(10, debits), "t:trip");
+    });
+
     test("a refund larger than the purchase is not one", () {
       Map<String, MatchOutcome> result = runMatching(MatchInput(
         account: current,
