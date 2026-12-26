@@ -16,8 +16,8 @@ import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/external/externalAccountPage.dart';
 import 'package:budget/pages/external/externalAccountsPage.dart';
 import 'package:budget/pages/exchangeRatesPage.dart';
-import 'package:budget/pages/geminiPromptsPage.dart';
-import 'package:budget/pages/geminiSettingsPage.dart';
+import 'package:budget/pages/aiPromptsPage.dart';
+import 'package:budget/pages/aiSettingsPage.dart';
 import 'package:budget/pages/homePage/homePageWalletSwitcher.dart';
 import 'package:budget/pages/notificationsPage.dart';
 import 'package:budget/pages/pinnedTransactionsPage.dart';
@@ -29,7 +29,7 @@ import 'package:budget/struct/addTransactionPrompts.dart';
 import 'package:budget/struct/automationReceiver.dart';
 import 'package:budget/struct/cashewAttachments.dart';
 import 'package:budget/struct/defaultPreferences.dart';
-import 'package:budget/struct/gemini/geminiPrompts.dart';
+import 'package:budget/struct/ai/aiPrompts.dart';
 import 'package:budget/struct/languageMap.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
@@ -199,7 +199,7 @@ List<SettingsPageEntry> settingsSections() => [
         words: "search-words-gemini",
         icon: () =>
             _icon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded),
-        page: () => GeminiSettingsPage(),
+        page: () => AiSettingsPage(),
         settings: _gemini(),
       ),
       SettingsPageEntry(
@@ -852,13 +852,13 @@ List<SettingsEntry> _gemini() => [
       SettingsPageEntry(
         "gemini-prompts",
         description: "gemini-prompts-description",
-        page: () => GeminiPromptsPage(),
+        page: () => AiPromptsPage(),
         settings: [
-          for (BuiltInGeminiPrompt prompt in builtInGeminiPrompts)
+          for (BuiltInAiPrompt prompt in builtInAiPrompts)
             SettingsPageEntry(
               prompt.titleKey,
               description: prompt.descriptionKey,
-              page: () => GeminiPromptPage(purpose: prompt.purpose),
+              page: () => AiPromptPage(purpose: prompt.purpose),
             ),
         ],
       ),

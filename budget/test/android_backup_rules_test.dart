@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:budget/struct/external/geminiSuggestionStore.dart';
+import 'package:budget/struct/external/aiSuggestionStore.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // The recordings of bank screens and notifications and Gemini's suggestions stay on the phone, so
@@ -43,7 +43,7 @@ void main() {
         contains(r'"${support.path}/scan_diagnostics"'));
     expect(File("lib/struct/external/notificationDiagnostics.dart").readAsStringSync(),
         contains(r'getApplicationSupportDirectory()).path}/diagnostics"'));
-    expect(File("lib/struct/external/geminiSuggestionStore.dart").readAsStringSync(),
+    expect(File("lib/struct/external/aiSuggestionStore.dart").readAsStringSync(),
         contains(r'getApplicationSupportDirectory()).path}/$fileName"'));
   });
 }

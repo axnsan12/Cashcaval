@@ -10,8 +10,8 @@ import 'package:budget/struct/external/scan/scanSession.dart';
 import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/scanTemplateSession.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/widgets/radioItems.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -141,7 +141,7 @@ void main() {
     );
 
     test("is a second part of the request, after the sample rows", () {
-      GeminiRequest request = session().buildRequest(model: "m");
+      AiRequest request = session().buildRequest(model: "m");
       expect(request.dataLabels, ["Sample rows", "Screen structure"]);
       expect(request.data[1], contains("RecyclerView #history"));
       String body = jsonEncode(GeminiClient.encodeBody(request));
@@ -149,7 +149,7 @@ void main() {
     });
 
     test("is left out when the user turns it off", () {
-      GeminiRequest request = session(withStructure: false).buildRequest(model: "m");
+      AiRequest request = session(withStructure: false).buildRequest(model: "m");
       expect(request.dataLabels, ["Sample rows"]);
       expect(request.data, hasLength(1));
     });
@@ -158,7 +158,7 @@ void main() {
       ScanTemplateSession s = session();
       s.evaluate(answerFor(s.samples, wrongAmountRow: 1));
       expect(s.repairing, true);
-      GeminiRequest repair = s.buildRequest(model: "m");
+      AiRequest repair = s.buildRequest(model: "m");
       expect(repair.dataLabels, ["Sample rows", "Screen structure", "Previous template", "What was wrong"]);
     });
 

@@ -3,7 +3,7 @@ import 'package:budget/database/generatePreviewData.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/attachedReceipts.dart';
 import 'package:budget/struct/cashewAttachments.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/phoneBars.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/settings.dart';
@@ -157,7 +157,7 @@ class _AttachedReceiptSourcesState extends State<AttachedReceiptSources> {
 
   bool canPick(String link) => files[link]?.canBeReceipt ?? true;
 
-  GeminiAttachment? keptPhoto(String link) {
+  AiAttachment? keptPhoto(String link) {
     int index = widget.kept?.links.indexOf(link) ?? -1;
     return index < 0 ? null : widget.kept!.photos[index];
   }
@@ -182,7 +182,7 @@ class _AttachedReceiptSourcesState extends State<AttachedReceiptSources> {
 
   Widget single() {
     String link = widget.links.single;
-    GeminiAttachment? photo = keptPhoto(link);
+    AiAttachment? photo = keptPhoto(link);
     return Padding(
       padding: const EdgeInsetsDirectional.only(bottom: 13),
       child: OutlinedButtonStacked(
@@ -251,7 +251,7 @@ class _AttachedReceiptSourcesState extends State<AttachedReceiptSources> {
     bool enabled =
         canPick(link) && (selected || picked.length < receiptPhotoLimit);
     String? details = detailsOf(link);
-    GeminiAttachment? photo = keptPhoto(link);
+    AiAttachment? photo = keptPhoto(link);
     void toggle() => setState(
         () => selected ? picked.remove(link) : picked.add(link));
     return InkWell(
@@ -303,7 +303,7 @@ class _AttachedReceiptSourcesState extends State<AttachedReceiptSources> {
 class ReceiptPhotoPreview extends StatelessWidget {
   const ReceiptPhotoPreview({required this.photo, super.key});
 
-  final GeminiAttachment photo;
+  final AiAttachment photo;
 
   @override
   Widget build(BuildContext context) {

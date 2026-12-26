@@ -1,10 +1,10 @@
 import 'dart:convert';
 
 import 'package:budget/struct/diagnostics/diagnosticsBundle.dart';
-import 'package:budget/struct/external/geminiReconcile.dart';
+import 'package:budget/struct/external/aiReconcile.dart';
 import 'package:budget/struct/external/statementDiagnostics.dart' show currentDiagnosticsEnvironment;
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiClient.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 
 // The diagnostics of a reconciliation request (docs/diagnostics.md, docs/features/external-accounts.md
 // §7.8). An attempt keeps what was sent to Gemini and what came back, so that a request whose answer
@@ -30,7 +30,7 @@ class ReconcileAttempt {
     this.error,
   });
 
-  final GeminiRequest request;
+  final AiRequest request;
   final int bankRows;
   final int cashcavalRows;
   final int otherRows;
@@ -48,7 +48,7 @@ class ReconcileAttempt {
 
   // Whether this attempt is worth sending: Gemini answered, but not in the shape asked for.
   bool get hasProblem => switch (error) {
-        GeminiException e => e.kind == GeminiErrorKind.malformedAnswer,
+        AiException e => e.kind == AiErrorKind.malformedAnswer,
         _ => false,
       };
 }
@@ -67,9 +67,9 @@ class ReconcileAttempts {
 ReconcileAttempts reconcileAttempts = ReconcileAttempts();
 
 // The text of `request` as it was sent: what the questions are about, then each question.
-String reconcileRequestText(GeminiRequest request) => [
+String reconcileRequestText(AiRequest request) => [
       request.instructions,
-      for (GeminiQuestion q in request.questions ?? const [])
+      for (AiQuestion q in request.questions ?? const [])
         "${q.id}: ${q.text}\nYes: ${q.yes}\nNo: ${q.no}",
     ].join("\n\n");
 
@@ -94,8 +94,8 @@ DiagnosticsBundle buildReconcileDiagnostics(ReconcileAttempt attempt, {Diagnosti
     report.add(DiagnosticsStage(
       "answer",
       ok: false,
-      detail: error is GeminiException ? error.kind.name : error.runtimeType.toString(),
-      data: {if (error is GeminiException && error.detail != null) "detail": error.detail},
+      detail: error is AiException ? error.kind.name : error.runtimeType.toString(),
+      data: {if (error is AiException && error.detail != null) "detail": error.detail},
     ));
   } else {
     report.add(DiagnosticsStage("answer", ok: true, data: {"characters": attempt.answerText?.length ?? 0}));

@@ -3,8 +3,8 @@ import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/depositWords.dart';
-import 'package:budget/struct/gemini/geminiPrompts.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiPrompts.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/receiptDate.dart';
 
 // Receipt scan: the request Cashcaval sends Gemini with receipt photos, how its answer is read, and how
@@ -209,11 +209,11 @@ String receiptTodayDataPart(DateTime today, {required bool dayFirst}) =>
     "The user writes dates as ${dayFirst ? "dd/mm/yyyy" : "mm/dd/yyyy"}. "
     "A receipt can print them in another order.";
 
-// Returns the request for `photos`, with the receipt prompt that geminiPrompt returns. The data starts
+// Returns the request for `photos`, with the receipt prompt that aiPrompt returns. The data starts
 // with today's date, and with whether the user writes the day or the month first. With `categories`, the
 // request shares the category names.
-GeminiRequest buildReceiptRequest(
-  List<GeminiAttachment> photos, {
+AiRequest buildReceiptRequest(
+  List<AiAttachment> photos, {
   ReceiptCategoryKeys? categories,
   required String model,
   required bool dayFirst,
@@ -222,9 +222,9 @@ GeminiRequest buildReceiptRequest(
   DateTime? today,
 }) {
   bool share = categories != null && !categories.isEmpty;
-  return GeminiRequest(
-    purpose: GeminiPurpose.receipt,
-    instructions: geminiPrompt(GeminiPurpose.receipt),
+  return AiRequest(
+    purpose: AiPurpose.receipt,
+    instructions: aiPrompt(AiPurpose.receipt),
     data: [
       receiptTodayDataPart(today ?? DateTime.now(), dayFirst: dayFirst),
       if (share) receiptCategoriesDataPart(categories),

@@ -319,7 +319,7 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
     ];
   }
 
-  List<Widget> geminiAttempts(Map<String, Object?> data) {
+  List<Widget> aiAttempts(Map<String, Object?> data) {
     List<Map> attempts = [
       for (Object? event in (data["events"] as List?) ?? const [])
         if (event is Map && event["type"] == "gemini") (event["data"] as Map),
@@ -379,7 +379,7 @@ class _ScanSessionPageState extends State<ScanSessionPage> {
           ...tools(data),
           ...reasons(data),
           ...screens(data),
-          ...geminiAttempts(data),
+          ...aiAttempts(data),
         ],
         // A recording that can't be read can only be deleted.
         if (!loaded || data != null) ...[

@@ -23,7 +23,7 @@ import 'package:budget/struct/homeLayoutDefaults.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/exchangeRateUpdates.dart';
-import 'package:budget/struct/gemini/geminiSettings.dart';
+import 'package:budget/struct/ai/aiSettings.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settingsTables.dart';
 import 'package:budget/widgets/navigationFramework.dart';

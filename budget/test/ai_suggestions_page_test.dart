@@ -2,19 +2,19 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:budget/database/tables.dart';
-import 'package:budget/pages/external/geminiSuggestionsPage.dart';
+import 'package:budget/pages/external/aiSuggestionsPage.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
 import 'package:budget/pages/promptPreviewPage.dart';
-import 'package:budget/struct/external/geminiReconcile.dart';
-import 'package:budget/struct/external/geminiSuggestionStore.dart';
+import 'package:budget/struct/external/aiReconcile.dart';
+import 'package:budget/struct/external/aiSuggestionStore.dart';
 import 'package:budget/struct/external/decisions.dart' show linkExternal;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/reconcilePairs.dart';
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
-import 'package:budget/struct/gemini/geminiSettings.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
+import 'package:budget/struct/ai/aiSettings.dart';
 import 'package:budget/struct/secureSecrets.dart';
-import 'package:budget/widgets/askGeminiSheet.dart';
+import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter/rendering.dart';
@@ -81,7 +81,7 @@ void main() {
   setUpAll(setUpStatementTests);
 
   late _Secrets secrets;
-  late GeminiSuggestionStore store;
+  late AiSuggestionStore store;
   late List<http.Request> sent;
   late double Function(String question) yes;
 
@@ -91,8 +91,8 @@ void main() {
     secretStore = secrets;
     sent = [];
     yes = (_) => 0.94;
-    store = GeminiSuggestionStore(storage: MemorySuggestionStorage());
-    geminiSuggestionStore = store;
+    store = AiSuggestionStore(storage: MemorySuggestionStorage());
+    aiSuggestionStore = store;
     geminiClient = GeminiClient(
       httpClient: () => MockClient((request) async {
         sent.add(request);
@@ -111,7 +111,7 @@ void main() {
   }
 
   // Stores every suggestion for the fixture's account, as an earlier request would have.
-  Future<List<GeminiSuggestion>> storeAnswer(WidgetTester tester, MatchingFixture f,
+  Future<List<AiSuggestion>> storeAnswer(WidgetTester tester, MatchingFixture f,
       {double? difference}) async {
     return await dbWork(tester, () async {
       ExternalAccount account = (await f.db.externalAccountsDao.getAccount(f.accountPk))!;
@@ -149,12 +149,12 @@ void main() {
 
   testWidgets('shows a card for each kind and writes nothing until one is confirmed', (tester) async {
     MatchingFixture f = await seeded(tester);
-    List<GeminiSuggestion> stored = await storeAnswer(tester, f, difference: -31.80);
+    List<AiSuggestion> stored = await storeAnswer(tester, f, difference: -31.80);
     expect(stored, hasLength(4));
 
-    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
         size: const Size(400, 3200));
-    for (GeminiSuggestion s in stored) {
+    for (AiSuggestion s in stored) {
       expect(find.byKey(ValueKey("gemini-card-" + s.fingerprint)), findsOneWidget);
     }
     expect(find.text("Same payment"), findsOneWidget);
@@ -183,7 +183,7 @@ void main() {
   testWidgets('the difference is explained line by line, with what stays unexplained', (tester) async {
     MatchingFixture f = await seeded(tester);
     await storeAnswer(tester, f, difference: -31.80);
-    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
         size: const Size(400, 3200));
     expect(find.textContaining("The bank shows"), findsOneWidget);
     expect(find.textContaining("less than Cashcaval"), findsOneWidget);
@@ -201,7 +201,7 @@ void main() {
   testWidgets('a difference that the rows explain says so', (tester) async {
     MatchingFixture f = await seeded(tester);
     await storeAnswer(tester, f, difference: 19.30 - 84.00 - 12.50);
-    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
         size: const Size(400, 3200));
     expect(find.text("That explains the whole difference."), findsOneWidget);
     expect(find.byKey(const ValueKey("gemini-breakdown-unexplained")), findsNothing);
@@ -211,7 +211,7 @@ void main() {
   testWidgets('without a known difference, nothing is explained', (tester) async {
     MatchingFixture f = await seeded(tester);
     await storeAnswer(tester, f);
-    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
         size: const Size(400, 3200));
     expect(find.byKey(const ValueKey("gemini-breakdown")), findsNothing);
     await dismissSnackbars(tester);
@@ -220,7 +220,7 @@ void main() {
   testWidgets('the bank rows left over lead to the review queue', (tester) async {
     MatchingFixture f = await seeded(tester);
     await storeAnswer(tester, f);
-    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
         size: const Size(400, 3200));
     expect(find.textContaining("1 bank row has no sure match"), findsOneWidget);
     await tapKey(tester, "gemini-open-queue");
@@ -230,9 +230,9 @@ void main() {
 
   testWidgets('Link writes the queue\'s decision with the note, and the card shows it', (tester) async {
     MatchingFixture f = await seeded(tester);
-    List<GeminiSuggestion> stored = await storeAnswer(tester, f);
-    GeminiSuggestion link = stored.firstWhere((s) => s.kind == ReconcileKind.link);
-    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+    List<AiSuggestion> stored = await storeAnswer(tester, f);
+    AiSuggestion link = stored.firstWhere((s) => s.kind == ReconcileKind.link);
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
         size: const Size(400, 3200));
 
     await tapKey(tester, "gemini-confirm-" + link.fingerprint);
@@ -250,9 +250,9 @@ void main() {
 
   testWidgets('Reject hides the suggestion for good and writes nothing', (tester) async {
     MatchingFixture f = await seeded(tester);
-    List<GeminiSuggestion> stored = await storeAnswer(tester, f);
-    GeminiSuggestion group = stored.firstWhere((s) => s.kind == ReconcileKind.group);
-    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+    List<AiSuggestion> stored = await storeAnswer(tester, f);
+    AiSuggestion group = stored.firstWhere((s) => s.kind == ReconcileKind.group);
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
         size: const Size(400, 3200));
 
     await tapKey(tester, "gemini-reject-" + group.fingerprint);
@@ -274,9 +274,9 @@ void main() {
 
   testWidgets('Delete one deletes the picked entry and links the bank row to the other', (tester) async {
     MatchingFixture f = await seeded(tester);
-    List<GeminiSuggestion> stored = await storeAnswer(tester, f);
-    GeminiSuggestion twins = stored.firstWhere((s) => s.kind == ReconcileKind.duplicate);
-    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+    List<AiSuggestion> stored = await storeAnswer(tester, f);
+    AiSuggestion twins = stored.firstWhere((s) => s.kind == ReconcileKind.duplicate);
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
         size: const Size(400, 3200));
     await tapKey(tester, "gemini-confirm-" + twins.fingerprint);
     await tapKey(tester, "gemini-delete-t:parking-a");
@@ -292,7 +292,7 @@ void main() {
 
   testWidgets('the twin of a linked entry is deleted without asking which one', (tester) async {
     MatchingFixture f = await openReviewFixture(tester);
-    GeminiSuggestion s = await dbWork(tester, () async {
+    AiSuggestion s = await dbWork(tester, () async {
       await f.notify([MatchingFixture.row(daysAgo(6), -19.30, "CITY PARKING")]);
       await f.cashcaval("parking-a", "Parking", -19.30, daysAgo(6));
       await f.cashcaval("parking-b", "Parking", -19.30, daysAgo(6));
@@ -316,7 +316,7 @@ void main() {
       return outcome.suggestions.single;
     });
     expect([s.linkedKey, s.entryKeys.single], ["t:parking-a", "t:parking-b"]);
-    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
         size: const Size(400, 2400));
     expect(find.textContaining("Cashcaval, linked"), findsOneWidget);
     expect(find.text("Delete Extra"), findsOneWidget);
@@ -334,8 +334,8 @@ void main() {
 
   testWidgets('a suggestion whose row was linked meanwhile is not shown', (tester) async {
     MatchingFixture f = await seeded(tester);
-    List<GeminiSuggestion> stored = await storeAnswer(tester, f);
-    GeminiSuggestion link = stored.firstWhere((s) => s.kind == ReconcileKind.link);
+    List<AiSuggestion> stored = await storeAnswer(tester, f);
+    AiSuggestion link = stored.firstWhere((s) => s.kind == ReconcileKind.link);
     await dbWork(tester, () async {
       await f.db.into(f.db.externalMatchDecisions).insertOnConflictUpdate(
             ExternalMatchDecisionsCompanion(
@@ -346,7 +346,7 @@ void main() {
             ),
           );
     });
-    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
         size: const Size(400, 3200));
     expect(find.byKey(ValueKey("gemini-card-" + link.fingerprint)), findsNothing);
     expect(await store.pending(f.accountPk), hasLength(3));
@@ -356,9 +356,9 @@ void main() {
   testWidgets('Move drops a suggestion whose entry is in another currency, and moves nothing',
       (tester) async {
     MatchingFixture f = await seeded(tester);
-    List<GeminiSuggestion> stored = await storeAnswer(tester, f);
-    GeminiSuggestion wrong = stored.firstWhere((s) => s.kind == ReconcileKind.wrongAccount);
-    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+    List<AiSuggestion> stored = await storeAnswer(tester, f);
+    AiSuggestion wrong = stored.firstWhere((s) => s.kind == ReconcileKind.wrongAccount);
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
         size: const Size(400, 3200));
     await dbWork(
       tester,
@@ -380,15 +380,15 @@ void main() {
     testWidgets('fits 360 dp wide at text scale $scale', (tester) async {
       await tester.runAsync(loadAppFonts);
       MatchingFixture f = await seeded(tester);
-      List<GeminiSuggestion> stored = await storeAnswer(tester, f, difference: -31.80);
-      await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+      List<AiSuggestion> stored = await storeAnswer(tester, f, difference: -31.80);
+      await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
           textScale: scale, size: const Size(360, 5200));
       for (String key in ["gemini-breakdown-unexplained", "gemini-open-queue"]) {
         Rect part = tester.getRect(find.byKey(ValueKey(key)));
         expect(part.left, greaterThanOrEqualTo(0));
         expect(part.right, lessThanOrEqualTo(360));
       }
-      for (GeminiSuggestion s in stored) {
+      for (AiSuggestion s in stored) {
         expect(find.byKey(ValueKey("gemini-card-" + s.fingerprint)), findsOneWidget);
         Rect card = tester.getRect(find.byKey(ValueKey("gemini-card-" + s.fingerprint)));
         expect(card.left, greaterThanOrEqualTo(0));
@@ -424,7 +424,7 @@ void main() {
         return late.future;
       }),
     );
-    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
         size: const Size(400, 3200));
     await tapKey(tester, "gemini-ask-again");
     await tester.tap(find.text("Agree and Send"));
@@ -442,7 +442,7 @@ void main() {
     await tester.tap(find.text("Cancel"));
     await settleLong(tester);
     expect(find.text("Ask Gemini"), findsNothing);
-    expect(find.byType(GeminiSuggestionsPage), findsOneWidget);
+    expect(find.byType(AiSuggestionsPage), findsOneWidget);
     expect(await store.pending(f.accountPk), hasLength(4));
     expect(tester.takeException(), isNull);
     await dismissSnackbars(tester);
@@ -458,7 +458,7 @@ void main() {
         return status == 200 ? decisionResponse(request, yes) : http.Response("{}", status);
       }),
     );
-    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
         size: const Size(400, 3200));
     await tapKey(tester, "gemini-ask-again");
     await tester.tap(find.text("Agree and Send"));
@@ -479,7 +479,7 @@ void main() {
 
   testWidgets('with nothing stored, the page says so and offers to ask again', (tester) async {
     MatchingFixture f = await seeded(tester);
-    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk));
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk));
     expect(find.textContaining("Gemini hasn't been asked about"), findsOneWidget);
     expect(find.text("Ask Gemini"), findsOneWidget);
     expect(find.byKey(const ValueKey("gemini-ask-again")), findsOneWidget);
@@ -504,12 +504,12 @@ void main() {
           return http.Response('{"answers": {}}', 200);
         }),
       );
-      await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+      await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
           textScale: scale, size: const Size(360, 2400));
       await tapKey(tester, "gemini-ask-again");
       expect(find.text("Hide Names and Numbers"), findsOneWidget);
       String asked() => tester
-          .widget<GeminiSendList>(find.byType(GeminiSendList))
+          .widget<AiSendList>(find.byType(AiSendList))
           .request
           .questions!
           .map((q) => q.text)
@@ -579,7 +579,7 @@ void main() {
     await settleLong(tester);
     expect(find.byType(PromptPreviewContent), findsOneWidget);
     List<ReconcileCandidate> candidates = reconcileCandidates(input);
-    GeminiRequest expected = buildReconcileRequest(candidates, input, model: "gemini-decision-2");
+    AiRequest expected = buildReconcileRequest(candidates, input, model: "gemini-decision-2");
     expect(
       {
         for (PromptSentText text in tester.widgetList<PromptSentText>(find.byType(PromptSentText)))
@@ -587,7 +587,7 @@ void main() {
       },
       {
         expected.instructions,
-        for (GeminiQuestion q in expected.questions!) ...[q.text, q.yes, q.no],
+        for (AiQuestion q in expected.questions!) ...[q.text, q.yes, q.no],
       },
     );
     expect(sent, isEmpty);
@@ -600,12 +600,12 @@ void main() {
     expect(sent.single.url.path, endsWith("/v1beta/decisions"));
     Map body = jsonDecode(sent.single.body) as Map;
     expect(body["model"], "gemini-decision-2");
-    expect(decisionTexts(body), [expected.instructions, for (GeminiQuestion q in expected.questions!) q.text]);
-    expect(find.byType(GeminiSuggestionsPage), findsOneWidget);
+    expect(decisionTexts(body), [expected.instructions, for (AiQuestion q in expected.questions!) q.text]);
+    expect(find.byType(AiSuggestionsPage), findsOneWidget);
     expect(find.text("Link"), findsOneWidget);
     expect(find.text("Confidence 97%"), findsOneWidget);
     expect(await decisions(tester, f), isEmpty, reason: "nothing is written before a confirmation");
-    expect(hasGeminiConsent(GeminiPurpose.reconcile), isTrue);
+    expect(hasAiConsent(AiPurpose.reconcile), isTrue);
 
     expect(tester.takeException(), isNull);
     await dismissSnackbars(tester);
@@ -614,7 +614,7 @@ void main() {
   testWidgets('when Gemini is sure of nothing, the counts end with that', (tester) async {
     MatchingFixture f = await seeded(tester);
     yes = (_) => 0.1;
-    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
         size: const Size(400, 3200));
     await tapKey(tester, "gemini-ask-again");
     await tester.tap(find.text("Agree and Send"));
@@ -633,7 +633,7 @@ void main() {
       await f.notify([MatchingFixture.row(daysAgo(9), -12.50, "MONTHLY CARD FEE")]);
       await f.cashcaval("lunch", "Lunch", -33.00, daysAgo(9));
     });
-    await pumpAndPush(tester, GeminiSuggestionsPage(externalAccountPk: f.accountPk),
+    await pumpAndPush(tester, AiSuggestionsPage(externalAccountPk: f.accountPk),
         size: const Size(400, 2400));
     await tapKey(tester, "gemini-ask-again");
     await settleLong(tester);

@@ -1,17 +1,18 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
-import 'package:budget/pages/external/geminiSuggestionsPage.dart';
+import 'package:budget/pages/external/aiSuggestionsPage.dart';
 import 'package:budget/pages/external/reviewActions.dart' show ReviewOption, reviewSnackbar;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/diagnostics/diagnosticsBundle.dart';
-import 'package:budget/struct/external/geminiReconcile.dart';
-import 'package:budget/struct/external/geminiReconcileDiagnostics.dart';
-import 'package:budget/struct/external/geminiSuggestionStore.dart';
+import 'package:budget/struct/external/aiReconcile.dart';
+import 'package:budget/struct/external/aiReconcileDiagnostics.dart';
+import 'package:budget/struct/external/aiSuggestionStore.dart';
 import 'package:budget/struct/external/reconcilePairs.dart';
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
-import 'package:budget/widgets/askGeminiSheet.dart';
+import 'package:budget/struct/ai/aiClient.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
+import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart' show openSendToDevelopers;
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -36,17 +37,17 @@ class ReconcileLeakException implements Exception {
 // Sends the questions of `request`, which ask about `candidates`, and stores the suggestions that follow
 // from the answers on the device. The leak check runs here again, so no path sends a request that holds a
 // person's name, unless the user turned hiding off for this request (`hidden` false). Throws a
-// ReconcileLeakException for a leak and a GeminiException for a failed call or an unreadable answer.
+// ReconcileLeakException for a leak and an AiException for a failed call or an unreadable answer.
 // Once `cancellation` is cancelled, nothing of the answer is kept, so the suggestions and the attempt of
 // an earlier request stay.
 Future<ReconcileOutcome> sendReconcileRequest(
-  GeminiRequest request,
+  AiRequest request,
   List<ReconcileCandidate> candidates,
   ReconcileInput input, {
   GeminiClient? client,
-  GeminiSuggestionStore? store,
+  AiSuggestionStore? store,
   DateTime? now,
-  GeminiCancellation? cancellation,
+  AiCancellation? cancellation,
   bool hidden = true,
 }) async {
   bool cancelled() => cancellation?.isCancelled ?? false;
@@ -55,18 +56,18 @@ Future<ReconcileOutcome> sendReconcileRequest(
     if (leaks.isNotEmpty) throw ReconcileLeakException(leaks);
   }
   DateTime at = now ?? DateTime.now();
-  GeminiDecisions decisions;
+  AiDecisions decisions;
   try {
     decisions = await (client ?? geminiClient).decide(request, cancellation: cancellation);
   } catch (error) {
-    String? answer = error is GeminiException ? error.answer : null;
+    String? answer = error is AiException ? error.answer : null;
     if (!cancelled()) _recordAttempt(request, input, at, answer, null, error, hidden);
     rethrow;
   }
   ReconcileOutcome outcome = reconcileOutcome(candidates, decisions.yes, input, now: at);
   if (cancelled()) return outcome;
   _recordAttempt(request, input, at, decisions.text, outcome, null, hidden);
-  await _keep(outcome, input, decisions.yes.length, store ?? geminiSuggestionStore, at);
+  await _keep(outcome, input, decisions.yes.length, store ?? aiSuggestionStore, at);
   return outcome;
 }
 
@@ -75,7 +76,7 @@ Future<void> _keep(
   ReconcileOutcome outcome,
   ReconcileInput input,
   int asked,
-  GeminiSuggestionStore store,
+  AiSuggestionStore store,
   DateTime at,
 ) =>
     store.replacePending(
@@ -94,7 +95,7 @@ Future<void> _keep(
 
 // Keeps the request and its answer in memory, so that a problem with the answer can be sent to the
 // developers.
-void _recordAttempt(GeminiRequest request, ReconcileInput input, DateTime at, String? answerText,
+void _recordAttempt(AiRequest request, ReconcileInput input, DateTime at, String? answerText,
     ReconcileOutcome? outcome, Object? error, bool hidden) {
   reconcileAttempts.record(
     input.accountPk,
@@ -188,19 +189,19 @@ const String _hideOption = "hide-names-and-numbers";
 // Asks Gemini about the unmatched rows of `account` and opens its suggestions. `focusPk` puts one
 // bank row first. With `showSuggestions` false, the flow returns after storing the answer, for a
 // page that already shows them. Returns whether there is something new to show.
-Future<bool> askGeminiToReconcile(
+Future<bool> askAiToReconcile(
   BuildContext context,
   ExternalAccount account, {
   String? focusPk,
   bool showSuggestions = true,
 }) async {
   if (showSuggestions) {
-    int saved = (await geminiSuggestionStore.pending(account.externalAccountPk)).length;
+    int saved = (await aiSuggestionStore.pending(account.externalAccountPk)).length;
     if (saved > 0 && context.mounted) {
       bool? open = await _savedOrAsk(context, saved);
       if (open == null || !context.mounted) return false;
       if (open) {
-        await pushRoute(context, GeminiSuggestionsPage(externalAccountPk: account.externalAccountPk));
+        await pushRoute(context, AiSuggestionsPage(externalAccountPk: account.externalAccountPk));
         return false;
       }
     }
@@ -215,17 +216,17 @@ Future<bool> askGeminiToReconcile(
     return false;
   }
   List<ReconcileCandidate> candidates =
-      reconcileCandidates(input, rejected: await geminiSuggestionStore.rejected());
+      reconcileCandidates(input, rejected: await aiSuggestionStore.rejected());
   if (!context.mounted) return false;
   if (candidates.isEmpty) {
     // No amounts fit, so there is nothing to ask. The page still says what explains the difference.
-    await _keep(reconcileOutcome(candidates, const {}, input), input, 0, geminiSuggestionStore, DateTime.now());
+    await _keep(reconcileOutcome(candidates, const {}, input), input, 0, aiSuggestionStore, DateTime.now());
     if (showSuggestions && context.mounted) {
-      await pushRoute(context, GeminiSuggestionsPage(externalAccountPk: account.externalAccountPk));
+      await pushRoute(context, AiSuggestionsPage(externalAccountPk: account.externalAccountPk));
     }
     return true;
   }
-  GeminiRequest built = buildReconcileRequest(candidates, input, model: "");
+  AiRequest built = buildReconcileRequest(candidates, input, model: "");
   if (reconcileRequestLeaks(built, input.knownNames).isNotEmpty) {
     await _showLeak(context);
     return false;
@@ -233,7 +234,7 @@ Future<bool> askGeminiToReconcile(
   // The sheet builds the request again on every change of the switch, so this is the choice that the
   // request it sends was built with.
   bool hidden = true;
-  GeminiAnswer<ReconcileOutcome>? answer = await askGemini(
+  AiAnswer<ReconcileOutcome>? answer = await askAi(
     context,
     subtitle: account.name,
     askingTitle: "gemini-reconcile-asking".tr(),
@@ -241,9 +242,9 @@ Future<bool> askGeminiToReconcile(
     failedTitle: "gemini-reconcile-failed".tr(),
     instructionsSummary: "gemini-reconcile-instructions-summary".tr(),
     questionsSummary: _questionsSummary(candidates.length),
-    modelKind: GeminiModelKind.decision,
+    modelKind: AiModelKind.decision,
     options: [
-      GeminiSendOption(
+      AiSendOption(
         key: _hideOption,
         title: "gemini-reconcile-hide".tr(),
         description: "gemini-reconcile-hide-description".tr(),
@@ -259,7 +260,7 @@ Future<bool> askGeminiToReconcile(
   );
   if (answer == null || !context.mounted) return false;
   if (showSuggestions) {
-    await pushRoute(context, GeminiSuggestionsPage(externalAccountPk: account.externalAccountPk));
+    await pushRoute(context, AiSuggestionsPage(externalAccountPk: account.externalAccountPk));
   }
   return true;
 }
@@ -275,17 +276,17 @@ Future<void> _showLeak(BuildContext context) => openPopup(
 
 // Returns the error for the Ask Gemini sheet, or null for Gemini's own message. An answer that can't be
 // read can go to the developers from there.
-GeminiSheetError? _describeFailure(Object error, GeminiRequest request, String accountPk) {
+AiSheetError? _describeFailure(Object error, AiRequest request, String accountPk) {
   if (error is ReconcileLeakException) {
-    return GeminiSheetError(
+    return AiSheetError(
       title: "gemini-reconcile-leak-title".tr(),
       message: "gemini-reconcile-leak".tr(),
     );
   }
-  bool gemini = error is GeminiException;
+  bool gemini = error is AiException;
   if (gemini && error.fixInSettings) return null;
   if (!(reconcileAttempts.of(accountPk)?.hasProblem ?? false)) return null;
-  return GeminiSheetError(
+  return AiSheetError(
     message: gemini ? error.message(model: request.model) : error.toString(),
     actionLabel: "diagnostics-send-to-developers".tr(),
     onAction: (context) => sendReconcileToDevelopers(context, accountPk),

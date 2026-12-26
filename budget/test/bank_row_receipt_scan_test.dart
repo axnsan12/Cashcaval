@@ -5,7 +5,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/struct/compositeTransactions.dart';
-import 'package:budget/struct/gemini/geminiClient.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';

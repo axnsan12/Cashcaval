@@ -20,7 +20,7 @@ import 'package:budget/pages/external/externalTransactionPage.dart'
 import 'package:budget/pages/external/externalTransactionsPage.dart'
     show externalTransactionName;
 import 'package:budget/pages/external/externalWidgets.dart';
-import 'package:budget/pages/external/geminiReconcileFlow.dart';
+import 'package:budget/pages/external/aiReconcileFlow.dart';
 import 'package:budget/pages/external/goToTransaction.dart';
 import 'package:budget/pages/external/newRowPrompt.dart';
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
@@ -1232,7 +1232,7 @@ enum ReviewRowAction {
   transfer,
   split,
   refund,
-  askGemini,
+  askAi,
   goTo,
   ignore,
   delete,
@@ -1296,8 +1296,8 @@ Future<void> runReviewRowAction(
       await reviewSplit(context, x, account);
     case ReviewRowAction.refund:
       await reviewRefund(context, x, account);
-    case ReviewRowAction.askGemini:
-      await askGeminiToReconcile(context, account, focusPk: x.externalTransactionPk);
+    case ReviewRowAction.askAi:
+      await askAiToReconcile(context, account, focusPk: x.externalTransactionPk);
     case ReviewRowAction.goTo:
       await goToBankRow(context, x);
     case ReviewRowAction.ignore:
@@ -1404,7 +1404,7 @@ class ReviewRowActionsSheet extends StatelessWidget {
             icon: externalIcon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded),
             title: "review-action-ask-gemini".tr(),
             description: "review-action-ask-gemini-description".tr(),
-            onTap: () => pick(ReviewRowAction.askGemini),
+            onTap: () => pick(ReviewRowAction.askAi),
           ),
           if (offerGoTo) goToBankRowOption(() => pick(ReviewRowAction.goTo)),
           ReviewOption(

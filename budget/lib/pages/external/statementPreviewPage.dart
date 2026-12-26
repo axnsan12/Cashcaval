@@ -266,7 +266,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
       flow.pdfText!,
     );
     if (!mounted) return;
-    StatementLayoutResult? layout = await askGeminiForNewLayout(
+    StatementLayoutResult? layout = await askAiForNewLayout(
       context,
       attempt,
     );

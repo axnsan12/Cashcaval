@@ -1,5 +1,5 @@
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -30,60 +30,60 @@ const String geminiConsentSetting = "geminiConsent";
 const String geminiSheetSkippedSetting = "geminiSheetSkipped";
 
 // Returns the name of a kind of use, as the sheet and the Gemini settings show it.
-String geminiPurposeName(GeminiPurpose purpose) {
+String aiPurposeName(AiPurpose purpose) {
   switch (purpose) {
-    case GeminiPurpose.receipt:
+    case AiPurpose.receipt:
       return "gemini-purpose-receipt".tr();
-    case GeminiPurpose.statementTemplate:
+    case AiPurpose.statementTemplate:
       return "gemini-purpose-statement-template".tr();
-    case GeminiPurpose.statementRows:
+    case AiPurpose.statementRows:
       return "gemini-purpose-statement-rows".tr();
-    case GeminiPurpose.scanTemplate:
+    case AiPurpose.scanTemplate:
       return "gemini-purpose-scan-template".tr();
-    case GeminiPurpose.reconcile:
+    case AiPurpose.reconcile:
       return "gemini-purpose-reconcile".tr();
   }
 }
 
-String _modelSettingOf(GeminiModelKind kind) => switch (kind) {
-      GeminiModelKind.text => geminiModelSetting,
-      GeminiModelKind.decision => geminiDecisionModelSetting,
+String _modelSettingOf(AiModelKind kind) => switch (kind) {
+      AiModelKind.text => geminiModelSetting,
+      AiModelKind.decision => geminiDecisionModelSetting,
     };
 
-String defaultModelOf(GeminiModelKind kind) => switch (kind) {
-      GeminiModelKind.text => defaultGeminiModel,
-      GeminiModelKind.decision => defaultDecisionModel,
+String defaultModelOf(AiModelKind kind) => switch (kind) {
+      AiModelKind.text => defaultGeminiModel,
+      AiModelKind.decision => defaultDecisionModel,
     };
 
-List<String> suggestedModelsOf(GeminiModelKind kind) => switch (kind) {
-      GeminiModelKind.text => suggestedGeminiModels,
-      GeminiModelKind.decision => suggestedDecisionModels,
+List<String> suggestedModelsOf(AiModelKind kind) => switch (kind) {
+      AiModelKind.text => suggestedGeminiModels,
+      AiModelKind.decision => suggestedDecisionModels,
     };
 
 // Returns the model of `kind` in the Gemini settings.
-String currentModelOf(GeminiModelKind kind, [Map<String, dynamic>? settings]) {
+String currentModelOf(AiModelKind kind, [Map<String, dynamic>? settings]) {
   Object? model = (settings ?? appStateSettings)[_modelSettingOf(kind)];
   return model is String && model.trim().isNotEmpty
       ? model.trim()
       : defaultModelOf(kind);
 }
 
-Future<void> setModelOf(GeminiModelKind kind, String model) =>
+Future<void> setModelOf(AiModelKind kind, String model) =>
     updateSettings(_modelSettingOf(kind), model.trim(),
         updateGlobalState: false);
 
 String currentGeminiModel([Map<String, dynamic>? settings]) =>
-    currentModelOf(GeminiModelKind.text, settings);
+    currentModelOf(AiModelKind.text, settings);
 
 Future<void> setGeminiModel(String model) =>
-    setModelOf(GeminiModelKind.text, model);
+    setModelOf(AiModelKind.text, model);
 
 Future<String?> readGeminiKey() async {
   String? key = await secretStore.read(geminiApiKeySecret);
   return key == null || key.trim().isEmpty ? null : key;
 }
 
-// SharedPreferences key of the model list that Gemini gave for the saved key (geminiModels.dart).
+// SharedPreferences key of the model list that Gemini gave for the saved key (aiModels.dart).
 const String geminiModelListPreference = "geminiModelList";
 
 // Saves `key` in the secret store, or removes the saved key when it is null or empty. Another key drops
@@ -97,7 +97,7 @@ Future<void> saveGeminiKey(String? key) async {
 }
 
 // Returns the key with every character hidden except the last four.
-String maskGeminiKey(String key) {
+String maskAiKey(String key) {
   String trimmed = key.trim();
   if (trimmed.length <= 4) return "•" * trimmed.length;
   return "•" * 8 + trimmed.substring(trimmed.length - 4);
@@ -113,18 +113,18 @@ Map<String, String> _consents([Map<String, dynamic>? settings]) {
 }
 
 // Returns when the user agreed to send requests of this kind on this device, or null.
-DateTime? geminiConsentDate(GeminiPurpose purpose,
+DateTime? aiConsentDate(AiPurpose purpose,
     [Map<String, dynamic>? settings]) {
   String? date = _consents(settings)[purpose.name];
   return date == null ? null : DateTime.tryParse(date);
 }
 
-bool hasGeminiConsent(GeminiPurpose purpose,
+bool hasAiConsent(AiPurpose purpose,
         [Map<String, dynamic>? settings]) =>
-    geminiConsentDate(purpose, settings) != null;
+    aiConsentDate(purpose, settings) != null;
 
 // Records consent for `purpose` on this device, or withdraws it.
-Future<void> setGeminiConsent(GeminiPurpose purpose, bool given,
+Future<void> setAiConsent(AiPurpose purpose, bool given,
     {DateTime? now}) async {
   Map<String, String> consents = _consents();
   if (given) {
@@ -136,11 +136,11 @@ Future<void> setGeminiConsent(GeminiPurpose purpose, bool given,
       updateGlobalState: false);
 }
 
-List<GeminiPurpose> geminiConsentedPurposes(
+List<AiPurpose> aiConsentedPurposes(
         [Map<String, dynamic>? settings]) =>
     [
-      for (GeminiPurpose purpose in GeminiPurpose.values)
-        if (hasGeminiConsent(purpose, settings)) purpose
+      for (AiPurpose purpose in AiPurpose.values)
+        if (hasAiConsent(purpose, settings)) purpose
     ];
 
 List<String> _skipped([Map<String, dynamic>? settings]) {
@@ -149,18 +149,18 @@ List<String> _skipped([Map<String, dynamic>? settings]) {
 }
 
 // Whether the user chose "Don't ask again" for this kind, so its requests skip the Ask Gemini sheet.
-bool isGeminiSheetSkipped(GeminiPurpose purpose,
+bool isAiSheetSkipped(AiPurpose purpose,
         [Map<String, dynamic>? settings]) =>
     _skipped(settings).contains(purpose.name);
 
-Future<void> setGeminiSheetSkipped(GeminiPurpose purpose, bool skipped) async {
+Future<void> setAiSheetSkipped(AiPurpose purpose, bool skipped) async {
   List<String> list = _skipped()..remove(purpose.name);
   if (skipped) list.add(purpose.name);
   await updateSettings(geminiSheetSkippedSetting, list,
       updateGlobalState: false);
 }
 
-List<GeminiPurpose> geminiSkippedPurposes([Map<String, dynamic>? settings]) => [
-      for (GeminiPurpose purpose in GeminiPurpose.values)
-        if (isGeminiSheetSkipped(purpose, settings)) purpose
+List<AiPurpose> aiSkippedPurposes([Map<String, dynamic>? settings]) => [
+      for (AiPurpose purpose in AiPurpose.values)
+        if (isAiSheetSkipped(purpose, settings)) purpose
     ];

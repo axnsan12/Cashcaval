@@ -8,7 +8,7 @@ import 'package:budget/struct/external/scan/classifier.dart';
 import 'package:budget/struct/external/scan/scanBridge.dart';
 import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/external/scan/scanRun.dart';
-import 'package:budget/struct/gemini/geminiClient.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';

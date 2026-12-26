@@ -10,8 +10,8 @@ import 'package:budget/struct/external/pdfiumText.dart';
 import 'package:budget/struct/external/statementImport.dart';
 import 'package:budget/struct/external/statementTemplateSession.dart'
     show statementTemplateFromAnswer;
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiSettings.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiSettings.dart';
 import 'package:budget/widgets/navigationFramework.dart' show navigatorKey;
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;

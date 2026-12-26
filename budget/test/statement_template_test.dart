@@ -14,14 +14,14 @@ import 'package:budget/struct/external/scan/scanTemplateSession.dart' show scanT
 import 'package:budget/struct/external/statementTemplateChecks.dart';
 import 'package:budget/struct/external/statementTemplateSession.dart';
 import 'package:budget/struct/external/statementTextTemplate.dart';
-import 'package:budget/struct/gemini/digitMask.dart';
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiPrompts.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
-import 'package:budget/struct/gemini/schemaValidator.dart';
+import 'package:budget/struct/ai/digitMask.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiPrompts.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
+import 'package:budget/struct/ai/schemaValidator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'gemini_ui_test.dart'
+import 'ai_ui_test.dart'
     show bodyTexts, previewTexts, pumpApp, scrolling, phone;
 import 'helpers/template_statement_fixtures.dart';
 import 'helpers/widget_harness.dart';
@@ -106,14 +106,14 @@ void main() {
         auroraStatement(),
         maskSeed: 5,
       );
-      GeminiRequest request = session.buildRequest(
+      AiRequest request = session.buildRequest(
         model: "gemini-flash-lite-latest",
       );
-      expect(request.purpose, GeminiPurpose.statementTemplate);
+      expect(request.purpose, AiPurpose.statementTemplate);
       expect(request.instructions, statementTemplateInstructions);
       expect(
         request.instructions,
-        builtInGeminiPrompt(GeminiPurpose.statementTemplate)!.text,
+        builtInAiPrompt(AiPurpose.statementTemplate)!.text,
       );
       expect(request.responseSchema, statementTemplateResponseSchema());
       expect(request.data, hasLength(1));
@@ -140,7 +140,7 @@ void main() {
         auroraStatement(),
         maskSeed: 5,
       );
-      GeminiRequest request = session.buildRequest(model: "m", mask: false);
+      AiRequest request = session.buildRequest(model: "m", mask: false);
       expect(request.data.single.split("\n").first, "10 lines");
       expect(request.data.single, contains("-45.20"));
     });
@@ -173,7 +173,7 @@ void main() {
             auroraStatement(),
             maskSeed: 3,
           );
-          GeminiRequest request = session.buildRequest(
+          AiRequest request = session.buildRequest(
             model: "gemini-flash-latest",
             mask: masked,
           );
@@ -200,7 +200,7 @@ void main() {
         );
         session.evaluate(auroraAnswer());
         expect(session.repairing, isTrue);
-        GeminiRequest request = session.buildRequest(
+        AiRequest request = session.buildRequest(
           model: "gemini-flash-latest",
         );
         expect(request.data, hasLength(3));

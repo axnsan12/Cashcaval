@@ -1,11 +1,12 @@
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiModels.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
-import 'package:budget/struct/gemini/geminiSettings.dart';
+import 'package:budget/struct/ai/aiClient.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiModels.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
+import 'package:budget/struct/ai/aiSettings.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/pages/geminiPromptsPage.dart';
+import 'package:budget/pages/aiPromptsPage.dart';
 import 'package:budget/pages/promptPreviewPage.dart';
 import 'package:budget/pages/receiptReviewPage.dart'
     show receiptScanAttachPhotoSetting;
@@ -25,8 +26,8 @@ import 'package:flutter/material.dart';
 
 const String geminiKeyPageUrl = "https://aistudio.google.com/apikey";
 
-class GeminiSettingsPage extends StatelessWidget {
-  const GeminiSettingsPage({super.key});
+class AiSettingsPage extends StatelessWidget {
+  const AiSettingsPage({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +35,7 @@ class GeminiSettingsPage extends StatelessWidget {
       title: "gemini".tr(),
       dragDownToDismiss: true,
       horizontalPaddingConstrained: true,
-      listWidgets: [GeminiSettings()],
+      listWidgets: [AiSettings()],
     );
   }
 }
@@ -54,14 +55,14 @@ class _KeyCheck {
 
 // The user's own Gemini key (masked, with Replace, Test Key and Clear), the model, the prompts, and the
 // consent given on this device for each kind of use.
-class GeminiSettings extends StatefulWidget {
-  const GeminiSettings({super.key});
+class AiSettings extends StatefulWidget {
+  const AiSettings({super.key});
 
   @override
-  State<GeminiSettings> createState() => _GeminiSettingsState();
+  State<AiSettings> createState() => _AiSettingsState();
 }
 
-class _GeminiSettingsState extends State<GeminiSettings> {
+class _AiSettingsState extends State<AiSettings> {
   String? savedKey;
   bool loaded = false;
   bool testing = false;
@@ -130,7 +131,7 @@ class _GeminiSettingsState extends State<GeminiSettings> {
       await geminiClient.checkKey(model: model);
       check = _KeyCheck(
           ok: true, message: "gemini-key-works".tr(args: [model]));
-    } on GeminiException catch (e) {
+    } on AiException catch (e) {
       check = _KeyCheck(ok: false, message: e.message(model: model));
     }
     if (!mounted) return;
@@ -140,11 +141,11 @@ class _GeminiSettingsState extends State<GeminiSettings> {
     });
   }
 
-  Future<void> chooseModel(GeminiModelKind kind) async {
+  Future<void> chooseModel(AiModelKind kind) async {
     dynamic picked = await openBottomSheet(
       context,
       fullSnap: true,
-      GeminiModelSheet(
+      AiModelSheet(
           hasKey: savedKey != null, current: currentModelOf(kind), kind: kind),
     );
     if (picked is! String) return;
@@ -154,8 +155,8 @@ class _GeminiSettingsState extends State<GeminiSettings> {
 
   @override
   Widget build(BuildContext context) {
-    List<GeminiPurpose> consented = geminiConsentedPurposes();
-    List<GeminiPurpose> skipped = geminiSkippedPurposes();
+    List<AiPurpose> consented = aiConsentedPurposes();
+    List<AiPurpose> skipped = aiSkippedPurposes();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -169,7 +170,7 @@ class _GeminiSettingsState extends State<GeminiSettings> {
               TextSpan(
                 text: "gemini-settings-intro".tr() + " ",
                 style: TextStyle(
-                  color: geminiSecondaryText(context),
+                  color: aiSecondaryText(context),
                   fontFamily: textFontFamily(),
                   fontFamilyFallback: ['Inter'],
                 ),
@@ -195,7 +196,7 @@ class _GeminiSettingsState extends State<GeminiSettings> {
               ? ""
               : savedKey == null
                   ? "gemini-key-not-set".tr()
-                  : maskGeminiKey(savedKey!),
+                  : maskAiKey(savedKey!),
           icon: _icon(Icons.key_outlined, Icons.key_rounded),
           onTap: enterKey,
         ),
@@ -240,7 +241,7 @@ class _GeminiSettingsState extends State<GeminiSettings> {
               fontSize: 14,
               maxLines: 5,
               textColor: testing
-                  ? geminiSecondaryText(context)
+                  ? aiSecondaryText(context)
                   : lastCheck!.ok
                       ? getColor(context, "incomeAmount")
                       : getColor(context, "warningOrange"),
@@ -253,7 +254,7 @@ class _GeminiSettingsState extends State<GeminiSettings> {
             text: "gemini-key-stays-here".tr(),
             fontSize: 13,
             maxLines: 5,
-            textColor: geminiSecondaryText(context),
+            textColor: aiSecondaryText(context),
           ),
         ),
         SizedBox(height: 4),
@@ -262,23 +263,23 @@ class _GeminiSettingsState extends State<GeminiSettings> {
           title: "gemini-model".tr(),
           description: currentGeminiModel(),
           icon: _icon(Icons.auto_awesome_outlined, Icons.auto_awesome_rounded),
-          onTap: () => chooseModel(GeminiModelKind.text),
+          onTap: () => chooseModel(AiModelKind.text),
         ),
         SettingsContainer(
           key: ValueKey("gemini-decision-model-row"),
           title: "gemini-decision-model".tr(),
-          description: currentModelOf(GeminiModelKind.decision),
+          description: currentModelOf(AiModelKind.decision),
           icon: _icon(Icons.rule_outlined, Icons.rule_rounded),
-          onTap: () => chooseModel(GeminiModelKind.decision),
+          onTap: () => chooseModel(AiModelKind.decision),
         ),
         SettingsContainerOpenPage(
           key: ValueKey("gemini-prompts-row"),
-          openPage: GeminiPromptsPage(),
+          openPage: AiPromptsPage(),
           onClosed: () {
             if (mounted) setState(() {});
           },
           title: "gemini-prompts".tr(),
-          description: geminiPromptsSummary(),
+          description: aiPromptsSummary(),
           icon: _icon(Icons.edit_note_outlined, Icons.edit_note_rounded),
         ),
         SettingsHeader(title: "gemini-receipt-scan".tr()),
@@ -307,14 +308,14 @@ class _GeminiSettingsState extends State<GeminiSettings> {
               text: "gemini-consent-none".tr(),
               fontSize: 14,
               maxLines: 5,
-              textColor: geminiSecondaryText(context),
+              textColor: aiSecondaryText(context),
             ),
           ),
-        for (GeminiPurpose purpose in consented)
+        for (AiPurpose purpose in consented)
           SettingsContainer(
-            title: geminiPurposeName(purpose).capitalizeFirst,
+            title: aiPurposeName(purpose).capitalizeFirst,
             description: "gemini-agreed-on".tr(args: [
-              getWordedDateShort(geminiConsentDate(purpose)!,
+              getWordedDateShort(aiConsentDate(purpose)!,
                   includeYear: true, showTodayTomorrow: false),
             ]),
             icon: _icon(Icons.verified_user_outlined,
@@ -324,21 +325,21 @@ class _GeminiSettingsState extends State<GeminiSettings> {
               padding: const EdgeInsetsDirectional.symmetric(
                   horizontal: 14, vertical: 10),
               onTap: () async {
-                await setGeminiConsent(purpose, false);
-                await setGeminiSheetSkipped(purpose, false);
+                await setAiConsent(purpose, false);
+                await setAiSheetSkipped(purpose, false);
                 if (mounted) setState(() {});
               },
             ),
           ),
-        for (GeminiPurpose purpose in skipped)
+        for (AiPurpose purpose in skipped)
           SettingsContainerSwitch(
             title: "gemini-show-sheet-for"
-                .tr(args: [geminiPurposeName(purpose)]),
+                .tr(args: [aiPurposeName(purpose)]),
             description: "gemini-sheet-skipped-description".tr(),
             initialValue: false,
             icon: _icon(Icons.fact_check_outlined, Icons.fact_check_rounded),
             onSwitched: (value) async {
-              if (value) await setGeminiSheetSkipped(purpose, false);
+              if (value) await setAiSheetSkipped(purpose, false);
               if (mounted) setState(() {});
             },
           ),
@@ -465,29 +466,29 @@ class _GeminiKeySheetState extends State<GeminiKeySheet> {
 
 // Lets the user pick a model: the suggested ones, the models of the saved key once loaded, or any model
 // ID. Pops the ID.
-class GeminiModelSheet extends StatefulWidget {
-  const GeminiModelSheet({
+class AiModelSheet extends StatefulWidget {
+  const AiModelSheet({
     required this.hasKey,
     required this.current,
-    this.kind = GeminiModelKind.text,
+    this.kind = AiModelKind.text,
     this.subtitle,
     super.key,
   });
 
   final bool hasKey;
   // The kind of the models to pick from.
-  final GeminiModelKind kind;
+  final AiModelKind kind;
   // The model that is ticked.
   final String current;
   final String? subtitle;
 
   @override
-  State<GeminiModelSheet> createState() => _GeminiModelSheetState();
+  State<AiModelSheet> createState() => _AiModelSheetState();
 }
 
-class _GeminiModelSheetState extends State<GeminiModelSheet> {
+class _AiModelSheetState extends State<AiModelSheet> {
   final TextEditingController controller = TextEditingController();
-  late GeminiModelList? list = widget.hasKey ? savedGeminiModels() : null;
+  late AiModelList? list = widget.hasKey ? savedGeminiModels() : null;
   bool loading = false;
   String? loadError;
 
@@ -504,10 +505,10 @@ class _GeminiModelSheetState extends State<GeminiModelSheet> {
       loadError = null;
     });
     try {
-      GeminiModelList loaded = await loadGeminiModels();
+      AiModelList loaded = await loadGeminiModels();
       if (!mounted) return;
       setState(() => list = loaded);
-    } on GeminiException catch (e) {
+    } on AiException catch (e) {
       if (!mounted) return;
       setState(() => loadError = e.message());
     }
@@ -522,17 +523,17 @@ class _GeminiModelSheetState extends State<GeminiModelSheet> {
 
   @override
   Widget build(BuildContext context) {
-    bool decision = widget.kind == GeminiModelKind.decision;
+    bool decision = widget.kind == AiModelKind.decision;
     // A list that an earlier version of the app kept has no decision models.
-    List<GeminiModelInfo> offered = list?.of(widget.kind) ?? const [];
-    List<GeminiModelInfo> models = sortGeminiModels(
+    List<AiModelInfo> offered = list?.of(widget.kind) ?? const [];
+    List<AiModelInfo> models = sortGeminiModels(
       offered.isNotEmpty
           ? offered
-          : [for (String id in suggestedModelsOf(widget.kind)) GeminiModelInfo(id: id)],
+          : [for (String id in suggestedModelsOf(widget.kind)) AiModelInfo(id: id)],
       kind: widget.kind,
     );
     if (!models.any((model) => model.id == widget.current)) {
-      models = [GeminiModelInfo(id: widget.current), ...models];
+      models = [AiModelInfo(id: widget.current), ...models];
     }
     return PopupFramework(
       title: decision ? "gemini-decision-model".tr() : "gemini-model".tr(),
@@ -558,7 +559,7 @@ class _GeminiModelSheetState extends State<GeminiModelSheet> {
                             ]),
                       fontSize: 13,
                       maxLines: 3,
-                      textColor: geminiSecondaryText(context),
+                      textColor: aiSecondaryText(context),
                     ),
                   ),
                   SizedBox(width: 10),
@@ -585,7 +586,7 @@ class _GeminiModelSheetState extends State<GeminiModelSheet> {
                 textColor: getColor(context, "warningOrange"),
               ),
             ),
-          for (GeminiModelInfo model in models)
+          for (AiModelInfo model in models)
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: 6),
               child: Tappable(
@@ -610,7 +611,7 @@ class _GeminiModelSheetState extends State<GeminiModelSheet> {
                                 text: model.displayName!,
                                 fontSize: 13,
                                 maxLines: 2,
-                                textColor: geminiSecondaryText(context),
+                                textColor: aiSecondaryText(context),
                               ),
                           ],
                         ),

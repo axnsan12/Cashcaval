@@ -8,7 +8,7 @@ import 'package:budget/pages/receiptReviewPage.dart';
 import 'package:budget/struct/attachedReceipts.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
-import 'package:budget/struct/gemini/geminiClient.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
 import 'package:budget/struct/receiptPhotoUpload.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/secureSecrets.dart';

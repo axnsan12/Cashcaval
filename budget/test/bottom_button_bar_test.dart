@@ -4,7 +4,7 @@ import 'package:budget/functions.dart' show pushRoute;
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/promptPreviewPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -487,8 +487,8 @@ void main() {
         (context) => pushRoute(
           context,
           const PromptPreviewPage(
-            request: GeminiRequest(
-              purpose: GeminiPurpose.receipt,
+            request: AiRequest(
+              purpose: AiPurpose.receipt,
               instructions: "Read the receipt.",
               model: "gemini",
             ),

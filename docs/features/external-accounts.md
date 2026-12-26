@@ -2807,17 +2807,17 @@ background or on its own; every request starts from a button the user pressed in
 sheet. Each uses the user's own key and asks for consent before its first use of that
 kind (§11.2).
 
-**One request object.** For each use, one builder returns a `GeminiRequest`:
+**One request object.** For each use, one builder returns an `AiRequest`:
 
 ```dart
 // Everything a Gemini call sends. The Prompt Preview page and the send path both take this
 // object, so the preview always shows what is sent.
-class GeminiRequest {
+class AiRequest {
   final String purpose; // "statementTemplate", "scanTemplate" or "reconcile"
   final String instructions; // the system instruction
   final List<String> data; // text parts: sample rows, rows to pair, context lines
-  final List<GeminiAttachment> attachments; // name, MIME type, bytes; empty for scans
-  final List<GeminiQuestion>? questions; // for a decision model, which gets them and the instructions
+  final List<AiAttachment> attachments; // name, MIME type, bytes; empty for scans
+  final List<AiQuestion>? questions; // for a decision model, which gets them and the instructions
   final Map<String, Object?> responseSchema;
   final String model;
   final double temperature;
@@ -2831,11 +2831,11 @@ class GeminiRequest {
   yes/no questions, each with a probability, and writes nothing (`POST /v1beta/decisions`).
   Reconciliation uses a decision model, everything else a text model. Each kind has its own model in the
   Gemini settings ([gemini-prompts.md](gemini-prompts.md) §3.1).
-- A request for a text model takes its instructions from `geminiPrompt(purpose)`. Each kind adds its
-  built-in prompt to `builtInGeminiPrompts`, and the user can change it on the Gemini Prompts page
+- A request for a text model takes its instructions from `aiPrompt(purpose)`. Each kind adds its
+  built-in prompt to `builtInAiPrompts`, and the user can change it on the Gemini Prompts page
   ([gemini-prompts.md](gemini-prompts.md)). The questions of a decision request can't be edited, because
   their wording decides what a probability means.
-- `askGemini` (`widgets/askGeminiSheet.dart`) shows the sheet and sends the request while the sheet
+- `askAi` (`widgets/askAiSheet.dart`) shows the sheet and sends the request while the sheet
   stays open. While Gemini works, the sheet shows a progress bar and Cancel, after 3 seconds the
   elapsed seconds, and after 15 seconds that Gemini is taking longer than usual. After an error, Cancel or Back it is as it was
   before Send, with the user's options and with the error in a card at the top, so Send tries the same
@@ -3495,10 +3495,10 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart` |
 | EA7 Notifications | `notificationTemplate.dart`, `notificationSource.dart`, `notificationRuntime.dart`, `newRowAsks.dart`, `notificationDiagnostics.dart`, `struct/backgroundJobs.dart`; `notificationSetupPage.dart`, `notificationTemplatePage.dart`, `notificationSourcePage.dart`, `newRowPrompt.dart`; `CashcavalNotificationListener.kt`, `CashcavalNotifications.kt`, `NotificationDiagnostics.kt`, `CashcavalBackgroundWorker.kt` | `test/notification_template_test.dart`, `test/notification_source_test.dart`, `test/notification_pages_test.dart`, `test/new_row_prompt_test.dart` |
 | EA8 Enable Banking | `enableBanking/`; `enableBankingSetupPage.dart`, `bankConsentPage.dart`, `bankAccountsMappingPage.dart`, `bankAccountPicker.dart`, `bankSourcePage.dart`; `KeystoreSigner.kt`; the callback page and the IP echo in `server/cashcaval-site/` | `test/enable_banking_client_test.dart`, `test/enable_banking_fetch_test.dart`, `test/psd2_rows_test.dart`, `test/bank_pages_test.dart` |
-| EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `statementTemplateChecks.dart`, `printedDates.dart`, `patternSafety.dart`, `struct/gemini/digitMask.dart`, `struct/gemini/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/printed_dates_test.dart`, `test/pattern_safety_test.dart` |
+| EA9a Gemini templates for PDF statements | `statementTextTemplate.dart`, `statementTemplateSession.dart`, `statementTemplateChecks.dart`, `printedDates.dart`, `patternSafety.dart`, `struct/ai/digitMask.dart`, `struct/ai/schemaValidator.dart`; `statementTemplateFlow.dart` | `test/statement_template_test.dart`, `test/statement_template_flow_test.dart`, `test/printed_dates_test.dart`, `test/pattern_safety_test.dart` |
 | EA9a Sending a file to the developers ([../diagnostics.md](../diagnostics.md)) | `struct/diagnostics/`, `widgets/diagnosticsSheet.dart`, `statementDiagnostics.dart` | `test/diagnostics_envelope_test.dart`, `test/diagnostics_sheet_test.dart` |
 | EA9b App scan | `scan/`, `scannedDays.dart`; `scanSourcePage.dart`, `scanPreviewPage.dart`, `scanTemplateFlow.dart`, `scanTemplateEditorPage.dart`, `scanTemplateEditing.dart` (the editor on a source's saved scans), `scanDiagnosticsPage.dart`, `scanScreensPage.dart`; `CashcavalScanService.kt`, `CashcavalScanBridge.kt` | `test/scan_classifier_test.dart`, `test/scan_aligner_test.dart`, `test/scan_run_test.dart`, `test/scan_import_test.dart`, `test/scan_pages_test.dart`, `test/scan_diagnostics_test.dart`, `test/scan_template_test.dart`, `test/scan_template_session_test.dart`, `test/scan_template_flow_test.dart`, `test/scan_template_editor_test.dart`, `test/scan_screen_tree_test.dart`, `test/scan_screens_page_test.dart`, `test/scan_statement_import_test.dart`, `test/scanned_days_test.dart` |
-| EA10 Gemini reconciliation | `reconcilePairs.dart`, `geminiReconcile.dart`, `geminiSuggestionStore.dart`, `geminiSuggestionActions.dart`, `geminiReconcileDiagnostics.dart`; `geminiReconcileFlow.dart`, `geminiSuggestionsPage.dart` | `test/reconcile_pairs_test.dart`, `test/gemini_reconcile_test.dart`, `test/gemini_suggestions_page_test.dart` |
+| EA10 Gemini reconciliation | `reconcilePairs.dart`, `aiReconcile.dart`, `aiSuggestionStore.dart`, `aiSuggestionActions.dart`, `aiReconcileDiagnostics.dart`; `aiReconcileFlow.dart`, `aiSuggestionsPage.dart` | `test/reconcile_pairs_test.dart`, `test/ai_reconcile_test.dart`, `test/ai_suggestions_page_test.dart` |
 | EA12, EA13 The balance card and the balance lines | `balanceLines.dart`, `reconcile.dart`; `widgets/balanceNumbersCard.dart`, `widgets/balanceCheckCard.dart`, `balanceLineRow.dart`, `externalTransactionsPage.dart`, `balanceHistoryPage.dart` | `test/balance_lines_test.dart`, `test/reconcile_test.dart`, `test/balance_card_test.dart`, `test/record_balance_test.dart` |
 | EA14 Deleting | `deletion.dart`, `externalImporter.dart` (rows stored twice), `decisions.dart` (`markedVoid`); `deleteExternalSheet.dart`, `reviewSelectionBar.dart`, `externalTransactionsPage.dart` | `test/external_delete_test.dart`, `test/external_delete_sheet_test.dart`, `test/external_consolidation_test.dart` |
 | EA15 Inserting by hand | `typedRows.dart`, `externalImporter.dart` (`insertTyped`, `updateTyped`), `merge.dart` (what a typed row joins); `typedTransactionSheet.dart`, `externalTransactionsPage.dart`, `balanceLineRow.dart`, `externalTransactionPage.dart` | `test/external_typed_test.dart`, `test/external_typed_sheet_test.dart`, `test/external_backup_test.dart`, `test/cashew_export_test.dart` |

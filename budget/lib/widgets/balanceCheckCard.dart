@@ -12,7 +12,7 @@ import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart';
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
-import 'package:budget/pages/external/geminiReconcileFlow.dart' show askGeminiToReconcile;
+import 'package:budget/pages/external/aiReconcileFlow.dart' show askAiToReconcile;
 import 'package:budget/pages/external/recordBalanceSheet.dart';
 import 'package:budget/pages/external/reviewActions.dart' show openReviewRowActions;
 import 'package:budget/pages/external/reviewQueuePage.dart' show ReviewQueuePage;
@@ -86,8 +86,8 @@ Future<void> openRowActionsOf(
 }
 
 // Asks Gemini about the account's unmatched rows and the balance difference (EA-46).
-Future<void> askGeminiAboutBalance(BuildContext context, ExternalAccount account) async {
-  await askGeminiToReconcile(context, account);
+Future<void> askAiAboutBalance(BuildContext context, ExternalAccount account) async {
+  await askAiToReconcile(context, account);
 }
 
 // What the balance check's buttons do. The defaults open the existing pages.
@@ -99,7 +99,7 @@ class BalanceCheckActions {
     this.reviewUnmatched = openUnmatchedRows,
     this.recordBalance = openRecordBalanceSheet,
     this.uploadStatement = uploadStatementTo,
-    this.askGemini = askGeminiAboutBalance,
+    this.askAi = askAiAboutBalance,
   });
 
   // Add on a bank row that isn't in Cashcaval.
@@ -114,7 +114,7 @@ class BalanceCheckActions {
   final Future<void> Function(BuildContext context, ExternalAccount account) recordBalance;
   final Future<void> Function(BuildContext context, ExternalAccount account) uploadStatement;
   // Hidden while null. Opens the Ask Gemini sheet by default.
-  final Future<void> Function(BuildContext context, ExternalAccount account)? askGemini;
+  final Future<void> Function(BuildContext context, ExternalAccount account)? askAi;
 }
 
 // The name the balance texts give the bank: the institution, else the account's name.
@@ -874,11 +874,11 @@ class _BalanceCheckDetail extends StatelessWidget {
                         ),
                 ),
                 // Gemini's review is about what comes after the clean slate.
-                if (actions.askGemini != null && stretch == null)
+                if (actions.askAi != null && stretch == null)
                   Button(
                     label: "balance-ask-gemini".tr(),
                     expandedLayout: true,
-                    onTap: () => actions.askGemini!(context, account),
+                    onTap: () => actions.askAi!(context, account),
                   ),
               ],
             ),

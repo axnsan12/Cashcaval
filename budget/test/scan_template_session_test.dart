@@ -4,8 +4,8 @@ import 'package:budget/struct/external/scan/scanRows.dart';
 import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/scanTemplateSession.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/scan_fixtures.dart';
@@ -337,10 +337,10 @@ void main() {
   group("the repair round", () {
     test("carries the previous answer and what was wrong, and the same masked rows", () {
       ScanTemplateSession session = newSession();
-      GeminiRequest first = session.buildRequest(model: "m");
+      AiRequest first = session.buildRequest(model: "m");
       session.evaluate(answerFor(session.samples, wrongAmountRow: 2));
       expect(session.canRepair, true);
-      GeminiRequest second = session.buildRequest(model: "m");
+      AiRequest second = session.buildRequest(model: "m");
       expect(second.data.first, first.data.first);
       expect(second.data.length, 3);
       expect(second.data[2], contains("amount"));
@@ -368,11 +368,11 @@ void main() {
 
   test("the request's schema and instructions are what the client encodes", () {
     ScanTemplateSession session = newSession();
-    GeminiRequest request = session.buildRequest(model: "m", instructions: "My own words");
+    AiRequest request = session.buildRequest(model: "m", instructions: "My own words");
     Map<String, Object?> body = GeminiClient.encodeBody(request);
     expect(jsonEncode(body), contains("My own words"));
     expect(jsonEncode(body), contains("amount_pattern"));
-    expect(request.purpose, GeminiPurpose.scanTemplate);
+    expect(request.purpose, AiPurpose.scanTemplate);
   });
 
   test("the diagnostics record of the attempts holds no key", () {

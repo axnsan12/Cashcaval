@@ -3,10 +3,11 @@ import 'package:budget/struct/external/scan/scanDiagnostics.dart';
 import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/scanTemplateSession.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiClient.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/widgets/askGeminiSheet.dart';
+import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -37,7 +38,7 @@ class ScanTemplateResult {
 // Asks the user and Gemini for a template for `samples`, once and, when the self-check finds
 // disagreements and the user agrees, once more. Records each attempt in the session `sessionId` of
 // `store` when both are given. Returns null when the user cancels the first sheet.
-Future<ScanTemplateResult?> askGeminiForScanTemplate(
+Future<ScanTemplateResult?> askAiForScanTemplate(
   BuildContext context, {
   required List<List<String>> samples,
   required ScanContext scanContext,
@@ -67,7 +68,7 @@ Future<ScanTemplateResult?> askGeminiForScanTemplate(
     bool chosenMask = mask;
     bool chosenStructure = withStructure;
     Object? failure;
-    GeminiAnswer<GeminiResponse>? answer = await askGemini(
+    AiAnswer<AiResponse>? answer = await askAi(
       context,
       subtitle: repairing ? "scan-template-repair".tr() : "scan-template-ask".tr(),
       askingTitle: "scan-template-asking".tr(),
@@ -78,13 +79,13 @@ Future<ScanTemplateResult?> askGeminiForScanTemplate(
       options: repairing
           ? const []
           : [
-              GeminiSendOption(
+              AiSendOption(
                 key: _maskOption,
                 title: "scan-template-mask".tr(),
                 description: "scan-template-mask-description".tr(),
               ),
               if (structure != null)
-                GeminiSendOption(
+                AiSendOption(
                   key: _structureOption,
                   title: "scan-template-structure".tr(),
                   description: "scan-template-structure-description".tr(),
@@ -196,7 +197,7 @@ Future<bool> _askToRepair(BuildContext context, ScanTemplateAttempt attempt) asy
 class _SampleRows extends StatelessWidget {
   const _SampleRows({required this.request});
 
-  final GeminiRequest request;
+  final AiRequest request;
 
   @override
   Widget build(BuildContext context) {

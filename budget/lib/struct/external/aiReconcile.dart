@@ -6,8 +6,8 @@ import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show amountDiffersPass;
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reconcilePairs.dart';
-import 'package:budget/struct/gemini/digitMask.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/digitMask.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/renameRules.dart' show looksLikePerson;
 import 'package:drift/drift.dart';
 
@@ -34,7 +34,7 @@ const int reconcileMaskedGrouped = 9;
 const String geminiDecisionNote = "Suggested by Gemini";
 
 // How long a suggestion that nobody confirmed or rejected stays on the device.
-const Duration geminiSuggestionLifetime = Duration(days: 30);
+const Duration aiSuggestionLifetime = Duration(days: 30);
 
 enum ReconcileKind {
   // One bank row and one Cashcaval entry that are the same payment.
@@ -254,8 +254,8 @@ final RegExp _quoted = RegExp(r'"([^"]*)"');
 
 // Returns the names that the rows' texts in a request still hold. The other words and the placeholders
 // are Cashcaval's own, so a person called Bank is no leak in "The bank printed".
-List<String> reconcileRequestLeaks(GeminiRequest request, Iterable<String> names) => findNameLeaks([
-      for (GeminiQuestion question in request.questions ?? const [])
+List<String> reconcileRequestLeaks(AiRequest request, Iterable<String> names) => findNameLeaks([
+      for (AiQuestion question in request.questions ?? const [])
         for (RegExpMatch text in _quoted.allMatches(question.text)) text[1]!.replaceAll(_placeholder, ""),
     ], names);
 
@@ -294,7 +294,7 @@ String reconcileText(String text, ReconcileHiding? hiding) {
 // Returns the request that asks Gemini about `candidates`, at most reconcileQuestionLimit of them. The Ask
 // Gemini sheet, the Prompt Preview and the send path all take this object. The names of people and the
 // long numbers are hidden unless the user turned that off (`hidden` false).
-GeminiRequest buildReconcileRequest(
+AiRequest buildReconcileRequest(
   List<ReconcileCandidate> candidates,
   ReconcileInput input, {
   required String model,
@@ -302,8 +302,8 @@ GeminiRequest buildReconcileRequest(
 }) {
   ReconcileHiding? hiding =
       hidden ? ReconcileHiding(input.knownNames, seed: input.maskSeed) : null;
-  return GeminiRequest(
-    purpose: GeminiPurpose.reconcile,
+  return AiRequest(
+    purpose: AiPurpose.reconcile,
     instructions: reconcileQuestionContext + (hidden ? reconcileHiddenContext : ""),
     questions: [
       for (var (int i, ReconcileCandidate candidate) in candidates.take(reconcileQuestionLimit).indexed)
@@ -323,8 +323,8 @@ String reconcileFingerprint(ReconcileKind kind, Iterable<String> keys) =>
     "${kind.wireName}:${(keys.toList()..sort()).join(",")}";
 
 // One suggestion: rows that can belong together, and how sure Gemini is that they do.
-class GeminiSuggestion {
-  const GeminiSuggestion({
+class AiSuggestion {
+  const AiSuggestion({
     required this.kind,
     required this.accountPk,
     required this.certainty,
@@ -371,7 +371,7 @@ class GeminiSuggestion {
 
   // Reads what `toJson` wrote. Returns null for anything else, such as a suggestion that an earlier
   // version stored with Gemini's own reason.
-  static GeminiSuggestion? fromJson(Object? json) {
+  static AiSuggestion? fromJson(Object? json) {
     if (json is! Map) return null;
     ReconcileKind? kind = ReconcileKind.ofWireName(json["kind"]);
     Object? account = json["account"];
@@ -380,7 +380,7 @@ class GeminiSuggestion {
     if (kind == null || account is! String || certainty is! num || at is! int) return null;
     List<String> strings(Object? value) =>
         value is List ? [for (Object? e in value) if (e is String) e] : const [];
-    return GeminiSuggestion(
+    return AiSuggestion(
       kind: kind,
       accountPk: account,
       certainty: certainty.toDouble(),
@@ -403,7 +403,7 @@ class ReconcileOutcome {
     this.difference,
   });
 
-  final List<GeminiSuggestion> suggestions;
+  final List<AiSuggestion> suggestions;
   // The difference between the balances that `breakdown` explains. It leaves out what Cashcaval's entries
   // add after the last balance, except the entries that a suggestion uses. Null when none is known.
   final double? difference;
@@ -441,7 +441,7 @@ ReconcileOutcome reconcileOutcome(
     difference: difference == null || difference.abs() < input.unit ? null : difference,
     suggestions: [
       for (JudgedCandidate p in picked)
-        GeminiSuggestion(
+        AiSuggestion(
           kind: p.candidate.kind,
           accountPk: input.accountPk,
           certainty: p.certainty,

@@ -2,17 +2,18 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:budget/colors.dart';
-import 'package:budget/pages/geminiSettingsPage.dart';
+import 'package:budget/pages/aiSettingsPage.dart';
 import 'package:budget/pages/promptPreviewPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/defaultPreferences.dart';
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiModels.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
-import 'package:budget/struct/gemini/geminiSettings.dart';
+import 'package:budget/struct/ai/aiClient.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiModels.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
+import 'package:budget/struct/ai/aiSettings.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/askGeminiSheet.dart';
+import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
@@ -74,22 +75,22 @@ const Map<String, Object?> receiptSchema = {
   },
 };
 
-GeminiRequest receiptRequest(
+AiRequest receiptRequest(
         {bool categories = true, String model = "gemini-flash-latest"}) =>
-    GeminiRequest(
-      purpose: GeminiPurpose.receipt,
+    AiRequest(
+      purpose: AiPurpose.receipt,
       instructions: "You read shop receipts.\n"
           "Return one entry per printed line that has an amount.",
       data: [if (categories) "Categories: Groceries, Household, Pets"],
       dataLabels: [if (categories) "Category names"],
       attachments: [
-        GeminiAttachment(
+        AiAttachment(
             name: "receipt-1.jpg",
             mimeType: "image/jpeg",
             bytes: bytes(4200, 1),
             width: 1600,
             height: 2900),
-        GeminiAttachment(
+        AiAttachment(
             name: "receipt-2.jpg",
             mimeType: "image/jpeg",
             bytes: bytes(1800, 2),
@@ -101,12 +102,12 @@ GeminiRequest receiptRequest(
       temperature: 0.1,
     );
 
-GeminiRequest statementTemplateRequest() => GeminiRequest(
-      purpose: GeminiPurpose.statementTemplate,
+AiRequest statementTemplateRequest() => AiRequest(
+      purpose: AiPurpose.statementTemplate,
       instructions: "Describe the layout of this bank statement's table.",
       data: ["Currency: EUR"],
       attachments: [
-        GeminiAttachment(
+        AiAttachment(
             name: "statement.pdf",
             mimeType: "application/pdf",
             bytes: bytes(3000, 3)),
@@ -115,8 +116,8 @@ GeminiRequest statementTemplateRequest() => GeminiRequest(
       model: "gemini-flash-latest",
     );
 
-GeminiRequest scanTemplateRequest() => GeminiRequest(
-      purpose: GeminiPurpose.scanTemplate,
+AiRequest scanTemplateRequest() => AiRequest(
+      purpose: AiPurpose.scanTemplate,
       instructions: "Describe the row format of this app's transaction list.",
       data: [
         "Currency: RON",
@@ -126,8 +127,8 @@ GeminiRequest scanTemplateRequest() => GeminiRequest(
       model: "gemini-flash-latest",
     );
 
-GeminiRequest reconcileRequest() => GeminiRequest(
-      purpose: GeminiPurpose.reconcile,
+AiRequest reconcileRequest() => AiRequest(
+      purpose: AiPurpose.reconcile,
       instructions: "Pair the rows below. Answer with row IDs only.",
       data: ["A1 day+0 −23.40 MERCHANT-1", "B7 day+2 −23.40 MERCHANT-1", ""],
       model: "gemini-pro-latest",
@@ -262,7 +263,7 @@ void main() {
   });
 
   group('Prompt Preview', () {
-    for (MapEntry<String, GeminiRequest Function()> kind in {
+    for (MapEntry<String, AiRequest Function()> kind in {
       "receipt": receiptRequest,
       "statement template": statementTemplateRequest,
       "scan template": scanTemplateRequest,
@@ -272,7 +273,7 @@ void main() {
           'shows every text part and attachment of the encoded body, and nothing else: '
           '${kind.key}', (tester) async {
         phone(tester, height: 4000);
-        GeminiRequest request = kind.value();
+        AiRequest request = kind.value();
         Map<String, Object?> body = GeminiClient.encodeBody(request);
         await pumpApp(tester, scrolling(PromptPreviewContent(request: request)));
         expect(previewTexts(tester), bodyTexts(body));
@@ -312,13 +313,13 @@ void main() {
     });
 
     test('Copy Text holds every part', () {
-      GeminiRequest request = receiptRequest();
+      AiRequest request = receiptRequest();
       String text = promptPreviewText(request);
       expect(text, contains(request.instructions));
       for (String part in request.data) {
         expect(text, contains(part));
       }
-      for (GeminiAttachment attachment in request.attachments) {
+      for (AiAttachment attachment in request.attachments) {
         expect(text, contains(attachment.name));
       }
       expect(text, contains('"merchant"'));
@@ -336,7 +337,7 @@ void main() {
       });
       addTearDown(() => tester.binding.defaultBinaryMessenger
           .setMockMethodCallHandler(SystemChannels.platform, null));
-      GeminiRequest request = receiptRequest();
+      AiRequest request = receiptRequest();
       Object? result = await runSheet(
         tester,
         PromptPreviewPage(request: request, sendLabel: "Send"),
@@ -371,8 +372,8 @@ void main() {
 
   group('Ask Gemini sheet', () {
     // The requests the sheet sent, and what answers them.
-    late List<GeminiRequest> asked;
-    late GeminiSend<Object?> answer;
+    late List<AiRequest> asked;
+    late AiSend<Object?> answer;
 
     setUp(() {
       appStateSettings[geminiModelSetting] = "gemini-flash-latest";
@@ -381,12 +382,12 @@ void main() {
     });
 
     Future<Object?> send(
-        GeminiRequest request, GeminiCancellation cancellation) {
+        AiRequest request, AiCancellation cancellation) {
       asked.add(request);
       return answer(request, cancellation);
     }
 
-    AskGeminiSheet sheet({bool offerDontAskAgain = false}) => AskGeminiSheet(
+    AskAiSheet sheet({bool offerDontAskAgain = false}) => AskAiSheet(
           buildRequest: (options, model) => receiptRequest(
               categories: options["categories"] ?? true, model: model),
           send: send,
@@ -397,7 +398,7 @@ void main() {
           instructionsSummary: "How to read lines, discounts and deposits",
           attachmentsNote: "Resized to 1600 px, no location data",
           options: [
-            GeminiSendOption(
+            AiSendOption(
               key: "categories",
               title: "Share category names",
               description: "To suggest a category per line",
@@ -428,10 +429,10 @@ void main() {
         expect(asked, isEmpty);
         await tester.tap(find.text("Agree and Send"));
       });
-      expect((result as GeminiAnswer).value, "answer");
+      expect((result as AiAnswer).value, "answer");
       expect(asked.single, same(result.request));
-      expect(hasGeminiConsent(GeminiPurpose.receipt), isTrue);
-      expect(hasGeminiConsent(GeminiPurpose.scanTemplate), isFalse);
+      expect(hasAiConsent(AiPurpose.receipt), isTrue);
+      expect(hasAiConsent(AiPurpose.scanTemplate), isFalse);
 
       // The client sends exactly the request the sheet showed.
       gemini.respond = (_) => http.Response(
@@ -458,14 +459,14 @@ void main() {
       phone(tester);
       store.values[geminiApiKeySecret] = testKey;
       await tester.runAsync(
-          () => setGeminiConsent(GeminiPurpose.receipt, true));
+          () => setAiConsent(AiPurpose.receipt, true));
       Object? result = await runSheet(tester, sheet(), act: () async {
         expect(find.text(
             "Asked once for receipts on this device. Change it in Gemini settings."), findsNothing);
         expect(find.text("Agree and Send"), findsNothing);
         await tester.tap(find.text("Send"));
       });
-      expect(result, isA<GeminiAnswer>());
+      expect(result, isA<AiAnswer>());
     });
 
     testWidgets('Cancel sends nothing and records no consent', (tester) async {
@@ -475,7 +476,7 @@ void main() {
         await tester.tap(find.text("Cancel"));
       });
       expect(result, isNull);
-      expect(hasGeminiConsent(GeminiPurpose.receipt), isFalse);
+      expect(hasAiConsent(AiPurpose.receipt), isFalse);
       expect(asked, isEmpty);
     });
 
@@ -490,7 +491,7 @@ void main() {
         expect(find.text("Category names"), findsNothing);
         await tester.tap(find.text("Agree and Send"));
       });
-      expect((result as GeminiAnswer).request.data, isEmpty);
+      expect((result as AiAnswer).request.data, isEmpty);
     });
 
     testWidgets('See prompt shows the same request, and Send there sends it',
@@ -508,8 +509,8 @@ void main() {
         await tester.tap(find.text("Agree and Send").last);
         await tester.pumpAndSettle();
       });
-      expect((result as GeminiAnswer).request.data, isEmpty);
-      expect(hasGeminiConsent(GeminiPurpose.receipt), isTrue);
+      expect((result as AiAnswer).request.data, isEmpty);
+      expect(hasAiConsent(AiPurpose.receipt), isTrue);
     });
 
     testWidgets('without a key, the sheet offers to add one instead of Send',
@@ -533,8 +534,8 @@ void main() {
         await tester.pump();
         await tester.tap(find.text("Agree and Send"));
       });
-      expect(isGeminiSheetSkipped(GeminiPurpose.receipt), isTrue);
-      expect(isGeminiSheetSkipped(GeminiPurpose.scanTemplate), isFalse);
+      expect(isAiSheetSkipped(AiPurpose.receipt), isTrue);
+      expect(isAiSheetSkipped(AiPurpose.scanTemplate), isFalse);
     });
 
     testWidgets('fits a phone at text scale 2', (tester) async {
@@ -545,7 +546,7 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.tap(find.text("Agree and Send"));
       });
-      expect(result, isA<GeminiAnswer>());
+      expect(result, isA<AiAnswer>());
     });
 
     testWidgets(
@@ -554,7 +555,7 @@ void main() {
       phone(tester);
       store.values[geminiApiKeySecret] = testKey;
       answer = (_, __) async =>
-          throw const GeminiException(GeminiErrorKind.unavailable);
+          throw const AiException(AiErrorKind.unavailable);
       Object? result = await runSheet(tester, sheet(offerDontAskAgain: true),
           act: () async {
         await tester.tap(find.text("Share category names"));
@@ -570,7 +571,7 @@ void main() {
         expect(find.text("2 images"), findsOneWidget);
         expect(find.text("Category names"), findsNothing);
         expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
-        expect(isGeminiSheetSkipped(GeminiPurpose.receipt), isFalse,
+        expect(isAiSheetSkipped(AiPurpose.receipt), isFalse,
             reason: "the box counts once a request succeeds");
 
         answer = (_, __) async => "second";
@@ -578,10 +579,10 @@ void main() {
         await tester.pump();
         expect(find.byKey(const ValueKey("gemini-error")), findsNothing);
       });
-      expect((result as GeminiAnswer).value, "second");
+      expect((result as AiAnswer).value, "second");
       expect(asked, hasLength(2));
       expect(asked.last, same(asked.first));
-      expect(isGeminiSheetSkipped(GeminiPurpose.receipt), isTrue);
+      expect(isAiSheetSkipped(AiPurpose.receipt), isTrue);
     });
 
     testWidgets('an error that the settings fix opens them, and the sheet takes up the changes',
@@ -589,15 +590,15 @@ void main() {
       phone(tester);
       store.values[geminiApiKeySecret] = testKey;
       answer = (_, __) async =>
-          throw const GeminiException(GeminiErrorKind.keyRejected);
+          throw const AiException(AiErrorKind.keyRejected);
       Object? result = await runSheet(tester, sheet(), act: () async {
         await tester.tap(find.text("Agree and Send"));
         await tester.pumpAndSettle();
         await tester.tap(find.text("Open Gemini Settings"));
         await tester.pumpAndSettle();
-        expect(find.byType(GeminiSettingsPage), findsOneWidget);
+        expect(find.byType(AiSettingsPage), findsOneWidget);
         store.values.remove(geminiApiKeySecret);
-        Navigator.of(tester.element(find.byType(GeminiSettingsPage))).pop();
+        Navigator.of(tester.element(find.byType(AiSettingsPage))).pop();
         await tester.pumpAndSettle();
         expect(find.text("Add Key"), findsOneWidget);
         await tester.tap(find.text("Cancel"));
@@ -611,7 +612,7 @@ void main() {
       store.values[geminiApiKeySecret] = testKey;
       answer = (_, __) async {
         store.values.remove(geminiApiKeySecret);
-        throw const GeminiException(GeminiErrorKind.noKey);
+        throw const AiException(AiErrorKind.noKey);
       };
       await runSheet(tester, sheet(), act: () async {
         await tester.tap(find.text("Agree and Send"));
@@ -627,7 +628,7 @@ void main() {
         (tester) async {
       phone(tester);
       store.values[geminiApiKeySecret] = testKey;
-      late GeminiCancellation cancellation;
+      late AiCancellation cancellation;
       Completer<Object?> late = Completer();
       answer = (_, c) {
         cancellation = c;
@@ -643,7 +644,7 @@ void main() {
         expect(first, findsOneWidget);
         expect(slow, findsNothing);
         expect(find.text("Agree and Send"), findsNothing);
-        double height = tester.getSize(find.byType(AskGeminiSheet)).height;
+        double height = tester.getSize(find.byType(AskAiSheet)).height;
         Finder elapsed = find.byKey(const ValueKey("gemini-elapsed"));
         await tester.pump(const Duration(milliseconds: 2900));
         expect(elapsed, findsNothing);
@@ -657,7 +658,7 @@ void main() {
         expect(find.text("15\u00A0s"), findsOneWidget);
         expect(first, findsNothing);
         expect(slow, findsOneWidget);
-        expect(tester.getSize(find.byType(AskGeminiSheet)).height, height);
+        expect(tester.getSize(find.byType(AskAiSheet)).height, height);
 
         await tester.tap(find.byKey(const ValueKey("gemini-cancel-asking")));
         await tester.pump();
@@ -683,7 +684,7 @@ void main() {
         expect(find.text("4\u00A0s"), findsOneWidget);
         second.complete("second");
       });
-      expect((result as GeminiAnswer).value, "second");
+      expect((result as AiAnswer).value, "second");
     });
 
     for (double scale in [1.0, 1.5]) {
@@ -716,7 +717,7 @@ void main() {
       phone(tester);
       store.values[geminiApiKeySecret] = testKey;
       answer = (_, __) async =>
-          throw const GeminiException(GeminiErrorKind.unavailable);
+          throw const AiException(AiErrorKind.unavailable);
       Object? result = await runSheet(tester, sheet(), act: () async {
         await tester.tap(find.text("Share category names"));
         await tester.pump();
@@ -727,7 +728,7 @@ void main() {
         await tester.tap(
             find.byKey(const ValueKey("gemini-model-gemini-flash-lite-latest")));
         await tester.pumpAndSettle();
-        expect(find.byType(GeminiModelSheet), findsNothing);
+        expect(find.byType(AiModelSheet), findsNothing);
         expect(find.text("gemini-flash-lite-latest"), findsOneWidget);
         expect(find.text("Category names"), findsNothing);
 
@@ -738,7 +739,7 @@ void main() {
         answer = (_, __) async => "second";
         await tester.tap(find.text("Send"));
       });
-      expect((result as GeminiAnswer).request.model, "gemini-flash-lite-latest");
+      expect((result as AiAnswer).request.model, "gemini-flash-lite-latest");
       expect(asked.map((request) => request.model).toSet(),
           {"gemini-flash-lite-latest"});
       expect(asked.first.data, isEmpty);
@@ -749,7 +750,7 @@ void main() {
       phone(tester);
       store.values[geminiApiKeySecret] = testKey;
       answer = (_, __) async =>
-          throw const GeminiException(GeminiErrorKind.modelNotFound);
+          throw const AiException(AiErrorKind.modelNotFound);
       await runSheet(tester, sheet(), act: () async {
         await tester.tap(find.text("Agree and Send"));
         await tester.pumpAndSettle();
@@ -757,7 +758,7 @@ void main() {
             "this key. Pick another model."), findsOneWidget);
         await tester.tap(find.text("Pick Another Model"));
         await tester.pumpAndSettle();
-        expect(find.byType(GeminiModelSheet), findsOneWidget);
+        expect(find.byType(AiModelSheet), findsOneWidget);
         await tester.tap(
             find.byKey(const ValueKey("gemini-model-gemini-flash-lite-latest")));
         await tester.pumpAndSettle();
@@ -782,7 +783,7 @@ void main() {
             builder: (context) => Scaffold(
               body: TextButton(
                 onPressed: () async {
-                  result = await askGemini<Object?>(
+                  result = await askAi<Object?>(
                     context,
                     buildRequest: (_, model) => receiptRequest(model: model),
                     send: send,
@@ -811,7 +812,7 @@ void main() {
       testWidgets('a tap outside leaves a running request alone, and Back cancels it',
           (tester) async {
         Completer<Object?> pending = Completer();
-        late GeminiCancellation cancellation;
+        late AiCancellation cancellation;
         answer = (_, c) {
           cancellation = c;
           return pending.future;
@@ -873,7 +874,7 @@ void main() {
       testWidgets('a sheet that ends at the wrong height after an error corrects itself',
           (tester) async {
         answer = (_, __) async =>
-            throw const GeminiException(GeminiErrorKind.quota);
+            throw const AiException(AiErrorKind.quota);
         await open(tester, size: const Size(322, 700));
         await tester.drag(find.text("Ask Gemini"), const Offset(0, -400));
         await tester.pumpAndSettle();
@@ -906,13 +907,13 @@ void main() {
           await frames(tester);
           expectButtonsShown(tester, "Cancel");
           if (end != "Cancel") {
-            await tester.pump(geminiSlowAfter);
+            await tester.pump(aiSlowAfter);
             await frames(tester);
             expectButtonsShown(tester, "Cancel");
           }
 
           if (end == "an error") {
-            pending.completeError(const GeminiException(GeminiErrorKind.quota));
+            pending.completeError(const AiException(AiErrorKind.quota));
           } else {
             await tester.tap(find.text("Cancel"));
           }
@@ -959,7 +960,7 @@ void main() {
         expect(find.text("On top"), findsNothing);
         expect(find.text("Reading Receipt"), findsNothing);
         expect(closed, isTrue);
-        expect((result as GeminiAnswer).value, "answer");
+        expect((result as AiAnswer).value, "answer");
       });
 
       testWidgets('a failure while another page covers the sheet leaves the page alone',
@@ -971,7 +972,7 @@ void main() {
         await frames(tester);
         await cover(tester);
 
-        pending.completeError(const GeminiException(GeminiErrorKind.network));
+        pending.completeError(const AiException(AiErrorKind.network));
         await frames(tester);
         expect(find.text("typed"), findsOneWidget);
         expect(closed, isFalse);
@@ -988,7 +989,7 @@ void main() {
 
       testWidgets('picking a model after an error leaves no gap under the buttons', (tester) async {
         answer = (_, __) async =>
-            throw const GeminiException(GeminiErrorKind.quota);
+            throw const AiException(AiErrorKind.quota);
         await open(tester);
         double gap() => 1200 - tester.getRect(find.text("Cancel").last).bottom;
         await tester.tap(find.text("Agree and Send"));
@@ -1008,11 +1009,11 @@ void main() {
       testWidgets('with Don\'t ask again, the request goes out at once, and a failure shows the sheet',
           (tester) async {
         await tester.runAsync(() async {
-          await setGeminiConsent(GeminiPurpose.receipt, true);
-          await setGeminiSheetSkipped(GeminiPurpose.receipt, true);
+          await setAiConsent(AiPurpose.receipt, true);
+          await setAiSheetSkipped(AiPurpose.receipt, true);
         });
         answer = (_, __) async =>
-            throw const GeminiException(GeminiErrorKind.network);
+            throw const AiException(AiErrorKind.network);
         await open(tester);
         expect(asked, hasLength(1));
         expect(closed, isFalse);
@@ -1024,8 +1025,8 @@ void main() {
         await tester.tap(find.text("Send"));
         await tester.pumpAndSettle();
         expect(closed, isTrue);
-        expect((result as GeminiAnswer).value, "second");
-        expect(isGeminiSheetSkipped(GeminiPurpose.receipt), isTrue);
+        expect((result as AiAnswer).value, "second");
+        expect(isAiSheetSkipped(AiPurpose.receipt), isTrue);
       });
     });
 
@@ -1034,7 +1035,7 @@ void main() {
         phone(tester, height: 2400);
         store.values[geminiApiKeySecret] = testKey;
         answer = (_, __) async =>
-            throw const GeminiException(GeminiErrorKind.quota);
+            throw const AiException(AiErrorKind.quota);
         await runSheet(tester, sheet(), textScale: scale, act: () async {
           await tester.tap(find.text("Agree and Send"));
           await tester.pumpAndSettle();
@@ -1056,7 +1057,7 @@ void main() {
     Future<void> pumpSettings(WidgetTester tester,
         {double textScale = 1}) async {
       phone(tester);
-      await pumpApp(tester, scrolling(GeminiSettings()), textScale: textScale);
+      await pumpApp(tester, scrolling(AiSettings()), textScale: textScale);
       await tester.pumpAndSettle();
     }
 
@@ -1193,7 +1194,7 @@ void main() {
       gemini.respond =
           (_) => http.Response(modelList(["gemini-pro-latest"]), 200);
       Widget modelSheet() =>
-          GeminiModelSheet(hasKey: true, current: currentGeminiModel());
+          AiModelSheet(hasKey: true, current: currentGeminiModel());
       Object? picked = await runSheet(tester, modelSheet(), act: () async {
         await tester.tap(find.byKey(ValueKey("gemini-model-gemini-flash-latest")));
       });
@@ -1245,7 +1246,7 @@ void main() {
       expect(shownModels(tester), ["gemini-decision-2", "gemini-decision-3"]);
       await tester.tap(find.byKey(ValueKey("gemini-model-gemini-decision-3")));
       await tester.pumpAndSettle();
-      expect(currentModelOf(GeminiModelKind.decision), "gemini-decision-3");
+      expect(currentModelOf(AiModelKind.decision), "gemini-decision-3");
       expect(currentGeminiModel(), defaultGeminiModel, reason: "the text model stays");
 
       // The text model's list has no decision model.
@@ -1254,7 +1255,7 @@ void main() {
       expect(shownModels(tester), ["gemini-flash-lite-latest", "gemini-4-helium"]);
       await tester.tap(find.byKey(ValueKey("gemini-model-gemini-4-helium")));
       await tester.pumpAndSettle();
-      expect(currentModelOf(GeminiModelKind.decision), "gemini-decision-3");
+      expect(currentModelOf(AiModelKind.decision), "gemini-decision-3");
     });
 
     testWidgets('a model list from before decision models offers the known ones', (tester) async {
@@ -1264,8 +1265,8 @@ void main() {
       await tester.runAsync(loadGeminiModels);
       await runSheet(
           tester,
-          GeminiModelSheet(
-              hasKey: true, current: defaultDecisionModel, kind: GeminiModelKind.decision),
+          AiModelSheet(
+              hasKey: true, current: defaultDecisionModel, kind: AiModelKind.decision),
           act: () async {
         expect(find.text("Decision Model"), findsOneWidget);
         expect(shownModels(tester), ["gemini-decision-2", "gemini-decision-1"]);
@@ -1285,7 +1286,7 @@ void main() {
       await settle(tester);
       await tester.tap(find.byKey(ValueKey("gemini-model-gemini-4-helium")));
       await tester.pumpAndSettle();
-      expect(find.byType(GeminiModelSheet), findsNothing);
+      expect(find.byType(AiModelSheet), findsNothing);
       expect(find.text("gemini-4-helium"), findsOneWidget);
       expect(currentGeminiModel(), "gemini-4-helium");
       Map<String, dynamic> next =
@@ -1298,8 +1299,8 @@ void main() {
         (tester) async {
       phone(tester);
       store.values[geminiApiKeySecret] = testKey;
-      GeminiModelSheet modelSheet() =>
-          GeminiModelSheet(hasKey: true, current: "gemini-3.8-flash");
+      AiModelSheet modelSheet() =>
+          AiModelSheet(hasKey: true, current: "gemini-3.8-flash");
       gemini.respond = (_) =>
           http.Response(modelList(["gemini-3.8-flash", "gemini-4-helium"]), 200);
       await runSheet(tester, modelSheet(), act: () async {
@@ -1358,7 +1359,7 @@ void main() {
             200);
         await tester.runAsync(loadGeminiModels);
         await runSheet(
-            tester, GeminiModelSheet(hasKey: true, current: "gemini-4-helium"),
+            tester, AiModelSheet(hasKey: true, current: "gemini-4-helium"),
             textScale: scale, act: () async {
           expect(tester.takeException(), isNull);
           Rect line = tester.getRect(find.textContaining("List loaded on"));
@@ -1374,9 +1375,9 @@ void main() {
 
     testWidgets('consent shows per kind and can be withdrawn', (tester) async {
       await tester.runAsync(() async {
-        await setGeminiConsent(GeminiPurpose.receipt, true,
+        await setAiConsent(AiPurpose.receipt, true,
             now: DateTime(2026, 12, 18));
-        await setGeminiSheetSkipped(GeminiPurpose.receipt, true);
+        await setAiSheetSkipped(AiPurpose.receipt, true);
       });
       await pumpSettings(tester);
       expect(find.text("Cashcaval asks before the first request of each kind."), findsNothing);
@@ -1384,8 +1385,8 @@ void main() {
       expect(find.text("Ask before sending receipts"), findsOneWidget);
       await tester.tap(find.text("Withdraw"));
       await tester.pumpAndSettle();
-      expect(hasGeminiConsent(GeminiPurpose.receipt), isFalse);
-      expect(isGeminiSheetSkipped(GeminiPurpose.receipt), isFalse);
+      expect(hasAiConsent(AiPurpose.receipt), isFalse);
+      expect(isAiSheetSkipped(AiPurpose.receipt), isFalse);
       expect(find.text("Cashcaval asks before the first request of each kind."), findsOneWidget);
     });
 
@@ -1410,7 +1411,7 @@ void main() {
     testWidgets('fits a phone at text scale 2', (tester) async {
       store.values[geminiApiKeySecret] = testKey;
       await tester.runAsync(
-          () => setGeminiConsent(GeminiPurpose.receipt, true));
+          () => setAiConsent(AiPurpose.receipt, true));
       await pumpSettings(tester, textScale: 2);
       expect(tester.takeException(), isNull);
       // The key buttons stack once three labels can't share a row.
@@ -1452,10 +1453,10 @@ void main() {
         });
         Map<String, dynamic> restored = settingsAfterRestore(appStateSettings, other);
         expect(currentGeminiModel(restored), "gemini-4-helium");
-        expect(currentModelOf(GeminiModelKind.decision, restored), "gemini-decision-1");
+        expect(currentModelOf(AiModelKind.decision, restored), "gemini-decision-1");
         await restoreSyncedSettings(jsonEncode({...await getDefaultPreferences(), ...other}));
         expect(currentGeminiModel(), "gemini-4-helium");
-        expect(currentModelOf(GeminiModelKind.decision), "gemini-decision-1");
+        expect(currentModelOf(AiModelKind.decision), "gemini-decision-1");
       }
 
       // A device without a pick of its own takes the other one's.
@@ -1469,8 +1470,8 @@ void main() {
 
     test('models go by the default, then the number, then the ID', () {
       List<String> sorted(List<String> ids) => [
-            for (GeminiModelInfo model
-                in sortGeminiModels([for (String id in ids) GeminiModelInfo(id: id)]))
+            for (AiModelInfo model
+                in sortGeminiModels([for (String id in ids) AiModelInfo(id: id)]))
               model.id
           ];
       expect(
@@ -1507,8 +1508,8 @@ void main() {
     });
 
     test('the key is masked to its last four characters', () {
-      expect(maskGeminiKey(testKey), "••••••••6789");
-      expect(maskGeminiKey("abc"), "•••");
+      expect(maskAiKey(testKey), "••••••••6789");
+      expect(maskAiKey("abc"), "•••");
     });
   });
 }

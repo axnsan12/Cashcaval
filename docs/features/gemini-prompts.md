@@ -24,16 +24,16 @@ own page, settings-row and popup widgets.
 
 ## 2. Which requests have a prompt
 
-Every request to a text model has one system prompt (`GeminiRequest.instructions`). The page lists each kind
-of request that Cashcaval sends, in the order of `builtInGeminiPrompts`:
+Every request to a text model has one system prompt (`AiRequest.instructions`). The page lists each kind
+of request that Cashcaval sends, in the order of `builtInAiPrompts`:
 
-| Kind (`GeminiPurpose`) | Name on the page | Built-in prompt |
+| Kind (`AiPurpose`) | Name on the page | Built-in prompt |
 |---|---|---|
 | `receipt` | Receipt Scan | `receiptInstructions` |
 | `statementTemplate` | Statement Template | `statementTemplateInstructions` |
 | `scanTemplate` | Scan template | `scanTemplateInstructions` |
 
-A kind joins `builtInGeminiPrompts` in `struct/gemini/geminiPrompts.dart` when its feature starts
+A kind joins `builtInAiPrompts` in `struct/ai/aiPrompts.dart` when its feature starts
 sending requests. The page then lists it with no further change. Each entry carries the built-in text,
 a name and a one-sentence description (translation keys).
 
@@ -125,21 +125,21 @@ The default is `{}`.
   restore brings it back, and sync carries it on a device's first sync after sign-in. A prompt holds no
   secret. Export to Cashew leaves it in the settings row, where Cashew ignores it.
 
-Lookup, in `struct/gemini/geminiPrompts.dart`:
+Lookup, in `struct/ai/aiPrompts.dart`:
 
-- `geminiPrompt(purpose)` returns the user's prompt when there is one, otherwise the built-in
+- `aiPrompt(purpose)` returns the user's prompt when there is one, otherwise the built-in
   prompt. Every request builder takes its `instructions` from it.
-- `setGeminiPrompt(purpose, text)` and `resetGeminiPrompt(purpose)` write the setting.
-- `isGeminiPromptCustom(purpose)` tells the page and the Ask Gemini sheet which prompt applies.
+- `setAiPrompt(purpose, text)` and `resetAiPrompt(purpose)` write the setting.
+- `isAiPromptCustom(purpose)` tells the page and the Ask Gemini sheet which prompt applies.
 
 ## 5. Code and tests
 
-- `struct/gemini/geminiPrompts.dart`: the built-in prompts and the lookup.
-- `pages/geminiPromptsPage.dart`: GP-2, GP-3 and GP-4. GP-1 is a row of `pages/geminiSettingsPage.dart`.
-- `widgets/askGeminiSheet.dart`: the instructions row and the Model row of the Ask Gemini sheet.
-- `struct/gemini/geminiModels.dart`: the order of the models and the list kept on the device. The model
-  sheet is `GeminiModelSheet` in `pages/geminiSettingsPage.dart`.
-- Tests: `test/gemini_prompts_test.dart`; the model in `test/gemini_ui_test.dart`.
+- `struct/ai/aiPrompts.dart`: the built-in prompts and the lookup.
+- `pages/aiPromptsPage.dart`: GP-2, GP-3 and GP-4. GP-1 is a row of `pages/aiSettingsPage.dart`.
+- `widgets/askAiSheet.dart`: the instructions row and the Model row of the Ask Gemini sheet.
+- `struct/ai/aiModels.dart`: the order of the models and the list kept on the device. The model
+  sheet is `AiModelSheet` in `pages/aiSettingsPage.dart`.
+- Tests: `test/ai_prompts_test.dart`; the model in `test/ai_ui_test.dart`.
 
 ## 6. Risks
 

@@ -1,7 +1,7 @@
 import 'package:budget/functions.dart';
-import 'package:budget/pages/promptPreviewPage.dart' show geminiSecondaryText;
-import 'package:budget/struct/gemini/geminiPrompts.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/pages/promptPreviewPage.dart' show aiSecondaryText;
+import 'package:budget/struct/ai/aiPrompts.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -18,10 +18,10 @@ IconData _icon(IconData outlined, IconData rounded) =>
 
 // Returns the Gemini settings row's description: what the page holds, or which prompts are the
 // user's own.
-String geminiPromptsSummary() {
+String aiPromptsSummary() {
   List<String> custom = [
-    for (BuiltInGeminiPrompt prompt in builtInGeminiPrompts)
-      if (isGeminiPromptCustom(prompt.purpose)) prompt.title
+    for (BuiltInAiPrompt prompt in builtInAiPrompts)
+      if (isAiPromptCustom(prompt.purpose)) prompt.title
   ];
   return custom.isEmpty
       ? "gemini-prompts-description".tr()
@@ -29,8 +29,8 @@ String geminiPromptsSummary() {
 }
 
 // Lists the system prompt of every kind of Gemini request. Each row opens the prompt's editor.
-class GeminiPromptsPage extends StatelessWidget {
-  const GeminiPromptsPage({super.key});
+class AiPromptsPage extends StatelessWidget {
+  const AiPromptsPage({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -38,19 +38,19 @@ class GeminiPromptsPage extends StatelessWidget {
       title: "gemini-prompts".tr(),
       dragDownToDismiss: true,
       horizontalPaddingConstrained: true,
-      listWidgets: [GeminiPromptsList()],
+      listWidgets: [AiPromptsList()],
     );
   }
 }
 
-class GeminiPromptsList extends StatefulWidget {
-  const GeminiPromptsList({super.key});
+class AiPromptsList extends StatefulWidget {
+  const AiPromptsList({super.key});
 
   @override
-  State<GeminiPromptsList> createState() => _GeminiPromptsListState();
+  State<AiPromptsList> createState() => _AiPromptsListState();
 }
 
-class _GeminiPromptsListState extends State<GeminiPromptsList> {
+class _AiPromptsListState extends State<AiPromptsList> {
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -62,21 +62,21 @@ class _GeminiPromptsListState extends State<GeminiPromptsList> {
             text: "gemini-prompts-intro".tr(),
             fontSize: 14,
             maxLines: 10,
-            textColor: geminiSecondaryText(context),
+            textColor: aiSecondaryText(context),
           ),
         ),
         SizedBox(height: 6),
-        for (BuiltInGeminiPrompt prompt in builtInGeminiPrompts)
+        for (BuiltInAiPrompt prompt in builtInAiPrompts)
           SettingsContainerOpenPage(
             key: ValueKey("gemini-prompt-" + prompt.purpose.name),
-            openPage: GeminiPromptPage(purpose: prompt.purpose),
+            openPage: AiPromptPage(purpose: prompt.purpose),
             onClosed: () {
               if (mounted) setState(() {});
             },
             title: prompt.title,
             description: prompt.description +
                 "\n" +
-                (isGeminiPromptCustom(prompt.purpose)
+                (isAiPromptCustom(prompt.purpose)
                     ? "gemini-prompt-custom"
                     : "gemini-prompt-built-in")
                     .tr(),
@@ -90,20 +90,20 @@ class _GeminiPromptsListState extends State<GeminiPromptsList> {
 
 // Edits the system prompt of one kind of request. Save keeps the text as the user's own prompt, and
 // Reset to Built-in deletes the user's own prompt after asking.
-class GeminiPromptPage extends StatefulWidget {
-  const GeminiPromptPage({required this.purpose, super.key});
+class AiPromptPage extends StatefulWidget {
+  const AiPromptPage({required this.purpose, super.key});
 
-  final GeminiPurpose purpose;
+  final AiPurpose purpose;
 
   @override
-  State<GeminiPromptPage> createState() => _GeminiPromptPageState();
+  State<AiPromptPage> createState() => _AiPromptPageState();
 }
 
-class _GeminiPromptPageState extends State<GeminiPromptPage> {
-  late final BuiltInGeminiPrompt builtIn =
-      builtInGeminiPrompt(widget.purpose)!;
+class _AiPromptPageState extends State<AiPromptPage> {
+  late final BuiltInAiPrompt builtIn =
+      builtInAiPrompt(widget.purpose)!;
   late final TextEditingController controller =
-      TextEditingController(text: geminiPrompt(widget.purpose));
+      TextEditingController(text: aiPrompt(widget.purpose));
 
   @override
   void dispose() {
@@ -116,14 +116,14 @@ class _GeminiPromptPageState extends State<GeminiPromptPage> {
       ? controller.text.trim()
       : builtIn.text.trim();
 
-  bool get unsaved => fieldPrompt != geminiPrompt(widget.purpose).trim();
+  bool get unsaved => fieldPrompt != aiPrompt(widget.purpose).trim();
 
   bool get canReset =>
-      isGeminiPromptCustom(widget.purpose) ||
+      isAiPromptCustom(widget.purpose) ||
       differsFromBuiltInPrompt(widget.purpose, controller.text);
 
   Future<void> save() async {
-    await setGeminiPrompt(widget.purpose, controller.text);
+    await setAiPrompt(widget.purpose, controller.text);
     if (mounted) popRoute(context);
   }
 
@@ -139,14 +139,14 @@ class _GeminiPromptPageState extends State<GeminiPromptPage> {
       onSubmitLabel: "reset".tr(),
     );
     if (result != true) return;
-    await resetGeminiPrompt(widget.purpose);
+    await resetAiPrompt(widget.purpose);
     if (!mounted) return;
     setState(() => controller.text = builtIn.text);
   }
 
   @override
   Widget build(BuildContext context) {
-    bool custom = isGeminiPromptCustom(widget.purpose);
+    bool custom = isAiPromptCustom(widget.purpose);
     return PopScope(
       canPop: !unsaved,
       onPopInvokedWithResult: (didPop, _) {
@@ -178,7 +178,7 @@ class _GeminiPromptPageState extends State<GeminiPromptPage> {
                       .tr(),
               fontSize: 14,
               maxLines: 10,
-              textColor: geminiSecondaryText(context),
+              textColor: aiSecondaryText(context),
             ),
           ),
           SizedBox(height: 12),
@@ -204,7 +204,7 @@ class _GeminiPromptPageState extends State<GeminiPromptPage> {
               text: "gemini-prompt-note".tr(),
               fontSize: 13,
               maxLines: 10,
-              textColor: geminiSecondaryText(context),
+              textColor: aiSecondaryText(context),
             ),
           ),
           Padding(

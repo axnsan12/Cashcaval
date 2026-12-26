@@ -1,7 +1,7 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/external/decisions.dart';
-import 'package:budget/struct/external/geminiReconcile.dart';
+import 'package:budget/struct/external/aiReconcile.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:drift/drift.dart';
@@ -14,20 +14,20 @@ import 'package:drift/drift.dart';
 // Returns the suggestions whose rows still fit: every bank row and entry exists, no bank row is linked
 // or settled, no entry waits to be paid, and none is linked to a bank row of any account, except the one
 // that a duplicate names as linked. An entry of another account must also be able to move into this one.
-Future<List<GeminiSuggestion>> applicableSuggestions(
+Future<List<AiSuggestion>> applicableSuggestions(
   FinanceDatabase db,
   ExternalAccount account,
-  List<GeminiSuggestion> suggestions,
+  List<AiSuggestion> suggestions,
 ) async {
   if (suggestions.isEmpty) return [];
   AccountLinkState state = await loadLinkState(db, account);
   Set<String> existing = await existingEntryKeys(db, [
-    for (GeminiSuggestion s in suggestions) ...[?s.linkedKey, ...s.entryKeys],
-    for (GeminiSuggestion s in suggestions) ...s.otherKeys,
+    for (AiSuggestion s in suggestions) ...[?s.linkedKey, ...s.entryKeys],
+    for (AiSuggestion s in suggestions) ...s.otherKeys,
   ]);
   Set<String> linked = await linkedEntryKeys(db);
   Set<String> movable = await _movableKeys(db, account, [
-    for (GeminiSuggestion s in suggestions) ...s.otherKeys,
+    for (AiSuggestion s in suggestions) ...s.otherKeys,
   ]);
   Set<String> pending = {
     for (Transaction t in await (db.select(db.transactions)..where((t) => t.paid.equals(false))).get())
@@ -36,7 +36,7 @@ Future<List<GeminiSuggestion>> applicableSuggestions(
   bool free(String key) =>
       existing.contains(key) && !linked.contains(key) && !pending.contains(key);
   return [
-    for (GeminiSuggestion s in suggestions)
+    for (AiSuggestion s in suggestions)
       if (s.externalPks.every((pk) => _isOpen(state, pk)) &&
           s.entryKeys.every(free) &&
           (s.linkedKey == null || existing.contains(s.linkedKey) && linked.contains(s.linkedKey)) &&
@@ -81,7 +81,7 @@ Future<Set<String>> _movableKeys(
 }
 
 // Links the rows of a link or group suggestion to its entry.
-Future<void> confirmLinkSuggestion(FinanceDatabase db, GeminiSuggestion s) async {
+Future<void> confirmLinkSuggestion(FinanceDatabase db, AiSuggestion s) async {
   CashcavalEntryRef entry = entryRefOfKey(s.entryKeys.single);
   if (s.kind == ReconcileKind.group) {
     await linkGroup(db, s.externalPks, entry, note: geminiDecisionNote);
@@ -91,14 +91,14 @@ Future<void> confirmLinkSuggestion(FinanceDatabase db, GeminiSuggestion s) async
 }
 
 // Moves the entry of another account into the bank row's account and links it.
-Future<void> confirmWrongAccountSuggestion(FinanceDatabase db, GeminiSuggestion s) =>
+Future<void> confirmWrongAccountSuggestion(FinanceDatabase db, AiSuggestion s) =>
     moveAndLink(db, s.externalPks.single, entryRefOfKey(s.otherKeys.single), note: geminiDecisionNote);
 
 // After the user deleted one of a duplicate's two entries: links the bank row that came with the
 // suggestion to the entry that stays.
 Future<void> linkDuplicateSurvivor(
   FinanceDatabase db,
-  GeminiSuggestion s,
+  AiSuggestion s,
   String keptEntryKey,
 ) async {
   if (s.externalPks.isEmpty) return;

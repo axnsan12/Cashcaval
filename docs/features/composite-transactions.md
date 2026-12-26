@@ -1078,7 +1078,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 | C8 Receipt scan | `struct/receiptScan.dart`, `struct/receiptDate.dart`, `struct/receiptPhotos.dart`, `widgets/receiptScanFlow.dart`, `pages/receiptReviewPage.dart` | `test/receipt_scan_test.dart`, `test/receipt_date_test.dart`, `test/receipt_scan_flow_test.dart` |
 | C8 Saving a scanned receipt: the photo upload, the date question | `struct/receiptPhotoUpload.dart`, `widgets/receiptUploadPopup.dart`, `struct/unusualDate.dart`, `widgets/unusualDatePopup.dart` | `test/receipt_photo_upload_test.dart`, `test/unusual_date_test.dart`, `test/receipt_scan_flow_test.dart` |
 | C8 Scanning an attachment | `struct/attachedReceipts.dart`, `widgets/attachedReceiptSources.dart` | `test/attached_receipts_test.dart`, `test/attached_receipt_scan_test.dart` |
-| C8 Gemini requests, shared with external accounts | `struct/gemini/`, `widgets/askGeminiSheet.dart`, `pages/promptPreviewPage.dart`, `pages/geminiSettingsPage.dart` | `test/gemini_client_test.dart`, `test/gemini_ui_test.dart` |
+| C8 Gemini requests, shared with external accounts | `struct/ai/`, `widgets/askAiSheet.dart`, `pages/promptPreviewPage.dart`, `pages/aiSettingsPage.dart` | `test/gemini_client_test.dart`, `test/ai_ui_test.dart` |
 | C10 The receipt's category: the rule, editing categories, sync | `struct/compositeCategory.dart`, `struct/syncRegistry.dart`, `struct/sharedSync.dart` | `test/composite_category_test.dart`, `test/shared_sync_test.dart` |
 
 ## Risks

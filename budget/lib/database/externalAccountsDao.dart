@@ -2,8 +2,8 @@ import 'dart:convert';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/struct/external/geminiReconcileDiagnostics.dart' show reconcileAttempts;
-import 'package:budget/struct/external/geminiSuggestionStore.dart' show geminiSuggestionStore;
+import 'package:budget/struct/external/aiReconcileDiagnostics.dart' show reconcileAttempts;
+import 'package:budget/struct/external/aiSuggestionStore.dart' show aiSuggestionStore;
 import 'package:budget/struct/external/reconcile.dart' show defaultOffsetAppliesTo;
 import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/external/statementPasswords.dart' show statementPasswords;
@@ -810,7 +810,7 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
     // statement password, Gemini's suggestions and the latest request to Gemini.
     await statementPasswords.remove(accountPk);
     reconcileAttempts.forget(accountPk);
-    await geminiSuggestionStore.forgetAccount(accountPk);
+    await aiSuggestionStore.forgetAccount(accountPk);
   }
 
   // Unlinks every external account of a wallet, before the wallet goes.

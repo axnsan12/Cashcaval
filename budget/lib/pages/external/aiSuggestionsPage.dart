@@ -4,15 +4,15 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/external/externalTransactionPage.dart' show externalDateText;
 import 'package:budget/pages/external/externalTransactionsPage.dart' show externalTransactionName;
 import 'package:budget/pages/external/externalWidgets.dart';
-import 'package:budget/pages/external/geminiReconcileFlow.dart';
+import 'package:budget/pages/external/aiReconcileFlow.dart';
 import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart' show ReviewQueuePage;
-import 'package:budget/pages/promptPreviewPage.dart' show geminiSecondaryText;
+import 'package:budget/pages/promptPreviewPage.dart' show aiSecondaryText;
 import 'package:budget/struct/compositeTransactions.dart' show ResolvedEntry, resolveEntry;
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/struct/external/geminiReconcile.dart';
-import 'package:budget/struct/external/geminiSuggestionActions.dart';
-import 'package:budget/struct/external/geminiSuggestionStore.dart';
+import 'package:budget/struct/external/aiReconcile.dart';
+import 'package:budget/struct/external/aiSuggestionActions.dart';
+import 'package:budget/struct/external/aiSuggestionStore.dart';
 import 'package:budget/struct/external/linkState.dart' show existingEntryKeys;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/reconcilePairs.dart';
@@ -49,7 +49,7 @@ String suggestionKindTitle(ReconcileKind kind) => switch (kind) {
 
 // Returns what fits between the rows of `s`, in the words of the review queue: "Same amount · 1 day
 // apart".
-String suggestionReason(GeminiSuggestion s) {
+String suggestionReason(AiSuggestion s) {
   String amount = s.kind == ReconcileKind.group
       ? "gemini-reason-same-total".tr()
       : "review-reason-same-amount".tr();
@@ -72,7 +72,7 @@ class SuggestionEntry {
 // A suggestion with the rows it names, read from the database.
 class SuggestionCardData {
   SuggestionCardData({required this.suggestion, required this.banks, required this.entries});
-  final GeminiSuggestion suggestion;
+  final AiSuggestion suggestion;
   final List<ExternalTransaction> banks;
   final List<SuggestionEntry> entries;
   SuggestionOutcome? outcome;
@@ -81,10 +81,10 @@ class SuggestionCardData {
 // Reads the rows of each suggestion. A suggestion whose rows are gone is left out.
 Future<List<SuggestionCardData>> loadSuggestionCards(
   FinanceDatabase db,
-  List<GeminiSuggestion> suggestions,
+  List<AiSuggestion> suggestions,
 ) async {
   List<SuggestionCardData> cards = [];
-  for (GeminiSuggestion s in suggestions) {
+  for (AiSuggestion s in suggestions) {
     List<ExternalTransaction> banks = [];
     for (String pk in s.externalPks) {
       ExternalTransaction? x = await db.externalAccountsDao.getTransaction(pk);
@@ -109,16 +109,16 @@ Future<List<SuggestionCardData>> loadSuggestionCards(
   return cards;
 }
 
-class GeminiSuggestionsPage extends StatefulWidget {
-  const GeminiSuggestionsPage({required this.externalAccountPk, super.key});
+class AiSuggestionsPage extends StatefulWidget {
+  const AiSuggestionsPage({required this.externalAccountPk, super.key});
 
   final String externalAccountPk;
 
   @override
-  State<GeminiSuggestionsPage> createState() => _GeminiSuggestionsPageState();
+  State<AiSuggestionsPage> createState() => _AiSuggestionsPageState();
 }
 
-class _GeminiSuggestionsPageState extends State<GeminiSuggestionsPage> {
+class _AiSuggestionsPageState extends State<AiSuggestionsPage> {
   ExternalAccount? account;
   ReconcileRun? run;
   // How many bank rows that no suggestion covers still wait for an entry.
@@ -140,14 +140,14 @@ class _GeminiSuggestionsPageState extends State<GeminiSuggestionsPage> {
       if (mounted) popRoute(context);
       return;
     }
-    List<GeminiSuggestion> stored = await geminiSuggestionStore.pending(found.externalAccountPk);
-    List<GeminiSuggestion> fitting = await applicableSuggestions(database, found, stored);
+    List<AiSuggestion> stored = await aiSuggestionStore.pending(found.externalAccountPk);
+    List<AiSuggestion> fitting = await applicableSuggestions(database, found, stored);
     // Suggestions whose rows were linked or deleted meanwhile are neither shown nor kept.
-    for (GeminiSuggestion s in stored) {
-      if (!fitting.contains(s)) await geminiSuggestionStore.confirm(s);
+    for (AiSuggestion s in stored) {
+      if (!fitting.contains(s)) await aiSuggestionStore.confirm(s);
     }
     List<SuggestionCardData> data = await loadSuggestionCards(database, fitting);
-    ReconcileRun? lastRun = await geminiSuggestionStore.runOf(found.externalAccountPk);
+    ReconcileRun? lastRun = await aiSuggestionStore.runOf(found.externalAccountPk);
     int open = await countOpenBankRows(database, found, lastRun?.missing ?? const []);
     if (!mounted) return;
     setState(() {
@@ -160,12 +160,12 @@ class _GeminiSuggestionsPageState extends State<GeminiSuggestionsPage> {
   }
 
   Future<void> reject(SuggestionCardData card) async {
-    await geminiSuggestionStore.reject(card.suggestion);
+    await aiSuggestionStore.reject(card.suggestion);
     if (mounted) setState(() => card.outcome = SuggestionOutcome.rejected);
   }
 
   Future<void> finish(SuggestionCardData card, SuggestionOutcome outcome) async {
-    await geminiSuggestionStore.confirm(card.suggestion);
+    await aiSuggestionStore.confirm(card.suggestion);
     if (mounted) setState(() => card.outcome = outcome);
   }
 
@@ -181,11 +181,11 @@ class _GeminiSuggestionsPageState extends State<GeminiSuggestionsPage> {
   }
 
   Future<void> confirm(SuggestionCardData card) => guarded(card, () async {
-        GeminiSuggestion s = card.suggestion;
+        AiSuggestion s = card.suggestion;
         ExternalAccount a = account!;
         // The rows can change while the page is open, so they are checked again before writing.
         if ((await applicableSuggestions(database, a, [s])).isEmpty) {
-          await geminiSuggestionStore.confirm(s);
+          await aiSuggestionStore.confirm(s);
           if (mounted) setState(() => cards.remove(card));
           reviewSnackbar("gemini-suggestion-out-of-date".tr());
           return;
@@ -235,7 +235,7 @@ class _GeminiSuggestionsPageState extends State<GeminiSuggestionsPage> {
   }
 
   Future<void> askAgain() async {
-    bool asked = await askGeminiToReconcile(context, account!, showSuggestions: false);
+    bool asked = await askAiToReconcile(context, account!, showSuggestions: false);
     if (asked && mounted) await load();
   }
 
@@ -270,7 +270,7 @@ class _GeminiSuggestionsPageState extends State<GeminiSuggestionsPage> {
                     text: "gemini-suggestions-footer".tr(),
                     fontSize: 13,
                     maxLines: 6,
-                    textColor: geminiSecondaryText(context),
+                    textColor: aiSecondaryText(context),
                   ),
                 SizedBox(height: 10),
                 Button(
@@ -465,9 +465,9 @@ class SuggestionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    GeminiSuggestion s = data.suggestion;
+    AiSuggestion s = data.suggestion;
     SuggestionOutcome? outcome = data.outcome;
-    Color faint = geminiSecondaryText(context);
+    Color faint = aiSecondaryText(context);
     Widget content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -481,7 +481,7 @@ class SuggestionCard extends StatelessWidget {
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const _GeminiTag(),
+                  const _AiTag(),
                   TextFont(
                     text: suggestionKindTitle(s.kind),
                     fontSize: 13,
@@ -602,8 +602,8 @@ class SuggestionCard extends StatelessWidget {
   }
 }
 
-class _GeminiTag extends StatelessWidget {
-  const _GeminiTag();
+class _AiTag extends StatelessWidget {
+  const _AiTag();
 
   @override
   Widget build(BuildContext context) {
@@ -652,7 +652,7 @@ class _PairLine extends StatelessWidget {
               text: tag + " · " + date,
               fontSize: 12,
               maxLines: 2,
-              textColor: geminiSecondaryText(context),
+              textColor: aiSecondaryText(context),
             ),
           ],
         ),

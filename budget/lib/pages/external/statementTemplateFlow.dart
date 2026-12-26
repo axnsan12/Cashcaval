@@ -5,8 +5,9 @@ import 'package:budget/struct/external/issuers/issuers.dart';
 import 'package:budget/struct/external/statementDiagnostics.dart';
 import 'package:budget/struct/external/statementTemplateSession.dart';
 import 'package:budget/struct/external/statementTextTemplate.dart';
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/widgets/askGeminiSheet.dart';
+import 'package:budget/struct/ai/aiClient.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -107,7 +108,7 @@ class StatementProblemSheet<T> extends StatelessWidget {
   }
 }
 
-enum _LayoutChoice { askGemini, sendToDevelopers, pickAnother }
+enum _LayoutChoice { askAi, sendToDevelopers, pickAnother }
 
 enum _RejectedChoice { askAgain, useAnyway, sendToDevelopers, back }
 
@@ -198,7 +199,7 @@ Future<StatementLayoutResult?> resolveUnknownStatementLayout(
         description: "statement-unknown-layout-description".tr(),
         actions: [
           StatementProblemAction(
-            _LayoutChoice.askGemini,
+            _LayoutChoice.askAi,
             "ask-gemini".tr(),
             primary: true,
             keyName: "statement-ask-gemini",
@@ -223,8 +224,8 @@ Future<StatementLayoutResult?> resolveUnknownStatementLayout(
       case _LayoutChoice.sendToDevelopers:
         await sendStatementToDevelopers(context, attempt);
         if (!context.mounted) return null;
-      case _LayoutChoice.askGemini:
-        StatementLayoutResult? result = await _askGemini(
+      case _LayoutChoice.askAi:
+        StatementLayoutResult? result = await _askAi(
           context,
           attempt,
           session,
@@ -244,17 +245,17 @@ StatementTemplateSession _newSession(StatementReadAttempt attempt) =>
 
 // Asks Gemini for a template in place of the stored one that misread `attempt`, with the Ask Gemini
 // sheet before each request. Returns null when the user stopped or no template passed.
-Future<StatementLayoutResult?> askGeminiForNewLayout(
+Future<StatementLayoutResult?> askAiForNewLayout(
   BuildContext context,
   StatementReadAttempt attempt,
-) => _askGemini(context, attempt, _newSession(attempt));
+) => _askAi(context, attempt, _newSession(attempt));
 
 const String _maskOption = "mask-digits";
 
 // Asks Gemini for a template, once and then once more after a rejection, with the Ask Gemini sheet
 // before each request. Returns the accepted template, or null when the user stopped or no template
 // passed.
-Future<StatementLayoutResult?> _askGemini(
+Future<StatementLayoutResult?> _askAi(
   BuildContext context,
   StatementReadAttempt attempt,
   StatementTemplateSession session,
@@ -262,7 +263,7 @@ Future<StatementLayoutResult?> _askGemini(
   while (true) {
     int number = session.attempts.length + 1;
     Stopwatch watch = Stopwatch();
-    GeminiAnswer<GeminiResponse>? answer = await askGemini(
+    AiAnswer<AiResponse>? answer = await askAi(
       context,
       subtitle: session.repairing
           ? "statement-template-second-try".tr()
@@ -273,7 +274,7 @@ Future<StatementLayoutResult?> _askGemini(
       instructionsSummary: "statement-template-instructions-summary".tr(),
       initialModel: session.lastModel,
       options: [
-        GeminiSendOption(
+        AiSendOption(
           key: _maskOption,
           title: "gemini-mask-digits".tr(),
           description: "gemini-mask-digits-description".tr(),

@@ -48,7 +48,7 @@ Gemini (names replaced and long numbers masked, unless the user turned that off 
 sheet's warning says which), and `answer.json`, Gemini's answer as it came. Its
 report holds the counts of the rows and the questions. It is offered when the answer was not readable, and
 the sheet says that a person reads the file.
-`struct/external/geminiReconcileDiagnostics.dart` builds it.
+`struct/external/aiReconcileDiagnostics.dart` builds it.
 
 Never in the bundle: the statement's password, the Gemini key, any token, and the data of other
 accounts. The report is built from facts the parser states, and the tests check that the password appears

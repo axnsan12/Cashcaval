@@ -6,10 +6,10 @@ import 'package:budget/struct/external/scan/scanFields.dart';
 import 'package:budget/struct/external/scan/scanRows.dart';
 import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
-import 'package:budget/struct/gemini/digitMask.dart';
-import 'package:budget/struct/gemini/geminiPrompts.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
-import 'package:budget/struct/gemini/schemaValidator.dart';
+import 'package:budget/struct/ai/digitMask.dart';
+import 'package:budget/struct/ai/aiPrompts.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
+import 'package:budget/struct/ai/schemaValidator.dart';
 
 // Asking Gemini for a scan template, and deciding whether to trust its answer
 // (docs/features/external-accounts.md §5.4 and §7.8, "Scan templates"). Gemini never parses the
@@ -403,7 +403,7 @@ class ScanTemplateSession {
   //
   // `labels` names the data parts in the sheet and the Prompt Preview, in the order: the sample
   // rows, the previous template, what was wrong with it. They are never sent.
-  GeminiRequest buildRequest({
+  AiRequest buildRequest({
     required String model,
     String? instructions,
     List<String> labels = const ["Sample rows", "Screen structure", "Previous template", "What was wrong"],
@@ -425,9 +425,9 @@ class ScanTemplateSession {
       data.add("What was wrong with it\n${_repairReport(attempts.last)}");
       names.addAll([labels[2], labels[3]]);
     }
-    return GeminiRequest(
-      purpose: GeminiPurpose.scanTemplate,
-      instructions: instructions ?? geminiPrompt(GeminiPurpose.scanTemplate),
+    return AiRequest(
+      purpose: AiPurpose.scanTemplate,
+      instructions: instructions ?? aiPrompt(AiPurpose.scanTemplate),
       data: data,
       dataLabels: names,
       responseSchema: scanTemplateResponseSchema(),

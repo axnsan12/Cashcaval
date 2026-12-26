@@ -9,13 +9,14 @@ import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/dateFormats.dart';
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiClient.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/phoneBars.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/askGeminiSheet.dart';
+import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/attachedReceiptSources.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
@@ -45,7 +46,7 @@ class ReceiptScanOutcome {
   });
 
   // Empty when the user turned "Attach the photo" off, and when the photos are attached already.
-  final List<GeminiAttachment> photos;
+  final List<AiAttachment> photos;
 
   // The files as the user picked them, in the order of photos. Compression starts from these.
   final List<PickedReceiptFile> originals;
@@ -72,7 +73,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
     startFrom = null;
     if (picked == null || !context.mounted) return null;
     onPicked?.call();
-    List<GeminiAttachment> photos = picked.photos;
+    List<AiAttachment> photos = picked.photos;
     bool attached = photosAreAttachedTo(picked, draft.note);
 
     List<TransactionCategory> categories =
@@ -81,7 +82,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
     if (!context.mounted) return null;
     bool dayFirst = prefersDayFirst(appStateSettings, context.locale.toString());
     bool otherPhoto = false;
-    GeminiAnswer<ReceiptScanResult>? answer = await askGemini(
+    AiAnswer<ReceiptScanResult>? answer = await askAi(
       context,
       subtitle: "scan-receipt".tr(),
       askingTitle: "reading-receipt".tr(),
@@ -94,7 +95,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
       initialModel: lastModel,
       options: [
         if (!keys.isEmpty)
-          GeminiSendOption(
+          AiSendOption(
             key: _shareCategoriesOption,
             title: "share-category-names".tr(),
             description: "share-category-names-description".tr(),
@@ -112,12 +113,12 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
       ),
       send: (request, cancellation) async {
         lastModel = request.model;
-        GeminiResponse response =
+        AiResponse response =
             await geminiClient.send(request, cancellation: cancellation);
         return parseReceipt(response.json, dayFirst: dayFirst);
       },
       describeError: (error, request) => error is ReceiptParseException
-          ? GeminiSheetError(
+          ? AiSheetError(
               title: "couldnt-read-receipt".tr(),
               message: "couldnt-read-receipt-description".tr(),
               actionLabel: "receipt-other-photo".tr(),
@@ -131,7 +132,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
     if (!context.mounted) return null;
     if (otherPhoto) continue;
     if (answer == null) return null;
-    GeminiRequest request = answer.request;
+    AiRequest request = answer.request;
     ReceiptScanResult result = answer.value;
     bool shared = request.data.contains(receiptCategoriesDataPart(keys));
     if (!keys.isEmpty &&
@@ -310,13 +311,13 @@ Future<Object?> _pickReceiptSource(BuildContext context, String note) async {
 class _KeptPhotos extends StatelessWidget {
   const _KeptPhotos({required this.photos});
 
-  final List<GeminiAttachment> photos;
+  final List<AiAttachment> photos;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
-        for (GeminiAttachment photo in photos)
+        for (AiAttachment photo in photos)
           Padding(
             padding: const EdgeInsetsDirectional.only(end: 8),
             child: ReceiptPhotoPreview(photo: photo),

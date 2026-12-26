@@ -1,10 +1,10 @@
 import 'package:budget/struct/external/scan/scanTemplateSession.dart' show scanTemplateInstructions;
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:easy_localization/easy_localization.dart';
 
 // Gemini system prompts: the built-in prompt of each kind of request, and the user's own versions from
-// the Gemini Prompts page. Every request builder reads its prompt through geminiPrompt.
+// the Gemini Prompts page. Every request builder reads its prompt through aiPrompt.
 
 // Settings key. Holds {purpose name: prompt} for each kind of request whose prompt the user changed.
 // A kind that is missing sends its built-in prompt. The prompts travel with backups and settings sync.
@@ -70,15 +70,15 @@ When a previous template and a description of what was wrong with it are given, 
 """;
 
 // A kind of request's built-in prompt, with the name and description the Gemini Prompts page shows.
-class BuiltInGeminiPrompt {
-  const BuiltInGeminiPrompt({
+class BuiltInAiPrompt {
+  const BuiltInAiPrompt({
     required this.purpose,
     required this.text,
     required this.titleKey,
     required this.descriptionKey,
   });
 
-  final GeminiPurpose purpose;
+  final AiPurpose purpose;
   final String text;
   final String titleKey;
   final String descriptionKey;
@@ -90,21 +90,21 @@ class BuiltInGeminiPrompt {
 // The built-in prompt of each kind of request Cashcaval sends, in the order the Gemini Prompts page
 // lists them. Reconciliation has none: it asks a decision model questions whose wording is part of how the
 // answers are read (reconcilePairs.dart).
-const List<BuiltInGeminiPrompt> builtInGeminiPrompts = [
-  BuiltInGeminiPrompt(
-    purpose: GeminiPurpose.receipt,
+const List<BuiltInAiPrompt> builtInAiPrompts = [
+  BuiltInAiPrompt(
+    purpose: AiPurpose.receipt,
     text: receiptInstructions,
     titleKey: "gemini-receipt-scan",
     descriptionKey: "gemini-prompt-receipt-description",
   ),
-  BuiltInGeminiPrompt(
-    purpose: GeminiPurpose.statementTemplate,
+  BuiltInAiPrompt(
+    purpose: AiPurpose.statementTemplate,
     text: statementTemplateInstructions,
     titleKey: "gemini-statement-template",
     descriptionKey: "gemini-prompt-statement-template-description",
   ),
-  BuiltInGeminiPrompt(
-    purpose: GeminiPurpose.scanTemplate,
+  BuiltInAiPrompt(
+    purpose: AiPurpose.scanTemplate,
     text: scanTemplateInstructions,
     titleKey: "gemini-scan-template",
     descriptionKey: "gemini-prompt-scan-template-description",
@@ -112,8 +112,8 @@ const List<BuiltInGeminiPrompt> builtInGeminiPrompts = [
 ];
 
 // Returns the built-in prompt for `purpose`, or null for a kind of request without one.
-BuiltInGeminiPrompt? builtInGeminiPrompt(GeminiPurpose purpose) {
-  for (BuiltInGeminiPrompt prompt in builtInGeminiPrompts) {
+BuiltInAiPrompt? builtInAiPrompt(AiPurpose purpose) {
+  for (BuiltInAiPrompt prompt in builtInAiPrompts) {
     if (prompt.purpose == purpose) return prompt;
   }
   return null;
@@ -130,36 +130,36 @@ Map<String, String> _customPrompts([Map<String, dynamic>? settings]) {
 }
 
 // Returns the user's own prompt for `purpose`, or null when the built-in prompt applies.
-String? customGeminiPrompt(GeminiPurpose purpose,
+String? customAiPrompt(AiPurpose purpose,
         [Map<String, dynamic>? settings]) =>
     _customPrompts(settings)[purpose.name];
 
-bool isGeminiPromptCustom(GeminiPurpose purpose,
+bool isAiPromptCustom(AiPurpose purpose,
         [Map<String, dynamic>? settings]) =>
-    builtInGeminiPrompt(purpose) != null &&
-    customGeminiPrompt(purpose, settings) != null;
+    builtInAiPrompt(purpose) != null &&
+    customAiPrompt(purpose, settings) != null;
 
 // Returns the system prompt that requests of this kind send: the user's own when there is one,
 // otherwise the built-in prompt.
-String geminiPrompt(GeminiPurpose purpose, [Map<String, dynamic>? settings]) {
-  BuiltInGeminiPrompt? builtIn = builtInGeminiPrompt(purpose);
+String aiPrompt(AiPurpose purpose, [Map<String, dynamic>? settings]) {
+  BuiltInAiPrompt? builtIn = builtInAiPrompt(purpose);
   if (builtIn == null) {
     throw ArgumentError("No built-in Gemini prompt for " + purpose.name);
   }
-  return customGeminiPrompt(purpose, settings) ?? builtIn.text;
+  return customAiPrompt(purpose, settings) ?? builtIn.text;
 }
 
 // Whether `text` would be saved as the user's own prompt: it is not empty and differs from the
 // built-in prompt beyond the whitespace at its ends.
-bool differsFromBuiltInPrompt(GeminiPurpose purpose, String text) {
+bool differsFromBuiltInPrompt(AiPurpose purpose, String text) {
   String trimmed = text.trim();
   return trimmed.isNotEmpty &&
-      trimmed != builtInGeminiPrompt(purpose)?.text.trim();
+      trimmed != builtInAiPrompt(purpose)?.text.trim();
 }
 
 // Saves `prompt` as the user's own prompt for `purpose`. A null or empty prompt, or one that matches
 // the built-in prompt, removes the user's own, so the built-in prompt applies again.
-Future<void> setGeminiPrompt(GeminiPurpose purpose, String? prompt) async {
+Future<void> setAiPrompt(AiPurpose purpose, String? prompt) async {
   Map<String, String> prompts = _customPrompts();
   if (prompt != null && differsFromBuiltInPrompt(purpose, prompt)) {
     prompts[purpose.name] = prompt.trim();
@@ -170,5 +170,5 @@ Future<void> setGeminiPrompt(GeminiPurpose purpose, String? prompt) async {
       updateGlobalState: false);
 }
 
-Future<void> resetGeminiPrompt(GeminiPurpose purpose) =>
-    setGeminiPrompt(purpose, null);
+Future<void> resetAiPrompt(AiPurpose purpose) =>
+    setAiPrompt(purpose, null);

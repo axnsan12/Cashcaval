@@ -10,9 +10,9 @@ import 'package:budget/pages/receiptReviewPage.dart';
 import 'package:budget/struct/attachmentCompression.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
-import 'package:budget/struct/gemini/geminiSettings.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
+import 'package:budget/struct/ai/aiSettings.dart';
 import 'package:budget/struct/logging.dart';
 import 'package:budget/struct/receiptPhotoUpload.dart';
 import 'package:budget/struct/receiptPhotos.dart';
@@ -724,7 +724,7 @@ void main() {
     Uint8List photo = img.encodeJpg(img.Image(width: 30, height: 60));
     keptReceiptPhotos = ReceiptPhotoSet(files: const [], photos: [
       for (int i = 1; i <= 3; i++)
-        GeminiAttachment(
+        AiAttachment(
             name: "receipt-$i.jpg", mimeType: "image/jpeg", bytes: photo),
     ]);
     await pumpAndOpen(tester, (context) async {
@@ -752,7 +752,7 @@ void main() {
       await loadAppFonts();
       await seed(tester);
       keptReceiptPhotos = ReceiptPhotoSet(files: const [], photos: [
-        GeminiAttachment(
+        AiAttachment(
           name: "receipt-1.jpg",
           mimeType: "image/jpeg",
           bytes: img.encodeJpg(img.Image(width: 30, height: 60)),

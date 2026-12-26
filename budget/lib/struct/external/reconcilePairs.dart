@@ -1,8 +1,8 @@
 import 'dart:math';
 
-import 'package:budget/struct/external/geminiReconcile.dart';
+import 'package:budget/struct/external/aiReconcile.dart';
 import 'package:budget/struct/external/matching.dart' show exactFarDays;
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 
 // Which rows of a reconciliation can belong together (docs/features/external-accounts.md §7.8,
 // "Suggestions for unmatched rows"). The device finds every combination whose amounts and dates fit.
@@ -143,7 +143,7 @@ const String reconcileHiddenContext =
 
 // Returns the question about `candidate`. The wording decides how sure Gemini is, so reconcileCertainty
 // holds for these words only.
-GeminiQuestion reconcileQuestion(String id, ReconcileCandidate candidate, ReconcileHiding? hiding) {
+AiQuestion reconcileQuestion(String id, ReconcileCandidate candidate, ReconcileHiding? hiding) {
   String quoted(ReconcileRow row) {
     String text = reconcileText(row.text, hiding).replaceAll('"', "'");
     return '"${text.isEmpty ? "(no title)" : text}"';
@@ -153,7 +153,7 @@ GeminiQuestion reconcileQuestion(String id, ReconcileCandidate candidate, Reconc
   switch (candidate.kind) {
     case ReconcileKind.link:
     case ReconcileKind.wrongAccount:
-      return GeminiQuestion(
+      return AiQuestion(
         id: id,
         text: "The bank printed ${texts[0]}. The user's title is ${texts[1]}. Can both be the same payment?",
         yes: "The title names the person or their nickname, the shop, or something this shop or service sells",
@@ -161,7 +161,7 @@ GeminiQuestion reconcileQuestion(String id, ReconcileCandidate candidate, Reconc
       );
     case ReconcileKind.group:
       String banks = texts.sublist(0, texts.length - 1).join(" and ");
-      return GeminiQuestion(
+      return AiQuestion(
         id: id,
         text: "The bank printed $banks, which together have the amount of the entry that the user titled "
             "${texts.last}. Can the title stand for all of them?",
@@ -169,7 +169,7 @@ GeminiQuestion reconcileQuestion(String id, ReconcileCandidate candidate, Reconc
         no: "The title fits none of the bank rows",
       );
     case ReconcileKind.duplicate:
-      return GeminiQuestion(
+      return AiQuestion(
         id: id,
         text: "Two titles that the user typed: ${texts[0]} and ${texts[1]}. Can both name the same payment?",
         yes: "Both titles fit one purchase or one person, in the same or in other words",

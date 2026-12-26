@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:budget/struct/attachmentCompression.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -272,8 +272,8 @@ void main() {
   group('receipt photos', () {
     PickedReceiptFile picked(String name, Uint8List bytes) =>
         PickedReceiptFile(name: name, bytes: bytes);
-    GeminiAttachment sent(String name, Uint8List bytes, String mime) =>
-        GeminiAttachment(name: name, mimeType: mime, bytes: bytes);
+    AiAttachment sent(String name, Uint8List bytes, String mime) =>
+        AiAttachment(name: name, mimeType: mime, bytes: bytes);
 
     test('compressed, photos start again from the picked file; a PDF goes up as it is',
         () async {

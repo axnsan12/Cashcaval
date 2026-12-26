@@ -6,10 +6,10 @@ import 'package:budget/struct/external/pdfText.dart';
 import 'package:budget/struct/external/statementTemplateChecks.dart';
 import 'package:budget/struct/external/statementTextTemplate.dart';
 import 'package:budget/struct/external/statementTotals.dart';
-import 'package:budget/struct/gemini/digitMask.dart';
-import 'package:budget/struct/gemini/geminiPrompts.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
-import 'package:budget/struct/gemini/schemaValidator.dart';
+import 'package:budget/struct/ai/digitMask.dart';
+import 'package:budget/struct/ai/aiPrompts.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
+import 'package:budget/struct/ai/schemaValidator.dart';
 
 // Asking Gemini for a statement template, and deciding whether to trust its answer
 // (docs/features/external-accounts.md §7.8, "Statement templates"). The session holds one
@@ -265,7 +265,7 @@ class StatementTemplateSession {
 
   // Returns the request for the next round, with the built-in or the user's prompt. With
   // `mask`, the digits of the statement's lines are masked.
-  GeminiRequest buildRequest({
+  AiRequest buildRequest({
     required String model,
     bool mask = true,
     String? instructions,
@@ -285,10 +285,10 @@ class StatementTemplateSession {
       data.add("What was wrong with it\n${_repairReport(attempts.last, mask)}");
       labels.addAll(["Previous template", "What was wrong"]);
     }
-    return GeminiRequest(
-      purpose: GeminiPurpose.statementTemplate,
+    return AiRequest(
+      purpose: AiPurpose.statementTemplate,
       instructions:
-          instructions ?? geminiPrompt(GeminiPurpose.statementTemplate),
+          instructions ?? aiPrompt(AiPurpose.statementTemplate),
       data: data,
       dataLabels: labels,
       responseSchema: statementTemplateResponseSchema(),

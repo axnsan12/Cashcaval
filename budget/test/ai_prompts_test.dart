@@ -1,15 +1,15 @@
 import 'dart:typed_data';
 
-import 'package:budget/pages/geminiPromptsPage.dart';
-import 'package:budget/pages/geminiSettingsPage.dart';
+import 'package:budget/pages/aiPromptsPage.dart';
+import 'package:budget/pages/aiSettingsPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiPrompts.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiPrompts.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/widgets/askGeminiSheet.dart';
+import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/saveBottomButton.dart';
 import 'package:budget/widgets/settingsContainers.dart';
@@ -37,10 +37,10 @@ class MemorySecretStore implements SecretStore {
   Future<void> write(String key, String? value) async {}
 }
 
-GeminiRequest receiptRequest() => buildReceiptRequest(
+AiRequest receiptRequest() => buildReceiptRequest(
       dayFirst: true,
       [
-        GeminiAttachment(
+        AiAttachment(
           name: "receipt-1.jpg",
           mimeType: "image/jpeg",
           bytes: Uint8List.fromList([1, 2, 3]),
@@ -55,7 +55,7 @@ Future<void> openReceiptPrompt(WidgetTester tester,
   await pumpAndOpen(
     tester,
     (context) => Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => GeminiPromptPage(purpose: GeminiPurpose.receipt))),
+        builder: (_) => AiPromptPage(purpose: AiPurpose.receipt))),
     textScale: textScale,
   );
 }
@@ -96,15 +96,15 @@ void main() {
   group('Prompt lookup', () {
     test('returns the built-in prompt when the user has none', () {
       expect(appStateSettings[geminiPromptsSetting], isEmpty);
-      expect(geminiPrompt(GeminiPurpose.receipt), receiptInstructions);
-      expect(isGeminiPromptCustom(GeminiPurpose.receipt), isFalse);
-      expect(customGeminiPrompt(GeminiPurpose.receipt), isNull);
+      expect(aiPrompt(AiPurpose.receipt), receiptInstructions);
+      expect(isAiPromptCustom(AiPurpose.receipt), isFalse);
+      expect(customAiPrompt(AiPurpose.receipt), isNull);
     });
 
     test('returns the user\'s own prompt once saved, trimmed', () async {
-      await setGeminiPrompt(GeminiPurpose.receipt, "  " + customPrompt + "\n");
-      expect(geminiPrompt(GeminiPurpose.receipt), customPrompt);
-      expect(isGeminiPromptCustom(GeminiPurpose.receipt), isTrue);
+      await setAiPrompt(AiPurpose.receipt, "  " + customPrompt + "\n");
+      expect(aiPrompt(AiPurpose.receipt), customPrompt);
+      expect(isAiPromptCustom(AiPurpose.receipt), isTrue);
       expect(appStateSettings[geminiPromptsSetting], {"receipt": customPrompt});
     });
 
@@ -112,41 +112,41 @@ void main() {
       Map<String, dynamic> settings = {
         geminiPromptsSetting: {"receipt": customPrompt},
       };
-      expect(geminiPrompt(GeminiPurpose.receipt, settings), customPrompt);
-      expect(geminiPrompt(GeminiPurpose.receipt, {}), receiptInstructions);
+      expect(aiPrompt(AiPurpose.receipt, settings), customPrompt);
+      expect(aiPrompt(AiPurpose.receipt, {}), receiptInstructions);
       // A blank value counts as no prompt of the user's own.
       expect(
-          geminiPrompt(GeminiPurpose.receipt, {
+          aiPrompt(AiPurpose.receipt, {
             geminiPromptsSetting: {"receipt": "  "},
           }),
           receiptInstructions);
     });
 
     test('reset returns to the built-in prompt', () async {
-      await setGeminiPrompt(GeminiPurpose.receipt, customPrompt);
-      await resetGeminiPrompt(GeminiPurpose.receipt);
-      expect(geminiPrompt(GeminiPurpose.receipt), receiptInstructions);
-      expect(isGeminiPromptCustom(GeminiPurpose.receipt), isFalse);
+      await setAiPrompt(AiPurpose.receipt, customPrompt);
+      await resetAiPrompt(AiPurpose.receipt);
+      expect(aiPrompt(AiPurpose.receipt), receiptInstructions);
+      expect(isAiPromptCustom(AiPurpose.receipt), isFalse);
       expect(appStateSettings[geminiPromptsSetting], isEmpty);
     });
 
     test('an empty prompt or the built-in text saves as no prompt of the user\'s own',
         () async {
-      await setGeminiPrompt(GeminiPurpose.receipt, customPrompt);
-      await setGeminiPrompt(GeminiPurpose.receipt, "   ");
-      expect(isGeminiPromptCustom(GeminiPurpose.receipt), isFalse);
+      await setAiPrompt(AiPurpose.receipt, customPrompt);
+      await setAiPrompt(AiPurpose.receipt, "   ");
+      expect(isAiPromptCustom(AiPurpose.receipt), isFalse);
 
-      await setGeminiPrompt(GeminiPurpose.receipt, customPrompt);
-      await setGeminiPrompt(
-          GeminiPurpose.receipt, "\n" + receiptInstructions.trim() + "  ");
-      expect(isGeminiPromptCustom(GeminiPurpose.receipt), isFalse);
-      expect(geminiPrompt(GeminiPurpose.receipt), receiptInstructions);
+      await setAiPrompt(AiPurpose.receipt, customPrompt);
+      await setAiPrompt(
+          AiPurpose.receipt, "\n" + receiptInstructions.trim() + "  ");
+      expect(isAiPromptCustom(AiPurpose.receipt), isFalse);
+      expect(aiPrompt(AiPurpose.receipt), receiptInstructions);
     });
 
     test('the receipt request sends the prompt the lookup returns', () async {
       expect(receiptRequest().instructions, receiptInstructions);
-      await setGeminiPrompt(GeminiPurpose.receipt, customPrompt);
-      GeminiRequest request = receiptRequest();
+      await setAiPrompt(AiPurpose.receipt, customPrompt);
+      AiRequest request = receiptRequest();
       expect(request.instructions, customPrompt);
       Map<String, Object?> body = GeminiClient.encodeBody(request);
       expect((body["systemInstruction"] as Map)["parts"][0]["text"],
@@ -155,23 +155,23 @@ void main() {
 
     test('every built-in prompt has its own kind of request, name and description',
         () {
-      Set<GeminiPurpose> purposes = {
-        for (BuiltInGeminiPrompt prompt in builtInGeminiPrompts) prompt.purpose
+      Set<AiPurpose> purposes = {
+        for (BuiltInAiPrompt prompt in builtInAiPrompts) prompt.purpose
       };
-      expect(purposes.length, builtInGeminiPrompts.length);
-      for (BuiltInGeminiPrompt prompt in builtInGeminiPrompts) {
+      expect(purposes.length, builtInAiPrompts.length);
+      for (BuiltInAiPrompt prompt in builtInAiPrompts) {
         expect(prompt.text.trim(), isNotEmpty);
-        expect(builtInGeminiPrompt(prompt.purpose), same(prompt));
+        expect(builtInAiPrompt(prompt.purpose), same(prompt));
       }
     });
 
     test('a kind of request without a built-in prompt has no prompt to look up',
         () {
-      Iterable<GeminiPurpose> without = GeminiPurpose.values.where(
-          (purpose) => !builtInGeminiPrompts.any((prompt) => prompt.purpose == purpose));
-      for (GeminiPurpose purpose in without) {
-        expect(builtInGeminiPrompt(purpose), isNull);
-        expect(() => geminiPrompt(purpose), throwsArgumentError);
+      Iterable<AiPurpose> without = AiPurpose.values.where(
+          (purpose) => !builtInAiPrompts.any((prompt) => prompt.purpose == purpose));
+      for (AiPurpose purpose in without) {
+        expect(builtInAiPrompt(purpose), isNull);
+        expect(() => aiPrompt(purpose), throwsArgumentError);
       }
     });
 
@@ -192,7 +192,7 @@ void main() {
     testWidgets('lists each prompt with its name, description and source',
         (tester) async {
       phoneScreen(tester, width: 360);
-      await pumpExternalApp(tester, GeminiPromptsPage());
+      await pumpExternalApp(tester, AiPromptsPage());
       expect(find.text("Prompts"), findsWidgets);
       expect(
           find.text("Reads the shop, date, lines and amounts from receipt "
@@ -203,12 +203,12 @@ void main() {
 
     testWidgets('shows a prompt of the user\'s own as theirs', (tester) async {
       phoneScreen(tester, width: 360);
-      await setGeminiPrompt(GeminiPurpose.receipt, customPrompt);
-      await pumpExternalApp(tester, GeminiPromptsPage());
+      await setAiPrompt(AiPurpose.receipt, customPrompt);
+      await pumpExternalApp(tester, AiPromptsPage());
       expect(find.textContaining("Your own prompt"), findsOneWidget);
       // The other built-in prompts are left as they are.
       expect(find.textContaining("Built-in prompt"),
-          findsNWidgets(builtInGeminiPrompts.length - 1));
+          findsNWidgets(builtInAiPrompts.length - 1));
       expect(
         find.descendant(
           of: find.ancestor(
@@ -239,13 +239,13 @@ void main() {
       await tester.tap(saveButton);
       await settle(tester);
 
-      expect(find.byType(GeminiPromptPage), findsNothing);
-      expect(geminiPrompt(GeminiPurpose.receipt), customPrompt);
+      expect(find.byType(AiPromptPage), findsNothing);
+      expect(aiPrompt(AiPurpose.receipt), customPrompt);
     });
 
     testWidgets('an emptied prompt saves as the built-in one', (tester) async {
       phoneScreen(tester, width: 360);
-      await setGeminiPrompt(GeminiPurpose.receipt, customPrompt);
+      await setAiPrompt(AiPurpose.receipt, customPrompt);
       await openReceiptPrompt(tester);
       expect(promptField(tester).text, customPrompt);
       await tester.enterText(
@@ -256,13 +256,13 @@ void main() {
       await tester.pump();
       await tester.tap(saveButton);
       await settle(tester);
-      expect(isGeminiPromptCustom(GeminiPurpose.receipt), isFalse);
+      expect(isAiPromptCustom(AiPurpose.receipt), isFalse);
     });
 
     testWidgets('Reset to Built-in asks first, then restores the built-in prompt',
         (tester) async {
       phoneScreen(tester, width: 360);
-      await setGeminiPrompt(GeminiPurpose.receipt, customPrompt);
+      await setAiPrompt(AiPurpose.receipt, customPrompt);
       await openReceiptPrompt(tester);
       expect(resetDisabled(tester), isFalse);
 
@@ -271,13 +271,13 @@ void main() {
       expect(find.text("Reset this prompt?"), findsOneWidget);
       await tester.tap(find.text("Cancel"));
       await settle(tester);
-      expect(geminiPrompt(GeminiPurpose.receipt), customPrompt);
+      expect(aiPrompt(AiPurpose.receipt), customPrompt);
 
       await tester.tap(find.byKey(const ValueKey("gemini-prompt-reset")));
       await settle(tester);
       await tester.tap(find.text("Reset"));
       await settle(tester);
-      expect(isGeminiPromptCustom(GeminiPurpose.receipt), isFalse);
+      expect(isAiPromptCustom(AiPurpose.receipt), isFalse);
       expect(promptField(tester).text, receiptInstructions);
       expect(resetDisabled(tester), isTrue);
       expect(saveDisabled(tester), isTrue);
@@ -297,19 +297,19 @@ void main() {
       expect(find.text("Discard Changes?"), findsOneWidget);
       await tester.tap(find.text("Discard"));
       await settle(tester);
-      expect(find.byType(GeminiPromptPage), findsNothing);
-      expect(isGeminiPromptCustom(GeminiPurpose.receipt), isFalse);
+      expect(find.byType(AiPromptPage), findsNothing);
+      expect(isAiPromptCustom(AiPurpose.receipt), isFalse);
     });
 
     for (double scale in [1.0, 1.3]) {
       testWidgets('the list fits a 360 dp phone at text scale $scale',
           (tester) async {
         phoneScreen(tester, width: 360, height: 800);
-        await setGeminiPrompt(GeminiPurpose.receipt, customPrompt);
-        await pumpExternalApp(tester, GeminiPromptsPage(), textScale: scale);
+        await setAiPrompt(AiPurpose.receipt, customPrompt);
+        await pumpExternalApp(tester, AiPromptsPage(), textScale: scale);
         expect(tester.takeException(), isNull);
         Rect row = tester.getRect(
-            find.byKey(ValueKey("gemini-prompt-" + GeminiPurpose.receipt.name)));
+            find.byKey(ValueKey("gemini-prompt-" + AiPurpose.receipt.name)));
         expect(row.left, greaterThanOrEqualTo(0));
         expect(row.right, lessThanOrEqualTo(360));
         Rect description = tester.getRect(find.textContaining("Your own prompt"));
@@ -354,20 +354,20 @@ void main() {
         (tester) async {
       phoneScreen(tester, width: 360);
       await pumpExternalApp(
-          tester, Scaffold(body: SingleChildScrollView(child: GeminiSettings())));
+          tester, Scaffold(body: SingleChildScrollView(child: AiSettings())));
       expect(find.text("What Cashcaval tells Gemini for each kind of request"),
           findsOneWidget);
 
-      await setGeminiPrompt(GeminiPurpose.receipt, customPrompt);
+      await setAiPrompt(AiPurpose.receipt, customPrompt);
       await pumpExternalApp(
-          tester, Scaffold(body: SingleChildScrollView(child: GeminiSettings())));
+          tester, Scaffold(body: SingleChildScrollView(child: AiSettings())));
       expect(find.text("Your own: Receipt Scan"), findsOneWidget);
 
       await tester.tap(find.descendant(
           of: find.byKey(const ValueKey("gemini-prompts-row")),
           matching: find.byType(SettingsContainer)));
       await settle(tester);
-      expect(find.byType(GeminiPromptsPage), findsOneWidget);
+      expect(find.byType(AiPromptsPage), findsOneWidget);
     });
 
     testWidgets('the Ask Gemini sheet names a prompt of the user\'s own',
@@ -376,17 +376,17 @@ void main() {
       await pumpExternalApp(
           tester,
           Scaffold(
-              body: GeminiSendList(
+              body: AiSendList(
                   request: receiptRequest(),
                   instructionsSummary: receiptSummary)));
       expect(find.text("Cashcaval's instructions"), findsOneWidget);
       expect(find.text(receiptSummary), findsOneWidget);
 
-      await setGeminiPrompt(GeminiPurpose.receipt, customPrompt);
+      await setAiPrompt(AiPurpose.receipt, customPrompt);
       await pumpExternalApp(
           tester,
           Scaffold(
-              body: GeminiSendList(
+              body: AiSendList(
                   request: receiptRequest(),
                   instructionsSummary: receiptSummary)));
       expect(find.text("Your instructions"), findsOneWidget);

@@ -1,11 +1,11 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/databaseGlobal.dart' as global;
-import 'package:budget/struct/external/geminiReconcile.dart';
-import 'package:budget/struct/external/geminiReconcileDiagnostics.dart';
-import 'package:budget/struct/external/geminiSuggestionStore.dart';
+import 'package:budget/struct/external/aiReconcile.dart';
+import 'package:budget/struct/external/aiReconcileDiagnostics.dart';
+import 'package:budget/struct/external/aiSuggestionStore.dart';
 import 'package:budget/struct/external/reconcilePairs.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -185,21 +185,21 @@ void main() {
 
     setUp(() {
       storage = MemorySuggestionStorage();
-      geminiSuggestionStore = GeminiSuggestionStore(storage: storage);
+      aiSuggestionStore = AiSuggestionStore(storage: storage);
       reconcileAttempts = ReconcileAttempts();
     });
     tearDown(() {
-      geminiSuggestionStore = GeminiSuggestionStore();
+      aiSuggestionStore = AiSuggestionStore();
       reconcileAttempts = ReconcileAttempts();
     });
 
     // Stores a suggestion, a run and an attempt for an account, as a request leaves them.
     Future<void> asked(String accountPk) async {
       DateTime now = DateTime.now();
-      await geminiSuggestionStore.replacePending(
+      await aiSuggestionStore.replacePending(
         accountPk,
         [
-          GeminiSuggestion(
+          AiSuggestion(
               kind: ReconcileKind.link,
               accountPk: accountPk,
               certainty: 0.9,
@@ -219,8 +219,8 @@ void main() {
       reconcileAttempts.record(
         accountPk,
         ReconcileAttempt(
-          request: const GeminiRequest(
-              purpose: GeminiPurpose.reconcile, instructions: "", data: [], model: "m"),
+          request: const AiRequest(
+              purpose: AiPurpose.reconcile, instructions: "", data: [], model: "m"),
           bankRows: 1,
           cashcavalRows: 0,
           otherRows: 0,
@@ -245,11 +245,11 @@ void main() {
       await asked(unlinked);
       await asked(kept);
       await dao.unlinkAccount(unlinked);
-      expect(await geminiSuggestionStore.pending(unlinked), isEmpty);
-      expect(await geminiSuggestionStore.runOf(unlinked), isNull);
+      expect(await aiSuggestionStore.pending(unlinked), isEmpty);
+      expect(await aiSuggestionStore.runOf(unlinked), isNull);
       expect(reconcileAttempts.of(unlinked), isNull);
       expect(storage.json, isNot(contains(unlinked)));
-      expect(await geminiSuggestionStore.pending(kept), hasLength(1));
+      expect(await aiSuggestionStore.pending(kept), hasLength(1));
       expect(reconcileAttempts.of(kept), isNotNull);
     });
 
@@ -267,7 +267,7 @@ void main() {
       String accountPk = (await card()).externalAccountPk;
       await asked(accountPk);
       readOnly.json = storage.json;
-      geminiSuggestionStore = GeminiSuggestionStore(storage: readOnly);
+      aiSuggestionStore = AiSuggestionStore(storage: readOnly);
       await dao.unlinkAccount(accountPk);
       expect(await dao.getAccount(accountPk), isNull);
       expect(readOnly.writes, 1);

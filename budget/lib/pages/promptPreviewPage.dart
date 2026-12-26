@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/bottomButtonBar.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -13,7 +13,7 @@ import 'package:flutter/material.dart';
 
 // Returns the colour of secondary text on the Gemini screens: the text colour at 70 %, which stays
 // readable on their cards in both themes.
-Color geminiSecondaryText(BuildContext context) =>
+Color aiSecondaryText(BuildContext context) =>
     getColor(context, "black").withValues(alpha: 0.7);
 
 // Returns a file size as people read it: "980 B", "412 KB", "1.2 MB". A no-break space keeps the
@@ -27,7 +27,7 @@ String formatByteSize(int bytes) {
 }
 
 // Returns an attachment's description: its type, its size as sent and, for an image, its pixel size.
-String attachmentDescription(GeminiAttachment attachment) {
+String attachmentDescription(AiAttachment attachment) {
   List<String> parts = [attachment.mimeType];
   if (attachment.width != null && attachment.height != null) {
     parts.add(attachment.width.toString() +
@@ -39,16 +39,16 @@ String attachmentDescription(GeminiAttachment attachment) {
   return parts.join(" · ");
 }
 
-String geminiImageCount(int count) => count == 1
+String aiImageCount(int count) => count == 1
     ? "gemini-image-one".tr()
     : "gemini-images".tr(args: [count.toString()]);
 
-String geminiFileCount(int count) => count == 1
+String aiFileCount(int count) => count == 1
     ? "gemini-file-one".tr()
     : "gemini-files".tr(args: [count.toString()]);
 
-String _modelLine(GeminiRequest request) =>
-    request.modelKind == GeminiModelKind.decision
+String _modelLine(AiRequest request) =>
+    request.modelKind == AiModelKind.decision
         ? "gemini-decision-model-line".tr(args: [request.model])
         : "gemini-model-line".tr(args: [
             request.model,
@@ -67,9 +67,9 @@ class _QuestionGroup {
   String get sent => texts.join("\n\n");
 }
 
-List<_QuestionGroup> _questionGroups(List<GeminiQuestion> questions) {
+List<_QuestionGroup> _questionGroups(List<AiQuestion> questions) {
   Map<(String, String), _QuestionGroup> groups = {};
-  for (GeminiQuestion question in questions) {
+  for (AiQuestion question in questions) {
     (groups[(question.yes, question.no)] ??= _QuestionGroup(question.yes, question.no))
         .texts
         .add(question.text);
@@ -81,7 +81,7 @@ String _prettySchema(Map<String, Object?> schema) =>
     JsonEncoder.withIndent("  ").convert(schema);
 
 // Returns the whole request as plain text, for Copy Text.
-String promptPreviewText(GeminiRequest request) {
+String promptPreviewText(AiRequest request) {
   StringBuffer text = StringBuffer();
   text.writeln(_modelLine(request));
   text.writeln();
@@ -112,7 +112,7 @@ String promptPreviewText(GeminiRequest request) {
   if (request.data.isEmpty) text.writeln();
   text.writeln("gemini-attachments".tr());
   if (request.attachments.isEmpty) text.writeln("gemini-none".tr());
-  for (GeminiAttachment attachment in request.attachments) {
+  for (AiAttachment attachment in request.attachments) {
     text.writeln(attachment.name + " · " + attachmentDescription(attachment));
   }
   text.writeln();
@@ -125,11 +125,11 @@ String promptPreviewText(GeminiRequest request) {
 
 // The exact request a Gemini call sends: Instructions, Data, Attachments and the response format. For a
 // decision model, Instructions and Questions.
-// It renders the same GeminiRequest object that GeminiClient encodes.
+// It renders the same AiRequest object that GeminiClient encodes.
 class PromptPreviewPage extends StatelessWidget {
   const PromptPreviewPage({required this.request, this.sendLabel, super.key});
 
-  final GeminiRequest request;
+  final AiRequest request;
   // The send button's label when the page opens from the Ask Gemini sheet. The page then pops true
   // when the user presses it. Without a label the page only shows the request.
   final String? sendLabel;
@@ -174,15 +174,15 @@ class PromptPreviewPage extends StatelessWidget {
 class PromptPreviewContent extends StatelessWidget {
   const PromptPreviewContent({required this.request, super.key});
 
-  final GeminiRequest request;
+  final AiRequest request;
 
   @override
   Widget build(BuildContext context) {
     int imageCount = request.attachments.where((a) => a.isImage).length;
     int fileCount = request.attachments.length - imageCount;
     List<String> attachmentCounts = [
-      if (imageCount > 0) geminiImageCount(imageCount),
-      if (fileCount > 0) geminiFileCount(fileCount),
+      if (imageCount > 0) aiImageCount(imageCount),
+      if (fileCount > 0) aiFileCount(fileCount),
     ];
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
@@ -193,7 +193,7 @@ class PromptPreviewContent extends StatelessWidget {
             text: _modelLine(request),
             fontSize: 14,
             maxLines: 3,
-            textColor: geminiSecondaryText(context),
+            textColor: aiSecondaryText(context),
           ),
           _SectionHeader(
             title: "gemini-instructions".tr(),
@@ -218,7 +218,7 @@ class PromptPreviewContent extends StatelessWidget {
                     text: answer.$1,
                     fontSize: 13,
                     maxLines: 3,
-                    textColor: geminiSecondaryText(context),
+                    textColor: aiSecondaryText(context),
                   ),
                 ),
                 PromptSentText(text: answer.$2),
@@ -244,7 +244,7 @@ class PromptPreviewContent extends StatelessWidget {
                     text: request.dataLabel(i)!,
                     fontSize: 13,
                     maxLines: 3,
-                    textColor: geminiSecondaryText(context),
+                    textColor: aiSecondaryText(context),
                   ),
                 ),
               PromptSentText(text: request.data[i]),
@@ -256,7 +256,7 @@ class PromptPreviewContent extends StatelessWidget {
                   ? "gemini-none".tr()
                   : attachmentCounts.join(", "),
             ),
-            for (GeminiAttachment attachment in request.attachments)
+            for (AiAttachment attachment in request.attachments)
               PromptPreviewAttachmentRow(attachment: attachment),
             _SectionHeader(
               title: "gemini-response-format".tr(),
@@ -297,7 +297,7 @@ class _SectionHeader extends StatelessWidget {
           TextFont(
             text: note,
             fontSize: 13,
-            textColor: geminiSecondaryText(context),
+            textColor: aiSecondaryText(context),
           ),
         ],
       ),
@@ -337,7 +337,7 @@ class PromptSentText extends StatelessWidget {
 class PromptPreviewAttachmentRow extends StatelessWidget {
   const PromptPreviewAttachmentRow({required this.attachment, super.key});
 
-  final GeminiAttachment attachment;
+  final AiAttachment attachment;
 
   @override
   Widget build(BuildContext context) {
@@ -375,7 +375,7 @@ class PromptPreviewAttachmentRow extends StatelessWidget {
                   text: attachmentDescription(attachment),
                   fontSize: 13,
                   maxLines: 3,
-                  textColor: geminiSecondaryText(context),
+                  textColor: aiSecondaryText(context),
                 ),
               ],
             ),

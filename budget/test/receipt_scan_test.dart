@@ -2,9 +2,9 @@ import 'dart:typed_data';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiPrompts.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiPrompts.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/receiptScan.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -91,21 +91,21 @@ void main() {
     });
 
     test('shares category names only when asked, and sends what the preview shows', () {
-      GeminiAttachment photo = GeminiAttachment(
+      AiAttachment photo = AiAttachment(
           name: "receipt-1.jpg",
           mimeType: "image/jpeg",
           bytes: Uint8List.fromList([1, 2, 3]));
-      GeminiRequest without =
+      AiRequest without =
           buildReceiptRequest([photo], model: "gemini-flash-latest", dayFirst: true);
-      expect(without.purpose, GeminiPurpose.receipt);
+      expect(without.purpose, AiPurpose.receipt);
       expect(without.dataLabels, ["Today's date"]);
       expect(without.data, [receiptTodayDataPart(DateTime.now(), dayFirst: true)]);
       expect(without.responseSchema, receiptResponseSchema());
-      Map lineProps(GeminiRequest r) =>
+      Map lineProps(AiRequest r) =>
           ((r.responseSchema!["properties"] as Map)["lines"] as Map)["items"]["properties"];
       expect((lineProps(without)["category"] as Map).containsKey("enum"), isFalse);
 
-      GeminiRequest shared = buildReceiptRequest([photo],
+      AiRequest shared = buildReceiptRequest([photo],
           categories: keys,
           model: "gemini-flash-latest",
           dayFirst: true,
@@ -850,7 +850,7 @@ void main() {
       Uint8List original = img.encodeJpg(photo);
       expect(String.fromCharCodes(original).contains("PhoneMaker"), isTrue);
 
-      GeminiAttachment prepared = prepareReceiptImage(original, name: "receipt-1.jpg");
+      AiAttachment prepared = prepareReceiptImage(original, name: "receipt-1.jpg");
       expect(prepared.mimeType, "image/jpeg");
       // Orientation 6 means the camera was turned, so the upright photo is taller than wide.
       expect(prepared.width, inInclusiveRange(1066, 1067));
@@ -863,14 +863,14 @@ void main() {
 
     test('keeps a small photo at its size, refuses bytes that are not an image, and sends a PDF as it is', () async {
       img.Image photo = img.Image(width: 800, height: 1200);
-      GeminiAttachment small =
+      AiAttachment small =
           prepareReceiptImage(img.encodePng(photo), name: "receipt-1.jpg");
       expect([small.width, small.height], [800, 1200]);
       expect(() => prepareReceiptImage(Uint8List.fromList([1, 2, 3]), name: "x"),
           throwsA(isA<ReceiptPhotoException>()));
 
       Uint8List pdf = Uint8List.fromList("%PDF-1.7 receipt".codeUnits);
-      List<GeminiAttachment> files = await prepareReceiptFiles(
+      List<AiAttachment> files = await prepareReceiptFiles(
           [PickedReceiptFile(name: "e-receipt.PDF", bytes: pdf)]);
       expect(files.single.name, "receipt-1.pdf");
       expect(files.single.mimeType, "application/pdf");

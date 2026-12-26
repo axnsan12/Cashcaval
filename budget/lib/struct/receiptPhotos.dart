@@ -2,7 +2,7 @@ import 'dart:math';
 
 import 'package:budget/struct/attachmentCompression.dart';
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/photoPixels.dart';
 import 'package:budget/struct/platformPhotoDecoder.dart';
 import 'package:file_picker/file_picker.dart';
@@ -65,7 +65,7 @@ class ReceiptPhotoSet {
   });
 
   final List<PickedReceiptFile> files;
-  final List<GeminiAttachment> photos;
+  final List<AiAttachment> photos;
   // The attachment link of each file, in the same order, when the files were read from a transaction's
   // attachments. Empty for new photos.
   final List<String> links;
@@ -163,7 +163,7 @@ Future<List<PickedReceiptFile>> Function(ReceiptPhotoSource source)
 // Prepares one photo for Gemini: turned upright by its EXIF orientation, scaled so its long side is
 // at most receiptPhotoMaxSide, and encoded again as a JPEG without the EXIF block, so the location and
 // the device stay on the phone. Throws a ReceiptPhotoException when the bytes are not an image.
-GeminiAttachment prepareReceiptImage(Uint8List bytes, {required String name}) {
+AiAttachment prepareReceiptImage(Uint8List bytes, {required String name}) {
   img.Image? decoded;
   try {
     decoded = img.decodeImage(bytes);
@@ -175,7 +175,7 @@ GeminiAttachment prepareReceiptImage(Uint8List bytes, {required String name}) {
 }
 
 // Scales an upright photo and encodes it as the JPEG that is sent.
-GeminiAttachment _receiptJpeg(img.Image upright, {required String name}) {
+AiAttachment _receiptJpeg(img.Image upright, {required String name}) {
   int longSide = max(upright.width, upright.height);
   if (longSide > receiptPhotoMaxSide) {
     upright = upright.width >= upright.height
@@ -187,7 +187,7 @@ GeminiAttachment _receiptJpeg(img.Image upright, {required String name}) {
   }
   upright.exif = img.ExifData();
   Uint8List jpeg = img.encodeJpg(upright, quality: 85);
-  return GeminiAttachment(
+  return AiAttachment(
     name: name,
     mimeType: "image/jpeg",
     bytes: jpeg,
@@ -196,10 +196,10 @@ GeminiAttachment _receiptJpeg(img.Image upright, {required String name}) {
   );
 }
 
-GeminiAttachment _prepareInBackground(Map<String, Object> args) =>
+AiAttachment _prepareInBackground(Map<String, Object> args) =>
     prepareReceiptImage(args["bytes"] as Uint8List, name: args["name"] as String);
 
-GeminiAttachment _preparePixelsInBackground(Map<String, Object> args) {
+AiAttachment _preparePixelsInBackground(Map<String, Object> args) {
   Uint8List rgba = args["rgba"] as Uint8List;
   return _receiptJpeg(
     img.Image.fromBytes(
@@ -213,7 +213,7 @@ GeminiAttachment _preparePixelsInBackground(Map<String, Object> args) {
   );
 }
 
-Future<GeminiAttachment> _prepareImage(Uint8List bytes, String name) async {
+Future<AiAttachment> _prepareImage(Uint8List bytes, String name) async {
   if (!needsPlatformDecoder(bytes)) {
     return await compute(_prepareInBackground, {"bytes": bytes, "name": name});
   }
@@ -229,14 +229,14 @@ Future<GeminiAttachment> _prepareImage(Uint8List bytes, String name) async {
 // Prepares the picked files in order, named receipt-1.jpg, receipt-2.jpg… A PDF is sent as it is.
 // Images are decoded off the main isolate where the platform has one, except AVIF and HEIC photos, which
 // the platform decodes.
-Future<List<GeminiAttachment>> prepareReceiptFiles(
+Future<List<AiAttachment>> prepareReceiptFiles(
     List<PickedReceiptFile> files) async {
-  List<GeminiAttachment> prepared = [];
+  List<AiAttachment> prepared = [];
   for (int i = 0; i < files.length; i++) {
     PickedReceiptFile file = files[i];
     String base = "receipt-${i + 1}";
     if (file.isPdf) {
-      prepared.add(GeminiAttachment(
+      prepared.add(AiAttachment(
           name: base + ".pdf", mimeType: "application/pdf", bytes: file.bytes));
       continue;
     }
@@ -256,13 +256,13 @@ Future<List<GeminiAttachment>> prepareReceiptFiles(
 // a PDF or a photo that can't be compressed, the copy sent to Gemini goes up: scaled to
 // receiptPhotoMaxSide, as JPEG, without EXIF data.
 Future<List<PreparedAttachment>> receiptAttachments(
-  List<GeminiAttachment> photos,
+  List<AiAttachment> photos,
   List<PickedReceiptFile> originals, {
   required bool compress,
 }) async {
   List<PreparedAttachment> files = [];
   for (int i = 0; i < photos.length; i++) {
-    GeminiAttachment photo = photos[i];
+    AiAttachment photo = photos[i];
     if (compress && i < originals.length && !originals[i].isPdf) {
       PreparedAttachment compressed = await prepareAttachment(
           originals[i].bytes,

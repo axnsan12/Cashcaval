@@ -14,7 +14,7 @@ import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/pages/external/cleanSlateSheet.dart' show openSlateOfCorrection;
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/receiptPhotoUpload.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionLinks.dart' show refundItemsDraft;
@@ -211,7 +211,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       LabelHolder(has: (pk) => draftHasLabel(draft, pk), drop: labelGone);
   bool saving = false;
   // Receipt photos that upload to Drive when the composite is saved, their links going in the note.
-  List<GeminiAttachment> receiptPhotos = [];
+  List<AiAttachment> receiptPhotos = [];
   // Whether the day was read from a receipt and the user hasn't set it since. A day that stands out then
   // needs the user's word before the save.
   bool dateFromReceipt = false;

@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 // The kinds of Gemini use. Consent is asked once per kind on each device, before its first request.
-enum GeminiPurpose {
+enum AiPurpose {
   receipt,
   statementTemplate,
   statementRows,
@@ -10,8 +10,8 @@ enum GeminiPurpose {
 }
 
 // A file sent with a request, as it is sent: after any resizing and with its metadata removed.
-class GeminiAttachment {
-  const GeminiAttachment({
+class AiAttachment {
+  const AiAttachment({
     required this.name,
     required this.mimeType,
     required this.bytes,
@@ -36,11 +36,11 @@ const double geminiDefaultTemperature = 1;
 
 // The two kinds of model. A text model writes an answer. A decision model answers yes/no questions with
 // a probability, and writes nothing.
-enum GeminiModelKind { text, decision }
+enum AiModelKind { text, decision }
 
 // A yes/no question for a decision model. The model sees everything but the ID.
-class GeminiQuestion {
-  const GeminiQuestion({
+class AiQuestion {
+  const AiQuestion({
     required this.id,
     required this.text,
     required this.yes,
@@ -58,8 +58,8 @@ class GeminiQuestion {
 // Everything a Gemini call sends. The Ask Gemini sheet, the Prompt Preview page and the send path
 // all take this object, so what the user reviews is what goes out. Only GeminiClient turns it into
 // an HTTP body.
-class GeminiRequest {
-  const GeminiRequest({
+class AiRequest {
+  const AiRequest({
     required this.purpose,
     required this.instructions,
     this.data = const [],
@@ -71,12 +71,12 @@ class GeminiRequest {
     this.questions,
   });
 
-  final GeminiPurpose purpose;
+  final AiPurpose purpose;
   // The system instruction. For a decision model, what the questions are about.
   final String instructions;
   // The text parts, each sent as it is: sample rows, rows to pair, context lines.
   final List<String> data;
-  final List<GeminiAttachment> attachments;
+  final List<AiAttachment> attachments;
   // The JSON schema of the answer. Null for a plain text answer.
   final Map<String, Object?>? responseSchema;
   final String model;
@@ -85,21 +85,21 @@ class GeminiRequest {
   final List<String> dataLabels;
   // The questions for a decision model, which gets them and the instructions alone. Null for a text
   // model.
-  final List<GeminiQuestion>? questions;
+  final List<AiQuestion>? questions;
 
-  GeminiModelKind get modelKind =>
-      questions == null ? GeminiModelKind.text : GeminiModelKind.decision;
+  AiModelKind get modelKind =>
+      questions == null ? AiModelKind.text : AiModelKind.decision;
 
   String? dataLabel(int index) =>
       index < dataLabels.length ? dataLabels[index] : null;
 
-  GeminiRequest copyWith({
+  AiRequest copyWith({
     String? model,
     List<String>? data,
     List<String>? dataLabels,
-    List<GeminiAttachment>? attachments,
+    List<AiAttachment>? attachments,
   }) {
-    return GeminiRequest(
+    return AiRequest(
       purpose: purpose,
       instructions: instructions,
       data: data ?? this.data,

@@ -1,9 +1,10 @@
 import 'dart:convert';
 
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
-import 'package:budget/struct/gemini/geminiSettings.dart';
+import 'package:budget/struct/ai/aiClient.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
+import 'package:budget/struct/ai/aiSettings.dart';
 
 // The models the user can pick from: their order, and the list that Gemini gave for the saved key. The
 // device keeps that list until the key changes (saveGeminiKey). It is stored in SharedPreferences under
@@ -11,15 +12,15 @@ import 'package:budget/struct/gemini/geminiSettings.dart';
 // {"loadedAt": ISO date, "models": [{"id": …, "name": …, "kind": …}]}. A text model has no kind there.
 
 // The model list of the saved key, as Gemini gave it at loadedAt.
-class GeminiModelList {
-  const GeminiModelList({required this.models, required this.loadedAt});
+class AiModelList {
+  const AiModelList({required this.models, required this.loadedAt});
 
-  final List<GeminiModelInfo> models;
+  final List<AiModelInfo> models;
   final DateTime loadedAt;
 
   // Returns the models of one kind.
-  List<GeminiModelInfo> of(GeminiModelKind kind) => [
-        for (GeminiModelInfo model in models)
+  List<AiModelInfo> of(AiModelKind kind) => [
+        for (AiModelInfo model in models)
           if (model.kind == kind) model,
       ];
 }
@@ -47,17 +48,17 @@ int _compareVersions(List<int> a, List<int> b) {
 // Orders models for the model sheet: the default model first, then gemini-<number> from the highest
 // number down, then the others. Models with the same number, and the others, go by ID. Gemini's list
 // has no release dates to sort by. The default model of `kind` is there even when `models` lacks it.
-List<GeminiModelInfo> sortGeminiModels(Iterable<GeminiModelInfo> models,
-    {GeminiModelKind kind = GeminiModelKind.text}) {
+List<AiModelInfo> sortGeminiModels(Iterable<AiModelInfo> models,
+    {AiModelKind kind = AiModelKind.text}) {
   String standard = defaultModelOf(kind);
-  int rank(GeminiModelInfo model) => model.id == standard
+  int rank(AiModelInfo model) => model.id == standard
       ? 0
       : _versionOf(model.id) != null
           ? 1
           : 2;
-  Map<String, GeminiModelInfo> byId = {
-    standard: GeminiModelInfo(id: standard, kind: kind),
-    for (GeminiModelInfo model in models) model.id: model,
+  Map<String, AiModelInfo> byId = {
+    standard: AiModelInfo(id: standard, kind: kind),
+    for (AiModelInfo model in models) model.id: model,
   };
   return byId.values.toList()
     ..sort((a, b) {
@@ -70,22 +71,22 @@ List<GeminiModelInfo> sortGeminiModels(Iterable<GeminiModelInfo> models,
 }
 
 // Returns the list this device keeps, or null when none was loaded for the saved key.
-GeminiModelList? savedGeminiModels() {
+AiModelList? savedGeminiModels() {
   String? stored = sharedPreferences.getString(geminiModelListPreference);
   if (stored == null) return null;
   try {
     Map<String, dynamic> json = jsonDecode(stored);
-    return GeminiModelList(
+    return AiModelList(
       loadedAt: DateTime.parse(json["loadedAt"] as String),
       models: [
         for (Map<String, dynamic> model
             in (json["models"] as List).cast<Map<String, dynamic>>())
-          GeminiModelInfo(
+          AiModelInfo(
             id: model["id"] as String,
             displayName: model["name"] as String?,
-            kind: model["kind"] == GeminiModelKind.decision.name
-                ? GeminiModelKind.decision
-                : GeminiModelKind.text,
+            kind: model["kind"] == AiModelKind.decision.name
+                ? AiModelKind.decision
+                : AiModelKind.text,
           ),
       ],
     );
@@ -95,10 +96,10 @@ GeminiModelList? savedGeminiModels() {
 }
 
 // Asks Gemini for the models the saved key can use and keeps the list on this device. Throws a
-// GeminiException when that fails; the list kept before then stays.
-Future<GeminiModelList> loadGeminiModels({DateTime? now}) async {
+// AiException when that fails; the list kept before then stays.
+Future<AiModelList> loadGeminiModels({DateTime? now}) async {
   String? key = await readGeminiKey();
-  GeminiModelList list = GeminiModelList(
+  AiModelList list = AiModelList(
     models: await geminiClient.listModels(),
     loadedAt: now ?? DateTime.now(),
   );
@@ -109,11 +110,11 @@ Future<GeminiModelList> loadGeminiModels({DateTime? now}) async {
       jsonEncode({
         "loadedAt": list.loadedAt.toIso8601String(),
         "models": [
-          for (GeminiModelInfo model in list.models)
+          for (AiModelInfo model in list.models)
             {
               "id": model.id,
               if (model.displayName != null) "name": model.displayName,
-              if (model.kind != GeminiModelKind.text) "kind": model.kind.name,
+              if (model.kind != AiModelKind.text) "kind": model.kind.name,
             },
         ],
       }),

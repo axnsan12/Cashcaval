@@ -266,7 +266,7 @@ class ScanDiagnosticsRecorder extends ScanTrace {
 
   // Records one step of a Gemini template request: the attempt number, whether it passed the
   // self-check and the disagreements. The data holds no key and no password.
-  void geminiAttempt({
+  void aiAttempt({
     required int attempt,
     required bool passed,
     List<Map<String, Object?>> disagreements = const [],

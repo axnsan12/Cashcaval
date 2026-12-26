@@ -1,5 +1,5 @@
 import 'package:budget/struct/external/printedDates.dart';
-import 'package:budget/struct/gemini/digitMask.dart';
+import 'package:budget/struct/ai/digitMask.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // The dates of a text as banks print them: the order of day and month, the masked dates that go to

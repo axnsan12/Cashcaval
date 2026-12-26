@@ -10,7 +10,7 @@ import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/labels.dart' show LabelHolder;
 import 'package:budget/struct/receiptScan.dart';
 import 'package:budget/struct/settings.dart';
@@ -97,7 +97,7 @@ class ReceiptReviewPage extends StatefulWidget {
 
   final ReceiptScanResult result;
   // The request that was sent, for Show Prompt.
-  final GeminiRequest request;
+  final AiRequest request;
   // The composite the items go to. Its account, its date and its kept total frame the review.
   final CompositeDraft draft;
   // The category keys the request shared, or null when it shared no names.

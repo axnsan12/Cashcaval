@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' show max;
 
-import 'package:budget/struct/external/geminiReconcile.dart';
+import 'package:budget/struct/external/aiReconcile.dart';
 import 'package:budget/struct/external/reconcilePairs.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
@@ -119,8 +119,8 @@ class ReconcileRun {
 // The most rejected fingerprints the store keeps. The oldest go first.
 const int maxRejectedSuggestions = 2000;
 
-class GeminiSuggestionStore {
-  GeminiSuggestionStore({SuggestionStorage? storage, DateTime Function()? clock})
+class AiSuggestionStore {
+  AiSuggestionStore({SuggestionStorage? storage, DateTime Function()? clock})
       : _storage = storage ?? (kIsWeb ? PreferencesSuggestionStorage() : FileSuggestionStorage()),
         _clock = clock ?? DateTime.now;
 
@@ -141,11 +141,11 @@ class GeminiSuggestionStore {
       if (text == null || text.isEmpty) return _State();
       Object? json = jsonDecode(text);
       if (json is! Map) return _State();
-      DateTime cutoff = _clock().subtract(geminiSuggestionLifetime);
+      DateTime cutoff = _clock().subtract(aiSuggestionLifetime);
       return _State(
         suggestions: [
           for (Object? s in json["suggestions"] is List ? json["suggestions"] as List : const [])
-            if (GeminiSuggestion.fromJson(s) case GeminiSuggestion suggestion)
+            if (AiSuggestion.fromJson(s) case AiSuggestion suggestion)
               if (suggestion.createdAt.isAfter(cutoff)) suggestion,
         ],
         rejected: [
@@ -168,7 +168,7 @@ class GeminiSuggestionStore {
 
   Future<void> _save(_State state) => _storage.write(jsonEncode({
         "version": 1,
-        "suggestions": [for (GeminiSuggestion s in state.suggestions) s.toJson()],
+        "suggestions": [for (AiSuggestion s in state.suggestions) s.toJson()],
         "rejected": [
           for (_Rejected r in state.rejected.skip(max(0, state.rejected.length - maxRejectedSuggestions)))
             {"account": r.account, "fingerprint": r.fingerprint},
@@ -177,10 +177,10 @@ class GeminiSuggestionStore {
       }));
 
   // Returns the suggestions of `accountPk` that wait for the user, newest first.
-  Future<List<GeminiSuggestion>> pending(String accountPk) => _locked(() async {
+  Future<List<AiSuggestion>> pending(String accountPk) => _locked(() async {
         _State state = await _load();
         return [
-          for (GeminiSuggestion s in state.suggestions)
+          for (AiSuggestion s in state.suggestions)
             if (s.accountPk == accountPk) s,
         ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
       });
@@ -195,7 +195,7 @@ class GeminiSuggestionStore {
   // neither confirmed nor rejected give way to the new answer.
   Future<void> replacePending(
     String accountPk,
-    List<GeminiSuggestion> suggestions,
+    List<AiSuggestion> suggestions,
     ReconcileRun run,
   ) =>
       _locked(() async {
@@ -208,14 +208,14 @@ class GeminiSuggestionStore {
       });
 
   // Removes a suggestion that the user confirmed.
-  Future<void> confirm(GeminiSuggestion suggestion) => _locked(() async {
+  Future<void> confirm(AiSuggestion suggestion) => _locked(() async {
         _State state = await _load();
         state.suggestions.removeWhere((s) => s.fingerprint == suggestion.fingerprint);
         await _save(state);
       });
 
   // Removes a suggestion and keeps its fingerprint, so it is never shown again.
-  Future<void> reject(GeminiSuggestion suggestion) => _locked(() async {
+  Future<void> reject(AiSuggestion suggestion) => _locked(() async {
         _State state = await _load();
         state.suggestions.removeWhere((s) => s.fingerprint == suggestion.fingerprint);
         if (!state.rejected.any((r) => r.fingerprint == suggestion.fingerprint)) {
@@ -255,17 +255,17 @@ typedef _Rejected = ({String account, String fingerprint});
 
 class _State {
   _State({
-    List<GeminiSuggestion>? suggestions,
+    List<AiSuggestion>? suggestions,
     List<_Rejected>? rejected,
     Map<String, ReconcileRun>? runs,
   })  : suggestions = suggestions ?? [],
         rejected = rejected ?? [],
         runs = runs ?? {};
 
-  final List<GeminiSuggestion> suggestions;
+  final List<AiSuggestion> suggestions;
   final List<_Rejected> rejected;
   final Map<String, ReconcileRun> runs;
 }
 
 // The store the app uses. Tests replace it with one on memory storage.
-GeminiSuggestionStore geminiSuggestionStore = GeminiSuggestionStore();
+AiSuggestionStore aiSuggestionStore = AiSuggestionStore();

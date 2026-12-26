@@ -1,6 +1,6 @@
-import 'package:budget/struct/external/geminiReconcile.dart';
+import 'package:budget/struct/external/aiReconcile.dart';
 import 'package:budget/struct/external/reconcilePairs.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // Which rows of a reconciliation can belong together (EA10, docs/features/external-accounts.md §7.8):
@@ -131,10 +131,10 @@ void main() {
         banks: [x("x1", 4, -61.37, 'CAFE "LUNA"'), x("x2", 4, -99.99, "NOTHING LIKE IT")],
         own: [c("c1", 4, -61.37, "Coffee | cake"), c("c2", 4, -12.34, "Unrelated")],
       );
-      GeminiRequest request = buildReconcileRequest(all(i), i, model: "m", hidden: false);
-      expect(request.modelKind, GeminiModelKind.decision);
+      AiRequest request = buildReconcileRequest(all(i), i, model: "m", hidden: false);
+      expect(request.modelKind, AiModelKind.decision);
       expect(request.data, isEmpty);
-      GeminiQuestion question = request.questions!.single;
+      AiQuestion question = request.questions!.single;
       expect(question.text,
           "The bank printed \"CAFE 'LUNA'\". The user's title is \"Coffee cake\". Can both be the same payment?");
       String sent = "${request.instructions} ${question.text} ${question.yes} ${question.no}";
@@ -149,7 +149,7 @@ void main() {
         own: [c("c1", 4, -5.00, "Tudor invoice 90314477"), c("c2", 4, -7.00, "Pizza")],
         people: ["Tudor Sava"],
       );
-      GeminiRequest hidden = buildReconcileRequest(all(i), i, model: "m");
+      AiRequest hidden = buildReconcileRequest(all(i), i, model: "m");
       String texts = hidden.questions!.map((q) => q.text).join("\n");
       expect(texts, isNot(contains("Tudor")));
       expect(texts, isNot(contains("90314477")));
@@ -159,7 +159,7 @@ void main() {
       expect(hidden.instructions, endsWith(reconcileHiddenContext));
       expect(reconcileRequestLeaks(hidden, i.knownNames), isEmpty);
 
-      GeminiRequest shown = buildReconcileRequest(all(i), i, model: "m", hidden: false);
+      AiRequest shown = buildReconcileRequest(all(i), i, model: "m", hidden: false);
       expect(shown.questions!.first.text, contains("Tudor Sava · invoice 90314477"));
       expect(shown.instructions, reconcileQuestionContext);
       expect(reconcileRequestLeaks(shown, i.knownNames), ["Tudor Sava"]);
@@ -171,7 +171,7 @@ void main() {
         own: [c("c1", 4, -5.00, "lunch")],
         people: ["Will Bank", "Ana Person"],
       );
-      GeminiRequest request = buildReconcileRequest(all(i), i, model: "m");
+      AiRequest request = buildReconcileRequest(all(i), i, model: "m");
       expect(request.questions!.single.text, startsWith("The bank printed"));
       expect(reconcileRequestLeaks(request, i.knownNames), isEmpty);
     });
@@ -188,7 +188,7 @@ void main() {
       );
       List<ReconcileCandidate> candidates = all(i);
       expect(candidates, hasLength(900));
-      GeminiRequest request = buildReconcileRequest(candidates, i, model: "m");
+      AiRequest request = buildReconcileRequest(candidates, i, model: "m");
       expect(request.questions, hasLength(reconcileQuestionLimit));
       expect(request.questions!.first.text, contains("BANK 0."));
       expect(request.questions!.map((q) => q.id).toSet(), hasLength(reconcileQuestionLimit));
@@ -246,10 +246,10 @@ void main() {
       ReconcileInput i = input(own: [c("extra", 4, -5.00)], settled: [linked("kept", 4, -5.00)], difference: 5.00);
       List<ReconcileCandidate> candidates = reconcileCandidates(i);
       ReconcileOutcome outcome = reconcileOutcome(candidates, {reconcileQuestionId(0): 0.9}, i);
-      GeminiSuggestion s = outcome.suggestions.single;
+      AiSuggestion s = outcome.suggestions.single;
       expect([s.linkedKey, s.entryKeys, s.externalPks], ["kept", ["extra"], []]);
       expect(s.fingerprint, "duplicate:extra,kept");
-      expect(GeminiSuggestion.fromJson(s.toJson())!.linkedKey, "kept");
+      expect(AiSuggestion.fromJson(s.toJson())!.linkedKey, "kept");
       expect(outcome.breakdown.extra.count, 0);
       expect(outcome.breakdown.unexplained(5.00), 0);
       expect(reconcileCandidates(i, rejected: {s.fingerprint}), isEmpty);
@@ -300,7 +300,7 @@ void main() {
       expect([b.missing.count, b.missing.amount], [1, -12.50]);
       expect([b.extra.count, b.extra.amount], [1, 40.00]);
       expect(b.unexplained(-100.00), closeTo(-62.80, 1e-9));
-      GeminiSuggestion twins = outcome.suggestions.firstWhere((s) => s.kind == ReconcileKind.duplicate);
+      AiSuggestion twins = outcome.suggestions.firstWhere((s) => s.kind == ReconcileKind.duplicate);
       expect(twins.externalPks, ["twin"]);
       expect(twins.entryKeys, ["c-twin1", "c-twin2"]);
     });
@@ -362,15 +362,15 @@ void main() {
     test("the stored form reads back, and a percentage never says certain", () {
       ReconcileBreakdown b = reconcileBreakdown(i, const []);
       expect(ReconcileBreakdown.fromJson(b.toJson())!.toJson(), b.toJson());
-      GeminiSuggestion made(double certainty) => GeminiSuggestion(
+      AiSuggestion made(double certainty) => AiSuggestion(
           kind: ReconcileKind.link, accountPk: "acc", certainty: certainty, daysApart: 2,
           createdAt: DateTime(2026, 12, 1), externalPks: ["x"], entryKeys: ["c"]);
-      GeminiSuggestion back = GeminiSuggestion.fromJson(made(0.947).toJson())!;
+      AiSuggestion back = AiSuggestion.fromJson(made(0.947).toJson())!;
       expect([back.percent, back.daysApart, back.fingerprint], [94, 2, "link:c,x"]);
       expect(made(0.9999).percent, 99);
       // A suggestion with Gemini's own reason comes from an earlier version.
       expect(
-        GeminiSuggestion.fromJson({"kind": "link", "account": "acc", "reason": "Same.", "at": 1}),
+        AiSuggestion.fromJson({"kind": "link", "account": "acc", "reason": "Same.", "at": 1}),
         isNull,
       );
     });

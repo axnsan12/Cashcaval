@@ -2,12 +2,12 @@ import 'dart:async';
 
 import 'package:budget/colors.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/geminiSettingsPage.dart';
+import 'package:budget/pages/aiSettingsPage.dart';
 import 'package:budget/pages/promptPreviewPage.dart';
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiPrompts.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
-import 'package:budget/struct/gemini/geminiSettings.dart';
+import 'package:budget/struct/ai/aiClient.dart';
+import 'package:budget/struct/ai/aiPrompts.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
+import 'package:budget/struct/ai/aiSettings.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -20,8 +20,8 @@ import 'package:flutter/material.dart';
 import 'package:sliding_sheet/sliding_sheet.dart';
 
 // A switch on the Ask Gemini sheet that changes what is sent, such as sharing category names.
-class GeminiSendOption {
-  const GeminiSendOption({
+class AiSendOption {
+  const AiSendOption({
     required this.key,
     required this.title,
     this.description,
@@ -34,21 +34,21 @@ class GeminiSendOption {
   final bool initialValue;
 }
 
-Map<String, bool> _initialOptions(List<GeminiSendOption> options) =>
-    {for (GeminiSendOption option in options) option.key: option.initialValue};
+Map<String, bool> _initialOptions(List<AiSendOption> options) =>
+    {for (AiSendOption option in options) option.key: option.initialValue};
 
 // What asking Gemini gave: the request that Gemini answered, as the user left it on the sheet, and what
 // `send` made of the answer.
-class GeminiAnswer<T> {
-  const GeminiAnswer({required this.request, required this.value});
+class AiAnswer<T> {
+  const AiAnswer({required this.request, required this.value});
 
-  final GeminiRequest request;
+  final AiRequest request;
   final T value;
 }
 
 // Why a request failed, as the Ask Gemini sheet shows it, with one button at most.
-class GeminiSheetError {
-  const GeminiSheetError({
+class AiSheetError {
+  const AiSheetError({
     this.title,
     required this.message,
     this.actionLabel,
@@ -65,18 +65,18 @@ class GeminiSheetError {
 
 // Sends a request that the user confirmed. It keeps nothing of an answer once `cancellation` is
 // cancelled.
-typedef GeminiSend<T> = Future<T> Function(
-    GeminiRequest request, GeminiCancellation cancellation);
+typedef AiSend<T> = Future<T> Function(
+    AiRequest request, AiCancellation cancellation);
 
 // Builds a request from the sheet's switches and its model.
-typedef GeminiRequestBuilder = GeminiRequest Function(
+typedef AiRequestBuilder = AiRequest Function(
     Map<String, bool> options, String model);
 
 // How long a request runs before the sheet counts its seconds.
-const Duration geminiCountAfter = Duration(seconds: 3);
+const Duration aiCountAfter = Duration(seconds: 3);
 
 // How long a request runs before the sheet says that it takes longer than usual.
-const Duration geminiSlowAfter = Duration(seconds: 15);
+const Duration aiSlowAfter = Duration(seconds: 15);
 
 // Shows the Ask Gemini sheet for the request that `buildRequest` returns, and rebuilds the request when
 // the user flips an option or picks another model. The model starts from `initialModel`, or else from
@@ -93,39 +93,39 @@ const Duration geminiSlowAfter = Duration(seconds: 15);
 // When the user earlier chose "Don't ask again" for this kind (only offered with
 // `offerDontAskAgain`), the request goes out at once: the button that started the request is then the
 // user's go-ahead. The sheet's list shows only when that request fails or is cancelled.
-Future<GeminiAnswer<T>?> askGemini<T>(
+Future<AiAnswer<T>?> askAi<T>(
   BuildContext context, {
-  required GeminiRequestBuilder buildRequest,
-  required GeminiSend<T> send,
+  required AiRequestBuilder buildRequest,
+  required AiSend<T> send,
   required String askingTitle,
   required String askingDescription,
   String? failedTitle,
-  GeminiSheetError? Function(Object error, GeminiRequest request)? describeError,
+  AiSheetError? Function(Object error, AiRequest request)? describeError,
   String? subtitle,
   String? instructionsSummary,
   String? questionsSummary,
   String? attachmentsNote,
-  List<GeminiSendOption> options = const [],
+  List<AiSendOption> options = const [],
   bool offerDontAskAgain = false,
   String? initialModel,
-  GeminiModelKind modelKind = GeminiModelKind.text,
-  Widget Function(BuildContext context, GeminiRequest request)? detailsBuilder,
+  AiModelKind modelKind = AiModelKind.text,
+  Widget Function(BuildContext context, AiRequest request)? detailsBuilder,
 }) async {
-  GeminiPurpose purpose = buildRequest(
+  AiPurpose purpose = buildRequest(
           _initialOptions(options), initialModel ?? currentModelOf(modelKind))
       .purpose;
   // The sheet opens at the height of its content, and the content depends on the key.
   bool hasKey = await readGeminiKey() != null;
   bool sendNow = offerDontAskAgain &&
-      isGeminiSheetSkipped(purpose) &&
-      hasGeminiConsent(purpose) &&
+      isAiSheetSkipped(purpose) &&
+      hasAiConsent(purpose) &&
       hasKey;
   if (!context.mounted) return null;
-  GlobalKey<_AskGeminiSheetState> sheet = GlobalKey();
+  GlobalKey<_AskAiSheetState> sheet = GlobalKey();
   dynamic result = await openBottomSheet(
     context,
     fullSnap: true,
-    AskGeminiSheet(
+    AskAiSheet(
       key: sheet,
       buildRequest: buildRequest,
       send: send,
@@ -150,15 +150,15 @@ Future<GeminiAnswer<T>?> askGemini<T>(
       if (backButton) sheet.currentState?.cancelRequest();
     },
   );
-  return result is GeminiAnswer
-      ? GeminiAnswer<T>(request: result.request, value: result.value as T)
+  return result is AiAnswer
+      ? AiAnswer<T>(request: result.request, value: result.value as T)
       : null;
 }
 
 // Lists what a Gemini request sends, with the terms, a "See prompt" link to the Prompt Preview and
-// the Send button. Pops a GeminiAnswer once Gemini answered, and nothing on Cancel.
-class AskGeminiSheet extends StatefulWidget {
-  const AskGeminiSheet({
+// the Send button. Pops an AiAnswer once Gemini answered, and nothing on Cancel.
+class AskAiSheet extends StatefulWidget {
+  const AskAiSheet({
     required this.buildRequest,
     required this.send,
     required this.askingTitle,
@@ -174,19 +174,19 @@ class AskGeminiSheet extends StatefulWidget {
     this.sendNow = false,
     this.hasKey,
     this.initialModel,
-    this.modelKind = GeminiModelKind.text,
+    this.modelKind = AiModelKind.text,
     this.detailsBuilder,
     super.key,
   });
 
-  final GeminiRequestBuilder buildRequest;
-  final GeminiSend<Object?> send;
+  final AiRequestBuilder buildRequest;
+  final AiSend<Object?> send;
   // What the sheet shows while the request runs.
   final String askingTitle;
   final String askingDescription;
   // The heading over an error.
   final String? failedTitle;
-  final GeminiSheetError? Function(Object error, GeminiRequest request)?
+  final AiSheetError? Function(Object error, AiRequest request)?
       describeError;
   final String? subtitle;
   // What the instructions ask for, in a few words. The row shows their length without it.
@@ -195,7 +195,7 @@ class AskGeminiSheet extends StatefulWidget {
   final String? questionsSummary;
   // How the attachments were prepared, such as "Resized to 1600 px, no location data".
   final String? attachmentsNote;
-  final List<GeminiSendOption> options;
+  final List<AiSendOption> options;
   final bool offerDontAskAgain;
   // Whether the request goes out as the sheet opens.
   final bool sendNow;
@@ -204,16 +204,16 @@ class AskGeminiSheet extends StatefulWidget {
   // The model the sheet starts with, when it is not the one in the Gemini settings.
   final String? initialModel;
   // The kind of model that answers the request.
-  final GeminiModelKind modelKind;
+  final AiModelKind modelKind;
   // Shows what the request carries in more detail than its one-line rows, such as the sample rows.
   // Called again when an option changes the request.
-  final Widget Function(BuildContext context, GeminiRequest request)? detailsBuilder;
+  final Widget Function(BuildContext context, AiRequest request)? detailsBuilder;
 
   @override
-  State<AskGeminiSheet> createState() => _AskGeminiSheetState();
+  State<AskAiSheet> createState() => _AskAiSheetState();
 }
 
-class _AskGeminiSheetState extends State<AskGeminiSheet> {
+class _AskAiSheetState extends State<AskAiSheet> {
   late Map<String, bool> optionValues = _initialOptions(widget.options);
   // Whether a key is saved on this device, or null until the first read ends.
   late bool? hasKey = widget.hasKey;
@@ -225,29 +225,29 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
 
   // The request as the options and the model stand. It is rebuilt when one of them changes and after a
   // visit to the Gemini settings.
-  late GeminiRequest request = buildRequest();
+  late AiRequest request = buildRequest();
 
   late bool dontAskAgain =
-      widget.offerDontAskAgain && isGeminiSheetSkipped(request.purpose);
+      widget.offerDontAskAgain && isAiSheetSkipped(request.purpose);
 
   // The request on its way, or null while the sheet waits for the user.
-  GeminiCancellation? running;
+  AiCancellation? running;
   // The answer of the running request, until the sheet closes with it.
-  GeminiAnswer<Object?>? answer;
+  AiAnswer<Object?>? answer;
   // Why the last request failed.
-  GeminiSheetError? error;
+  AiSheetError? error;
   // Counts the seconds of the running request.
   Timer? clock;
   int seconds = 0;
   Timer? fitTimer;
 
-  GeminiRequest buildRequest() =>
+  AiRequest buildRequest() =>
       widget.buildRequest(
           optionValues, pickedModel ?? currentModelOf(widget.modelKind));
 
   bool get asking => running != null;
 
-  bool get consented => hasGeminiConsent(request.purpose);
+  bool get consented => hasAiConsent(request.purpose);
 
   String get sendLabel =>
       consented ? "gemini-send".tr() : "gemini-agree-and-send".tr();
@@ -282,15 +282,15 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
     if (mounted) setState(() => hasKey = saved);
   }
 
-  void send(GeminiRequest sent) {
+  void send(AiRequest sent) {
     if (asking) return;
     setState(() => startAsking(sent));
     fitSheet();
   }
 
   // Marks the request as running and sends it.
-  void startAsking(GeminiRequest sent) {
-    GeminiCancellation cancellation = GeminiCancellation();
+  void startAsking(AiRequest sent) {
+    AiCancellation cancellation = AiCancellation();
     running = cancellation;
     error = null;
     seconds = 0;
@@ -301,13 +301,13 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
   }
 
   Future<void> waitForAnswer(
-      GeminiRequest sent, GeminiCancellation cancellation) async {
+      AiRequest sent, AiCancellation cancellation) async {
     // The user cancelled this request, and may have sent another one since.
     bool dropped() => !mounted || cancellation.isCancelled;
     Object? value;
     try {
-      if (!hasGeminiConsent(sent.purpose)) {
-        await setGeminiConsent(sent.purpose, true);
+      if (!hasAiConsent(sent.purpose)) {
+        await setAiConsent(sent.purpose, true);
       }
       value = await widget.send(sent, cancellation);
     } catch (e) {
@@ -316,12 +316,12 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
     }
     if (dropped()) return;
     if (widget.offerDontAskAgain &&
-        dontAskAgain != isGeminiSheetSkipped(sent.purpose)) {
-      await setGeminiSheetSkipped(sent.purpose, dontAskAgain);
+        dontAskAgain != isAiSheetSkipped(sent.purpose)) {
+      await setAiSheetSkipped(sent.purpose, dontAskAgain);
       if (dropped()) return;
     }
     clock?.cancel();
-    answer = GeminiAnswer<Object?>(request: sent, value: value);
+    answer = AiAnswer<Object?>(request: sent, value: value);
     closeWithAnswer();
   }
 
@@ -329,7 +329,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
   // notification opened, the answer waits: closing would close that page instead, and what follows
   // the answer would open over it.
   void closeWithAnswer() {
-    GeminiAnswer<Object?>? answer = this.answer;
+    AiAnswer<Object?>? answer = this.answer;
     if (answer == null || !mounted) return;
     if (ModalRoute.of(context)?.isCurrent != true) return;
     this.answer = null;
@@ -337,7 +337,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
   }
 
   // Brings the sheet back as it was before Send.
-  void stopAsking({GeminiSheetError? error}) {
+  void stopAsking({AiSheetError? error}) {
     clock?.cancel();
     setState(() {
       running = null;
@@ -367,24 +367,24 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
   }
 
   // Returns what the sheet shows for a failure. A missing key has a line and a button of its own.
-  GeminiSheetError? errorFor(Object error, GeminiRequest sent) {
-    if (error is GeminiException && error.kind == GeminiErrorKind.noKey) {
+  AiSheetError? errorFor(Object error, AiRequest sent) {
+    if (error is AiException && error.kind == AiErrorKind.noKey) {
       hasKey = false;
       return null;
     }
-    GeminiSheetError? described = widget.describeError?.call(error, sent);
+    AiSheetError? described = widget.describeError?.call(error, sent);
     if (described != null) return described;
-    if (error is! GeminiException) {
-      return GeminiSheetError(message: error.toString());
+    if (error is! AiException) {
+      return AiSheetError(message: error.toString());
     }
-    if (error.kind == GeminiErrorKind.modelNotFound) {
-      return GeminiSheetError(
+    if (error.kind == AiErrorKind.modelNotFound) {
+      return AiSheetError(
         message: error.message(model: sent.model),
         actionLabel: "gemini-pick-model".tr(),
         onAction: (_) => pickModel(),
       );
     }
-    return GeminiSheetError(
+    return AiSheetError(
       message: error.message(model: sent.model),
       actionLabel: error.fixInSettings ? "open-gemini-settings".tr() : null,
       onAction: error.fixInSettings ? (_) => openSettings() : null,
@@ -392,7 +392,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
   }
 
   Future<void> openPreview() async {
-    GeminiRequest shown = request;
+    AiRequest shown = request;
     if (hasKey == null) await readKey();
     if (!mounted) return;
     dynamic result = await pushRoute(
@@ -404,7 +404,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
 
   // Opens the Gemini settings. The key, the model and the prompt can change there.
   Future<void> openSettings() async {
-    await pushRoute(context, GeminiSettingsPage());
+    await pushRoute(context, AiSettingsPage());
     if (!mounted) return;
     setState(() => request = buildRequest());
     await readKey();
@@ -416,7 +416,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
     dynamic picked = await openBottomSheet(
       context,
       fullSnap: true,
-      GeminiModelSheet(
+      AiModelSheet(
         hasKey: hasKey == true,
         current: request.model,
         kind: widget.modelKind,
@@ -439,25 +439,25 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
     if (asking) {
       return PopupFramework(
         title: widget.askingTitle,
-        icon: seconds >= geminiCountAfter.inSeconds
+        icon: seconds >= aiCountAfter.inSeconds
             ? Padding(
                 key: const ValueKey("gemini-elapsed"),
                 padding: const EdgeInsetsDirectional.only(start: 10, top: 9),
                 child: TextFont(
                   text: "gemini-elapsed-seconds".tr(args: [seconds.toString()]),
                   fontSize: 16,
-                  textColor: geminiSecondaryText(context),
+                  textColor: aiSecondaryText(context),
                 ),
               )
             : null,
-        child: _AskingGemini(
+        child: _AskingAi(
           description: widget.askingDescription,
-          slow: seconds >= geminiSlowAfter.inSeconds,
+          slow: seconds >= aiSlowAfter.inSeconds,
           onCancel: cancelRequest,
         ),
       );
     }
-    GeminiRequest current = request;
+    AiRequest current = request;
     return PopupFramework(
       title: "ask-gemini".tr(),
       subtitle: widget.subtitle,
@@ -465,11 +465,11 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (error != null)
-            _GeminiErrorCard(
+            _AiErrorCard(
               error: error!,
               title: error!.title ?? widget.failedTitle,
             ),
-          GeminiSendList(
+          AiSendList(
             request: current,
             instructionsSummary: widget.instructionsSummary,
             questionsSummary: widget.questionsSummary,
@@ -477,7 +477,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
             onPickModel: pickModel,
           ),
           if (widget.detailsBuilder != null) widget.detailsBuilder!(context, current),
-          for (GeminiSendOption option in widget.options)
+          for (AiSendOption option in widget.options)
             _OptionRow(
               option: option,
               value: optionValues[option.key] ?? option.initialValue,
@@ -495,7 +495,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
               TextSpan(
                 text: "gemini-privacy-line".tr() + " ",
                 style: TextStyle(
-                  color: geminiSecondaryText(context),
+                  color: aiSecondaryText(context),
                   fontFamily: textFontFamily(),
                   fontFamilyFallback: ['Inter'],
                 ),
@@ -516,10 +516,10 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
             SizedBox(height: 8),
             TextFont(
               text: "gemini-consent-once".tr(
-                  args: [geminiPurposeName(current.purpose)]),
+                  args: [aiPurposeName(current.purpose)]),
               fontSize: 13,
               maxLines: 5,
-              textColor: geminiSecondaryText(context),
+              textColor: aiSecondaryText(context),
             ),
           ],
           if (hasKey == false) ...[
@@ -556,7 +556,7 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
                     Expanded(
                       child: TextFont(
                         text: "gemini-dont-ask-again".tr(
-                            args: [geminiPurposeName(current.purpose)]),
+                            args: [aiPurposeName(current.purpose)]),
                         fontSize: 14,
                         maxLines: 3,
                       ),
@@ -603,8 +603,8 @@ class _AskGeminiSheetState extends State<AskGeminiSheet> {
 
 // The sheet while Gemini works: a progress bar, what happens next or that the request is slow, and
 // Cancel. Both texts take their space from the start, so the sheet keeps its height.
-class _AskingGemini extends StatelessWidget {
-  const _AskingGemini({
+class _AskingAi extends StatelessWidget {
+  const _AskingAi({
     required this.description,
     required this.slow,
     required this.onCancel,
@@ -657,10 +657,10 @@ class _AskingGemini extends StatelessWidget {
 }
 
 // The error of the last request, at the top of the sheet.
-class _GeminiErrorCard extends StatelessWidget {
-  const _GeminiErrorCard({required this.error, this.title});
+class _AiErrorCard extends StatelessWidget {
+  const _AiErrorCard({required this.error, this.title});
 
-  final GeminiSheetError error;
+  final AiSheetError error;
   final String? title;
 
   @override
@@ -734,8 +734,8 @@ class _GeminiErrorCard extends StatelessWidget {
 
 // The parts of a request, one row each: attachments, instructions, each data part, the questions and the
 // model.
-class GeminiSendList extends StatelessWidget {
-  const GeminiSendList({
+class AiSendList extends StatelessWidget {
+  const AiSendList({
     required this.request,
     this.instructionsSummary,
     this.questionsSummary,
@@ -744,7 +744,7 @@ class GeminiSendList extends StatelessWidget {
     super.key,
   });
 
-  final GeminiRequest request;
+  final AiRequest request;
   final String? instructionsSummary;
   final String? questionsSummary;
   final String? attachmentsNote;
@@ -754,28 +754,28 @@ class GeminiSendList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     bool outlined = appStateSettings["outlinedIcons"] == true;
-    List<GeminiAttachment> images =
+    List<AiAttachment> images =
         request.attachments.where((a) => a.isImage).toList();
-    List<GeminiAttachment> files =
+    List<AiAttachment> files =
         request.attachments.where((a) => !a.isImage).toList();
-    String sizeOf(List<GeminiAttachment> list) => "gemini-size-as-sent".tr(
+    String sizeOf(List<AiAttachment> list) => "gemini-size-as-sent".tr(
         args: [formatByteSize(list.fold(0, (sum, a) => sum + a.size))]);
     List<Widget> rows = [
       if (images.isNotEmpty)
-        GeminiSendRow(
+        AiSendRow(
           icon: outlined ? Icons.photo_camera_outlined : Icons.photo_camera_rounded,
-          title: geminiImageCount(images.length),
+          title: aiImageCount(images.length),
           description: [
             if (attachmentsNote != null) attachmentsNote!,
             sizeOf(images),
           ].join(" · "),
         ),
       if (files.isNotEmpty)
-        GeminiSendRow(
+        AiSendRow(
           icon: outlined
               ? Icons.insert_drive_file_outlined
               : Icons.insert_drive_file_rounded,
-          title: geminiFileCount(files.length),
+          title: aiFileCount(files.length),
           description: [
             files.map((file) => file.name).join(", "),
             sizeOf(files),
@@ -783,15 +783,15 @@ class GeminiSendList extends StatelessWidget {
         ),
       // A prompt the user changed is named as theirs, with its length, because the summary describes
       // the built-in prompt.
-      if (isGeminiPromptCustom(request.purpose))
-        GeminiSendRow(
+      if (isAiPromptCustom(request.purpose))
+        AiSendRow(
           icon: outlined ? Icons.edit_note_outlined : Icons.edit_note_rounded,
           title: "gemini-your-instructions".tr(),
           description: "gemini-characters"
               .tr(args: [request.instructions.length.toString()]),
         )
       else
-        GeminiSendRow(
+        AiSendRow(
           icon:
               outlined ? Icons.description_outlined : Icons.description_rounded,
           title: "gemini-cashcaval-instructions".tr(),
@@ -800,23 +800,23 @@ class GeminiSendList extends StatelessWidget {
                   .tr(args: [request.instructions.length.toString()]),
         ),
       for (int i = 0; i < request.data.length; i++)
-        GeminiSendRow(
+        AiSendRow(
           icon: outlined ? Icons.notes_outlined : Icons.notes_rounded,
           title: request.dataLabel(i) ?? "gemini-text-part".tr(),
           description: request.data[i].split("\n").first,
         ),
       if (request.questions != null)
-        GeminiSendRow(
+        AiSendRow(
           key: ValueKey("gemini-send-questions"),
           icon: outlined ? Icons.quiz_outlined : Icons.quiz_rounded,
           title: "gemini-questions".tr(),
           description:
               questionsSummary ?? request.questions!.length.toString(),
         ),
-      GeminiSendRow(
+      AiSendRow(
         icon: outlined ? Icons.auto_awesome_outlined : Icons.auto_awesome_rounded,
         key: ValueKey("gemini-send-model"),
-        title: request.modelKind == GeminiModelKind.decision
+        title: request.modelKind == AiModelKind.decision
             ? "gemini-decision-model".tr()
             : "gemini-model".tr(),
         description: request.model,
@@ -849,8 +849,8 @@ class GeminiSendList extends StatelessWidget {
   }
 }
 
-class GeminiSendRow extends StatelessWidget {
-  const GeminiSendRow({
+class AiSendRow extends StatelessWidget {
+  const AiSendRow({
     required this.icon,
     required this.title,
     required this.description,
@@ -886,7 +886,7 @@ class GeminiSendRow extends StatelessWidget {
                   fontSize: 13,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  textColor: geminiSecondaryText(context),
+                  textColor: aiSecondaryText(context),
                 ),
               ],
             ),
@@ -923,7 +923,7 @@ class _OptionRow extends StatelessWidget {
     required this.onChanged,
   });
 
-  final GeminiSendOption option;
+  final AiSendOption option;
   final bool value;
   final ValueChanged<bool> onChanged;
 
@@ -946,7 +946,7 @@ class _OptionRow extends StatelessWidget {
                       text: option.description!,
                       fontSize: 13,
                       maxLines: 8,
-                      textColor: geminiSecondaryText(context),
+                      textColor: aiSecondaryText(context),
                     ),
                 ],
               ),

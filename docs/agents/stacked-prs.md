@@ -132,7 +132,7 @@ For each pull request, starting with the one directly above the change:
 2. **Resolve the usual conflicts.** Two steps often touch the same places:
    - `translations.csv`: keep each step's keys as one block at the end, then run
      `generate-translations.py`. Never merge the generated JSON by hand.
-   - `cashcavalChangelog.dart`, the settings defaults and key lists, `geminiPrompts.dart` and the plans in
+   - `cashcavalChangelog.dart`, the settings defaults and key lists, `aiPrompts.dart` and the plans in
      `docs/`.
    - The drift files: regenerate them (AGENTS.md §4). The schema dump holds a timestamp that differs on
      every run. When only that differs, keep the committed files.

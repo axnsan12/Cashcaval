@@ -88,10 +88,10 @@ void main() {
     ScanDiagnosticsRecorder r = recorder("a");
     ScanSession s = traced(r);
     s.add(listScreen(1, rows(3)));
-    r.geminiAttempt(attempt: 1, passed: false, disagreements: [
+    r.aiAttempt(attempt: 1, passed: false, disagreements: [
       {"row": 1, "field": "amount", "expected": "-1.00", "actual": "none"},
     ]);
-    r.geminiAttempt(attempt: 2, passed: false, problem: "still disagrees");
+    r.aiAttempt(attempt: 2, passed: false, problem: "still disagrees");
     r.templateRun(templateId: "t1", rows: 3, rejected: 1);
     Map<String, Object?> json = r.toJson(s.outcome);
     expect(json["verdict"], "templateFailed");

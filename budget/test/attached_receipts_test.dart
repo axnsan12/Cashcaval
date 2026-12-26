@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:budget/struct/attachedReceipts.dart';
 import 'package:budget/struct/driveFolders.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/photoPixels.dart';
 import 'package:budget/struct/platformPhotoDecoder.dart';
 import 'package:budget/struct/receiptPhotos.dart';
@@ -246,7 +246,7 @@ void main() {
           rgba: Uint8List(1080 * 3200 * 4)..fillRange(0, 1080 * 3200 * 4, 255),
         );
       };
-      GeminiAttachment photo = (await prepareReceiptFiles(
+      AiAttachment photo = (await prepareReceiptFiles(
               [PickedReceiptFile(name: "receipt-1.avif", bytes: avif)]))
           .single;
       expect(photo.mimeType, "image/jpeg");

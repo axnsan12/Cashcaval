@@ -3,8 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:budget/struct/gemini/geminiClient.dart';
-import 'package:budget/struct/gemini/geminiRequest.dart';
+import 'package:budget/struct/ai/aiClient.dart';
+import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -12,12 +13,12 @@ import 'package:http/testing.dart';
 // An invented key. Tests check that it never appears in a URL or an error message.
 const String testKey = "fake-gemini-secret-6789";
 
-GeminiRequest receiptRequest() => GeminiRequest(
-      purpose: GeminiPurpose.receipt,
+AiRequest receiptRequest() => AiRequest(
+      purpose: AiPurpose.receipt,
       instructions: "Read the receipt. Return one entry per printed line.",
       data: ["Categories: Groceries, Household"],
       attachments: [
-        GeminiAttachment(
+        AiAttachment(
           name: "receipt-1.jpg",
           mimeType: "image/jpeg",
           bytes: Uint8List.fromList([1, 2, 3, 4]),
@@ -85,10 +86,10 @@ GeminiClient clientAnswering(
   );
 }
 
-Future<GeminiException> sendExpectingError(GeminiClient client) async {
+Future<AiException> sendExpectingError(GeminiClient client) async {
   try {
     await client.send(receiptRequest());
-  } on GeminiException catch (e) {
+  } on AiException catch (e) {
     return e;
   }
   fail("send did not throw");
@@ -122,7 +123,7 @@ void main() {
       Recorder recorder = Recorder();
       GeminiClient client = clientAnswering(
           recorder, (_) => http.Response(answer('{"total": 84.2}'), 200));
-      GeminiResponse response = await client.send(receiptRequest());
+      AiResponse response = await client.send(receiptRequest());
 
       expect(recorder.requests, hasLength(1));
       http.Request sent = recorder.requests.single;
@@ -163,8 +164,8 @@ void main() {
     });
 
     test('a request without a schema asks for plain text', () {
-      GeminiRequest request = GeminiRequest(
-        purpose: GeminiPurpose.reconcile,
+      AiRequest request = AiRequest(
+        purpose: AiPurpose.reconcile,
         instructions: "Pair the rows.",
         data: ["row 1"],
         model: "models/gemini-flash-latest",
@@ -180,15 +181,15 @@ void main() {
       GeminiClient client = clientAnswering(
           recorder, (_) => http.Response(answer("{}"), 200),
           key: null);
-      GeminiException error = await sendExpectingError(client);
-      expect(error.kind, GeminiErrorKind.noKey);
+      AiException error = await sendExpectingError(client);
+      expect(error.kind, AiErrorKind.noKey);
       expect(error.fixInSettings, isTrue);
       expect(recorder.requests, isEmpty);
 
       GeminiClient blank = clientAnswering(
           recorder, (_) => http.Response(answer("{}"), 200),
           key: "  ");
-      expect((await sendExpectingError(blank)).kind, GeminiErrorKind.noKey);
+      expect((await sendExpectingError(blank)).kind, AiErrorKind.noKey);
       expect(recorder.requests, isEmpty);
     });
 
@@ -198,8 +199,8 @@ void main() {
       GeminiClient client = clientAnswering(
           recorder, (_) => http.Response(answer("{}"), 200));
       expect(
-        () => client.send(GeminiRequest(
-          purpose: GeminiPurpose.receipt,
+        () => client.send(AiRequest(
+          purpose: AiPurpose.receipt,
           instructions: "x",
           model: "m",
         )),
@@ -211,17 +212,17 @@ void main() {
 
   group('cancelling', () {
     test('ends a request on its way and closes the connection', () async {
-      GeminiCancellation cancellation = GeminiCancellation();
+      AiCancellation cancellation = AiCancellation();
       _ClosingClient connection = _ClosingClient();
       GeminiClient client = GeminiClient(
           httpClient: () => connection, readKey: () async => testKey);
-      Future<GeminiResponse> answer =
+      Future<AiResponse> answer =
           client.send(receiptRequest(), cancellation: cancellation);
       await pumpEventQueue();
       expect(connection.sent, 1);
       expect(connection.closed, isFalse);
       cancellation.cancel();
-      await expectLater(answer, throwsA(isA<GeminiCancelledException>()));
+      await expectLater(answer, throwsA(isA<AiCancelledException>()));
       expect(connection.closed, isTrue);
     });
 
@@ -231,21 +232,21 @@ void main() {
           httpClient: () => connection, readKey: () async => testKey);
       await expectLater(
         client.send(receiptRequest(),
-            cancellation: GeminiCancellation()..cancel()),
-        throwsA(isA<GeminiCancelledException>()),
+            cancellation: AiCancellation()..cancel()),
+        throwsA(isA<AiCancelledException>()),
       );
       expect(connection.sent, 0);
     });
   });
 
   group('decisions', () {
-    const GeminiRequest request = GeminiRequest(
-      purpose: GeminiPurpose.reconcile,
+    const AiRequest request = AiRequest(
+      purpose: AiPurpose.reconcile,
       instructions: "Rows of a bank account.",
       model: "models/gemini-decision-2",
       questions: [
-        GeminiQuestion(id: "q1", text: "Same payment?", yes: "The texts fit.", no: "They don't."),
-        GeminiQuestion(id: "q2", text: "Same shop?", yes: "One shop.", no: "Two shops."),
+        AiQuestion(id: "q1", text: "Same payment?", yes: "The texts fit.", no: "They don't."),
+        AiQuestion(id: "q2", text: "Same shop?", yes: "One shop.", no: "Two shops."),
       ],
     );
 
@@ -259,14 +260,14 @@ void main() {
     Future<Object> decide(String body, {int status = 200}) async {
       try {
         return await clientAnswering(Recorder(), (_) => http.Response(body, status)).decide(request);
-      } on GeminiException catch (e) {
+      } on AiException catch (e) {
         return e;
       }
     }
 
     test('posts the questions to the decisions endpoint and reads how likely a yes is', () async {
       Recorder recorder = Recorder();
-      GeminiDecisions decisions = await clientAnswering(
+      AiDecisions decisions = await clientAnswering(
               recorder, (_) => http.Response(answers({"q1": 0.97, "q2": 0}), 200))
           .decide(request);
       http.Request sent = recorder.requests.single;
@@ -300,7 +301,7 @@ void main() {
         "<html>",
       ]) {
         Object error = await decide(body);
-        expect((error as GeminiException).kind, GeminiErrorKind.malformedAnswer, reason: body);
+        expect((error as AiException).kind, AiErrorKind.malformedAnswer, reason: body);
         expect(error.answer, body);
         expect(error.toString(), isNot(contains(body)));
       }
@@ -312,7 +313,7 @@ void main() {
         (400, {"error": {"code": "prohibited_content", "message": "Blocked."}}),
       ]) {
         Object error = await decide(jsonEncode(refusal.$2), status: refusal.$1);
-        expect((error as GeminiException).kind, GeminiErrorKind.blocked);
+        expect((error as AiException).kind, AiErrorKind.blocked);
       }
     });
 
@@ -320,14 +321,14 @@ void main() {
       Object error = await decide(
           jsonEncode({"error": {"message": "Requested model not found.", "code": "not_found"}}),
           status: 404);
-      expect((error as GeminiException).kind, GeminiErrorKind.modelNotFound);
+      expect((error as AiException).kind, AiErrorKind.modelNotFound);
     });
 
     test('without a question, nothing is sent', () async {
       Recorder recorder = Recorder();
       await expectLater(
-        clientAnswering(recorder, (_) => http.Response("{}", 200)).decide(const GeminiRequest(
-            purpose: GeminiPurpose.reconcile, instructions: "", model: "m", questions: [])),
+        clientAnswering(recorder, (_) => http.Response("{}", 200)).decide(const AiRequest(
+            purpose: AiPurpose.reconcile, instructions: "", model: "m", questions: [])),
         throwsArgumentError,
       );
       expect(recorder.requests, isEmpty);
@@ -335,50 +336,50 @@ void main() {
   });
 
   group('errors', () {
-    Future<GeminiException> errorFor(int status, String body) async {
+    Future<AiException> errorFor(int status, String body) async {
       return sendExpectingError(
           clientAnswering(Recorder(), (_) => http.Response(body, status)));
     }
 
     test('an invalid key', () async {
-      GeminiException error = await errorFor(
+      AiException error = await errorFor(
           400,
           errorBody(400, "INVALID_ARGUMENT",
               "API key not valid. Please pass a valid API key.",
               reason: "API_KEY_INVALID"));
-      expect(error.kind, GeminiErrorKind.keyRejected);
+      expect(error.kind, AiErrorKind.keyRejected);
       expect(error.message(), "gemini-error-key-rejected");
       expect(error.fixInSettings, isTrue);
     });
 
     test('HTTP 401 and 403 reject the key', () async {
-      expect((await errorFor(401, "")).kind, GeminiErrorKind.keyRejected);
+      expect((await errorFor(401, "")).kind, AiErrorKind.keyRejected);
       expect(
           (await errorFor(403,
                   errorBody(403, "PERMISSION_DENIED", "Permission denied")))
               .kind,
-          GeminiErrorKind.keyRejected);
+          AiErrorKind.keyRejected);
     });
 
     test('HTTP 402: prepaid billing with no credit', () async {
-      GeminiException error = await errorFor(402, "{}");
-      expect(error.kind, GeminiErrorKind.billing);
+      AiException error = await errorFor(402, "{}");
+      expect(error.kind, AiErrorKind.billing);
       expect(error.statusCode, 402);
       expect(error.message(), "gemini-error-billing");
       expect(error.fixInSettings, isTrue);
     });
 
     test('HTTP 429: too many requests', () async {
-      GeminiException error = await errorFor(
+      AiException error = await errorFor(
           429,
           errorBody(429, "RESOURCE_EXHAUSTED",
               "You exceeded your current quota."));
-      expect(error.kind, GeminiErrorKind.quota);
+      expect(error.kind, AiErrorKind.quota);
       expect(error.message(), "gemini-error-quota");
     });
 
     test('HTTP 429 of a limit per minute passes by itself', () async {
-      GeminiException error = await errorFor(
+      AiException error = await errorFor(
           429,
           jsonEncode({
             "error": {
@@ -387,32 +388,32 @@ void main() {
               "code": "too_many_requests",
             }
           }));
-      expect(error.kind, GeminiErrorKind.minuteLimit);
+      expect(error.kind, AiErrorKind.minuteLimit);
       expect(error.message(), "gemini-error-minute-limit");
       expect(error.fixInSettings, isFalse);
     });
 
     test('HTTP 404: an unknown model', () async {
-      GeminiException error = await errorFor(
+      AiException error = await errorFor(
           404, errorBody(404, "NOT_FOUND", "models/x is not found."));
-      expect(error.kind, GeminiErrorKind.modelNotFound);
+      expect(error.kind, AiErrorKind.modelNotFound);
     });
 
     test('HTTP 500 and 503: Gemini is unavailable', () async {
-      expect((await errorFor(500, "")).kind, GeminiErrorKind.unavailable);
+      expect((await errorFor(500, "")).kind, AiErrorKind.unavailable);
       expect(
           (await errorFor(
                   503, errorBody(503, "UNAVAILABLE", "The model is overloaded.")))
               .kind,
-          GeminiErrorKind.unavailable);
+          AiErrorKind.unavailable);
     });
 
     test('another refusal keeps Gemini\'s message', () async {
-      GeminiException error = await errorFor(
+      AiException error = await errorFor(
           400,
           errorBody(400, "FAILED_PRECONDITION",
               "User location is not supported for the API use."));
-      expect(error.kind, GeminiErrorKind.rejected);
+      expect(error.kind, AiErrorKind.rejected);
       expect(error.detail, "User location is not supported for the API use.");
       expect(error.fixInSettings, isFalse);
     });
@@ -420,31 +421,31 @@ void main() {
     test('a failed connection is a network error', () async {
       GeminiClient socket = clientAnswering(Recorder(),
           (_) => throw SocketException("Failed host lookup"));
-      expect((await sendExpectingError(socket)).kind, GeminiErrorKind.network);
+      expect((await sendExpectingError(socket)).kind, AiErrorKind.network);
       GeminiClient client = clientAnswering(
           Recorder(), (_) => throw http.ClientException("Connection reset"));
-      expect((await sendExpectingError(client)).kind, GeminiErrorKind.network);
+      expect((await sendExpectingError(client)).kind, AiErrorKind.network);
     });
 
     test('no answer in time is a network error', () async {
       GeminiClient client = clientAnswering(
           Recorder(), (_) => Completer<http.Response>().future,
           timeout: const Duration(milliseconds: 10));
-      expect((await sendExpectingError(client)).kind, GeminiErrorKind.network);
+      expect((await sendExpectingError(client)).kind, AiErrorKind.network);
     });
 
     test('an answer that is not JSON, or has no text, is malformed', () async {
-      Future<GeminiErrorKind> kindFor(String body) async =>
+      Future<AiErrorKind> kindFor(String body) async =>
           (await errorFor(200, body)).kind;
-      expect(await kindFor("<html>"), GeminiErrorKind.malformedAnswer);
+      expect(await kindFor("<html>"), AiErrorKind.malformedAnswer);
       expect(await kindFor(jsonEncode({"candidates": []})),
-          GeminiErrorKind.malformedAnswer);
-      expect(await kindFor(answer("")), GeminiErrorKind.malformedAnswer);
+          AiErrorKind.malformedAnswer);
+      expect(await kindFor(answer("")), AiErrorKind.malformedAnswer);
       expect(await kindFor(answer("Total: 84.20")),
-          GeminiErrorKind.malformedAnswer);
-      GeminiException cutOff =
+          AiErrorKind.malformedAnswer);
+      AiException cutOff =
           await errorFor(200, answer('{"total": 8', finishReason: "MAX_TOKENS"));
-      expect(cutOff.kind, GeminiErrorKind.malformedAnswer);
+      expect(cutOff.kind, AiErrorKind.malformedAnswer);
       expect(cutOff.detail, contains("cut off"));
     });
 
@@ -456,14 +457,14 @@ void main() {
                     "promptFeedback": {"blockReason": "SAFETY"}
                   })))
               .kind,
-          GeminiErrorKind.blocked);
+          AiErrorKind.blocked);
       expect((await errorFor(200, answer("", finishReason: "SAFETY"))).kind,
-          GeminiErrorKind.blocked);
+          AiErrorKind.blocked);
     });
 
     test('no error message holds the key', () async {
       for (int status in [400, 401, 402, 403, 404, 429, 500]) {
-        GeminiException error = await errorFor(
+        AiException error = await errorFor(
             status,
             errorBody(status, "X", "Refused",
                 reason: status == 400 ? "API_KEY_INVALID" : null));
@@ -476,7 +477,7 @@ void main() {
 
   group('answers', () {
     test('thought parts are left out and text parts are joined', () {
-      GeminiResponse response = GeminiClient.parseAnswer(
+      AiResponse response = GeminiClient.parseAnswer(
           jsonEncode({
             "candidates": [
               {
@@ -509,7 +510,7 @@ void main() {
                 "displayName": "Gemini Flash Latest",
               }),
               200));
-      GeminiModelInfo info =
+      AiModelInfo info =
           await client.checkKey(model: "gemini-flash-latest");
       expect(info.id, "gemini-flash-latest");
       expect(info.displayName, "Gemini Flash Latest");
@@ -529,8 +530,8 @@ void main() {
               400));
       expect(
         () => client.checkKey(model: "gemini-flash-latest"),
-        throwsA(isA<GeminiException>().having(
-            (e) => e.kind, "kind", GeminiErrorKind.keyRejected)),
+        throwsA(isA<AiException>().having(
+            (e) => e.kind, "kind", AiErrorKind.keyRejected)),
       );
     });
 
@@ -560,10 +561,10 @@ void main() {
                 ]
               }),
               200));
-      List<GeminiModelInfo> models = await client.listModels();
+      List<AiModelInfo> models = await client.listModels();
       expect(models.map((m) => (m.id, m.kind)), [
-        ("gemini-flash-latest", GeminiModelKind.text),
-        ("gemini-decision-2", GeminiModelKind.decision),
+        ("gemini-flash-latest", AiModelKind.text),
+        ("gemini-decision-2", AiModelKind.decision),
       ]);
     });
   });

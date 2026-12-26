@@ -118,7 +118,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
       candidate == null &&
       (offerScanTemplate(outcome) || offerScanTemplateRefresh(outcome, template, widget.appVersion));
 
-  Future<void> askGemini() async {
+  Future<void> askAi() async {
     if (busy) return;
     List<List<String>> samples = pickScanSamples(widget.result.readings);
     if (samples.isEmpty) {
@@ -127,7 +127,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
     }
     setState(() => busy = true);
     int? screen = pickWorstScanScreen(widget.result.readings)?.sequence;
-    ScanTemplateResult? asked = await askGeminiForScanTemplate(
+    ScanTemplateResult? asked = await askAiForScanTemplate(
       context,
       structure: widget.result.snapshots.where((s) => s.sequence == screen).firstOrNull,
       samples: samples,
@@ -549,7 +549,7 @@ class _ScanPreviewPageState extends State<ScanPreviewPage> {
                   : "scan-template-ask".tr(),
               expandedLayout: true,
               disabled: busy,
-              onTap: askGemini,
+              onTap: askAi,
             ),
           ),
         if (candidate == null && (offerAsk || template != null || noRows || outcome.rejected.isNotEmpty))
