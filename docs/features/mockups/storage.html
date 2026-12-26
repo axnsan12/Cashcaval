@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storage mockups</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  .choice { display: flex; align-items: center; gap: 14px; }
+  .choice .ic { width: 26px; text-align: center; font-size: 20px; flex: none; }
+  .choice .t { font-size: 16px; font-weight: 600; }
+  .choice .d { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+  .choice .go { margin-left: auto; color: var(--text-3); }
+  .field { background: var(--surface); border-radius: 12px; padding: 9px 14px 10px; }
+  .field .l { font-size: 11px; color: var(--text-2); }
+  .field .v { font-size: 15px; margin-top: 3px; overflow-wrap: anywhere; }
+  .field .v.hint { color: var(--text-3); }
+  .field.bad { outline: 1.5px solid var(--expense); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .tile { border: 1.5px solid var(--outline); border-radius: var(--radius); padding: 18px 8px; text-align: center; font-size: 14px; font-weight: 600; }
+  .tile .ic { display: block; font-size: 24px; margin-bottom: 8px; }
+  .badge { width: 84px; height: 84px; border-radius: 42px; background: var(--container); display: flex; align-items: center; justify-content: center; font-size: 38px; margin: 6px auto 0; }
+  .setting .text .d.warning { color: var(--warning); }
+  .center { text-align: center; }
+  .bottom { flex: none; padding: 12px 16px 20px; background: #232631; }
+  .menu { position: absolute; right: 26px; background: #3a4057; border-radius: 12px; padding: 6px 0; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
+  .menu div { padding: 10px 18px; }
+</style>
+</head>
+<body>
+<h1 class="gallery">Storage for sync, backups and files</h1>
+<p class="gallery-note">The design for <code>docs/features/storage.md</code>. Servers, buckets, names and devices are
+invented.</p>
+
+<div class="row-of-phones">
+
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title"></div><div class="icon"></div></div>
+      <div class="big-title">Data Backup</div>
+      <div class="content">
+        <div class="section-header">Storage</div>
+        <div class="card outline choice"><div class="ic">G</div><div><div class="t">Google Drive</div></div><div class="go">›</div></div>
+        <div class="card outline choice"><div class="ic">☁</div><div><div class="t">WebDAV</div><div class="d">Nextcloud, ownCloud, NAS</div></div><div class="go">›</div></div>
+        <div class="card outline choice"><div class="ic">▤</div><div><div class="t">Local Folder</div><div class="d">Copied by Syncthing or a similar app</div></div><div class="go">›</div></div>
+        <div class="card outline choice"><div class="ic">⬡</div><div><div class="t">S3</div><div class="d">Any compatible provider</div></div><div class="go">›</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>ST-01 Data Backup without a storage.</b> The page has one Google button today. The first tap
+    on a row opens Google's sign-in, the form of ST-03 or ST-05, or Android's folder picker. The web app leaves out
+    Local Folder.</div>
+  </div>
+
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title">Data Backup</div><div class="icon"></div></div>
+      <div class="content">
+        <div class="badge">☁</div>
+        <div class="center"><div style="font-size:24px;font-weight:700">WebDAV</div>
+        <div class="muted" style="font-size:14px;margin-top:4px">cloud.example.org / Cashcaval</div>
+        <div class="faint small" style="margin-top:2px">mira</div></div>
+        <div class="center"><span class="btn secondary">Disconnect</span></div>
+        <div class="grid" style="margin-top:12px">
+          <div class="tile"><span class="ic">⇪</span>Backup</div>
+          <div class="tile"><span class="ic">⇩</span>Restore</div>
+          <div class="tile"><span class="ic">⇄</span>Sync</div>
+          <div class="tile"><span class="ic">▤</span>Backups</div>
+        </div>
+      </div>
+    </div>
+    <div class="caption"><b>ST-02 Connected.</b> The layout of today's signed-in page. The storage's icon and address
+    take the place of the Google picture and email, and Disconnect that of Logout. Disconnect asks first and
+    leaves the files where they are.</div>
+  </div>
+
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title"></div><div class="icon"></div></div>
+      <div class="big-title">WebDAV</div>
+      <div class="content">
+        <div class="field"><div class="l">Address</div><div class="v">https://cloud.example.org/remote.php/dav/files/mira</div></div>
+        <div class="field"><div class="l">User name</div><div class="v">mira</div></div>
+        <div class="field"><div class="l">App password</div><div class="v">••••••••••••••••</div></div>
+        <div class="field"><div class="l">Folder</div><div class="v">Cashcaval</div></div>
+        <div class="muted small" style="padding:0 4px">Files are not encrypted. The server's owner can read them.</div>
+      </div>
+      <div class="bottom"><div class="btn block">Connect</div></div>
+    </div>
+    <div class="caption"><b>ST-03 Connect to WebDAV.</b> Connect lists the folder, then writes and deletes a test file.
+    When data of other devices is already there, the first sync merges with it.</div>
+  </div>
+
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title"></div><div class="icon"></div></div>
+      <div class="big-title">WebDAV</div>
+      <div class="content">
+        <div class="field"><div class="l">Address</div><div class="v">http://192.168.1.20:8080/dav</div></div>
+        <div class="warning small" style="padding:0 4px">No HTTPS. Others on the network can read the password and the data.</div>
+        <div class="field"><div class="l">User name</div><div class="v">mira</div></div>
+        <div class="field bad"><div class="l">App password</div><div class="v">••••••••</div></div>
+        <div class="expense small" style="padding:0 4px">User name or password refused · 401</div>
+        <div class="field"><div class="l">Folder</div><div class="v">Cashcaval</div></div>
+        <div class="muted small" style="padding:0 4px">Files are not encrypted. The server's owner can read them.</div>
+      </div>
+      <div class="bottom"><div class="btn block">Connect</div></div>
+    </div>
+    <div class="caption"><b>ST-04 A failed connection.</b> The reason stands under the field it is about. Other reasons:
+    server not found, certificate not trusted, folder is read-only, storage full, and, in the web app, "Server doesn't
+    allow web apps · CORS". The yellow line shows for any plain HTTP address.</div>
+  </div>
+
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title"></div><div class="icon"></div></div>
+      <div class="big-title">S3</div>
+      <div class="content">
+        <div class="field"><div class="l">Endpoint</div><div class="v">https://s3.eu-central.example.com</div></div>
+        <div class="field"><div class="l">Region</div><div class="v">eu-central</div></div>
+        <div class="field"><div class="l">Bucket</div><div class="v">mira-data</div></div>
+        <div class="field"><div class="l">Folder</div><div class="v">Cashcaval</div></div>
+        <div class="field"><div class="l">Access key</div><div class="v">EXAMPLEKEY01</div></div>
+        <div class="field"><div class="l">Secret key</div><div class="v">••••••••••••••••••••</div></div>
+        <div class="muted small" style="padding:0 4px">Files are not encrypted. The provider can read them.</div>
+      </div>
+      <div class="bottom"><div class="btn block">Connect</div></div>
+    </div>
+    <div class="caption"><b>ST-05 Connect to S3.</b> The bucket has to exist. In the web app, a bucket without a CORS rule
+    shows the rule to add, with a copy button.</div>
+  </div>
+
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title">Data Backup</div><div class="icon"></div></div>
+      <div class="content">
+        <div class="badge">▤</div>
+        <div class="center"><div style="font-size:24px;font-weight:700">Local Folder</div>
+        <div class="muted" style="font-size:14px;margin-top:4px">Internal storage › Sync › Cashcaval</div></div>
+        <div class="card" style="font-size:13px;line-height:1.4">Another app, such as Syncthing, has to copy this folder to your other devices.</div>
+        <div class="center"><span class="btn secondary">Disconnect</span></div>
+        <div class="grid" style="margin-top:12px">
+          <div class="tile"><span class="ic">⇪</span>Backup</div>
+          <div class="tile"><span class="ic">⇩</span>Restore</div>
+          <div class="tile"><span class="ic">⇄</span>Sync</div>
+          <div class="tile"><span class="ic">▤</span>Backups</div>
+        </div>
+      </div>
+    </div>
+    <div class="caption"><b>ST-06 Local folder picked.</b> Follows Android's own picker. The sentence stays until a second device
+    shows up in the folder. When the permission or the folder is gone, the page shows "Folder not found" and Pick
+    Again.</div>
+  </div>
+
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="content"></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Sync</div>
+        <div class="sheet-sub">WebDAV · last sync 14:05</div>
+        <div class="setting"><div class="ic">⇄</div><div class="text"><div class="t">Sync Data</div></div><div class="switch on"></div></div>
+        <div class="setting"><div class="ic">✎</div><div class="text"><div class="t">Sync Every Change</div></div><div class="switch"></div></div>
+        <div class="section-header">Devices</div>
+        <div class="setting"><div class="ic">▯</div><div class="text"><div class="t">Pixel 10a</div><div class="d">This device · 14:05</div></div></div>
+        <div class="setting"><div class="ic">▭</div><div class="text"><div class="t">Chrome on Windows</div><div class="d">Yesterday, 21:40 · 0.7 MB</div></div><div>⋮</div></div>
+        <div class="setting"><div class="ic">▯</div><div class="text"><div class="t">Galaxy A5</div><div class="d">March 2 · 0.6 MB</div></div><div>⋮</div></div>
+        <div class="menu" style="bottom:84px"><div class="expense">Remove Device</div></div>
+        <div class="btn block">Sync Now</div>
+      </div>
+    </div>
+    <div class="caption"><b>ST-07 Sync sheet.</b> Takes the place of the one shared file. The time is when the device last
+    wrote its file. Remove Device asks first: "Its changes up to March 2 stay. It appears again when it syncs."</div>
+  </div>
+
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="content"></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Sync</div>
+        <div class="sheet-sub">WebDAV · last sync 14:05</div>
+        <div class="setting"><div class="ic">⇄</div><div class="text"><div class="t">Sync Data</div></div><div class="switch on"></div></div>
+        <div class="setting"><div class="ic">✎</div><div class="text"><div class="t">Sync Every Change</div></div><div class="switch"></div></div>
+        <div class="section-header">Devices</div>
+        <div class="setting"><div class="ic">▯</div><div class="text"><div class="t">Galaxy A5</div><div class="d">This device · 14:05</div></div></div>
+        <div class="setting"><div class="ic">▯</div><div class="text"><div class="t">Pixel 10a</div><div class="d warning">Newer version · update Cashcaval to get its changes</div></div><div>⋮</div></div>
+        <div class="setting"><div class="ic">▭</div><div class="text"><div class="t">Chrome on Windows</div><div class="d">Yesterday, 21:40 · 0.7 MB</div></div><div>⋮</div></div>
+        <div class="btn block">Sync Now</div>
+      </div>
+    </div>
+    <div class="caption"><b>ST-08 A device on a newer version.</b> Sync goes on with the other devices, and this device's
+    changes still reach the newer one.</div>
+  </div>
+
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="content" style="justify-content:center;padding:0 24px;gap:14px">
+        <div class="center" style="font-size:60px">☁</div>
+        <div class="center" style="font-size:24px;font-weight:700">Sync and Backup</div>
+        <div class="card outline choice"><div class="ic">G</div><div class="t">Sign In with Google</div><div class="go">›</div></div>
+        <div class="card outline choice"><div class="ic">⋯</div><div><div class="t">Other Storage</div><div class="d">WebDAV, local folder, S3</div></div><div class="go">›</div></div>
+        <div class="center muted" style="margin-top:22px">Continue Without Sync</div>
+      </div>
+    </div>
+    <div class="caption"><b>ST-09 Last page of onboarding.</b> Google keeps its button. Other Storage opens the rest of the
+    choices of ST-01. Connecting to a storage that holds data syncs it before the home page opens.</div>
+  </div>
+
+</div>
+</body>
+</html>
