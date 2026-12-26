@@ -11,6 +11,7 @@ code comments also call them plans, as in "rename plan §6.1".
 | Linked transactions (refunds, cashback, reimbursements; the Deposits category) | [linked-transactions.md](linked-transactions.md) | 8 screens |
 | Historical exchange rates | [historical-exchange-rates.md](historical-exchange-rates.md) | 9 screens |
 | External accounts (statements, balance readings, notifications, Enable Banking, app scan, other APIs) | [external-accounts.md](external-accounts.md) | 66 screens |
+| Payments that a refund cancels out (two bank rows linked to each other) | [cancelled-pairs.md](cancelled-pairs.md) | 6 screens |
 | Merchant rename rules | [merchant-rename-rules.md](merchant-rename-rules.md) | 12 screens |
 | Tags and people (tag picker for hundreds of tags, `#` and `@` read from the notes, People, searchable lists behind long chip rows) | [tags-and-people.md](tags-and-people.md) | 42 screens |
 | Budgets that keep past periods (a change counts from the current period on) | [budget-history.md](budget-history.md) | 10 screens |
