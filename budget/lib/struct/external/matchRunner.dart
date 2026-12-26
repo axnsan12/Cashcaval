@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/database/transferLinks.dart' show transferSideKeys;
+import 'package:budget/struct/compositeCurrency.dart' show currencyOfItems;
 import 'package:budget/struct/databaseGlobal.dart' show database;
 import 'package:budget/struct/external/cancelledPairs.dart' show namesCounterpart, pairableEntries;
 import 'package:budget/struct/external/cleanSlates.dart';
@@ -72,8 +73,7 @@ Future<List<MatchEntry>> matchEntriesOf(
       originalAmount: t.originalAmount,
       originalCurrency: t.originalCurrency,
       estimated: hasEstimatedAmount(t),
-      fromBank: t.amountSource == AccountAmountSource.bankPending ||
-          t.amountSource == AccountAmountSource.bankBooked,
+      fromBank: isBankSource(t.amountSource),
     ));
   }
   if (byComposite.isNotEmpty) {
@@ -94,6 +94,7 @@ Future<List<MatchEntry>> matchEntriesOf(
       CompositeTransaction? header = headers[entry.key];
       if (header == null) continue;
       List<Transaction> items = allItems[entry.key] ?? entry.value;
+      TransactionCurrency? currency = currencyOfItems(items);
       entries.add(MatchEntry(
         key: "c:" + entry.key,
         walletPk: items.first.walletFk,
@@ -102,6 +103,10 @@ Future<List<MatchEntry>> matchEntriesOf(
         name: header.name,
         note: header.note,
         composite: true,
+        originalAmount: currency?.originalAmount,
+        originalCurrency: currency?.originalCurrency,
+        estimated: isEstimateSource(currency?.source),
+        fromBank: isBankSource(currency?.source),
       ));
     }
   }

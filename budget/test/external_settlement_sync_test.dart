@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/externalImporter.dart';
 import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAll;
@@ -10,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/matching_fixture.dart';
+import 'helpers/passing_time.dart';
 import 'helpers/sync_harness.dart';
 
 // Payments in another currency that one device settles while another one changes them
@@ -114,6 +116,37 @@ void main() {
       Transaction t = await d.db.getTransactionFromPk("dinner");
       expect([t.name, t.amount, t.originalAmount, t.amountSource],
           ["Dinner with Ana", -61.18, -12, AccountAmountSource.bankBooked], reason: d.name);
+    }
+  });
+
+  test("a new name of an item from the other device stays, and the items share the bank's amount", () async {
+    CompositeItemDraft item(String name, double amount) => CompositeItemDraft(
+        name: name, amount: amount, kind: CompositeItemKind.expense, categoryPk: "food");
+    String pk = (await saveComposite(
+      a.db,
+      CompositeDraft(
+        name: "Taverna Lisboa",
+        walletPk: "card",
+        date: DateTime(2026, 11, 12, 20),
+        total: -12,
+        currency: TransactionCurrency.atRate(originalAmount: -12, originalCurrency: "eur", rate: 4.97),
+        items: [item("Mains", -9), item("Drinks", -3)],
+      ),
+    ))!;
+    await a.sync(remote, clock: clock);
+    await b.sync(remote, clock: clock);
+
+    await letTimePass([a.db, b.db], remote: remote);
+    await (a.db.update(a.db.transactions)..where((t) => t.name.equals("Mains")))
+        .write(TransactionsCompanion(name: const Value("Grilled fish"), dateTimeModified: Value(DateTime.now())));
+    await book(b, "TAVERNA LISBOA", -61.18, -12);
+    expect((await itemsOf(b.db, pk)).map((t) => t.amount), [-45.89, -15.29]);
+    await syncAll();
+    for (Device d in [a, b]) {
+      List<Transaction> items = await itemsOf(d.db, pk);
+      expect(items.map((t) => (t.name, t.amount, t.originalAmount)),
+          [("Grilled fish", -45.89, -9), ("Drinks", -15.29, -3)], reason: d.name);
+      expect((await d.db.select(d.db.compositeTransactions).getSingle()).total, -61.18);
     }
   });
 }

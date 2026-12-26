@@ -22,7 +22,7 @@ import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason;
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/settings.dart' show appStateSettings;
-import 'package:budget/struct/transactionCurrency.dart' show accountRateOn;
+import 'package:budget/struct/transactionCurrency.dart' show accountRateOn, isBankSource;
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/externalMatchCard.dart';
@@ -861,8 +861,7 @@ class _ReviewMatchedRowState extends State<ReviewMatchedRow> {
     ResolvedEntry entry = widget.entry.resolved;
     String? original = entryOriginalText(context, entry);
     if (original == null) return null;
-    double? rate = entry.source != AccountAmountSource.bankPending &&
-            entry.source != AccountAmountSource.bankBooked
+    double? rate = !isBankSource(entry.source)
         ? null
         : accountRateOn(entry.date,
             currency: entry.originalCurrency!, accountCurrency: widget.account.currency);

@@ -1,4 +1,5 @@
 import 'package:budget/struct/attachmentCompression.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/attachmentCompressionWidgets.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/colors.dart';
@@ -123,7 +124,6 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   late bool compressPhoto = compressAttachmentsByDefault();
   late ReceiptDiscountMode receiptDiscounts = receiptDiscountModeFromSetting(
       appStateSettings[receiptScanReceiptDiscountsSetting]);
-  bool scaleToCharged = false;
   late DateTime date = existing
       ? widget.draft.date
       : widget.result.dateTime(widget.draft.date);
@@ -179,28 +179,32 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
 
   // The amount that the items must make up when the draft has one of its own: what the bank charged, when
   // the items go to a transaction that exists or to a bank row's new one, or the amount that the user
-  // typed. It counts in the receipt's direction: positive for money spent, negative for an income.
-  double? get ownAmount {
-    if (!existing && !widget.draft.hasOwnTotal) return null;
-    double total =
-        widget.draft.keepTotal ? widget.draft.total! : widget.draft.itemsSum;
-    return total == 0 ? null : -total;
+  // typed. It counts in the receipt's direction: positive for money spent, negative for an income. For a receipt in
+  // another currency it is what the account was charged, which the items don't add up to.
+  double? ownAmount(AllWallets wallets) {
+    double? total;
+    if (currencyDiffers(wallets)) {
+      total = accountCharge(widget.draft);
+    } else if (existing || widget.draft.hasOwnTotal) {
+      total = widget.draft.keepTotal ? widget.draft.total! : widget.draft.itemsSum;
+    }
+    return total == null || total == 0 ? null : -total;
   }
-
-  // The size of that amount, which the items can be scaled to.
-  double? get charged => ownAmount?.abs();
 
   TransactionWallet? account(AllWallets wallets) =>
       wallets.indexedByPk[widget.draft.walletPk];
 
-  int decimals(AllWallets wallets) => account(wallets)?.decimals ?? 2;
+  // Whether the receipt names another currency than the draft's amounts.
+  bool currencyDiffers(AllWallets wallets) =>
+      receiptCurrencyDiffers(widget.result, widget.draft, account(wallets));
 
-  // Whether the receipt names a currency other than the account's.
-  bool currencyDiffers(AllWallets wallets) {
-    String? receipt = widget.result.currency;
-    String? own = account(wallets)?.currency;
-    return receipt != null && own != null && receipt != own.toUpperCase();
-  }
+  // The currency of the receipt's lines, and the decimals they show.
+  String? currency(AllWallets wallets) => currencyDiffers(wallets)
+      ? widget.result.currency!.toLowerCase()
+      : widget.draft.currencyIn(account(wallets));
+  int decimals(AllWallets wallets) => currency(wallets) == account(wallets)?.currency
+      ? account(wallets)?.decimals ?? 2
+      : 2;
 
   List<ReceiptItemLine> lineRows(AllWallets wallets) {
     List<ReceiptItemLine> rows = receiptItemLines(
@@ -252,29 +256,11 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   double? amountPaid(AllWallets wallets) =>
       receiptAmountPaid(widget.result, lineRows(wallets));
 
-  // Multiplies the receipt's amounts so they add up to the charge, when the user asks for that.
-  double? scaleFactor(AllWallets wallets) {
-    double? charge = charged;
-    double receipt = amountPaid(wallets) ?? widget.result.linesSum.abs();
-    if (!scaleToCharged ||
-        charge == null ||
-        receipt == 0 ||
-        !currencyDiffers(wallets)) {
-      return null;
-    }
-    return charge / receipt;
-  }
-
   List<CompositeItemDraft> finalItems(AllWallets wallets,
-      Map<String, TransactionCategory> categories) {
-    List<CompositeItemDraft> items = [
-      for (ReceiptItemLine row in shownRows(wallets, categories)) row.item
-    ];
-    double? factor = scaleFactor(wallets);
-    if (factor == null) return items;
-    return scaleReceiptItems(items, factor,
-        currency: widget.result.currency ?? "", decimals: decimals(wallets));
-  }
+          Map<String, TransactionCategory> categories) =>
+      [
+        for (ReceiptItemLine row in shownRows(wallets, categories)) row.item
+      ];
 
   Future<void> editRow(ReceiptItemLine row, AllWallets wallets) async {
     if (detail != ReceiptDetail.lines) return;
@@ -283,6 +269,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
       date: date,
       items: [for (ReceiptItemLine r in lineRows(wallets)) r.item],
       unsavedLabels: widget.draft.unsavedLabels,
+      currency: receiptCurrency(wallets),
     )..setRootCategory(pickedCategory);
     CompositeItemSheetResult? result = await openCompositeItemSheet(
       context,
@@ -294,6 +281,19 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
     if (result != null) setState(() => applyEdit(row, result));
     // The sheet may have made a label that no line has.
     widget.draft.unsavedLabels.dropUnheld();
+  }
+
+  // The receipt's amounts at the rate of its day, for the sheet of a line. Null in the account's currency.
+  TransactionCurrency? receiptCurrency(AllWallets wallets) {
+    String? own = account(wallets)?.currency;
+    String? receipt = currency(wallets);
+    if (receipt == null || own == null || receipt == own) return null;
+    return TransactionCurrency.atRate(
+      originalAmount: 0,
+      originalCurrency: receipt,
+      rate: accountRateOn(date, currency: receipt, accountCurrency: own) ?? 0,
+      decimals: account(wallets)?.decimals ?? 2,
+    );
   }
 
   // Takes over what the sheet of a line returned.
@@ -472,7 +472,7 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
                     : lineCounts[ReceiptCategoryChoice(
                             row.item.categoryPk!, row.item.subCategoryPk)] ??
                         1,
-                currencyKey: account(wallets)?.currency,
+                currencyKey: currency(wallets),
                 decimals: decimals(wallets),
                 onTap: () => editRow(row, wallets),
               ),
@@ -513,25 +513,29 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
     );
   }
 
-  String money(AllWallets wallets, double amount, {String? currency}) =>
-      convertToMoney(wallets, amount,
-          currencyKey: currency ?? account(wallets)?.currency,
-          decimals: decimals(wallets));
+  String money(AllWallets wallets, double amount) => convertToMoney(wallets, amount,
+      currencyKey: currency(wallets), decimals: decimals(wallets));
+
+  // The size of the draft's own amount: in the currency of the lines, or in the account's while the receipt has
+  // another one.
+  String ownMoney(AllWallets wallets, double amount) => currencyDiffers(wallets)
+      ? convertToMoney(wallets, amount.abs(),
+          currencyKey: account(wallets)?.currency,
+          decimals: account(wallets)?.decimals)
+      : money(wallets, amount.abs());
 
   // An amount for a note, with every decimal, so "14.90" and "2.00" read alike.
   String noteMoney(AllWallets wallets, double amount) =>
       convertToMoney(wallets, amount,
-          currencyKey: account(wallets)?.currency,
+          currencyKey: currency(wallets),
           decimals: decimals(wallets),
           forceAllDecimals: true);
 
   // The amount the items must make up: the draft's own amount, or else what was paid for the receipt. Null
   // when neither is known.
   double? target(AllWallets wallets) {
-    if (ownAmount != null && (!currencyDiffers(wallets) || scaleToCharged)) {
-      return ownAmount;
-    }
-    return amountPaid(wallets);
+    double? own = currencyDiffers(wallets) ? null : ownAmount(wallets);
+    return own ?? amountPaid(wallets);
   }
 
   double itemsAmount(List<CompositeItemDraft> items) =>
@@ -539,8 +543,8 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
 
   // An amount in the receipt's direction, turned to show the way the draft's own amount does: an income
   // reads as a positive amount.
-  double facing(double amount) =>
-      (ownAmount ?? 0).isNegative ? -amount : amount;
+  double facing(AllWallets wallets, double amount) =>
+      (ownAmount(wallets) ?? 0).isNegative ? -amount : amount;
 
   // Asks for the category of the whole receipt. The lines keep theirs.
   Future<void> pickCategory(CategoryChoice? shown,
@@ -569,13 +573,15 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
   Widget headerCard(AllWallets wallets, List<CompositeItemDraft> items,
       Map<String, TransactionCategory> categories) {
     CategoryChoice? shown =
-        pickedCategory ?? receiptCategory(widget.draft, items);
+        pickedCategory ??
+            receiptCategory(widget.draft, items,
+                total: currencyDiffers(wallets)
+                    ? -(amountPaid(wallets) ?? itemsAmount(items))
+                    : null);
+    double? own = ownAmount(wallets);
     double? goal = target(wallets);
     double sum = itemsAmount(items);
     bool adds = goal != null && (goal - sum).abs() < 0.005;
-    bool showReceiptCurrency = currencyDiffers(wallets) && !scaleToCharged;
-    String? currency =
-        showReceiptCurrency ? widget.result.currency?.toLowerCase() : null;
     return Container(
       margin: const EdgeInsetsDirectional.symmetric(horizontal: 13, vertical: 4),
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 15, vertical: 12),
@@ -647,15 +653,13 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
             alignment: WrapAlignment.spaceBetween,
             children: [
               TextFont(
-                text: ownAmount == null
+                text: own == null
                     ? account(wallets)?.name ?? ""
                     : existing
                         ? "card-charge-kept".tr(args: [
-                            (ownAmount! > 0 ? "−" : "+") +
-                                money(wallets, charged!),
+                            (own > 0 ? "−" : "+") + ownMoney(wallets, own),
                           ])
-                        : "expected-amount"
-                            .tr(args: [money(wallets, charged!)]),
+                        : "expected-amount".tr(args: [ownMoney(wallets, own)]),
                 fontSize: 14,
                 textColor: getColor(context, "textLight"),
               ),
@@ -664,12 +668,12 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
                   key: const ValueKey("receipt-check-line"),
                   text: adds
                       ? "items-equal-total".tr(args: [
-                          money(wallets, facing(sum), currency: currency),
-                          money(wallets, facing(goal), currency: currency),
+                          money(wallets, facing(wallets, sum)),
+                          money(wallets, facing(wallets, goal)),
                         ])
                       : "items-of-total".tr(args: [
-                          money(wallets, facing(sum), currency: currency),
-                          money(wallets, facing(goal), currency: currency),
+                          money(wallets, facing(wallets, sum)),
+                          money(wallets, facing(wallets, goal)),
                         ]),
                   fontSize: 14,
                   maxLines: 2,
@@ -774,10 +778,10 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
 
   List<Widget> stateCards(AllWallets wallets, List<CompositeItemDraft> items) {
     List<Widget> cards = [];
-    bool differs = currencyDiffers(wallets);
+    double? own = currencyDiffers(wallets) ? null : ownAmount(wallets);
     double? goal = target(wallets);
     double sum = itemsAmount(items);
-    if (goal != null && (goal - sum).abs() >= 0.005 && (!differs || scaleToCharged || charged == null)) {
+    if (goal != null && (goal - sum).abs() >= 0.005) {
       double gap = roundToDecimals(goal - sum, decimals(wallets));
       // Something is missing when the gap points the same way as the total, also for an income.
       bool missing = gap.isNegative == goal.isNegative;
@@ -785,60 +789,32 @@ class _ReceiptReviewPageState extends State<ReceiptReviewPage> {
         key: const ValueKey("receipt-mismatch"),
         title: (missing ? "amount-not-itemized" : "items-exceed-total-by")
             .tr(args: [money(wallets, gap.abs())]),
-        description: (charged == null
+        description: (own == null
                 ? "lines-add-up-to-receipt"
                 : existing
                     ? "lines-add-up-to-charge"
                     : "lines-add-up-to-typed")
             .tr(args: [
-              money(wallets, facing(sum)),
-              money(wallets, facing(goal)),
+              money(wallets, facing(wallets, sum)),
+              money(wallets, facing(wallets, goal)),
             ]) +
             (missing ? " " + "difference-goes-to-rest".tr() : ""),
-      ));
-    }
-    if (differs) {
-      String own = account(wallets)?.currency?.toUpperCase() ?? "";
-      cards.add(_WarningCard(
-        key: const ValueKey("receipt-currency"),
-        title: "receipt-in-currency"
-            .tr(args: [widget.result.currency ?? "", own]),
-        description: charged == null ? "receipt-amounts-as-they-are".tr() : null,
-        child: charged == null
-            ? null
-            : SettingsContainerSwitch(
-                key: const ValueKey("receipt-scale"),
-                title: (existing
-                        ? "scale-items-to-charge"
-                        : "scale-items-to-typed")
-                    .tr(),
-                description: (existing
-                        ? "scale-items-to-charge-description"
-                        : "scale-items-to-typed-description")
-                    .tr(),
-                initialValue: scaleToCharged,
-                horizontalPadding: 0,
-                onSwitched: (value) => setState(() => scaleToCharged = value),
-              ),
       ));
     }
     return cards;
   }
 }
 
-// An amber card for a state of the review: a total that doesn't add up, or a receipt in another
-// currency.
+// An amber card for a state of the review, such as a total that doesn't add up.
 class _WarningCard extends StatelessWidget {
   const _WarningCard({
     required this.title,
     this.description,
-    this.child,
     super.key,
   });
 
   final String title;
   final String? description;
-  final Widget? child;
 
   @override
   Widget build(BuildContext context) {
@@ -878,7 +854,6 @@ class _WarningCard extends StatelessWidget {
                 textColor: getColor(context, "textLight"),
               ),
             ),
-          if (child != null) child!,
         ],
       ),
     );

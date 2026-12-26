@@ -561,10 +561,11 @@ States (screen 8):
   comes to more than that amount, the editor can't save until the user changes the amount or turns Keep
   Total off, as for an existing transaction. Without a typed amount, or with 0, the receipt's total is
   taken. A total that came from an earlier scan doesn't count as typed.
-- **Currency mismatch.** The receipt is in EUR, the account in RON (paid abroad by card): "Receipt in
-  EUR, account in RON." Option "Scale items to the charged total" multiplies every line by charged ÷
-  receipt total, so the items add up to the bank charge, and drops the unit prices, which stay in EUR
-  in the line's note. A typed amount gets the same option. Otherwise the amounts are taken as they are.
+- **Another currency.** The receipt is in EUR, the account in RON (paid abroad by card). The review and the
+  composite stay in EUR, as printed ([transaction-currency.md](transaction-currency.md)). The charge of the
+  transaction or of the bank row, or an amount that the user typed, is then what the account was charged, and
+  "Charge −240.66 RON (kept)" says so beside the check of the lines. Without one, the account pays an estimate at the
+  rate of the day.
 - **A failed request** (no network, no answer in time, a quota, a refused key, an answer that can't be
   read): the Ask AI sheet is back as it was before Send, with the photos and the user's choices,
   the error in a card at the top, and Send. Errors that the AI settings can fix link to them. When
@@ -848,6 +849,13 @@ Kept by `struct/compositeTransactions.dart`, which is the only code that writes 
     comes from an unsaved transaction gets a new key
     ([storage-format.md](../storage-format.md#25-cashcavals-schema-versions)).
 12. A row that is not an item has no quantity.
+13. The items of a composite in another currency keep their original amounts and share `original_currency`,
+    `amount_source` and the rate. What the account pays for all of them is split over them, to the cent
+    (`struct/compositeCurrency.dart`, [transaction-currency.md](transaction-currency.md#53-settlement)). `total` and
+    `amount` stay in the account's currency, and `unit_price` is in the original one. A paired leg in an account
+    of the original currency holds the original amount. An item without an original amount beside such items, as in a
+    payment combined with its exchange fee, is in the account's currency and exact. The editor shows such a mixed
+    composite in the account's currency.
 
 The add page writes a row without its composite, so an item never opens there. Everything outside the
 lists that opens a stored transaction does it with `openStoredTransaction`, which opens the editor of the
@@ -865,6 +873,8 @@ outside the composite logic, can break them (one device moves the date while ano
 - takes the shared fields from the most recently modified item of each composite and copies them to
   the others, and `date_created` and `paid` to the paired legs, with a fresh `date_time_modified`;
 - fixes a paired leg's sign, and, when both accounts use one currency, its amount;
+- brings items in another currency back in agreement: amounts that don't fit the shared rate count as typed by the
+  user and are split again;
 - clears `composite_fk` and the quantity on items whose composite row is missing (the item becomes a
   plain transaction titled with its own name, or a plain transfer leg);
 - leaves a transfer item whose leg is missing as it is; the editor shows it amber, "Other side

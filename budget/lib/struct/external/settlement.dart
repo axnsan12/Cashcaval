@@ -1,6 +1,10 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeCurrency.dart' show currencyOfItems;
+import 'package:budget/struct/compositeTransactions.dart'
+    show CashcavalEntryRef, entryRefOf, itemsOf, setCompositeCurrency, sumOf;
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/external/linkState.dart';
+import 'package:budget/struct/external/links.dart' show entryKey;
 import 'package:budget/struct/external/statementRates.dart' show reportsBookedAmount;
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:drift/drift.dart';
@@ -27,6 +31,16 @@ class BankPayment {
   // What the rows that name one say was paid, and its lower-case currency.
   final double? originalAmount;
   final String? originalCurrency;
+
+  // What is left of it for the items in another currency, after the exact ones.
+  BankPayment without(double exact) => exact == 0
+      ? this
+      : BankPayment(
+          amount: roundAmount(amount - exact, 9),
+          booked: booked,
+          originalAmount: originalAmount,
+          originalCurrency: originalCurrency,
+        );
 }
 
 // Returns what an external transaction of an account in `accountCurrency` says was paid in another currency, and that
@@ -57,16 +71,21 @@ BankPayment? bankPaymentOf(List<ExternalTransaction> rows, String? accountCurren
   );
 }
 
+// Whether the bank's amount can be that of the payment: both go the same way, and the bank says the same original
+// amount or none.
+bool sameOriginalAmounts(TransactionCurrency payment, BankPayment bank) =>
+    bank.amount != 0 &&
+    payment.originalAmount != 0 &&
+    bank.amount.isNegative == payment.originalAmount.isNegative &&
+    (bank.originalAmount == null ||
+        (bank.originalCurrency == payment.originalCurrency &&
+            (bank.originalAmount! - payment.originalAmount).abs() <= 0.005));
+
 // Returns the payment with the bank's amount, or null when nothing changes: it has that amount already, or the bank
 // contradicts it and "Amounts differ" asks. `dayRate` is the rate of the payment's day. While none is known, the rate of
 // the payment stands in for it.
 TransactionCurrency? settledBy(TransactionCurrency payment, BankPayment bank, {required double? dayRate}) {
-  if (bank.amount == 0 || payment.originalAmount == 0) return null;
-  if (bank.amount.isNegative != payment.originalAmount.isNegative) return null;
-  bool originalsAgree = bank.originalAmount == null ||
-      (bank.originalCurrency == payment.originalCurrency &&
-          (bank.originalAmount! - payment.originalAmount).abs() <= 0.005);
-  if (!originalsAgree) return null;
+  if (!sameOriginalAmounts(payment, bank)) return null;
   switch (payment.source) {
     // An amount that the user typed is asked about, unless the bank booked the same.
     case AccountAmountSource.userAmount:
@@ -93,15 +112,18 @@ Future<int> settlePayments(FinanceDatabase db, AccountLinkState state, {DatedRat
   TransactionWallet? account = await db.getWalletInstanceOrNull(state.account.walletFk);
   if (account?.currency == null) return 0;
   int settled = 0;
-  for (Transaction t in await (db.select(db.transactions)
-        ..where((t) =>
-            t.walletFk.equals(account!.walletPk) &
-            t.originalAmount.isNotNull() &
-            t.compositeFk.isNull()))
-      .get()) {
-    List<String>? linked = state.externalsByEntry["t:" + t.transactionPk];
-    TransactionCurrency? payment = currencyOfTransaction(t, decimals: account!.decimals);
-    if (linked == null || payment == null) continue;
+  Set<CashcavalEntryRef> entries = {
+    for (Transaction t in await (db.select(db.transactions)
+          ..where((t) => t.walletFk.equals(account!.walletPk) & t.originalAmount.isNotNull()))
+        .get())
+      entryRefOf(t),
+  };
+  for (CashcavalEntryRef ref in entries) {
+    List<String>? linked = state.externalsByEntry[entryKey(ref)];
+    if (linked == null) continue;
+    ForeignPayment? entry = await foreignPaymentOf(db, ref);
+    if (entry == null) continue;
+    TransactionCurrency payment = entry.currency;
     BankPayment? bank = bankPaymentOf([
       for (String pk in linked)
         if (state.transactions[pk] case ExternalTransaction x when x.status != ExternalRowStatus.voided) x,
@@ -109,12 +131,12 @@ Future<int> settlePayments(FinanceDatabase db, AccountLinkState state, {DatedRat
     if (bank == null) continue;
     TransactionCurrency? changed = settledBy(
       payment,
-      bank,
-      dayRate: accountRateOn(t.dateCreated,
+      bank.without(entry.exact),
+      dayRate: accountRateOn(entry.date,
           currency: payment.originalCurrency, accountCurrency: account.currency!, rates: rates),
     );
     if (changed == null) continue;
-    await setTransactionCurrency(db, t, changed);
+    await setForeignPayment(db, ref, changed);
     settled++;
   }
   return settled;
@@ -122,16 +144,57 @@ Future<int> settlePayments(FinanceDatabase db, AccountLinkState state, {DatedRat
 
 // Turns an amount that came from the bank back into an estimate, for a payment that lost its link, so that the right
 // bank row can settle it. Returns whether it changed the transaction.
-Future<bool> unsettlePayment(FinanceDatabase db, Transaction t, {DatedRates? rates}) async {
-  if (t.amountSource != AccountAmountSource.bankBooked && t.amountSource != AccountAmountSource.bankPending) {
-    return false;
-  }
-  TransactionWallet? account = await db.getWalletInstanceOrNull(t.walletFk);
-  TransactionCurrency? payment = currencyOfTransaction(t, decimals: account?.decimals ?? 2);
-  if (payment == null) return false;
-  double? rate = accountRateOn(t.dateCreated,
-      currency: payment.originalCurrency, accountCurrency: account?.currency ?? "", rates: rates);
-  await setTransactionCurrency(
-      db, t, rate == null ? payment.withTypedRate(payment.rate) : payment.atDayRate(rate));
+Future<bool> unsettlePayment(FinanceDatabase db, CashcavalEntryRef ref, {DatedRates? rates}) async {
+  ForeignPayment? entry = await foreignPaymentOf(db, ref);
+  if (entry == null || !isBankSource(entry.currency.source)) return false;
+  TransactionCurrency payment = entry.currency;
+  double? rate = accountRateOn(entry.date,
+      currency: payment.originalCurrency, accountCurrency: entry.accountCurrency, rates: rates);
+  await setForeignPayment(
+      db, ref, rate == null ? payment.withTypedRate(payment.rate) : payment.atDayRate(rate));
   return true;
+}
+
+// The two amounts of a Cashcaval entry in another currency.
+class ForeignPayment {
+  const ForeignPayment({
+    required this.currency,
+    required this.date,
+    required this.accountCurrency,
+    this.exact = 0,
+  });
+  final TransactionCurrency currency;
+  final DateTime date;
+  final String accountCurrency;
+  // What the items of a composite without an original amount pay, such as an exchange fee. The bank's amount holds it,
+  // and it never changes.
+  final double exact;
+}
+
+// Returns the two amounts of an entry, or null for one in its account's currency.
+Future<ForeignPayment?> foreignPaymentOf(FinanceDatabase db, CashcavalEntryRef ref) async {
+  Transaction? single =
+      ref.transactionPk == null ? null : await db.tryGetTransactionFromPk(ref.transactionPk!);
+  List<Transaction> rows = ref.compositePk != null
+      ? await itemsOf(db, ref.compositePk!)
+      : [?single];
+  if (rows.isEmpty) return null;
+  TransactionWallet? account = await db.getWalletInstanceOrNull(rows.first.walletFk);
+  TransactionCurrency? currency = currencyOfItems(rows, decimals: account?.decimals ?? 2);
+  if (currency == null || account?.currency == null) return null;
+  return ForeignPayment(
+    currency: currency,
+    date: rows.first.dateCreated,
+    accountCurrency: account!.currency!,
+    exact: sumOf([
+      for (Transaction t in rows)
+        if (t.originalAmount == null) t.amount,
+    ]),
+  );
+}
+
+// Writes the two amounts of an entry in another currency for the app. The rows keep their modification time.
+Future<void> setForeignPayment(FinanceDatabase db, CashcavalEntryRef ref, TransactionCurrency currency) async {
+  if (ref.compositePk != null) return setCompositeCurrency(db, ref.compositePk!, currency);
+  await setTransactionCurrency(db, await db.getTransactionFromPk(ref.transactionPk!), currency);
 }

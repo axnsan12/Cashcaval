@@ -1,7 +1,7 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/compositeCategory.dart' show existingCategory;
-import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, entryRefOf, combineIntoComposite;
+import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, ResolvedEntry, combineIntoComposite, entryRefOf, resolveEntry, setCompositeCurrency;
 import 'package:budget/struct/external/cancelledPairs.dart';
 import 'package:budget/struct/external/externalImporter.dart' show ExternalImporter;
 import 'package:budget/struct/external/linkState.dart' show AccountLinkState, loadLinkState;
@@ -96,16 +96,16 @@ Future<void> linkExternal(FinanceDatabase db, String externalTransactionPk, Cash
 // Merges the rows without an amount in the account's currency that an entry is linked to into `x`, the row of the
 // same payment that has one. A notification in euros and the bank's row then are one external transaction again.
 Future<void> _mergeRowsWithoutAmount(FinanceDatabase db, ExternalTransaction x, CashcavalEntryRef ref) async {
-  if (x.amount == null || ref.transactionPk == null) return;
+  if (x.amount == null) return;
   ExternalAccount? account = await db.externalAccountsDao.getAccount(x.externalAccountFk);
-  Transaction? t = await db.tryGetTransactionFromPk(ref.transactionPk!);
-  if (account == null || t == null || !hasEstimatedAmount(t)) return;
+  ResolvedEntry? entry = await resolveEntry(db, ref);
+  if (account == null || entry == null || !entry.estimated) return;
   // A fee of the payment has another amount and stays a row of its own.
   var named = namedOriginal(x, account.currency);
   bool isPayment(ExternalTransaction o) => named != null && o.originalAmount != null
       ? named.currency == o.originalCurrency?.toLowerCase() &&
           (named.amount - o.originalAmount!).abs() <= 0.005
-      : (x.amount! - t.amount).abs() <= estimateShare * t.amount.abs();
+      : (x.amount! - entry.total).abs() <= estimateShare * entry.total.abs();
   AccountLinkState state = await loadLinkState(db, account);
   for (String pk in [...?state.externalsByEntry[entryKey(ref)]]) {
     ExternalTransaction? other = state.transactions[pk];
@@ -405,12 +405,29 @@ bool conflictDismissed(ExternalMatchDecision? decision, ExternalConflict conflic
     ((decision?.dismissedConflicts ?? 0) & (1 << conflict.index)) != 0;
 
 // Sets the linked transaction's amount to the bank's ("Use bank amount"), and the other leg of a transfer with
-// it. Composites keep theirs: the user edits a composite's items.
+// it. Composites keep theirs, because the user edits a composite's items. One in another currency takes it when its
+// items add up to what the bank says was paid.
 Future<bool> useBankAmount(FinanceDatabase db, String externalTransactionPk) async {
   ExternalTransaction x = await _externalOf(db, externalTransactionPk);
   EffectiveLink? link = await linkOf(db, externalTransactionPk);
-  if (x.amount == null || link?.ref.transactionPk == null) return false;
-  Transaction? t = await db.tryGetTransactionFromPk(link!.ref.transactionPk!);
+  if (x.amount == null || link == null) return false;
+  if (link.ref.compositePk != null) {
+    ForeignPayment? entry = await foreignPaymentOf(db, link.ref);
+    BankPayment? bank = entry == null ? null : bankPaymentOf([x], entry.accountCurrency)?.without(entry.exact);
+    if (bank == null || !sameOriginalAmounts(entry!.currency, bank)) return false;
+    await setCompositeCurrency(
+      db,
+      link.ref.compositePk!,
+      entry.currency.withAccountAmount(
+        bank.amount,
+        source: bank.booked ? AccountAmountSource.bankBooked : AccountAmountSource.bankPending,
+      ),
+      modifiedAt: DateTime.now(),
+    );
+    await _confirmLink(db, x, link);
+    return true;
+  }
+  Transaction? t = await db.tryGetTransactionFromPk(link.ref.transactionPk!);
   if (t == null) return false;
   Transaction? leg = await _mirroredLeg(db, t);
   await db.createOrUpdateTransaction(
@@ -424,10 +441,14 @@ Future<bool> useBankAmount(FinanceDatabase db, String externalTransactionPk) asy
       originalTransaction: leg,
     );
   }
-  if (link.origin == LinkOrigin.automatic) {
-    await _writeDecision(db, x, kind: ExternalDecisionKind.confirmed, entryRef: Value(link.ref));
-  }
+  await _confirmLink(db, x, link);
   return true;
+}
+
+// Makes an automatic link the user's own.
+Future<void> _confirmLink(FinanceDatabase db, ExternalTransaction x, EffectiveLink link) async {
+  if (link.origin != LinkOrigin.automatic) return;
+  await _writeDecision(db, x, kind: ExternalDecisionKind.confirmed, entryRef: Value(link.ref));
 }
 
 // Returns the transaction with the bank's amount. A payment in another currency also takes the bank's original amount

@@ -2,10 +2,12 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/datedRates.dart' show DatedRates;
 import 'package:budget/struct/depositWords.dart';
 import 'package:budget/struct/ai/aiPrompts.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/receiptDate.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 
 // Receipt scan: the request Cashcaval sends Gemini with receipt photos, how its answer is read, and how
 // the receipt's lines become the items of a composite. Nothing here touches the database or the
@@ -973,34 +975,6 @@ Map<ReceiptCategoryChoice, int> foldedLineCounts(List<ReceiptItemLine> rows) {
   return counts;
 }
 
-// Multiplies every item by `factor` (charged ÷ receipt total), rounded to `decimals`. The unit
-// prices are dropped: they stay in the receipt's currency, written in the item's note with
-// `currency`. The rounding difference is left for the rest to absorb.
-List<CompositeItemDraft> scaleReceiptItems(
-  List<CompositeItemDraft> items,
-  double factor, {
-  required String currency,
-  int decimals = 2,
-}) {
-  return [
-    for (CompositeItemDraft item in items)
-      item.copy()
-        ..amount = roundToDecimals(item.amount * factor, decimals)
-        ..note = [
-          if (item.note.isNotEmpty) item.note,
-          if (item.quantity != null && item.unitPrice != null)
-            "${_plain(item.quantity!)}${item.quantityUnit == null ? "" : " " + item.quantityUnit!} × ${item.unitPrice!.toStringAsFixed(2)} $currency"
-          else
-            "${item.amount.abs().toStringAsFixed(2)} $currency",
-        ].join("\n")
-        ..unitPrice = null,
-  ];
-}
-
-String _plain(double value) => value == value.roundToDouble()
-    ? value.toInt().toString()
-    : value.toString();
-
 // Whether a scan fills a composite that is saved already or a transaction that is being split.
 bool _scansIntoExisting(CompositeDraft draft) =>
     draft.compositePk != null || draft.adoptPk != null;
@@ -1014,17 +988,36 @@ CategoryChoice? _categoryBeforeScan(CompositeDraft draft) {
 
 // Returns the category that a receipt gets from its scanned items: the one that holds most of their
 // value. In an entry that exists, the part of its total that the items leave out counts in the
-// category it has, so a scan that reads a third of a payment doesn't move the whole of it.
+// category it has, so a scan that reads a third of a payment doesn't move the whole of it. `total` replaces the
+// draft's for a receipt in another currency than the draft's amounts.
 CategoryChoice? receiptCategory(
-    CompositeDraft draft, List<CompositeItemDraft> items) {
+    CompositeDraft draft, List<CompositeItemDraft> items, {double? total}) {
   CategoryChoice? before =
       _scansIntoExisting(draft) ? _categoryBeforeScan(draft) : null;
-  double total = draft.keepTotal ? draft.total! : draft.itemsSum;
+  double whole = total ?? (draft.keepTotal ? draft.total! : draft.itemsSum);
   return largestCategory([
     ...categoryParts(items),
     if (before != null)
-      (before, total - sumOf(items.map((item) => item.amount))),
+      (before, whole - sumOf(items.map((item) => item.amount))),
   ]);
+}
+
+// Whether a receipt names another currency than the one of the draft's amounts, for a draft in `account`.
+bool receiptCurrencyDiffers(ReceiptScanResult result, CompositeDraft draft, TransactionWallet? account) {
+  String? own = draft.currencyIn(account);
+  return result.currency != null && own != null && result.currency!.toLowerCase() != own;
+}
+
+// Returns what the account was charged for a draft whose receipt is in another currency, signed: the amount that the
+// user typed, or that of the transaction or bank row that the draft was made from. Null when none is known, and an
+// estimate says nothing about it.
+double? accountCharge(CompositeDraft draft) {
+  if (draft.payment case TransactionCurrency payment) {
+    return payment.isEstimate ? null : payment.accountAmount;
+  }
+  if (!_scansIntoExisting(draft) && !draft.hasOwnTotal) return null;
+  double total = draft.keepTotal ? draft.total! : draft.itemsSum;
+  return total == 0 ? null : total;
 }
 
 // Fills `draft` with the review's items. A new composite takes the receipt's merchant, its date and
@@ -1035,6 +1028,9 @@ CategoryChoice? receiptCategory(
 // the review, or else receiptCategory, or else `fallback`. The Not itemized difference follows it, except
 // that money of an existing entry stays in the category it had. Every item gets the tags, people, goal and
 // budgets that the draft's items share, and the ones that wait for its first item.
+//
+// A receipt in another currency than the draft's amounts gives the composite its currency and its total. What the
+// account was charged stays, and otherwise the account pays an estimate at the rate of the day.
 void applyReceiptToDraft(
   CompositeDraft draft,
   List<CompositeItemDraft> items, {
@@ -1043,10 +1039,20 @@ void applyReceiptToDraft(
   DateTime? date,
   CategoryChoice? category,
   ReceiptCategoryChoice? fallback,
+  TransactionWallet? account,
+  DatedRates? rates,
 }) {
   bool existing = _scansIntoExisting(draft);
+  bool differs = receiptCurrencyDiffers(result, draft, account);
+  AccountAmountSource? sourceBefore = draft.currency?.source;
+  double? charge = differs ? accountCharge(draft) : null;
   CategoryChoice? before = existing ? _categoryBeforeScan(draft) : null;
-  CategoryChoice? chosen = category ?? receiptCategory(draft, items);
+  double itemsSum = sumOf(items.map((item) => item.amount));
+  // The receipt's own total, signed like its items.
+  double? receiptTotal = (paid ?? result.total)?.abs();
+  if (receiptTotal != null && itemsSum <= 0) receiptTotal = -receiptTotal;
+  CategoryChoice? chosen = category ??
+      receiptCategory(draft, items, total: differs ? receiptTotal ?? itemsSum : null);
   if (chosen == null && fallback != null) {
     chosen = (
       categoryPk: fallback.categoryPk,
@@ -1074,19 +1080,64 @@ void applyReceiptToDraft(
   if (draft.name.trim().isEmpty && result.merchant != null) {
     draft.name = result.merchant!;
   }
-  if (existing) {
-    draft.total = previousTotal;
-  } else {
+  if (!existing) {
     draft.source = CompositeSource.receiptScan;
     if (date != null) draft.date = date;
-    if (!draft.hasOwnTotal) {
-      double? total = (paid ?? result.total)?.abs();
-      draft.total = total == null || draft.itemsSum > 0 ? total : -total;
-    }
+  }
+  if (differs) {
+    _takeReceiptCurrency(draft, result.currency!.toLowerCase(),
+        account: account!,
+        total: receiptTotal ?? (existing ? draft.itemsSum : null),
+        charge: charge,
+        source: sourceBefore ?? AccountAmountSource.userAmount,
+        rates: rates);
+  } else if (existing) {
+    draft.total = previousTotal;
+  } else if (!draft.hasOwnTotal) {
+    draft.total = receiptTotal;
   }
   if (before != null) {
     draft.restCategoryPk = before.categoryPk;
     draft.restSubCategoryPk = before.subCategoryPk;
   }
   if (chosen != null) draft.setRootCategory(chosen);
+}
+
+// Takes the draft's items and its `total` as amounts in the currency of a receipt, with what the account was charged.
+void _takeReceiptCurrency(
+  CompositeDraft draft,
+  String currency, {
+  required TransactionWallet account,
+  required double? total,
+  required double? charge,
+  required AccountAmountSource source,
+  DatedRates? rates,
+}) {
+  draft.total = total;
+  draft.ownTotal = null;
+  draft.exchangeRate = null;
+  draft.exchangeRateCurrency = null;
+  draft.exchangeRateOrigin = null;
+  if (currency == account.currency) {
+    draft.currency = null;
+    if (charge != null) draft.total = charge;
+    return;
+  }
+  double original = total ?? draft.itemsSum;
+  draft.currency = charge != null
+      ? TransactionCurrency.withAmounts(
+          originalAmount: original,
+          originalCurrency: currency,
+          accountAmount: charge,
+          source: source,
+          decimals: account.decimals,
+        )
+      : TransactionCurrency.atRate(
+          originalAmount: original,
+          originalCurrency: currency,
+          rate: accountRateOn(draft.date,
+                  currency: currency, accountCurrency: account.currency ?? "", rates: rates) ??
+              0,
+          decimals: account.decimals,
+        );
 }

@@ -1235,27 +1235,6 @@ void main() {
       );
     });
 
-    testWidgets('scaling to the charge counts what was paid after the voucher',
-        (tester) async {
-      await seed(tester, charge: -163.40);
-      Transaction shop = (await tester.runAsync<Transaction?>(() => row("shop")))!;
-      ReceiptReviewResult? result = await review(
-        tester,
-        draftFromTransaction(shop),
-        voucherAnswer(currency: "EUR"),
-        settings: {"receiptScanDetail": "lines"},
-        act: () async {
-          await tester.tap(find.byKey(const ValueKey("receipt-scale")));
-          await settle(tester);
-          expect(mismatch(), findsNothing);
-          await useItems(tester);
-        },
-      );
-      // 163.40 was charged for the 81.70 paid by card.
-      expect(result!.items!.first.amount, -12.80);
-      expect(sumOf(result.items!.map((i) => i.amount)), -163.40);
-    });
-
     testWidgets('a voucher on a charge that exists makes up the charge', (tester) async {
       await seed(tester, charge: -81.70);
       Transaction shop = (await tester.runAsync<Transaction?>(() => row("shop")))!;
@@ -1377,29 +1356,31 @@ void main() {
       expect(result.items!.firstWhere((i) => i.name == "MILK 1.5% 1L").categoryPk, "food");
     });
 
-    testWidgets('a receipt in euros on a dollar charge can scale to the charge',
+    testWidgets('a receipt in euros on a dollar charge stays in euros beside the charge',
         (tester) async {
       await seed(tester, charge: -96.00);
       Transaction shop = (await tester.runAsync<Transaction?>(() => row("shop")))!;
+      CompositeDraft draft = draftFromTransaction(shop);
+      Map<String, Object?> answer = receiptAnswer(currency: "EUR", total: 84.20);
       ReceiptReviewResult? result = await review(
         tester,
-        draftFromTransaction(shop),
-        receiptAnswer(currency: "EUR", total: 84.20),
+        draft,
+        answer,
         act: () async {
-          expect(find.byKey(const ValueKey("receipt-currency")), findsOneWidget);
-          expect(find.text("Receipt in EUR, account in USD"), findsOneWidget);
+          expect(find.text("Charge −96 USD (kept)"), findsOneWidget);
+          expect(checkLine(tester), "Items 84.20 EUR = total 84.20 EUR ✓");
           expect(find.byKey(const ValueKey("receipt-mismatch")), findsNothing);
-          await tester.tap(find.byKey(const ValueKey("receipt-scale")));
-          await settle(tester);
           await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
           await settle(tester);
         },
       );
-      List<CompositeItemDraft> items = result!.items!;
-      expect(sumOf(items.map((i) => i.amount)), closeTo(-96.00, 0.03));
-      expect(items.first.unitPrice, isNull);
-      expect(items.first.note, "2 × 3.20 EUR");
+      expect(result!.items!.first.unitPrice, 3.20);
       expect(result.date, when, reason: "the charge's own date stays");
+      applyReceiptToDraft(draft, result.items!,
+          result: parseReceipt(answer), paid: result.paid, account: wallets.indexedByPk["card"]);
+      expect(draft.total, -84.20);
+      expect(draft.payment!.accountAmount, -96);
+      expect(draft.payment!.originalCurrency, "eur");
     });
 
     testWidgets('a day the user picks no longer counts as read from the receipt',
@@ -1504,26 +1485,6 @@ void main() {
       }
     });
 
-    testWidgets('scaling to a typed amount counts what was paid after the voucher',
-        (tester) async {
-      await seed(tester);
-      ReceiptReviewResult? result = await review(
-        tester,
-        typedDraft(-163.40),
-        voucherAnswer(currency: "EUR"),
-        settings: {"receiptScanDetail": "lines"},
-        act: () async {
-          await tester.tap(find.byKey(const ValueKey("receipt-scale")));
-          await settle(tester);
-          expect(mismatch(), findsNothing);
-          await useItems(tester);
-        },
-      );
-      // 163.40 was typed for the 81.70 paid by card.
-      expect(result!.items!.first.amount, -12.80);
-      expect(sumOf(result.items!.map((i) => i.amount)), -163.40);
-    });
-
     testWidgets('a receipt that comes to more than the typed amount says so', (tester) async {
       await seed(tester);
       await review(tester, typedDraft(-50), receiptAnswer(), act: () async {
@@ -1541,22 +1502,29 @@ void main() {
       });
     });
 
-    testWidgets('a receipt in euros can scale to an amount typed in dollars', (tester) async {
+    testWidgets('a receipt in euros keeps an amount typed in dollars as the one charged', (tester) async {
       await seed(tester);
+      CompositeDraft draft = typedDraft(-96);
+      Map<String, Object?> answer = voucherAnswer(currency: "EUR");
       ReceiptReviewResult? result = await review(
         tester,
-        typedDraft(-96),
-        receiptAnswer(currency: "EUR", total: 84.20),
+        draft,
+        answer,
+        settings: {"receiptScanDetail": "lines"},
         act: () async {
-          expect(find.text("Scale Items to Your Amount"), findsOneWidget);
-          expect(find.byKey(const ValueKey("receipt-mismatch")), findsNothing);
-          await tester.tap(find.byKey(const ValueKey("receipt-scale")));
-          await settle(tester);
-          await tester.tap(find.byKey(const ValueKey("receipt-use-items")));
-          await settle(tester);
+          expect(find.text("Expected 96 USD"), findsOneWidget);
+          expect(checkLine(tester), "Items 81.70 EUR = total 81.70 EUR ✓");
+          expect(mismatch(), findsNothing);
+          await useItems(tester);
         },
       );
-      expect(sumOf(result!.items!.map((i) => i.amount)), closeTo(-96.00, 0.03));
+      applyReceiptToDraft(draft, result!.items!,
+          result: parseReceipt(answer), paid: result.paid, account: wallets.indexedByPk["card"]);
+      expect(draft.total, -81.70);
+      expect(draft.notItemized, 0);
+      expect(draft.payment!.accountAmount, -96);
+      expect(draft.payment!.source, AccountAmountSource.userAmount);
+      expect(draft.items.first.amount, -6.40);
     });
 
     // The receipt of returned goods: money that comes back.

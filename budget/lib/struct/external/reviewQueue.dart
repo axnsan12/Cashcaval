@@ -15,6 +15,7 @@ import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/slateStretch.dart';
 import 'package:budget/struct/external/statementRates.dart';
 import 'package:budget/struct/renameRules.dart' show looksLikePerson;
+import 'package:budget/struct/transactionCurrency.dart' show isBankSource;
 import 'package:drift/drift.dart';
 
 // The review queue of one external account (docs/features/external-accounts.md §5.6): Suggested,
@@ -646,9 +647,7 @@ DateTime? _matchedAt(ReviewRow row, ReviewEntry entry) {
   if (row.link!.origin == LinkOrigin.automatic) return row.match?.dateTimeModified;
   DateTime? decided = row.decision?.dateTimeModified;
   DateTime? changed = row.x.dateTimeModified;
-  bool settled = entry.resolved.source == AccountAmountSource.bankBooked ||
-      entry.resolved.source == AccountAmountSource.bankPending;
-  if (!settled || decided == null || changed == null) return null;
+  if (!isBankSource(entry.resolved.source) || decided == null || changed == null) return null;
   // Linking merges bank rows at once, which is still the user's doing.
   return changed.difference(decided) < const Duration(minutes: 1) ? null : changed;
 }

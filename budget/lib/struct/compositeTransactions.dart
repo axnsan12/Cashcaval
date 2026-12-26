@@ -9,10 +9,12 @@ import 'package:budget/pages/activityPage.dart'
         rememberDeletedAmounts;
 import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
+import 'package:budget/struct/datedRates.dart' show DatedRates;
 import 'package:budget/struct/balanceTransfer.dart';
 import 'package:budget/struct/compositeCategory.dart';
+import 'package:budget/struct/compositeCurrency.dart';
 import 'package:budget/struct/labels.dart' show UnsavedLabels;
-import 'package:budget/struct/transactionCurrency.dart' show isEstimateSource;
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:drift/drift.dart' hide Column;
 
 // Composite transactions: one payment split into items. Each item is a row in `transactions` whose
@@ -30,6 +32,9 @@ import 'package:drift/drift.dart' hide Column;
 // 6. compositeOrder runs 0…n−1 within a composite.
 // 7. One save stamps every row it writes with the same modification time, in one database
 //    transaction.
+// 8. The items that have an original amount share their original currency, where the account's amount comes from and
+//    the rate (compositeCurrency.dart). The leg of such an item holds the original amount when its account has that
+//    currency.
 
 enum CompositeItemKind { expense, income, transfer }
 
@@ -69,13 +74,14 @@ class CompositeItemDraft {
     this.savedLegAmount,
     this.linkedTransactionFk,
     this.linkType,
+    this.payment,
   })  : tagPks = tagPks ?? [],
         personPks = personPks ?? [];
 
   // The row this item is, or null for a new item.
   String? transactionPk;
   String name;
-  // Signed, in the composite's account currency: an expense or a transfer out is negative.
+  // Signed, in the currency of the draft: an expense or a transfer out is negative.
   double amount;
   CompositeItemKind kind;
   String? categoryPk;
@@ -103,6 +109,10 @@ class CompositeItemDraft {
   // The transaction this item gives money back for, such as a returned item of a refund receipt.
   String? linkedTransactionFk;
   TransactionLinkType? linkType;
+  // The two amounts of an item that was paid in another currency, while other items are in the account's, such as a
+  // payment that was combined with its exchange fee. `amount` is the account's then. Null in a draft that has a
+  // currency of its own.
+  TransactionCurrency? payment;
 
   bool get isTransfer => kind == CompositeItemKind.transfer;
 
@@ -153,6 +163,7 @@ class CompositeItemDraft {
         savedLegAmount: savedLegAmount,
         linkedTransactionFk: linkedTransactionFk,
         linkType: linkType,
+        payment: payment,
       );
 }
 
@@ -184,6 +195,7 @@ class CompositeDraft {
     List<String>? newItemTagPks,
     List<String>? newItemPersonPks,
     this.newItemGoalAndBudgets,
+    this.currency,
     UnsavedLabels? unsavedLabels,
   })  : items = items ?? [],
         newItemTagPks = newItemTagPks ?? [],
@@ -231,6 +243,10 @@ class CompositeDraft {
   GoalAndBudgets? newItemGoalAndBudgets;
   // The tags and people made while editing. `saveComposite` creates the ones that its items have.
   UnsavedLabels unsavedLabels;
+  // Set for a composite in another currency than its account's, such as a receipt in euros: the amounts of the items,
+  // `total` and `ownTotal` are then in that currency. It says what the account pays, and `payment` works that out for
+  // what the items come to now.
+  TransactionCurrency? currency;
   // The rows of items that the app took off the draft because nothing was left in them. The user didn't
   // delete them, so the activity log doesn't offer them.
   Set<String> emptiedPks = {};
@@ -241,6 +257,14 @@ class CompositeDraft {
   bool get hasOwnTotal => keepTotal && total != 0 && total == ownTotal;
 
   double get itemsSum => sumOf(items.map((item) => item.amount));
+
+  // The two amounts of a composite in another currency. An estimate follows the items, and a final amount stays, with
+  // their sign.
+  TransactionCurrency? get payment => currency?.withOriginalAmount(keepTotal ? total! : itemsSum);
+
+  // The currency of the draft's amounts, and the decimals they show, for a composite in `account`.
+  String? currencyIn(TransactionWallet? account) => currency?.originalCurrency ?? account?.currency;
+  int decimalsIn(TransactionWallet? account) => currency != null ? 2 : account?.decimals ?? 2;
 
   // The index of the rest item, or null.
   int? get restIndex {
@@ -451,6 +475,25 @@ void putItemBack(CompositeDraft draft, CompositeItemDraft item, int? order,
   }
 }
 
+// Returns the transaction that a composite became with `left`, after the item `t` took its amounts back.
+Transaction _givenBack(Transaction holder, Transaction t, double left) {
+  TransactionCurrency? currency = currencyOfTransaction(holder);
+  if (currency == null) return holder.copyWith(amount: left);
+  double original = t.originalCurrency == currency.originalCurrency
+      ? _amountLeft(currency.originalAmount, t.originalAmount!)
+      : currency.originalAmount;
+  if (original == 0) return withoutTransactionCurrency(holder, amount: left);
+  return withTransactionCurrency(
+    holder,
+    TransactionCurrency.withAmounts(
+      originalAmount: original,
+      originalCurrency: currency.originalCurrency,
+      accountAmount: left,
+      source: currency.source,
+    ),
+  );
+}
+
 // What is left of `amount` after `taken` came out of it, or 0 when it doesn't hold that much.
 double _amountLeft(double amount, double taken) {
   double left = roundToDecimals(amount - taken, 9);
@@ -530,7 +573,9 @@ bool canSplit(Transaction t) =>
 // budgets. On save the transaction becomes the rest and keeps its key. A transaction that is not saved
 // yet has no key to keep.
 CompositeDraft draftFromTransaction(Transaction t,
-    {List<String>? tagPks, List<String>? personPks}) {
+    {List<String>? tagPks, List<String>? personPks, int decimals = 2}) {
+  TransactionCurrency? currency = currencyOfTransaction(t, decimals: decimals);
+  double total = currency?.originalAmount ?? t.amount;
   return CompositeDraft(
     name: t.name,
     note: t.note,
@@ -539,17 +584,18 @@ CompositeDraft draftFromTransaction(Transaction t,
     paid: t.paid,
     skipPaid: t.skipPaid,
     methodAdded: t.methodAdded,
-    total: t.amount,
-    ownTotal: t.transactionPk == unsavedTransactionPk ? t.amount : null,
+    total: total,
+    ownTotal: t.transactionPk == unsavedTransactionPk ? total : null,
+    currency: currency,
     source: CompositeSource.split,
     categoryPk: t.categoryFk,
     subCategoryPk: t.subCategoryFk,
     restLinkedTransactionFk: t.linkedTransactionFk,
     restLinkType: t.linkType,
     adoptPk: t.transactionPk == unsavedTransactionPk ? null : t.transactionPk,
-    exchangeRate: t.exchangeRate,
-    exchangeRateCurrency: t.exchangeRateCurrency,
-    exchangeRateOrigin: t.exchangeRateOrigin,
+    exchangeRate: currency == null ? t.exchangeRate : null,
+    exchangeRateCurrency: currency == null ? t.exchangeRateCurrency : null,
+    exchangeRateOrigin: currency == null ? t.exchangeRateOrigin : null,
     items: [],
     newItemTagPks: [...?tagPks],
     newItemPersonPks: [...?personPks],
@@ -773,11 +819,15 @@ Future<Map<CashcavalEntryRef, ResolvedEntry>> resolveEntries(
         .get()) {
       List<Transaction>? own = items[header.compositePk];
       if (own == null) continue;
+      TransactionCurrency? currency = currencyOfItems(own);
       composites[header.compositePk] = ResolvedEntry(
         date: own.first.dateCreated,
         walletPk: own.first.walletFk,
         total: header.total ?? sumOf(own.map((t) => t.amount)),
         name: header.name,
+        originalAmount: currency?.originalAmount,
+        originalCurrency: currency?.originalCurrency,
+        source: currency?.source,
       );
     }
   }
@@ -840,22 +890,46 @@ CompositeItemKind kindOf(Transaction t) => t.categoryFk ==
     ? CompositeItemKind.transfer
     : (t.income ? CompositeItemKind.income : CompositeItemKind.expense);
 
-// An item as a plain transaction, without its composite and its quantity.
-Transaction withoutComposite(Transaction item) => item.copyWith(
-      compositeFk: Value(null),
-      compositeOrder: Value(null),
-      quantity: Value(null),
-      quantityUnit: Value(null),
-      unitPrice: Value(null),
-    );
+// An item as a plain transaction, without its composite and its quantity. One in another currency gets a rate that
+// fits its own two amounts, because the items share one that can be a cent off.
+Transaction withoutComposite(Transaction item) {
+  Transaction plain = item.copyWith(
+    compositeFk: Value(null),
+    compositeOrder: Value(null),
+    quantity: Value(null),
+    quantityUnit: Value(null),
+    unitPrice: Value(null),
+  );
+  TransactionCurrency? currency = currencyOfTransaction(plain);
+  return currency == null
+      ? plain
+      : withTransactionCurrency(
+          plain,
+          TransactionCurrency.withAmounts(
+            originalAmount: currency.originalAmount,
+            originalCurrency: currency.originalCurrency,
+            accountAmount: currency.accountAmount,
+            source: currency.source,
+          ));
+}
 
-// A saved item as a draft. `leg` is the other side of a transfer item.
+// A saved item as a draft. `leg` is the other side of a transfer item. `currency` is the one of the draft: an item of
+// a composite in another currency goes by its original amount.
 CompositeItemDraft itemDraftOf(Transaction t,
-        {Transaction? leg, List<String>? tagPks, List<String>? personPks}) =>
-    CompositeItemDraft(
+    {Transaction? leg,
+    List<String>? tagPks,
+    List<String>? personPks,
+    TransactionCurrency? currency,
+    int decimals = 2}) {
+  double amount = currency == null
+      ? t.amount
+      : t.originalCurrency == currency.originalCurrency
+          ? t.originalAmount!
+          : roundAmount(currency.rate == 0 ? t.amount : t.amount / currency.rate, 2);
+  return CompositeItemDraft(
       transactionPk: t.transactionPk,
       name: t.name,
-      amount: t.amount,
+      amount: amount,
       kind: kindOf(t),
       categoryPk: t.categoryFk == balanceCorrectionCategoryPk ? null : t.categoryFk,
       subCategoryPk: t.subCategoryFk,
@@ -870,11 +944,13 @@ CompositeItemDraft itemDraftOf(Transaction t,
       unitPrice: t.unitPrice,
       transferWalletPk: leg?.walletFk,
       legPk: t.pairedTransactionFk,
-      savedAmount: t.amount,
+      savedAmount: amount,
       savedLegAmount: leg?.amount,
       linkedTransactionFk: t.linkedTransactionFk,
       linkType: t.linkType,
+      payment: currency == null ? currencyOfTransaction(t, decimals: decimals) : null,
     );
+}
 
 // Loads a saved composite as a draft for the editor.
 Future<CompositeDraft?> loadCompositeDraft(
@@ -889,6 +965,10 @@ Future<CompositeDraft?> loadCompositeDraft(
   Map<String, List<String>> people = await db.getPersonPksOfTransactions(
       items.map((t) => t.transactionPk).toList());
   Transaction first = items.first;
+  int decimals = (await db.getWalletInstanceOrNull(first.walletFk))?.decimals ?? 2;
+  TransactionCurrency? shared = currencyOfItems(items, decimals: decimals);
+  TransactionCurrency? currency =
+      items.every((t) => t.originalAmount != null) ? shared : null;
   List<CompositeItemDraft> drafts = [];
   for (Transaction t in items) {
     Transaction? leg = t.pairedTransactionFk == null
@@ -897,7 +977,9 @@ Future<CompositeDraft?> loadCompositeDraft(
     drafts.add(itemDraftOf(t,
         leg: leg,
         tagPks: tags[t.transactionPk],
-        personPks: people[t.transactionPk]));
+        personPks: people[t.transactionPk],
+        currency: currency,
+        decimals: decimals));
   }
   return CompositeDraft(
     compositePk: header.compositePk,
@@ -908,14 +990,15 @@ Future<CompositeDraft?> loadCompositeDraft(
     paid: first.paid,
     skipPaid: first.skipPaid,
     methodAdded: first.methodAdded,
-    total: header.total,
+    total: header.total == null ? null : currency?.originalAmount ?? header.total,
     source: header.source ?? CompositeSource.manual,
     items: drafts,
     categoryPk: header.categoryFk,
     subCategoryPk: header.subCategoryFk,
-    exchangeRate: first.exchangeRate,
-    exchangeRateCurrency: first.exchangeRateCurrency,
-    exchangeRateOrigin: first.exchangeRateOrigin,
+    exchangeRate: shared == null ? first.exchangeRate : null,
+    exchangeRateCurrency: shared == null ? first.exchangeRateCurrency : null,
+    exchangeRateOrigin: shared == null ? first.exchangeRateOrigin : null,
+    currency: currency,
   );
 }
 
@@ -994,6 +1077,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
 
   late String? result;
   double? totalBefore;
+  double? totalAfter;
   List<String> deletedItems = [];
   await db.transaction(() async {
     DateTime now = modifiedAt ?? DateTime.now();
@@ -1003,6 +1087,15 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
     };
     TransactionWallet? account = wallets[draft.walletPk];
     if (account == null) throw CompositeError("account-no-longer-exists");
+    // An account in the currency of the items pays their amounts as they are.
+    if (draft.currency?.originalCurrency == account.currency) draft.currency = null;
+    if (draft.currency?.rate == 0 && items.any((item) => item.amount != 0)) {
+      throw CompositeError("payment-rate-missing");
+    }
+    _ItemAmounts amounts = _amountsOf(items, draft.currency, decimals: account.decimals);
+    totalAfter = draft.total == null || draft.currency == null
+        ? draft.total
+        : sumOf(amounts.account);
 
     if (draft.compositePk != null) {
       totalBefore = (await (db.select(db.compositeTransactions)
@@ -1097,7 +1190,8 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
       item.transactionPk = pk;
       String categoryPk =
           item.isTransfer ? balanceCorrectionCategoryPk : item.categoryPk!;
-      double amount = signedForKind(item.amount, item.kind);
+      double amount = amounts.account[i];
+      double? original = amounts.original[i];
       String name = item.name.trim();
       String note = item.note.trim();
       if (dissolve) {
@@ -1140,6 +1234,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
             ? null
             : item.linkType ?? TransactionLinkType.refund,
       );
+      row = _withItemCurrency(row, amounts.whole, original: original);
       categoriesUsed.add(categoryPk);
       if (row.subCategoryFk != null) categoriesUsed.add(row.subCategoryFk!);
 
@@ -1151,11 +1246,17 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
             : await db.tryGetTransactionFromPk(item.legPk!);
         bool sameLegAccount = oldLeg?.walletFk == other.walletPk;
         double leg = transferLegAmount(
-          itemAmount: amount,
+          itemAmount: original ?? amount,
+          currency: original == null ? null : amounts.whole!.originalCurrency,
+          accountAmount: amount,
           from: account,
           to: other,
           draftLegAmount: item.legAmount,
-          oldItemAmount: sameLegAccount ? old?.amount : null,
+          oldItemAmount: !sameLegAccount
+              ? null
+              : original == null
+                  ? old?.amount
+                  : old?.originalAmount,
           oldLegAmount: sameLegAccount ? oldLeg?.amount : null,
         );
         String legPk = oldLeg?.transactionPk ?? item.legPk ?? uuid.v4();
@@ -1180,7 +1281,10 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
         ));
         row = row.copyWith(pairedTransactionFk: Value(legPk));
       }
-      item.savedAmount = amount;
+      item.savedAmount = signedForKind(item.amount, item.kind);
+      if (item.payment != null) {
+        item.payment = currencyOfTransaction(row, decimals: account.decimals);
+      }
       rows.add(row);
     }
 
@@ -1228,7 +1332,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
               compositePk: Value(compositePk),
               name: Value(draft.name.trim()),
               note: Value(draft.note.trim()),
-              total: Value(draft.total),
+              total: Value(totalAfter),
               source: Value(draft.source),
               dateCreated: Value(draft.date),
               dateTimeModified: Value(now),
@@ -1251,7 +1355,7 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
   draft.emptiedPks = {};
   if (deletedItems.isNotEmpty) {
     // With an unchanged total, the rest took up the amounts.
-    bool keptTotal = totalBefore != null && totalBefore == draft.total;
+    bool keptTotal = totalBefore != null && totalBefore == totalAfter;
     rememberDeletedAmounts(
         deletedItems,
         keptTotal
@@ -1264,18 +1368,89 @@ Future<String?> saveComposite(FinanceDatabase db, CompositeDraft draft,
   return result;
 }
 
+// What each item of a composite pays: from the account, and in the original currency when it has one. `whole` holds
+// the two amounts of those items together, or null when none has one.
+typedef _ItemAmounts = ({List<double> account, List<double?> original, TransactionCurrency? whole});
+
+// Works out what the items of a draft pay. In a draft with a `currency`, the account's amount is split over all of
+// them. In one without, the items that have a payment of their own keep it, and an amount that changed counts as typed
+// by the user.
+_ItemAmounts _amountsOf(List<CompositeItemDraft> items, TransactionCurrency? currency, {required int decimals}) {
+  List<double> amounts = [for (CompositeItemDraft item in items) signedForKind(item.amount, item.kind)];
+  if (currency != null) {
+    TransactionCurrency whole = currency.withDecimals(decimals).withOriginalAmount(sumOf(amounts));
+    return (
+      account: splitAccountAmount(amounts,
+          rate: whole.rate, accountAmount: whole.accountAmount, decimals: decimals),
+      original: amounts,
+      whole: whole,
+    );
+  }
+  TransactionCurrency? shared = items.map((item) => item.payment).nonNulls.firstOrNull;
+  if (shared == null) return (account: amounts, original: [for (double _ in amounts) null], whole: null);
+  double signed(double value, double like) => like.isNegative ? -value.abs() : value.abs();
+  List<double?> originals = [
+    for (int i = 0; i < items.length; i++)
+      if (items[i].payment case TransactionCurrency p when p.originalCurrency == shared.originalCurrency)
+        signed(p.originalAmount, amounts[i])
+      else
+        null,
+  ];
+  List<int> foreign = [
+    for (int i = 0; i < items.length; i++)
+      if (originals[i] != null) i,
+  ];
+  bool changed = foreign.any((i) => amounts[i] != signed(items[i].payment!.accountAmount, amounts[i]));
+  TransactionCurrency whole = TransactionCurrency(
+    originalAmount: sumOf(foreign.map((i) => originals[i]!)),
+    originalCurrency: shared.originalCurrency,
+    accountAmount: roundAmount(sumOf(foreign.map((i) => amounts[i])), decimals),
+    source: shared.source,
+    rate: shared.rate,
+    decimals: decimals,
+  );
+  if (changed) {
+    whole = whole.withAccountAmount(whole.accountAmount);
+    List<double> shares = splitAccountAmount([for (int i in foreign) originals[i]!],
+        rate: whole.rate, accountAmount: whole.accountAmount, decimals: decimals);
+    for (int n = 0; n < foreign.length; n++) {
+      amounts[foreign[n]] = shares[n];
+    }
+  }
+  return (account: amounts, original: originals, whole: whole);
+}
+
+// Returns an item's row with its original amount and the rate that the items share.
+Transaction _withItemCurrency(Transaction row, TransactionCurrency? whole, {double? original}) {
+  if (whole == null) return row;
+  if (original != null) {
+    return withShareOf(row, whole, originalAmount: original, accountAmount: row.amount);
+  }
+  return row.copyWith(
+    exchangeRate: Value(whole.fixedRate),
+    exchangeRateCurrency: Value(whole.fixedRate == null ? null : whole.originalCurrency),
+    exchangeRateOrigin: const Value(FixedRateOrigin.user),
+  );
+}
+
 // The amount of a transfer item's leg. In one currency it is the item's amount negated. Across
 // currencies it is the draft's own leg amount, or the old leg scaled with the item so the transfer
 // keeps its rate, or the item converted at the known rate.
+//
+// `currency` is that of `itemAmount` in a composite in another currency, and `accountAmount` what the item takes from
+// its account. A leg in the account's currency then follows that, and one in `currency` holds the item's amount.
 double transferLegAmount({
   required double itemAmount,
   required TransactionWallet from,
   required TransactionWallet to,
+  String? currency,
+  double? accountAmount,
   double? draftLegAmount,
   double? oldItemAmount,
   double? oldLegAmount,
 }) {
-  if (from.currency == to.currency) return -itemAmount;
+  if (from.currency == to.currency) return -(accountAmount ?? itemAmount);
+  if (currency != null && currency == to.currency) return roundToDecimals(-itemAmount, to.decimals);
   int decimals = to.decimals;
   if (draftLegAmount != null && draftLegAmount != 0) {
     return roundToDecimals(-itemAmount.sign * draftLegAmount.abs(), decimals);
@@ -1285,8 +1460,77 @@ double transferLegAmount({
         -itemAmount.sign * oldLegAmount.abs() * itemAmount.abs() / oldItemAmount.abs(),
         decimals);
   }
-  double rate = defaultTransferRate(from.currency, to.currency) ?? 1;
+  double rate = defaultTransferRate(currency ?? from.currency, to.currency) ?? 1;
   return legAmount(itemAmount, rate, decimals);
+}
+
+// Gives the items of a stored composite the two amounts of `whole`, which are those of its items with an original
+// amount: the bank's amount or an estimate. The items without one keep theirs, a kept total becomes the sum of the
+// items, and the legs in the account's currency follow their items. Without `modifiedAt`, the rows keep their
+// modification time, as in setTransactionCurrency.
+Future<void> setCompositeCurrency(FinanceDatabase db, String compositePk, TransactionCurrency whole,
+        {DateTime? modifiedAt}) =>
+    db.transaction(() async {
+      List<Transaction> items = await itemsOf(db, compositePk);
+      if (items.isEmpty) return;
+      List<Transaction> changed = withItemsCurrency(items, whole);
+      Future<void> write(Transaction t) => db.update(db.transactions).replace(
+          modifiedAt == null ? t : t.copyWith(dateTimeModified: Value(modifiedAt)));
+      TransactionWallet? account = await db.getWalletInstanceOrNull(items.first.walletFk);
+      for (int i = 0; i < items.length; i++) {
+        if (changed[i] != items[i]) await write(changed[i]);
+        if (items[i].pairedTransactionFk == null || changed[i].amount == items[i].amount) continue;
+        Transaction? leg = await db.tryGetTransactionFromPk(items[i].pairedTransactionFk!);
+        if (leg == null) continue;
+        TransactionWallet? other = await db.getWalletInstanceOrNull(leg.walletFk);
+        if (account == null || other?.currency != account.currency) continue;
+        await write(leg.copyWith(amount: -changed[i].amount, income: changed[i].amount < 0));
+      }
+      await totalsFollowItems(db, {compositePk}, modifiedAt: modifiedAt);
+    });
+
+// Brings a draft to the rate of its day, by the rules of §5.1 of docs/features/transaction-currency.md: an estimate at
+// the rate of the day, and with `copied` any amount, because the rate and the charge belong to the payment that was
+// copied. Without a known rate, the amounts stay. An item whose amount isn't the one of its payment was typed, and
+// keeps it.
+void toRateOfItsDay(CompositeDraft draft, TransactionWallet? account, {required bool copied, DatedRates? rates}) {
+  TransactionCurrency moved(TransactionCurrency payment) {
+    double? rate = accountRateOn(draft.date,
+        currency: payment.originalCurrency, accountCurrency: account?.currency ?? "", rates: rates);
+    if (rate == null) return payment;
+    return copied ? payment.atDayRate(rate) : payment.onDayWithRate(rate);
+  }
+
+  if (draft.currency != null) draft.currency = moved(draft.currency!);
+  for (CompositeItemDraft item in draft.items) {
+    if (item.payment == null || item.amount.abs() != item.payment!.accountAmount.abs()) continue;
+    TransactionCurrency payment = moved(item.payment!);
+    double amount = item.amount.isNegative ? -payment.accountAmount.abs() : payment.accountAmount.abs();
+    if (draft.total != null) {
+      draft.total = sumOf([draft.total!, amount, -item.amount]);
+    }
+    item
+      ..payment = payment
+      ..amount = amount;
+  }
+}
+
+// Makes the kept totals of composites the sums of their items, after a change that moved every item, such as another
+// account currency. The headers keep their modification time when `modifiedAt` is null.
+Future<void> totalsFollowItems(FinanceDatabase db, Set<String> compositePks,
+    {required DateTime? modifiedAt}) async {
+  for (CompositeTransaction header in await (db.select(db.compositeTransactions)
+        ..where((c) => c.compositePk.isIn(compositePks) & c.total.isNotNull()))
+      .get()) {
+    double total = sumOf((await itemsOf(db, header.compositePk)).map((t) => t.amount));
+    if (header.total == total) continue;
+    await (db.update(db.compositeTransactions)
+          ..where((c) => c.compositePk.equals(header.compositePk)))
+        .write(CompositeTransactionsCompanion(
+      total: Value(total),
+      dateTimeModified: modifiedAt == null ? const Value.absent() : Value(modifiedAt),
+    ));
+  }
 }
 
 // Marks the categories rows use as still needed, so sync keeps them, as createOrUpdateTransaction
@@ -1344,6 +1588,7 @@ Future<String?> mergeComposite(
     for (Transaction t in flows) ...?people[t.transactionPk],
   }.toList();
   double total = sumOf(flows.map((t) => t.amount));
+  TransactionCurrency? currency = currencyOfItems(flows);
   DateTime now = DateTime.now();
   await db.transaction(() async {
     await _touchCategories(
@@ -1357,11 +1602,9 @@ Future<String?> mergeComposite(
     for (Transaction t in items) {
       if (t.categoryFk != balanceCorrectionCategoryPk) continue;
       await db.into(db.transactions).insert(
-          t
+          withoutComposite(t)
               .copyWith(
                 name: t.name.trim() == "" ? header.name : t.name,
-                compositeFk: Value(null),
-                compositeOrder: Value(null),
                 dateTimeModified: Value(now),
               )
               .toCompanion(true),
@@ -1378,8 +1621,19 @@ Future<String?> mergeComposite(
             linkedTransactionFk: Value(survivor.transactionPk),
             dateTimeModified: Value(now)));
     await db.deleteTransactions(merged);
+    // The merged payment takes the original amounts together, and everything that the account paid.
+    Transaction holder = currency == null || total == 0 || total.isNegative != currency.originalAmount.isNegative
+        ? withoutTransactionCurrency(survivor)
+        : withTransactionCurrency(
+            survivor,
+            TransactionCurrency.withAmounts(
+              originalAmount: currency.originalAmount,
+              originalCurrency: currency.originalCurrency,
+              accountAmount: total,
+              source: currency.source,
+            ));
     await db.into(db.transactions).insert(
-        survivor
+        holder
             .copyWith(
               name: header.name,
               note: [header.note, survivor.note]
@@ -1511,8 +1765,9 @@ Future<void> restoreDeletedTransaction(FinanceDatabase db, Transaction t) async 
 
   await db.transaction(() async {
     if (draft != null) {
-      CompositeItemDraft item = itemDraftOf(t, leg: leg ?? deletedLeg)
-        ..legAmount = deletedLeg?.amount.abs();
+      CompositeItemDraft item =
+          itemDraftOf(t, leg: leg ?? deletedLeg, currency: draft.currency)
+            ..legAmount = deletedLeg?.amount.abs();
       CompositeItemDraft? holder = deletedAmountHolders.containsKey(deletedPk)
           ? draft.items
               .where((i) => i.transactionPk == holderPk && i.canBeRest)
@@ -1532,7 +1787,7 @@ Future<void> restoreDeletedTransaction(FinanceDatabase db, Transaction t) async 
           : await db.tryGetTransactionFromPk(holderPk);
       double left = holder == null ? 0 : _amountLeft(holder.amount, t.amount);
       if (holder != null && holder.compositeFk == null && left != 0) {
-        await db.createOrUpdateTransaction(holder.copyWith(amount: left));
+        await db.createOrUpdateTransaction(_givenBack(holder, t, left));
       }
     }
     // The other side came back too, so the log no longer offers it.
@@ -1557,6 +1812,29 @@ CompositeItemDraft? _likelyHolder(CompositeDraft draft, CompositeItemDraft item)
       : null;
 }
 
+// Returns the two amounts of transactions that become one composite: of those in the first original currency among
+// them. The account's amount stays what they paid. It is an estimate when that of one of them is.
+TransactionCurrency? _currencyOfRows(List<Transaction> rows, {required int decimals}) {
+  String? currency = rows.map((t) => t.originalCurrency).nonNulls.firstOrNull;
+  List<Transaction> foreign = [
+    for (Transaction t in rows)
+      if (currency != null && t.originalCurrency == currency && t.originalAmount != null) t,
+  ];
+  if (foreign.isEmpty) return null;
+  Set<AccountAmountSource?> sources = {for (Transaction t in foreign) t.amountSource};
+  return TransactionCurrency.withAmounts(
+    originalAmount: sumOf(foreign.map((t) => t.originalAmount!)),
+    originalCurrency: currency!,
+    accountAmount: sumOf(foreign.map((t) => t.amount)),
+    source: sources.length == 1
+        ? sources.single!
+        : foreign.any(hasEstimatedAmount)
+            ? AccountAmountSource.userRate
+            : AccountAmountSource.userAmount,
+    decimals: decimals,
+  );
+}
+
 // Turns 2–4 transactions of one account into a composite and returns its reference. A transfer leg
 // among them becomes a transfer item paired with its other side.
 Future<CashcavalEntryRef> combineIntoComposite(
@@ -1572,6 +1850,14 @@ Future<CashcavalEntryRef> combineIntoComposite(
       await db.getTagPksOfTransactions(transactionPks);
   Map<String, List<String>> people =
       await db.getPersonPksOfTransactions(transactionPks);
+  int decimals = (await db.getWalletInstanceOrNull(rows.first.walletFk))?.decimals ?? 2;
+  TransactionCurrency? currency = _currencyOfRows(rows, decimals: decimals);
+  // Payments in one currency make a composite in it. Otherwise each keeps its own amounts beside the others.
+  bool inOneCurrency = currency != null &&
+      rows.every((t) => t.originalAmount != null && t.originalCurrency == currency.originalCurrency);
+  double amountOf(Transaction t) => inOneCurrency ? t.originalAmount! : t.amount;
+  TransactionCurrency? paymentOf(Transaction t) =>
+      inOneCurrency ? null : currencyOfTransaction(t, decimals: decimals);
   List<CompositeItemDraft> items = [];
   List<String> releasedLegs = [];
   for (Transaction t in rows) {
@@ -1586,7 +1872,8 @@ Future<CashcavalEntryRef> combineIntoComposite(
       items.add(CompositeItemDraft(
         transactionPk: t.transactionPk,
         name: t.name,
-        amount: t.amount,
+        amount: amountOf(t),
+        payment: paymentOf(t),
         kind: CompositeItemKind.transfer,
         note: t.note,
         tagPks: tags[t.transactionPk] ?? [],
@@ -1594,14 +1881,15 @@ Future<CashcavalEntryRef> combineIntoComposite(
         transferWalletPk: other?.walletFk,
         legPk: other?.transactionPk,
         legAmount: other?.amount,
-        savedAmount: t.amount,
+        savedAmount: amountOf(t),
         savedLegAmount: other?.amount,
       ));
     } else {
       items.add(CompositeItemDraft(
         transactionPk: t.transactionPk,
         name: t.name,
-        amount: t.amount,
+        amount: amountOf(t),
+        payment: paymentOf(t),
         kind: t.income ? CompositeItemKind.income : CompositeItemKind.expense,
         categoryPk: t.categoryFk,
         subCategoryPk: t.subCategoryFk,
@@ -1635,9 +1923,10 @@ Future<CashcavalEntryRef> combineIntoComposite(
       methodAdded: first.methodAdded,
       source: CompositeSource.external,
       items: items,
-      exchangeRate: first.exchangeRate,
-      exchangeRateCurrency: first.exchangeRateCurrency,
-      exchangeRateOrigin: first.exchangeRateOrigin,
+      currency: inOneCurrency ? currency : null,
+      exchangeRate: currency == null ? first.exchangeRate : null,
+      exchangeRateCurrency: currency == null ? first.exchangeRateCurrency : null,
+      exchangeRateOrigin: currency == null ? first.exchangeRateOrigin : null,
     ),
   );
   return CashcavalEntryRef(compositePk: pk);
@@ -1695,9 +1984,10 @@ Future<bool> repairComposites(FinanceDatabase db) async {
         int byOrder = (a.compositeOrder ?? 1 << 30).compareTo(b.compositeOrder ?? 1 << 30);
         return byOrder != 0 ? byOrder : a.transactionPk.compareTo(b.transactionPk);
       });
-      for (int i = 0; i < items.length; i++) {
-        Transaction t = items[i];
-        Transaction fixed = t.copyWith(
+      TransactionWallet? from = await db.getWalletInstanceOrNull(newest.walletFk);
+      List<Transaction> sharing = [
+        for (int i = 0; i < items.length; i++)
+          items[i].copyWith(
           walletFk: newest.walletFk,
           dateCreated: newest.dateCreated,
           paid: newest.paid,
@@ -1713,16 +2003,25 @@ Future<bool> repairComposites(FinanceDatabase db) async {
           endDate: Value(null),
           objectiveLoanFk: Value(null),
           compositeOrder: Value(i),
-        );
+        ),
+      ];
+      sharing = repairedItemsCurrency(sharing,
+          accountCurrency: from?.currency, decimals: from?.decimals ?? 2);
+      for (int i = 0; i < items.length; i++) {
+        Transaction t = items[i];
+        Transaction fixed = sharing[i];
         if (fixed != t) await write(fixed);
         if (t.pairedTransactionFk != null) {
           Transaction? leg = await db.tryGetTransactionFromPk(t.pairedTransactionFk!);
           if (leg == null) continue;
-          TransactionWallet? from = await db.getWalletInstanceOrNull(fixed.walletFk);
           TransactionWallet? to = await db.getWalletInstanceOrNull(leg.walletFk);
           double legAmount = leg.amount;
           if (from != null && to != null && from.currency == to.currency) {
             legAmount = -fixed.amount;
+          } else if (to != null &&
+              fixed.originalAmount != null &&
+              fixed.originalCurrency == to.currency) {
+            legAmount = roundToDecimals(-fixed.originalAmount!, to.decimals);
           } else if (legAmount != 0 && legAmount.isNegative == fixed.amount.isNegative) {
             legAmount = -legAmount;
           }
@@ -1739,6 +2038,16 @@ Future<bool> repairComposites(FinanceDatabase db) async {
             unitPrice: Value(null),
           );
           if (fixedLeg != leg) await write(fixedLeg);
+        }
+      }
+      // The items of a payment in another currency always make up its total.
+      if (sharing.any((t) => t.originalAmount != null)) {
+        double? before = header.total;
+        double total = sumOf(sharing.map((t) => t.amount));
+        if (before != null && before != total) {
+          changed = true;
+          await totalsFollowItems(db, {header.compositePk}, modifiedAt: now);
+          headers[header.compositePk] = header.copyWith(total: Value(total));
         }
       }
     }

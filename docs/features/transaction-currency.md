@@ -230,7 +230,8 @@ enum AccountAmountSource { dayRate, userRate, userAmount, bankPending, bankBooke
 ```
 
 No new table, no index and no delete log type. `struct/transactionCurrency.dart` is the one writer of the three
-columns, and of the rate columns of such a transaction. It keeps these invariants:
+columns, and of the rate columns of such a transaction. `struct/compositeCurrency.dart` splits the amounts of a
+composite with it. They keep these invariants:
 
 1. The three columns are all null or all set. The original currency is never the account's.
 2. `original_amount` and `amount` have the same sign.

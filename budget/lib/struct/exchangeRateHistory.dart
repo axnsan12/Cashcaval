@@ -545,6 +545,19 @@ Future<bool> fetchMissingRatesOn(
   return true;
 }
 
+// Downloads the missing rates of a day as fetchMissingRatesOn does, and lets the app use them. Returns whether there are
+// new ones. Without a connection, the known rates stand in.
+Future<bool> loadMissingRatesOn(FinanceDatabase db, DateTime date, Set<String> currencies) async {
+  try {
+    if (!await fetchMissingRatesOn(db, date, currencies)) return false;
+    currentDatedRates = await loadDatedRates(db);
+    return true;
+  } catch (e) {
+    print("Error downloading the rates of a day: " + e.toString());
+    return false;
+  }
+}
+
 // Returns the primary currency: the currency of the account the settings select.
 Future<String?> primaryCurrencyOf(FinanceDatabase db) async {
   TransactionWallet? wallet = await (db.select(db.wallets)

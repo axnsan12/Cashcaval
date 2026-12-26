@@ -1,10 +1,12 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/struct/compositeCurrency.dart' show currencyOfItems;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/listGrouping.dart';
 import 'package:budget/struct/listenableSelector.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionCurrency.dart' show TransactionCurrency;
 import 'package:budget/struct/transactionLinks.dart' show AllLinks;
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/categoryHeading.dart';
@@ -17,6 +19,7 @@ import 'package:budget/widgets/transactionEntry/transactionEntry.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:budget/widgets/watchAllWallets.dart' show allLinksOf;
+import 'package:drift/drift.dart' show Value;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -427,6 +430,15 @@ class CompositeHeaderRow extends StatelessWidget {
       income: listedTotal > 0,
       categoryFk: categories.firstOrNull?.categoryPk ?? first.categoryFk,
     );
+    // What the listed items paid in another currency shows below their total.
+    TransactionCurrency? currency = currencyOfItems([for (TransactionWithCategory e in listedItems) e.transaction]);
+    if (currency != null) {
+      totalRow = totalRow.copyWith(
+        originalAmount: Value(currency.originalAmount),
+        originalCurrency: Value(currency.originalCurrency),
+        amountSource: Value(currency.source),
+      );
+    }
     TransactionCategory icon = category ?? receiptWithoutCategory();
     double fontSize = getIsFullScreen(context) == false ? 15.5 : 16.5;
     Color light = getColor(context, "textLight");
@@ -732,7 +744,8 @@ class CompositeItemRow extends StatelessWidget {
               convertToMoney(
                 wallets,
                 item.unitPrice!,
-                currencyKey: wallets.indexedByPk[item.walletFk]?.currency,
+                currencyKey: item.originalCurrency ??
+                    wallets.indexedByPk[item.walletFk]?.currency,
                 addCurrencyName: false,
                 allDecimals: true,
               ),

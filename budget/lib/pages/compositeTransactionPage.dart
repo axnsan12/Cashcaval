@@ -1,3 +1,4 @@
+import 'package:budget/struct/exchangeRateHistory.dart' show loadMissingRatesOn;
 import 'package:budget/struct/receiptPhotos.dart';
 import 'dart:convert';
 
@@ -9,6 +10,8 @@ import 'package:budget/struct/labels.dart';
 import 'package:budget/struct/linkHighlighter.dart';
 import 'package:budget/struct/logging.dart';
 import 'package:budget/struct/noteLabels.dart';
+import 'package:budget/struct/settingsTables.dart' show dayOf;
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/noteLabelWidgets.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
@@ -34,6 +37,7 @@ import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/linkPickerSheet.dart' show openRefundItemsSheet;
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/paymentRateSheet.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/openSnackbar.dart';
@@ -98,13 +102,15 @@ Future<void> openSplitEditor(BuildContext? context, Transaction transaction,
       await database.getTagPksOfTransactions([transaction.transactionPk]);
   Map<String, List<String>> people =
       await database.getPersonPksOfTransactions([transaction.transactionPk]);
+  int decimals = (await database.getWalletInstanceOrNull(transaction.walletFk))?.decimals ?? 2;
   if (context != null && !context.mounted) return;
   await pushRoute(
     context,
     CompositeTransactionPage(
       draft: draftFromTransaction(transaction,
           tagPks: tags[transaction.transactionPk],
-          personPks: people[transaction.transactionPk]),
+          personPks: people[transaction.transactionPk],
+          decimals: decimals),
       splitting: true,
       startWithScan: scan,
       scanPhotos: scanPhotos,
@@ -123,6 +129,13 @@ String draftSignature(CompositeDraft d) => jsonEncode({
       "paid": d.paid,
       "total": d.total,
       "rate": [d.exchangeRate, d.exchangeRateCurrency, d.exchangeRateOrigin?.index],
+      if (d.currency case TransactionCurrency c)
+        "currency": [
+          c.originalCurrency,
+          c.source.index,
+          // An estimate follows the items, and its rate says which one it is.
+          c.isEstimate ? c.rate : c.accountAmount.abs(),
+        ],
       "category": [d.categoryPk, d.subCategoryPk],
       "rest": [d.restCategoryPk, d.restSubCategoryPk],
       // Once there are items, these are the tags and people of the items.
@@ -318,6 +331,106 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
 
   double get shownTotal => draft.keepTotal ? draft.total! : draft.itemsSum;
 
+  // The currency of the total and the items: the receipt's own when it is in another one than its account.
+  String? get currency => draft.currencyIn(account);
+  int get decimals => draft.decimalsIn(account);
+
+  // The day whose rate an estimate in another currency has.
+  late String currencyDay = dayOf(draft.date);
+
+  double? rateOfItsDay(String currency) => accountRateOn(draft.date,
+      currency: currency, accountCurrency: account?.currency ?? "");
+
+  // Takes the total and the items as amounts in `selected`, or in the account's currency when it is null. The
+  // numbers stay.
+  void setCurrency(String? selected) {
+    if (selected == null || selected == account?.currency) {
+      setState(() => draft.currency = null);
+      return;
+    }
+    double rate = rateOfItsDay(selected) ?? 0;
+    setState(() {
+      draft.currency = draft.currency?.withCurrency(selected, rate) ??
+          TransactionCurrency.atRate(
+            originalAmount: shownTotal,
+            originalCurrency: selected,
+            rate: rate,
+            decimals: account?.decimals ?? 2,
+          );
+      for (CompositeItemDraft item in draft.items) {
+        item.payment = null;
+      }
+      currencyDay = dayOf(draft.date);
+      draft.exchangeRate = null;
+      draft.exchangeRateCurrency = null;
+      draft.exchangeRateOrigin = null;
+    });
+    fetchRateOfItsDay();
+  }
+
+  // Brings an estimate to the day of the receipt after that changed.
+  void followDate() {
+    String day = dayOf(draft.date);
+    if (day == currencyDay) return;
+    currencyDay = day;
+    toRateOfItsDay(draft, account, copied: false);
+    fetchRateOfItsDay();
+  }
+
+  // Downloads the rate of the receipt's day when it isn't cached, and works the estimate out again with it.
+  Future<void> fetchRateOfItsDay() async {
+    String? original = draft.currency?.originalCurrency;
+    String day = dayOf(draft.date);
+    if (original == null || account?.currency == null) return;
+    if (!await loadMissingRatesOn(database, draft.date, {original, account!.currency!})) return;
+    if (!mounted || dayOf(draft.date) != day || draft.currency?.originalCurrency != original) return;
+    setState(() => toRateOfItsDay(draft, account, copied: false));
+  }
+
+  // Moves the receipt to another account. One in another currency starts at the rate of its day there, and one in the
+  // currency of the account pays the amounts as they are.
+  void setAccount(TransactionWallet selected) {
+    bool currencyChanged = account?.currency != selected.currency;
+    setState(() {
+      draft.walletPk = selected.walletPk;
+      if (!currencyChanged) return;
+      draft.exchangeRate = null;
+      draft.exchangeRateCurrency = null;
+      draft.exchangeRateOrigin = null;
+      for (CompositeItemDraft item in draft.items) {
+        item.payment = null;
+      }
+      TransactionCurrency? payment = draft.payment;
+      if (payment == null) return;
+      draft.currency = payment.originalCurrency == selected.currency
+          ? null
+          : TransactionCurrency.atRate(
+              originalAmount: payment.originalAmount,
+              originalCurrency: payment.originalCurrency,
+              rate: rateOfItsDay(payment.originalCurrency) ?? 0,
+              decimals: selected.decimals,
+            );
+    });
+    if (currencyChanged) fetchRateOfItsDay();
+  }
+
+  // Asks for the rate, or for what the account was charged, when no rate is known. Returns whether the receipt has
+  // both amounts.
+  Future<bool> askForMissingRate() async {
+    TransactionCurrency? payment = draft.payment;
+    if (payment == null || !payment.needsRate) return true;
+    TransactionCurrency? answered = await openPaymentRateSheet(
+      context,
+      currency: payment.unsigned,
+      accountCurrency: account?.currency ?? "",
+      date: draft.date,
+      income: payment.originalAmount > 0,
+    );
+    if (answered == null || !mounted) return false;
+    setState(() => draft.currency = answered);
+    return !answered.needsRate;
+  }
+
   // The total as a transaction, for the rate line and the amount colours.
   Transaction summaryRow(String? categoryPk) => Transaction(
         transactionPk: draft.compositePk ?? "-1",
@@ -358,6 +471,14 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
           walletPkForCurrency: draft.walletPk,
           onlyShowCurrencyIcon: true,
+          originalCurrency: draft.currency?.originalCurrency,
+          onCurrencySelected: setCurrency,
+          accountAmountText: () => draft.currency == null
+              ? null
+              : accountAmountLine(
+                  Provider.of<AllWallets>(this.context, listen: false),
+                  draft.currency!.withOriginalAmount(entered ?? shownTotal),
+                  account?.currency),
           amountPassed: shownTotal == 0
               ? ""
               : removeTrailingZeroes(shownTotal.abs().toString()),
@@ -506,7 +627,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
         title: "rest-amount".tr(args: [
           convertToMoney(Provider.of<AllWallets>(context, listen: false),
               draft.items[rest!].amount,
-              currencyKey: account?.currency)
+              currencyKey: currency)
         ]),
         icon: appStateSettings["outlinedIcons"]
             ? Icons.receipt_long_outlined
@@ -530,6 +651,8 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     setState(() => saving = true);
     try {
       if (!await confirmReceiptDate()) return;
+      followDate();
+      if (!await askForMissingRate()) return;
       String? compositePk;
       try {
         compositePk = await saveComposite(database, draft);
@@ -636,7 +759,9 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       receiptOriginals = outcome.originals;
       compressReceiptPhotos = outcome.compress;
       dateFromReceipt = outcome.dateFromReceipt;
+      currencyDay = dayOf(draft.date);
     });
+    fetchRateOfItsDay();
   }
 
   // Uploads the receipt photos and adds their links to the note of the saved entry. Returns false when a
@@ -698,8 +823,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                   child: TextFont(
                     text: "merge-transfer-stays".tr(args: [
                       wallets.indexedByPk[t.transferWalletPk]?.name ?? "",
-                      convertToMoney(wallets, t.amount,
-                          currencyKey: account?.currency),
+                      convertToMoney(wallets, t.amount, currencyKey: currency),
                     ]),
                     fontSize: 14,
                     maxLines: 3,
@@ -733,7 +857,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       for (CompositeItemDraft t in draft.items)
         if (t.isTransfer && t.transferWalletPk != null)
           "and-amount-in-account".tr(args: [
-            convertToMoney(wallets, -t.amount,
+            convertToMoney(wallets, t.savedLegAmount ?? -t.amount,
                 currencyKey: wallets.indexedByPk[t.transferWalletPk]?.currency),
             wallets.indexedByPk[t.transferWalletPk]?.name ?? "",
           ])
@@ -776,6 +900,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   @override
   Widget build(BuildContext context) {
     AllWallets wallets = Provider.of<AllWallets>(context);
+    followDate();
     String? blocker = saveBlocker(draft);
     return WillPopScope(
       onWillPop: () async {
@@ -897,15 +1022,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                     getLabel: (TransactionWallet w) => w.name,
                     getSelected: (TransactionWallet w) =>
                         w.walletPk == draft.walletPk,
-                    onSelected: (TransactionWallet w) => setState(() {
-                      if (wallets.indexedByPk[draft.walletPk]?.currency !=
-                          w.currency) {
-                        draft.exchangeRate = null;
-                        draft.exchangeRateCurrency = null;
-                        draft.exchangeRateOrigin = null;
-                      }
-                      draft.walletPk = w.walletPk;
-                    }),
+                    onSelected: setAccount,
                   ),
                 ),
               AnimatedExpanded(
@@ -983,6 +1100,10 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
   Widget totalHeader(AllWallets wallets, TransactionCategory? mainCategory,
       String? subCategoryPk) {
     double total = shownTotal;
+    TransactionCurrency? payment = draft.payment;
+    // What the account pays takes the place of the category's name, as on the add page.
+    String? accountLine =
+        payment == null ? null : accountAmountLine(wallets, payment, account?.currency);
     return AnimatedContainer(
       curve: Curves.easeInOut,
       duration: const Duration(milliseconds: 300),
@@ -1028,15 +1149,22 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                         TextFont(
                           text: (total < 0 ? "−" : total > 0 ? "+" : "") +
                               convertToMoney(wallets, total.abs(),
-                                  currencyKey: account?.currency,
-                                  decimals: account?.decimals),
+                                  currencyKey: currency, decimals: decimals),
                           fontSize: 32,
                           fontWeight: FontWeight.bold,
                           textAlign: TextAlign.end,
                           maxLines: 1,
                           autoSizeText: true,
                         ),
-                        if (mainCategory != null)
+                        if (accountLine != null)
+                          TextFont(
+                            key: const ValueKey("composite-account-amount"),
+                            text: accountLine,
+                            fontSize: 18,
+                            textAlign: TextAlign.end,
+                            maxLines: 1,
+                          )
+                        else if (mainCategory != null)
                           TextFont(
                             key: const ValueKey("composite-category-name"),
                             text: mainCategory.name,
@@ -1059,14 +1187,23 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                   setRootSubCategory(c, toggle: true),
               padding: const EdgeInsetsDirectional.only(bottom: 6),
             ),
-          TransactionRateLine(
-            transaction: summaryRow(mainCategory?.categoryPk),
-            onChanged: (FixedRateChoice choice) => setState(() {
-              draft.exchangeRate = choice.rate;
-              draft.exchangeRateCurrency = choice.currency;
-              draft.exchangeRateOrigin = choice.origin;
-            }),
-          ),
+          if (payment != null)
+            PaymentRateLine(
+              currency: payment.unsigned,
+              accountCurrency: account?.currency ?? "",
+              date: draft.date,
+              income: payment.originalAmount > 0,
+              onChanged: (changed) => setState(() => draft.currency = changed),
+            )
+          else
+            TransactionRateLine(
+              transaction: summaryRow(mainCategory?.categoryPk),
+              onChanged: (FixedRateChoice choice) => setState(() {
+                draft.exchangeRate = choice.rate;
+                draft.exchangeRateCurrency = choice.currency;
+                draft.exchangeRateOrigin = choice.origin;
+              }),
+            ),
         ],
       ),
     );
@@ -1156,6 +1293,8 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                   mainCategoryPk: mainCategoryPk,
                   isRest: draft.keepTotal && rest == i,
                   account: account,
+                  currency: currency,
+                  decimals: decimals,
                   linkTarget: linkTargets[draft.items[i].linkedTransactionFk],
                   back: allLinksOf(context)
                       .backByTarget[draft.items[i].transactionPk],
@@ -1168,7 +1307,8 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
               amount: notItemized,
               exceeds: draft.itemsExceedTotal,
               category: categories[draft.restCategory?.categoryPk],
-              account: account,
+              currency: currency,
+              decimals: decimals,
               onTap: () async {
                 MainAndSubcategory selected = await selectCategorySequence(
                   context,
@@ -1313,6 +1453,8 @@ class _EditorItemRow extends StatelessWidget {
     required this.mainCategoryPk,
     required this.isRest,
     required this.account,
+    required this.currency,
+    required this.decimals,
     required this.onTap,
     this.unsavedTags = const [],
     this.linkTarget,
@@ -1331,6 +1473,9 @@ class _EditorItemRow extends StatelessWidget {
   final String? mainCategoryPk;
   final bool isRest;
   final TransactionWallet? account;
+  // The currency of the item's amount, and the decimals it shows.
+  final String? currency;
+  final int decimals;
   final VoidCallback onTap;
 
   @override
@@ -1390,7 +1535,7 @@ class _EditorItemRow extends StatelessWidget {
           name: formatQuantity(item.quantity!, item.quantityUnit) +
               " × " +
               convertToMoney(wallets, item.unitPrice!,
-                  currencyKey: account?.currency,
+                  currencyKey: currency,
                   addCurrencyName: false,
                   allDecimals: true),
         ),
@@ -1454,7 +1599,7 @@ class _EditorItemRow extends StatelessWidget {
             TextFont(
               text: (item.amount < 0 ? "−" : "+") +
                   convertToMoney(wallets, item.amount.abs(),
-                      currencyKey: account?.currency, decimals: account?.decimals),
+                      currencyKey: currency, decimals: decimals),
               fontSize: 15,
               fontWeight: FontWeight.bold,
               textColor: item.amount < 0
@@ -1475,13 +1620,15 @@ class _NotItemizedRow extends StatelessWidget {
     required this.amount,
     required this.exceeds,
     required this.category,
-    required this.account,
+    required this.currency,
+    required this.decimals,
     required this.onTap,
   });
   final double amount;
   final bool exceeds;
   final TransactionCategory? category;
-  final TransactionWallet? account;
+  final String? currency;
+  final int decimals;
   final VoidCallback onTap;
 
   @override
@@ -1489,7 +1636,7 @@ class _NotItemizedRow extends StatelessWidget {
     AllWallets wallets = Provider.of<AllWallets>(context);
     Color warning = getColor(context, "warningOrange");
     String money = convertToMoney(wallets, amount.abs(),
-        currencyKey: account?.currency, decimals: account?.decimals);
+        currencyKey: currency, decimals: decimals);
     return Padding(
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 10, vertical: 6),
       child: Tappable(

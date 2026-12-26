@@ -508,30 +508,6 @@ void main() {
       // Named items are never the rest, so a difference shows as Not itemized.
       expect(folded.every((row) => !row.item.canBeRest), isTrue);
     });
-
-    test('scaling to the charge multiplies each line and keeps unit prices in the note', () {
-      ReceiptScanResult r = parseReceipt({
-        "is_receipt": true,
-        "currency": "EUR",
-        "total": 20.00,
-        "lines": [
-          line("PASTA", 4.00, quantity: 2, unitPrice: 2.00, category: "c1"),
-          line("WINE", 16.00, category: "c1"),
-        ],
-      });
-      List<CompositeItemDraft> items = [
-        for (ReceiptItemLine row in receiptItemLines(r, categoryFor: byKey)) row.item
-      ];
-      // 20.00 EUR charged as 99.53 RON.
-      List<CompositeItemDraft> scaled =
-          scaleReceiptItems(items, 99.53 / 20.00, currency: "EUR");
-      expect(scaled.map((i) => i.amount), [-19.91, -79.62]);
-      expect(scaled[0].unitPrice, isNull);
-      expect(scaled[0].quantity, 2);
-      expect(scaled[0].note, "2 × 2.00 EUR");
-      expect(scaled[1].note, "16.00 EUR");
-      expect(items[0].amount, -4.00, reason: "the review's own rows stay as read");
-    });
   });
 
   group('receiptAmountPaid', () {

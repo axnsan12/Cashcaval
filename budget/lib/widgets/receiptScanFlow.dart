@@ -29,6 +29,7 @@ import 'package:drift/drift.dart' hide Column;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 // The receipt scan from the user's tap to the filled editor: pick photos or attachments, ask before
 // sending, read the receipt, review it, and fill the composite. Gemini is called only after the user
@@ -169,6 +170,9 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
     if (review is! ReceiptReviewResult) return null;
     if (review.rescan) continue;
 
+    if (!context.mounted) return null;
+    TransactionWallet? account = Provider.of<AllWallets>(context, listen: false)
+        .indexedByPk[draft.walletPk];
     applyReceiptToDraft(
       draft,
       review.items!,
@@ -177,6 +181,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
       date: review.date,
       category: review.category,
       fallback: fallback,
+      account: account,
     );
     await _learnTitles(review.learned, categories);
     keptReceiptPhotos = null;

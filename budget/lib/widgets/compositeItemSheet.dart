@@ -12,6 +12,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/depositWords.dart';
 import 'package:budget/struct/depositsCategory.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/categoryHeading.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
@@ -164,7 +165,9 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     listen: false,
   ).indexedByPk[widget.draft.walletPk];
 
-  int get decimals => account?.decimals ?? 2;
+  // The currency of the item's amounts, which is the receipt's own when it is in another one than its account.
+  String? get currency => widget.draft.currencyIn(account);
+  int get decimals => widget.draft.decimalsIn(account);
 
   // Brings the end of the sheet back into view after its content grew, such as when the transfer
   // fields or a row of subcategories show up. The row of subcategories opens over 800 ms, so the
@@ -298,6 +301,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     required String? walletPk,
     required void Function(double amount) onAmount,
     bool allDecimals = false,
+    String? originalCurrency,
   }) async {
     await openBottomSheet(
       context,
@@ -309,6 +313,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         child: SelectAmount(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
           walletPkForCurrency: walletPk,
+          originalCurrency: originalCurrency,
           onlyShowCurrencyIcon: true,
           allDecimals: allDecimals,
           amountPassed: initial == null || initial == 0
@@ -555,7 +560,6 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   }
 
   List<Widget> expenseFields(AllWallets wallets) {
-    String? currency = account?.currency;
     bool hasQuantity = item.quantity != null;
     Widget amountField = _ValueField(
       key: const ValueKey("item-amount"),
@@ -574,6 +578,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         title: "amount".tr(),
         initial: item.amount,
         walletPk: widget.draft.walletPk,
+        originalCurrency: widget.draft.currency?.originalCurrency,
         onAmount: (amount) =>
             applyQuantity(item, amount: amount, decimals: decimals),
       ),
@@ -611,6 +616,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                   title: "unit-price".tr(),
                   initial: item.unitPrice,
                   walletPk: widget.draft.walletPk,
+                  originalCurrency: widget.draft.currency?.originalCurrency,
                   allDecimals: true,
                   onAmount: (price) => applyQuantity(
                     item,
@@ -661,7 +667,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     bool income = item.amount > 0;
     if (income == main.income) return null;
     String amount = convertToMoney(wallets, item.amount.abs(),
-        currencyKey: account?.currency, decimals: decimals);
+        currencyKey: currency, decimals: decimals);
     String name = (subCategory ?? main).name;
     return (income ? "counts-against-receipt-spending" : "counts-against-receipt-income")
         .tr(args: [amount, name]);
@@ -705,6 +711,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                   title: "amount".tr(),
                   initial: item.amount,
                   walletPk: widget.draft.walletPk,
+                  originalCurrency: widget.draft.currency?.originalCurrency,
                   onAmount: (amount) =>
                       item.amount = outgoing ? -amount.abs() : amount.abs(),
                 ),
@@ -716,7 +723,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
                         convertToMoney(
                           wallets,
                           item.amount.abs(),
-                          currencyKey: from?.currency,
+                          currencyKey: currency,
                           decimals: decimals,
                         ),
                     fontSize: 24,
@@ -761,16 +768,23 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     TransactionWallet from,
     TransactionWallet to,
   ) {
+    TransactionCurrency? payment = widget.draft.payment;
+    // The leg in the account's currency follows what the item takes from the account.
+    bool estimated = payment?.isEstimate == true && from.currency == to.currency;
     double leg = transferLegAmount(
       itemAmount: item.amount,
+      currency: payment?.originalCurrency,
+      accountAmount: payment == null ? null : roundAmount(item.amount * payment.rate, from.decimals),
       from: from,
       to: to,
       draftLegAmount: item.legAmount,
       oldItemAmount: item.savedAmount,
       oldLegAmount: item.savedLegAmount,
     );
-    bool crossCurrency = from.currency != to.currency;
+    // A leg in one of the receipt's two currencies has no rate of its own.
+    bool crossCurrency = from.currency != to.currency && currency != to.currency;
     String amount =
+        (estimated ? "≈ " : "") +
         (leg >= 0 ? "+" : "−") +
         convertToMoney(
           wallets,
@@ -784,7 +798,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     if (crossCurrency && item.amount != 0 && leg != 0) {
       // The rate reads from the currency worth more, as "1 EUR = 5.3446 RON".
       double rate = leg.abs() / item.amount.abs();
-      String fromCode = (from.currency ?? "").toUpperCase();
+      String fromCode = (currency ?? "").toUpperCase();
       String toCode = (to.currency ?? "").toUpperCase();
       text += rate >= 1
           ? " · 1 $fromCode = ${formatRate(wallets, rate)} $toCode"

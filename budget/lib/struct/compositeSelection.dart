@@ -1,6 +1,7 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:drift/drift.dart';
 
 // What a selection of rows holds: plain rows, items of composites, and legs of transfer items.
@@ -211,17 +212,26 @@ Future<void> changeAmountOfSelection(
         t.transactionPk
     };
     TransactionWallet? account = await db.getWalletInstanceOrNull(draft.walletPk);
+    // The size is what the account pays. A receipt in another currency gets it at its rate.
+    double itemSize = size;
+    if (draft.payment case TransactionCurrency payment when payment.rate != 0) {
+      itemSize = roundAmount(size / payment.rate, 2);
+      if (!payment.isEstimate) draft.currency = payment.withTypedRate(payment.rate);
+    }
     for (CompositeItemDraft item in draft.items) {
       if (selectedItems.contains(item.transactionPk)) {
         item.amount = item.isTransfer
-            ? (item.amount < 0 ? -size : size)
-            : signedForKind(size, item.kind);
+            ? (item.amount < 0 ? -itemSize : itemSize)
+            : signedForKind(itemSize, item.kind);
         continue;
       }
       Transaction? leg = selection.legs[item.legPk];
       if (leg == null) continue;
       TransactionWallet? other = await db.getWalletInstanceOrNull(leg.walletFk);
       if (account != null && other != null && account.currency == other.currency) {
+        item.amount = leg.amount > 0 ? -itemSize : itemSize;
+        selectedItems.add(item.transactionPk!);
+      } else if (other != null && draft.currency?.originalCurrency == other.currency) {
         item.amount = leg.amount > 0 ? -size : size;
         selectedItems.add(item.transactionPk!);
       } else {
@@ -281,7 +291,9 @@ Future<List<String>> duplicateCompositesOfSelection(
       exchangeRate: draft.exchangeRate,
       exchangeRateCurrency: draft.exchangeRateCurrency,
       exchangeRateOrigin: draft.exchangeRateOrigin,
+      currency: draft.currency,
     );
+    toRateOfItsDay(copy, await db.getWalletInstanceOrNull(draft.walletPk), copied: true);
     await saveComposite(db, copy);
   }
   return [
@@ -302,6 +314,7 @@ class PartialDelete {
     required this.amount,
     required this.keptTotal,
     required this.loweredTotal,
+    this.currency,
   });
   final String compositePk;
   final String name;
@@ -313,6 +326,8 @@ class PartialDelete {
   final double? keptTotal;
   // The total when it becomes the sum of the items left.
   final double loweredTotal;
+  // The currency of the amounts when it isn't the account's.
+  final String? currency;
 }
 
 // Describes what deleting a selection does to each composite that keeps some of its items.
@@ -337,6 +352,7 @@ Future<List<PartialDelete>> partialDeletesOf(
     double amount = amountOf(true), left = amountOf(false);
     double? total = draft.total;
     result.add(PartialDelete(
+      currency: draft.currency?.originalCurrency,
       compositePk: e.key,
       name: draft.name,
       walletPk: draft.walletPk,

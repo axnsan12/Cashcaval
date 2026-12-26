@@ -1,5 +1,5 @@
 import 'package:budget/database/tables.dart';
-import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, itemsOf;
+import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, itemsOf, resolveEntry;
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/external/links.dart';
@@ -90,9 +90,7 @@ Future<StatementRateResult?> syncStatementRate(FinanceDatabase db, String extern
 Future<bool> clearStatementRateOf(FinanceDatabase db, CashcavalEntryRef ref) async {
   String? transactionPk = await rateTransactionOf(db, ref);
   if (transactionPk == null) return false;
-  Transaction? t =
-      ref.transactionPk == null ? null : await db.tryGetTransactionFromPk(ref.transactionPk!);
-  if (t?.originalAmount != null) return unsettlePayment(db, t!);
+  if ((await resolveEntry(db, ref))?.originalAmount != null) return unsettlePayment(db, ref);
   return clearStatementRate(db, transactionPk);
 }
 
@@ -105,7 +103,7 @@ Future<bool> statementRateImplausible(FinanceDatabase db, ExternalTransaction x,
   if (amounts == null) return false;
   String? transactionPk = await rateTransactionOf(db, ref);
   Transaction? t = transactionPk == null ? null : await db.tryGetTransactionFromPk(transactionPk);
-  if (t == null || t.originalAmount != null) return false;
+  if (t == null || (await resolveEntry(db, ref))?.originalAmount != null) return false;
   TransactionWallet? wallet = await db.getWalletInstanceOrNull(t.walletFk);
   return statementAmountsImplausible(amounts, t.dateCreated, wallet?.currency ?? "", rates: rates);
 }

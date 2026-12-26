@@ -105,7 +105,7 @@ import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/widgets/transactionExchangeRate.dart';
 import 'package:budget/widgets/paymentRateSheet.dart';
 import 'package:budget/struct/datedRates.dart';
-import 'package:budget/struct/exchangeRateHistory.dart' show fetchMissingRatesOn, loadDatedRates;
+import 'package:budget/struct/exchangeRateHistory.dart' show loadMissingRatesOn;
 import 'package:budget/struct/settingsTables.dart' show dayOf;
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
@@ -447,13 +447,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     String? accountCurrency = getSelectedWallet(listen: false)?.currency;
     String day = dayOf(selectedDate);
     if (currency == null || accountCurrency == null) return;
-    try {
-      if (!await fetchMissingRatesOn(database, selectedDate, {currency, accountCurrency})) return;
-      currentDatedRates = await loadDatedRates(database);
-    } catch (e) {
-      print("Error downloading the rate of a payment's day: " + e.toString());
-      return;
-    }
+    if (!await loadMissingRatesOn(database, selectedDate, {currency, accountCurrency})) return;
     if (!mounted || dayOf(selectedDate) != day || selectedCurrency?.originalCurrency != currency) return;
     double? rate =
         accountRateOn(selectedDate, currency: currency, accountCurrency: accountCurrency);
@@ -1011,19 +1005,23 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       if (photos == null || !mounted) return;
     }
     Transaction entered = createTransaction();
+    TransactionCurrency? currency = currencyOfTransaction(entered,
+        decimals: getSelectedWallet(listen: false)?.decimals ?? 2);
+    double total = currency?.originalAmount ?? entered.amount;
     CompositeDraft draft = CompositeDraft(
       name: entered.name,
       note: entered.note,
       walletPk: selectedWalletPk,
       date: selectedDate,
       paid: selectedPaid,
-      total: entered.amount == 0 ? null : entered.amount,
-      ownTotal: entered.amount == 0 ? null : entered.amount,
+      total: total == 0 ? null : total,
+      ownTotal: total == 0 ? null : total,
+      currency: currency,
       categoryPk: selectedCategory?.categoryPk,
       subCategoryPk: selectedSubCategory?.categoryPk,
-      exchangeRate: entered.exchangeRate,
-      exchangeRateCurrency: entered.exchangeRateCurrency,
-      exchangeRateOrigin: entered.exchangeRateOrigin,
+      exchangeRate: currency == null ? entered.exchangeRate : null,
+      exchangeRateCurrency: currency == null ? entered.exchangeRateCurrency : null,
+      exchangeRateOrigin: currency == null ? entered.exchangeRateOrigin : null,
       newItemTagPks: noteLabels.selectedPks(LabelKind.tag),
       newItemPersonPks: noteLabels.selectedPks(LabelKind.person),
       newItemGoalAndBudgets: goalAndBudgetsOf(entered),
@@ -1606,7 +1604,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         null;
     if (walletExists) {
       selectedWalletPk = template.walletFk;
-      showCurrencyOf(template, copy: true);
+      // A bank row says what its payment took, so its draft is no copy.
+      showCurrencyOf(template, copy: widget.fromExternalTransaction == null);
     }
     selectedPayer = template.transactionOwnerEmail;
     selectedBudgetPk = template.sharedReferenceBudgetPk;
@@ -4650,7 +4649,7 @@ Future<DeletePopupAction?> openCompositeDeletePopup(
   if (!context.mounted) return null;
   AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
   String money(PartialDelete p, double amount) => convertToMoney(wallets, amount,
-      currencyKey: wallets.indexedByPk[p.walletPk]?.currency);
+      currencyKey: p.currency ?? wallets.indexedByPk[p.walletPk]?.currency);
   String nameOf(PartialDelete p) => p.name.trim() == "" ? "receipt".tr() : p.name;
   // Nothing goes when only Not itemized amounts are selected.
   Iterable<PartialDelete> losing = partial.where((p) => p.count > 0);

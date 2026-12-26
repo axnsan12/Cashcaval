@@ -1,6 +1,9 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/external/addFromExternal.dart';
+import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/exchangeRateHistory.dart' show loadDatedRates;
+import 'package:budget/struct/settings.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -95,6 +98,31 @@ void main() {
     expect(added.categoryFk, "fees");
     expect(added.dateCreated, daysAgo(3).add(const Duration(hours: 12)));
     expect(tester.takeException(), isNull);
+    await dismissSnackbars(tester);
+  });
+
+  testWidgets('a booked row in another currency keeps the amount of the bank', (tester) async {
+    MatchingFixture f = await openReviewFixture(tester);
+    addTearDown(() => currentDatedRates = DatedRates.empty());
+    String pk = await dbWork(tester, () async {
+      appStateSettings["cachedCurrencyExchange"] = {"eur": 1.0, "ron": 4.97};
+      currentDatedRates = await loadDatedRates(f.db);
+      await f.statement([
+        MatchingFixture.row(daysAgo(3), -68, "TAVERNA LISBOA",
+            originalAmount: -12, originalCurrency: "EUR"),
+      ], daysAgo(30), daysAgo(1));
+      await f.db.into(f.db.associatedTitles).insert(
+          AssociatedTitlesCompanion.insert(title: "Taverna Lisboa", categoryFk: "food", order: 0));
+      return (await f.external("TAVERNA")).externalTransactionPk;
+    });
+    await pumpAndRun(tester, (context) => openAddFromExternal(context, pk));
+    expect(find.text("68 RON"), findsOneWidget);
+    expect(find.textContaining("bank's rate"), findsOneWidget);
+    await tester.tap(find.text("Add Transaction").last);
+    await settleLong(tester, rounds: 20);
+    Transaction added = await dbWork(tester, () => f.db.select(f.db.transactions).getSingle());
+    expect((added.originalAmount, added.originalCurrency, added.amount, added.amountSource),
+        (-12, "eur", -68, AccountAmountSource.bankBooked));
     await dismissSnackbars(tester);
   });
 

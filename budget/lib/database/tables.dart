@@ -5,6 +5,7 @@ import 'package:budget/pages/transactionFilters.dart';
 import 'package:budget/struct/budgetHistoryStorage.dart' show deleteSpansOfBudget;
 import 'package:budget/struct/bulkEdit.dart';
 import 'package:budget/struct/calendarGrid.dart';
+import 'package:budget/struct/compositeTransactions.dart' show totalsFollowItems;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/database/budgetSpansTable.dart';
 import 'package:budget/database/externalAccountsDao.dart';
@@ -6252,6 +6253,12 @@ class FinanceDatabase extends _$FinanceDatabase {
       allTransactionsToUpdate.add(moved);
     }
     await updateBatchTransactionsOnly(allTransactionsToUpdate);
+    // Cashcaval: the kept total of a composite is in the currency of its account.
+    await totalsFollowItems(this, {
+      for (Transaction transaction in transactionsForMove)
+        if (allWallets.indexedByPk[transaction.walletFk]?.currency != toCurrency)
+          ?transaction.compositeFk,
+    }, modifiedAt: DateTime.now());
     return true;
   }
 

@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeCurrency.dart' show repairedItemsCurrency;
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/settingsTables.dart' show dayOf;
 import 'package:drift/drift.dart';
@@ -27,6 +28,10 @@ bool isEstimateSource(AccountAmountSource? source) => switch (source) {
         true,
       AccountAmountSource.userAmount || AccountAmountSource.bankBooked || null => false,
     };
+
+// Whether the account amount is what the bank reported.
+bool isBankSource(AccountAmountSource? source) =>
+    source == AccountAmountSource.bankPending || source == AccountAmountSource.bankBooked;
 
 // Whether a transaction's `amount` is an estimate.
 bool hasEstimatedAmount(Transaction transaction) =>
@@ -102,6 +107,18 @@ class TransactionCurrency {
   }
 
   bool get isEstimate => isEstimateSource(source);
+
+  // The same payment from an account with `decimals`.
+  TransactionCurrency withDecimals(int decimals) => decimals == this.decimals
+      ? this
+      : TransactionCurrency(
+          originalAmount: originalAmount,
+          originalCurrency: originalCurrency,
+          accountAmount: roundAmount(accountAmount, decimals),
+          source: source,
+          rate: rate,
+          decimals: decimals,
+        );
 
   // What the rate columns of the transaction hold: units of the original currency for one unit of the account's.
   // Null while either amount is zero.
@@ -335,7 +352,7 @@ Transaction? movedToAccountCurrency(
 
 // Whether `amount` is `exact` rounded to the account's decimals or to fewer. The account may have had fewer when the
 // amount was worked out. `units` is how far off rounding may be, in units of the last decimal.
-bool _isRounded(double amount, double exact, {required int decimals, required double units}) {
+bool isRounded(double amount, double exact, {required int decimals, required double units}) {
   bool within(int places) {
     double unit = 1 / pow(10, places);
     return (amount - exact).abs() <= unit * (units + 1e-4);
@@ -353,7 +370,7 @@ bool _isRounded(double amount, double exact, {required int decimals, required do
 // - without all three columns, with an original currency that the account has or with a rate in another currency, it
 //   becomes a transaction in its account's currency and keeps its amount;
 // - with an amount that doesn't fit the rate, the amount counts as typed by the user, and the rate follows it.
-// An item of a composite shares its rate with the others, so its amount may be a cent off.
+// The items of a composite share a rate, so they go through repairedItemsCurrency instead.
 Transaction repairedTransactionCurrency(
   Transaction t, {
   required String? accountCurrency,
@@ -381,7 +398,7 @@ Transaction repairedTransactionCurrency(
   bool sameSign = t.amount.isNegative == currency.originalAmount.isNegative;
   double exact = (currency.originalAmount * currency.rate).abs();
   bool agrees = t.exchangeRate != null &&
-      _isRounded(t.amount.abs(), exact, decimals: decimals, units: t.compositeFk == null ? 0.5 : 1);
+      isRounded(t.amount.abs(), exact, decimals: decimals, units: 0.5);
   if (sameSign && agrees && t.exchangeRateOrigin == FixedRateOrigin.user) return t;
   double original =
       t.amount.isNegative ? -currency.originalAmount.abs() : currency.originalAmount.abs();
@@ -421,16 +438,34 @@ Future<bool> repairTransactionCurrencies(FinanceDatabase db) async {
     Map<String, TransactionWallet> wallets = {
       for (TransactionWallet w in await db.select(db.wallets).get()) w.walletPk: w,
     };
-    for (Transaction t in rows) {
-      TransactionWallet? wallet = wallets[t.walletFk];
-      Transaction fixed = repairedTransactionCurrency(
-        t,
-        accountCurrency: wallet?.currency,
-        decimals: wallet?.decimals ?? 2,
-      );
-      if (fixed == t) continue;
+    Future<void> write(Transaction t, Transaction fixed) async {
+      if (fixed == t) return;
       changed = true;
       await db.update(db.transactions).replace(fixed);
+    }
+
+    for (Transaction t in rows) {
+      if (t.compositeFk != null) continue;
+      TransactionWallet? wallet = wallets[t.walletFk];
+      await write(
+          t,
+          repairedTransactionCurrency(t,
+              accountCurrency: wallet?.currency, decimals: wallet?.decimals ?? 2));
+    }
+    for (String composite in {for (Transaction t in rows) ?t.compositeFk}) {
+      List<Transaction> items = await (db.select(db.transactions)
+            ..where((t) => t.compositeFk.equals(composite))
+            ..orderBy([
+              (t) => OrderingTerm.asc(t.compositeOrder),
+              (t) => OrderingTerm.asc(t.transactionPk),
+            ]))
+          .get();
+      TransactionWallet? wallet = wallets[items.first.walletFk];
+      List<Transaction> fixed = repairedItemsCurrency(items,
+          accountCurrency: wallet?.currency, decimals: wallet?.decimals ?? 2);
+      for (int i = 0; i < items.length; i++) {
+        await write(items[i], fixed[i]);
+      }
     }
   });
   return changed;

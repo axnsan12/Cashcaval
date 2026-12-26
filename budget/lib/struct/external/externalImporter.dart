@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, ResolvedEntry, resolveEntry;
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
 import 'package:budget/struct/external/datedAmounts.dart';
 import 'package:budget/struct/external/merge.dart';
@@ -16,7 +17,6 @@ import 'package:budget/struct/external/scannedDays.dart';
 import 'package:budget/struct/external/statementRates.dart' show linkOf;
 import 'package:budget/struct/merchantNames.dart';
 import 'package:budget/struct/renameRules.dart';
-import 'package:budget/struct/transactionCurrency.dart';
 import 'package:drift/drift.dart';
 
 // Applies imports of external rows to the database (docs/features/external-accounts.md §7.2, §7.3):
@@ -224,9 +224,9 @@ class ExternalImporter {
         .get();
     Map<String, double> worth = {};
     for (ExternalTransaction x in open) {
-      String? pk = (await linkOf(db, x.externalTransactionPk))?.ref.transactionPk;
-      Transaction? t = pk == null ? null : await db.tryGetTransactionFromPk(pk);
-      if (t != null && hasEstimatedAmount(t)) worth[x.externalTransactionPk] = t.amount;
+      CashcavalEntryRef? ref = (await linkOf(db, x.externalTransactionPk))?.ref;
+      ResolvedEntry? entry = ref == null ? null : await resolveEntry(db, ref);
+      if (entry != null && entry.estimated) worth[x.externalTransactionPk] = entry.total;
     }
     return worth;
   }

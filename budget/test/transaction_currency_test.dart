@@ -3,6 +3,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/compositeCurrency.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/totalConversionSheet.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryAmount.dart';
@@ -323,11 +324,41 @@ void main() {
       expect([other.originalAmount, other.exchangeRate, other.exchangeRateCurrency], [null, 0.2, "usd"]);
     });
 
-    test("allows an item of a composite one cent", () {
-      Transaction item = withTransactionCurrency(plain(), dinner())
-          .copyWith(compositeFk: const Value("c"), amount: -59.65);
-      expect(repaired(item), item);
-      expect(repaired(item.copyWith(amount: -59.66)).amountSource, AccountAmountSource.userAmount);
+    test("allows the items of a composite one cent each", () {
+      // Two items of 12.50 at 4.97 are 62.125 each, and 124.25 together.
+      Transaction item(String pk, double amount) => withTransactionCurrency(
+              plain(pk: pk), TransactionCurrency.atRate(originalAmount: -12.5, originalCurrency: "eur", rate: 4.97))
+          .copyWith(compositeFk: const Value("c"), amount: amount);
+      List<Transaction> repair(List<Transaction> items) =>
+          repairedItemsCurrency(items, accountCurrency: "ron", decimals: 2);
+      List<Transaction> good = [item("a", -62.13), item("b", -62.12)];
+      expect(repair(good), good);
+      // A cent too much in all is split again, and an amount further off counts as typed.
+      expect(repair([item("a", -62.13), item("b", -62.13)]).map((t) => (t.amount, t.amountSource)),
+          [(-62.13, AccountAmountSource.dayRate), (-62.12, AccountAmountSource.dayRate)]);
+      expect(repair([item("a", -70), item("b", -62.12)]).map((t) => (t.amount, t.amountSource)),
+          [(-66.06, AccountAmountSource.userAmount), (-66.06, AccountAmountSource.userAmount)]);
+    });
+
+    test("gives the items of a composite one source, that of the last change", () {
+      // One device renamed an item of an estimate while another one settled the receipt of 12 EUR with 61.18 RON.
+      Transaction item(String pk, double euros, TransactionCurrency whole, {required int minute}) =>
+          withShareOf(plain(pk: pk), whole,
+                  originalAmount: euros, accountAmount: roundAmount(euros * whole.rate, 2))
+              .copyWith(compositeFk: const Value("c"), dateTimeModified: Value(DateTime(2026, 11, 14, 9, minute)));
+      TransactionCurrency estimate =
+          TransactionCurrency.atRate(originalAmount: -12, originalCurrency: "eur", rate: 4.97);
+      TransactionCurrency booked =
+          estimate.withAccountAmount(-61.18, source: AccountAmountSource.bankBooked);
+      List<(double, AccountAmountSource?)> repair(int estimated, int settled) => [
+            for (Transaction t in repairedItemsCurrency(
+                [item("a", -9, estimate, minute: estimated), item("b", -3, booked, minute: settled)],
+                accountCurrency: "ron",
+                decimals: 2))
+              (t.amount, t.amountSource),
+          ];
+      expect(repair(2, 1), [(-44.73, AccountAmountSource.dayRate), (-14.91, AccountAmountSource.dayRate)]);
+      expect(repair(1, 2), [(-45.89, AccountAmountSource.bankBooked), (-15.29, AccountAmountSource.bankBooked)]);
     });
 
     test("writes only the rows that it changes", () async {

@@ -906,13 +906,15 @@ Future<bool> reviewSplit(
         listen: false,
       ).indexedByPk[account.walletFk]?.decimals ??
       2;
-  double total = draft.amount;
+  if (draft.payment != null) decimals = 2;
+  double total = draft.payment?.originalAmount ?? draft.amount;
   double mine = roundToDecimals(total / 2, decimals);
   CompositeDraft composite = CompositeDraft(
     name: draft.title,
     walletPk: account.walletFk,
     date: draft.date,
     total: total,
+    currency: draft.payment,
     source: CompositeSource.external,
     categoryPk: draft.categoryPk,
     subCategoryPk: draft.subCategoryPk,
