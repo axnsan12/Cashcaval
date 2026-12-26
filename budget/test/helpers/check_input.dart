@@ -72,7 +72,6 @@ BalanceCheckData checkDataOf(BalanceCheckInput input, {required DateTime now}) {
     ),
     balanceRows: const {},
     statementImports: const {},
-    cashcavalTransactions: const {},
     entryNames: const {},
     sourceKinds: const {},
     offsets: const [],

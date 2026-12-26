@@ -1,7 +1,8 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:budget/database/tables.dart';
-import 'package:budget/struct/compositeTransactions.dart' show entryRefOf;
+import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/datedAmounts.dart';
 import 'package:budget/struct/external/linkState.dart';
@@ -1130,7 +1131,6 @@ class BalanceCheckData {
     required this.linkState,
     required this.balanceRows,
     required this.statementImports,
-    required this.cashcavalTransactions,
     required this.entryNames,
     required this.sourceKinds,
     required this.offsets,
@@ -1144,8 +1144,6 @@ class BalanceCheckData {
   final Map<String, ExternalBalance> balanceRows;
   // The statement imports whose closing balances are checkpoints, by checkpoint key.
   final Map<String, ExternalImport> statementImports;
-  // The linked account's transactions by key.
-  final Map<String, Transaction> cashcavalTransactions;
   // The name of each Cashcaval entry, by stored ref.
   final Map<String, String> entryNames;
   // The kind of each source, by key.
@@ -1169,7 +1167,6 @@ class BalanceCheckData {
         linkState: linkState,
         balanceRows: balanceRows,
         statementImports: statementImports,
-        cashcavalTransactions: cashcavalTransactions,
         entryNames: entryNames,
         sourceKinds: sourceKinds,
         offsets: offsets,
@@ -1258,9 +1255,7 @@ Future<BalanceCheckData> loadBalanceCheck(
   TransactionWallet? wallet = await (db.select(db.wallets)
         ..where((w) => w.walletPk.equals(account.walletFk)))
       .getSingleOrNull();
-  List<Transaction> transactions = await (db.select(db.transactions)
-        ..where((t) => t.walletFk.equals(account.walletFk)))
-      .get();
+  List<_LinkedTransaction> transactions = await _linkedTransactions(db, account.walletFk);
   List<CompletePeriod> periods = await completePeriodsOf(db, accountPk);
 
   Set<String> datedByBooking = await _datedByBooking(db, accountPk);
@@ -1303,16 +1298,16 @@ Future<BalanceCheckData> loadBalanceCheck(
     ],
     externals: externals,
     cashcaval: [
-      for (Transaction t in transactions)
+      for (_LinkedTransaction t in transactions)
         CashcavalRowInput(
-          key: t.transactionPk,
-          entryKey: entryKey(entryRefOf(t)),
+          key: t.pk,
+          entryKey: t.entryKey,
           amount: t.amount,
-          date: t.dateCreated,
+          date: t.date,
           paid: t.paid,
           recurring: pendingTypes.contains(t.type),
           skipPaid: t.skipPaid,
-          leftBehind: leftBehind.contains(t.transactionPk),
+          leftBehind: leftBehind.contains(t.pk),
         ),
     ],
     periods: periods,
@@ -1325,19 +1320,82 @@ Future<BalanceCheckData> loadBalanceCheck(
     linkState: state,
     balanceRows: {for (ExternalBalance b in stored) b.externalBalancePk: b},
     statementImports: {for ((BalanceRowInput, ExternalImport) c in closings) c.$1.key: c.$2},
-    cashcavalTransactions: {for (Transaction t in transactions) t.transactionPk: t},
     entryNames: entryNames,
     sourceKinds: sourceKinds,
     offsets: offsets,
   );
 }
 
+// What the balance check reads of a transaction of the linked account.
+class _LinkedTransaction {
+  _LinkedTransaction({
+    required this.pk,
+    required this.compositePk,
+    required this.name,
+    required this.categoryPk,
+    required this.amount,
+    required this.date,
+    required this.paid,
+    required this.type,
+    required this.skipPaid,
+  });
+
+  final String pk;
+  final String? compositePk;
+  final String name;
+  final String categoryPk;
+  final double amount;
+  final DateTime date;
+  final bool paid;
+  final TransactionSpecialType? type;
+  final bool skipPaid;
+
+  late final String entryKey = storedEntryRef(compositePk != null
+      ? CashcavalEntryRef(compositePk: compositePk)
+      : CashcavalEntryRef(transactionPk: pk));
+}
+
+// Reads every transaction of an account, with only the columns that the check needs. An account can have
+// thousands of them, and building an object of all forty columns for each blocks the screen while a page
+// opens.
+Future<List<_LinkedTransaction>> _linkedTransactions(FinanceDatabase db, String walletPk) async {
+  $TransactionsTable t = db.transactions;
+  return [
+    for (TypedResult row in await (db.selectOnly(t)
+          ..addColumns([
+            t.transactionPk,
+            t.compositeFk,
+            t.name,
+            t.categoryFk,
+            t.amount,
+            t.dateCreated,
+            t.paid,
+            t.type,
+            t.skipPaid,
+          ])
+          ..where(t.walletFk.equals(walletPk)))
+        .get())
+      _LinkedTransaction(
+        pk: row.read(t.transactionPk)!,
+        compositePk: row.read(t.compositeFk),
+        name: row.read(t.name)!,
+        categoryPk: row.read(t.categoryFk)!,
+        amount: row.read(t.amount)!,
+        date: row.read(t.dateCreated)!,
+        paid: row.read(t.paid)!,
+        type: row.readWithConverter<TransactionSpecialType?, int>(t.type),
+        skipPaid: row.read(t.skipPaid)!,
+      ),
+  ];
+}
+
 // Returns the balance corrections among `transactions` whose clean slate went with an account that was
 // unlinked: it isn't stored any more, and unlinking writes no delete log for it.
-Future<Set<String>> _leftBehindCorrections(FinanceDatabase db, List<Transaction> transactions) async {
+Future<Set<String>> _leftBehindCorrections(
+    FinanceDatabase db, List<_LinkedTransaction> transactions) async {
   Map<String, String> bySlate = {
-    for (Transaction t in transactions)
-      if (isSlateCorrection(t.transactionPk)) slateOfCorrection(t.transactionPk): t.transactionPk,
+    for (_LinkedTransaction t in transactions)
+      if (isSlateCorrection(t.pk)) slateOfCorrection(t.pk): t.pk,
   };
   if (bySlate.isEmpty) return const {};
   for (ExternalBalance b in await (db.select(db.externalBalances)
@@ -1387,11 +1445,11 @@ Future<Set<String>> _datedByBooking(FinanceDatabase db, String accountPk) async 
 // title, else its category's name.
 Future<Map<String, String>> _entryNames(
   FinanceDatabase db,
-  List<Transaction> transactions,
+  List<_LinkedTransaction> transactions,
 ) async {
   Set<String> compositePks = {
-    for (Transaction t in transactions)
-      if (t.compositeFk != null) t.compositeFk!,
+    for (_LinkedTransaction t in transactions)
+      if (t.compositePk != null) t.compositePk!,
   };
   Map<String, String> compositeNames = {
     if (compositePks.isNotEmpty)
@@ -1401,8 +1459,8 @@ Future<Map<String, String>> _entryNames(
         c.compositePk: c.name,
   };
   Set<String> untitled = {
-    for (Transaction t in transactions)
-      if (t.compositeFk == null && t.name.trim().isEmpty) t.categoryFk,
+    for (_LinkedTransaction t in transactions)
+      if (t.compositePk == null && t.name.trim().isEmpty) t.categoryPk,
   };
   Map<String, String> categoryNames = {
     if (untitled.isNotEmpty)
@@ -1412,16 +1470,81 @@ Future<Map<String, String>> _entryNames(
         c.categoryPk: c.name,
   };
   return {
-    for (Transaction t in transactions)
-      entryKey(entryRefOf(t)): t.compositeFk != null
-          ? (compositeNames[t.compositeFk!] ?? t.name)
-          : (t.name.trim().isNotEmpty ? t.name.trim() : (categoryNames[t.categoryFk] ?? "")),
+    for (_LinkedTransaction t in transactions)
+      t.entryKey: t.compositePk != null
+          ? (compositeNames[t.compositePk!] ?? t.name)
+          : (t.name.trim().isNotEmpty ? t.name.trim() : (categoryNames[t.categoryPk] ?? "")),
   };
 }
 
 // Emits the account's balance check, again whenever a table it reads changes, and null once the
-// account is unlinked.
-Stream<BalanceCheckData?> watchBalanceCheck(FinanceDatabase db, String accountPk) {
+// account is unlinked. Everything that watches one account shares one check, so a page with several
+// parts about the account loads it once. A new listener gets the last check at once.
+Stream<BalanceCheckData?> watchBalanceCheck(FinanceDatabase db, String accountPk) =>
+    Stream.multi((listener) => _SharedBalanceCheck.join(db, accountPk, listener));
+
+// Returns the last check of an account that something watches, or null. It lets a page show the check
+// in its first frame.
+BalanceCheckData? lastBalanceCheck(FinanceDatabase db, String accountPk) =>
+    _SharedBalanceCheck._running[(db, accountPk)]?._last;
+
+class _SharedBalanceCheck {
+  _SharedBalanceCheck(this._key);
+
+  static final Map<(FinanceDatabase, String), _SharedBalanceCheck> _running = {};
+
+  // The check depends on the time of day too. A listener that joins later than this after the last load
+  // starts another one.
+  static const Duration _fresh = Duration(minutes: 1);
+
+  final (FinanceDatabase, String) _key;
+  final Set<MultiStreamController<BalanceCheckData?>> _listeners = {};
+  StreamSubscription<BalanceCheckData?>? _source;
+  bool _loaded = false;
+  BalanceCheckData? _last;
+
+  static void join(
+    FinanceDatabase db,
+    String accountPk,
+    MultiStreamController<BalanceCheckData?> listener,
+  ) {
+    (FinanceDatabase, String) key = (db, accountPk);
+    _SharedBalanceCheck shared = _running[key] ??= _SharedBalanceCheck(key);
+    shared._listeners.add(listener);
+    listener.onCancel = () => shared._leave(listener);
+    if (shared._loaded) listener.add(shared._last);
+    BalanceCheckData? last = shared._last;
+    bool old = last != null && DateTime.now().difference(last.now).abs() > _fresh;
+    if (shared._source == null || old) shared._load();
+  }
+
+  void _load() {
+    _source?.cancel();
+    _source = _balanceChecks(_key.$1, _key.$2).listen(
+      (check) {
+        _loaded = true;
+        _last = check;
+        for (MultiStreamController<BalanceCheckData?> listener in [..._listeners]) {
+          listener.add(check);
+        }
+      },
+      onError: (Object error, StackTrace trace) {
+        for (MultiStreamController<BalanceCheckData?> listener in [..._listeners]) {
+          listener.addError(error, trace);
+        }
+      },
+    );
+  }
+
+  Future<void> _leave(MultiStreamController<BalanceCheckData?> listener) async {
+    _listeners.remove(listener);
+    if (_listeners.isNotEmpty) return;
+    if (_running[_key] == this) _running.remove(_key);
+    await _source?.cancel();
+  }
+}
+
+Stream<BalanceCheckData?> _balanceChecks(FinanceDatabase db, String accountPk) {
   return db
       .customSelect(
         // Queries with the same text share one stream, which watches only the tables of the first of them.

@@ -222,6 +222,8 @@ class _BalanceCheckWatchState extends State<BalanceCheckWatch> {
   Widget build(BuildContext context) {
     return StreamBuilder<BalanceCheckData?>(
       stream: data,
+      initialData:
+          widget.accountPk == null ? null : lastBalanceCheck(database, widget.accountPk!),
       builder: (context, snapshot) {
         // After a change of account, the last check of the account before it stays until the first one
         // of the new account.

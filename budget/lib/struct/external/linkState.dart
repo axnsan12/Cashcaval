@@ -11,6 +11,14 @@ import 'package:flutter/foundation.dart' show setEquals;
 
 // Returns which of the stored entry keys still resolve to a transaction or a composite with items.
 Future<Set<String>> existingEntryKeys(FinanceDatabase db, Iterable<String> keys) async {
+  // Reads the one column alone: an account can link hundreds of transactions.
+  Future<List<String>> keysOf(GeneratedColumn<String> column, {required Set<String> among}) =>
+      (db.selectOnly(db.transactions, distinct: true)
+            ..addColumns([column])
+            ..where(column.isIn(among)))
+          .map((row) => row.read(column)!)
+          .get();
+
   Set<String> transactionPks = {};
   Set<String> compositePks = {};
   for (String key in keys) {
@@ -23,10 +31,8 @@ Future<Set<String>> existingEntryKeys(FinanceDatabase db, Iterable<String> keys)
   }
   Set<String> found = {};
   if (transactionPks.isNotEmpty) {
-    for (Transaction t in await (db.select(db.transactions)
-          ..where((t) => t.transactionPk.isIn(transactionPks)))
-        .get()) {
-      found.add("t:" + t.transactionPk);
+    for (String pk in await keysOf(db.transactions.transactionPk, among: transactionPks)) {
+      found.add("t:" + pk);
     }
   }
   if (compositePks.isNotEmpty) {
@@ -36,10 +42,8 @@ Future<Set<String>> existingEntryKeys(FinanceDatabase db, Iterable<String> keys)
           .get())
         c.compositePk,
     };
-    for (Transaction t in await (db.select(db.transactions)
-          ..where((t) => t.compositeFk.isIn(withHeader)))
-        .get()) {
-      found.add("c:" + t.compositeFk!);
+    for (String pk in await keysOf(db.transactions.compositeFk, among: withHeader)) {
+      found.add("c:" + pk);
     }
   }
   return found;

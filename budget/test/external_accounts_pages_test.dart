@@ -11,6 +11,7 @@ import 'package:budget/struct/external/statementFiles.dart';
 import 'package:budget/widgets/balanceNumbersCard.dart'
     show AccountColorDot, LinkedAccountName;
 import 'package:budget/struct/external/reconcile.dart' show slateEndOf;
+import 'package:budget/struct/external/reviewQueue.dart' show ReviewQueue, loadReviewQueue;
 import 'package:budget/struct/external/slateKeys.dart' show firstSlateKey;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:easy_localization/easy_localization.dart';
@@ -238,6 +239,45 @@ void main() {
       expect(find.text("3 days"), findsOneWidget);
     },
   );
+
+  testWidgets('the account page opens with what the caller knows in its first frame', (tester) async {
+    phoneScreen(tester);
+    FinanceDatabase db = await openTestDatabase(tester);
+    late ExternalAccount account;
+    late ReviewQueue queue;
+    await dbRun(tester, () async {
+      ExternalSource source;
+      (account, source) = await seedCardAccount(db);
+      await seedImport(db, source, "nov");
+      queue = await loadReviewQueue(db, account);
+    });
+    // The page builds inside a tap, so that no query has answered when its first frame is checked.
+    bool shown = false;
+    late StateSetter show;
+    await pumpExternalApp(
+      tester,
+      StatefulBuilder(builder: (context, setState) {
+        show = setState;
+        return shown
+            ? ExternalAccountPage(
+                externalAccountPk: account.externalAccountPk,
+                initialAccount: account,
+                initialQueue: queue,
+              )
+            : const SizedBox.shrink();
+      }),
+    );
+    show(() => shown = true);
+    await tester.pump();
+    expect(find.byKey(const ValueKey("external-account-header")), findsOneWidget);
+    expect(find.text("2 transactions"), findsOneWidget);
+    expect(find.byKey(const ValueKey("external-account-review")), findsOneWidget);
+    // The generic title and an empty account's text never show.
+    expect(find.text("External Account"), findsNothing);
+    expect(find.text("No transactions yet"), findsNothing);
+    await settle(tester);
+    expect(find.text("2 transactions"), findsOneWidget);
+  });
 
   testWidgets('Add Source opens with the account\'s sources already marked', (tester) async {
     phoneScreen(tester);

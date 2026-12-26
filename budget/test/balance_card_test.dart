@@ -94,7 +94,6 @@ void main() {
         ),
         balanceRows: const {},
         statementImports: const {},
-        cashcavalTransactions: const {},
         entryNames: const {},
         sourceKinds: const {},
         offsets: const [],

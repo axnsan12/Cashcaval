@@ -36,4 +36,31 @@ void main() {
     expect(await checks.moveNext().timeout(const Duration(seconds: 5)), true);
     expect(checks.current!.input.cashcaval.single.key, "shop");
   });
+
+  test("everything that watches an account shares one check", () async {
+    MatchingFixture f = MatchingFixture();
+    await f.setUp(matchFrom: DateTime(2026, 11, 1));
+    addTearDown(f.tearDown);
+    expect(lastBalanceCheck(f.db, f.accountPk), isNull);
+    StreamIterator<BalanceCheckData?> first = StreamIterator(watchBalanceCheck(f.db, f.accountPk));
+    expect(await first.moveNext(), true);
+    BalanceCheckData check = first.current!;
+    // A page that opens later has the check for its first frame, and doesn't load another one.
+    expect(lastBalanceCheck(f.db, f.accountPk), same(check));
+    StreamIterator<BalanceCheckData?> second = StreamIterator(watchBalanceCheck(f.db, f.accountPk));
+    expect(await second.moveNext(), true);
+    expect(second.current, same(check));
+
+    await f.cashcaval("shop", "Shop", -30, DateTime(2026, 12, 1));
+    expect(await first.moveNext(), true);
+    expect(await second.moveNext(), true);
+    expect(first.current!.input.cashcaval.single.key, "shop");
+    expect(second.current, same(first.current));
+
+    // The other one goes on when one stops, and the check goes with the last one.
+    await first.cancel();
+    expect(lastBalanceCheck(f.db, f.accountPk), isNotNull);
+    await second.cancel();
+    expect(lastBalanceCheck(f.db, f.accountPk), isNull);
+  });
 }

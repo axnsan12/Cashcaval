@@ -30,6 +30,7 @@ import 'package:budget/widgets/noResults.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/util/whenPageOpened.dart';
 import 'package:drift/drift.dart' show TableInfo, TableUpdateQuery;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
@@ -1033,9 +1034,11 @@ class _ExternalRowSuggestionState extends State<ExternalRowSuggestion> {
 // The review row of the external account page (EA-05): "7 to review" with the counts per segment,
 // and Review.
 class ExternalReviewSummaryRow extends StatefulWidget {
-  const ExternalReviewSummaryRow({required this.account, super.key});
+  const ExternalReviewSummaryRow({required this.account, this.initialQueue, super.key});
 
   final ExternalAccount account;
+  // The queue that the caller already has. The first frame shows it instead of no row.
+  final ReviewQueue? initialQueue;
 
   @override
   State<ExternalReviewSummaryRow> createState() =>
@@ -1043,7 +1046,7 @@ class ExternalReviewSummaryRow extends StatefulWidget {
 }
 
 class _ExternalReviewSummaryRowState extends State<ExternalReviewSummaryRow> {
-  ReviewQueue? queue;
+  late ReviewQueue? queue = widget.initialQueue;
 
   late final ExternalReviewWatch<ReviewQueue> watch = ExternalReviewWatch(
     load: () async {
@@ -1062,7 +1065,9 @@ class _ExternalReviewSummaryRowState extends State<ExternalReviewSummaryRow> {
   @override
   void initState() {
     super.initState();
-    watch.start();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) whenPageOpened(context, watch.start);
+    });
   }
 
   @override
@@ -1144,15 +1149,17 @@ class ExternalReviewCountButton extends StatefulWidget {
 
 class _ExternalReviewCountButtonState extends State<ExternalReviewCountButton> {
   (ExternalAccount, int)? loaded;
-  late ExternalReviewWatch<(ExternalAccount, int)?> watch;
+  late ExternalReviewWatch<(ExternalAccount, int)?> watch = createWatch();
 
   @override
   void initState() {
     super.initState();
-    watch = start();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) whenPageOpened(context, () => watch.start());
+    });
   }
 
-  ExternalReviewWatch<(ExternalAccount, int)?> start() =>
+  ExternalReviewWatch<(ExternalAccount, int)?> createWatch() =>
       ExternalReviewWatch<(ExternalAccount, int)?>(
         load: () async {
           ExternalAccount? account = await database.externalAccountsDao
@@ -1163,7 +1170,7 @@ class _ExternalReviewCountButtonState extends State<ExternalReviewCountButton> {
         onData: (data) {
           if (mounted) setState(() => loaded = data);
         },
-      )..start();
+      );
 
   @override
   void didUpdateWidget(ExternalReviewCountButton oldWidget) {
@@ -1171,7 +1178,7 @@ class _ExternalReviewCountButtonState extends State<ExternalReviewCountButton> {
     if (oldWidget.walletPk != widget.walletPk) {
       watch.dispose();
       loaded = null;
-      watch = start();
+      watch = createWatch()..start();
     }
   }
 

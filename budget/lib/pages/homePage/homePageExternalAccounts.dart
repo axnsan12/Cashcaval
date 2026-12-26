@@ -153,8 +153,11 @@ class HomeExternalAccountCard extends StatelessWidget {
             ),
       line: line,
       lineColor: lineColor,
-      openPage:
-          ExternalAccountPage(externalAccountPk: account.externalAccountPk),
+      openPage: ExternalAccountPage(
+        externalAccountPk: account.externalAccountPk,
+        initialAccount: account,
+        initialQueue: queue,
+      ),
       onTap: (openContainer) => openContainer(),
     );
   }

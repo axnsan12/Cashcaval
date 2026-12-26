@@ -233,7 +233,10 @@ class ExternalAccountCard extends StatelessWidget {
           borderRadius: 15,
           onTap: () => pushRoute(
             context,
-            ExternalAccountPage(externalAccountPk: account.externalAccountPk),
+            ExternalAccountPage(
+              externalAccountPk: account.externalAccountPk,
+              initialAccount: account,
+            ),
           ),
           child: Padding(
             padding: const EdgeInsetsDirectional.symmetric(
@@ -332,7 +335,10 @@ class _StatusCardBody extends StatelessWidget {
         borderRadius: 15,
         onTap: () => pushRoute(
           context,
-          ExternalAccountPage(externalAccountPk: account.externalAccountPk),
+          ExternalAccountPage(
+            externalAccountPk: account.externalAccountPk,
+            initialAccount: account,
+          ),
         ),
         child: Padding(
           padding: const EdgeInsetsDirectional.symmetric(
@@ -556,7 +562,10 @@ class _LinkedWalletRow extends StatelessWidget {
         ),
         onTap: () => pushRoute(
           context,
-          ExternalAccountPage(externalAccountPk: account.externalAccountPk),
+          ExternalAccountPage(
+            externalAccountPk: account.externalAccountPk,
+            initialAccount: account,
+          ),
         ),
       ),
     );
