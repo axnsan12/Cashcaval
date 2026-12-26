@@ -1,3 +1,4 @@
+import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/struct/morePageEntries.dart';
@@ -141,6 +142,11 @@ Future<bool> initializeSettings() async {
     currentDatedRates = await loadDatedRates(database);
   } catch (e) {
     print("Error loading the exchange rates: " + e.toString());
+  }
+  try {
+    currentBudgetHistories = await loadBudgetHistories(database);
+  } catch (e) {
+    print("Error loading the budget periods: " + e.toString());
   }
 
   // Do some actions based on loaded settings

@@ -13,7 +13,7 @@ code comments also call them plans, as in "rename plan §6.1".
 | External accounts (statements, balance readings, notifications, Enable Banking, app scan, other APIs) | [external-accounts.md](external-accounts.md) | 66 screens |
 | Merchant rename rules | [merchant-rename-rules.md](merchant-rename-rules.md) | 12 screens |
 | Tags and people (tag picker for hundreds of tags, `#` and `@` read from the notes, People, searchable lists behind long chip rows) | [tags-and-people.md](tags-and-people.md) | 42 screens |
-| Budgets that keep past periods (a change counts from the current period on; design, not built) | [budget-history.md](budget-history.md) | 10 screens |
+| Budgets that keep past periods (a change counts from the current period on) | [budget-history.md](budget-history.md) | 10 screens |
 | Backup and sync (data settings in synced tables, visible cloud backups, tiered retention, safety snapshots) | [backup-and-sync.md](backup-and-sync.md) | — |
 | Storage (design, not built: sync, backups and files on WebDAV, a local folder or S3 as well as Google Drive) | [storage.md](storage.md) | 9 screens |
 | Attachment compression (a Compress box on each upload; AVIF or JPEG at 1080p) | [attachment-compression.md](attachment-compression.md) | — |

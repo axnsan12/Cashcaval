@@ -29,6 +29,9 @@ class BudgetHistoryLineGraph extends StatelessWidget {
     this.showDateOnHover = false,
     this.forceMinYIfPositive,
     this.forceMaxY,
+    this.limits,
+    this.currencyKey,
+    this.labelsWithDay = false,
   });
 
   final Color color;
@@ -37,6 +40,13 @@ class BudgetHistoryLineGraph extends StatelessWidget {
   final List<List<FlSpot>> spots;
   final Budget budget;
   final double? horizontalLineAt;
+  // The limit of each of dateRanges. When they differ, a line with steps takes the place of
+  // horizontalLineAt.
+  final List<double>? limits;
+  // The currency of the amounts. Null is the primary currency.
+  final String? currencyKey;
+  // Whether the labels have the day also for months and years, as the periods don't all have one length.
+  final bool labelsWithDay;
   final Function(int?)? onTouchedIndex;
   final Map<String, List<FlSpot>> extraCategorySpots;
   final Map<String, TransactionCategory> categoriesMapped;
@@ -178,16 +188,32 @@ class BudgetHistoryLineGraph extends StatelessWidget {
       initialSpotsAll.add(initialSpots);
     }
 
+    List<double> shownLimits =
+        (limits ?? []).take(filteredSpotsFixedX.first.length).toList();
+    bool limitChanges = shownLimits.length == filteredSpotsFixedX.first.length &&
+        shownLimits.toSet().length > 1;
+    double shownMaxY = forceMaxY ?? maxY;
+    // Makes room for the limits, unless that would press the line of the totals flat.
+    if (limitChanges && extraCategorySpots.isEmpty) {
+      double highest = shownLimits.reduce(max);
+      if (highest <= shownMaxY * 2) shownMaxY = max(shownMaxY, highest * 1.02);
+    }
+
     return _BudgetHistoryLineGraph(
       budget: budget,
+      limits: limitChanges ? shownLimits : null,
+      currencyKey: currencyKey,
+      labelsWithDay: labelsWithDay ||
+          budget.reoccurrence == BudgetReoccurence.weekly ||
+          budget.reoccurrence == BudgetReoccurence.daily,
       color: color,
       lineColors: lineColors,
       dateRanges: filteredDateRanges,
       originalDateRanges: dateRanges,
       spots: filteredSpotsFixedX,
       initialSpots: initialSpotsAll,
-      horizontalLineAt: horizontalLineAt,
-      maxY: forceMaxY ?? maxY,
+      horizontalLineAt: limitChanges ? null : horizontalLineAt,
+      maxY: shownMaxY,
       minY: minY,
       extraCategorySpots: extraCategorySpotsFilteredFixedX,
       categoriesMapped: categoriesMapped,
@@ -214,6 +240,9 @@ class _BudgetHistoryLineGraph extends StatefulWidget {
     required this.extraCategorySpots,
     required this.categoriesMapped,
     required this.showDateOnHover,
+    required this.limits,
+    required this.currencyKey,
+    required this.labelsWithDay,
     this.onTouchedIndex,
   });
 
@@ -225,6 +254,10 @@ class _BudgetHistoryLineGraph extends StatefulWidget {
   final List<List<FlSpot>> initialSpots;
   final Budget budget;
   final double? horizontalLineAt;
+  // The limit of each period, newest first, when they differ.
+  final List<double>? limits;
+  final String? currencyKey;
+  final bool labelsWithDay;
   final double maxY;
   final double minY;
   final Function(int?)? onTouchedIndex;
@@ -369,6 +402,24 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
             dotData: FlDotData(show: false),
             color: Colors.transparent,
           ),
+      if (widget.limits != null)
+        LineChartBarData(
+          isStepLineChart: true,
+          spots: [
+            for (int i = 0; i < widget.limits!.length; i++)
+              // A limit above the graph leaves a gap.
+              if (widget.limits![widget.limits!.length - 1 - i] <= widget.maxY)
+                FlSpot(i.toDouble(),
+                    widget.limits![widget.limits!.length - 1 - i])
+              else
+                FlSpot.nullSpot,
+          ],
+          barWidth: 2,
+          dashArray: [2, 4],
+          dotData: FlDotData(show: false),
+          color: dynamicPastel(context, widget.color, amount: 0.3)
+              .withOpacity(0.7),
+        ),
       for (String categoryPk in widget.extraCategorySpots.keys)
         LineChartBarData(
           isStrokeCapRound: true,
@@ -448,6 +499,9 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
             touchSpotThreshold: 1000,
             getTouchedSpotIndicator:
                 (LineChartBarData barData, List<int> spotIndexes) {
+              if (barData.isStepLineChart) {
+                return [for (int _ in spotIndexes) null];
+              }
               return spotIndexes.map((index) {
                 return TouchedSpotIndicatorData(
                   FlLine(
@@ -504,7 +558,8 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
                   LineBarSpot lineBarSpot = entry.value;
                   int index = entry.key;
                   // hide touch data for the overage line
-                  if (lineBarSpot.bar.color == Colors.transparent) {
+                  if (lineBarSpot.bar.color == Colors.transparent ||
+                      lineBarSpot.bar.isStepLineChart) {
                     return null;
                   }
                   DateTimeRange? dateRange;
@@ -560,7 +615,8 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
                       TextSpan(
                         text: convertToMoney(
                             Provider.of<AllWallets>(context, listen: false),
-                            lineBarSpot.y == -1e-14 ? 0 : lineBarSpot.y),
+                            lineBarSpot.y == -1e-14 ? 0 : lineBarSpot.y,
+                            currencyKey: widget.currencyKey),
                         style: TextStyle(
                           color: lineBarSpot.bar.color ==
                                   lightenPastel(widget.color, amount: 0.3)
@@ -587,11 +643,7 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
               sideTitles: SideTitles(
                 interval: null,
                 showTitles: true,
-                reservedSize: widget.budget.reoccurrence ==
-                            BudgetReoccurence.weekly ||
-                        widget.budget.reoccurrence == BudgetReoccurence.daily
-                    ? 38
-                    : 22,
+                reservedSize: widget.labelsWithDay ? 38 : 22,
                 getTitlesWidget: (value, meta) {
                   DateTime startDate = widget.dateRanges[0].start;
                   if ((widget.spots.firstOrNull ?? []).length -
@@ -614,19 +666,13 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
                       padding: const EdgeInsets.only(top: 7),
                       child: MediaQuery.withNoTextScaling(
                         child: TextFont(
-                          maxLines: 1,
+                          maxLines: widget.labelsWithDay ? 2 : 1,
                           textAlign: TextAlign.center,
                           fontSize: 13,
-                          text: widget.budget.reoccurrence ==
-                                  BudgetReoccurence.weekly
+                          text: widget.labelsWithDay
                               ? DateFormat('MMM\ndd', context.locale.toString())
                                   .format(startDate)
                               : widget.budget.reoccurrence ==
-                                      BudgetReoccurence.daily
-                                  ? DateFormat(
-                                          'MMM\ndd', context.locale.toString())
-                                      .format(startDate)
-                                  : widget.budget.reoccurrence ==
                                           BudgetReoccurence.monthly
                                       ? DateFormat(
                                               'MMM', context.locale.toString())
@@ -676,7 +722,8 @@ class _BudgetHistoryLineGraphState extends State<_BudgetHistoryLineGraph> {
                         softWrap: false,
                         textAlign: TextAlign.end,
                         text: getWordedNumber(
-                            context, Provider.of<AllWallets>(context), value),
+                            context, Provider.of<AllWallets>(context), value,
+                            currencyKey: widget.currencyKey),
                         textColor: dynamicPastel(context, widget.color,
                                 amount: 0.5, inverse: true)
                             .withOpacity(0.3),

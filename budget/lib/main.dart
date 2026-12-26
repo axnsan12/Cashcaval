@@ -200,10 +200,12 @@ class App extends StatelessWidget {
                       child: WatchAllTags(
                         child: WatchAllPeople(
                           child: WatchDatedRates(
-                            child: WatchAllComposites(
-                              child: WatchAllLinks(
-                                child: WatchLinkedEntries(
-                                  child: child ?? SizedBox.shrink(),
+                            child: WatchBudgetHistories(
+                              child: WatchAllComposites(
+                                child: WatchAllLinks(
+                                  child: WatchLinkedEntries(
+                                    child: child ?? SizedBox.shrink(),
+                                  ),
                                 ),
                               ),
                             ),

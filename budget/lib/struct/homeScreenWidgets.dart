@@ -7,6 +7,8 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/budgetPage.dart'
     show determineBudgetPolarity, getBudgetOverSpentText, getBudgetSpentText;
 import 'package:budget/pages/transactionFilters.dart';
+import 'package:budget/struct/budgetHistory.dart';
+import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
@@ -513,26 +515,30 @@ Stream<List<Map<String, Object>>> watchBudgetsForWidget(
         for (Budget budget in budgets) budgetWidgetNameEntry(budget),
       ]);
     }
-    DateTime now = DateTime.now();
-    List<DateTimeRange> ranges = [
-      for (Budget budget in budgets) getBudgetDate(budget, now),
-    ];
-    return combineLatestStreams([
-      for (int i = 0; i < budgets.length; i++)
-        watchBudgetSpentForWidget(budgets[i], allWallets, ranges[i]),
-    ]).map(
-      (totals) => [
-        for (int i = 0; i < budgets.length; i++)
-          budgetWidgetEntry(
-            budget: budgets[i],
-            totalSpent: totals[i],
-            allWallets: allWallets,
-            range: ranges[i],
-            now: now,
-            accent: accent,
-          ),
-      ],
-    );
+    return switchMapStream(watchBudgetHistories(database), (
+      BudgetHistories histories,
+    ) {
+      DateTime now = DateTime.now();
+      List<BudgetPeriod> periods = [
+        for (Budget budget in budgets) histories.of(budget).current(now),
+      ];
+      return combineLatestStreams([
+        for (BudgetPeriod period in periods)
+          watchBudgetSpentForWidget(period.values, allWallets, period.range),
+      ]).map(
+        (totals) => [
+          for (int i = 0; i < budgets.length; i++)
+            budgetWidgetEntry(
+              budget: periods[i].values,
+              totalSpent: totals[i],
+              allWallets: allWallets,
+              range: periods[i].range,
+              now: now,
+              accent: accent,
+            ),
+        ],
+      );
+    });
   });
 }
 

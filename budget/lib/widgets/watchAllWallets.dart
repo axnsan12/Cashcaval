@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/budgetHistory.dart';
+import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
@@ -60,6 +62,35 @@ DatedRates watchDatedRatesOf(BuildContext context) {
     return currentDatedRates;
   }
 }
+
+// Provides BudgetHistories, the values that budgets have in their past and planned periods.
+class WatchBudgetHistories extends StatelessWidget {
+  const WatchBudgetHistories({required this.child, super.key});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamProvider<BudgetHistories>.value(
+      initialData: currentBudgetHistories,
+      value: watchBudgetHistories(database),
+      child: child,
+    );
+  }
+}
+
+// Returns the histories and rebuilds the calling widget when the values of a period change. Where no
+// WatchBudgetHistories is above, it returns currentBudgetHistories.
+BudgetHistories budgetHistoriesOf(BuildContext context) {
+  try {
+    return Provider.of<BudgetHistories>(context);
+  } on ProviderNotFoundException {
+    return currentBudgetHistories;
+  }
+}
+
+// Returns the periods of a budget, given its row as stored, as budgetHistoriesOf does.
+BudgetHistory budgetHistoryOf(BuildContext context, Budget budget) =>
+    budgetHistoriesOf(context).of(budget);
 
 // Provider.of<AllTags>(context).forTransaction(transactionPk)
 class WatchAllTags extends StatelessWidget {

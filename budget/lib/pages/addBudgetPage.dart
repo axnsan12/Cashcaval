@@ -4,10 +4,14 @@ import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/editBudgetLimitsPage.dart';
 import 'package:budget/pages/editBudgetPage.dart';
 import 'package:budget/pages/settingsPage.dart';
+import 'package:budget/struct/budgetHistory.dart';
+import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/budgetTransactionTypes.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/budgetHistory/budgetAppliesTo.dart';
+import 'package:budget/widgets/budgetHistory/budgetPeriodText.dart';
 import 'package:budget/widgets/budgetTransactionTypes.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
@@ -47,13 +51,19 @@ class AddBudgetPage extends StatefulWidget {
   AddBudgetPage({
     Key? key,
     this.budget,
+    this.pastPeriodDay,
     this.isAddedOnlyBudget = false,
     required this.routesToPopAfterDelete,
   }) : super(key: key);
   final bool isAddedOnlyBudget;
 
   //When a budget is passed in, we are editing that budget
+  // It is the budget's row. The page shows the values of the period.
   final Budget? budget;
+
+  // A day of the past period to edit (BH-08). The page then shows only what belongs to a period. Null
+  // edits the budget, from the current period on.
+  final DateTime? pastPeriodDay;
 
   final RoutesToPopAfterDelete routesToPopAfterDelete;
 
@@ -126,6 +136,46 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
   bool increaseBudgetWarningShown = false;
   List<String>? selectedWalletFks = null;
   String selectedWalletPk = appStateSettings["selectedWalletPk"];
+
+  // The periods of the budget that is edited, and the one that the page is about.
+  late final BudgetHistory? history = widget.budget == null
+      ? null
+      : currentBudgetHistories.of(widget.budget!);
+  late final BudgetPeriod? page =
+      history?.periodAt(widget.pastPeriodDay ?? DateTime.now());
+  // The budget with the values of that period, as the page shows them at first.
+  late final Budget? opened = page?.values;
+  bool get isPeriodPage => widget.pastPeriodDay != null;
+  // The choice of the user in Applies To, or null for the preselected one.
+  BudgetAppliesToChoice? pickedAppliesTo;
+
+  bool get showAppliesTo =>
+      history?.repeats == true &&
+      mapRecurrence(selectedRecurrence) != BudgetReoccurence.custom;
+
+  // Whether the budget gets other periods.
+  bool get scheduleChanged =>
+      opened != null &&
+      selectedPeriodLength != 0 &&
+      !sameBudgetSchedule(
+        opened!,
+        opened!.copyWith(
+          startDate: selectedStartDate,
+          periodLength: selectedPeriodLength,
+          reoccurrence: Value(mapRecurrence(selectedRecurrence)),
+        ),
+      );
+
+  // The periods that the changes count for. New periods can't count for some of the periods only.
+  BudgetAppliesToChoice get appliesTo {
+    BudgetAppliesToChoice choice = pickedAppliesTo ??
+        BudgetAppliesToChoice(defaultAppliesTo(history!, page!), page!);
+    bool fits = choice.appliesTo == BudgetAppliesTo.allPeriods ||
+        choice.appliesTo == BudgetAppliesTo.fromThisPeriod;
+    return fits || !scheduleChanged
+        ? choice
+        : BudgetAppliesToChoice(BudgetAppliesTo.fromThisPeriod, page!);
+  }
 
   // BudgetsCompanion budget = BudgetsCompanion();
 
@@ -242,8 +292,18 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
     loadingIndeterminateKey.currentState?.setVisibility(true);
     Budget createdBudget = await createBudget();
     print("Added budget");
-    int result = await database.createOrUpdateBudget(
-        insert: widget.budget == null, createdBudget);
+    int result = 0;
+    if (opened == null) {
+      result =
+          await database.createOrUpdateBudget(insert: true, createdBudget);
+    } else {
+      await saveBudgetChange(
+        database,
+        opened: opened!,
+        edited: createdBudget,
+        range: history!.repeats ? appliesTo.range : BudgetChangeRange.all,
+      );
+    }
     loadingIndeterminateKey.currentState?.setVisibility(false);
     if (result == -1 && appStateSettings["sharedBudgets"] == true) {
       openPopup(
@@ -317,13 +377,13 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
         addedTransactionsOnly: selectedAddedTransactionsOnly,
         shared: shared,
         selected: selectedBudgetTransactionFilters,
-        existing: widget.budget,
+        existing: opened,
       ),
       memberTransactionFilters: selectedAddedTransactionsOnly || shared
           ? null
           : selectedMemberTransactionFilters,
-      isAbsoluteSpendingLimit:
-          currentInstance?.isAbsoluteSpendingLimit ?? false,
+      // The page of the category limits changes it.
+      isAbsoluteSpendingLimit: opened?.isAbsoluteSpendingLimit ?? false,
       income: selectedIncome,
       walletFks: dropAutomaticPicks ? null : selectedWalletFks,
     );
@@ -374,32 +434,32 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
     if (widget.budget != null) {
       //We are editing a budget
       //Fill in the information from the passed in budget
-      selectedIncome = widget.budget!.income;
-      selectedTitle = widget.budget!.name;
-      selectedPin = widget.budget!.pinned;
-      selectedAmount = widget.budget!.amount;
-      selectedAddedTransactionsOnly = widget.budget!.addedTransactionsOnly;
-      selectedPeriodLength = widget.budget!.periodLength;
-      selectedRecurrence = widget.budget!.reoccurrence == null
+      selectedIncome = opened!.income;
+      selectedTitle = opened!.name;
+      selectedPin = opened!.pinned;
+      selectedAmount = opened!.amount;
+      selectedAddedTransactionsOnly = opened!.addedTransactionsOnly;
+      selectedPeriodLength = opened!.periodLength;
+      selectedRecurrence = opened!.reoccurrence == null
           ? "Monthly"
-          : enumRecurrence[widget.budget!.reoccurrence];
-      selectedStartDate = widget.budget!.startDate;
-      selectedEndDate = widget.budget!.endDate;
-      selectedColor = widget.budget!.colour == null
+          : enumRecurrence[opened!.reoccurrence];
+      selectedStartDate = opened!.startDate;
+      selectedEndDate = opened!.endDate;
+      selectedColor = opened!.colour == null
           ? null
-          : HexColor(widget.budget!.colour);
-      selectedWalletPk = widget.budget!.walletFk;
-      selectedWalletFks = widget.budget!.walletFks;
+          : HexColor(opened!.colour);
+      selectedWalletPk = opened!.walletFk;
+      selectedWalletFks = opened!.walletFks;
 
       // Manual budgets store no filters. Null on an automatic budget applies
       // no filter, so it stays null until the user picks types.
-      selectedBudgetTransactionFilters = widget.budget!.addedTransactionsOnly
+      selectedBudgetTransactionFilters = opened!.addedTransactionsOnly
           ? [BudgetTransactionFilters.defaultBudgetTransactionFilters]
-          : widget.budget!.budgetTransactionFilters;
+          : opened!.budgetTransactionFilters;
       selectedMemberTransactionFilters =
-          widget.budget!.memberTransactionFilters ?? null;
+          opened!.memberTransactionFilters ?? null;
 
-      var amountString = widget.budget!.amount.toStringAsFixed(2);
+      var amountString = opened!.amount.toStringAsFixed(2);
       if (amountString.substring(amountString.length - 2) == "00") {
         selectedAmountCalculation =
             amountString.substring(0, amountString.length - 3);
@@ -407,8 +467,8 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
         selectedAmountCalculation = amountString;
       }
 
-      selectedCategoryPks = widget.budget!.categoryFks;
-      selectedCategoryPksExclude = widget.budget!.categoryFksExclude;
+      selectedCategoryPks = opened!.categoryFks;
+      selectedCategoryPksExclude = opened!.categoryFksExclude;
       //Set to false because we can't save until we made some changes
       setState(() {
         canAddBudget = false;
@@ -473,13 +533,12 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
     }
     discardChangesPopup(
       context,
-      previousObject: widget.budget!.copyWith(
+      previousObject: opened!.copyWith(
         sharedKey: Value(currentInstance!.sharedKey),
         sharedOwnerMember: Value(currentInstance.sharedOwnerMember),
         sharedDateUpdated: Value(currentInstance.sharedDateUpdated),
         sharedMembers: Value(currentInstance.sharedMembers),
         sharedAllMembersEver: Value(currentInstance.sharedAllMembersEver),
-        isAbsoluteSpendingLimit: currentInstance.isAbsoluteSpendingLimit,
       ),
       currentObject: await createBudget(),
     );
@@ -528,7 +587,7 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
     double? budgetAmount = widget.budget == null
         ? null
         : budgetAmountToPrimaryCurrency(
-            Provider.of<AllWallets>(context, listen: true), widget.budget!);
+            Provider.of<AllWallets>(context, listen: true), opened!);
 
     return WillPopScope(
       onWillPop: () async {
@@ -542,7 +601,22 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
       child: PageFramework(
         resizeToAvoidBottomInset: true,
         dragDownToDismiss: true,
-        title: widget.budget == null ? "add-budget".tr() : "edit-budget".tr(),
+        title: widget.budget == null
+            ? "add-budget".tr()
+            : isPeriodPage
+                ? "edit-period".tr()
+                : "edit-budget".tr(),
+        subtitle: isPeriodPage
+            ? TextFont(
+                text: opened!.name + " · " + budgetRangeText(page!.range),
+                fontSize: 16,
+                maxLines: 3,
+              )
+            : null,
+        subtitleSize: isPeriodPage ? 10 : null,
+        subtitleAlignment: isPeriodPage
+            ? AlignmentDirectional.bottomStart
+            : AlignmentDirectional.bottomCenter,
         onBackButton: () async {
           if (widget.budget != null) {
             discardChangesPopupIfBudgetPassed();
@@ -558,68 +632,75 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
           }
         },
         actions: [
-          CustomPopupMenuButton(
-            showButtons: true,
-            keepOutFirst: true,
-            items: [
-              DropdownItemMenu(
-                id: "budgets-info",
-                label: "info".tr(),
-                icon: appStateSettings["outlinedIcons"]
-                    ? Icons.info_outlined
-                    : Icons.info_outline_rounded,
-                action: () => showBudgetsInfoPopup(context),
-              ),
-              if (widget.budget != null &&
-                  mapRecurrence(selectedRecurrence) ==
-                      BudgetReoccurence.custom &&
-                  canAddBudget == true)
+          if (isPeriodPage == false)
+            CustomPopupMenuButton(
+              showButtons: true,
+              keepOutFirst: true,
+              items: [
                 DropdownItemMenu(
-                  id: "duplicate-budget",
-                  label: "duplicate-budget".tr(),
+                  id: "budgets-info",
+                  label: "info".tr(),
                   icon: appStateSettings["outlinedIcons"]
-                      ? Icons.copy_outlined
-                      : Icons.copy_rounded,
-                  action: () async {
-                    Budget savedBudget = await createBudget();
-                    duplicateBudgetPopup(
-                      context,
-                      budget: savedBudget,
-                    );
-                  },
+                      ? Icons.info_outlined
+                      : Icons.info_outline_rounded,
+                  action: () => showBudgetsInfoPopup(context),
                 ),
-              if (widget.budget != null &&
-                  widget.routesToPopAfterDelete !=
-                      RoutesToPopAfterDelete.PreventDelete)
-                DropdownItemMenu(
-                  id: "delete-budget",
-                  label: "delete-budget".tr(),
-                  icon: appStateSettings["outlinedIcons"]
-                      ? Icons.delete_outlined
-                      : Icons.delete_rounded,
-                  action: () {
-                    deleteBudgetPopup(
-                      context,
-                      budget: widget.budget!,
-                      routesToPopAfterDelete: widget.routesToPopAfterDelete,
-                    );
-                  },
-                ),
+                if (widget.budget != null &&
+                    mapRecurrence(selectedRecurrence) ==
+                        BudgetReoccurence.custom &&
+                    canAddBudget == true)
+                  DropdownItemMenu(
+                    id: "duplicate-budget",
+                    label: "duplicate-budget".tr(),
+                    icon: appStateSettings["outlinedIcons"]
+                        ? Icons.copy_outlined
+                        : Icons.copy_rounded,
+                    action: () async {
+                      Budget savedBudget = await createBudget();
+                      // The copy gets the stored category limits, so it needs their
+                      // stored type.
+                      Budget stored = await database
+                          .getBudgetInstance(savedBudget.budgetPk);
+                      duplicateBudgetPopup(
+                        context,
+                        budget: savedBudget.copyWith(
+                            isAbsoluteSpendingLimit:
+                                stored.isAbsoluteSpendingLimit),
+                      );
+                    },
+                  ),
+                if (widget.budget != null &&
+                    widget.routesToPopAfterDelete !=
+                        RoutesToPopAfterDelete.PreventDelete)
+                  DropdownItemMenu(
+                    id: "delete-budget",
+                    label: "delete-budget".tr(),
+                    icon: appStateSettings["outlinedIcons"]
+                        ? Icons.delete_outlined
+                        : Icons.delete_rounded,
+                    action: () {
+                      deleteBudgetPopup(
+                        context,
+                        budget: widget.budget!,
+                        routesToPopAfterDelete: widget.routesToPopAfterDelete,
+                      );
+                    },
+                  ),
 
-              // DropdownItemMenu(
-              //   id: "pin-to-home",
-              //   label: selectedPin
-              //       ? "pinned-to-homepage".tr()
-              //       : "unpinned-to-homepage".tr(),
-              //   icon: selectedPin
-              //       ? Icons.push_pin_rounded
-              //       : Icons.push_pin_outlined,
-              //   action: () {
-              //     setSelectedPin();
-              //   },
-              // ),
-            ],
-          ),
+                // DropdownItemMenu(
+                //   id: "pin-to-home",
+                //   label: selectedPin
+                //       ? "pinned-to-homepage".tr()
+                //       : "unpinned-to-homepage".tr(),
+                //   icon: selectedPin
+                //       ? Icons.push_pin_rounded
+                //       : Icons.push_pin_outlined,
+                //   action: () {
+                //     setSelectedPin();
+                //   },
+                // ),
+              ],
+            ),
         ],
         staticOverlay: Align(
           alignment: AlignmentDirectional.bottomCenter,
@@ -680,30 +761,32 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
                     padding: const EdgeInsetsDirectional.only(top: 4),
                     child: Column(
                       children: [
-                        Padding(
-                          padding: const EdgeInsetsDirectional.symmetric(
-                              horizontal: 20),
-                          child: IntrinsicWidth(
-                            child: TextInput(
-                              textAlign: TextAlign.center,
-                              autoFocus: kIsWeb && getIsFullScreen(context),
-                              focusNode: _titleFocusNode,
-                              labelText: "name-placeholder".tr(),
-                              bubbly: false,
-                              initialValue: selectedTitle,
-                              onChanged: (text) {
-                                setSelectedTitle(text);
-                              },
-                              padding:
-                                  EdgeInsetsDirectional.only(start: 7, end: 7),
-                              fontSize: 30,
-                              fontWeight: FontWeight.bold,
-                              topContentPadding: 18,
+                        if (isPeriodPage == false)
+                          Padding(
+                            padding: const EdgeInsetsDirectional.symmetric(
+                                horizontal: 20),
+                            child: IntrinsicWidth(
+                              child: TextInput(
+                                textAlign: TextAlign.center,
+                                autoFocus: kIsWeb && getIsFullScreen(context),
+                                focusNode: _titleFocusNode,
+                                labelText: "name-placeholder".tr(),
+                                bubbly: false,
+                                initialValue: selectedTitle,
+                                onChanged: (text) {
+                                  setSelectedTitle(text);
+                                },
+                                padding:
+                                    EdgeInsetsDirectional.only(start: 7, end: 7),
+                                fontSize: 30,
+                                fontWeight: FontWeight.bold,
+                                topContentPadding: 18,
+                              ),
                             ),
                           ),
-                        ),
                         BudgetDetails(
-                          showCurrentPeriod: true,
+                          showPeriod: isPeriodPage == false,
+                          showCurrentPeriod: isPeriodPage == false,
                           key: _budgetDetailsStateKey,
                           determineBottomButton: () {
                             determineBottomButton();
@@ -739,6 +822,7 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
                           initialSelectedEndDate: selectedEndDate,
                           afterAmountEnteredDismissed: (amountEntered) {
                             if (widget.budget != null &&
+                                isPeriodPage == false &&
                                 amountEntered != null &&
                                 budgetAmount != null) {
                               amountEntered =
@@ -819,6 +903,23 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
           //           ),
           //         ),
           // ),
+          if (showAppliesTo)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(
+                  start: 24,
+                  end: 24,
+                  bottom: 10,
+                ),
+                child: BudgetAppliesToRow(
+                  history: history!,
+                  choice: appliesTo,
+                  scheduleChanged: scheduleChanged,
+                  onChanged: (choice) =>
+                      setState(() => pickedAppliesTo = choice),
+                ),
+              ),
+            ),
           SliverToBoxAdapter(
             child: widget.budget == null
                 ? SizedBox.shrink()
@@ -834,17 +935,11 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
                         Budget budget = await createBudget();
                         pushRoute(
                           context,
-                          StreamBuilder<Budget>(
-                            stream: database.getBudget(widget.budget!.budgetPk),
-                            builder: (context, snapshot) {
-                              if (snapshot.data == null)
-                                return SizedBox.shrink();
-                              return EditBudgetLimitsPage(
-                                budget: budget,
-                                currentIsAbsoluteSpendingLimit:
-                                    snapshot.data!.isAbsoluteSpendingLimit,
-                              );
-                            },
+                          EditBudgetLimitsPage(
+                            budget: widget.budget!,
+                            periodDay: page!.range.start,
+                            unsaved: budget,
+                            appliesTo: showAppliesTo ? appliesTo : null,
                           ),
                         );
                       },
@@ -859,18 +954,20 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
                     ),
                   ),
           ),
-          SliverToBoxAdapter(
-            child: Container(
-              height: 65,
-              child: SelectColor(
-                horizontalList: true,
-                selectedColor: selectedColor,
-                setSelectedColor: setSelectedColor,
+          if (isPeriodPage == false)
+            SliverToBoxAdapter(
+              child: Container(
+                height: 65,
+                child: SelectColor(
+                  horizontalList: true,
+                  selectedColor: selectedColor,
+                  setSelectedColor: setSelectedColor,
+                ),
               ),
             ),
-          ),
-          SliverToBoxAdapter(child: SizedBox(height: 15)),
-          if (isSharedBudget == false)
+          if (isPeriodPage == false)
+            SliverToBoxAdapter(child: SizedBox(height: 15)),
+          if (isSharedBudget == false && isPeriodPage == false)
             SliverToBoxAdapter(
               child: Padding(
                 padding: EdgeInsetsDirectional.symmetric(
@@ -897,7 +994,9 @@ class _AddBudgetPageState extends State<AddBudgetPage> {
           SliverToBoxAdapter(child: SizedBox(height: 10)),
           SliverToBoxAdapter(
             child: AnimatedExpanded(
-              expand: selectedAddedTransactionsOnly && isSharedBudget == false,
+              expand: selectedAddedTransactionsOnly &&
+                  isSharedBudget == false &&
+                  isPeriodPage == false,
               child: ManualBudgetInfoBox(),
             ),
           ),
@@ -1153,6 +1252,7 @@ class BudgetDetails extends StatefulWidget {
     this.initialSelectedRecurrence,
     this.afterAmountEnteredDismissed,
     this.showCurrentPeriod = false,
+    this.showPeriod = true,
   });
   final Function determineBottomButton;
   final Function(double, String) setSelectedAmount;
@@ -1169,6 +1269,8 @@ class BudgetDetails extends StatefulWidget {
   final String? initialSelectedRecurrence;
   final Function(double? amountEntered)? afterAmountEnteredDismissed;
   final bool showCurrentPeriod;
+  // Whether the length and the start of the period show under the amount.
+  final bool showPeriod;
   @override
   State<BudgetDetails> createState() => _BudgetDetailsState();
 }
@@ -1407,144 +1509,146 @@ class _BudgetDetailsState extends State<BudgetDetails> {
                       vertical: 10, horizontal: 3),
                 ),
               ),
-              IntrinsicWidth(
-                child: Row(
-                  children: [
-                    selectedRecurrence != "Custom"
-                        ? TappableTextEntry(
-                            title: "/ " + selectedPeriodLength.toString(),
-                            placeholder: "/ 0",
-                            showPlaceHolderWhenTextEquals: "/ 0",
-                            onTap: () {
-                              selectPeriodLength(context);
-                            },
-                            fontSize: 25,
-                            fontWeight: FontWeight.bold,
-                            internalPadding: EdgeInsetsDirectional.symmetric(
-                                vertical: 4, horizontal: 4),
-                            padding: EdgeInsetsDirectional.symmetric(
-                                vertical: 10, horizontal: 3),
-                          )
-                        : TextFont(
-                            text: " /",
-                            fontSize: 25,
-                            fontWeight: FontWeight.bold,
-                          ),
-                    TappableTextEntry(
-                      title: selectedRecurrenceDisplay
-                          .toString()
-                          .toLowerCase()
-                          .tr()
-                          .toLowerCase(),
-                      placeholder: "",
-                      onTap: () {
-                        selectRecurrence(context);
-                      },
-                      fontSize: 25,
-                      fontWeight: FontWeight.bold,
-                      internalPadding: EdgeInsetsDirectional.symmetric(
-                          vertical: 4, horizontal: 4),
-                      padding: EdgeInsetsDirectional.symmetric(
-                          vertical: 10, horizontal: 3),
-                    ),
-                  ],
+              if (widget.showPeriod)
+                IntrinsicWidth(
+                  child: Row(
+                    children: [
+                      selectedRecurrence != "Custom"
+                          ? TappableTextEntry(
+                              title: "/ " + selectedPeriodLength.toString(),
+                              placeholder: "/ 0",
+                              showPlaceHolderWhenTextEquals: "/ 0",
+                              onTap: () {
+                                selectPeriodLength(context);
+                              },
+                              fontSize: 25,
+                              fontWeight: FontWeight.bold,
+                              internalPadding: EdgeInsetsDirectional.symmetric(
+                                  vertical: 4, horizontal: 4),
+                              padding: EdgeInsetsDirectional.symmetric(
+                                  vertical: 10, horizontal: 3),
+                            )
+                          : TextFont(
+                              text: " /",
+                              fontSize: 25,
+                              fontWeight: FontWeight.bold,
+                            ),
+                      TappableTextEntry(
+                        title: selectedRecurrenceDisplay
+                            .toString()
+                            .toLowerCase()
+                            .tr()
+                            .toLowerCase(),
+                        placeholder: "",
+                        onTap: () {
+                          selectRecurrence(context);
+                        },
+                        fontSize: 25,
+                        fontWeight: FontWeight.bold,
+                        internalPadding: EdgeInsetsDirectional.symmetric(
+                            vertical: 4, horizontal: 4),
+                        padding: EdgeInsetsDirectional.symmetric(
+                            vertical: 10, horizontal: 3),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
             ],
           ),
         ),
-        Transform.translate(
-          offset: Offset(
-              0,
-              selectedEndDate == null && selectedRecurrence == "Custom"
-                  ? 0
-                  : -5),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
-            child: selectedRecurrence != "Custom"
-                ? Tappable(
-                    onTap: () {
-                      selectStartDate(context);
-                    },
-                    color: Colors.transparent,
-                    borderRadius: 15,
-                    child: Container(
-                      padding: EdgeInsetsDirectional.symmetric(
-                          horizontal: 5, vertical: 8),
-                      child: Center(
-                        child: Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.end,
-                          runAlignment: WrapAlignment.center,
-                          alignment: WrapAlignment.center,
-                          children: [
-                            Padding(
-                              padding:
-                                  const EdgeInsetsDirectional.only(bottom: 5.8),
-                              child: TextFont(
-                                text: "beginning".tr() + " ",
-                                fontSize: 17,
-                                fontWeight: FontWeight.bold,
+        if (widget.showPeriod)
+          Transform.translate(
+            offset: Offset(
+                0,
+                selectedEndDate == null && selectedRecurrence == "Custom"
+                    ? 0
+                    : -5),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
+              child: selectedRecurrence != "Custom"
+                  ? Tappable(
+                      onTap: () {
+                        selectStartDate(context);
+                      },
+                      color: Colors.transparent,
+                      borderRadius: 15,
+                      child: Container(
+                        padding: EdgeInsetsDirectional.symmetric(
+                            horizontal: 5, vertical: 8),
+                        child: Center(
+                          child: Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.end,
+                            runAlignment: WrapAlignment.center,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              Padding(
+                                padding:
+                                    const EdgeInsetsDirectional.only(bottom: 5.8),
+                                child: TextFont(
+                                  text: "beginning".tr() + " ",
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
-                            ),
-                            IgnorePointer(
-                              child: TappableTextEntry(
-                                title:
-                                    getWordedDateShortMore(selectedStartDate),
-                                placeholder: "",
-                                onTap: () {},
-                                fontSize: 25,
-                                fontWeight: FontWeight.bold,
-                                internalPadding:
-                                    EdgeInsetsDirectional.symmetric(
-                                        vertical: 2, horizontal: 4),
-                                padding: EdgeInsetsDirectional.symmetric(
-                                    vertical: 0, horizontal: 5),
+                              IgnorePointer(
+                                child: TappableTextEntry(
+                                  title:
+                                      getWordedDateShortMore(selectedStartDate),
+                                  placeholder: "",
+                                  onTap: () {},
+                                  fontSize: 25,
+                                  fontWeight: FontWeight.bold,
+                                  internalPadding:
+                                      EdgeInsetsDirectional.symmetric(
+                                          vertical: 2, horizontal: 4),
+                                  padding: EdgeInsetsDirectional.symmetric(
+                                      vertical: 0, horizontal: 5),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  : Tappable(
+                      onTap: () {
+                        selectDateRange(context);
+                      },
+                      color: Colors.transparent,
+                      borderRadius: 15,
+                      child: Container(
+                        padding: EdgeInsetsDirectional.symmetric(
+                            horizontal: 5, vertical: 8),
+                        child: Center(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              IgnorePointer(
+                                child: TappableTextEntry(
+                                  title: selectedEndDate == null
+                                      ? null
+                                      : getWordedDateShort(selectedStartDate) +
+                                          " – " +
+                                          getWordedDateShort(selectedEndDate!),
+                                  placeholder: "select-custom-period".tr(),
+                                  onTap: () {},
+                                  fontSize: 25,
+                                  fontWeight: FontWeight.bold,
+                                  internalPadding:
+                                      EdgeInsetsDirectional.symmetric(
+                                          vertical: 2, horizontal: 4),
+                                  padding: EdgeInsetsDirectional.symmetric(
+                                      vertical: 0, horizontal: 5),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  )
-                : Tappable(
-                    onTap: () {
-                      selectDateRange(context);
-                    },
-                    color: Colors.transparent,
-                    borderRadius: 15,
-                    child: Container(
-                      padding: EdgeInsetsDirectional.symmetric(
-                          horizontal: 5, vertical: 8),
-                      child: Center(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            IgnorePointer(
-                              child: TappableTextEntry(
-                                title: selectedEndDate == null
-                                    ? null
-                                    : getWordedDateShort(selectedStartDate) +
-                                        " – " +
-                                        getWordedDateShort(selectedEndDate!),
-                                placeholder: "select-custom-period".tr(),
-                                onTap: () {},
-                                fontSize: 25,
-                                fontWeight: FontWeight.bold,
-                                internalPadding:
-                                    EdgeInsetsDirectional.symmetric(
-                                        vertical: 2, horizontal: 4),
-                                padding: EdgeInsetsDirectional.symmetric(
-                                    vertical: 0, horizontal: 5),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+            ),
           ),
-        ),
         if (widget.showCurrentPeriod)
           AnimatedExpanded(
             expand:

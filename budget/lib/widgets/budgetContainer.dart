@@ -22,6 +22,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:sa3_liquid/sa3_liquid.dart';
 import 'package:budget/colors.dart';
+import 'package:budget/struct/budgetHistory.dart';
+import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/functions.dart';
 import 'package:async/async.dart' show StreamZip;
 import 'package:budget/struct/randomConstants.dart';
@@ -39,6 +41,7 @@ class BudgetContainer extends StatelessWidget {
     this.animatedBackground = true,
   }) : super(key: key);
 
+  // The budget's row. The card shows the values of the period.
   final Budget budget;
   final double height;
   final DateTime? dateForRange;
@@ -51,10 +54,13 @@ class BudgetContainer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    double budgetAmount = budget.amount;
     DateTime dateForRangeLocal =
         dateForRange == null ? DateTime.now() : dateForRange!;
-    DateTimeRange budgetRange = getBudgetDate(budget, dateForRangeLocal);
+    BudgetPeriod period =
+        budgetHistoryOf(context, this.budget).periodAt(dateForRangeLocal);
+    Budget budget = period.values;
+    double budgetAmount = budget.amount;
+    DateTimeRange budgetRange = period.range;
     bool isOutOfRange = budgetRange.end.difference(DateTime.now()).inDays < 0 ||
         budgetRange.start.difference(DateTime.now()).inDays > 0;
     var widget = StreamBuilder<List<CategoryWithTotal>>(
@@ -319,7 +325,7 @@ class BudgetContainer extends StatelessWidget {
                             yourPercent: 0,
                             todayPercent: getPercentBetweenDates(
                                 budgetRange, dateForRangeLocal),
-                            dateForRange: dateForRangeLocal,
+                            budgetRange: budgetRange,
                             ghostPercent: budgetAmount == 0
                                 ? 0
                                 : (((snapshot.data ?? 0) *
@@ -399,7 +405,7 @@ class BudgetContainer extends StatelessWidget {
                     pushRoute(
                       context,
                       AddBudgetPage(
-                        budget: budget,
+                        budget: this.budget,
                         routesToPopAfterDelete: RoutesToPopAfterDelete.One,
                       ),
                     );
@@ -593,11 +599,11 @@ class BudgetTimeline extends StatelessWidget {
   BudgetTimeline({
     Key? key,
     required this.budget,
+    required this.budgetRange,
     this.large = false,
     this.percent = 0,
     this.ghostPercent = 0,
     this.todayPercent = 0,
-    this.dateForRange,
     this.yourPercent = 0,
     this.budgetColorScheme,
   }) : super(key: key);
@@ -608,13 +614,11 @@ class BudgetTimeline extends StatelessWidget {
   final double percent;
   final double yourPercent;
   final double ghostPercent;
-  final DateTime? dateForRange;
+  final DateTimeRange budgetRange;
   final ColorScheme? budgetColorScheme;
 
   @override
   Widget build(BuildContext context) {
-    DateTime dateForRangeLocal =
-        dateForRange == null ? DateTime.now() : dateForRange!;
     return Column(
       children: [
         Row(
@@ -625,7 +629,7 @@ class BudgetTimeline extends StatelessWidget {
                 : TextFont(
                     textAlign: TextAlign.center,
                     text: getWordedDateShort(
-                        getBudgetDate(budget, dateForRangeLocal).start,
+                        budgetRange.start,
                         includeYear:
                             budget.reoccurrence == BudgetReoccurence.yearly),
                     fontSize: large ? 16 : 12,
@@ -648,7 +652,7 @@ class BudgetTimeline extends StatelessWidget {
                 : TextFont(
                     textAlign: TextAlign.center,
                     text: getWordedDateShort(
-                        getBudgetDate(budget, dateForRangeLocal).end,
+                        budgetRange.end,
                         includeYear:
                             budget.reoccurrence == BudgetReoccurence.yearly),
                     fontSize: large ? 16 : 12,
@@ -664,7 +668,7 @@ class BudgetTimeline extends StatelessWidget {
                     TextFont(
                       textAlign: TextAlign.center,
                       text: getWordedDateShortMore(
-                          getBudgetDate(budget, dateForRangeLocal).start,
+                          budgetRange.start,
                           includeYear:
                               budget.reoccurrence == BudgetReoccurence.yearly),
                       fontSize: large ? 15 : 12,
@@ -672,7 +676,7 @@ class BudgetTimeline extends StatelessWidget {
                     TextFont(
                       textAlign: TextAlign.center,
                       text: getWordedDateShortMore(
-                          getBudgetDate(budget, dateForRangeLocal).end,
+                          budgetRange.end,
                           includeYear:
                               budget.reoccurrence == BudgetReoccurence.yearly),
                       fontSize: large ? 15 : 12,

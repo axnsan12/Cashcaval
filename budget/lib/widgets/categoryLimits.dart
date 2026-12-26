@@ -3,9 +3,12 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/addCategoryPage.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/struct/budgetHistory.dart';
+import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/budgetHistory/budgetAppliesTo.dart';
 import 'package:budget/widgets/categoryEntry.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/countNumber.dart';
@@ -34,6 +37,8 @@ class CategoryLimits extends StatefulWidget {
     required this.showAddCategoryButton,
     required this.isAbsoluteSpendingLimit,
     this.currencyKey,
+    this.ownLimits,
+    this.appliesTo,
     super.key,
   });
   final bool isIncomeBudget;
@@ -45,6 +50,10 @@ class CategoryLimits extends StatefulWidget {
   final bool isAbsoluteSpendingLimit;
   // The currency of the budget's amounts: the budget's own currency. Null is the primary currency.
   final String? currencyKey;
+  // The limits of a period with values of its own. Null shows the ones of the budget's row.
+  final List<CategoryBudgetLimit>? ownLimits;
+  // The periods that a changed limit counts for. Null for a budget with a single period.
+  final BudgetAppliesToChoice? appliesTo;
 
   @override
   State<CategoryLimits> createState() => _CategoryLimitsState();
@@ -64,8 +73,8 @@ class _CategoryLimitsState extends State<CategoryLimits> {
               info: widget.isIncomeBudget
                   ? "category-saving-goals".tr()
                   : "category-spending-goals".tr(),
-              extraInfoWidget: StreamBuilder<double?>(
-                stream:
+              extraInfoWidget: _TotalOfLimits(
+                stream: () =>
                     database.watchTotalOfCategoryLimitsInBudgetWithCategories(
                   allWallets: Provider.of<AllWallets>(context),
                   budgetPk: widget.budgetPk,
@@ -74,6 +83,12 @@ class _CategoryLimitsState extends State<CategoryLimits> {
                   isAbsoluteSpendingLimit: widget.isAbsoluteSpendingLimit,
                   toCurrency: widget.currencyKey,
                 ),
+                ownLimits: widget.ownLimits,
+                categories: snapshot.data!,
+                categoryFks: widget.categoryFks,
+                categoryFksExclude: widget.categoryFksExclude,
+                isAbsoluteSpendingLimit: widget.isAbsoluteSpendingLimit,
+                currencyKey: widget.currencyKey,
                 builder: (context, snapshot) {
                   bool isOver = widget.isAbsoluteSpendingLimit
                       ? (snapshot.data ?? 0) > widget.budgetLimit
@@ -154,18 +169,19 @@ class _CategoryLimitsState extends State<CategoryLimits> {
                   for (TransactionCategory category in snapshot.data!)
                     database.isInCategoryCheck(category.categoryPk,
                             widget.categoryFks, widget.categoryFksExclude)
-                        ? StreamBuilder<CategoryBudgetLimit?>(
-                            stream: database
-                                .getCategoryLimit(
-                                    widget.budgetPk, category.categoryPk)
-                                .$1,
-                            builder: (context, snapshot) {
+                        ? _LimitOfCategory(
+                            budgetPk: widget.budgetPk,
+                            categoryPk: category.categoryPk,
+                            ownLimits: widget.ownLimits,
+                            builder: (context, categoryLimit) {
                               return CategoryLimitEntry(
+                                ownLimits: widget.ownLimits,
+                                appliesTo: widget.appliesTo,
                                 currencyKey: widget.currencyKey,
                                 category: category,
                                 key: ValueKey(category.categoryPk),
                                 budgetLimit: widget.budgetLimit,
-                                categoryLimit: snapshot.data,
+                                categoryLimit: categoryLimit,
                                 budgetPk: widget.budgetPk,
                                 categoryFks: widget.categoryFks,
                                 categoryFksExclude: widget.categoryFksExclude,
@@ -218,6 +234,8 @@ class CategoryLimitEntry extends StatelessWidget {
     required this.isAbsoluteSpendingLimit,
     this.currencyKey,
     this.isSubCategory = false,
+    this.ownLimits,
+    this.appliesTo,
     super.key,
   });
 
@@ -231,6 +249,9 @@ class CategoryLimitEntry extends StatelessWidget {
   // The currency of the budget's amounts: the budget's own currency. Null is the primary currency.
   final String? currencyKey;
   final bool isSubCategory;
+  // As in CategoryLimits.
+  final List<CategoryBudgetLimit>? ownLimits;
+  final BudgetAppliesToChoice? appliesTo;
 
   @override
   Widget build(BuildContext context) {
@@ -260,6 +281,7 @@ class CategoryLimitEntry extends StatelessWidget {
               budgetPk,
               (_) {},
               isAbsoluteSpendingLimit,
+              appliesTo,
             );
           },
           onLongPress: () {
@@ -371,6 +393,7 @@ class CategoryLimitEntry extends StatelessWidget {
                       budgetPk,
                       (_) {},
                       isAbsoluteSpendingLimit,
+                      appliesTo,
                     );
                   },
                   fontSize: 23,
@@ -400,8 +423,14 @@ class CategoryLimitEntry extends StatelessWidget {
                       .withOpacity(0.3),
                   info: "category-total"
                       .tr(namedArgs: {"category": category.name}),
-                  extraInfoWidget: StreamBuilder<double?>(
-                    stream: database
+                  extraInfoWidget: _TotalOfLimits(
+                    ownLimits: ownLimits,
+                    categories: subCategories,
+                    categoryFks: categoryFks,
+                    categoryFksExclude: categoryFksExclude,
+                    isAbsoluteSpendingLimit: isAbsoluteSpendingLimit,
+                    currencyKey: currencyKey,
+                    stream: () => database
                         .watchTotalOfCategoryLimitsInBudgetWithSubCategories(
                       allWallets:
                           Provider.of<AllWallets>(context, listen: true),
@@ -455,17 +484,19 @@ class CategoryLimitEntry extends StatelessWidget {
             subCategoryEntries: Column(
               children: [
                 for (TransactionCategory category in subCategories)
-                  StreamBuilder<CategoryBudgetLimit?>(
-                    stream: database
-                        .getCategoryLimit(budgetPk, category.categoryPk)
-                        .$1,
-                    builder: (context, snapshot) {
+                  _LimitOfCategory(
+                    budgetPk: budgetPk,
+                    categoryPk: category.categoryPk,
+                    ownLimits: ownLimits,
+                    builder: (context, categoryLimit) {
                       return CategoryLimitEntry(
+                        ownLimits: ownLimits,
+                        appliesTo: appliesTo,
                         currencyKey: currencyKey,
                         category: category,
                         key: ValueKey(category.categoryPk),
                         budgetLimit: subCategoryBudgetLimit,
-                        categoryLimit: snapshot.data,
+                        categoryLimit: categoryLimit,
                         budgetPk: budgetPk,
                         isSubCategory: true,
                         isAbsoluteSpendingLimit: isAbsoluteSpendingLimit,
@@ -586,6 +617,8 @@ void enterCategoryLimitPopup(
   String budgetPk,
   Function(double) setSelectedAmount,
   bool isAbsoluteSpendingLimit,
+  // The periods that the limit counts for. Null for a budget with a single period.
+  BudgetAppliesToChoice? appliesTo,
 ) async {
   double amount = categoryLimit != null ? categoryLimit.amount : 0;
   String selectedWalletPk =
@@ -595,7 +628,7 @@ void enterCategoryLimitPopup(
     fullSnap: true,
     PopupFramework(
       title: "enter-limit".tr(),
-      subtitle: category.name,
+      subtitle: [category.name, if (appliesTo != null) appliesTo.label].join(" · "),
       hasPadding: isAbsoluteSpendingLimit == false,
       icon: CategoryIcon(
         categoryPk: category.categoryPk,
@@ -660,36 +693,85 @@ void enterCategoryLimitPopup(
     ),
   );
   setSelectedAmount(amount);
-  if (amount == 0) {
-    try {
-      database.deleteCategoryBudgetLimit(
-        categoryLimit!.categoryLimitPk,
+  if (amount == (categoryLimit?.amount ?? 0) &&
+      (categoryLimit == null || selectedWalletPk == categoryLimit.walletFk)) return;
+  await saveCategoryLimit(
+    database,
+    budgetPk: budgetPk,
+    categoryFk: category.categoryPk,
+    amount: amount,
+    walletFk: selectedWalletPk,
+    range: appliesTo?.range ?? BudgetChangeRange.all,
+  );
+}
+
+// Builds with the limit of a category: the one of `ownLimits`, or the one of the budget's row.
+class _LimitOfCategory extends StatelessWidget {
+  const _LimitOfCategory({
+    required this.budgetPk,
+    required this.categoryPk,
+    required this.ownLimits,
+    required this.builder,
+  });
+  final String budgetPk;
+  final String categoryPk;
+  final List<CategoryBudgetLimit>? ownLimits;
+  final Widget Function(BuildContext context, CategoryBudgetLimit? limit) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    if (ownLimits != null) {
+      return builder(
+        context,
+        ownLimits!.where((limit) => limit.categoryFk == categoryPk).firstOrNull,
       );
-    } catch (e) {
-      print(e.toString());
     }
-  } else if (categoryLimit == null) {
-    database.createOrUpdateCategoryLimit(
-      insert: true,
-      CategoryBudgetLimit(
-        categoryLimitPk: "-1",
-        categoryFk: category.categoryPk,
-        budgetFk: budgetPk,
-        amount: amount,
-        dateTimeModified: null,
-        walletFk: selectedWalletPk,
-      ),
+    return StreamBuilder<CategoryBudgetLimit?>(
+      stream: database.getCategoryLimit(budgetPk, categoryPk).$1,
+      builder: (context, snapshot) => builder(context, snapshot.data),
     );
-  } else {
-    database.createOrUpdateCategoryLimit(
-      CategoryBudgetLimit(
-        categoryLimitPk: categoryLimit.categoryLimitPk,
-        categoryFk: categoryLimit.categoryFk,
-        budgetFk: categoryLimit.budgetFk,
-        amount: amount,
-        dateTimeModified: null,
-        walletFk: selectedWalletPk,
-      ),
-    );
+  }
+}
+
+// Builds with the total of the limits of `categories`: of `ownLimits`, or of the budget's row, which
+// `stream` watches.
+class _TotalOfLimits extends StatelessWidget {
+  const _TotalOfLimits({
+    required this.stream,
+    required this.ownLimits,
+    required this.categories,
+    required this.categoryFks,
+    required this.categoryFksExclude,
+    required this.isAbsoluteSpendingLimit,
+    required this.currencyKey,
+    required this.builder,
+  });
+  final Stream<double?> Function() stream;
+  final List<CategoryBudgetLimit>? ownLimits;
+  final List<TransactionCategory> categories;
+  final List<String>? categoryFks;
+  final List<String>? categoryFksExclude;
+  final bool isAbsoluteSpendingLimit;
+  final String? currencyKey;
+  final AsyncWidgetBuilder<double?> builder;
+
+  @override
+  Widget build(BuildContext context) {
+    if (ownLimits == null) return StreamBuilder<double?>(stream: stream(), builder: builder);
+    AllWallets allWallets = Provider.of<AllWallets>(context);
+    Set<String> counted = {
+      for (TransactionCategory category in categories)
+        if (database.isInCategoryCheck(category.categoryPk, categoryFks, categoryFksExclude))
+          category.categoryPk,
+    };
+    double total = 0;
+    for (CategoryBudgetLimit limit in ownLimits!) {
+      if (!counted.contains(limit.categoryFk)) continue;
+      total += limit.amount *
+          (isAbsoluteSpendingLimit
+              ? amountRatioToPrimaryCurrencyGivenPk(allWallets, limit.walletFk, to: currencyKey)
+              : 1);
+    }
+    return builder(context, AsyncSnapshot.withData(ConnectionState.active, total));
   }
 }

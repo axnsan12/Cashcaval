@@ -174,6 +174,7 @@ void main() {
       for (Type type in [
         WatchAllWallets,
         WatchDatedRates,
+        WatchBudgetHistories,
         WatchAllTags,
         WatchAllPeople,
         WatchAllComposites,

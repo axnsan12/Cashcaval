@@ -1,9 +1,12 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/struct/budgetHistory.dart';
+import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/widgets/budgetHistory/budgetAppliesTo.dart';
 import 'package:budget/widgets/categoryLimits.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/radioItems.dart';
@@ -12,25 +15,66 @@ import 'package:budget/colors.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/settingsContainers.dart';
+import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-class EditBudgetLimitsPage extends StatefulWidget {
-  const EditBudgetLimitsPage(
-      {required this.budget, this.currentIsAbsoluteSpendingLimit, Key? key})
-      : super(key: key);
+class EditBudgetLimitsPage extends StatelessWidget {
+  const EditBudgetLimitsPage({
+    required this.budget,
+    this.periodDay,
+    this.unsaved,
+    this.appliesTo,
+    super.key,
+  });
+
   final Budget budget;
-  final bool? currentIsAbsoluteSpendingLimit;
+  // A day of the period whose limits the page shows. Null is the current period.
+  final DateTime? periodDay;
+  // The budget as the edit page has it, with changes that aren't saved yet.
+  final Budget? unsaved;
+  // The choice of the edit page. Null starts with the preselected one.
+  final BudgetAppliesToChoice? appliesTo;
 
   @override
-  State<EditBudgetLimitsPage> createState() => _EditBudgetLimitsPageState();
+  Widget build(BuildContext context) {
+    return StreamBuilder<Budget>(
+      stream: database.getBudget(budget.budgetPk),
+      initialData: budget,
+      builder: (context, snapshot) => _EditBudgetLimitsPageContent(
+        budget: snapshot.data ?? budget,
+        periodDay: periodDay,
+        unsaved: unsaved,
+        appliesTo: appliesTo,
+      ),
+    );
+  }
 }
 
-class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
-  late bool selectedIsAbsoluteSpendingLimit =
-      widget.currentIsAbsoluteSpendingLimit ??
-          widget.budget.isAbsoluteSpendingLimit;
+class _EditBudgetLimitsPageContent extends StatefulWidget {
+  const _EditBudgetLimitsPageContent({
+    required this.budget,
+    required this.periodDay,
+    required this.unsaved,
+    required this.appliesTo,
+  });
+
+  // The budget's row.
+  final Budget budget;
+  final DateTime? periodDay;
+  final Budget? unsaved;
+  final BudgetAppliesToChoice? appliesTo;
+
+  @override
+  State<_EditBudgetLimitsPageContent> createState() =>
+      _EditBudgetLimitsPageContentState();
+}
+
+class _EditBudgetLimitsPageContentState
+    extends State<_EditBudgetLimitsPageContent> {
+  // Picked by the user, or preselected on the first build. A saved limit doesn't change it.
+  BudgetAppliesToChoice? choice;
 
   @override
   void initState() {
@@ -44,15 +88,30 @@ class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
 
   @override
   Widget build(BuildContext context) {
-    double budgetAmount = widget.budget.amount;
+    BudgetHistory history = budgetHistoryOf(context, widget.budget);
+    if (choice == null) {
+      BudgetPeriod page = history.periodAt(widget.periodDay ?? DateTime.now());
+      choice = widget.appliesTo ??
+          BudgetAppliesToChoice(defaultAppliesTo(history, page), page);
+    }
+    BudgetPeriod period = history.periodAt(choice!.shown.range.start);
+    // The changes of the edit page count for the periods picked there, so the limits of these are a
+    // share of the budget with them.
+    bool sameAsEditPage =
+        !history.repeats || choice!.range == widget.appliesTo?.range;
+    Budget? unsaved = sameAsEditPage ? widget.unsaved : null;
+    Budget budget = unsaved?.copyWith(
+            isAbsoluteSpendingLimit: period.values.isAbsoluteSpendingLimit) ??
+        period.values;
+    double budgetAmount = budget.amount;
 
     return PageFramework(
       dragDownToDismiss: true,
-      title: widget.budget.income == true
+      title: budget.income == true
           ? "saving-goals".tr()
           : "spending-goals".tr(),
       slivers: [
-        // The explanation and the two options, in one card above the list.
+        // The explanation and the options, in one card above the list.
         SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsetsDirectional.only(
@@ -81,36 +140,39 @@ class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
                       ),
                     ),
                     HorizontalBreak(padding: EdgeInsetsDirectional.zero),
+                    if (history.repeats)
+                      BudgetAppliesToRow(
+                        outlined: false,
+                        history: history,
+                        choice: choice!,
+                        onChanged: (changed) =>
+                            setState(() => choice = changed),
+                      ),
                     CategoryLimitTotalTypeSetting(
-                      isIncomeBudget: widget.budget.income,
+                      isIncomeBudget: budget.income,
                     ),
                     SettingsContainerDropdown(
-                      title: widget.budget.income == true
+                      key: ValueKey(budget.isAbsoluteSpendingLimit),
+                      title: budget.income == true
                           ? "saving-goal-type".tr()
                           : "spending-limit-type".tr(),
                       icon: appStateSettings["outlinedIcons"]
                           ? Icons.confirmation_num_outlined
                           : Icons.confirmation_num_rounded,
-                      initial: selectedIsAbsoluteSpendingLimit.toString(),
+                      initial: budget.isAbsoluteSpendingLimit.toString(),
                       items: ["true", "false"],
                       onChanged: (value) async {
                         bool result = value == "true";
-                        if (result != selectedIsAbsoluteSpendingLimit) {
-                          await database
-                              .toggleAbsolutePercentSpendingCategoryBudgetLimits(
-                            Provider.of<AllWallets>(context, listen: false),
-                            widget.budget.budgetPk,
-                            budgetAmount,
-                            !result,
-                            toCurrency:
-                                budgetCurrencyOf(context, widget.budget),
-                          );
-                          await database.createOrUpdateBudget(widget.budget
-                              .copyWith(isAbsoluteSpendingLimit: result));
-                          setState(() {
-                            selectedIsAbsoluteSpendingLimit = result;
-                          });
-                        }
+                        if (result == budget.isAbsoluteSpendingLimit) return;
+                        await saveCategoryLimitType(
+                          database,
+                          budgetPk: budget.budgetPk,
+                          absolute: result,
+                          allWallets: Provider.of<AllWallets>(context,
+                              listen: false),
+                          range: choice!.range,
+                          unsaved: unsaved,
+                        );
                       },
                       getLabel: (item) {
                         if (item == "true")
@@ -126,15 +188,17 @@ class _EditBudgetLimitsPageState extends State<EditBudgetLimitsPage> {
           ),
         ),
         CategoryLimits(
-                currencyKey: budgetCurrencyOf(context, widget.budget),
-          isIncomeBudget: widget.budget.income,
-          isAbsoluteSpendingLimit: selectedIsAbsoluteSpendingLimit,
-          categoryFks: widget.budget.categoryFks,
-          categoryFksExclude: widget.budget.categoryFksExclude,
-          budgetPk: widget.budget.budgetPk,
+          currencyKey: budgetCurrencyOf(context, budget),
+          isIncomeBudget: budget.income,
+          isAbsoluteSpendingLimit: budget.isAbsoluteSpendingLimit,
+          categoryFks: budget.categoryFks,
+          categoryFksExclude: budget.categoryFksExclude,
+          budgetPk: budget.budgetPk,
           budgetLimit: budgetAmount,
-          showAddCategoryButton: (widget.budget.categoryFks == null ||
-              widget.budget.categoryFks?.isEmpty == true),
+          ownLimits: period.ownCategoryLimits,
+          appliesTo: history.repeats ? choice : null,
+          showAddCategoryButton: (budget.categoryFks == null ||
+              budget.categoryFks?.isEmpty == true),
         ),
       ],
     );

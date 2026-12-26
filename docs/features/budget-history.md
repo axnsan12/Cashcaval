@@ -1,7 +1,7 @@
 # Budgets that keep past periods
 
 A change to a budget counts from the current period on. Past periods keep the limit, the category limits and
-the other values they had. Status: design, nothing is built.
+the other values they had. Status: built.
 
 - Mockups: [mockups/budget-history.html](mockups/budget-history.html). Screens are cited as **BH-nn**.
 - Budgets in their own currency: [historical-exchange-rates.md](historical-exchange-rates.md) (cited as "rates
@@ -48,16 +48,15 @@ counts in November. A period keeps the budget's settings, not its totals.
 
 ## 3. The starting point
 
-### 3.1 What the app does today
+### 3.1 A budget in Cashew
 
 - `budgets` holds one row per budget: the limit, its currency (`wallet_fk`), the start date, the length of a
   period, and the categories, accounts and types that count. `category_budget_limits` holds one row per
   category limit.
 - `getBudgetDate` in `functions.dart` works out the period that contains a date, by counting from the start
   date in both directions (`struct/budgetPeriods.dart`). The periods before the start date exist too.
-- History (`pages/pastBudgetsPage.dart`), the page of a past period (`pages/budgetPage.dart`), the cards, the
-  graphs and the widgets all read the one row. A past period therefore shows today's limit, today's
-  categories, today's currency, and periods of today's length.
+- History, the page of a past period, the cards, the graphs and the widgets all read the one row. A past period
+  therefore shows the last limit, categories and currency, and periods of the last length.
 - A budget with a custom period has one period and no History.
 - "Manual" budgets (`added_transactions_only`) count only the transactions added to them, in the period of the
   transaction's date.
@@ -98,7 +97,7 @@ is one rule to remember, rather than one per field.
 | Expense or savings budget | Period | It decides what counts as good |
 | Name, colour, order, pinned, archived | Budget | They change no number |
 | Automatic or manual | Budget | It can't be changed after the budget was created |
-| Categories watched in History, "spent" or "left", sorting | Neither | Settings of the views, as today |
+| Categories watched in History, "spent" or "left", sorting | Neither | Settings of the views |
 
 ## 5. Editing
 
@@ -116,9 +115,9 @@ that a change will count for. Nothing asks at saving. A tap opens BH-02:
 
 The first choice that applies is preselected:
 
-1. A budget created in the current period: All Periods. There is no past to protect, so correcting a new
-   budget leaves no trace.
-2. The page of a past period: This Period Only.
+1. The page of a past period: This Period Only.
+2. A budget created in the current period, without values for other periods: All Periods. There is no past to
+   protect, so correcting a new budget leaves no trace.
 3. The current period has values that the later ones don't have, such as a limit for December only: This Period
    Only. Otherwise a correction of December would change January too.
 4. Otherwise: From This Period On.
@@ -126,7 +125,8 @@ The first choice that applies is preselected:
 The choice isn't remembered. The next edit starts from the preselected one again.
 
 **Choose Periods** covers the rest: a change planned for January, and the correction of a range in the past. Its
-From list starts with "First period" and its To list ends with "No end".
+From list starts with "First period" and its To list with "No end". Six later periods and the past ones follow,
+newest first. They are named by their month or year, and other periods by their days.
 
 The row isn't there for a new budget, or for one with a custom period, which has a single period.
 
@@ -139,22 +139,24 @@ A changed limit replaces the limits of all the chosen periods, also a different 
 
 ### 5.3 Category limits
 
-- The limits page saves each limit at once, as today, for the periods of its Applies To row. Opened from the edit
-  page, it takes over that page's choice.
-- A long press on a category of the budget page opens the limit's sheet, which now names its periods under the
-  category: "From Dec 1, 2026", or on the page of a past period "Nov 1 – Nov 30, 2026" (BH-10).
+- The limits page saves each limit at once, for the periods of its Applies To row, and shows the limits of the
+  first of them. Opened from the edit page, it takes over that page's choice, and the limits are a share of the
+  budget as it stands there.
+- A long press on a category of the budget page opens the limit's sheet, which names its periods next to the
+  category: "From Dec 1", or on the page of a past period "November 2026" (BH-10).
 - Switching between amounts and percentages converts the limits of each chosen period with the limit of that
-  period.
+  period. It is saved at once too, so saving the edit page afterwards leaves it alone.
 - A limit in percent follows the limit of its own period.
 
 ### 5.4 A past period
 
 The page of a past period has **Edit Period** in its menu in place of Edit Budget (BH-07). It opens BH-08: the edit
-page with that period's dates under the title, and only what belongs to a period. The name, the colour and the
+page with the name of the budget and that period's dates under the title, and only what belongs to a period. The name, the colour and the
 length of the period aren't on it. A long press on a past period's card in History opens it too.
 
 The length and the start day can change only From This Period On or for All Periods, and only from the edit page
-of the budget. When one of them was changed there, the sheet disables the other two choices.
+of the budget. When one of them was changed there, the sheet disables the other two choices. A new start date that
+gives the same periods changes none, so it is saved without a trace.
 
 ### 5.5 Periods from before the update
 
@@ -167,7 +169,8 @@ corrects them in one step per change: they open August, set 800.00, and choose p
 
 - **Cards.** Each period on the History page shows its own limit and percentage, in its own currency (BH-05).
 - **Changes.** A line between two cards says what changed there: "Dec 1 · Limit 1,000.00 → 1,200.00". Changes
-  without room are counted: "+ 2 more". A change planned for later is a line above the first card.
+  without room are counted: "+ 2 more". A change planned for later is a line above the first card. A wide screen
+  shows the cards as a grid, with all the changes above it.
 - **The sheet of a change** (BH-06) lists every difference: limits, currency, categories added and removed,
   accounts, types, and the length of the period. Its button **Apply to Earlier Periods** gives the periods before the
   change the values after it, back to the change before. This is for a change that was meant for all periods.
@@ -175,7 +178,8 @@ corrects them in one step per change: they open August, set 800.00, and choose p
 - **The graph's limit line** has a step where the limit changed. The graph is in the budget's current currency. A
   period in another currency converts its total and its limit at the rate of its last day, like a category limit in
   another currency (rates plan).
-- **The page of a past period** and the cut periods of §7.3 need nothing new. They show their own dates and values.
+- **The page of a past period** and the cut periods of §7.3 show their own dates and values. The card of a cut period
+  names both of its days: "Dec 1 – Dec 9" (BH-09).
 - **The spending graph** of the budget page draws the last two periods with the categories and accounts of each.
 - **Home, the Budgets page, the home screen widgets and the graph on Home** show the current period, with its values.
 
@@ -188,7 +192,7 @@ periods before:
 
 ```dart
 // The values of a budget for its periods before `untilDay`, back to the `untilDay` of the span before it. The
-// periods after the last span have the values of the budget's row.
+// periods after the last span have the values of the budget's row and its category_budget_limits.
 @DataClassName('BudgetSpan')
 class BudgetSpans extends Table {
   // "<budget_pk>:<until_day>", so that two devices that change a budget in the same period write the same row.
@@ -230,7 +234,7 @@ Why this shape:
 - **A row per period** would need a job that writes rows as time passes, on every device, and 365 rows a year for a
   daily budget.
 
-**Migration.** One new schema version creates the table, with nothing in it, and adds the delete log type
+**Migration.** Schema 1011 creates the table, with nothing in it, and adds the delete log type
 `BudgetSpan` at the end of `DeleteLogType`. Existing tables don't change.
 
 ### 7.2 Which values a day has
@@ -238,30 +242,15 @@ Why this shape:
 The spans of a budget are ordered by `until_day`. A day has the values of the first span with a later `until_day`, or
 of the budget's row when there is none.
 
-`struct/budgetHistory.dart` turns a budget and its spans into periods:
+`struct/budgetHistory.dart` turns a budget and its spans into periods. `BudgetHistory` has `periodAt`, `before`,
+`after` and `differences`, and a `BudgetPeriod` has its first and last day, `values` and `categoryLimits`. `values` is the
+budget with the values of the period. It is only for reading: saving it would give the budget's row the values of the past.
 
-```dart
-class BudgetPeriod {
-  final DateTimeRange range;
-  // The budget with the values of this period. Only for reading: saving it would give the budget's row the
-  // values of the past.
-  final Budget values;
-  final List<CategoryBudgetLimit> categoryLimits;
-}
-
-class BudgetTimeline {
-  BudgetTimeline(Budget budget, List<BudgetSpan> spans);
-  BudgetPeriod periodAt(DateTime day);
-  BudgetPeriod before(BudgetPeriod period);
-  BudgetPeriod? after(BudgetPeriod period);
-  // The differences between two periods next to each other, for the lines of History.
-  List<BudgetDifference> differences(BudgetPeriod earlier, BudgetPeriod later);
-}
-```
-
-The queries of budgets already take the limits of the range, the categories, the filters and the budget as
-arguments, so they get `range` and `values` and don't change. A watcher in the app's builder keeps all spans in
-memory, as `WatchDatedRates` does for rates, because `getBudgetDate` is called while building.
+The queries of budgets take the limits of the range, the categories, the filters and the budget as arguments, so they get
+the period's `range` and `values`. The ones that join `category_budget_limits` return the limits of the row, and
+`BudgetPeriod.withOwnLimit` replaces them in a period with a span. `WatchBudgetHistories` in the app's builder keeps the
+spans and the category limits in memory, as `WatchDatedRates` does for rates, because screens work out periods while they
+build.
 
 ### 7.3 The dates of a period
 
@@ -273,10 +262,14 @@ exactly one period, also where the length or the start day changed:
   shorter than usual, and keeps its limit in full (examples 6 and 7).
 - **The same length and start day on both sides.** A span that ends inside a period, because of a sync or of a
   start day changed for All Periods, cuts nothing. The whole period takes the later values.
+- **A planned change and a new start day.** A change planned for a day that is now inside a period moves to the end of
+  that period. With a start day moved from the 1st to the 10th in December, a limit planned for January 1 counts from
+  January 10, and the period that contains today keeps its limit.
 
 ### 7.4 Saving a change
 
-For a change from day `F` (or from the beginning) to day `T` (or without an end), in one transaction:
+`struct/budgetHistoryStorage.dart` saves a change from day `F` (or from the beginning) to day `T` (or without an end) in
+one transaction:
 
 1. **Cut at `F` and at `T`**: when no span ends on that day, insert one that ends there, with the values that the day
    before it has now. The first cut in a period is the only one. A second edit in December finds the span that
@@ -284,24 +277,30 @@ For a change from day `F` (or from the beginning) to day `T` (or without an end)
 2. **Write the changed fields** into every span between `F` and `T`, and into the budget's row and
    `category_budget_limits` when the change has no end.
 3. Changes to the name, colour, order and the like go to the budget's row alone.
+4. Store the rows that differ. A save without a change writes nothing.
+
+An amount and its currency change together, and so do the start day, the length and the unit of the periods, and the
+included and the excluded categories.
 
 Two spans with equal values may follow each other, such as after a limit was raised and lowered again. They stay,
 and History shows no line between them.
 
-**Apply to Earlier Periods** deletes the span that ends at the change, with a delete log.
+**Apply to Earlier Periods** deletes the span that ends at the change, and the ones before it with the same values, each
+with a delete log.
 
 ### 7.5 Other operations
 
 | Operation | Result |
 |---|---|
 | Delete a budget | Its spans go with it, each with a delete log, like its category limits |
-| Duplicate a budget | Offered for custom periods only, as today. The copy has no spans |
+| Duplicate a budget | Offered for custom periods only. The copy has no spans |
 | Archive, pin, reorder, rename | The budget's row. No span |
-| From a repeating to a custom period | One period, no History, as today. The values are closed at the start of the running period, and the spans stay stored. When the budget repeats again, they count again |
-| Delete a category | Its transactions are deleted, as today, so past totals drop. A limit for it in a span is ignored |
-| Delete an account | Its transactions are deleted, as today. A period in its currency falls back to the primary currency, as the budget itself does |
+| From a repeating to a custom period | One period, no History. The values are closed at the start of the running period, and the spans stay stored. When the budget repeats again, they count again. Planned changes go |
+| Delete a category | Its transactions are deleted, so past totals drop. A limit for it in a span is ignored |
+| Merge a category into another | Every span changes with the budget, by its own values: the lists of categories name the other one, and the limits add up. A past period goes on counting what it counted. A merge is no edit of the budget, so no span begins |
+| Delete an account | Its transactions are deleted. A period in its currency falls back to the primary currency, as the budget itself does |
 | Add a transaction with a past date | It counts in its period, with that period's categories and accounts |
-| A refund linked to a purchase in a past period | It counts in the purchase's period, as today |
+| A refund linked to a purchase in a past period | It counts in the purchase's period |
 
 ## 8. Worked examples
 
@@ -380,7 +379,7 @@ with 1,200.00.
 **Sync.** `budget_spans` is a generic synced table (`syncRegistry.dart`) with the budget as its parent, so a span that another
 device wrote before the budget was deleted goes with the budget. Rows merge whole, and the later change wins, as in every
 table. Every change by the user sets `date_time_modified` to now on the spans it writes, and every deletion writes a delete
-log. The row versions of storage plan ST1 need nothing more.
+log. The triggers of the row versions ([storage.md §5.1](storage.md#51-row-versions)) cover it like every synced table.
 
 | Device A | Device B, later | After the sync |
 |---|---|---|
@@ -395,8 +394,9 @@ log. The row versions of storage plan ST1 need nothing more.
 schema, but its own file can reach an updated device: during the update of a user's devices today, and at any time with
 one file per device (storage plan ST2). When a merge takes a changed budget or category limit from a file with an older
 schema, the updated device first cuts at the period that contains the time of that change, with the values it had. So a
-change made on the older version counts from its period on too. The span gets the time of that change as its
-`date_time_modified`, not the time of the merge, so two updated devices that merge the same file write the same row.
+change made on the older version counts from its period on too. The span gets the time of that change, not of the merge, as
+its `date_time_modified` and, to the millisecond, as its row version. The version has no origin. So two updated devices that
+merge the same file write the same row, and two that had different values before settle on one of them.
 
 **Backups** hold the table. A backup from an older version gets it, empty, when it is restored.
 
@@ -406,7 +406,8 @@ change made on the older version counts from its period on too. The span gets th
 does. The list of what Cashew's format can't hold gets a line: "Past values of budgets".
 
 **Exchange rates.** The rates to download (`struct/exchangeRateHistory.dart`) follow the currency of each span, not only
-that of the row. A span that ends in another currency than its budget's also needs the last days of its periods.
+that of the row. The last days of the months are among them, and with them the ends of most periods. A period that ends on
+another day takes the last rate before it.
 
 ## 10. Screens
 
@@ -425,9 +426,9 @@ that of the row. A span that ends in another currency than its budget's also nee
 
 ## 11. Risks
 
-- **A past copy saved as the budget.** Archiving, pinning and the limits page save a `Budget` they were given. One with
-  the values of a past period would overwrite the current ones. `BudgetPeriod.values` is for reading, and the
-  functions that save read the row again. A test opens each of these actions on a budget with spans.
+- **A past copy saved as the budget.** Archiving and pinning save a `Budget` they were given. One with the values of a
+  past period would overwrite the current ones. `BudgetPeriod.values` is for reading, screens pass on the budget's row,
+  and the functions that save a change read the row again.
 - **A screen that still reads the row.** It would show the later values in a past period. The tests go through the
   screens of §6 with a budget whose spans differ in every field.
 - **A change meant for all periods** counts from now on, unlike before. The Applies To row says so on the page, and
@@ -435,31 +436,23 @@ that of the row. A span that ends in another currency than its budget's also nee
 - **The cost of a period.** History works out its periods one from the next, eight at first. Spans add a lookup in a
   short list in memory, and no query.
 
-## 12. Open questions
+## 12. Decisions
 
-1. **Do the categories, accounts and types that count belong to a period?** Recommended: yes, as in §4. An edit never
-   changes a past number unless the user says so. The alternative keeps only limits, currency and length per period: a
-   changed category then changes past totals, as today.
-2. **When the length or the start day changes, does it count at once?** Recommended: yes. The running period ends early
-   and the new one starts, as the edit page shows. The alternative waits until the running period has ended. A new salary
-   day would then count a month later.
-3. **Choose Periods, with changes planned for later?** Recommended: yes. The data model holds them without extra work, and
-   the same two pickers correct the past before the update. Without it, the past is corrected one period at a time, and
-   January's limit is set in January.
+1. **The categories, accounts and types that count belong to a period**, as in §4. An edit never changes a past number
+   unless the user says so. Keeping only limits, currency and length per period would let a changed category change past
+   totals.
+2. **A new length or start day counts at once.** The running period ends early and the new one starts, as the edit page
+   shows. Waiting for the running period to end would make a new salary day count a month later.
+3. **Choose Periods covers changes planned for later.** The data model holds them without extra work, and the same two lists
+   correct the past before the update in one step.
 
 **Out of scope:** carrying what is left into the next period, limits that follow the income, periods with dates of their
 own each month, reading old limits from old backups, and a past length of the period that differs from today's.
 
 ## 13. Parts
 
-One pull request, with a commit per part.
-
-| Part | Delivers |
-|---|---|
-| BH1 | The table, its migration, sync and Export to Cashew. `BudgetTimeline`, and every screen reading the period's own values. Changes count from the current period |
-| BH2 | Applies To on the edit page, the limits page and the limit's sheet (BH-01 to BH-04, BH-10) |
-| BH3 | History: the lines between periods, the sheet of a change, the step in the graph, Edit Period (BH-05 to BH-09) |
-
-Tests: the examples of §8 as unit tests of the timeline and of saving; the sync table of §9 in `sync_harness.dart`; the
-migration, the round trip of a backup and Export to Cashew; and widget tests of BH-01 to BH-10 at text scales 1.0 and
-1.5 on a 360 dp screen.
+| Part | Code | Tests |
+|---|---|---|
+| BH1 Periods with values of their own: the table, saving, sync, Export to Cashew, rates | `database/budgetSpansTable.dart`, `struct/budgetHistory.dart`, `struct/budgetHistoryStorage.dart`, `struct/sharedSync.dart`, `struct/cashewExport.dart`, `struct/exchangeRateHistory.dart`, `struct/categoryMerge.dart` | `test/budget_history_test.dart` (the examples of §8), `test/budget_history_sync_test.dart` (the table of §9), `test/migration_test.dart`, `test/cashew_export_test.dart`, `test/exchange_rate_history_test.dart`, `test/category_merge_test.dart` |
+| BH2 Applies To (BH-01 to BH-04, BH-10) | `widgets/budgetHistory/budgetAppliesTo.dart`, `pages/addBudgetPage.dart`, `pages/editBudgetLimitsPage.dart`, `widgets/categoryLimits.dart` | `test/budget_history_pages_test.dart` |
+| BH3 History (BH-05 to BH-09) | `widgets/budgetHistory/budgetChange.dart`, `pages/pastBudgetsPage.dart`, `widgets/budgetHistoryLineGraph.dart`, `pages/budgetPage.dart` | `test/budget_history_pages_test.dart` |

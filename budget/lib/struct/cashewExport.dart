@@ -44,6 +44,7 @@ final List<CashewExportStep> cashewExportSteps = [
   externalAccountsExportStep,
   labelsExportStep,
   repeatDayExportStep,
+  budgetHistoryExportStep,
   // Comes after the steps that add lines to notes.
   noteLinksExportStep,
 ];
@@ -108,6 +109,13 @@ const CashewExportStep labelsExportStep = CashewExportStep(
 const CashewExportStep repeatDayExportStep = CashewExportStep(
   apply: _keepRowsAsTheyAre,
   lostKey: "export-to-cashew-lost-repeat-day",
+);
+
+// The values of past periods go with the tables Cashew lacks. Cashew reads the budget's row and its category
+// limits, which hold the values of the last periods, and shows them in every period.
+const CashewExportStep budgetHistoryExportStep = CashewExportStep(
+  apply: _keepRowsAsTheyAre,
+  lostKey: "export-to-cashew-lost-budget-history",
 );
 
 void _keepRowsAsTheyAre(CommonDatabase snapshot) {}

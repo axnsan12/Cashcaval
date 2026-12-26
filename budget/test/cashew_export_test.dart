@@ -334,6 +334,60 @@ void main() {
     exported.dispose();
   });
 
+  test('a budget exports with its last values, and the ones of past periods stay out', () async {
+    File file = File('${folder.path}/budgets.sqlite');
+    FinanceDatabase db = FinanceDatabase(throwawayDatabase(file));
+    await db.into(db.budgets).insert(BudgetsCompanion.insert(
+          budgetPk: Value("household"),
+          name: "Household",
+          amount: 1200,
+          startDate: DateTime(2026, 3, 1),
+          endDate: DateTime(2026, 3, 1),
+          periodLength: 1,
+          reoccurrence: Value(BudgetReoccurence.monthly),
+          order: 0,
+        ));
+    await db.into(db.categoryBudgetLimits).insert(CategoryBudgetLimitsCompanion.insert(
+        categoryFk: "food", budgetFk: "household", amount: 500));
+    await db.into(db.budgetSpans).insert(BudgetSpansCompanion.insert(
+          budgetSpanPk: "household:2026-12-01",
+          budgetFk: "household",
+          untilDay: "2026-12-01",
+          amount: 1000,
+          walletFk: "0",
+          income: false,
+          startDate: DateTime(2026, 3, 1),
+          periodLength: 1,
+          reoccurrence: Value(BudgetReoccurence.monthly),
+          isAbsoluteSpendingLimit: true,
+          categoryLimits: [SpanCategoryLimit(categoryFk: "food", amount: 400, walletFk: "0")],
+        ));
+    await db.customStatement(
+      "INSERT INTO delete_logs (delete_log_pk, entry_pk, type, date_time_modified) "
+      "VALUES ('l1', 'household:2026-09-01', ${DeleteLogType.BudgetSpan.index}, 0)",
+    );
+    File snapshot = File('${folder.path}/budgets-snapshot.sqlite');
+    await db.customStatement('VACUUM INTO ?', [snapshot.path]);
+    await db.close();
+
+    prepareExportSnapshot(
+      sqlite3.open(snapshot.path),
+      [],
+      transform: (db) => prepareCashewExport(db, steps: [budgetHistoryExportStep]),
+    );
+    Database exported = sqlite3.open(snapshot.path);
+    expect(exported.select("SELECT name FROM sqlite_master WHERE name = 'budget_spans'"), isEmpty);
+    expect(exported.select('SELECT amount FROM budgets').single['amount'], 1200);
+    expect(exported.select('SELECT amount FROM category_budget_limits').single['amount'], 500);
+    expect(exported.select('SELECT type FROM delete_logs'), isEmpty);
+    exported.dispose();
+  });
+
+  test('the popup says that past values of budgets stay out', () {
+    expect(exportToCashewDescription(cashewExportSteps),
+        contains("export-to-cashew-lost-budget-history"));
+  });
+
   test('the popup names what people leave out', () {
     expect(exportToCashewDescription([labelsExportStep]),
         contains("export-to-cashew-lost-people"));

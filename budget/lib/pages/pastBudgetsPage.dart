@@ -4,6 +4,8 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
 import 'package:budget/pages/addCategoryPage.dart';
+import 'package:budget/struct/budgetHistory.dart';
+import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/budgetHistoryLineGraph.dart';
@@ -11,6 +13,8 @@ import 'package:budget/pages/budgetPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/widgets/animatedCircularProgress.dart';
 import 'package:budget/widgets/budgetContainer.dart';
+import 'package:budget/widgets/budgetHistory/budgetChange.dart';
+import 'package:budget/widgets/budgetHistory/budgetPeriodText.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/categoryIcon.dart';
 import 'package:budget/widgets/editRowEntry.dart';
@@ -25,6 +29,7 @@ import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/util/debouncer.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart';
+import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
@@ -62,6 +67,7 @@ class PastBudgetsPage extends StatelessWidget {
 class _PastBudgetsPageContent extends StatefulWidget {
   const _PastBudgetsPageContent({Key? key, required Budget this.budget})
       : super(key: key);
+  // The budget's row. Each period of the page has its own values.
   final Budget budget;
 
   @override
@@ -72,11 +78,16 @@ class _PastBudgetsPageContent extends StatefulWidget {
 class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
   Stream<List<double?>>? mergedStreamsBudgetTotal;
   Stream<List<double?>>? mergedStreamsCategoriesTotal;
-  List<DateTimeRange> dateTimeRanges = [];
+  // The periods that the graph shows, newest first.
+  List<BudgetPeriod> graphPeriods = [];
+  BudgetHistories? histories;
+  BudgetHistory get history => histories!.of(widget.budget);
+  // The budget with the values of the current period.
+  Budget get currentValues => history.current().values;
   int amountLoaded = 8;
   bool amountLoadedPressedOnce = false;
   late List<String> selectedCategoryFks =
-      getSelectedCategoryFksConsideringBudget();
+      getSelectedCategoryFksConsideringBudget(currentValues);
   GlobalKey<_PastBudgetContainerListState>
       _pastBudgetContainerListStateStateKey = GlobalKey();
   GlobalKey<PageFrameworkState> budgetHistoryKey = GlobalKey();
@@ -89,12 +100,20 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    BudgetHistories? shown = histories;
+    histories = budgetHistoriesOf(context);
+    if (shown != null && !identical(shown, histories)) loadLines(amountLoaded);
+  }
+
+  @override
   void didUpdateWidget(covariant _PastBudgetsPageContent oldWidget) {
     if (oldWidget.budget != widget.budget) loadLines(amountLoaded);
     super.didUpdateWidget(oldWidget);
   }
 
-  List<String> getSelectedCategoryFksConsideringBudget() {
+  List<String> getSelectedCategoryFksConsideringBudget(Budget budget) {
     List<String> selectedCategoryFks =
         (appStateSettings["watchedCategoriesOnBudget"]
                     [widget.budget.budgetPk.toString()] ??
@@ -102,39 +121,42 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
             .map<String>((value) => value.toString())
             .toList();
     selectedCategoryFks.removeWhere((categoryFk) =>
-        (widget.budget.categoryFksExclude ?? []).contains(categoryFk));
-    if (widget.budget.categoryFks != null ||
-        widget.budget.categoryFks?.isNotEmpty == true) {
+        (budget.categoryFksExclude ?? []).contains(categoryFk));
+    if (budget.categoryFks != null || budget.categoryFks?.isNotEmpty == true) {
       selectedCategoryFks.retainWhere((categoryFk) =>
-          (widget.budget.categoryFks ?? []).contains(categoryFk));
+          (budget.categoryFks ?? []).contains(categoryFk));
     }
     return selectedCategoryFks;
   }
 
+  // Counts the calls of loadLines, so that a slower earlier one doesn't replace the lines of a later one.
+  int linesLoading = 0;
+
   void loadLines(amountLoaded) async {
-    dateTimeRanges = [];
+    int loading = ++linesLoading;
+    List<BudgetPeriod> periods = history.lastPeriods(amountLoaded);
+    String? currency = budgetCurrencyOf(context, currentValues);
+    AllWallets allWallets = Provider.of<AllWallets>(context, listen: false);
     List<Stream<double?>> watchedBudgetTotals = [];
     List<Stream<double?>> watchedCategoryTotals = [];
-    for (int index = 0; index < amountLoaded; index++) {
-      DateTime datePast =
-          getDatePastToDetermineBudgetDate(index, widget.budget);
-      DateTimeRange budgetRange = getBudgetDate(widget.budget, datePast);
-      dateTimeRanges.add(budgetRange);
+    for (BudgetPeriod period in periods) {
+      DateTimeRange budgetRange = period.range;
+      Budget values = period.values;
       watchedBudgetTotals.add(database.watchTotalSpentInTimeRangeFromCategories(
-        allWallets: Provider.of<AllWallets>(context, listen: false),
+        allWallets: allWallets,
         start: budgetRange.start,
         end: budgetRange.end,
-        categoryFks: widget.budget.categoryFks,
-        categoryFksExclude: widget.budget.categoryFksExclude,
-        budgetTransactionFilters: widget.budget.budgetTransactionFilters,
-        memberTransactionFilters: widget.budget.memberTransactionFilters,
+        categoryFks: values.categoryFks,
+        categoryFksExclude: values.categoryFksExclude,
+        budgetTransactionFilters: values.budgetTransactionFilters,
+        memberTransactionFilters: values.memberTransactionFilters,
         onlyShowTransactionsBelongingToBudgetPk:
-            widget.budget.sharedKey != null ||
-                    widget.budget.addedTransactionsOnly == true
-                ? widget.budget.budgetPk
+            values.sharedKey != null ||
+                    values.addedTransactionsOnly == true
+                ? values.budgetPk
                 : null,
-        budget: widget.budget,
-        toCurrency: budgetCurrencyOf(context, widget.budget),
+        budget: values,
+        toCurrency: budgetCurrency(allWallets, values),
       ));
       for (String categoryFk in [...(selectedCategoryFks)]) {
         try {
@@ -147,25 +169,27 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
         }
         watchedCategoryTotals
             .add(database.watchTotalSpentInTimeRangeFromCategories(
-          allWallets: Provider.of<AllWallets>(context, listen: false),
+          allWallets: allWallets,
           start: budgetRange.start,
           end: budgetRange.end,
           categoryFks: [categoryFk],
           categoryFksExclude: null,
-          budgetTransactionFilters: widget.budget.budgetTransactionFilters,
-          memberTransactionFilters: widget.budget.memberTransactionFilters,
+          budgetTransactionFilters: values.budgetTransactionFilters,
+          memberTransactionFilters: values.memberTransactionFilters,
           onlyShowTransactionsBelongingToBudgetPk:
-              widget.budget.sharedKey != null ||
-                      widget.budget.addedTransactionsOnly == true
-                  ? widget.budget.budgetPk
+              values.sharedKey != null ||
+                      values.addedTransactionsOnly == true
+                  ? values.budgetPk
                   : null,
-          budget: widget.budget,
-          toCurrency: budgetCurrencyOf(context, widget.budget),
+          budget: values,
+          toCurrency: currency,
         ));
       }
     }
 
+    if (!mounted || loading != linesLoading) return;
     setState(() {
+      graphPeriods = periods;
       mergedStreamsBudgetTotal = StreamZip(watchedBudgetTotals);
       mergedStreamsCategoriesTotal = StreamZip(watchedCategoryTotals);
     });
@@ -215,8 +239,8 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                 loadLines(amountLoaded);
               },
               scaleWhenSelected: false,
-              categoryFks: widget.budget.categoryFks,
-              hideCategoryFks: widget.budget.categoryFksExclude,
+              categoryFks: currentValues.categoryFks,
+              hideCategoryFks: currentValues.categoryFksExclude,
               allowRearrange: false,
             ),
             Row(
@@ -262,7 +286,10 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
 
   @override
   Widget build(BuildContext context) {
-    DateTimeRange budgetRange = getBudgetDate(widget.budget, DateTime.now());
+    BudgetHistory history = this.history;
+    Budget currentBudget = currentValues;
+    String? currency = budgetCurrencyOf(context, currentBudget);
+    DateTimeRange budgetRange = history.current().range;
     Color pageBackgroundColor =
         Theme.of(context).brightness == Brightness.dark &&
                 appStateSettings["forceFullDarkBackground"]
@@ -271,7 +298,19 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                 ? dynamicPastel(context, Theme.of(context).colorScheme.primary,
                     amount: 0.92)
                 : Theme.of(context).colorScheme.background;
-    double budgetAmount = widget.budget.amount;
+
+    // What one unit of a period's currency is worth in the currency of the graph, on the period's last
+    // day or today.
+    double ratioOf(BudgetPeriod period) {
+      AllWallets allWallets = Provider.of<AllWallets>(context);
+      DateTime now = DateTime.now();
+      return amountRatioToPrimaryCurrency(
+        allWallets,
+        budgetCurrency(allWallets, period.values),
+        on: period.range.end.isBefore(now) ? period.range.end : now,
+        to: currency,
+      );
+    }
 
     return PageFramework(
       backgroundColor: pageBackgroundColor,
@@ -359,31 +398,27 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                                       for (int i = snapshot.data!.length - 1;
                                           i >= 0;
                                           i--) {
-                                        if ((snapshot.data![i] ?? 0) *
+                                        // The periods belong to the streams before
+                                        // these while new ones load.
+                                        BudgetPeriod? period =
+                                            i < graphPeriods.length
+                                                ? graphPeriods[i]
+                                                : null;
+                                        double total =
+                                            (snapshot.data![i] ?? 0) *
                                                 determineBudgetPolarity(
-                                                    widget.budget) <
-                                            minY) {
-                                          minY = (snapshot.data![i] ?? 0) *
-                                              determineBudgetPolarity(
-                                                  widget.budget);
-                                        }
-                                        if ((snapshot.data![i] ?? 0) *
-                                                determineBudgetPolarity(
-                                                    widget.budget) >
-                                            maxY) {
-                                          maxY = (snapshot.data![i] ?? 0) *
-                                              determineBudgetPolarity(
-                                                  widget.budget);
-                                        }
+                                                    period?.values ??
+                                                        currentBudget) *
+                                                (period == null
+                                                    ? 1
+                                                    : ratioOf(period));
+                                        if (total < minY) minY = total;
+                                        if (total > maxY) maxY = total;
                                         spots.add(FlSpot(
                                           snapshot.data!.length -
                                               1 -
                                               i.toDouble(),
-                                          (snapshot.data![i] ?? 0).abs() == 0
-                                              ? 0.00000000001
-                                              : (snapshot.data![i] ?? 0) *
-                                                  determineBudgetPolarity(
-                                                      widget.budget),
+                                          total == 0 ? 0.00000000001 : total,
                                         ));
                                       }
                                       // print(minY);
@@ -482,10 +517,26 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                                               amountLight: 0.4,
                                               amountDark: 0.2,
                                             ),
-                                            dateRanges: dateTimeRanges,
+                                            dateRanges: [
+                                              for (BudgetPeriod period
+                                                  in graphPeriods)
+                                                period.range
+                                            ],
                                             spots: [spots],
-                                            horizontalLineAt: budgetAmount,
-                                            budget: widget.budget,
+                                            horizontalLineAt:
+                                                currentBudget.amount,
+                                            limits: [
+                                              for (BudgetPeriod period
+                                                  in graphPeriods)
+                                                period.values.amount *
+                                                    ratioOf(period)
+                                            ],
+                                            currencyKey: currency,
+                                            labelsWithDay: graphPeriods.any(
+                                                (period) => !sameBudgetSchedule(
+                                                    period.values,
+                                                    currentBudget)),
+                                            budget: currentBudget,
                                             extraCategorySpots:
                                                 categorySpentPoints,
                                             categoriesMapped:
@@ -652,8 +703,7 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                                             if (category != null) {
                                               children.add(
                                                 CategoryAverageSpent(
-                                                  currencyKey: budgetCurrencyOf(
-                                                      context, widget.budget),
+                                                  currencyKey: currency,
                                                   category: category,
                                                   amountPeriods:
                                                       totalNonZeroPeriods,
@@ -664,7 +714,7 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                                                     openWatchCategoriesBottomSheet();
                                                   },
                                                   isSavingsBudget:
-                                                      widget.budget.income,
+                                                      currentBudget.income,
                                                 ),
                                               );
                                             }
@@ -689,7 +739,7 @@ class __PastBudgetsPageContentState extends State<_PastBudgetsPageContent> {
                   : SliverToBoxAdapter(child: SizedBox.shrink()),
               PastBudgetContainerList(
                 key: _pastBudgetContainerListStateStateKey,
-                budget: widget.budget,
+                history: history,
                 amountLoaded: amountLoaded,
                 setAmountLoaded: (int amountLoaded) {
                   if (amountLoadedPressedOnce == false) {
@@ -756,7 +806,7 @@ class LoadMorePeriodsButton extends StatelessWidget {
 
 class PastBudgetContainerList extends StatefulWidget {
   const PastBudgetContainerList({
-    required this.budget,
+    required this.history,
     required this.amountLoaded,
     required this.setAmountLoaded,
     required this.loadLines,
@@ -764,7 +814,7 @@ class PastBudgetContainerList extends StatefulWidget {
     super.key,
   });
 
-  final Budget budget;
+  final BudgetHistory history;
   final int amountLoaded;
   final Function(int) setAmountLoaded;
   final Function(int amountLoaded) loadLines;
@@ -780,6 +830,21 @@ class _PastBudgetContainerListState extends State<PastBudgetContainerList> {
 
   final _debouncer = Debouncer(milliseconds: 50);
 
+  Widget changeLine(BudgetPeriod earlier, BudgetPeriod later) =>
+      widget.history.differences(earlier, later).isEmpty
+          ? const SizedBox.shrink()
+          : StreamBuilder<Map<String, TransactionCategory>>(
+              stream: database.watchAllCategoriesMapped(),
+              builder: (context, snapshot) => snapshot.data == null
+                  ? const SizedBox.shrink()
+                  : BudgetChangeLine(
+                      history: widget.history,
+                      earlier: earlier,
+                      later: later,
+                      categories: snapshot.data!,
+                    ),
+            );
+
   setTouchedBudgetIndex(int? touchedBudgetIndexPassed) {
     _debouncer.run(() {
       setState(() {
@@ -790,8 +855,33 @@ class _PastBudgetContainerListState extends State<PastBudgetContainerList> {
 
   @override
   Widget build(BuildContext context) {
+    // One period more than there are cards, for the line under the last one.
+    List<BudgetPeriod> periods =
+        widget.history.lastPeriods(widget.amountLoaded + 1);
+    List<(BudgetPeriod, BudgetPeriod)> planned = widget.history.plannedChanges();
+    bool fullScreen = getIsFullScreen(context);
+    double sidePadding = getPlatform() == PlatformOS.isIOS ? 0 : 13;
     return MultiSliver(
       children: [
+        // The planned changes come before the first card. A grid has no room between two cards, so all the
+        // changes come before it.
+        SliverPadding(
+          padding: EdgeInsetsDirectional.symmetric(horizontal: sidePadding),
+          sliver: SliverToBoxAdapter(
+            child: AnimatedExpanded(
+              expand: touchedBudgetIndex == null,
+              child: Column(
+                children: [
+                  for ((BudgetPeriod, BudgetPeriod) change in planned)
+                    changeLine(change.$1, change.$2),
+                  if (fullScreen)
+                    for (int index = 0; index < widget.amountLoaded; index++)
+                      changeLine(periods[index + 1], periods[index]),
+                ],
+              ),
+            ),
+          ),
+        ),
         getIsFullScreen(context) == false
             ? SliverPadding(
                 padding: EdgeInsetsDirectional.only(
@@ -802,9 +892,8 @@ class _PastBudgetContainerListState extends State<PastBudgetContainerList> {
                 sliver: SliverList(
                   delegate: SliverChildBuilderDelegate(
                     (BuildContext context, int index) {
-                      DateTime datePast = getDatePastToDetermineBudgetDate(
-                          index, widget.budget);
-                      return FadeIn(
+                      BudgetPeriod period = periods[index];
+                      Widget card = FadeIn(
                         duration: Duration(milliseconds: 400),
                         child: AnimatedContainer(
                           duration: Duration(milliseconds: 200),
@@ -835,17 +924,22 @@ class _PastBudgetContainerListState extends State<PastBudgetContainerList> {
                             child: AddTopAndBottomBorderIfIOS(
                               enabled: getPlatform() == PlatformOS.isIOS,
                               child: PastBudgetContainer(
-                                budget: widget.budget,
-                                smallBudgetContainer: true,
-                                showTodayForSmallBudget:
-                                    (index == 0 ? true : false),
-                                dateForRange: datePast,
+                                budget: widget.history.budget,
+                                period: period,
                                 backgroundColor: widget.backgroundColor,
-                                dateForRangeIndex: index,
                               ),
                             ),
                           ),
                         ),
+                      );
+                      return Column(
+                        children: [
+                          card,
+                          AnimatedExpanded(
+                            expand: touchedBudgetIndex == null,
+                            child: changeLine(periods[index + 1], period),
+                          ),
+                        ],
                       );
                     },
                     childCount: widget.amountLoaded, //snapshot.data?.length
@@ -866,8 +960,7 @@ class _PastBudgetContainerListState extends State<PastBudgetContainerList> {
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (BuildContext context, int index) {
-                      DateTime datePast = getDatePastToDetermineBudgetDate(
-                          index, widget.budget);
+                      BudgetPeriod period = periods[index];
                       return FadeIn(
                         duration: Duration(milliseconds: 400),
                         child: AnimatedOpacity(
@@ -894,13 +987,9 @@ class _PastBudgetContainerListState extends State<PastBudgetContainerList> {
                                         vertical: 13.0 / 2)
                                     : EdgeInsetsDirectional.only(bottom: 13.0),
                                 child: PastBudgetContainer(
-                                  budget: widget.budget,
-                                  smallBudgetContainer: true,
-                                  showTodayForSmallBudget:
-                                      (index == 0 ? true : false),
-                                  dateForRange: datePast,
+                                  budget: widget.history.budget,
+                                  period: period,
                                   backgroundColor: widget.backgroundColor,
-                                  dateForRangeIndex: index,
                                 ),
                               ),
                             ),
@@ -944,19 +1033,14 @@ class PastBudgetContainer extends StatelessWidget {
   PastBudgetContainer({
     Key? key,
     required this.budget,
-    this.smallBudgetContainer = false,
-    this.showTodayForSmallBudget = true,
-    this.dateForRange,
+    required this.period,
     required this.backgroundColor,
-    required this.dateForRangeIndex,
   }) : super(key: key);
 
+  // The budget's row. The card shows the values of the period.
   final Budget budget;
-  final bool smallBudgetContainer;
-  final bool showTodayForSmallBudget;
-  final DateTime? dateForRange;
+  final BudgetPeriod period;
   final Color backgroundColor;
-  final int dateForRangeIndex;
 
   @override
   Widget build(BuildContext context) {
@@ -966,10 +1050,10 @@ class PastBudgetContainer extends StatelessWidget {
     Color progressBackgroundColor =
         Theme.of(context).colorScheme.secondaryContainer;
     Color progressOverageColor = Theme.of(context).colorScheme.tertiary;
+    Budget budget = period.values;
     double budgetAmount = budget.amount;
-    DateTime dateForRangeLocal =
-        dateForRange == null ? DateTime.now() : dateForRange!;
-    DateTimeRange budgetRange = getBudgetDate(budget, dateForRangeLocal);
+    DateTimeRange budgetRange = period.range;
+    bool isCurrent = period.contains(DateTime.now());
     var widget = StreamBuilder<List<CategoryWithTotal>>(
       stream: database.watchTotalSpentInEachCategoryInTimeRangeFromCategories(
         allWallets: Provider.of<AllWallets>(context),
@@ -1014,11 +1098,9 @@ class PastBudgetContainer extends StatelessWidget {
                           children: [
                             Flexible(
                               child: TextFont(
-                                text: getPercentBetweenDates(
-                                            budgetRange, DateTime.now()) <=
-                                        100
+                                text: isCurrent
                                     ? "current-period".tr()
-                                    : getWordedDateShortMore(budgetRange.start),
+                                    : budgetPeriodCardTitle(period),
                                 fontSize: 20,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -1040,12 +1122,11 @@ class PastBudgetContainer extends StatelessWidget {
                         ),
                         SizedBox(height: 2),
                         budgetAmount - totalSpent >= 0
-                            ? Row(
+                            // The limit moves under the amount when both
+                            // don't fit on one line.
+                            ? Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.end,
                                 children: [
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
                                       Container(
                                         child: CountNumber(
                                           count: appStateSettings[
@@ -1091,12 +1172,10 @@ class PastBudgetContainer extends StatelessWidget {
                                           ),
                                         ),
                                       ),
-                                    ],
-                                  ),
                                 ],
                               )
-                            : Row(
-                                crossAxisAlignment: CrossAxisAlignment.end,
+                            : Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.end,
                                 children: [
                                   Container(
                                     child: CountNumber(
@@ -1123,10 +1202,9 @@ class PastBudgetContainer extends StatelessWidget {
                                       },
                                     ),
                                   ),
-                                  Flexible(
-                                    child: Container(
+                                  Container(
                                       padding: const EdgeInsetsDirectional.only(
-                                          bottom: 0),
+                                          bottom: 0.5),
                                       child: TextFont(
                                         text: getBudgetOverSpentText(
                                                 budget.income) +
@@ -1138,7 +1216,6 @@ class PastBudgetContainer extends StatelessWidget {
                                         fontSize: 12,
                                         textAlign: TextAlign.start,
                                       ),
-                                    ),
                                   ),
                                 ],
                               ),
@@ -1218,7 +1295,8 @@ class PastBudgetContainer extends StatelessWidget {
               pushRoute(
                 context,
                 AddBudgetPage(
-                  budget: budget,
+                  budget: this.budget,
+                  pastPeriodDay: isCurrent ? null : budgetRange.start,
                   routesToPopAfterDelete: RoutesToPopAfterDelete.All,
                 ),
               );
@@ -1238,8 +1316,7 @@ class PastBudgetContainer extends StatelessWidget {
         },
         openPage: BudgetPage(
           budgetPk: budget.budgetPk,
-          dateForRange: dateForRangeLocal,
-          dateForRangeIndex: dateForRangeIndex,
+          dateForRange: isCurrent ? DateTime.now() : budgetRange.start,
           openedFromHistory: true,
         ),
       ),

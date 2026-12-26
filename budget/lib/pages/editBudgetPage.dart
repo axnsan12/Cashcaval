@@ -2,6 +2,8 @@ import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addBudgetPage.dart';
+import 'package:budget/struct/budgetHistory.dart';
+import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
@@ -203,8 +205,11 @@ class _EditBudgetPageState extends State<EditBudgetPage> {
                   },
                   itemBuilder: (context, index) {
                     Budget budget = snapshot.data![index];
-                    DateTimeRange budgetRange =
-                        getBudgetDate(budget, DateTime.now());
+                    BudgetPeriod period =
+                        budgetHistoryOf(context, budget).current();
+                    // The values of the current period, for the row's texts.
+                    Budget values = period.values;
+                    DateTimeRange budgetRange = period.range;
                     Color accentColor = dynamicPastel(
                         context,
                         HexColor(budget.colour,
@@ -264,10 +269,10 @@ class _EditBudgetPageState extends State<EditBudgetPage> {
                                   TextFont(
                                     text: convertToMoney(
                                         Provider.of<AllWallets>(context),
-                                        budget.amount,
+                                        values.amount,
                                         currencyKey:
                                             Provider.of<AllWallets>(context)
-                                                .indexedByPk[budget.walletFk]
+                                                .indexedByPk[values.walletFk]
                                                 ?.currency),
                                     fontWeight: FontWeight.bold,
                                     fontSize: 18,
@@ -277,21 +282,21 @@ class _EditBudgetPageState extends State<EditBudgetPage> {
                                     fontWeight: FontWeight.bold,
                                     fontSize: 16,
                                   ),
-                                  // budget.reoccurrence!.index != 0
+                                  // values.reoccurrence!.index != 0
                                   //     ? TextFont(
-                                  //         text: budget.periodLength.toString() + " ",
+                                  //         text: values.periodLength.toString() + " ",
                                   //         fontWeight: FontWeight.bold,
                                   //         fontSize: 16,
                                   //       )
                                   //     : SizedBox(),
                                   TextFont(
-                                    text: budget.periodLength == 1
-                                        ? nameRecurrence[budget.reoccurrence]
+                                    text: values.periodLength == 1
+                                        ? nameRecurrence[values.reoccurrence]
                                             .toString()
                                             .toLowerCase()
                                             .tr()
                                             .toLowerCase()
-                                        : namesRecurrence[budget.reoccurrence]
+                                        : namesRecurrence[values.reoccurrence]
                                             .toString()
                                             .toLowerCase()
                                             .tr()
@@ -311,10 +316,10 @@ class _EditBudgetPageState extends State<EditBudgetPage> {
                               budget.sharedKey == null &&
                                       !budget.addedTransactionsOnly
                                   ? TextFont(
-                                      text: budget.categoryFks == null ||
-                                              budget.categoryFks!.length == 0
+                                      text: values.categoryFks == null ||
+                                              values.categoryFks!.length == 0
                                           ? "all-categories-budget".tr()
-                                          : budget.categoryFks!.length
+                                          : values.categoryFks!.length
                                                   .toString() +
                                               " " +
                                               "category-budget".tr(),

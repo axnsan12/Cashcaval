@@ -57,7 +57,8 @@ class HomePageLineGraph extends StatelessWidget {
                         key: ValueKey(budget.budgetPk),
                         budget: budget,
                         dateForRange: DateTime.now(),
-                        budgetRange: getBudgetDate(budget, DateTime.now()),
+                        budgetRange:
+                            budgetHistoryOf(context, budget).current().range,
                         isPastBudget: false,
                         selectedCategory: null,
                         showPastSpending: false,
