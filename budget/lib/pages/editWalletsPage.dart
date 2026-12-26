@@ -3,6 +3,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/pages/external/unlinkSheets.dart';
+import 'package:budget/struct/accountMerge.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
@@ -488,23 +489,12 @@ void mergeWalletPopup(
         popRoute(context);
       }
       openLoadingPopupTryCatch(() async {
-        await database.moveWalletTransactions(
-          Provider.of<AllWallets>(context, listen: false),
-          walletOriginal.walletPk,
-          selectedWalletResult.walletPk,
-        );
-        // Cashcaval: the external account follows the transactions to the target.
-        await database.externalAccountsDao.moveAccountsToWallet(
-          walletOriginal.walletPk,
-          selectedWalletResult.walletPk,
+        await mergeAccounts(
+          database,
+          from: walletOriginal,
+          to: selectedWalletResult,
           keepMoved: keepMoved,
         );
-        if (walletOriginal.walletPk == "0") {
-          await database.convertToPrimaryWallet(selectedWalletResult);
-        } else {
-          await database.deleteWallet(
-              walletOriginal.walletPk, walletOriginal.order);
-        }
 
         openSnackbar(
           SnackbarMessage(

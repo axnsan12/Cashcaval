@@ -1,0 +1,147 @@
+import 'dart:convert';
+
+import 'package:budget/database/tables.dart';
+import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
+import 'package:budget/struct/currencyFunctions.dart' show amountRatioFromToCurrency;
+import 'package:budget/struct/settings.dart';
+import 'package:drift/drift.dart';
+
+// Merging an account into another, with everything that names it.
+
+// Moves the transactions of `from` to `to`, and all that names `from`, then deletes it. Of two linked external
+// accounts, the one of `from` stays with `keepMoved`. When `from` is the main account, `to` takes its place and its
+// key "0".
+Future<void> mergeAccounts(
+  FinanceDatabase db, {
+  required TransactionWallet from,
+  required TransactionWallet to,
+  bool keepMoved = false,
+}) async {
+  List<TransactionWallet> wallets = await db.select(db.wallets).get();
+  await db.moveWalletTransactions(
+    AllWallets(list: wallets, indexedByPk: {for (TransactionWallet w in wallets) w.walletPk: w}),
+    from.walletPk,
+    to.walletPk,
+  );
+  await db.externalAccountsDao
+      .moveAccountsToWallet(from.walletPk, to.walletPk, keepMoved: keepMoved);
+  await moveAccountReferences(db, from.walletPk, to.walletPk);
+  if (from.walletPk == "0") {
+    // Read again, because the references changed it.
+    await db.convertToPrimaryWallet(await db.getWalletInstance(to.walletPk));
+  } else {
+    await db.deleteWallet(from.walletPk, from.order);
+  }
+}
+
+// The places on the home page that count the money of the accounts picked for them.
+const Set<HomePageWidgetDisplay> _countsMoney = {
+  HomePageWidgetDisplay.NetWorth,
+  HomePageWidgetDisplay.AllSpendingSummary,
+  HomePageWidgetDisplay.PieChart,
+  HomePageWidgetDisplay.StackedBarGraph,
+  HomePageWidgetDisplay.LineGraph,
+};
+
+// Moves what names the account `from`, besides its transactions and its external account, to `to`. Both still
+// exist. Whatever counted the money of `from` counts the money of `to` afterwards, so nothing drops out of a total.
+Future<void> moveAccountReferences(FinanceDatabase db, String from, String to) =>
+    db.transaction(() async {
+      List<TransactionWallet> wallets = await (db.select(db.wallets)
+            ..orderBy([(w) => OrderingTerm.asc(w.order)]))
+          .get();
+      TransactionWallet source = wallets.firstWhere((w) => w.walletPk == from);
+      TransactionWallet target = wallets.firstWhere((w) => w.walletPk == to);
+      AmountMove move = AmountMove.of(wallets, source, target);
+
+      List<HomePageWidgetDisplay> shown = target.homePageWidgetDisplay ?? [];
+      List<HomePageWidgetDisplay> added = [
+        for (HomePageWidgetDisplay place in source.homePageWidgetDisplay ?? [])
+          if (_countsMoney.contains(place) && !shown.contains(place)) place
+      ];
+      if (added.isNotEmpty) {
+        await db.createOrUpdateWallet(
+            target.copyWith(homePageWidgetDisplay: Value([...shown, ...added])));
+      }
+
+      Map<String, bool> absoluteLimits = {};
+      for (Budget budget in await db.select(db.budgets).get()) {
+        absoluteLimits[budget.budgetPk] = budget.isAbsoluteSpendingLimit;
+        Budget moved = budgetWithMergedAccount(budget, from, to, move);
+        if (moved != budget) await db.createOrUpdateBudget(moved, updateSharedEntry: false);
+      }
+      for (CategoryBudgetLimit limit in await (db.select(db.categoryBudgetLimits)
+            ..where((l) => l.walletFk.equals(from)))
+          .get()) {
+        await db.createOrUpdateCategoryLimit(limit.copyWith(
+          walletFk: move.walletPk,
+          // A limit in percent has no currency.
+          amount: absoluteLimits[limit.budgetFk] == true ? move.convert(limit.amount) : null,
+        ));
+      }
+      for (Objective objective in await (db.select(db.objectives)
+            ..where((o) => o.walletFk.equals(from)))
+          .get()) {
+        await db.createOrUpdateObjective(objective.copyWith(
+            walletFk: move.walletPk, amount: move.convert(objective.amount)));
+      }
+      await _moveTemplates(db, from, to);
+      if (appStateSettings["pendingReimbursementsWalletPk"] == from) {
+        await updateSettings("pendingReimbursementsWalletPk", to, updateGlobalState: false);
+      }
+    });
+
+// Where an amount goes that is in the currency of a merged account: to an account in the same currency, or else to
+// the target of the merge, converted at today's rate as the transactions are.
+class AmountMove {
+  const AmountMove(this.walletPk, this.convert);
+
+  factory AmountMove.of(
+      List<TransactionWallet> wallets, TransactionWallet from, TransactionWallet to) {
+    if (from.currency == to.currency) return AmountMove(to.walletPk, _unchanged);
+    Iterable<TransactionWallet> sameCurrency =
+        wallets.where((w) => w.walletPk != from.walletPk && w.currency == from.currency);
+    TransactionWallet? other =
+        sameCurrency.where((w) => !w.archived).firstOrNull ?? sameCurrency.firstOrNull;
+    if (other != null) return AmountMove(other.walletPk, _unchanged);
+    double ratio = amountRatioFromToCurrency(from.currency ?? "usd", to.currency ?? "usd") ?? 1;
+    return AmountMove(to.walletPk, (amount) => roundToDecimals(amount * ratio, to.decimals));
+  }
+
+  static double _unchanged(double amount) => amount;
+
+  final String walletPk;
+  final double Function(double amount) convert;
+}
+
+// Returns `budget` after the account `from` was merged into `to`: it counts `to` in place of `from`, and its amount
+// is where `move` says when it was in the currency of `from`.
+Budget budgetWithMergedAccount(Budget budget, String from, String to, AmountMove move) {
+  List<String>? counted = budget.walletFks;
+  if (counted != null && counted.contains(from)) {
+    counted = {for (String pk in counted) pk == from ? to : pk}.toList();
+  }
+  bool ownCurrency = budget.walletFk == from;
+  return budget.copyWith(
+    walletFks: Value(counted),
+    walletFk: ownCurrency ? move.walletPk : null,
+    amount: ownCurrency ? move.convert(budget.amount) : null,
+  );
+}
+
+// Moves the account of the notification templates that come from Cashew's configurations, and of these.
+Future<void> _moveTemplates(FinanceDatabase db, String from, String to) async {
+  Value<DateTime> now = Value(DateTime.now());
+  for (ExternalParseTemplate template in await db.externalAccountsDao.notificationTemplates()) {
+    Object? definition = jsonDecode(template.definition);
+    if (definition is! Map || definition["walletFk"] != from) continue;
+    await (db.update(db.externalParseTemplates)
+          ..where((t) => t.externalParseTemplatePk.equals(template.externalParseTemplatePk)))
+        .write(ExternalParseTemplatesCompanion(
+      definition: Value(jsonEncode({...definition, "walletFk": to})),
+      dateTimeModified: now,
+    ));
+  }
+  await (db.update(db.scannerTemplates)..where((t) => t.walletFk.equals(from)))
+      .write(ScannerTemplatesCompanion(walletFk: Value(to), dateTimeModified: now));
+}

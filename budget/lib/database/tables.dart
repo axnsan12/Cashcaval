@@ -10,6 +10,7 @@ import 'package:budget/database/externalTables.dart';
 import 'package:budget/database/rowVersions.dart';
 import 'package:budget/database/placeholderTransaction.dart';
 import 'package:budget/database/searchFunctions.dart';
+import 'package:budget/struct/accountMerge.dart';
 import 'package:budget/struct/categoryMerge.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
@@ -6137,6 +6138,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     await database.transferTransactionsOnly(sourceWallet.walletPk, "0");
     // Cashcaval: the external account follows the transactions.
     await externalAccountsDao.moveAccountsToWallet(sourceWallet.walletPk, "0");
+    // Cashcaval: so do the budgets, goals and settings that name the account.
+    await moveAccountReferences(this, sourceWallet.walletPk, "0");
     // Delete the duplicate, the old
     await database.deleteWallet(sourceWallet.walletPk, sourceWallet.order);
     await database.fixOrderWallets();
