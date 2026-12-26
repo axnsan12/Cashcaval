@@ -24,6 +24,21 @@ const int transferPairDays = 3;
 const int markPaidDays = 7;
 const int markPaidWordDays = 3;
 const int refundDays = 90;
+// How many days after its payment a refund that cancels it out may come (cancelledPairs.dart).
+const int pairDays = 3;
+const int pairPass = 8;
+const double pairSimilarity = 0.5;
+// The kind hints of rows that are no purchase and no refund of one.
+const Set<String> _notCancellable = {
+  "transfer",
+  "atm",
+  "exchange",
+  "topup",
+  "interest",
+  "tax",
+  "cashback",
+  "settleUp",
+};
 // The automatic rule's gap window and margin.
 const int autoLinkEarliestGap = -3;
 const int autoLinkLatestGap = 2;
@@ -63,6 +78,7 @@ class MatchExternal {
     this.groupRef,
     this.kindHint,
     this.rejected = const {},
+    this.suggestOnly = false,
   });
   final String pk;
   final DateTime eventDate;
@@ -78,6 +94,9 @@ class MatchExternal {
   final String? kindHint;
   // Entry keys the user turned down for this external transaction.
   final Set<String> rejected;
+  // Whether the engine may only propose: the row was half of a pair that no longer holds, and the user
+  // decides what becomes of it.
+  final bool suggestOnly;
 
   String get text => [displayName, counterparty, note].whereType<String>().join(" ");
 
@@ -161,6 +180,14 @@ class MatchPastDebit {
   final String entryKey;
 }
 
+// A payment that the user's decision links to a transaction which it can let go of, for the pairs of a
+// payment and its refund.
+class MatchLinkedPayment {
+  const MatchLinkedPayment(this.payment, this.entryKey);
+  final MatchExternal payment;
+  final String entryKey;
+}
+
 // An earlier result of the engine, for pass 0.
 class MatchPrevious {
   const MatchPrevious({required this.kind, this.entryKey});
@@ -177,6 +204,8 @@ class MatchInput {
     this.dues = const [],
     this.otherExternals = const [],
     this.pastDebits = const [],
+    this.linkedPayments = const [],
+    this.pairableEntries = const {},
     this.previous = const {},
     this.splitsEnabled = true,
     this.refundsEnabled = true,
@@ -191,6 +220,10 @@ class MatchInput {
   final List<MatchDue> dues;
   final List<MatchOtherExternal> otherExternals;
   final List<MatchPastDebit> pastDebits;
+  // For the pairs of a payment and its refund: the payments that a decision links, and the entries which
+  // an automatically linked payment can let go of.
+  final List<MatchLinkedPayment> linkedPayments;
+  final Set<String> pairableEntries;
   final Map<String, MatchPrevious> previous;
   final bool splitsEnabled;
   final bool refundsEnabled;
@@ -212,7 +245,7 @@ class MatchReason {
   final bool namesEqual;
   // Bank amount minus Cashcaval amount, when they differ.
   final double? amountDifference;
-  // The other account's external transaction of a transfer suggestion.
+  // The other account's external transaction of a transfer suggestion, or the other half of a pair.
   final String? otherExternal;
   // The wallet of an other-account suggestion.
   final String? walletPk;
@@ -339,6 +372,12 @@ bool _sameMerchant(MatchExternal a, MatchExternal b) {
   return (a.merchantKey ?? "").isNotEmpty && a.merchantKey == b.merchantKey;
 }
 
+double _merchantSimilarity(MatchExternal a, MatchExternal b) =>
+    textSimilarity(a.merchantKey ?? a.counterparty ?? "", b.merchantKey ?? b.counterparty ?? "");
+
+// Returns how `rejected` names an external transaction that isn't the other half of a pair.
+String pairRejectionKey(String externalTransactionPk) => "x:" + externalTransactionPk;
+
 bool _sameName(MatchEntry a, MatchEntry b) =>
     a.name.trim().toLowerCase() == b.name.trim().toLowerCase();
 
@@ -373,8 +412,8 @@ class _Engine {
     return _Pair(x, e, gap, similarity, namesEqual, x.amount! - e.total);
   }
 
-  List<_Pair> exactPairs(int days, {Iterable<MatchEntry>? entries}) => [
-        for (MatchExternal x in externals)
+  List<_Pair> exactPairs(int days, {Iterable<MatchEntry>? entries, MatchExternal? of}) => [
+        for (MatchExternal x in of == null ? externals : [of])
           if (!done(x))
             for (MatchEntry e in entries ?? input.entries)
               if (pair(x, e) case _Pair p when equal(p.x.amount!, e.total) && p.gap.abs() <= days) p,
@@ -412,7 +451,7 @@ class _Engine {
   // Whether a pass-1 pair is linked without asking (§7.4.3). `pairs` are every pass-1 candidate
   // pair, before assignment, and `taken` the pairs that the pass chose.
   bool automatic(_Pair p, List<_Pair> pairs, List<_Pair> taken) {
-    if (!input.account.autoLink || !linking) return false;
+    if (!input.account.autoLink || !linking || p.x.suggestOnly) return false;
     if (p.gap < autoLinkEarliestGap || p.gap > autoLinkLatestGap) return false;
     if (p.similarity < autoLinkSimilarity && !p.namesEqual) return false;
     double limit = p.cost + autoLinkMargin;
@@ -464,7 +503,7 @@ class _Engine {
 
     // Pass 0: earlier automatic links that still pass pass 1's test stay where they are.
     for (MatchExternal x in externals) {
-      if (done(x)) continue;
+      if (done(x) || x.suggestOnly) continue;
       MatchPrevious? previous = input.previous[x.pk];
       if (previous?.kind != ExternalMatchKind.autoLinked || previous?.entryKey == null) continue;
       MatchEntry? e = entriesByKey[previous!.entryKey!];
@@ -473,6 +512,8 @@ class _Engine {
       usedEntries.add(e.key);
       record(p, ExternalMatchKind.autoLinked, 1);
     }
+
+    pairs();
 
     // Pass 1: exact amount, near.
     List<_Pair> near = exactPairs(exactNearDays);
@@ -522,6 +563,81 @@ class _Engine {
     }
 
     transferPass();
+  }
+
+  // Before pass 1: a payment and the refund that cancels it out, on the same day or up to `pairDays` later,
+  // so that a cancelled payment takes no transaction of another purchase. The refund names the payment, and
+  // an open payment names the refund. A linked payment keeps its link until the user decides. A refund that
+  // Cashcaval has a transaction for is left to pass 1.
+  void pairs() {
+    List<(MatchExternal, String?)> payments = [
+      for (MatchExternal x in externals)
+        if (_cancellable(x) && x.amount! < 0)
+          if (!done(x))
+            (x, null)
+          else if (results[x.pk] case MatchOutcome link
+              when link.kind == ExternalMatchKind.autoLinked &&
+                  input.pairableEntries.contains(link.entryKey))
+            (x, link.entryKey),
+      for (MatchLinkedPayment p in input.linkedPayments)
+        if (_cancellable(p.payment) && p.payment.amount! < 0) (p.payment, p.entryKey),
+    ];
+    if (payments.isEmpty) return;
+    Set<String> used = {};
+    for (MatchExternal refund in externals) {
+      if (done(refund) || !_cancellable(refund) || refund.amount! < 0) continue;
+      if (exactPairs(exactNearDays, of: refund).isNotEmpty) continue;
+      (MatchExternal, String?)? best;
+      for ((MatchExternal, String?) p in payments) {
+        if (used.contains(p.$1.pk) || !_cancels(p.$1, refund)) continue;
+        if (best == null || _comparePayments(p, best, refund) < 0) best = p;
+      }
+      if (best == null) continue;
+      MatchExternal payment = best.$1;
+      used.add(payment.pk);
+      MatchOutcome outcome(String other, String? entryKey) => MatchOutcome(
+            kind: ExternalMatchKind.pairSuggested,
+            entryKey: entryKey,
+            pass: pairPass,
+            reason: MatchReason(
+              gap: dayGap(payment.eventDate, refund.eventDate),
+              similarity: _merchantSimilarity(payment, refund),
+              namesEqual: _sameMerchant(payment, refund),
+              otherExternal: other,
+            ).encode(),
+          );
+      results[refund.pk] = outcome(payment.pk, best.$2);
+      if (best.$2 == null) results[payment.pk] = outcome(refund.pk, null);
+    }
+  }
+
+  bool _cancellable(MatchExternal x) =>
+      (x.amount ?? 0) != 0 && !x.fromPerson && !_notCancellable.contains(x.kindHint);
+
+  bool _cancels(MatchExternal payment, MatchExternal refund) {
+    int gap = dayGap(payment.eventDate, refund.eventDate);
+    if (gap < 0 || gap > pairDays || !equal(refund.amount!, -payment.amount!)) return false;
+    if (payment.timeKnown && refund.timeKnown && refund.eventDate.isBefore(payment.eventDate)) {
+      return false;
+    }
+    if (refund.rejected.contains(pairRejectionKey(payment.pk)) ||
+        payment.rejected.contains(pairRejectionKey(refund.pk))) {
+      return false;
+    }
+    return _sameMerchant(payment, refund) || _merchantSimilarity(payment, refund) >= pairSimilarity;
+  }
+
+  // Orders the payments that a refund can cancel out: an open one before a linked one, then the nearest.
+  int _comparePayments((MatchExternal, String?) a, (MatchExternal, String?) b, MatchExternal refund) {
+    if ((a.$2 == null) != (b.$2 == null)) return a.$2 == null ? -1 : 1;
+    int byDay = dayGap(a.$1.eventDate, refund.eventDate)
+        .compareTo(dayGap(b.$1.eventDate, refund.eventDate));
+    if (byDay != 0) return byDay;
+    if (a.$1.timeKnown && b.$1.timeKnown) {
+      int byTime = b.$1.eventDate.compareTo(a.$1.eventDate);
+      if (byTime != 0) return byTime;
+    }
+    return a.$1.pk.compareTo(b.$1.pk);
   }
 
   DateTime bookingDay(MatchExternal x) {
@@ -720,7 +836,7 @@ class _Engine {
     // Costs are stored with four decimals.
     double ahead = (rival?.cost ?? 0) - p.cost;
     switch (rival?.kind) {
-      case ExternalMatchKind.autoLinked:
+      case ExternalMatchKind.autoLinked || ExternalMatchKind.pairSuggested:
         return false;
       case ExternalMatchKind.suggested:
         // The exact amount within 4 days says more than a close one, unless only the pending entry has the

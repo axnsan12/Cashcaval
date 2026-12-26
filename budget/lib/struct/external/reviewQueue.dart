@@ -4,6 +4,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart'
     show CashcavalEntryRef, ResolvedEntry, entryRefOf, resolveEntries, resolvedTransaction;
 import 'package:budget/struct/exchangeRateHistory.dart' show StatementAmounts;
+import 'package:budget/struct/external/cancelledPairs.dart' show cancelOut;
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
@@ -65,20 +66,28 @@ class SuggestionCard {
     this.entries = const [],
     this.otherExternal,
     this.implausibleRate = false,
+    this.removesEntry = false,
   });
   final ExternalMatchKind kind;
-  // One row, or the rows of a group suggestion.
+  // One row, or the rows of a group suggestion. For a payment and the refund that cancels it out, the
+  // payment and the refund, or the refund alone when a transaction is linked to the payment.
   final List<ReviewRow> rows;
   // The proposed entry: one to one, group, other account, mark paid, refund.
   final ReviewEntry? entry;
   // The parts of a split suggestion.
   final List<ReviewEntry> entries;
-  // The other account's row of a transfer suggestion.
+  // The other account's row of a transfer suggestion, or the linked payment that a refund cancels out.
   final ExternalTransaction? otherExternal;
   // The bank's rate is more than 10 % from the day's, so Cashcaval won't store it.
   final bool implausibleRate;
+  // Whether linking a pair deletes `entry`, because Cashcaval made it from the payment.
+  final bool removesEntry;
 
   ReviewRow get row => rows.first;
+
+  // The payment and the refund of a pair suggestion.
+  ExternalTransaction get payment => otherExternal ?? rows.first.x;
+  ExternalTransaction get refund => rows.last.x;
 }
 
 // A conflict of one external transaction.
@@ -300,6 +309,43 @@ Map<String, List<ReviewEntry>> _possibleDuplicates(
   return found;
 }
 
+// Returns the card of each payment and refund that the engine proposes as a pair, by the keys of both. Leaves
+// out those that changed since the engine ran.
+Map<String, SuggestionCard> _pairCards(AccountLinkState state, List<ExternalTransaction> current,
+    double unit, _Entries entries, ReviewRow Function(ExternalTransaction x) rowOf) {
+  ExternalMatch? proposalOf(String pk) {
+    ExternalMatch? m = state.matches[pk];
+    return m?.kind == ExternalMatchKind.pairSuggested && !decisionSettles(state.decisions[pk])
+        ? m
+        : null;
+  }
+
+  Map<String, SuggestionCard> cards = {};
+  Set<String> covered = {for (ExternalTransaction x in current) x.externalTransactionPk};
+  for (ExternalTransaction refund in current) {
+    ExternalMatch? m = proposalOf(refund.externalTransactionPk);
+    ExternalTransaction? payment = state.transactions[MatchReason.decode(m?.reason).otherExternal];
+    if (m == null || (refund.amount ?? 0) <= 0 || payment == null) continue;
+    String paymentPk = payment.externalTransactionPk;
+    if (!covered.contains(paymentPk) || !cancelOut(payment, refund, unit)) continue;
+    EffectiveLink? link = state.links[paymentPk];
+    ReviewEntry? entry = entries.of(link?.ref);
+    // An open payment has a proposal of its own. A linked one is still linked to what the engine saw.
+    bool holds = link == null
+        ? proposalOf(paymentPk) != null
+        : entry != null && m.entryRef != null && entry.key == entryKey(m.entryRef!);
+    if (!holds) continue;
+    cards[refund.externalTransactionPk] = cards[paymentPk] = SuggestionCard(
+      kind: ExternalMatchKind.pairSuggested,
+      rows: [if (link == null) rowOf(payment), rowOf(refund)],
+      entry: entry,
+      otherExternal: link == null ? null : payment,
+      removesEntry: link?.origin == LinkOrigin.created,
+    );
+  }
+  return cards;
+}
+
 // Returns the other accounts' external transactions that the transfer suggestions name, by key.
 Future<Map<String, ExternalTransaction>> _transferLegsOf(
     FinanceDatabase db, AccountLinkState state) async {
@@ -372,6 +418,7 @@ Future<ReviewQueue> _queueOf(
   DateTime? matchedSince,
   SlateStretch? stretch,
 }) async {
+  state = state.withPairsWithin(covers);
   Map<String, TransactionWallet> wallets = {
     for (TransactionWallet w in await db.select(db.wallets).get()) w.walletPk: w,
   };
@@ -416,6 +463,13 @@ Future<ReviewQueue> _queueOf(
 
   Map<String, List<ReviewEntry>> duplicates =
       _possibleDuplicates(state, current, unit, entries);
+  Map<String, SuggestionCard> pairCards = _pairCards(state, current, unit, entries, rowOf);
+
+  // Whether a payment that its refund cancels out, or that refund, is missing on the statements that list the
+  // other one. When they list neither, the bank released the payment and never booked it.
+  bool aloneMissing(String pk, String other) =>
+      state.posting[pk]?.state == PostingState.notConfirmed &&
+      confirmedByCompleteSource(state.transactions[other]!);
 
   // Conflicts first: a row with one leaves Suggested and Unmatched.
   List<ConflictCard> conflicts = [];
@@ -437,7 +491,13 @@ Future<ReviewQueue> _queueOf(
         !state.existingKeys.contains(entryKey(d.entryRef!))) {
       raise(ConflictCard(kind: ExternalConflict.entryDeleted, row: row));
     }
-    if (ignored) continue;
+    if (ignored) {
+      String? other = state.pairs[row.pk];
+      if (other != null && aloneMissing(row.pk, other)) {
+        raise(ConflictCard(kind: ExternalConflict.notConfirmed, row: row));
+      }
+      continue;
+    }
     ReviewEntry? linked = entries.of(row.link?.ref);
     // Amounts differ.
     if (linked != null &&
@@ -448,7 +508,14 @@ Future<ReviewQueue> _queueOf(
       raise(ConflictCard(kind: ExternalConflict.amountsDiffer, row: row, entry: linked));
     }
     // Not confirmed by the bank, or not on the statements.
-    if (row.posting.state == PostingState.notConfirmed) {
+    SuggestionCard? pair = pairCards[row.pk];
+    bool released = pair != null &&
+        !aloneMissing(
+            row.pk,
+            row.pk == pair.payment.externalTransactionPk
+                ? pair.refund.externalTransactionPk
+                : pair.payment.externalTransactionPk);
+    if (row.posting.state == PostingState.notConfirmed && !released) {
       raise(ConflictCard(kind: ExternalConflict.notConfirmed, row: row, entry: linked));
     }
     if (x.sourcesDisagree) {
@@ -488,6 +555,15 @@ Future<ReviewQueue> _queueOf(
     ExternalMatch? m = row.match;
     if (m == null || !m.kind.isSuggestion) {
       unmatched.add(row);
+      continue;
+    }
+    if (m.kind == ExternalMatchKind.pairSuggested) {
+      SuggestionCard? card = pairCards[row.pk];
+      if (card == null || card.rows.any((r) => inConflict.contains(r.pk))) {
+        unmatched.add(row);
+      } else if (row.pk == card.row.pk) {
+        suggested.add(card);
+      }
       continue;
     }
     if (m.kind == ExternalMatchKind.groupSuggested && m.groupId != null) {

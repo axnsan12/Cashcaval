@@ -8,6 +8,7 @@ import 'package:budget/pages/external/externalAccountCards.dart'
     show ExternalButtonRow;
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
+import 'package:budget/pages/external/pairActions.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart' show ExternalRowSuggestion;
 import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/pages/external/typedTransactionSheet.dart' show openEditTypedTransaction;
@@ -18,8 +19,9 @@ import 'package:budget/pages/renameRules/renameRuleLabels.dart';
 import 'package:budget/struct/compositeTransactions.dart'
     show CashcavalEntryRef, ResolvedEntry, itemsOf, resolveEntry;
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/external/cancelledPairs.dart';
 import 'package:budget/struct/external/decisions.dart';
-import 'package:budget/struct/external/linkState.dart' show pendingAtBank, typedOnly;
+import 'package:budget/struct/external/linkState.dart' show loadLinkState, pendingAtBank, typedOnly;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason;
 import 'package:budget/struct/external/reviewQueue.dart' show ReviewEntry;
@@ -198,7 +200,6 @@ class _ExternalTransactionDetailState
                         statementImport:
                             snapshot.data?.$2[row.externalImportFk],
                       ),
-                    ExternalSectionHeader(title: "external-transaction-in-cashcaval".tr()),
                     ExternalInCashcavalSection(
                       transaction: widget.transaction,
                       account: details.account!,
@@ -672,6 +673,7 @@ class _InCashcaval {
     this.implausibleRate = false,
     this.entryGone = false,
     this.fromPerson = false,
+    this.counterpart,
   });
 
   final ExternalMatchDecision? decision;
@@ -687,8 +689,12 @@ class _InCashcaval {
   // The decision names an entry that no longer exists.
   final bool entryGone;
   final bool fromPerson;
+  // The refund that cancels a payment out, or the payment that a refund cancels out.
+  final ExternalTransaction? counterpart;
 
-  bool get ignored => decision?.kind == ExternalDecisionKind.ignored;
+  // A pair that no longer holds ignores nothing.
+  bool get ignored =>
+      decision?.kind == ExternalDecisionKind.ignored && !namesCounterpart(decision);
 }
 
 Future<_InCashcaval> _loadInCashcaval(FinanceDatabase db, ExternalTransaction x) async {
@@ -711,6 +717,7 @@ Future<_InCashcaval> _loadInCashcaval(FinanceDatabase db, ExternalTransaction x)
           decision.kind == ExternalDecisionKind.created);
   if (link == null) {
     return _InCashcaval(
+      counterpart: await counterpartOf(db, pk),
       decision: decision,
       match: match,
       entryGone: named && await resolveEntry(db, decision.entryRef!) == null,
@@ -742,7 +749,8 @@ Future<_InCashcaval> _loadInCashcaval(FinanceDatabase db, ExternalTransaction x)
 
 // The In Cashcaval section of the detail (EA-23): the linked entry, a transaction row or a composite's
 // header with its items, and how it was linked, with Change and Unlink. A row without a link offers
-// the actions of the review queue; an ignored row offers Stop Ignoring.
+// the actions of the review queue; an ignored row offers Stop Ignoring. For a payment and the refund that
+// cancels it out, the section is about the other half (CP-04).
 class ExternalInCashcavalSection extends StatefulWidget {
   const ExternalInCashcavalSection({
     required this.transaction,
@@ -822,11 +830,70 @@ class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection>
       stream: state,
       builder: (context, snapshot) {
         _InCashcaval? data = snapshot.data;
-        if (data == null) return SizedBox.shrink();
-        if (data.ignored) return ignoredSection(data);
-        if (data.link == null || data.entry == null) return unlinkedSection(data);
-        return linkedSection(data);
+        String title = data?.counterpart == null
+            ? "external-transaction-in-cashcaval"
+            : (x.amount ?? 0) < 0
+            ? "external-transaction-cancelled-out-by"
+            : "external-transaction-cancels-out";
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ExternalSectionHeader(title: title.tr()),
+            if (data != null) section(data),
+          ],
+        );
       },
+    );
+  }
+
+  Widget section(_InCashcaval data) {
+    if (data.counterpart != null) return pairSection(data, data.counterpart!);
+    if (data.ignored) return ignoredSection(data);
+    if (data.link == null || data.entry == null) return unlinkedSection(data);
+    return linkedSection(data);
+  }
+
+  Widget pairSection(_InCashcaval data, ExternalTransaction other) {
+    DateTime? when = data.decision?.dateTimeModified;
+    return Column(
+      key: const ValueKey("external-cancelled-pair"),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ExternalCard(
+          child: PairedRow(
+            key: const ValueKey("external-cancelled-pair-row"),
+            transaction: other,
+            account: account,
+            details: [externalDateText(other.eventDate, timeKnown: other.eventTimeKnown)],
+            onTap: () => pushRoute(
+              context,
+              ExternalTransactionPage(externalTransactionPk: other.externalTransactionPk),
+            ),
+          ),
+        ),
+        text(
+          when == null
+              ? "external-transaction-you-linked-pair-undated".tr()
+              : "external-transaction-you-linked-pair".tr(args: [externalDateText(when)]),
+        ),
+        buttons([
+          Button(
+            key: const ValueKey("external-cancelled-pair-unlink"),
+            label: "review-unlink".tr(),
+            expandedLayout: true,
+            disabled: busy,
+            color: getColor(context, "lightDarkAccentHeavyLight"),
+            textColor: getColor(context, "black"),
+            onTap: () => act(() async {
+              await unlinkPair(database, x.externalTransactionPk);
+              reviewSnackbar(
+                "review-unlinked".tr(),
+                description: externalTransactionName(other),
+              );
+            }),
+          ),
+        ]),
+      ],
     );
   }
 
@@ -977,7 +1044,16 @@ class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection>
   );
 }
 
-// The actions of the detail: Rename merchant, Ignore or Stop ignoring, and Delete.
+// What the menu of the detail offers.
+class _DetailMenu {
+  const _DetailMenu({required this.ignored, required this.inPair, required this.canBePaired});
+  final bool ignored;
+  final bool inPair;
+  final bool canBePaired;
+}
+
+// The actions of the detail: Rename merchant, linking a payment and its refund, Ignore or Stop ignoring, and
+// Delete.
 class _DetailActions extends StatefulWidget {
   const _DetailActions({required this.transaction, required this.account});
 
@@ -989,10 +1065,18 @@ class _DetailActions extends StatefulWidget {
 }
 
 class _DetailActionsState extends State<_DetailActions> {
-  late final Stream<ExternalMatchDecision?> decision = watchExternalLinks(
-    database,
-    () => database.externalAccountsDao.decisionOf(pk),
-  );
+  late final Stream<_DetailMenu> menu = watchExternalLinks(database, () => _loadMenu(pk));
+
+  Future<_DetailMenu> _loadMenu(String pk) async {
+    ExternalMatchDecision? decision = await database.externalAccountsDao.decisionOf(pk);
+    ExternalTransaction? x = await database.externalAccountsDao.getTransaction(pk);
+    return _DetailMenu(
+      ignored: decision?.kind == ExternalDecisionKind.ignored && !namesCounterpart(decision),
+      inPair: await counterpartOf(database, pk) != null,
+      canBePaired: x != null &&
+          await canBePaired(database, await loadLinkState(database, widget.account), x),
+    );
+  }
 
   String get pk => widget.transaction.externalTransactionPk;
 
@@ -1007,11 +1091,12 @@ class _DetailActionsState extends State<_DetailActions> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<ExternalMatchDecision?>(
-      stream: decision,
+    return StreamBuilder<_DetailMenu>(
+      stream: menu,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) return SizedBox.shrink();
-        bool ignored = snapshot.data?.kind == ExternalDecisionKind.ignored;
+        _DetailMenu? menu = snapshot.data;
+        if (menu == null) return SizedBox.shrink();
+        bool ignored = menu.ignored;
         return CustomPopupMenuButton(
           items: [
             // A name that only the user typed is no merchant's.
@@ -1025,18 +1110,32 @@ class _DetailActionsState extends State<_DetailActions> {
                 ),
                 action: () => renameMerchant(this.context, externalTransactionPk: pk),
               ),
-            DropdownItemMenu(
-              id: "ignore",
-              label: ignored ? "external-transaction-stop-ignoring".tr() : "review-ignore".tr(),
-              icon: ignored
-                  ? externalIcon(Icons.visibility_outlined, Icons.visibility_rounded)
-                  : externalIcon(Icons.visibility_off_outlined, Icons.visibility_off_rounded),
-              action: () => runReviewAction(
-                () => ignored
-                    ? unignoreExternal(database, pk)
-                    : reviewIgnore(this.context, widget.transaction, widget.account),
+            if (menu.canBePaired)
+              DropdownItemMenu(
+                id: "pair",
+                label: ((widget.transaction.amount ?? 0) < 0
+                        ? "review-action-pair-refund"
+                        : "review-action-pair-payment")
+                    .tr(),
+                icon: pairIcon(),
+                action: () => runReviewAction(
+                  () => reviewPickPair(this.context, widget.transaction, widget.account),
+                ),
               ),
-            ),
+            // Unlink takes a pair apart, and the row can be ignored after it.
+            if (!menu.inPair)
+              DropdownItemMenu(
+                id: "ignore",
+                label: ignored ? "external-transaction-stop-ignoring".tr() : "review-ignore".tr(),
+                icon: ignored
+                    ? externalIcon(Icons.visibility_outlined, Icons.visibility_rounded)
+                    : externalIcon(Icons.visibility_off_outlined, Icons.visibility_off_rounded),
+                action: () => runReviewAction(
+                  () => ignored
+                      ? unignoreExternal(database, pk)
+                      : reviewIgnore(this.context, widget.transaction, widget.account),
+                ),
+              ),
             DropdownItemMenu(
               id: "delete",
               label: "delete".tr(),

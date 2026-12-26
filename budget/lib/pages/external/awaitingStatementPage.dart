@@ -130,6 +130,12 @@ class _AwaitingList extends StatelessWidget {
                 label: externalCount("balance-less-not-posted", point.waiting.length),
                 value: externalAmountText(context, -point.leftOut, account: account),
               ),
+              if (point.halfPairs != 0)
+                BalanceValueRow(
+                  key: const ValueKey("balance-awaiting-refunded-later"),
+                  label: "balance-refunded-later".tr(),
+                  value: externalAmountText(context, point.halfPairs, account: account),
+                ),
               BalanceValueRow(
                 label: "balance-compared-closing".tr(),
                 value: balanceMoney(context, account, point.cashcaval) +

@@ -810,7 +810,8 @@ A list per external account, grouped by day like the transactions list:
   its app; void rows struck through. Neither a notification nor the user tells whether the bank booked the
   payment, so a payment that only they reported carries no status.
 - **Right side**: the amount, and the match state: ✓ Linked, ✓ Added, ? Suggested, • Unmatched,
-  ◷ Awaiting statement, ⚠ Conflict, – Ignored. Rows before the clean slate are faint and carry no state.
+  ◷ Awaiting statement, ⚠ Conflict, – Ignored, – Cancelled out ([cancelled-pairs.md](cancelled-pairs.md)). Rows
+  before the clean slate are faint and carry no state. Cancelled-out rows are as faint.
 - **Balances** stand among the rows as lines (EA-49, §5.11).
 - **Filters**: All, Balances while there are any, Pending while the bank lists any payment as pending, and one
   chip per source. Search by merchant or amount.
@@ -875,6 +876,7 @@ the row to another entry, adds it or ignores it. Kinds:
 | Transfer with the pending reimbursements account | "+60.00 from Tudor Sava, 'pizza friday' ↔ the transfer +60.00 from Pending reimbursements into Card on Dec 8" | Link |
 | Split (needs composite transactions, §9) | "−90.00 Pizzeria = 'Pizza' −30.00 + friends' share −60.00, a transfer to Pending reimbursements" | Combine: one composite with an expense item and a transfer item, whose paired leg stays in Pending reimbursements |
 | Refund or cashback (needs linked transactions, §9) | "+49.00 GadgetHub looks like a refund of −249.00 on Nov 20" | Add as refund (Add as cashback when the row's kind hint says cashback) |
+| Payment and refund that cancel each other out ([cancelled-pairs.md](cancelled-pairs.md)) | "−14.12 ZipRide and +14.12 ZipRide on Dec 3" | Link both. Neither needs a transaction |
 
 **Unmatched** (EA-25): external transactions with no candidate. One whose amount in the account's currency
 isn't known yet shows the amount that its source stated, "−€12.00", like everywhere else. Add, Split,
@@ -895,6 +897,7 @@ A tap on a row under Unmatched opens the row actions sheet, which offers:
   subtitle says which. Pending entries of the same direction are among them, with their due date
   ("Due Dec 28") and a light amount. When there are any, a line above the list says that linking one
   marks it paid.
+- Link to its refund…, or to its payment…: the other half of a pair ([cancelled-pairs.md](cancelled-pairs.md)).
 - Transfer to or from another account….
 - Split… (§9).
 - Add as refund, cashback or reimbursement… (§9), on a credit row: picks the purchase in the
@@ -1894,6 +1897,8 @@ class ExternalMatchDecisions extends Table {
   // merge and delete callbacks rewrite it (§9).
   TextColumn get entryRef =>
       text().map(const CashcavalEntryRefConverter()).nullable()();
+  // The other half of a payment and the refund that cancels it out (cancelled-pairs.md §4).
+  TextColumn get pairedExternalFk => text().nullable()();
   // Entries the user turned down, as stored refs. The engine never proposes them again for this
   // external transaction.
   TextColumn get rejectedEntryRefs =>
@@ -2420,6 +2425,7 @@ entry nearest to it.
 | # | Rule | Gap window | Output kind |
 |---|---|---|---|
 | 0 | Keep earlier automatic links that still pass pass 1's test | −4 to +4 | `autoLinked` |
+| P | A payment and the refund that cancels it out ([cancelled-pairs.md §3](cancelled-pairs.md#3-rules)) | — | `pairSuggested`, on both rows, or on the refund alone when a transaction is linked to the payment |
 | 1 | Exact amount | −4 to +4 | `autoLinked` when §7.4.3 holds, else `suggested` |
 | 2 | Exact amount | −12 to +12 | `suggested` |
 | 3 | 2–3 external transactions sum to one Cashcaval transaction. Mixed signs only when all were booked the same day. Rows that share a `groupRef` go first. Skipped above 14 candidates in the window | ±3 around the Cashcaval date; ±12 when all were booked the same day, such as interest and its tax | `groupSuggested`: one match row per external transaction, with one `groupId` |
@@ -2447,6 +2453,7 @@ A pending entry with a close amount goes before what the other passes propose wh
 | The other passes propose | The pending entry goes first |
 |---|---|
 | An automatic link | Never. Cashcaval already has a paid entry with that amount and name |
+| A payment and its refund | Never |
 | Pass 1, a suggestion | At a lower cost, when its amount is exact as well or its name agrees better |
 | Pass 2 or pass 5 | At a lower cost |
 | A group or a split | With the exact amount within 4 days, as pass 1 goes before the groups |
@@ -2594,7 +2601,7 @@ Steps:
    a direct checkpoint at its own time: a statement's closing balance (with §7.5.3), a booked
    balance, and a reading that agreed with Cashcaval when it was taken.
 5. **Candidates** after the anchor, each with its effect on `K`:
-   - an unlinked external transaction `x`: `+x.amount` (adding it);
+   - an unlinked external transaction `x` that no refund cancels out: `+x.amount` (adding it);
    - a Cashcaval entry of W that no external transaction links: minus its total (deleting it; a
      composite counts once, as one entry);
    - a linked pair whose amounts differ: `x.amount − total(k)`;
@@ -2620,7 +2627,9 @@ Rows before the anchor have netted out and are never candidates.
 A statement's closing balance holds the payments posted by its last day. Payments made before that
 day and posted later are not in it, but Cashcaval has them. The checkpoint therefore compares the closing
 balance with `K(end) − w`, where `w` is the sum of the Cashcaval transactions dated up to `end` that are
-linked to external transactions awaiting a later statement (§7.7). EA-42: `K(Nov 5)` is −1,332.20,
+linked to external transactions awaiting a later statement (§7.7). A payment that the balance holds and
+that a later refund cancels out has no Cashcaval transaction, so it is added to `K(end)`
+([cancelled-pairs.md §3](cancelled-pairs.md#3-rules)). EA-42: `K(Nov 5)` is −1,332.20,
 the three waiting payments sum to −71.50, and −1,332.20 − (−71.50) = −1,260.70, the closing balance.
 
 ### 7.6 Worked examples

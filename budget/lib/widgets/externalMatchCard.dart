@@ -12,6 +12,7 @@ import 'package:budget/pages/external/externalTransactionPage.dart'
 import 'package:budget/pages/external/externalTransactionsPage.dart';
 import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/goToTransaction.dart';
+import 'package:budget/pages/external/pairActions.dart';
 import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
@@ -567,6 +568,9 @@ class ReviewMoreButton extends StatelessWidget {
 
 // Suggestions.
 
+// What the ⋮ sheet of a pair returns for Not a Pair.
+const String _notAPair = "not-a-pair";
+
 class ExternalSuggestionCard extends StatefulWidget {
   const ExternalSuggestionCard({
     required this.card,
@@ -670,6 +674,15 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
     except: {if (card.entry != null) card.entry!.key, for (ReviewEntry e in card.entries) e.key},
   );
 
+  // Links the payment and the refund that cancels it out to each other.
+  Future<void> linkBoth() => reviewLinkPair(context, card.payment, card.refund, account);
+
+  Future<void> notAPair() => rejectPair(
+    database,
+    card.payment.externalTransactionPk,
+    card.refund.externalTransactionPk,
+  );
+
   // The ⋮ sheet: Add Instead, Go to Transaction, Go to Candidate and Ignore. A group's rows each have
   // their own actions, so its sheet lists the rows, opens the actions of the one the user picks, and
   // has Go to Candidate itself.
@@ -692,10 +705,11 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
                     onTap: () => popRoute(sheetContext, row),
                   ),
                 ),
-              Builder(
-                builder: (sheetContext) =>
-                    goToEntryOption(() => popRoute(sheetContext, ReviewGoTo.entry)),
-              ),
+              if (card.entry != null)
+                Builder(
+                  builder: (sheetContext) =>
+                      goToEntryOption(() => popRoute(sheetContext, ReviewGoTo.entry)),
+                ),
               SizedBox(height: 10),
             ],
           ),
@@ -717,6 +731,13 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (card.kind == ExternalMatchKind.pairSuggested)
+                ReviewOption(
+                  key: const ValueKey("review-more-not-a-pair"),
+                  icon: externalIcon(Icons.link_off_outlined, Icons.link_off_rounded),
+                  title: "review-not-a-pair".tr(),
+                  onTap: () => popRoute(sheetContext, _notAPair),
+                ),
               ReviewOption(
                 key: const ValueKey("review-more-add"),
                 icon: externalIcon(Icons.add_circle_outline, Icons.add_circle_rounded),
@@ -748,6 +769,8 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
       await act(() => runReviewRowAction(context, picked, x, account));
     } else if (picked == ReviewGoTo.entry) {
       await goToCandidate();
+    } else if (picked == _notAPair) {
+      await act(notAPair);
     }
   }
 
@@ -871,6 +894,42 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
             () => act(() => reviewRefundOf(context, x, account, entry.ref, refundType)),
           ),
           others,
+        ];
+      case ExternalMatchKind.pairSuggested:
+        header += " · " + "review-pair-header".tr();
+        pairs = [
+          bankLine(card.payment),
+          bankLine(card.refund),
+          if (entry != null) ...[
+            Divider(height: 8, thickness: 1, color: getColor(context, "dividerColor")),
+            entryLine(entry),
+          ],
+        ];
+        reasonText = [
+          matchReasonWords(reason, money: money),
+          if (entry != null)
+            (card.removesEntry ? "review-pair-removes" : "review-pair-keeps").tr(
+              args: [
+                entry.resolved.name.trim().isEmpty
+                    ? externalTransactionName(card.payment)
+                    : entry.resolved.name.trim(),
+              ],
+            ),
+        ].join("\n");
+        buttons = [
+          (primary, "review-link-both".tr(), () => act(linkBoth)),
+          if (entry == null)
+            (
+              const ValueKey("review-card-not-a-pair"),
+              "review-not-a-pair".tr(),
+              () => act(notAPair),
+            )
+          else
+            (
+              const ValueKey("review-card-add-refund"),
+              "review-add-as-refund".tr(),
+              () => act(() => reviewRefundOf(context, x, account, entry.ref, refundType)),
+            ),
         ];
       default:
         pairs = [bankLine(x), entryLine(entry!)];

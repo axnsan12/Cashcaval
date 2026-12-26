@@ -201,6 +201,8 @@ enum ExternalMatchState {
   awaiting,
   conflict,
   ignored,
+  // A payment and the refund that cancels it out.
+  cancelledOut,
 }
 
 // The match state of each external transaction that a queue is about. The others have none.
@@ -217,7 +219,7 @@ class ExternalMatchStates {
   );
 }
 
-// Returns the match states of a queue's account. A conflict wins over everything; then ignored;
+// Returns the match states of a queue's account. A conflict wins over everything; then cancelled out and ignored;
 // then awaiting the next statement; then linked or added, suggested and unmatched.
 ExternalMatchStates matchStatesOf(ReviewQueue queue) {
   Map<String, ExternalMatchState> states = {};
@@ -230,7 +232,9 @@ ExternalMatchStates matchStatesOf(ReviewQueue queue) {
     EffectiveLink? link = queue.state.links[pk];
     if (link != null) linked.add(pk);
     ExternalMatchDecision? decision = queue.state.decisions[pk];
-    if (decision?.kind == ExternalDecisionKind.ignored) {
+    if (queue.state.pairs.containsKey(pk)) {
+      states[pk] = ExternalMatchState.cancelledOut;
+    } else if (decision?.kind == ExternalDecisionKind.ignored) {
       states[pk] = ExternalMatchState.ignored;
     } else if (awaiting.contains(pk)) {
       states[pk] = ExternalMatchState.awaiting;
@@ -268,6 +272,7 @@ String externalMatchStateLabel(ExternalMatchState state) => switch (state) {
   ExternalMatchState.awaiting => "external-state-awaiting".tr(),
   ExternalMatchState.conflict => "external-state-conflict".tr(),
   ExternalMatchState.ignored => "external-state-ignored".tr(),
+  ExternalMatchState.cancelledOut => "external-state-cancelled-out".tr(),
 };
 
 Color externalMatchStateColor(BuildContext context, ExternalMatchState state) =>
@@ -278,7 +283,8 @@ Color externalMatchStateColor(BuildContext context, ExternalMatchState state) =>
       ExternalMatchState.unmatched => getColor(context, "warningOrange"),
       ExternalMatchState.awaiting => getColor(context, "unPaidUpcoming"),
       ExternalMatchState.conflict => getColor(context, "expenseAmount"),
-      ExternalMatchState.ignored => getColor(context, "textLight"),
+      ExternalMatchState.ignored ||
+      ExternalMatchState.cancelledOut => getColor(context, "textLight"),
     };
 
 // The page.

@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -366,11 +367,11 @@ class Device {
             mode: InsertMode.insertOrReplace,
           );
 
-  // Every synced row, without its modification time.
+  // Every synced row, without its modification time. The columns are sorted, because an update puts new ones last.
   Future<Map<String, String>> content() async => {
         for (SyncedTable t in syncedTables)
           for (QueryRow r in await db.customSelect('SELECT * FROM ${t.name}').get())
-            "${t.name} ${r.data[t.primaryKey]}": (Map.of(r.data)..remove("date_time_modified")).toString(),
+            "${t.name} ${r.data[t.primaryKey]}": (SplayTreeMap.of(r.data)..remove("date_time_modified")).toString(),
       };
 
   Future<Map<String, String>> transactionNames() async => {

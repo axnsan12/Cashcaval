@@ -190,6 +190,7 @@ class ExternalRowInput {
     this.confirmed = false,
     this.statusUnknown = false,
     this.linkKey,
+    this.pairKey,
     this.pendingKey,
     this.estimate,
     this.timeKnown = false,
@@ -215,6 +216,8 @@ class ExternalRowInput {
   final bool statusUnknown;
   // The stored ref of the Cashcaval entry it is linked to.
   final String? linkKey;
+  // The other half of a payment and the refund that cancels it out (cancelledPairs.dart).
+  final String? pairKey;
   // The pending transaction that the matching engine proposes for it.
   final String? pendingKey;
 
@@ -241,6 +244,7 @@ class ExternalRowInput {
           confirmed: confirmed,
           statusUnknown: statusUnknown,
           linkKey: linkKey,
+          pairKey: pairKey,
           pendingKey: pendingKey,
         );
 }
@@ -376,18 +380,23 @@ class BalancePoint {
     required this.cashcaval,
     this.leftOut = 0,
     this.waiting = const [],
+    this.halfPairs = 0,
   });
 
   final DateTime time;
   final double bank;
-  // Cashcaval's balance with `leftOut` taken out.
+  // Cashcaval's balance with `leftOut` taken out and `halfPairs` added.
   final double cashcaval;
   // The sum of the Cashcaval transactions linked to `waiting`, as left out of Cashcaval's side.
   final double leftOut;
   // The external transactions the balance doesn't hold yet.
   final List<String> waiting;
 
-  double get cashcavalWithAll => cashcaval + leftOut;
+  // The sum of the payments that the balance holds and that a later refund cancels out. Cashcaval has a
+  // transaction for neither.
+  final double halfPairs;
+
+  double get cashcavalWithAll => cashcaval + leftOut - halfPairs;
   double get difference => bank - cashcaval;
 }
 
@@ -736,13 +745,35 @@ class BalanceReconciler {
     for (String entry in entries) {
       leftOut += _entryTotal(entry, b.time);
     }
+    double halfPairs =
+        _halfPairs((x) => !x.eventDate.isAfter(b.time) && !_notYetIn(b, x));
     return BalancePoint(
       time: b.time,
       bank: shown.balanceOf(b),
-      cashcaval: cashcavalAt(b.time) - leftOut,
+      cashcaval: cashcavalAt(b.time) - leftOut + halfPairs,
       leftOut: leftOut,
       waiting: waiting,
+      halfPairs: halfPairs,
     );
+  }
+
+  // The external transactions in pairs of a payment and its refund, by key. A pair with one half before the
+  // clean slate isn't one: the clean slate's balance holds the payment, and the refund is missing.
+  late final Map<String, ExternalRowInput> _paired = {
+    for (ExternalRowInput x in input.externals)
+      if (x.pairKey != null &&
+          lines.beforeSlate.contains(x.key) == lines.beforeSlate.contains(x.pairKey))
+        x.key: x,
+  };
+
+  // The sum of the rows that `held` picks without the other half of their pair.
+  double _halfPairs(bool Function(ExternalRowInput x) held) {
+    double sum = 0;
+    for (ExternalRowInput x in _paired.values) {
+      ExternalRowInput? other = _paired[x.pairKey];
+      if (other != null && held(x) && !held(other)) sum += x.amount ?? 0;
+    }
+    return sum;
   }
 
   // The statement checkpoints, the latest first.
@@ -823,11 +854,7 @@ class BalanceReconciler {
     DateTime recentFrom = comparedAt.subtract(balanceRecentWindow);
     List<ExternalRowInput> recent = [
       for (ExternalRowInput x in input.externals)
-        if (input.closing == null &&
-            x.linkKey == null &&
-            counted(x) &&
-            x.eventDate.isAfter(recentFrom) &&
-            !lines.beforeSlate.contains(x.key))
+        if (input.closing == null && _open(x) && counted(x) && x.eventDate.isAfter(recentFrom))
           x,
     ];
     int recentSum = minorOf(recent.fold<double>(0, (sum, x) => sum + x.amount!));
@@ -918,6 +945,7 @@ class BalanceReconciler {
       for (ExternalRowInput x in input.externals)
         if (!x.voided && !x.eventDate.isAfter(b.time) && !_notYetIn(b, x)) x,
     ]..sort((x, y) => posted(y).compareTo(posted(x)));
+    Set<String> heldKeys = {for (ExternalRowInput x in held) x.key};
     var (entries, _) = _leftOutOf(b);
     List<CashcavalRowInput> leftOutRows = [
       for (String entry in entries)
@@ -942,15 +970,17 @@ class BalanceReconciler {
         if (k.date.isAfter(end)) break;
         leftOut += k.amount;
       }
-      int difference = minorOf((at.bank - removed) - (cashcavalAt(end) - leftOut));
+      double halfPairs = _halfPairs((x) => heldKeys.contains(x.key) && !posted(x).isAfter(end));
+      int difference = minorOf((at.bank - removed) - (cashcavalAt(end) - leftOut + halfPairs));
       if (difference.abs() <= tolerance) return end;
       day = _addDays(day, -1);
     }
     return null;
   }
 
-  // Whether nothing links a bank row, and no clean slate holds it.
-  bool _open(ExternalRowInput x) => x.linkKey == null && !lines.beforeSlate.contains(x.key);
+  // Whether nothing links a bank row, not even the refund that cancels it out, and no clean slate holds it.
+  bool _open(ExternalRowInput x) =>
+      x.linkKey == null && !_paired.containsKey(x.key) && !lines.beforeSlate.contains(x.key);
 
   List<BalanceCandidate> _candidates({
     required bool Function(ExternalRowInput x) counted,
@@ -1278,6 +1308,7 @@ Future<BalanceCheckData> loadBalanceCheck(
         confirmed: confirmedByCompleteSource(x),
         statusUnknown: statusUnknown(x),
         linkKey: state.links[x.externalTransactionPk]?.key,
+        pairKey: state.pairs[x.externalTransactionPk],
         pendingKey: decisionSettles(state.decisions[x.externalTransactionPk])
             ? null
             : _pendingKeyOf(state.matches[x.externalTransactionPk]),

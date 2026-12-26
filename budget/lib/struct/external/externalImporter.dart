@@ -6,6 +6,7 @@ import 'package:budget/struct/databaseGlobal.dart' show uuid;
 import 'package:budget/struct/external/datedAmounts.dart';
 import 'package:budget/struct/external/merge.dart';
 import 'package:budget/struct/external/parsedRow.dart';
+import 'package:budget/struct/external/cancelledPairs.dart' show namesCounterpart;
 import 'package:budget/struct/external/linkState.dart' show postingDelayPairs;
 import 'package:budget/struct/external/links.dart' show effectiveLink;
 import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAll;
@@ -871,16 +872,27 @@ class ExternalImporter {
   }
 
   // Gives `to` the decision of `from`, unless it has one that says as much. A link wins over a payment that was
-  // ignored or whose suggestions were turned down, so no link of the user's gets lost.
+  // ignored or whose suggestions were turned down, so no link of the user's gets lost. A payment and the
+  // refund that cancels it out are linked too, and the other half then names `to`.
   Future<void> _moveDecision(String from, String to) async {
     bool links(ExternalMatchDecision d) =>
-        d.kind == ExternalDecisionKind.confirmed || d.kind == ExternalDecisionKind.created;
+        d.kind == ExternalDecisionKind.confirmed ||
+        d.kind == ExternalDecisionKind.created ||
+        namesCounterpart(d);
     ExternalMatchDecision? moving = await dao.decisionOf(from);
     ExternalMatchDecision? kept = await dao.decisionOf(to);
     if (moving == null || (kept != null && (links(kept) || !links(moving)))) return;
     await db.into(db.externalMatchDecisions).insertOnConflictUpdate(
           moving.copyWith(
               externalTransactionFk: to, dateTimeModified: Value(_newerThan(kept?.dateTimeModified))),
+        );
+    if (!namesCounterpart(moving)) return;
+    ExternalMatchDecision? other = await dao.decisionOf(moving.pairedExternalFk!);
+    if (other?.pairedExternalFk != from) return;
+    await db.into(db.externalMatchDecisions).insertOnConflictUpdate(
+          other!.copyWith(
+              pairedExternalFk: Value(to),
+              dateTimeModified: Value(_newerThan(other.dateTimeModified))),
         );
   }
 

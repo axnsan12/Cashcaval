@@ -552,7 +552,7 @@ class ExternalTransactionRow extends StatelessWidget {
         t.originalAmount != null &&
         t.originalCurrency != null;
     return Opacity(
-      opacity: beforeSlate ? 0.5 : 1,
+      opacity: beforeSlate || state == ExternalMatchState.cancelledOut ? 0.5 : 1,
       child: Tappable(
         // The tint of a selected transaction in a list.
         color: !selected

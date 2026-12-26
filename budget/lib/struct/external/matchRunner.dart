@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:budget/database/tables.dart';
 import 'package:budget/database/transferLinks.dart' show transferSideKeys;
 import 'package:budget/struct/databaseGlobal.dart' show database;
+import 'package:budget/struct/external/cancelledPairs.dart' show namesCounterpart, pairableEntries;
 import 'package:budget/struct/external/cleanSlates.dart';
 import 'package:budget/struct/external/entryCallbacks.dart';
+import 'package:budget/struct/external/linkState.dart' show AccountLinkState;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart';
 import 'package:budget/struct/external/reconcile.dart';
@@ -133,29 +135,35 @@ Future<MatchInput?> loadMatchInput(
         .get())
       d.externalTransactionFk: d,
   };
+  // The decisions of pairs that no longer hold settle nothing.
+  AccountLinkState state = balances.linkState.withPairsWithin((pk) => !leftOut(pk));
+  bool settled(String pk) => decisionSettles(state.decisions[pk]);
   List<ExternalTransaction> all = await (db.select(db.externalTransactions)
         ..where((x) => x.externalAccountFk.equals(accountPk)))
       .get();
   Map<String, ExternalSourceRow> primary = await _primaryRows(db, all);
+  MatchExternal externalOf(ExternalTransaction x) => MatchExternal(
+        pk: x.externalTransactionPk,
+        eventDate: x.eventDate,
+        timeKnown: x.eventTimeKnown,
+        amount: x.amount,
+        bookingDate: x.bookingDate,
+        displayName: x.displayName,
+        counterparty: x.counterparty,
+        note: x.note,
+        merchantKey: x.merchantKey,
+        groupRef: primary[x.primaryRowFk]?.groupRef,
+        kindHint: primary[x.primaryRowFk]?.kindHint,
+        rejected: {...?decisions[x.externalTransactionPk]?.rejectedEntryRefs},
+        // Only the user ends a pair, so no link takes its place by itself.
+        suggestOnly: namesCounterpart(decisions[x.externalTransactionPk]),
+      );
   List<MatchExternal> externals = [
     for (ExternalTransaction x in all)
       if (x.status != ExternalRowStatus.voided &&
           !leftOut(x.externalTransactionPk) &&
-          !decisionSettles(decisions[x.externalTransactionPk]))
-        MatchExternal(
-          pk: x.externalTransactionPk,
-          eventDate: x.eventDate,
-          timeKnown: x.eventTimeKnown,
-          amount: x.amount,
-          bookingDate: x.bookingDate,
-          displayName: x.displayName,
-          counterparty: x.counterparty,
-          note: x.note,
-          merchantKey: x.merchantKey,
-          groupRef: primary[x.primaryRowFk]?.groupRef,
-          kindHint: primary[x.primaryRowFk]?.kindHint,
-          rejected: {...?decisions[x.externalTransactionPk]?.rejectedEntryRefs},
-        ),
+          !settled(x.externalTransactionPk))
+        externalOf(x),
   ];
   Map<String, MatchPrevious> previous = {
     for (ExternalMatch m in await (db.select(db.externalMatches)
@@ -254,6 +262,28 @@ Future<MatchInput?> loadMatchInput(
         ),
   ];
 
+  // The payments that a refund near them may cancel out although a transaction is linked to them.
+  bool mayBeCancelled(ExternalTransaction x) =>
+      (x.amount ?? 0) < 0 &&
+      x.status != ExternalRowStatus.voided &&
+      !leftOut(x.externalTransactionPk) &&
+      externals.any((refund) =>
+          refund.amount != null &&
+          (refund.amount! + x.amount!).abs() < 0.005 &&
+          refund.eventDate.difference(x.eventDate).inDays.abs() <= pairDays);
+  List<ExternalTransaction> cancellable = [
+    for (ExternalTransaction x in all)
+      if (state.links.containsKey(x.externalTransactionPk) && mayBeCancelled(x)) x,
+  ];
+  Set<String> pairable = await pairableEntries(
+      db, state, [for (ExternalTransaction x in cancellable) state.links[x.externalTransactionPk]!.key]);
+  List<MatchLinkedPayment> linkedPayments = [
+    for (ExternalTransaction x in cancellable)
+      if (state.links[x.externalTransactionPk] case EffectiveLink link
+          when settled(x.externalTransactionPk) && pairable.contains(link.key))
+        MatchLinkedPayment(externalOf(x), link.key),
+  ];
+
   List<MatchOtherExternal> otherExternals = [];
   for (ExternalAccount other in await db.externalAccountsDao.getAccounts()) {
     if (other.externalAccountPk == accountPk) continue;
@@ -263,11 +293,12 @@ Future<MatchInput?> loadMatchInput(
           .get())
         d.externalTransactionFk: d,
     };
+    // Linked automatically, or half of a payment and its refund.
     Set<String> autoLinked = {
       for (ExternalMatch m in await (db.select(db.externalMatches)
             ..where((m) =>
                 m.externalAccountFk.equals(other.externalAccountPk) &
-                m.kind.equalsValue(ExternalMatchKind.autoLinked)))
+                m.kind.isInValues([ExternalMatchKind.autoLinked, ExternalMatchKind.pairSuggested])))
           .get())
         m.externalTransactionFk,
     };
@@ -327,6 +358,8 @@ Future<MatchInput?> loadMatchInput(
     dues: dues,
     otherExternals: otherExternals,
     pastDebits: pastDebits,
+    linkedPayments: linkedPayments,
+    pairableEntries: pairable,
     previous: previous,
   );
 }

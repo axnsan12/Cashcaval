@@ -2,9 +2,12 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/compositeCategory.dart' show existingCategory;
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef, entryRefOf, combineIntoComposite;
+import 'package:budget/struct/external/cancelledPairs.dart';
 import 'package:budget/struct/external/externalImporter.dart' show ExternalImporter;
+import 'package:budget/struct/external/linkState.dart' show AccountLinkState, loadLinkState;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matchRunner.dart';
+import 'package:budget/struct/external/matching.dart' show pairRejectionKey;
 import 'package:budget/struct/external/reconcile.dart' show estimateOf;
 import 'package:budget/struct/external/statementRates.dart';
 import 'package:budget/struct/transactionLinks.dart' show addAsRefund;
@@ -43,13 +46,19 @@ Future<void> _writeDecision(
   bool? acceptedDifference,
   int? dismissedConflicts,
   Value<String?> note = const Value.absent(),
+  String? paired,
 }) async {
   ExternalMatchDecision? current = await db.externalAccountsDao.decisionOf(x.externalTransactionPk);
+  // Any other kind of decision ends a pair.
+  String counterpart = paired ??
+      (kind == ExternalDecisionKind.ignored ? current?.pairedExternalFk : null) ??
+      noCounterpart;
   await db.into(db.externalMatchDecisions).insertOnConflictUpdate(ExternalMatchDecisionsCompanion(
         externalTransactionFk: Value(x.externalTransactionPk),
         externalAccountFk: Value(x.externalAccountFk),
         kind: Value(kind),
         entryRef: entryRef.present ? entryRef : Value(current?.entryRef),
+        pairedExternalFk: Value(counterpart),
         rejectedEntryRefs: Value(rejected ?? current?.rejectedEntryRefs),
         acceptedDifference: Value(acceptedDifference ?? current?.acceptedDifference ?? false),
         dismissedConflicts: Value(dismissedConflicts ?? current?.dismissedConflicts ?? 0),
@@ -155,6 +164,7 @@ Future<void> ignoreSeveral(FinanceDatabase db, List<String> externalTransactionP
     await _writeDecision(db, x,
         kind: ExternalDecisionKind.ignored,
         entryRef: const Value(null),
+        paired: noCounterpart,
         note: Value(note));
     if (link != null) await clearStatementRateOf(db, link.ref);
     accountPks.add(x.externalAccountFk);
@@ -185,6 +195,151 @@ Future<void> unignoreSeveral(FinanceDatabase db, List<String> externalTransactio
   for (String accountPk in accountPks) {
     await _rerun(db, accountPk);
   }
+}
+
+// A transaction that Link Both deleted, with what goes with it, so that Undo can put it back.
+class _RemovedTransaction {
+  const _RemovedTransaction(this.transaction, this.tags, this.people, this.hashtags);
+  final Transaction transaction;
+  final List<TransactionToTagLink> tags;
+  final List<TransactionToPersonLink> people;
+  final List<DismissedHashtag> hashtags;
+
+  static Future<_RemovedTransaction> of(FinanceDatabase db, Transaction t) async =>
+      _RemovedTransaction(
+        t,
+        await (db.select(db.transactionToTagLinks)
+              ..where((l) => l.transactionPk.equals(t.transactionPk)))
+            .get(),
+        await (db.select(db.transactionToPersonLinks)
+              ..where((l) => l.transactionPk.equals(t.transactionPk)))
+            .get(),
+        await (db.select(db.transactionDismissedHashtags)
+              ..where((d) => d.transactionPk.equals(t.transactionPk)))
+            .get(),
+      );
+
+  Future<void> restore(FinanceDatabase db) async {
+    await db.createOrUpdateTransaction(transaction);
+    await db.batch((batch) {
+      batch.insertAllOnConflictUpdate(db.transactionToTagLinks, tags);
+      batch.insertAllOnConflictUpdate(db.transactionToPersonLinks, people);
+      batch.insertAllOnConflictUpdate(db.transactionDismissedHashtags, hashtags);
+    });
+    await (db.delete(db.deleteLogs)
+          ..where((l) =>
+              l.type.equalsValue(DeleteLogType.Transaction) &
+              l.entryPk.equals(transaction.transactionPk)))
+        .go();
+  }
+}
+
+// What Link Both changed, for its Undo.
+class LinkedPair {
+  const LinkedPair._(this._before, this._removed);
+  final Map<String, ExternalMatchDecision?> _before;
+  final _RemovedTransaction? _removed;
+
+  // Whether a transaction that Cashcaval had made from the payment is gone.
+  bool get removedTransaction => _removed != null;
+}
+
+// Returns the transaction that Link Both deletes: the one that Cashcaval made from the payment. Null when
+// none is linked to the payment, or when the user typed it.
+Future<Transaction?> removedByPair(FinanceDatabase db, String paymentPk) async {
+  EffectiveLink? link = await linkOf(db, paymentPk);
+  return link?.origin == LinkOrigin.created && link!.ref.transactionPk != null
+      ? db.tryGetTransactionFromPk(link.ref.transactionPk!)
+      : null;
+}
+
+// Links a payment and the refund that cancels it out to each other (docs/features/cancelled-pairs.md).
+// Neither needs a Cashcaval transaction then: one that Cashcaval made from the payment is deleted, and one
+// that the user typed stays without its bank row. Returns null, and changes nothing, when the two don't
+// cancel out or something in Cashcaval accounts for one of them that a pair can't take the place of.
+Future<LinkedPair?> linkPair(FinanceDatabase db, String paymentPk, String refundPk) async {
+  ExternalTransaction payment = await _externalOf(db, paymentPk);
+  ExternalTransaction refund = await _externalOf(db, refundPk);
+  ExternalAccount? account = await db.externalAccountsDao.getAccount(payment.externalAccountFk);
+  if (account == null || (payment.amount ?? 0) >= 0) return null;
+  if (!cancelOut(payment, refund, await pairUnitOf(db, account))) return null;
+  AccountLinkState state = await loadLinkState(db, account);
+  if (!await canBePaired(db, state, payment) || !await canBePaired(db, state, refund)) return null;
+  EffectiveLink? link = state.links[paymentPk];
+  Transaction? added = await removedByPair(db, paymentPk);
+  LinkedPair pair = LinkedPair._(
+    {
+      paymentPk: await db.externalAccountsDao.decisionOf(paymentPk),
+      refundPk: await db.externalAccountsDao.decisionOf(refundPk),
+    },
+    added == null ? null : await _RemovedTransaction.of(db, added),
+  );
+  if (link != null && added == null) await clearStatementRateOf(db, link.ref);
+  await db.transaction(() async {
+    for ((ExternalTransaction, String) half in [(payment, refundPk), (refund, paymentPk)]) {
+      await _writeDecision(
+        db,
+        half.$1,
+        kind: ExternalDecisionKind.ignored,
+        entryRef: const Value(null),
+        paired: half.$2,
+        rejected: [...?pair._before[half.$1.externalTransactionPk]?.rejectedEntryRefs]
+          ..remove(pairRejectionKey(half.$2)),
+        note: const Value(null),
+      );
+    }
+    if (added != null) await db.deleteTransaction(added.transactionPk);
+  });
+  await _rerun(db, payment.externalAccountFk);
+  return pair;
+}
+
+// Puts back what Link Both changed.
+Future<void> undoLinkedPair(FinanceDatabase db, LinkedPair pair) async {
+  await pair._removed?.restore(db);
+  for (MapEntry<String, ExternalMatchDecision?> d in pair._before.entries) {
+    await restoreDecision(db, d.key, d.value);
+  }
+}
+
+// Ends the pair of an external transaction. Both halves go back to the queue, and Cashcaval doesn't propose
+// the pair again.
+Future<void> unlinkPair(FinanceDatabase db, String externalTransactionPk) async {
+  ExternalMatchDecision? decision = await db.externalAccountsDao.decisionOf(externalTransactionPk);
+  if (!namesCounterpart(decision)) return;
+  ExternalTransaction x = await _externalOf(db, externalTransactionPk);
+  ExternalTransaction? other =
+      await db.externalAccountsDao.getTransaction(decision!.pairedExternalFk!);
+  await db.transaction(() async {
+    for ((ExternalTransaction, String) half in [
+      (x, decision.pairedExternalFk!),
+      if (other != null) (other, externalTransactionPk),
+    ]) {
+      ExternalMatchDecision? current =
+          await db.externalAccountsDao.decisionOf(half.$1.externalTransactionPk);
+      if (current?.pairedExternalFk != half.$2) continue;
+      await _writeDecision(
+        db,
+        half.$1,
+        kind: ExternalDecisionKind.rejected,
+        rejected: {...?current?.rejectedEntryRefs, pairRejectionKey(half.$2)}.toList(),
+      );
+    }
+  });
+  await _rerun(db, x.externalAccountFk);
+}
+
+// Turns a proposed pair down for good ("Not a Pair"). The refund remembers it.
+Future<void> rejectPair(FinanceDatabase db, String paymentPk, String refundPk) async {
+  ExternalTransaction refund = await _externalOf(db, refundPk);
+  ExternalMatchDecision? current = await db.externalAccountsDao.decisionOf(refundPk);
+  await _writeDecision(
+    db,
+    refund,
+    kind: current?.kind ?? ExternalDecisionKind.rejected,
+    rejected: {...?current?.rejectedEntryRefs, pairRejectionKey(paymentPk)}.toList(),
+  );
+  await _rerun(db, refund.externalAccountFk);
 }
 
 // Keeps a linked pair whose amounts differ ("Keep mine").
@@ -348,7 +503,10 @@ Future<SettledRow?> settledRowOf(FinanceDatabase db, String externalTransactionP
   EffectiveLink? link = await linkOf(db, externalTransactionPk);
   if (link != null) return SettledRow(link.ref);
   ExternalMatchDecision? decision = await db.externalAccountsDao.decisionOf(externalTransactionPk);
-  return decision?.kind == ExternalDecisionKind.ignored ? const SettledRow(null) : null;
+  if (decision?.kind != ExternalDecisionKind.ignored) return null;
+  // A pair settles its rows only while it holds.
+  bool settles = !namesCounterpart(decision) || await counterpartOf(db, externalTransactionPk) != null;
+  return settles ? const SettledRow(null) : null;
 }
 
 // Adds a Cashcaval transaction for an external transaction and records it as created: Add on several
@@ -630,7 +788,9 @@ Future<void> restoreDecision(FinanceDatabase db, String externalTransactionPk,
   EffectiveLink? before = await linkOf(db, externalTransactionPk);
   if (previous != null) {
     await db.into(db.externalMatchDecisions).insertOnConflictUpdate(
-          previous.copyWith(dateTimeModified: Value(DateTime.now())),
+          previous.copyWith(
+              pairedExternalFk: Value(previous.pairedExternalFk ?? noCounterpart),
+              dateTimeModified: Value(DateTime.now())),
         );
   } else {
     await db.into(db.externalMatchDecisions).insertOnConflictUpdate(ExternalMatchDecisionsCompanion(
@@ -638,6 +798,7 @@ Future<void> restoreDecision(FinanceDatabase db, String externalTransactionPk,
           externalAccountFk: Value(x.externalAccountFk),
           kind: const Value(ExternalDecisionKind.rejected),
           entryRef: const Value(null),
+          pairedExternalFk: const Value(noCounterpart),
           rejectedEntryRefs: const Value(null),
           acceptedDifference: const Value(false),
           dismissedConflicts: const Value(0),

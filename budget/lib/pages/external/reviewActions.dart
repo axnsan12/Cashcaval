@@ -23,10 +23,12 @@ import 'package:budget/pages/external/externalWidgets.dart';
 import 'package:budget/pages/external/aiReconcileFlow.dart';
 import 'package:budget/pages/external/goToTransaction.dart';
 import 'package:budget/pages/external/newRowPrompt.dart';
+import 'package:budget/pages/external/pairActions.dart';
 import 'package:budget/struct/balanceTransfer.dart' show roundToDecimals;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
+import 'package:budget/struct/external/cancelledPairs.dart' show pairPickerDays;
 import 'package:budget/struct/external/cleanSlates.dart' show slateOf;
 import 'package:budget/struct/external/reconcile.dart' show BalanceRowInput;
 import 'package:budget/struct/external/links.dart';
@@ -1229,6 +1231,7 @@ enum ReviewRowAction {
   sharedExpense,
   add,
   link,
+  pair,
   transfer,
   split,
   refund,
@@ -1290,6 +1293,8 @@ Future<void> runReviewRowAction(
       await openAddFromExternal(context, x.externalTransactionPk);
     case ReviewRowAction.link:
       await reviewLinkToExisting(context, x, account);
+    case ReviewRowAction.pair:
+      await reviewPickPair(context, x, account);
     case ReviewRowAction.transfer:
       await reviewTransfer(context, x, account);
     case ReviewRowAction.split:
@@ -1374,6 +1379,19 @@ class ReviewRowActionsSheet extends StatelessWidget {
             description: reviewLinkSubtitle([x], walletName),
             onTap: () => pick(ReviewRowAction.link),
           ),
+          if ((x.amount ?? 0) != 0)
+            ReviewOption(
+              key: const ValueKey("review-action-pair"),
+              icon: pairIcon(),
+              title: (credit ? "review-action-pair-payment" : "review-action-pair-refund").tr(),
+              description: "review-action-pair-description".tr(
+                namedArgs: {
+                  "amount": externalAmountText(context, -x.amount!, account: account),
+                  "days": pairPickerDays.toString(),
+                },
+              ),
+              onTap: () => pick(ReviewRowAction.pair),
+            ),
           ReviewOption(
             key: const ValueKey("review-action-transfer"),
             icon: externalIcon(

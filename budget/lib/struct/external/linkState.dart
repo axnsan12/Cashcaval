@@ -1,5 +1,6 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
+import 'package:budget/struct/external/cancelledPairs.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:drift/drift.dart';
@@ -180,6 +181,7 @@ class AccountLinkState {
     required this.matches,
     required this.decisions,
     required this.links,
+    this.pairs = const {},
     required this.existingKeys,
     required this.postingDelay,
     required this.posting,
@@ -189,9 +191,12 @@ class AccountLinkState {
   // Every external transaction of the account, by key.
   final Map<String, ExternalTransaction> transactions;
   final Map<String, ExternalMatch> matches;
+  // The user's decisions. One whose pair no longer holds counts as `rejected`.
   final Map<String, ExternalMatchDecision> decisions;
   // The effective link of each linked external transaction.
   final Map<String, EffectiveLink> links;
+  // The other half of each payment and refund that cancel each other out (cancelledPairs.dart).
+  final Map<String, String> pairs;
   // The entry keys named by matches and decisions that still resolve.
   final Set<String> existingKeys;
   final int postingDelay;
@@ -208,13 +213,41 @@ class AccountLinkState {
   bool isAwaiting(String externalTransactionPk) =>
       posting[externalTransactionPk]?.state == PostingState.awaiting;
 
+  // The same state for a check or a queue that covers only some rows, such as those after a clean slate. A
+  // pair with one half on each side doesn't hold: the balance that starts the check has only the payment.
+  AccountLinkState withPairsWithin(bool Function(String externalTransactionPk) covers) {
+    Set<String> apart = {
+      for (MapEntry<String, String> p in pairs.entries)
+        if (covers(p.key) != covers(p.value)) p.key,
+    };
+    if (apart.isEmpty) return this;
+    return _with(
+      decisions: {
+        for (MapEntry<String, ExternalMatchDecision> d in decisions.entries)
+          d.key: apart.contains(d.key) ? withoutPair(d.value) : d.value,
+      },
+      pairs: {
+        for (MapEntry<String, String> p in pairs.entries)
+          if (!apart.contains(p.key)) p.key: p.value,
+      },
+    );
+  }
+
   // The same state with other matches, which change none of the links.
-  AccountLinkState withMatches(Map<String, ExternalMatch> matches) => AccountLinkState(
+  AccountLinkState withMatches(Map<String, ExternalMatch> matches) => _with(matches: matches);
+
+  AccountLinkState _with({
+    Map<String, ExternalMatch>? matches,
+    Map<String, ExternalMatchDecision>? decisions,
+    Map<String, String>? pairs,
+  }) =>
+      AccountLinkState(
         account: account,
         transactions: transactions,
-        matches: matches,
-        decisions: decisions,
+        matches: matches ?? this.matches,
+        decisions: decisions ?? this.decisions,
         links: links,
+        pairs: pairs ?? this.pairs,
         existingKeys: existingKeys,
         postingDelay: postingDelay,
         posting: posting,
@@ -255,6 +288,11 @@ Future<AccountLinkState> loadLinkState(FinanceDatabase db, ExternalAccount accou
     EffectiveLink? link = effectiveLink(decisions[pk], matches[pk], exists);
     if (link != null) links[pk] = link;
   }
+  Map<String, String> pairs = !decisions.values.any(namesCounterpart)
+      ? const {}
+      : pairsThatHold(decisions, transactions, await pairUnitOf(db, account));
+  decisions.updateAll(
+      (pk, d) => namesCounterpart(d) && !pairs.containsKey(pk) ? withoutPair(d) : d);
   int delay = await postingDelayOf(db, account);
   List<CompletePeriod> periods = await completePeriodsOf(db, accountPk);
   Map<String, PostingStatus> posting = {};
@@ -274,6 +312,7 @@ Future<AccountLinkState> loadLinkState(FinanceDatabase db, ExternalAccount accou
     matches: matches,
     decisions: decisions,
     links: links,
+    pairs: pairs,
     existingKeys: existing,
     postingDelay: delay,
     posting: posting,
