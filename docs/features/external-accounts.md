@@ -3008,6 +3008,9 @@ with the same tolerance. A row without a known rate is no candidate, and the wal
 3. **Not posted yet.** A statement's closing doesn't hold payments that wait for a later statement, and
    a balance without pending payments doesn't hold the ones that weren't booked by then. Those that only
    notifications or the user reported count as booked after the posting delay (`_notYetIn`, as in §7.5.1).
+   A payment whose statement gives only the day it was made has no booking date. When the statement before that
+   one had not closed yet on that day and doesn't list it, it posted after that statement closed, so that closing
+   doesn't hold it (`_postedFrom`).
 4. **Unsure rows.** The data can't place these, so they start on a default side:
    - a row of the same day without a time: held;
    - a row whose only date is its booking date, booked up to D days (§7.7) after `b`: not held;

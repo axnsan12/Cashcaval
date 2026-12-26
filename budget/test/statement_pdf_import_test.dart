@@ -2,7 +2,9 @@ import 'dart:convert';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/external/balanceLines.dart';
 import 'package:budget/struct/external/externalImporter.dart';
+import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/statementFiles.dart';
 import 'package:budget/struct/external/statementImport.dart';
 import 'package:budget/struct/external/statementTotals.dart';
@@ -200,6 +202,39 @@ void main() {
     }
     expect(await db.select(db.externalTransactions).get(), hasLength(5));
   });
+
+  for (bool newestFirst in [false, true]) {
+    test("a payment that posted after a statement closed counts on the next one"
+        "${newestFirst ? ", also when that one was imported first" : ""}", () async {
+      List<(List<List<PdfFixtureText>>, String)> files = [
+        (october(), "meridian-oct.pdf"),
+        (latePayment(), "meridian-nov.pdf"),
+      ];
+      for ((List<List<PdfFixtureText>>, String) file in newestFirst ? files.reversed : files) {
+        await import(file.$1, pdfFile(file.$2));
+      }
+
+      // The lines after the day from which the account is matched.
+      Future<List<BalanceLine>> balanceLines() async => (await loadBalanceCheck(
+            db,
+            account,
+            now: DateTime(2026, 11, 20),
+          )).reconciler.lines.lines.skip(1).toList();
+      List<BalanceLine> lines = await balanceLines();
+      expect(lines.map((line) => line.balance), [-398.40, -489.90]);
+      // October has none before it to compare with. The payment of Oct 4 is on November's statement.
+      expect(lines.map((line) => line.status), [BalanceLineStatus.unchecked, BalanceLineStatus.matches]);
+      expect(lines.last.rows.map((row) => row.amount), [-12.0, -79.50]);
+
+      // Without November's statement, October's payments all count in its balance.
+      ExternalImport november = (await db.select(db.externalImports).get())
+          .firstWhere((i) => i.fileName == "meridian-nov.pdf");
+      await ExternalImporter(db).removeImport(november.externalImportPk);
+      lines = await balanceLines();
+      expect(lines.single.balance, -398.40);
+      expect(lines.single.rows, hasLength(3));
+    });
+  }
 
   test('a statement source keeps the original by default; a protected PDF can keep a decrypted copy',
       () async {

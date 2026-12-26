@@ -127,7 +127,7 @@ DateTime _midnight(DateTime d) => DateTime(d.year, d.month, d.day);
 // other's, and they share less than half of the shorter one. They overlap when a statement lists its
 // payments by the day they were made, because a payment from the last days of one statement can post
 // on the next. Two readings of one statement cover the same days, or most of them.
-bool _followOneAnother(ListingImport a, DateTime start, DateTime end) {
+bool followOneAnother(ListingImport a, DateTime start, DateTime end) {
   DateTime from = _midnight(a.periodStart);
   DateTime to = _midnight(a.periodEnd);
   bool before = from.isBefore(start) && to.isBefore(end);
@@ -181,7 +181,7 @@ ReplacementPlan planStatementReplacement({
     return import != null &&
         parsers.contains(_parserOf(s.parserVersion)) &&
         !repeated.contains(import.pk) &&
-        _followOneAnother(import, start, end);
+        followOneAnother(import, start, end);
   }
 
   List<String> deletes = [

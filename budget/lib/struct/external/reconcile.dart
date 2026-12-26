@@ -11,6 +11,7 @@ import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show markPaidDays;
 import 'package:budget/struct/external/merge.dart' show softAmountTolerance;
 import 'package:budget/struct/external/postingDelay.dart';
+import 'package:budget/struct/external/replacement.dart' show ListingImport, followOneAnother;
 import 'package:budget/struct/external/slateKeys.dart';
 import 'package:drift/drift.dart';
 
@@ -205,6 +206,7 @@ class ExternalRowInput {
   final bool timeKnown;
   // Whether the sources gave only the day the bank booked it.
   final bool dateFromBooking;
+  // The day the bank booked it, or the earliest one possible when only its statement tells (_postedFrom).
   final DateTime? bookingDate;
   final ExternalRowStatus status;
   // A statement row or a booked bank row confirms it.
@@ -1259,6 +1261,7 @@ Future<BalanceCheckData> loadBalanceCheck(
   List<CompletePeriod> periods = await completePeriodsOf(db, accountPk);
 
   Set<String> datedByBooking = await _datedByBooking(db, accountPk);
+  Map<String, DateTime> postedFrom = await _postedFrom(db, accountPk, imports, sourceKinds);
 
   Set<String> leftBehind = await _leftBehindCorrections(db, transactions);
   Map<String, String> entryNames = await _entryNames(db, transactions);
@@ -1268,7 +1271,7 @@ Future<BalanceCheckData> loadBalanceCheck(
         key: x.externalTransactionPk,
         amount: x.amount,
         eventDate: x.eventDate,
-        bookingDate: x.bookingDate,
+        bookingDate: x.bookingDate ?? postedFrom[x.externalTransactionPk],
         status: markedVoid(state.decisions[x.externalTransactionPk])
             ? ExternalRowStatus.voided
             : x.status,
@@ -1439,6 +1442,52 @@ Future<Set<String>> _datedByBooking(FinanceDatabase db, String accountPk) async 
         .get())
       found.read(rows.externalTransactionFk)!,
   };
+}
+
+// Returns the earliest day on which the bank can have posted a payment, for those whose statement gives only the day
+// they were made. A payment made before the statement before that one closed, which doesn't list it, posted after that
+// day. So the closing balance of that statement doesn't hold it.
+Future<Map<String, DateTime>> _postedFrom(
+  FinanceDatabase db,
+  String accountPk,
+  List<ExternalImport> imports,
+  Map<String, ExternalSourceKind> sourceKinds,
+) async {
+  List<ExternalImport> statements = [
+    for (ExternalImport i in imports)
+      if (i.complete && sourceKinds[i.externalSourceFk] == ExternalSourceKind.statement) i,
+  ]..sort((a, b) => a.periodEnd.compareTo(b.periodEnd));
+  // The day the statement before each one closed.
+  Map<String, DateTime> closedBefore = {};
+  for (int at = 1; at < statements.length; at++) {
+    ExternalImport statement = statements[at];
+    for (ExternalImport earlier in statements.take(at).toList().reversed) {
+      if (earlier.externalSourceFk != statement.externalSourceFk) continue;
+      ListingImport before = ListingImport(
+        pk: earlier.externalImportPk,
+        periodStart: earlier.periodStart,
+        periodEnd: earlier.periodEnd,
+      );
+      if (!followOneAnother(before, _day(statement.periodStart), _day(statement.periodEnd))) continue;
+      closedBefore[statement.externalImportPk] = _day(earlier.periodEnd);
+      break;
+    }
+  }
+  if (closedBefore.isEmpty) return const {};
+  $ExternalSourceRowsTable rows = db.externalSourceRows;
+  Map<String, DateTime> postedFrom = {};
+  for (TypedResult found in await (db.selectOnly(rows)
+        ..addColumns([rows.externalTransactionFk, rows.externalImportFk, rows.eventDate])
+        ..where(rows.externalAccountFk.equals(accountPk) &
+            rows.externalTransactionFk.isNotNull() &
+            rows.bookingDate.isNull() &
+            rows.externalImportFk.isIn(closedBefore.keys)))
+      .get()) {
+    DateTime closed = closedBefore[found.read(rows.externalImportFk)]!;
+    if (_day(found.read(rows.eventDate)!).isAfter(closed)) continue;
+    postedFrom[found.read(rows.externalTransactionFk)!] = _addDays(closed, 1);
+  }
+  return postedFrom;
 }
 
 // Returns the name of each entry of `transactions`: a composite's name, else the transaction's
