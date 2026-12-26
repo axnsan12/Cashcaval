@@ -33,6 +33,7 @@ class PopupFramework extends StatelessWidget {
   final bool aboveTitleSpace;
   final bool bottomSafeAreaExtraPadding;
   final bool showCloseButton;
+  // Stands beside the title, at the end of its line, or on iOS at the start.
   final Widget? icon;
   final Widget? outsideExtraWidget;
   // A button at the end of the title's line, such as a `PopupTitleButton`. The close button joins it
@@ -40,6 +41,10 @@ class PopupFramework extends StatelessWidget {
   final Widget? titleAction;
   // Takes the place of the title, the subtitle and the icon, across the full width of the sheet.
   final Widget? heading;
+
+  static const double _closeIconSize = 25;
+  static const double _closeIconPadding = 20;
+  static const double _sidePadding = 18;
 
   bool hasCloseButton(BuildContext context) =>
       getIsFullScreen(context) || showCloseButton;
@@ -141,9 +146,9 @@ class PopupFramework extends StatelessWidget {
                     )
                   : Padding(
                       padding: EdgeInsetsDirectional.only(
-                          start: 18,
+                          start: _sidePadding,
                           // The icon of the button lines up with the content below it.
-                          end: titleAction == null ? 18 : 10,
+                          end: titleAction == null ? _sidePadding : 10,
                           top: 5),
                       child: Row(
                         crossAxisAlignment: titleAction == null
@@ -179,7 +184,16 @@ class PopupFramework extends StatelessWidget {
                               ],
                             ),
                           ),
-                          icon ?? SizedBox.shrink(),
+                          if (icon != null)
+                            Padding(
+                              // The close button lies over the corner of the sheet.
+                              padding: EdgeInsetsDirectional.only(
+                                end: hasCloseButton(context) && titleAction == null
+                                    ? _closeIconSize + 2 * _closeIconPadding - _sidePadding
+                                    : 0,
+                              ),
+                              child: icon!,
+                            ),
                           if (titleAction != null) titleButtons(context),
                         ],
                       ),
@@ -219,9 +233,9 @@ class PopupFramework extends StatelessWidget {
                 ),
               if (hasCloseButton(context) && titleAction == null)
                 IconButton(
-                  iconSize: 25,
+                  iconSize: _closeIconSize,
                   padding: EdgeInsetsDirectional.all(
-                      getPlatform() == PlatformOS.isIOS ? 15 : 20),
+                      getPlatform() == PlatformOS.isIOS ? 15 : _closeIconPadding),
                   icon: Icon(
                     appStateSettings["outlinedIcons"]
                         ? Icons.close_outlined

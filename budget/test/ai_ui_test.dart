@@ -722,6 +722,23 @@ void main() {
       });
     }
 
+    testWidgets('the elapsed seconds stay clear of the close button on a wide screen', (tester) async {
+      tester.view.physicalSize = Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      store.values[geminiApiKeySecret] = testKey;
+      Completer<Object?> pending = Completer();
+      answer = (_, __) => pending.future;
+      await runSheet(tester, sheet(), act: () async {
+        await tester.tap(find.text("Agree and Send"));
+        await tester.pump(const Duration(seconds: 119));
+        await tester.pump();
+        expect(tester.getRect(find.text("119\u00A0s")).right,
+            lessThanOrEqualTo(tester.getRect(find.byType(IconButton)).left));
+        pending.complete("answer");
+      });
+    });
+
     testWidgets('the Model row picks another model for this request and keeps the default',
         (tester) async {
       phone(tester);
