@@ -9,6 +9,7 @@ import 'package:budget/database/externalAccountsDao.dart';
 import 'package:budget/database/externalTables.dart';
 import 'package:budget/database/placeholderTransaction.dart';
 import 'package:budget/database/searchFunctions.dart';
+import 'package:budget/struct/categoryMerge.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef;
 import 'package:budget/struct/depositsCategory.dart' show depositsCategoryPk;
@@ -6374,6 +6375,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     await updateBatchTransactionsOnly(transactionsEdited);
     await moveCompositeSubCategory(this, subCategoryFrom.categoryPk,
         subCategoryPk: subCategoryTo.categoryPk);
+    await moveCategoryReferences(
+        this, subCategoryFrom.categoryPk, subCategoryTo.categoryPk);
 
     // Delete the old subcategory
     await database.deleteCategory(
@@ -6458,6 +6461,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     // The subcategories move along below, so a composite keeps the one it has.
     await moveCompositeCategory(this, categoryFrom.categoryPk,
         categoryPk: categoryTo.categoryPk);
+    await moveCategoryReferences(
+        this, categoryFrom.categoryPk, categoryTo.categoryPk);
 
     List<TransactionAssociatedTitle> associatedTitlesToUpdate =
         await getAllAssociatedTitlesInCategory(categoryFrom.categoryPk);
