@@ -24213,6 +24213,28 @@ class $RowVersionsTable extends RowVersions
       'CHECK ("unsent" IN (0, 1))',
     ),
   );
+  static const VerificationMeta _writtenAtMeta = const VerificationMeta(
+    'writtenAt',
+  );
+  @override
+  late final GeneratedColumn<int> writtenAt = GeneratedColumn<int>(
+    'written_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _replacedAtMeta = const VerificationMeta(
+    'replacedAt',
+  );
+  @override
+  late final GeneratedColumn<int> replacedAt = GeneratedColumn<int>(
+    'replaced_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     syncedTable,
@@ -24221,6 +24243,8 @@ class $RowVersionsTable extends RowVersions
     origin,
     deleted,
     unsent,
+    writtenAt,
+    replacedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -24285,6 +24309,18 @@ class $RowVersionsTable extends RowVersions
     } else if (isInserting) {
       context.missing(_unsentMeta);
     }
+    if (data.containsKey('written_at')) {
+      context.handle(
+        _writtenAtMeta,
+        writtenAt.isAcceptableOrUnknown(data['written_at']!, _writtenAtMeta),
+      );
+    }
+    if (data.containsKey('replaced_at')) {
+      context.handle(
+        _replacedAtMeta,
+        replacedAt.isAcceptableOrUnknown(data['replaced_at']!, _replacedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -24318,6 +24354,14 @@ class $RowVersionsTable extends RowVersions
         DriftSqlType.bool,
         data['${effectivePrefix}unsent'],
       )!,
+      writtenAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}written_at'],
+      ),
+      replacedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}replaced_at'],
+      ),
     );
   }
 
@@ -24338,6 +24382,8 @@ class StoredRowVersion extends DataClass
   final String origin;
   final bool deleted;
   final bool unsent;
+  final int? writtenAt;
+  final int? replacedAt;
   const StoredRowVersion({
     required this.syncedTable,
     required this.rowPk,
@@ -24345,6 +24391,8 @@ class StoredRowVersion extends DataClass
     required this.origin,
     required this.deleted,
     required this.unsent,
+    this.writtenAt,
+    this.replacedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -24355,6 +24403,12 @@ class StoredRowVersion extends DataClass
     map['origin'] = Variable<String>(origin);
     map['deleted'] = Variable<bool>(deleted);
     map['unsent'] = Variable<bool>(unsent);
+    if (!nullToAbsent || writtenAt != null) {
+      map['written_at'] = Variable<int>(writtenAt);
+    }
+    if (!nullToAbsent || replacedAt != null) {
+      map['replaced_at'] = Variable<int>(replacedAt);
+    }
     return map;
   }
 
@@ -24366,6 +24420,12 @@ class StoredRowVersion extends DataClass
       origin: Value(origin),
       deleted: Value(deleted),
       unsent: Value(unsent),
+      writtenAt: writtenAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(writtenAt),
+      replacedAt: replacedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(replacedAt),
     );
   }
 
@@ -24381,6 +24441,8 @@ class StoredRowVersion extends DataClass
       origin: serializer.fromJson<String>(json['origin']),
       deleted: serializer.fromJson<bool>(json['deleted']),
       unsent: serializer.fromJson<bool>(json['unsent']),
+      writtenAt: serializer.fromJson<int?>(json['writtenAt']),
+      replacedAt: serializer.fromJson<int?>(json['replacedAt']),
     );
   }
   @override
@@ -24393,6 +24455,8 @@ class StoredRowVersion extends DataClass
       'origin': serializer.toJson<String>(origin),
       'deleted': serializer.toJson<bool>(deleted),
       'unsent': serializer.toJson<bool>(unsent),
+      'writtenAt': serializer.toJson<int?>(writtenAt),
+      'replacedAt': serializer.toJson<int?>(replacedAt),
     };
   }
 
@@ -24403,6 +24467,8 @@ class StoredRowVersion extends DataClass
     String? origin,
     bool? deleted,
     bool? unsent,
+    Value<int?> writtenAt = const Value.absent(),
+    Value<int?> replacedAt = const Value.absent(),
   }) => StoredRowVersion(
     syncedTable: syncedTable ?? this.syncedTable,
     rowPk: rowPk ?? this.rowPk,
@@ -24410,6 +24476,8 @@ class StoredRowVersion extends DataClass
     origin: origin ?? this.origin,
     deleted: deleted ?? this.deleted,
     unsent: unsent ?? this.unsent,
+    writtenAt: writtenAt.present ? writtenAt.value : this.writtenAt,
+    replacedAt: replacedAt.present ? replacedAt.value : this.replacedAt,
   );
   StoredRowVersion copyWithCompanion(RowVersionsCompanion data) {
     return StoredRowVersion(
@@ -24421,6 +24489,10 @@ class StoredRowVersion extends DataClass
       origin: data.origin.present ? data.origin.value : this.origin,
       deleted: data.deleted.present ? data.deleted.value : this.deleted,
       unsent: data.unsent.present ? data.unsent.value : this.unsent,
+      writtenAt: data.writtenAt.present ? data.writtenAt.value : this.writtenAt,
+      replacedAt: data.replacedAt.present
+          ? data.replacedAt.value
+          : this.replacedAt,
     );
   }
 
@@ -24432,14 +24504,24 @@ class StoredRowVersion extends DataClass
           ..write('changedAt: $changedAt, ')
           ..write('origin: $origin, ')
           ..write('deleted: $deleted, ')
-          ..write('unsent: $unsent')
+          ..write('unsent: $unsent, ')
+          ..write('writtenAt: $writtenAt, ')
+          ..write('replacedAt: $replacedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(syncedTable, rowPk, changedAt, origin, deleted, unsent);
+  int get hashCode => Object.hash(
+    syncedTable,
+    rowPk,
+    changedAt,
+    origin,
+    deleted,
+    unsent,
+    writtenAt,
+    replacedAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -24449,7 +24531,9 @@ class StoredRowVersion extends DataClass
           other.changedAt == this.changedAt &&
           other.origin == this.origin &&
           other.deleted == this.deleted &&
-          other.unsent == this.unsent);
+          other.unsent == this.unsent &&
+          other.writtenAt == this.writtenAt &&
+          other.replacedAt == this.replacedAt);
 }
 
 class RowVersionsCompanion extends UpdateCompanion<StoredRowVersion> {
@@ -24459,6 +24543,8 @@ class RowVersionsCompanion extends UpdateCompanion<StoredRowVersion> {
   final Value<String> origin;
   final Value<bool> deleted;
   final Value<bool> unsent;
+  final Value<int?> writtenAt;
+  final Value<int?> replacedAt;
   const RowVersionsCompanion({
     this.syncedTable = const Value.absent(),
     this.rowPk = const Value.absent(),
@@ -24466,6 +24552,8 @@ class RowVersionsCompanion extends UpdateCompanion<StoredRowVersion> {
     this.origin = const Value.absent(),
     this.deleted = const Value.absent(),
     this.unsent = const Value.absent(),
+    this.writtenAt = const Value.absent(),
+    this.replacedAt = const Value.absent(),
   });
   RowVersionsCompanion.insert({
     required String syncedTable,
@@ -24474,6 +24562,8 @@ class RowVersionsCompanion extends UpdateCompanion<StoredRowVersion> {
     required String origin,
     required bool deleted,
     required bool unsent,
+    this.writtenAt = const Value.absent(),
+    this.replacedAt = const Value.absent(),
   }) : syncedTable = Value(syncedTable),
        rowPk = Value(rowPk),
        changedAt = Value(changedAt),
@@ -24487,6 +24577,8 @@ class RowVersionsCompanion extends UpdateCompanion<StoredRowVersion> {
     Expression<String>? origin,
     Expression<bool>? deleted,
     Expression<bool>? unsent,
+    Expression<int>? writtenAt,
+    Expression<int>? replacedAt,
   }) {
     return RawValuesInsertable({
       if (syncedTable != null) 'synced_table': syncedTable,
@@ -24495,6 +24587,8 @@ class RowVersionsCompanion extends UpdateCompanion<StoredRowVersion> {
       if (origin != null) 'origin': origin,
       if (deleted != null) 'deleted': deleted,
       if (unsent != null) 'unsent': unsent,
+      if (writtenAt != null) 'written_at': writtenAt,
+      if (replacedAt != null) 'replaced_at': replacedAt,
     });
   }
 
@@ -24505,6 +24599,8 @@ class RowVersionsCompanion extends UpdateCompanion<StoredRowVersion> {
     Value<String>? origin,
     Value<bool>? deleted,
     Value<bool>? unsent,
+    Value<int?>? writtenAt,
+    Value<int?>? replacedAt,
   }) {
     return RowVersionsCompanion(
       syncedTable: syncedTable ?? this.syncedTable,
@@ -24513,6 +24609,8 @@ class RowVersionsCompanion extends UpdateCompanion<StoredRowVersion> {
       origin: origin ?? this.origin,
       deleted: deleted ?? this.deleted,
       unsent: unsent ?? this.unsent,
+      writtenAt: writtenAt ?? this.writtenAt,
+      replacedAt: replacedAt ?? this.replacedAt,
     );
   }
 
@@ -24537,6 +24635,12 @@ class RowVersionsCompanion extends UpdateCompanion<StoredRowVersion> {
     if (unsent.present) {
       map['unsent'] = Variable<bool>(unsent.value);
     }
+    if (writtenAt.present) {
+      map['written_at'] = Variable<int>(writtenAt.value);
+    }
+    if (replacedAt.present) {
+      map['replaced_at'] = Variable<int>(replacedAt.value);
+    }
     return map;
   }
 
@@ -24548,7 +24652,9 @@ class RowVersionsCompanion extends UpdateCompanion<StoredRowVersion> {
           ..write('changedAt: $changedAt, ')
           ..write('origin: $origin, ')
           ..write('deleted: $deleted, ')
-          ..write('unsent: $unsent')
+          ..write('unsent: $unsent, ')
+          ..write('writtenAt: $writtenAt, ')
+          ..write('replacedAt: $replacedAt')
           ..write(')'))
         .toString();
   }
@@ -44384,6 +44490,8 @@ typedef $$RowVersionsTableCreateCompanionBuilder =
       required String origin,
       required bool deleted,
       required bool unsent,
+      Value<int?> writtenAt,
+      Value<int?> replacedAt,
     });
 typedef $$RowVersionsTableUpdateCompanionBuilder =
     RowVersionsCompanion Function({
@@ -44393,6 +44501,8 @@ typedef $$RowVersionsTableUpdateCompanionBuilder =
       Value<String> origin,
       Value<bool> deleted,
       Value<bool> unsent,
+      Value<int?> writtenAt,
+      Value<int?> replacedAt,
     });
 
 class $$RowVersionsTableFilterComposer
@@ -44431,6 +44541,16 @@ class $$RowVersionsTableFilterComposer
 
   ColumnFilters<bool> get unsent => $composableBuilder(
     column: $table.unsent,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get writtenAt => $composableBuilder(
+    column: $table.writtenAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get replacedAt => $composableBuilder(
+    column: $table.replacedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -44473,6 +44593,16 @@ class $$RowVersionsTableOrderingComposer
     column: $table.unsent,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get writtenAt => $composableBuilder(
+    column: $table.writtenAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get replacedAt => $composableBuilder(
+    column: $table.replacedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$RowVersionsTableAnnotationComposer
@@ -44503,6 +44633,14 @@ class $$RowVersionsTableAnnotationComposer
 
   GeneratedColumn<bool> get unsent =>
       $composableBuilder(column: $table.unsent, builder: (column) => column);
+
+  GeneratedColumn<int> get writtenAt =>
+      $composableBuilder(column: $table.writtenAt, builder: (column) => column);
+
+  GeneratedColumn<int> get replacedAt => $composableBuilder(
+    column: $table.replacedAt,
+    builder: (column) => column,
+  );
 }
 
 class $$RowVersionsTableTableManager
@@ -44546,6 +44684,8 @@ class $$RowVersionsTableTableManager
                 Value<String> origin = const Value.absent(),
                 Value<bool> deleted = const Value.absent(),
                 Value<bool> unsent = const Value.absent(),
+                Value<int?> writtenAt = const Value.absent(),
+                Value<int?> replacedAt = const Value.absent(),
               }) => RowVersionsCompanion(
                 syncedTable: syncedTable,
                 rowPk: rowPk,
@@ -44553,6 +44693,8 @@ class $$RowVersionsTableTableManager
                 origin: origin,
                 deleted: deleted,
                 unsent: unsent,
+                writtenAt: writtenAt,
+                replacedAt: replacedAt,
               ),
           createCompanionCallback:
               ({
@@ -44562,6 +44704,8 @@ class $$RowVersionsTableTableManager
                 required String origin,
                 required bool deleted,
                 required bool unsent,
+                Value<int?> writtenAt = const Value.absent(),
+                Value<int?> replacedAt = const Value.absent(),
               }) => RowVersionsCompanion.insert(
                 syncedTable: syncedTable,
                 rowPk: rowPk,
@@ -44569,6 +44713,8 @@ class $$RowVersionsTableTableManager
                 origin: origin,
                 deleted: deleted,
                 unsent: unsent,
+                writtenAt: writtenAt,
+                replacedAt: replacedAt,
               ),
           withReferenceMapper: (p0) => p0
               .map(

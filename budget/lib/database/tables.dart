@@ -44,7 +44,7 @@ import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 1011;
+int schemaVersionGlobal = 1012;
 
 // Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
 // is linked to: on that transaction's date and side ("Count with the Purchase").
@@ -1735,6 +1735,12 @@ class FinanceDatabase extends _$FinanceDatabase {
             // without a span has the values of the budget's row.
             from1010To1011: (m, schema) async {
               await m.createTable(schema.budgetSpans);
+            },
+            // What a sync needs to correct the versions that a wrong clock gave. The versions from before stay as
+            // they are.
+            from1011To1012: (m, schema) async {
+              await _addColumnOnce(m, schema.rowVersions, schema.rowVersions.writtenAt);
+              await _addColumnOnce(m, schema.rowVersions, schema.rowVersions.replacedAt);
             },
           ),
         );

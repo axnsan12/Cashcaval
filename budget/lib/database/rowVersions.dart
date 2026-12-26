@@ -18,6 +18,11 @@ class RowVersions extends Table {
   BoolColumn get deleted => boolean()();
   // Whether this device made the change, and not a merge.
   BoolColumn get unsent => boolean()();
+  // The device's clock at the change, in milliseconds. Null once the change was corrected or sent, and for a change
+  // whose modification time is more than ten minutes old.
+  IntColumn get writtenAt => integer().nullable()();
+  // The last version of the row that may have left the device or came from another one. A correction stays above it.
+  IntColumn get replacedAt => integer().nullable()();
 
   @override
   Set<Column> get primaryKey => {syncedTable, rowPk};

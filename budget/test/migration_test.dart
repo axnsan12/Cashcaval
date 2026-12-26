@@ -570,6 +570,19 @@ void main() {
     await db.close();
   });
 
+  test('a v1011 file keeps its row versions, and none of them is there to correct', () async {
+    final schema = await verifier.schemaAt(1011);
+    schema.rawDatabase.execute(
+      "INSERT INTO row_versions (synced_table, row_pk, changed_at, origin, deleted, unsent) "
+      "VALUES ('transactions', 't', 100250, 'mine', 0, 1)",
+    );
+    FinanceDatabase db = FinanceDatabase(schema.newConnection());
+    StoredRowVersion version = await db.select(db.rowVersions).getSingle();
+    expect((version.changedAt, version.origin, version.unsent), (100250, "mine", true));
+    expect((version.writtenAt, version.replacedAt), (null, null));
+    await db.close();
+  });
+
   test('recreates indexes that an imported file lacks', () async {
     final schema = await verifier.schemaAt(schemaVersionGlobal);
     for (final row in schema.rawDatabase
