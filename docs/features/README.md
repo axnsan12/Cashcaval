@@ -16,6 +16,7 @@ code comments also call them plans, as in "rename plan §6.1".
 | Backup and sync (data settings in synced tables, visible cloud backups, tiered retention, safety snapshots) | [backup-and-sync.md](backup-and-sync.md) | — |
 | Attachment compression (a Compress box on each upload; AVIF or JPEG at 1080p) | [attachment-compression.md](attachment-compression.md) | — |
 | Gemini prompts (one page to edit the system prompt of each kind of Gemini request) | [gemini-prompts.md](gemini-prompts.md) | — |
+| AI providers (OpenRouter, Ollama and vLLM beside Gemini; a design, not built) | [ai-providers.md](ai-providers.md) | 15 screens |
 
 The mockups are built on [mockups/kit.css](mockups/kit.css). Open [mockups/index.html](mockups/index.html)
 in a browser.

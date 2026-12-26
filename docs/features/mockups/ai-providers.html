@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI providers mockups</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+/* Page additions on top of kit.css: form fields, model rows, the send list and the error card. */
+h2.section { font-size: 17px; margin: 36px 0 14px; color: var(--text); }
+.link { color: var(--link); }
+.field { border: 1.2px solid var(--outline); border-radius: 10px; padding: 9px 12px; font-size: 14px; }
+.field .label { font-size: 11px; color: var(--text-2); }
+.setting .text .d.warning, .send-row .d.warning { color: var(--warning); }
+.mono { font-family: Consolas, "JetBrains Mono", monospace; font-size: 11.5px; overflow-wrap: anywhere; }
+.setting .chev { color: var(--text-3); width: 14px; text-align: center; }
+.model { display: flex; align-items: center; gap: 10px; padding: 8px 2px; }
+.model + .model { border-top: 1px solid #383d4c; }
+.model .tick { width: 18px; text-align: center; color: var(--accent); flex: none; }
+.model .body { flex: 1; min-width: 0; }
+.model .name { font-size: 14px; font-weight: 600; }
+.model .price { font-size: 11px; color: var(--text-2); text-align: right; white-space: nowrap; line-height: 1.35; }
+.send-list { display: flex; flex-direction: column; background: var(--surface-2); border-radius: 12px; padding: 4px 12px; }
+.send-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.send-row + .send-row { border-top: 1px solid #383d4c; }
+.send-row .ic { width: 22px; text-align: center; font-size: 16px; flex: none; }
+.send-row .text { flex: 1; min-width: 0; }
+.send-row .t { font-size: 14px; }
+.send-row .d { font-size: 11px; color: var(--text-2); margin-top: 2px; }
+.privacy { font-size: 12px; line-height: 1.45; color: var(--text-2); padding: 0 2px; }
+.error { display: flex; gap: 12px; background: #3d3324; border-radius: 14px; padding: 12px; }
+.error .ic { width: 22px; text-align: center; color: var(--warning); flex: none; }
+.error .t { font-size: 14px; font-weight: 700; }
+.error .d { font-size: 13px; line-height: 1.4; margin: 3px 0 10px; }
+.btn.small-btn { padding: 8px 14px; font-size: 13px; border-radius: 16px; }
+.buttons { display: flex; gap: 8px; }
+.buttons .btn { flex: 1; padding-left: 8px; padding-right: 8px; font-size: 13px; white-space: nowrap; }
+</style>
+</head>
+<body>
+<h1 class="gallery">AI providers</h1>
+<p class="gallery-note">OpenRouter and the user's own Ollama or vLLM server beside Gemini, designed in <code>docs/features/ai-providers.md</code>. Nothing here is
+built. Keys, addresses, amounts, shops and counts are invented; the models are real, with their prices of December 2026.</p>
+
+<h2 class="section">Settings</h2>
+<div class="row-of-phones">
+
+  <!-- AP-01 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">AI</div></div>
+      <div class="content" style="gap:4px">
+        <div class="small muted" style="padding:0 4px 4px; line-height:1.45">Cashcaval sends requests only when you ask, with your own API key.</div>
+        <div class="section-header">Providers</div>
+        <div class="setting"><div class="ic">⚿</div><div class="text"><div class="t">Gemini</div><div class="d">••••••••7Q2x</div></div><div class="chev">›</div></div>
+        <div class="setting"><div class="ic">⚿</div><div class="text"><div class="t">OpenRouter</div><div class="d">••••••••e41b</div></div><div class="chev">›</div></div>
+        <div class="setting"><div class="ic">⌂</div><div class="text"><div class="t">Ollama</div><div class="d">192.168.1.20:11434</div></div><div class="chev">›</div></div>
+        <div class="setting"><div class="ic">＋</div><div class="text"><div class="t">Add Ollama or vLLM Server</div></div><div class="chev">›</div></div>
+        <div class="section-header">Models</div>
+        <div class="setting"><div class="ic">✦</div><div class="text"><div class="t">Text Model</div><div class="d">Gemini · gemini-flash-lite-latest</div></div></div>
+        <div class="setting"><div class="ic">☑</div><div class="text"><div class="t">Decision Model</div><div class="d">OpenRouter · respan/span-01-lite:free</div></div></div>
+        <div class="setting"><div class="ic">✎</div><div class="text"><div class="t">Prompts</div><div class="d">Your instructions for each kind of request</div></div><div class="chev">›</div></div>
+        <div class="section-header">Receipt Scan</div>
+        <div class="setting"><div class="ic">⌁</div><div class="text"><div class="t">Attach Receipt Photos</div><div class="d">Scanned photos are saved with the transaction</div></div><div class="switch on"></div></div>
+      </div>
+    </div>
+    <div class="caption"><b>AP-01 AI settings.</b> Takes the place of the Gemini page. All providers can be linked at once, and
+    each kind of model comes from any of them: here text from Gemini and decisions from OpenRouter. A server has a
+    row of its own, and a user can add several. A row opens AP-02 or AP-13, a model row AP-04. The page ends with
+    Consent (AP-09).</div>
+  </div>
+
+  <!-- AP-02 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">OpenRouter</div></div>
+      <div class="content" style="gap:8px">
+        <div class="small muted" style="padding:0 4px; line-height:1.45">One key for models from many companies. <span class="link">Get a key at OpenRouter</span></div>
+        <div class="setting"><div class="ic">⚿</div><div class="text"><div class="t">API Key</div><div class="d">••••••••e41b</div></div></div>
+        <div class="buttons"><div class="btn secondary">Replace Key</div><div class="btn secondary">Test Key</div><div class="btn danger">Clear Key</div></div>
+        <div class="card">
+          <div class="income bold small">The key works.</div>
+          <div class="hstack small" style="margin-top:8px"><span class="muted">Free requests today</span><span class="right">27 of 50</span></div>
+          <div class="hstack small" style="margin-top:4px"><span class="muted">Spent this month</span><span class="right">$0.04</span></div>
+          <div class="hstack small" style="margin-top:4px"><span class="muted">Key's limit</span><span class="right">$5.00</span></div>
+        </div>
+        <div class="tiny muted" style="padding:0 4px; line-height:1.45">The key stays on this device. It isn't synced, backed up or exported.</div>
+        <div class="section-header">Privacy</div>
+        <div class="setting"><div class="ic">⛉</div><div class="text"><div class="t">Allow Training on Your Data</div><div class="d">Off: models whose provider may train on what you send don't answer. Some free models work only when this is on.</div></div><div class="switch"></div></div>
+      </div>
+    </div>
+    <div class="caption"><b>AP-02 OpenRouter page.</b> The card appears after Test Key and shows what OpenRouter reports about
+    the key. The switch is off by default and belongs to this device. Gemini's page is the same without the
+    switch and the counts.</div>
+  </div>
+
+  <!-- AP-03 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">OpenRouter</div></div>
+      <div class="content"><div class="setting"><div class="ic">⚿</div><div class="text"><div class="t">API Key</div><div class="d">Not set</div></div></div></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Add Key</div>
+        <div class="sheet-sub">Paste the API key from OpenRouter.</div>
+        <div class="field"><div class="label">API key</div><span class="mono">sk-or-v1-••••••••••••••••••••</span></div>
+        <div class="tiny muted" style="line-height:1.45">A key can have a credit limit and an end date. Set them at OpenRouter.</div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Paste</div><div class="btn" style="flex:1">Save</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>AP-03 Key sheet.</b> The sheet that takes the Gemini key today, with the provider's text. The hint
+    about a limit shows only for OpenRouter.</div>
+  </div>
+
+  <!-- AP-04 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">AI</div></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Text Model</div>
+        <div class="sheet-sub">Reads receipts and writes templates</div>
+        <div class="section-header" style="padding-top:0">Gemini</div>
+        <div>
+          <div class="model"><div class="tick">✓</div><div class="body"><div class="name">Gemini Flash-Lite</div><div class="mono muted">gemini-flash-lite-latest</div></div></div>
+          <div class="model"><div class="tick"></div><div class="body"><div class="name">Gemini Flash</div><div class="mono muted">gemini-flash-latest</div></div></div>
+        </div>
+        <div class="small link">Load Models for This Key</div>
+        <div class="section-header">OpenRouter · tested with Cashcaval</div>
+        <div>
+          <div class="model"><div class="tick"></div><div class="body"><div class="name">Particle-1</div><div class="mono muted">particle-ai/particle-1:free</div><div class="tiny warning" style="margin-top:2px">May train on your data · often busy</div></div><div class="price"><span class="chip tag green">Free</span></div></div>
+          <div class="model"><div class="tick"></div><div class="body"><div class="name">Particle-1</div><div class="mono muted">particle-ai/particle-1</div></div><div class="price">$0.07 in<br>$0.50 out</div></div>
+          <div class="model"><div class="tick"></div><div class="body"><div class="name">Gemini 3.5 Flash Lite</div><div class="mono muted">google/gemini-3.5-flash-lite</div></div><div class="price">$0.30 in<br>$2.50 out</div></div>
+        </div>
+        <div class="tiny faint">Prices per million tokens</div>
+        <div class="setting" style="padding:4px 2px"><div class="ic">⌕</div><div class="text"><div class="t">All OpenRouter Models</div></div><div class="chev">›</div></div>
+        <div class="section-header" style="padding-top:0">Ollama · 192.168.1.20</div>
+        <div class="model"><div class="tick"></div><div class="body"><div class="name">qwen3.8</div><div class="mono muted">18 GB</div></div></div>
+      </div>
+    </div>
+    <div class="caption"><b>AP-04 Model sheet.</b> The models of every linked provider, so a pick can change the provider too. For
+    Ollama, those installed on the server; for vLLM, the one it serves. The Ask AI sheet opens the same sheet to
+    pick a model for one request. The Decision Model row opens it with decision models only.</div>
+  </div>
+
+  <!-- AP-05 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">OpenRouter Models</div></div>
+      <div class="content" style="gap:8px">
+        <div class="field hstack"><span class="muted">⌕</span><span>flash lite</span><span class="right muted">✕</span></div>
+        <div class="hstack tiny muted"><span>Loaded Dec 26, 2026</span><span class="right link small">Refresh</span></div>
+        <div>
+          <div class="model"><div class="body"><div class="name">Gemini 3.5 Flash Lite <span class="chip tag blue">Tested</span></div><div class="mono muted">google/gemini-3.5-flash-lite</div></div><div class="price">$0.30 in<br>$2.50 out</div></div>
+          <div class="model"><div class="body"><div class="name">Gemini 3.1 Flash Lite</div><div class="mono muted">google/gemini-3.1-flash-lite</div></div><div class="price">$0.25 in<br>$1.50 out</div></div>
+          <div class="model"><div class="body"><div class="name">Gemini 2.5 Flash Lite</div><div class="mono muted">google/gemini-2.5-flash-lite</div></div><div class="price">$0.10 in<br>$0.40 out</div></div>
+        </div>
+        <div class="tiny faint">Prices per million tokens</div>
+        <div class="section-header">Other model ID</div>
+        <div class="field"><span class="faint">company/model</span></div>
+        <div class="btn secondary block">Use Model</div>
+      </div>
+    </div>
+    <div class="caption"><b>AP-05 All OpenRouter models.</b> Only models that can answer: for text, those that read images and follow
+    a JSON schema. Search looks at names and IDs, and the models tested with
+    Cashcaval have a tag. A tap picks the model and closes both pages.</div>
+  </div>
+
+</div>
+
+<h2 class="section">A request</h2>
+<div class="row-of-phones">
+
+  <!-- AP-06 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Add Transaction</div></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Ask AI</div>
+        <div class="sheet-sub">Read the receipt's lines</div>
+        <div class="send-list">
+          <div class="send-row"><div class="ic">▣</div><div class="text"><div class="t">1 image</div><div class="d">Resized to 1600 px, no location data</div></div></div>
+          <div class="send-row"><div class="ic">≡</div><div class="text"><div class="t">Cashcaval's instructions</div><div class="d">Read the receipt's lines, discounts and total</div></div></div>
+          <div class="send-row"><div class="ic">▦</div><div class="text"><div class="t">Share Category Names</div><div class="d">12 names, to suggest a category per line</div></div><div class="switch on"></div></div>
+          <div class="send-row"><div class="ic">✦</div><div class="text"><div class="t">Particle-1</div><div class="d">OpenRouter · for this request</div></div><div class="muted">›</div></div>
+        </div>
+        <div class="privacy">OpenRouter passes this to a company that runs the model, and leaves out those it knows to train on it. <span class="link">See prompt</span></div>
+        <div class="tiny muted" style="line-height:1.45">Asked once for receipts with OpenRouter on this device. Change it in AI settings.</div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Cancel</div><div class="btn" style="flex:1">Agree and Send</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>AP-06 Ask AI sheet.</b> The user picked another model for this receipt. They agreed to Gemini for receipts
+    before, but not to OpenRouter, so the button says "Agree and Send".</div>
+  </div>
+
+  <!-- AP-07 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Add Transaction</div></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="hstack"><div class="sheet-title">Reading Receipt…</div><span class="right muted">18 s</span></div>
+        <div class="bar"><span style="width:42%"></span></div>
+        <div style="text-align:center; font-size:14px; line-height:1.5">Particle-1 is busy.<br><span class="muted">Trying again in 11 s · try 4 of 6</span></div>
+        <div class="btn secondary block">Cancel</div>
+      </div>
+    </div>
+    <div class="caption"><b>AP-07 Busy.</b> The seconds at the top count from Send. The line in the middle counts down to the next try
+    and goes back to "Nothing is saved until you review the items." while a try runs. Cancel stops the wait.</div>
+  </div>
+
+  <!-- AP-08 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Add Transaction</div></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Ask AI</div>
+        <div class="sheet-sub">Read the receipt's lines</div>
+        <div class="error"><div class="ic">⚠</div><div><div class="t">Couldn't scan the receipt</div><div class="d">Particle-1 is busy.</div><div class="btn secondary small-btn">Pick Model</div></div></div>
+        <div class="send-list">
+          <div class="send-row"><div class="ic">▣</div><div class="text"><div class="t">1 image</div><div class="d">Resized to 1600 px, no location data</div></div></div>
+          <div class="send-row"><div class="ic">≡</div><div class="text"><div class="t">Cashcaval's instructions</div><div class="d">Read the receipt's lines, discounts and total</div></div></div>
+          <div class="send-row"><div class="ic">▦</div><div class="text"><div class="t">Share Category Names</div><div class="d">12 names, to suggest a category per line</div></div><div class="switch on"></div></div>
+          <div class="send-row"><div class="ic">✦</div><div class="text"><div class="t">Particle-1 (free)</div><div class="d">OpenRouter · for this request</div></div><div class="muted">›</div></div>
+        </div>
+        <div class="privacy">OpenRouter passes this to a company that runs the model, which may keep it and train on it. <span class="link">See prompt</span></div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Cancel</div><div class="btn" style="flex:1">Send</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>AP-08 A request that failed.</b> Here the free Particle-1, after six tries. Send tries again, and Pick Model
+    opens AP-04. Missing credit and the other errors use the same card. This user has allowed training, so the
+    privacy line says what that means.</div>
+  </div>
+
+  <!-- AP-09 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">AI</div></div>
+      <div class="content" style="gap:4px">
+        <div class="section-header">Consent</div>
+        <div class="setting"><div class="ic">✓</div><div class="text"><div class="t">Receipts · Gemini</div><div class="d">Agreed on Nov 12, 2026</div></div><div class="btn secondary small-btn">Withdraw</div></div>
+        <div class="setting"><div class="ic">✓</div><div class="text"><div class="t">Receipts · OpenRouter</div><div class="d">Agreed on Dec 26, 2026</div></div><div class="btn secondary small-btn">Withdraw</div></div>
+        <div class="setting"><div class="ic">✓</div><div class="text"><div class="t">Suggestions for unmatched rows · OpenRouter</div><div class="d">Agreed on Dec 26, 2026</div></div><div class="btn secondary small-btn">Withdraw</div></div>
+        <div class="setting"><div class="ic">☰</div><div class="text"><div class="t">Ask before sending receipts · Gemini</div><div class="d">Off: these requests go out without the Ask AI sheet.</div></div><div class="switch"></div></div>
+      </div>
+    </div>
+    <div class="caption"><b>AP-09 Consent.</b> The end of AP-01 for a user of both providers. One row for each kind of use and provider.
+    "Don't ask again" also counts per provider, so a skipped sheet for Gemini still shows for OpenRouter.</div>
+  </div>
+
+</div>
+<h2 class="section">Only an OpenRouter key: the free text model needs permission</h2>
+<div class="row-of-phones">
+
+  <!-- AP-10 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">AI</div></div>
+      <div class="content" style="gap:4px">
+        <div class="small muted" style="padding:0 4px 4px; line-height:1.45">Cashcaval sends requests only when you ask, with your own API key.</div>
+        <div class="section-header">Providers</div>
+        <div class="setting"><div class="ic">⚿</div><div class="text"><div class="t">Gemini</div><div class="d">Not set</div></div><div class="chev">›</div></div>
+        <div class="setting"><div class="ic">⚿</div><div class="text"><div class="t">OpenRouter</div><div class="d">••••••••e41b</div></div><div class="chev">›</div></div>
+        <div class="setting"><div class="ic">＋</div><div class="text"><div class="t">Add Ollama or vLLM Server</div></div><div class="chev">›</div></div>
+        <div class="section-header">Models</div>
+        <div class="error" style="margin:6px 0"><div class="ic">⚠</div><div style="flex:1"><div class="t">Text requests don't work yet</div><div class="d">Receipts and templates use Particle-1, a free model whose provider may train on what you send. Allow that, or pick another model.</div><div class="buttons"><div class="btn secondary small-btn">Allow Training</div><div class="btn secondary small-btn">Pick Model</div></div></div></div>
+        <div class="setting"><div class="ic">✦</div><div class="text"><div class="t">Text Model</div><div class="d">OpenRouter · particle-ai/particle-1:free</div><div class="d warning">Off until you allow training</div></div></div>
+        <div class="setting"><div class="ic">☑</div><div class="text"><div class="t">Decision Model</div><div class="d">OpenRouter · respan/span-01-lite:free</div></div></div>
+        <div class="setting"><div class="ic">✎</div><div class="text"><div class="t">Prompts</div><div class="d">Your instructions for each kind of request</div></div><div class="chev">›</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>AP-10 AI settings with only an OpenRouter key.</b> The card is there as soon as the key is saved, and
+    goes once training is allowed, another model is picked or a Gemini key is added. The Decision Model needs no
+    permission.</div>
+  </div>
+
+  <!-- AP-11 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Add Transaction</div></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Ask AI</div>
+        <div class="sheet-sub">Read the receipt's lines</div>
+        <div class="error"><div class="ic">⚠</div><div><div class="t">This model needs your permission</div><div class="d">Particle-1 is free, and its provider may train on what you send. Allow that, or pick another model below.</div><div class="btn secondary small-btn">Allow Training</div></div></div>
+        <div class="send-list">
+          <div class="send-row"><div class="ic">▣</div><div class="text"><div class="t">1 image</div><div class="d">Resized to 1600 px, no location data</div></div></div>
+          <div class="send-row"><div class="ic">≡</div><div class="text"><div class="t">Cashcaval's instructions</div><div class="d">Read the receipt's lines, discounts and total</div></div></div>
+          <div class="send-row"><div class="ic">▦</div><div class="text"><div class="t">Share Category Names</div><div class="d">12 names, to suggest a category per line</div></div><div class="switch on"></div></div>
+          <div class="send-row"><div class="ic">✦</div><div class="text"><div class="t">Particle-1 (free)</div><div class="d warning">OpenRouter · off until you allow training</div></div><div class="muted">›</div></div>
+        </div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Cancel</div><div class="btn" style="flex:1; opacity:.38">Send</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>AP-11 Ask AI sheet with a blocked model.</b> Nothing has been sent. Send is off until training is allowed
+    or another model is picked on its row. The privacy line comes back with either.</div>
+  </div>
+
+  <!-- AP-12 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">AI</div></div>
+      <div class="scrim"></div>
+      <div class="card" style="position:absolute; left:24px; right:24px; top:230px; background:#2c303c; border-radius:22px; padding:22px 18px; display:flex; flex-direction:column; gap:12px; text-align:center">
+        <div style="font-size:22px">⛉</div>
+        <div style="font-size:20px; font-weight:700">Allow training on your data?</div>
+        <div style="font-size:14px; line-height:1.5">Companies that run OpenRouter models may keep what you send, such as receipts and statement rows, and train on it. This applies to all your OpenRouter requests.</div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Cancel</div><div class="btn" style="flex:1">Allow</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>AP-12 Allow training.</b> Opens from AP-10, AP-11 and the switch on AP-02. Allow turns the switch on.
+    Turning it off needs no question.</div>
+  </div>
+
+</div>
+<h2 class="section">Ollama and vLLM, on the user's own computer</h2>
+<div class="row-of-phones">
+
+  <!-- AP-13 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Ollama</div></div>
+      <div class="content" style="gap:8px">
+        <div class="setting"><div class="ic">⌂</div><div class="text"><div class="t">Address</div><div class="d">http://192.168.1.20:11434</div></div></div>
+        <div class="buttons"><div class="btn secondary">Change Address</div><div class="btn danger">Remove</div></div>
+        <div class="card">
+          <div class="income bold small">Connected</div>
+          <div class="hstack small" style="margin-top:8px"><span class="muted">Ollama version</span><span class="right">0.40.5</span></div>
+          <div class="hstack small" style="margin-top:4px"><span class="muted">Models</span><span class="right">3</span></div>
+        </div>
+        <div class="hstack"><span class="section-header">Installed Models</span><span class="right link small">Refresh</span></div>
+        <div>
+          <div class="model"><div class="body"><div class="name">qwen3.8</div><div class="tiny muted" style="margin-top:2px">Text and images</div></div><div class="price">18 GB</div></div>
+          <div class="model"><div class="body"><div class="name">pplx-decider-flash</div><div class="tiny muted" style="margin-top:2px">Decisions</div></div><div class="price">5.6 GB</div></div>
+          <div class="model"><div class="body"><div class="name">qwen3-coder</div><div class="tiny muted" style="margin-top:2px">Text only</div></div><div class="price">19 GB</div></div>
+        </div>
+        <div class="tiny muted" style="padding:0 4px; line-height:1.45">The address stays on this device. Receipts need a model that reads images, and suggestions for unmatched rows need a decision model.</div>
+      </div>
+    </div>
+    <div class="caption"><b>AP-13 Server page.</b> Here Ollama. What the server has and what each model can do. A model is picked on AP-04, which
+    leaves out the ones that can't answer, here <code>qwen3-coder</code>. Models that run in Ollama's cloud aren't
+    listed. A vLLM server has one model.</div>
+  </div>
+
+  <!-- AP-14 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">AI</div></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Connect to a Server</div>
+        <div class="sheet-sub">A computer that runs Ollama or vLLM</div>
+        <div class="field"><div class="label">Address</div>192.168.1.20</div>
+        <div class="field"><div class="label">API key (optional)</div><span class="faint">Only if your server asks for one</span></div>
+        <div class="error"><div class="ic">⚠</div><div><div class="t">No server answered at 192.168.1.20</div><div class="d" style="margin-bottom:0">The server must accept connections from other devices. How to: <span class="link">Ollama</span> · <span class="link">vLLM</span></div></div></div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Cancel</div><div class="btn" style="flex:1">Connect</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>AP-14 Connect to a server.</b> Here after a first try that failed. Before that, the line about other devices
+    stands alone. Connect first brings up Android's question about devices on the local network. Cashcaval
+    finds out which of the two answers. Without a port it tries 11434 and then 8000.</div>
+  </div>
+
+  <!-- AP-15 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Add Transaction</div></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Ask AI</div>
+        <div class="sheet-sub">Read the receipt's lines</div>
+        <div class="send-list">
+          <div class="send-row"><div class="ic">▣</div><div class="text"><div class="t">1 image</div><div class="d">Resized to 1600 px, no location data</div></div></div>
+          <div class="send-row"><div class="ic">≡</div><div class="text"><div class="t">Cashcaval's instructions</div><div class="d">Read the receipt's lines, discounts and total</div></div></div>
+          <div class="send-row"><div class="ic">▦</div><div class="text"><div class="t">Share Category Names</div><div class="d">12 names, to suggest a category per line</div></div><div class="switch on"></div></div>
+          <div class="send-row"><div class="ic">✦</div><div class="text"><div class="t">qwen3.8</div><div class="d">Ollama</div></div><div class="muted">›</div></div>
+        </div>
+        <div class="privacy">This goes to your Ollama server at 192.168.1.20. <span class="link">See prompt</span></div>
+        <div class="tiny muted" style="line-height:1.45">Asked once for receipts with this server. Change it in AI settings.</div>
+        <div class="hstack"><div class="btn secondary" style="flex:1">Cancel</div><div class="btn" style="flex:1">Agree and Send</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>AP-15 Ask AI sheet with a server.</b> The privacy line names the server and nobody else. Consent is asked
+    again when the address changes.</div>
+  </div>
+
+</div>
+</body>
+</html>
