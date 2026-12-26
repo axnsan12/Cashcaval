@@ -431,7 +431,7 @@ const List<String> restoreKeepsDeviceKeys = [
   cashewAttachmentsOfferSetting,
 ];
 
-// Settings that stay true once this device has set them. A restored backup or the shared sync database
+// Settings that stay true once this device has set them. A restored backup or another device's sync file
 // can turn them on but never off, so a user who supports Cashew is not asked again.
 const List<String> keepTrueSettingsKeys = [
   cashewSupporterSetting,
@@ -506,7 +506,7 @@ const List<String> deviceSettingsKeys = [
   cashewAttachmentsOfferSetting,
 ];
 
-// Replaces the settings with the ones another device stored in the shared sync database, keeping this
+// Replaces the settings with the ones another device stored in its sync file, keeping this
 // device's secrets and device settings.
 Future<void> restoreSyncedSettings(String settingsJSON) async {
   Map<String, dynamic> restored = migrateLineGraphPreferences(
@@ -536,7 +536,7 @@ Future<void> restoreSyncedSettings(String settingsJSON) async {
   selectedWalletPkController.add(SelectedWalletPk(
       selectedWalletPk: appStateSettings["selectedWalletPk"] ?? "0"));
   appStateKey.currentState?.refreshAppState();
-  print("Restored the settings of the shared sync database");
+  print("Restored the settings of another device");
 }
 
 // The settings as the database stores them: without secrets, and without the keys whose values live

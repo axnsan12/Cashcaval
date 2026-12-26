@@ -237,7 +237,6 @@
   "backups": "Biztonsági mentések",
   "devices": "eszközök",
   "restore-a-backup": "Mentés visszaállítása",
-  "manage-syncing-info": "Az adatok több eszköz közötti szinkronizálásának kezelése. Extra adathasználattal járhat.",
   "overwrite-warning": "Ez felülírja az összes jelenlegi adatot",
   "web-app": "Webalkalmazás",
   "auto-backups": "Automatikus biztonsági mentés",

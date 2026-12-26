@@ -7,7 +7,6 @@ import 'package:budget/struct/budgetHistory.dart';
 import 'package:budget/struct/budgetHistoryStorage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/settings.dart';
-import 'package:budget/struct/sharedSync.dart' show SharedSyncResult;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -385,8 +384,8 @@ void main() {
         Budget budget = await device.db.getBudgetInstance("b");
         expect((budget.amount, budget.walletFk), (1000, "0"));
         // Nothing is left to exchange.
-        SharedSyncResult again = await device.sync(remote, clock: () => now);
-        expect((again.merge!.appliedChanges, again.uploaded), (0, false), reason: device.name);
+        SyncResult again = await device.sync(remote, clock: () => now);
+        expect((again.appliedChanges, again.uploaded), (0, false), reason: device.name);
         await device.db.close();
       }
       folder.deleteSync(recursive: true);

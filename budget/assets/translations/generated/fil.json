@@ -237,7 +237,6 @@
   "backups": "Mga backup",
   "devices": "aparato",
   "restore-a-backup": "Ibalik ang isang backup",
-  "manage-syncing-info": "Pamahalaan ang pag -sync ng data sa pagitan ng maraming mga aparato. Maaaring magkaroon ng labis na paggamit ng data.",
   "overwrite-warning": "Ito ay overwrite ang lahat ng nakaraang data",
   "web-app": "Web app",
   "auto-backups": "Mga auto backup",

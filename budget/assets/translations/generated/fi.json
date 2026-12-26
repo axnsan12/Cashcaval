@@ -237,7 +237,6 @@
   "backups": "Varmuuskopiot",
   "devices": "laitteet",
   "restore-a-backup": "Palauta varmuuskopio",
-  "manage-syncing-info": "Hallitse tietojen synkronointia useiden laitteiden välillä. Voi aiheuttaa ylimääräistä tiedonkäyttöä.",
   "overwrite-warning": "Tämä korvaa kaikki aiemmat tiedot",
   "web-app": "Verkkosovellus",
   "auto-backups": "Automaattiset varmuuskopiot",

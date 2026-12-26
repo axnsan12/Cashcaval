@@ -56,6 +56,7 @@ Future<bool> replaceAppData(Uint8List bytes) async {
       await storeSettingsForCopy();
       await updateSettings("databaseJustImported", true, updateGlobalState: false);
       await closeAppData();
+      await resetSyncStateForNewData();
     });
   } catch (e) {
     if (!appDataClosed) rethrow;

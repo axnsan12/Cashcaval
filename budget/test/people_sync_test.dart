@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/labels.dart';
-import 'package:budget/struct/sharedSync.dart';
+import 'package:budget/struct/sync/sharedDatabaseFolder.dart' show sharedDatabaseName;
 import 'package:budget/struct/tagsFromNotes.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
@@ -139,8 +139,8 @@ void main() {
       await global.sharedPreferences.setBool(tagsFromNotesOfferPendingKey, false);
     });
 
-    Future<void> uploadOld(List<OldTransaction> rows) async => remote.upload(
-          syncDatabaseName,
+    Future<void> uploadOld(List<OldTransaction> rows) async => remote.shared.upload(
+          sharedDatabaseName,
           "application/x-sqlite3",
           (await databaseBeforePeople('${folder.path}/old-shared.sqlite', rows)).readAsBytesSync(),
         );
@@ -183,7 +183,7 @@ void main() {
       expect(await peopleOf(a), {"t1": {"dan"}});
 
       await a.db.deletePerson((await a.db.select(a.db.people).get()).single.personPk);
-      remote.files.clear();
+      remote.shared.files.clear();
       await uploadOld([("t1", "Lunch", "with @dan", at(1)), ("t3", "Bus", "@dan", at(2))]);
       await a.sync(remote, clock: clock);
       expect((await a.transactionNames()).keys, contains("t3"));

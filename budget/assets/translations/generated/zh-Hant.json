@@ -237,7 +237,6 @@
   "backups": "備份",
   "devices": "裝置",
   "restore-a-backup": "還原備份",
-  "manage-syncing-info": "管理多個設備之間的數據同步。可能會產生額外的數據使用。",
   "overwrite-warning": "這將覆蓋所有以前的數據",
   "web-app": "網頁應用",
   "auto-backups": "自動備份",

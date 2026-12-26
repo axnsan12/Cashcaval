@@ -1,8 +1,8 @@
 # Storage for sync, backups and files
 
 Google Drive as one of several places that can hold a user's sync data, backups and files, next to WebDAV,
-S3 and a local folder that another app copies between devices. Status: ST1 (row versions) is built, the rest
-is an agreed design.
+S3 and a local folder that another app copies between devices. Status: ST1 (row versions) and ST2 (one sync file
+per device, on Google Drive) are built, the rest is an agreed design.
 
 - Mockups: [mockups/storage.html](mockups/storage.html). Screens are cited as **ST-nn**.
 - What the app does today: [backup-and-sync.md](backup-and-sync.md) and
@@ -44,10 +44,10 @@ The feature:
 wins, and a deletion leaves a tombstone (`delete_logs`). A merge compares every row and needs no history. That
 is a state-based CRDT, a map of last-writer-wins rows, apart from the two gaps in §5.2.
 
-**The lock has one cause.** All devices replace the same file, `syncdb.sqlite`. Two devices that do so at once
-would lose the changes of one. When each device writes only its own files, nothing is left to lock.
+**The lock has one cause.** Up to version 7.2.0, all devices replace the same file, `syncdb.sqlite`. Two devices
+that do so at once would lose the changes of one. When each device writes only its own files, nothing is left to lock.
 
-A probe ran today's merge and repairs between two devices that published and merged at the same moment,
+A probe ran the merge and repairs of 7.2.0 between two devices that published and merged at the same moment,
 without a lock:
 
 | Case | Result |
@@ -61,7 +61,7 @@ without a lock:
 
 | | Size |
 |---|---|
-| Sync file today, sent uncompressed both ways on each sync with a change | 1.54 MB |
+| Sync file of 7.2.0, sent uncompressed both ways on each sync with a change | 1.54 MB |
 | The same file with gzip | 0.54 MB |
 | The same file with row versions (§5.1), with gzip | 0.67 MB |
 
@@ -140,8 +140,8 @@ class RowVersions extends Table {
   newer one. The app writes defaults that way, and puts them back that way after the demo.
 - **Rows with a fixed old time** keep it. A new device's default categories are older than any change, so
   they don't replace the ones that the user renamed. Such a write doesn't bring back a deleted row either.
-- **Deletions** come from `delete_logs`. A row that goes without a log, with its parent or as a duplicate
-  title, gets no tombstone.
+- **Deletions** come from `delete_logs`. A row that goes without a log, with its parent, gets its tombstone from a
+  trigger on the deletion. A duplicate title, which each device removes by itself, gets none.
 - **Tags, people and dismissed hashtags** travel with their transaction. The app saves the transaction with
   them.
 - **Merging** turns the triggers off inside its transaction and stores the version that it received. A
@@ -160,7 +160,8 @@ class RowVersions extends Table {
 
 Versions are ordered by `changedAt`, then a deletion before a change, then `origin`. Versions that are equal
 without an origin are ordered by the content of the row. Every device picks the same winner, in whatever
-order the files arrive.
+order the files arrive. The `date_time_modified` of a row and the time in a delete log count only where no version is
+stored, because a wrong clock isn't corrected in them (§5.6).
 
 | Device A | Device B | Winner |
 |---|---|---|
@@ -175,11 +176,14 @@ merges, and clocks up to a day apart. All 1,500 runs ended with the same data on
 `test/row_versions_test.dart` does the same with the app's own merge.
 
 The merge applies everything in one transaction. A row that changed on this device while the merge was
-reading keeps its change.
+reading keeps its change, and the sync merges the same file again to compare it.
 
 What stays as it is:
 
-- The parent rule (`SyncParent`): a row added under a deleted account goes with it.
+- The parent rule (`SyncParent`): a row added under a deleted account goes with it. The merge gives the row a tombstone
+  with the version of the parent's deletion, and sends it on. This also holds when another change brought the account
+  back: its older rows are gone on some devices, so they go on all of them. Without the tombstones, a device that knows
+  only the newer version of the account would keep its rows.
 - `SyncChoice`, for columns that an older version doesn't know.
 - `repairComposites`, `repairLinks` and `repairExternalAccounts` after each merge. Two devices can now
   repair the same data at the same time. They write the same content, and one more sync settles the
@@ -192,13 +196,21 @@ What stays as it is:
 Sync/<device>.<number>.<hash>.sqlite.gz
 ```
 
-- **Content**: the snapshot that sync uploads today, with `row_versions` and the settings without secrets,
-  in gzip. It stays a SQLite file, so an older file goes through the migrations as before.
-- **`<device>`** is a random key of the installation. A restored backup gets a new one. So does a device
-  that finds a file under its own key that it didn't write, as after Android copied the app's data to a
-  second phone.
+- **Content**: a snapshot of the database, with `row_versions` and the settings without secrets, in gzip. It stays
+  a SQLite file, so a file from an older version goes through the migrations when it is read.
+- **The gzip header** holds the name of the device, its kind and the time of the file, in the fields that gzip has
+  for a file's name, comment and time. The sync sheet shows them, also for a file whose database is too new to open.
+  An Android phone goes by the name in its settings, and a browser by its name and system.
+- **`<device>`** is a random key of the installation. A restored or imported database gets a new one, because it may
+  lack changes that the old files hold. So does a device that finds a file under its own key that it didn't write, as
+  after Android copied the app's data to a second phone. The device then merges the files under its old key like those
+  of another device, writes a file, and deletes the old ones.
 - **`<number>`** counts up. **`<hash>`** is the start of the SHA-256 of the file. A reader skips a file
-  whose content doesn't match, such as a half-written one, and tries again at the next sync.
+  whose content doesn't match, such as a half-written one, reads the one before it if it hasn't yet, and tries again
+  at the next sync.
+- **What a device knows** about the files is in SharedPreferences, outside the database and the settings: its key and
+  last number, the names of its last files, what it has merged, and the devices for the sync sheet. It stores the name
+  of a file before it writes it, so a sync that stops there doesn't make its own file look like another device's.
 - **Only the owner** writes or deletes a device's files. It keeps the last two, so that a device which just
   listed the folder can still read the older one.
 - **Other names are ignored**, such as Syncthing's temporary files, conflict copies and `.stfolder`.
@@ -207,34 +219,52 @@ Sync/<device>.<number>.<hash>.sqlite.gz
 ### 5.4 One sync
 
 1. List `Sync`, and correct the versions of this device's own changes when its clock is wrong (§5.6).
-2. For each other device, read its highest number, unless this device has merged that file already.
+2. For each other device, read its highest number, unless this device has merged that file already. When none of its
+   merged files is there any more, the highest number counts even if it is lower: the device may have started again from
+   an older copy of its data.
 3. Merge each file in one transaction, then run the repairs.
-4. When a row is `unsent`, or this device has no file yet, write a new file, then delete the ones before the
-   last two.
+4. When there is something to send, write a new file, then delete the ones before the last two.
+
+There is something to send when:
+
+- a row is `unsent`. The mark goes once the storage has the file, and only from the versions that are in the file. A row
+  that changes meanwhile waits for the next sync;
+- this device's newest file isn't in the folder;
+- the files of a device that it had merged went away. The data of that device may otherwise reach no new device;
+- it has merged a file under a key that it had before.
 
 A sync without changes costs one listing. A device doesn't publish what it only received, so two devices don't
 answer each other's files forever. A sync that stops anywhere can start again: merging a file twice changes
 nothing.
 
 **A newer version.** A device skips the files of a device with a newer schema, says so in the sync sheet
-(ST-08), and goes on with the others. Its own changes still reach everyone. Today one updated device stops
-sync for all that aren't updated.
+(ST-08), and goes on with the others. Its own changes still reach everyone. It downloads such a file only once.
 
-**Removing a device.** The device that removes it first writes its own file, which holds everything it
-merged from the other one, and then deletes the files. A removed device that comes back publishes again.
+**A file that can't be read**, because its database is damaged or half of it is missing, never stops a sync. The device
+goes on with the others and sends its own changes. The sync sheet names the device, and each sync tries the file again.
 
-**The first sync of a device** takes the settings of the newest file, as today.
+**Removing a device.** The device that removes it first syncs and writes its own file, which holds everything it
+merged from the other one, and then deletes the files that it had listed. A removed device that comes back publishes
+again. A device with a newer schema can't be removed, because its last changes would be lost. One whose latest file
+can't be read goes after a warning.
+
+**The first sync of a device** reads the newest file of every device and takes the settings of the newest one, before it
+writes a file of its own. When it stops before that, the next sync does it.
 
 ### 5.5 From the shared database
 
 Existing Drive users change over by updating:
 
-1. The first updated device takes the old lock, merges `syncdb.sqlite` one last time and writes its own file.
+1. The first updated device takes the old lock, merges `syncdb.sqlite` one last time and writes its own file. While
+   an older version holds the lock, the device syncs without the shared database and tries again at the next sync.
 2. It replaces `syncdb.sqlite` with a marker: a SQLite header with a schema version that no app will reach.
    Every older version refuses it with the message it already has for a newer version.
 3. The other devices update and publish. Changes they had not synced are in their databases, so nothing is
    lost.
-4. A `syncdb.sqlite` that isn't the marker, because an old version reset sync, is merged and replaced again.
+4. A `syncdb.sqlite` that isn't the marker, because an old version reset sync, is merged and replaced again. The
+   listing tells the marker by its size of 100 bytes.
+
+A user who never had an older version gets no marker.
 
 ### 5.6 A wrong clock
 
@@ -256,10 +286,12 @@ clock is off, and corrects the versions of the changes that haven't left the dev
 - **The corrected version** is `written_at` plus the difference, but always above `replaced_at`. A change made
   after seeing another one still beats it.
 - **A cleanup, a default and a row with an older time** keep their versions. An update that leaves the row's
-  time alone doesn't touch `written_at`.
+  time alone doesn't touch `written_at`, and always goes one millisecond up. The row's time can lie above its corrected
+  version.
 - **A version changes only before it leaves the device.** The correction runs before the merge and again on the
-  snapshot that is sent, and it empties both columns. A row that changes while the snapshot is made waits for the
-  next sync.
+  snapshot that is sent, and it empties both columns. The database takes the versions of the snapshot before the file
+  is written. A row that has changed since goes above the version in the file, and waits for the next sync.
+- **Backups** leave both columns empty, so that a restore isn't corrected by the clock of another day.
 - **The difference is never stored.** A stored one would shift new changes the wrong way after the user sets the
   clock right.
 - **`date_time_modified` stays** as the device wrote it.
@@ -405,6 +437,10 @@ class NamedFiles extends Table {
 | ST-08 | Sync sheet with a device on a newer version |
 | ST-09 | Last page of onboarding |
 
+ST-07 and ST-08 differ from their mockups in two ways. The name of the storage is Google Drive until ST3, and the link to
+the web app stays, below the devices. The sheet shows what the last sync saw, so it opens without a connection. The
+devices are hidden while sync is off.
+
 On the web, ST-01 leaves out Local Folder. The texts that name Google Drive ("Attachments are added to your
 Google Drive") get the name of the storage in use.
 
@@ -446,8 +482,8 @@ Each part is one pull request and leaves `main` ready to release.
 
 | Part | Delivers | Needs |
 |---|---|---|
-| ST1 | Row versions, triggers and the order of §5.2, in the next schema version. The shared database and its lock stay | — |
-| ST2 | One file per device on Google Drive, no lock, the change-over of §5.5, the correction of a wrong clock (§5.6), the list of devices (ST-07, ST-08) | ST1 |
+| ST1 (built) | Row versions, triggers and the order of §5.2, in schema 1010 | — |
+| ST2 (built) | One file per device on Google Drive, no lock, the change-over of §5.5, the correction of a wrong clock (§5.6, schema 1012), the list of devices (ST-07, ST-08) | ST1 |
 | ST3 | `FileStorage`, the connection, Google sign-in only for Drive, WebDAV for sync and backups (ST-01 to ST-04, ST-09) | ST2 |
 | ST4 | Local folder on Android (ST-06) | ST3 |
 | ST5 | S3 (ST-05) | ST3 |
@@ -458,3 +494,19 @@ by a newer version. ST4 to ST6 don't depend on each other.
 
 ST2 and later are tested with several devices on one fake storage that delays, reorders and truncates files
 (`sync_harness.dart`), on a real Nextcloud and a MinIO server, and with Syncthing between two emulators.
+
+### Code and tests
+
+Code paths are relative to `budget/lib/` and tests to `budget/test/`.
+
+| Part | Code | Tests |
+|---|---|---|
+| Row versions and the merge (§5.1, §5.2) | `database/rowVersions.dart`, `struct/sharedSync.dart`, `struct/syncRegistry.dart` | `row_versions_test.dart`, `shared_sync_test.dart`, `sync_registry_test.dart` |
+| Files and protocol (§5.3, §5.4) | `struct/sync/syncFile.dart`, `struct/sync/syncState.dart`, `struct/sync/deviceSync.dart` | `sync_file_test.dart`, `device_sync_test.dart` |
+| Google Drive | `struct/sync/driveSyncStorage.dart` behind `struct/sync/syncStorage.dart` | `sync_file_test.dart` |
+| Change-over (§5.5) | `struct/sync/sharedDatabaseFolder.dart` | `shared_database_folder_test.dart` |
+| Wrong clock (§5.6) | `database/rowVersions.dart`, `clockErrorFrom` in `struct/sync/syncStorage.dart` | `clock_correction_test.dart` |
+| Sync sheet (ST-07, ST-08) | `widgets/syncSheet.dart`, `struct/syncClient.dart` | `sync_sheet_test.dart` |
+
+`helpers/sync_harness.dart` runs several devices, each with a clock of its own, on one storage. The storage can stop a
+sync at any step, run another device's sync in the middle of it, or bring the files late, in any order and in halves.

@@ -306,7 +306,7 @@ version migrates from the one before; a Cashew file migrates through v47–v49 f
 
 **The key "-1".** The add page gives a transaction this key until it is saved, and no stored row may have
 it. Cashcaval up to 7.1.0 could store one item of a new refund receipt there. `rekeyPlaceholderTransaction`
-(`database/placeholderTransaction.dart`) runs whenever a database opens, the shared sync database and a
+(`database/placeholderTransaction.dart`) runs whenever a database opens, one of another device in a sync and a
 restored backup included. It gives such a row a key derived from its receipt, so every device comes to
 the same key, moves everything that names the row, and leaves a delete log for "-1".
 
@@ -482,60 +482,63 @@ app (§1). Cashcaval's web storage differs from Cashew's:
 
 ### 5.3 Cashcaval's sync
 
-Cashcaval devices share one database in the `sync` folder of the Drive appDataFolder. The code is
-`budget/lib/struct/sharedSync.dart` (protocol and merge), `driveSyncRemote.dart` (Drive) and
-`syncClient.dart` (app wiring).
+Each Cashcaval device writes sync files of its own into the Drive appDataFolder, and reads those of the other
+devices. No file has two writers, so there is no lock. The design and its reasons are in
+[features/storage.md §5](features/storage.md#5-sync). The code is in `budget/lib/struct/sync/`
+(`deviceSync.dart` for the protocol, `driveSyncStorage.dart` for Drive), `struct/sharedSync.dart` (merge) and
+`struct/syncClient.dart` (app wiring).
 
 **Remote layout.**
 
 | File | Purpose |
 |---|---|
-| `syncdb.sqlite` | The shared database: a full copy of the database of the last device that uploaded |
-| `syncdb.sqlite.pending::<sessionId>::<startedAtMs>` | A staged upload, renamed to `syncdb.sqlite` when it commits |
-| `current::<sessionId>::<yyyyMMdd_HHmmss>.txt` | A lock. `sessionId` is a fresh UUID per sync run |
+| `devices/<device>.<number>.<hash>.sqlite.gz` | A full copy of the database of one device, in gzip |
+| `sync/syncdb.sqlite` | A marker of 100 bytes that keeps versions up to 7.2.0 from syncing: a SQLite header with the schema version 2147483647. Before the change-over, the shared database of those versions |
+
+- `<device>` is a random key of the installation, `<number>` counts up, and `<hash>` is the start of the SHA-256
+  of the file: 16 hexadecimal digits.
+- The gzip header names the device (`FNAME`, as "Pixel 10a.sqlite"), its kind (`FCOMMENT`: `phone`, `web` or
+  `computer`) and the time of the file (`MTIME`). A device reads them also from a file whose database is too new
+  for it.
+- The database in the file has `unsent` at 0 and no `written_at` or `replaced_at`.
 
 **Protocol.**
 
-- **Locking.** A device first deletes locks older than 60 seconds, refuses to start while a live lock
-  exists, then uploads its own lock and lists again. When two devices lock at the same moment, the
-  oldest lock wins (then the lowest name) and the other device deletes its lock and gives way. The
-  lock is touched every 20 seconds, so a long sync does not go stale. The upload checks again that
-  this device still holds the winning lock.
-- **Leftovers.** Pending uploads are cleaned up only after this device holds the lock. A pending upload
-  with no `syncdb.sqlite` left is the end of a commit that stopped between the delete and the rename, so
-  it becomes the shared database instead of being thrown away.
+- **A sync** lists the appDataFolder once, merges the newest file of each device that it hasn't merged yet, runs
+  the repairs, and writes a file of its own when it has something to send. It keeps its last two files.
+- **Something to send** is a row or a deletion marked `unsent` in `row_versions`. A device also writes a file when
+  its newest one isn't in the folder, when the files of a device it had merged went away, and before it deletes the
+  files of a device that the user removes.
 - **Merge.** Every synced table is compared row by row through a registry (`syncedTables` in
   `syncRegistry.dart`: table, primary key, log types, parent tables). Each row and each deletion has a version
   in `row_versions`, and the newer one wins on every device, also between changes of the same second
-  ([features/storage.md §5.2](features/storage.md#52-which-version-wins)). A row without a version counts with its
-  `date_time_modified`. When only the older version of a row holds a choice that a later schema version
+  ([features/storage.md §5.2](features/storage.md#52-which-version-wins)). A row or a delete log without a version
+  counts with its `date_time_modified`. When only the older version of a row holds a choice that a later schema version
   added, the merged row keeps it and becomes a version of its own (`SyncChoice` in `syncRegistry.dart`).
   This is how a repeat day, or the category chosen for a composite, survives a change made on a device
-  without the column. Remote delete logs are applied and copied into the local database, so the next
-  upload carries them on. No last-sync time is kept per device. The merge tells drift which tables it changed,
-  so open pages show the merged rows.
-- **Upload.** A device uploads only when its database holds a row or delete log that the shared one
-  lacks, or when there is no shared database yet. It uploads the merged database as a pending file,
-  deletes the old `syncdb.sqlite`, renames the pending file and deletes its lock.
+  without the column. A row that goes with its parent, such as the rows of an unlinked external account, has one delete
+  log for the parent and a tombstone of its own in `row_versions`. Delete logs are copied into the local database, for the activity page and Export to Cashew. The
+  merge tells drift which tables it changed, so open pages show the merged rows.
+- **What a device knows** about the files, such as its key and what it has merged, is in SharedPreferences under
+  `syncState`, outside the settings and the database. A restored or imported database gives the device a new key, so
+  that it merges everything again, its own last file included.
 - **What syncs.** Cashew's tables, tags and tag links, people and person links, and the dismissed
   hashtags (a transaction's tags, people and dismissed hashtags travel with the transaction row), and every Cashcaval table except the exchange-rate cache: custom currencies, custom
-  rates, pinned transactions, scanner templates, budget spans, composites and the external-account and rename-rule
-  tables. A shared file from before schema 1005 has no people or dismissed hashtags: the merge keeps the local
-  ones, and reads the notes of the transactions it took for people. A shared file from before schema 1011 has no
-  budget spans: when it changes a budget, the merge first keeps the values that the budget had in earlier periods
-  ([features/budget-history.md §9](features/budget-history.md#9-sync-backups-and-export)).
-- **Settings.** The upload carries the settings row without secrets (§3). A device restores the
-  shared settings on its first sync after signing in (`shouldSyncSettings`), and keeps its own values
+  rates, pinned transactions, scanner templates, composites and the external-account and rename-rule
+  tables. A file from before schema 1005 has no people or dismissed hashtags: the merge keeps the local
+  ones, and reads the notes of the transactions it took for people.
+- **Settings.** A file carries the settings row without secrets (§3). A device restores the settings of the newest
+  file on its first sync after signing in (`shouldSyncSettings`), and keeps its own values
   for device settings such as theme, locale, sign-in state and sync switches. The Gemini models picked on
   this device stay too, as on a restored backup, because they go with this device's key; a device
   without a pick takes the other one's (`keepGeminiModel`).
-- **Sync every change.** A change starts a sync after 5 seconds without further changes. Each sync
-  downloads the whole shared database.
-- **Reset.** Deleting `syncdb.sqlite` in the sync sheet resets sync. Cashew 5.x style
-  `sync-<clientID>.sqlite` files are not read or written; the sync sheet lists them so the user can
-  delete them.
+- **Sync every change.** With this switch on, a change starts a sync after 5 seconds without further changes.
+- **Versions up to 7.2.0** share the database `syncdb.sqlite` and guard it with a lock
+  (`current::<sessionId>::<yyyyMMdd_HHmmss>.txt`). The first device that updates merges that database under the lock
+  and leaves the marker in its place (`sharedDatabaseFolder.dart`). Cashew 5.x style `sync-<clientID>.sqlite` files
+  are not read or written.
 
-Backup listings exclude the sync folder and its files. See also
+Backup listings exclude the sync files. See also
 [features/backup-and-sync.md](features/backup-and-sync.md).
 
 ---

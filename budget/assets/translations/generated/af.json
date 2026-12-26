@@ -218,7 +218,6 @@
   "import": "Invoer",
   "backups": "Rugsteun",
   "restore-a-backup": "Herstel rugsteun",
-  "manage-syncing-info": "Bestuur die sinkronisering van data tussen verskeie toestelle. Kan ekstra datagebruik meebring.",
   "overwrite-warning": "Hierdie sal alle huidige data oorskryf",
   "web-app": "Web toep",
   "auto-backups": "Auto Rugsteun",

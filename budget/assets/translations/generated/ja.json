@@ -237,7 +237,6 @@
   "backups": "バックアップ",
   "devices": "デバイス",
   "restore-a-backup": "バックアップを復元",
-  "manage-syncing-info": "複数のデバイス間のデータの同期を管理します。余分なデータ使用量が発生する可能性があります",
   "overwrite-warning": "これは現在のデータをすべて上書きする",
   "web-app": "Webアプリ",
   "auto-backups": "自動バックアップ",

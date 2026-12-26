@@ -1,4 +1,5 @@
 // shared.dart
+import 'package:budget/database/rowVersions.dart' show forgetWrittenTimes;
 import 'package:sqlite3/common.dart';
 
 export 'unsupported.dart'
@@ -12,6 +13,7 @@ void prepareExportSnapshot(CommonDatabase snapshot, Iterable<String> indexNames,
     {void Function(CommonDatabase snapshot)? transform}) {
   try {
     transform?.call(snapshot);
+    forgetWrittenTimes(snapshot);
     for (String indexName in indexNames) {
       snapshot.execute('DROP INDEX IF EXISTS "' + indexName + '"');
     }

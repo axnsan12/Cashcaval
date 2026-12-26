@@ -237,7 +237,6 @@
   "backups": "Kopie zapasowe",
   "devices": "urządzenia",
   "restore-a-backup": "Przywróć kopię zapasową",
-  "manage-syncing-info": "Zarządzaj synchronizacją danych pomiędzy wieloma urządzeniami. Może powodować dodatkowe zużycie danych.",
   "overwrite-warning": "To zastąpi wszystkie poprzednie dane",
   "web-app": "Aplikacja internetowa",
   "auto-backups": "Automatyczne kopie zapasowe",

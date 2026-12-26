@@ -2,8 +2,8 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/repeatDay.dart';
 import 'package:drift/drift.dart';
 
-// A foreign key of a synced table that points at a row of another synced table. A child row counts as
-// deleted when its parent has a delete log at least as new as the child.
+// A foreign key of a synced table that points at a row of another synced table, which comes earlier in the registry. A
+// child row goes with its parent when the parent was deleted at or after the child's last change.
 class SyncParent {
   const SyncParent(this.deleteLogType, this.foreignKey);
   // The delete_logs type of the parent table.
@@ -291,41 +291,3 @@ Future<void> deleteGenericRow(
   variables: [Variable(primaryKey)],
   updateKind: UpdateKind.delete,
 );
-
-// Deletes, without logs of their own, the rows whose parent has a deletion at least as new as them.
-// Runs after a merge has copied the other device's delete logs and versions. Returns the names of the tables that
-// lost rows. A row counts with its version or its modification time, whichever is newer, as in the merge.
-Future<Set<String>> deleteChildrenOfDeletedParents(
-  DatabaseConnectionUser db,
-  List<SyncedTable> tables,
-) async {
-  Map<int, String> tableByDeleteLogType = {
-    for (SyncedTable table in [...syncedTables, ...tables]) table.deleteLogType: table.name,
-  };
-  Set<String> changed = {};
-  for (SyncedTable table in tables) {
-    String child = _quoted(table.name);
-    String modified = 'COALESCE($child.date_time_modified, 0) * 1000';
-    String childVersion =
-        'MAX($modified, COALESCE((SELECT v.changed_at FROM row_versions v WHERE v.synced_table = ? '
-        'AND v.row_pk = $child.${_quoted(table.primaryKey)} AND v.deleted = 0), $modified))';
-    for (SyncParent parent in table.parents) {
-      String parentPk = '$child.${_quoted(parent.foreignKey)}';
-      int deleted = await db.customUpdate(
-        'DELETE FROM $child WHERE EXISTS (SELECT 1 FROM row_versions p WHERE p.synced_table = ? '
-        'AND p.row_pk = $parentPk AND p.deleted = 1 AND p.changed_at >= $childVersion) '
-        'OR EXISTS (SELECT 1 FROM delete_logs d WHERE d.type = ? AND d.entry_pk = $parentPk '
-        'AND d.date_time_modified * 1000 >= $childVersion)',
-        variables: [
-          Variable(tableByDeleteLogType[parent.deleteLogType] ?? ""),
-          Variable(table.name),
-          Variable(parent.deleteLogType),
-          Variable(table.name),
-        ],
-        updateKind: UpdateKind.delete,
-      );
-      if (deleted > 0) changed.add(table.name);
-    }
-  }
-  return changed;
-}

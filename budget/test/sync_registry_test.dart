@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:budget/database/rowVersions.dart' show createRowVersionTriggers, pauseRowVersionTriggers;
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/sharedSync.dart';
 import 'package:budget/struct/syncRegistry.dart';
@@ -36,6 +37,9 @@ extension on Device {
       'CREATE TABLE test_children (child_pk TEXT PRIMARY KEY, '
       'parent_fk TEXT NOT NULL, name TEXT NOT NULL, date_time_modified INTEGER NULL)',
     );
+    // The app's own trigger on the delete logs doesn't know the test tables.
+    await db.customStatement('DROP TRIGGER temp.delete_logs_version_insert');
+    await createRowVersionTriggers(db, tables: [...syncedTables, testParents, testChildren]);
   }
 
   Future<void> putParent(String pk, String name, DateTime modified) =>
@@ -61,13 +65,17 @@ extension on Device {
         ["$type-$pk-${seconds(when)}", pk, type, seconds(when)],
       );
 
-  // Deletes a parent with one log, and its children with none, as feature code does.
+  // Deletes a parent with one log, and its children with none, as feature code does. The time lies in the past, so the
+  // trigger that would give the children tombstones of now stays off. Their deletion follows from the parent's, as in a
+  // file of an older version.
   Future<void> deleteParent(String pk, DateTime when) async {
     await logDeletion(parentLogType, pk, when);
     await db.customStatement('DELETE FROM test_parents WHERE parent_pk = ?', [
       pk,
     ]);
-    await deleteChildrenOfDeletedParents(db, [testChildren]);
+    await pauseRowVersionTriggers(db, true);
+    await db.customStatement('DELETE FROM test_children WHERE parent_fk = ?', [pk]);
+    await pauseRowVersionTriggers(db, false);
   }
 
   Future<Map<String, String>> names(String table, String pk) async => {
@@ -75,8 +83,8 @@ extension on Device {
       row.read<String>(pk): row.read<String>("name"),
   };
 
-  Future<SharedSyncResult> syncTest(
-    SyncRemote remote,
+  Future<SyncResult> syncTest(
+    FakeRemote remote,
     DateTime Function() clock,
   ) => sync(
     remote,
@@ -226,7 +234,7 @@ void main() {
     await a.putChild("c1", "p1", "Milk, moved", at(20));
     MergeResult merge = await mergeSharedDatabase(a.db, b.db,
         tables: [...syncedTables, testParents, testChildren]);
-    expect(merge.localHasChanges, isTrue);
+    expect(merge.appliedChanges, 0);
     expect(await a.names("test_children", "child_pk"), {"c1": "Milk, moved"});
     await a.db.close();
     await b.db.close();

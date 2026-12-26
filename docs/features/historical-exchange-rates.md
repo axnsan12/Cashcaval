@@ -340,7 +340,7 @@ The amber card on the transaction offers a blue "Set a fixed rate" link at the e
 ```dart
 // Daily exchange rates, cached from the dated snapshots of the currency API: units of `currency` per
 // US dollar on `day`. A local cache: it is in backups, and a device copies rows it lacks from the
-// shared sync database, but no delete or update logs track it.
+// files of other devices in a sync, but no delete or update logs track it.
 @DataClassName('DatedExchangeRate')
 class ExchangeRates extends Table {
   // Lower-case code, as in wallets.currency.
@@ -434,9 +434,9 @@ separate "Export to Cashew" action. Nothing else has to stay Cashew-compatible.
 
 - The three transaction columns travel with the row.
 - `exchange_rates` is not in `syncedTables`: it has no modified time and no delete logs, and a
-  snapshot's values never change. After `mergeSharedDatabase`, `SharedSync.run` copies the rows the
-  local table lacks from the shared database (`INSERT OR IGNORE`). One device's download fills the
-  others, and the uploaded database carries the union. It does not count as a local change, so it
+  snapshot's values never change. After `mergeSharedDatabase`, the sync copies the rows the
+  local table lacks from the other device's file (`INSERT OR IGNORE`). One device's download fills the
+  others, and each device's file carries the rows it has. It does not count as a local change, so it
   never triggers an upload on its own. The cache stays outside the table registry (decision 7).
 - `exchangeRatesByDate` is a normal settings key, restored with the other settings on a device's
   first sync. Custom rates sync as rows of `custom_rates`, so every device converts with the same
@@ -743,7 +743,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
    original and the booked amount, matching writes the exact rate as a fixed rate marked "from
    statement", still editable. A rate the user set is never overwritten
    ([Rates from statements](#rates-from-statements)).
-7. **Cache rows in sync.** **Decided:** cache rows travel in the shared sync database and merge as
+7. **Cache rows in sync.** **Decided:** cache rows travel in the sync files and merge as
    "insert missing", outside the table registry.
 8. **Numbering.** **Decided:** schema version 1001, and no log types.
 9. **Exports.** **Decided:** Cashcaval reads Cashew exports; Cashcaval's own backup and CSV round-trip the

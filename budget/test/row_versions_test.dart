@@ -343,10 +343,10 @@ void main() {
     test("keep a change made while the merge runs", () async {
       await a.addTransaction("t1", at(1), name: "old");
       await b.addTransaction("t1", at(5), name: "from b");
-      MergeResult merge = await mergeSharedDatabase(a.db, b.db,
+      await mergeSharedDatabase(a.db, b.db,
           beforeApplying: (_) => a.addTransaction("t1", DateTime.now(), name: "just now"));
       expect(await a.transactionNames(), {"t1": "just now"});
-      expect(merge.localHasChanges, isTrue);
+      expect(await hasUnsentVersions(a.db), isTrue);
       await expectSame([a, b]);
       expect(await b.transactionNames(), {"t1": "just now"});
     });
@@ -355,15 +355,14 @@ void main() {
       // The change is still fresh when b merges it.
       await a.addTransaction("t1", DateTime.now());
       await a.deleteTransaction("t2");
-      expect((await mergeSharedDatabase(b.db, a.db)).localHasChanges, isFalse);
+      await mergeSharedDatabase(b.db, a.db);
       for (String pk in ["t1", "t2"]) {
         RowVersion original = (await versionOf(a, "transactions", pk))!;
         expect((await versionOf(b, "transactions", pk))!.compareTo(original), 0, reason: pk);
       }
-      expect(await b.db.customSelect("SELECT * FROM row_versions WHERE unsent = 1").get(), isEmpty);
+      expect(await hasUnsentVersions(b.db), isFalse);
       for ((Device, Device) pair in [(a, b), (b, a)]) {
-        MergeResult again = await mergeSharedDatabase(pair.$1.db, pair.$2.db);
-        expect((again.appliedChanges, again.localHasChanges), (0, false));
+        expect((await mergeSharedDatabase(pair.$1.db, pair.$2.db)).appliedChanges, 0);
       }
     });
 

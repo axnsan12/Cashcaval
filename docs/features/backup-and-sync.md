@@ -4,7 +4,7 @@ What Cashcaval keeps in its backups, and what it syncs through Google Drive. Sta
 no local backups, and it can't yet open the attachments of a Cashew import (§4.7).
 
 - Storage background: [../storage-format.md](../storage-format.md). §4 covers backup files and §5.3
-  Cashcaval's sync.
+  Cashcaval's sync. [storage.md](storage.md) §5 has the design of the sync.
 - The other feature documents state what their own tables do: exchange rates ("Sync"), composites and
   links ("Sync"), external accounts (§6.5, and §6.6 for data kept on the device only), rename rules (§5),
   tags and people (§7).
@@ -20,11 +20,11 @@ no local backups, and it can't yet open the attachments of a Cashew import (§4.
 | Custom currencies, custom rates, pinned transactions | Database (§4.1) | Yes | Yes, through `syncedTables` | |
 | `scanner_templates` (Cashew's notification parsing) | Database | Yes | Yes (§4.2) | |
 | `exchange_rates` (the cache of daily rates) | Database | Yes | Rows that a device lacks are copied to it | |
-| `delete_logs` | Database | Yes | Merged from both sides | |
+| `delete_logs` | Database | Yes | Merged from all devices | |
 | Settings JSON | SharedPreferences, copied into `app_settings` before each backup or upload | Yes, without secrets | **Only on a device's first sync after sign-in** | Device keys keep their local values (`deviceSettingsKeys`) |
 | Secrets: the Gemini key, saved statement passwords, the Enable Banking application and sessions | Secure storage | No | No | By design. External plan §6.6 shows "Set up on this device" after a restore |
 | Attachments, receipt photos, statement files | The user's Drive (`Cashcaval` folder) | Links only | Links travel with their rows | |
-| Home-screen widget data, `clientID`, other SharedPreferences | Device | No | No | Device state |
+| Home-screen widget data, `clientID`, the state of the sync, other SharedPreferences | Device | No | No | Device state |
 | Local backups | App-private folder: daily, the newest 7 kept, and up to 5 safety snapshots (§4.5) | — | — | Not on the web |
 | Cloud backups | My Drive › Cashcaval › Backups: daily, kept in tiers (§4.4) | — | — | |
 
@@ -263,7 +263,9 @@ Data all change the data under the running app. The app then restarts by itself.
   in place after the database had closed, a popup shows the error, and the data is as it was. The rest of
   the start waits until the user closes it. The notice waits in SharedPreferences, outside the settings,
   which the restore replaces.
-- **Sync** waits for the user after a restore, because it merges the backup into the data in Google Drive.
+- **Sync** waits for the user after a restore, because it merges the backup into the data in Google Drive. The
+  restored data may lack changes that this device had sent, so it starts over as a new device and merges its own last
+  file too ([storage.md](storage.md) §5.3).
   Before the first sync, also the one that follows a sign-in, Cashcaval asks whether to sync now, turn
   sync off or open the sync settings (`confirmSyncAfterRestore`). At a start the question waits until
   the other dialogs are closed. A flag in SharedPreferences, `askBeforeSyncAfterRestore`, keeps it until
@@ -278,7 +280,8 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 
 | Part | Code | Tests |
 |---|---|---|
-| Sync registry and merge | `struct/syncRegistry.dart`, `struct/sharedSync.dart`, `struct/driveSyncRemote.dart`, `struct/syncClient.dart` | `test/sync_registry_test.dart`, `test/shared_sync_test.dart` |
+| Sync registry and merge | `struct/syncRegistry.dart`, `struct/sharedSync.dart`, `database/rowVersions.dart` | `test/sync_registry_test.dart`, `test/shared_sync_test.dart`, `test/row_versions_test.dart` |
+| Sync files and devices ([storage.md](storage.md) §5) | `struct/sync/`, `struct/syncClient.dart`, `widgets/syncSheet.dart` | `test/device_sync_test.dart`, `test/clock_correction_test.dart`, `test/shared_database_folder_test.dart`, `test/sync_file_test.dart`, `test/sync_sheet_test.dart` |
 | Synced tables for data settings (§4.1) | `struct/settingsTables.dart`, `struct/pinnedTransactions.dart` | `test/settings_tables_test.dart`, `test/pinned_transactions_test.dart` |
 | Cloud backups and tiers (§4.3, §4.4) | `struct/cloudBackups.dart`, `struct/backupRetention.dart`, `struct/driveFolders.dart`, `widgets/accountAndBackup.dart` | `test/cloud_backups_test.dart`, `test/backup_retention_test.dart` |
 | Local backups and safety snapshots (§4.5) | `struct/localBackups.dart`, `widgets/localBackupsSettings.dart`, `database/platform/native.dart` | `test/safety_snapshots_test.dart` |

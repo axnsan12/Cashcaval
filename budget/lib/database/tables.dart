@@ -843,7 +843,7 @@ class CustomRates extends Table {
 
 // Cashcaval: daily exchange rates, cached from the dated snapshots of the currency API: units of
 // `currency` per US dollar on `day`. A local cache: it is in backups, and a device copies rows it
-// lacks from the shared sync database, but no delete or update logs track it.
+// lacks from the files of other devices in a sync, but no delete or update logs track it.
 @DataClassName('DatedExchangeRate')
 class ExchangeRates extends Table {
   // Lower-case code, as in wallets.currency.
@@ -1132,7 +1132,7 @@ class FinanceDatabase extends _$FinanceDatabase {
   // FinanceDatabase() : super(_openConnection());
   FinanceDatabase(QueryExecutor e, {this.isMainDatabase = false}) : super(e);
 
-  // Whether this is the app's own database, and not a shared database that a sync downloaded. Only the
+  // Whether this is the app's own database, and not one of another device that a sync downloaded. Only the
   // upgrade of the app's own database asks for the pass over its notes.
   final bool isMainDatabase;
 
@@ -4300,9 +4300,15 @@ class FinanceDatabase extends _$FinanceDatabase {
     }
     if (requiresUpdate) {
       print("Fixing order for titles");
+      // An update of the order alone keeps the time of each title, so a sync takes it for a cleanup.
       await batch((batch) {
-        batch.insertAll(associatedTitles, associatedTitlesList,
-            mode: InsertMode.replace);
+        for (TransactionAssociatedTitle title in associatedTitlesList) {
+          batch.update(associatedTitles,
+              AssociatedTitlesCompanion(order: Value(title.order)),
+              where: (t) =>
+                  t.associatedTitlePk.equals(title.associatedTitlePk) &
+                  t.order.equals(title.order).not());
+        }
       });
     }
 

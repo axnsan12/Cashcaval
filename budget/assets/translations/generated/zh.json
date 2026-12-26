@@ -237,7 +237,6 @@
   "backups": "备份",
   "devices": "设备",
   "restore-a-backup": "还原备份",
-  "manage-syncing-info": "管理多个设备之间的数据同步。可能会产生额外的数据使用。",
   "overwrite-warning": "这将覆盖所有的过往数据",
   "web-app": "网页应用",
   "auto-backups": "自动备份",

@@ -237,7 +237,6 @@
   "backups": "Zálohy",
   "devices": "zařízení",
   "restore-a-backup": "Obnovit zálohu",
-  "manage-syncing-info": "Spravovat synchronizaci dat mezi více zařízeními. Může způsobit vyšší využití dat.",
   "overwrite-warning": "Akce přepíše všechna předchozí data",
   "web-app": "Webová aplikace",
   "auto-backups": "Automatické zálohy",

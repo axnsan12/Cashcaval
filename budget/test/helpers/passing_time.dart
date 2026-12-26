@@ -1,14 +1,15 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:budget/database/rowVersions.dart' show pauseRowVersionTriggers;
 import 'package:budget/database/tables.dart';
-import 'package:budget/struct/sharedSync.dart' show syncDatabaseName;
+import 'package:budget/struct/sync/syncFile.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import 'sync_harness.dart' show FakeRemote;
 
 // Lets time pass for a test without waiting for it: moves the times at which the rows of [databases], and of the
-// shared database of [remote], were written [by] into the past. The versions of the rows move along, and no row
+// files in [remote], were written [by] into the past. The versions of the rows move along, and no row
 // counts as changed.
 //
 // The app stores the times of a row in whole seconds. A test that goes by such a time, or by an order that comes
@@ -29,10 +30,10 @@ Future<void> letTimePass(
     }
     if (db.isMainDatabase) await pauseRowVersionTriggers(db, false);
   }
-  for (MapEntry<String, (String, List<int>, DateTime)> file in {...?remote?.files}.entries) {
-    if (!file.value.$1.startsWith(syncDatabaseName)) continue;
-    File copy = File("${Directory.systemTemp.createTempSync("cashcaval-time").path}/shared.sqlite")
-      ..writeAsBytesSync(file.value.$2);
+  if (remote == null) return;
+  Uint8List moved(Uint8List database) {
+    Directory folder = Directory.systemTemp.createTempSync("cashcaval-time");
+    File copy = File("${folder.path}/shared.sqlite")..writeAsBytesSync(database);
     sqlite.Database shared = sqlite.sqlite3.open(copy.path);
     _updates([
       for (sqlite.Row row in shared.select(
@@ -40,8 +41,17 @@ Future<void> letTimePass(
         (row["t"] as String, row["c"] as String),
     ], by).forEach(shared.execute);
     shared.close();
-    remote!.files[file.key] = (file.value.$1, copy.readAsBytesSync(), file.value.$3);
-    copy.parent.deleteSync(recursive: true);
+    Uint8List bytes = copy.readAsBytesSync();
+    folder.deleteSync(recursive: true);
+    return bytes;
+  }
+
+  for (var MapEntry(key: name, value: bytes) in {...remote.files}.entries) {
+    SyncFileName file = SyncFileName.tryParse(name)!;
+    var (Uint8List database, SyncFileWriter writer) = (await unpackSyncFile(file, bytes))!;
+    var (SyncFileName renamed, Uint8List packed) =
+        await packSyncFile(moved(database), device: file.device, number: file.number, writer: writer);
+    remote.rename(name, renamed.toString(), packed);
   }
 }
 
@@ -54,6 +64,6 @@ List<String> _updates(Iterable<(String table, String column)> columns, Duration 
       for (var (String table, String column) in columns)
         if (_written.contains(column) && !(column == "date_created" && _datedByUser.contains(table)))
           'UPDATE "$table" SET "$column" = "$column" - ${by.inSeconds}'
-        else if (table == "row_versions" && column == "changed_at")
+        else if (table == "row_versions" && const {"changed_at", "written_at", "replaced_at"}.contains(column))
           'UPDATE "$table" SET "$column" = "$column" - ${by.inSeconds * 1000}',
     ];

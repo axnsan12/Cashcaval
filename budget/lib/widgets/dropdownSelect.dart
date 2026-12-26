@@ -153,6 +153,8 @@ class CustomPopupMenuButton extends StatelessWidget {
   final bool showButtons;
   final bool keepOutFirst;
   final bool forceKeepOutFirst;
+  // Shows a single item in a menu too, and not as a button of its own.
+  final bool showSingleItemInMenu;
   final double buttonPadding;
 
   CustomPopupMenuButton({
@@ -160,6 +162,7 @@ class CustomPopupMenuButton extends StatelessWidget {
     this.showButtons = false,
     this.keepOutFirst = true,
     this.forceKeepOutFirst = false,
+    this.showSingleItemInMenu = false,
     this.buttonPadding = 15,
   });
 
@@ -225,6 +228,7 @@ class CustomPopupMenuButton extends StatelessWidget {
             getCenteredTitleSmall(context: context, backButtonEnabled: true) ==
                 false) ||
         this.items.length == 1;
+    if (showSingleItemInMenu && items.length == 1) keepOutFirstConsideringHeader = false;
     List<DropdownItemMenu> itemsFiltered = [...items];
     if ((keepOutFirstConsideringHeader || forceKeepOutFirst) &&
         items.length > 0) {

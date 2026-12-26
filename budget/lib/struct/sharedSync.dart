@@ -1,8 +1,4 @@
-import 'package:budget/struct/external/externalImporter.dart';
-import 'package:budget/struct/compositeTransactions.dart';
-import 'package:budget/struct/transactionLinks.dart';
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math';
 
 import 'package:budget/database/rowVersions.dart';
@@ -13,80 +9,16 @@ import 'package:budget/struct/syncRegistry.dart';
 import 'package:budget/struct/tagsFromNotes.dart' show runPeopleFromNotes;
 import 'package:drift/drift.dart';
 
-// Cashcaval's sync protocol: one shared database, `syncdb.sqlite`, in the `sync` folder of the Google Drive
-// appDataFolder. A device takes a lock, merges the shared database into its own and, when its own holds
-// something the shared one lacks, uploads its merged database in place of the shared one
-// (docs/storage-format.md §5.3). In this protocol:
-// - pending uploads are cleaned up only after this device holds the lock;
-// - two devices that lock at the same moment settle it by comparing their locks;
-// - the lock is refreshed during long syncs, so it does not go stale;
-// - the merge compares the version of every row instead of relying on the time of the last sync;
-// - tags and tag links sync, and so do people, person links and dismissed hashtags.
-
-const String syncFolderName = "sync";
-const String syncDatabaseName = "syncdb.sqlite";
-const String syncPendingPrefix = "syncdb.sqlite.pending::";
-const String syncLockPrefix = "current::";
-const Duration syncLockStaleAfter = Duration(seconds: 60);
-const Duration syncLockRefreshInterval = Duration(seconds: 20);
-
-class RemoteFile {
-  RemoteFile({
-    required this.id,
-    required this.name,
-    required this.modifiedTime,
-  });
-  final String id;
-  final String name;
-  final DateTime modifiedTime;
-}
-
-// The files in the remote sync folder. DriveSyncRemote talks to Google Drive; tests use a fake.
-abstract class SyncRemote {
-  Future<List<RemoteFile>> listFiles();
-  Future<Uint8List> download(String fileId);
-  Future<String> upload(String name, String mimeType, Uint8List bytes);
-  Future<void> rename(String fileId, String name);
-  Future<void> delete(String fileId);
-  // Sets the modification time of a file to now.
-  Future<void> touch(String fileId);
-}
-
-class SyncLockedException implements Exception {
-  @override
-  String toString() => "Another device is syncing";
-}
-
-class SyncLockLostException implements Exception {
-  @override
-  String toString() => "This device lost its sync lock";
-}
-
-class SyncCancelledException implements Exception {
-  @override
-  String toString() => "The sync was cancelled";
-}
-
-// Deletes the shared database and any pending upload. The next device to sync uploads its own
-// database as the new shared one. Local data and cloud backups stay untouched.
-Future<int> resetSharedSync(SyncRemote remote) async {
-  int deleted = 0;
-  for (RemoteFile file in await remote.listFiles()) {
-    if (file.name == syncDatabaseName ||
-        file.name.startsWith(syncPendingPrefix)) {
-      await remote.delete(file.id);
-      deleted++;
-    }
-  }
-  return deleted;
-}
+// Merges the data of another device into this one's (docs/features/storage.md §5.2). struct/sync/deviceSync.dart says
+// when a device reads and writes which file.
 
 class MergeResult {
-  MergeResult({required this.appliedChanges, required this.localHasChanges});
-  // Rows and deletions taken from the shared database.
+  MergeResult({required this.appliedChanges, required this.skippedRows});
+  // Rows and deletions taken from the other database.
   final int appliedChanges;
-  // Whether the local database holds rows or deletions that the shared one lacks.
-  final bool localHasChanges;
+  // Rows that the merge left alone because they changed here while it ran. Another merge of the same file compares
+  // them again.
+  final int skippedRows;
 }
 
 int _secondsOf(Object? value) => value is int ? value : 0;
@@ -102,10 +34,12 @@ int _compareContent(Map<String, dynamic> a, Map<String, dynamic> b) {
   return 0;
 }
 
-// Merges the shared database into the local one. Each row and each deletion has a version (rowVersions.dart), and
-// the newer version of a row replaces the older one, so every device comes to the same rows. A row whose parent was
-// deleted at or after its own last change counts as deleted. Delete logs from both sides are combined. A choice that
-// only the older version of a row holds stays with the row (SyncChoice).
+// Merges the database of another device into the local one. Each row and each deletion has a version
+// (rowVersions.dart), and the newer version of a row replaces the older one, so every device comes to the same rows. A
+// row whose parent either side deleted at or after the row's last change is deleted with it, and keeps the version of
+// that deletion as its own. Delete logs from both sides are combined. A choice that only the older version of a row
+// holds stays with the row (SyncChoice). A row that the merge takes is no change of this device. The changes that the
+// merge makes itself count as unsent.
 //
 // `beforeApplying` runs once the merge knows how many local rows it deletes, before anything is written.
 //
@@ -142,7 +76,11 @@ Future<MergeResult> mergeSharedDatabase(
   Map<String, Map<String, RowVersion>> localVersions = await readRowVersions(local);
   Map<String, Map<String, RowVersion>> remoteVersions = await readRowVersions(remote);
 
-  // The newest deletion of each entry, per log type.
+  // The newest deletion of each entry, per log type. A log counts only for an entry without a stored version, because
+  // the version may have been corrected for a wrong clock and the time in the log isn't.
+  Map<int, String> tableOfType = {
+    for (SyncedTable synced in registry) synced.deleteLogType: synced.name,
+  };
   Map<int, Map<String, RowVersion>> deletionsBy(
     List<Map<String, dynamic>> logs,
     Map<String, Map<String, RowVersion>> versions,
@@ -154,9 +92,12 @@ Future<MergeResult> mergeSharedDatabase(
     }
 
     for (Map<String, dynamic> log in logs) {
+      int type = log["type"] as int;
+      String pk = log["entry_pk"] as String;
+      if (versions[tableOfType[type]]?[pk] != null) continue;
       add(
-        log["type"] as int,
-        log["entry_pk"] as String,
+        type,
+        pk,
         RowVersion.ofSeconds(_secondsOf(log["date_time_modified"]), deleted: true),
       );
     }
@@ -171,9 +112,9 @@ Future<MergeResult> mergeSharedDatabase(
   Map<int, Map<String, RowVersion>> localDeletions = deletionsBy(localLogs, localVersions);
   Map<int, Map<String, RowVersion>> remoteDeletions = deletionsBy(remoteLogs, remoteVersions);
 
-  // The version of a row, or of its deletion when that is newer. Null when there is neither. A row written without
-  // the triggers has its modification time as its version, and goes above a deletion of the same time, because it
-  // came back after it.
+  // The version of a row, or of its deletion when that is newer. Null when there is neither. The stored version counts
+  // alone, because the modification time of a row isn't corrected for a wrong clock. A row written without the triggers
+  // has its modification time as its version, and goes above a deletion of the same time, because it came back after it.
   RowVersion? versionOf(
     SyncedTable synced,
     String pk,
@@ -183,10 +124,9 @@ Future<MergeResult> mergeSharedDatabase(
   ) {
     RowVersion? version;
     RowVersion? deletion = deletions[synced.deleteLogType]?[pk];
-    if (row != null) {
-      version = RowVersion.ofSeconds(_secondsOf(row["date_time_modified"]));
-      RowVersion? stored = versions[synced.name]?[pk];
-      if (stored != null && !stored.deleted) version = newerVersion(version, stored)!;
+    RowVersion? stored = versions[synced.name]?[pk];
+    if (row != null && stored?.deleted != true) {
+      version = stored ?? RowVersion.ofSeconds(_secondsOf(row["date_time_modified"]));
       if (version.changedAt == deletion?.changedAt) {
         version = RowVersion(version.changedAt + 1, origin: version.origin);
       }
@@ -194,28 +134,36 @@ Future<MergeResult> mergeSharedDatabase(
     return newerVersion(version, deletion);
   }
 
-  // Whether one of the row's parents has a deletion in `deletions` at least as new as `version`.
-  bool parentDeleted(
-    SyncedTable synced,
-    Map<String, dynamic> row,
-    RowVersion version,
-    Map<int, Map<String, RowVersion>> deletions,
-  ) {
+  // The newest deletion of each entry on either side.
+  Map<int, Map<String, RowVersion>> deletions = {
+    for (int type in {...localDeletions.keys, ...remoteDeletions.keys})
+      type: {
+        ...?remoteDeletions[type],
+        for (MapEntry<String, RowVersion> local in (localDeletions[type] ?? {}).entries)
+          local.key: newerVersion(local.value, remoteDeletions[type]?[local.key])!,
+      },
+  };
+
+  // The deletion of a parent that takes the row with it: the newest one at or after the row's last change. The parent
+  // may be back meanwhile with a newer version. The row goes anyway, because not every device still has it.
+  RowVersion? parentDeletion(SyncedTable synced, Map<String, dynamic> row, RowVersion version) {
+    RowVersion? newest;
     for (SyncParent parent in synced.parents) {
-      Object? parentPk = row[parent.foreignKey];
-      if (parentPk is! String) continue;
-      RowVersion? deletion = deletions[parent.deleteLogType]?[parentPk];
-      if (deletion != null && deletion.changedAt >= version.changedAt) return true;
+      RowVersion? deletion = deletions[parent.deleteLogType]?[row[parent.foreignKey]];
+      if (deletion != null && deletion.changedAt >= version.changedAt) {
+        newest = newerVersion(newest, deletion);
+      }
     }
-    return false;
+    return newest;
   }
 
-  // What the merge takes from the shared database, by table: the newer rows, the keys of the local rows that it
+  // What the merge takes from the other database, by table: the newer rows, the keys of the local rows that it
   // deletes, and the versions of both.
   Map<SyncedTable, Map<String, Map<String, dynamic>>> upserts = {};
   Map<SyncedTable, Set<String>> deletes = {};
   Map<String, Map<String, RowVersion>> takenVersions = {};
-  bool localHasChanges = false;
+  // The rows that the merge deletes with their parent, by table and key, and that the other device may still have.
+  Set<(String, String)> deletedWithParent = {};
   // The choices that the older version of a row holds and the newer one lacks, by table and key, with
   // the newer version's time.
   List<(SyncedTable, String, List<Object?>, int)> keptChoices = [];
@@ -257,6 +205,13 @@ Future<MergeResult> mergeSharedDatabase(
       Map<String, dynamic>? remoteRow = remoteRows[pk];
       RowVersion? here = versionOf(synced, pk, localRow, localVersions, localDeletions);
       RowVersion? there = versionOf(synced, pk, remoteRow, remoteVersions, remoteDeletions);
+      RowVersion? hereWithParent =
+          localRow != null && here?.deleted == false ? parentDeletion(synced, localRow, here!) : null;
+      RowVersion? thereWithParent =
+          remoteRow != null && there?.deleted == false ? parentDeletion(synced, remoteRow, there!) : null;
+      RowVersion? withParent = newerVersion(hereWithParent, thereWithParent);
+      here = hereWithParent ?? here;
+      there = thereWithParent ?? there;
       bool livesHere = localRow != null && here?.deleted == false;
       bool livesThere = remoteRow != null && there?.deleted == false;
 
@@ -267,8 +222,15 @@ Future<MergeResult> mergeSharedDatabase(
       if (order == 0 && livesHere && livesThere && here!.origin.isEmpty) {
         order = _compareContent(localRow, remoteRow);
       }
-      if (order < 0) {
-        if (livesThere && parentDeleted(synced, remoteRow, there!, localDeletions)) continue;
+      if (withParent != null && withParent == newerVersion(here, there)) {
+        // The rows below this one go with it too.
+        deletions.putIfAbsent(synced.deleteLogType, () => {})[pk] = withParent;
+        if (localVersions[synced.name]?[pk] == withParent && localRow == null) continue;
+        taken[pk] = withParent;
+        // The other device learns it from this one, unless its file has the same tombstone.
+        if (remoteVersions[synced.name]?[pk] != withParent) deletedWithParent.add((synced.name, pk));
+        if (localRow != null) deletedRows.add(pk);
+      } else if (order < 0) {
         taken[pk] = there!;
         if (livesThere) {
           newerRows[pk] = remoteRow;
@@ -276,13 +238,8 @@ Future<MergeResult> mergeSharedDatabase(
         } else if (localRow != null) {
           deletedRows.add(pk);
         }
-      } else if (order > 0) {
-        // A row that the shared database deleted with its parent goes away below.
-        if (livesHere && parentDeleted(synced, localRow, here!, remoteDeletions)) continue;
-        localHasChanges = true;
-        if (livesHere && livesThere) {
-          keepChoice(synced, pk, newer: localRow, older: remoteRow);
-        }
+      } else if (order > 0 && livesHere && livesThere) {
+        keepChoice(synced, pk, newer: localRow, older: remoteRow);
       }
     }
   }
@@ -331,14 +288,10 @@ Future<MergeResult> mergeSharedDatabase(
     }
   }
 
-  // The merge keeps a copy of the shared database's delete logs, so that this device's upload carries them on.
+  // The merge keeps a copy of the other database's delete logs, for the activity page and for Export to Cashew.
   Set<String> localLogPks = {
     for (Map<String, dynamic> log in localLogs) log["delete_log_pk"] as String,
   };
-  Set<String> remoteLogPks = {
-    for (Map<String, dynamic> log in remoteLogs) log["delete_log_pk"] as String,
-  };
-  if (localLogPks.difference(remoteLogPks).isNotEmpty) localHasChanges = true;
   List<Map<String, dynamic>> newLogs = remoteLogs
       .where((log) => !localLogPks.contains(log["delete_log_pk"]))
       .toList();
@@ -351,18 +304,19 @@ Future<MergeResult> mergeSharedDatabase(
   // are through.
   Set<String> changedTables = {};
   int appliedChanges = 0;
+  int skippedRows = 0;
   bool deletedGenericRows = false;
   await local.transaction(() async {
     if (local.isMainDatabase) await pauseRowVersionTriggers(local, true);
-    // A row that changed here after the merge read it keeps its change. The next merge compares it again.
+    // A row that changed here after the merge read it keeps its change.
     Map<String, Map<String, RowVersion>> current = await readRowVersions(local);
     for (SyncedTable synced in registry) {
       takenVersions[synced.name]!.removeWhere((pk, _) {
         RowVersion? before = localVersions[synced.name]?[pk];
         RowVersion? now = current[synced.name]?[pk];
-        bool changed = before == null ? now != null : now == null || now.compareTo(before) != 0;
-        if (changed) localHasChanges = true;
-        return changed;
+        if (before == now) return false;
+        skippedRows++;
+        return true;
       });
     }
     bool isTaken(SyncedTable synced, String pk) =>
@@ -394,6 +348,17 @@ Future<MergeResult> mergeSharedDatabase(
       changedTables.add(synced.name);
     }
     await writeRowVersions(local, takenVersions);
+    await writeRowVersions(
+      local,
+      {
+        for (MapEntry<String, Map<String, RowVersion>> table in takenVersions.entries)
+          table.key: {
+            for (MapEntry<String, RowVersion> row in table.value.entries)
+              if (deletedWithParent.contains((table.key, row.key))) row.key: row.value,
+          },
+      },
+      unsent: true,
+    );
     // A kept span has the version of the change that it comes from, so every device that merges the file writes
     // the same one. It has no origin: two devices that kept different values settle on one of them by content.
     Map<String, RowVersion> keptVersions = {};
@@ -407,11 +372,9 @@ Future<MergeResult> mergeSharedDatabase(
     if (keptVersions.isNotEmpty) {
       await writeRowVersions(local, {"budget_spans": keptVersions}, unsent: true);
       changedTables.add("budget_spans");
-      localHasChanges = true;
     }
     await insertRawRows(local, "delete_logs", newLogs, replace: false);
     if (newLogs.isNotEmpty) changedTables.add("delete_logs");
-    changedTables.addAll(await deleteChildrenOfDeletedParents(local, registry));
     if (local.isMainDatabase) await pauseRowVersionTriggers(local, false);
 
     // A kept choice makes a version of its own, newer than both, so that it reaches every device.
@@ -429,7 +392,6 @@ Future<MergeResult> mergeSharedDatabase(
       );
       changedTables.add(kept.$1.name);
     }
-    if (keptChoices.isNotEmpty) localHasChanges = true;
   });
   // A person deleted on another device leaves its links on this one's transactions.
   if (deletedGenericRows) {
@@ -440,22 +402,18 @@ Future<MergeResult> mergeSharedDatabase(
     local.notifyUpdates({for (String table in changedTables) TableUpdate(table)});
   }
   if (!remoteHasPeople) {
-    int created = await runPeopleFromNotes(
+    await runPeopleFromNotes(
       local,
       transactionPks: {
         for ((SyncedTable, SyncLog) log in syncLogs)
           if (log.$2.updateLogType == UpdateLogType.Transaction) log.$2.pk,
       },
     );
-    if (created > 0) localHasChanges = true;
   }
-  return MergeResult(
-    appliedChanges: appliedChanges,
-    localHasChanges: localHasChanges,
-  );
+  return MergeResult(appliedChanges: appliedChanges, skippedRows: skippedRows);
 }
 
-// Copies the cached exchange rates the local database lacks from the shared one. The rates are a
+// Copies the cached exchange rates the local database lacks from the other one. The rates are a
 // cache outside the table registry: a day's snapshot never changes, so rows already present stay,
 // and the copy is no local change, so it never triggers an upload on its own. Returns the rows added.
 Future<int> copyMissingExchangeRates(
@@ -475,226 +433,4 @@ Future<int> copyMissingExchangeRates(
     }
   });
   return await count() - before;
-}
-
-class SharedSyncResult {
-  SharedSyncResult({
-    required this.merge,
-    required this.uploaded,
-    required this.remoteSettingsJSON,
-  });
-  // Null on the first sync, when there was no shared database yet.
-  final MergeResult? merge;
-  final bool uploaded;
-  // The settings stored in the shared database, if any.
-  final String? remoteSettingsJSON;
-}
-
-class SharedSync {
-  SharedSync(
-    this.remote, {
-    required this.sessionId,
-    DateTime Function()? clock,
-    this.tables,
-    this.beforeApplying,
-  }) : clock = clock ?? DateTime.now;
-
-  final SyncRemote remote;
-  final String sessionId;
-  final DateTime Function() clock;
-  // The synced tables; syncedTables unless a test adds its own.
-  final List<SyncedTable>? tables;
-  // Runs before a merge writes anything, with the number of local rows its deletions remove.
-  final Future<void> Function(int localDeletions)? beforeApplying;
-
-  bool _isStale(RemoteFile lock) {
-    Duration age = clock().difference(lock.modifiedTime);
-    return age > syncLockStaleAfter || age < -syncLockStaleAfter;
-  }
-
-  String _lockName(DateTime startedAt) {
-    String two(int value) => value.toString().padLeft(2, "0");
-    DateTime utc = startedAt.toUtc();
-    return syncLockPrefix +
-        sessionId +
-        "::" +
-        utc.year.toString() +
-        two(utc.month) +
-        two(utc.day) +
-        "_" +
-        two(utc.hour) +
-        two(utc.minute) +
-        two(utc.second) +
-        ".txt";
-  }
-
-  // The lock that wins when several are present: the oldest, then the lowest name.
-  RemoteFile _winningLock(List<RemoteFile> locks) {
-    return (List.of(locks)..sort((a, b) {
-          int byTime = a.modifiedTime.compareTo(b.modifiedTime);
-          return byTime != 0 ? byTime : a.name.compareTo(b.name);
-        }))
-        .first;
-  }
-
-  List<RemoteFile> _liveLocks(List<RemoteFile> files) => files
-      .where((file) => file.name.startsWith(syncLockPrefix) && !_isStale(file))
-      .toList();
-
-  Future<String> _takeLock(DateTime startedAt) async {
-    List<RemoteFile> files = await remote.listFiles();
-    for (RemoteFile lock in files.where(
-      (file) => file.name.startsWith(syncLockPrefix) && _isStale(file),
-    )) {
-      await remote.delete(lock.id);
-    }
-    if (_liveLocks(files).isNotEmpty) throw SyncLockedException();
-
-    String lockId = await remote.upload(
-      _lockName(startedAt),
-      "text/plain",
-      Uint8List.fromList(
-        utf8.encode(
-          "sync started at " +
-              startedAt.toUtc().toIso8601String() +
-              " for session " +
-              sessionId +
-              "\n",
-        ),
-      ),
-    );
-    List<RemoteFile> locks = _liveLocks(await remote.listFiles());
-    if (locks.length > 1 && _winningLock(locks).id != lockId) {
-      await remote.delete(lockId);
-      throw SyncLockedException();
-    }
-    return lockId;
-  }
-
-  Future<void> _checkLock(String lockId) async {
-    List<RemoteFile> locks = _liveLocks(await remote.listFiles());
-    if (!locks.any((lock) => lock.id == lockId)) throw SyncLockLostException();
-    if (_winningLock(locks).id != lockId) throw SyncLockedException();
-  }
-
-  // Makes sure at most one shared database exists, and removes pending uploads. A pending upload with
-  // no shared database left is the end of a commit that stopped between deleting the old database and
-  // renaming the new one, so it becomes the shared database.
-  Future<RemoteFile?> _settleRemoteState() async {
-    List<RemoteFile> files = await remote.listFiles();
-    List<RemoteFile> databases =
-        files.where((file) => file.name == syncDatabaseName).toList()
-          ..sort((a, b) => b.modifiedTime.compareTo(a.modifiedTime));
-    List<RemoteFile> pending =
-        files.where((file) => file.name.startsWith(syncPendingPrefix)).toList()
-          ..sort((a, b) => b.modifiedTime.compareTo(a.modifiedTime));
-
-    if (databases.isEmpty && pending.isNotEmpty) {
-      RemoteFile promoted = pending.removeAt(0);
-      await remote.rename(promoted.id, syncDatabaseName);
-      databases = [
-        RemoteFile(
-          id: promoted.id,
-          name: syncDatabaseName,
-          modifiedTime: promoted.modifiedTime,
-        ),
-      ];
-    }
-    for (RemoteFile extra in databases.skip(1)) {
-      await remote.delete(extra.id);
-    }
-    for (RemoteFile leftover in pending) {
-      await remote.delete(leftover.id);
-    }
-    return databases.firstOrNull;
-  }
-
-  // Runs one sync. openShared opens a downloaded shared database; snapshotLocal returns the bytes to
-  // upload. Throws SyncLockedException when another device is syncing, a String when the shared
-  // database comes from a newer version, and SyncCancelledException when shouldCancel returns true
-  // before the merge or before the upload.
-  Future<SharedSyncResult> run({
-    required FinanceDatabase local,
-    required Future<FinanceDatabase> Function(Uint8List bytes) openShared,
-    required Future<Uint8List> Function() snapshotLocal,
-    bool Function()? shouldCancel,
-  }) async {
-    void checkCancelled() {
-      if (shouldCancel?.call() == true) throw SyncCancelledException();
-    }
-
-    DateTime startedAt = clock();
-    String lockId = await _takeLock(startedAt);
-    Timer refresher = Timer.periodic(syncLockRefreshInterval, (_) {
-      remote.touch(lockId).catchError((Object error) {
-        print("Error refreshing the sync lock: " + error.toString());
-      });
-    });
-    try {
-      RemoteFile? shared = await _settleRemoteState();
-      MergeResult? merge;
-      String? remoteSettingsJSON;
-      if (shared != null) {
-        Uint8List bytes = await remote.download(shared.id);
-        String? problem = databaseFileProblem(bytes);
-        if (problem != null) throw problem;
-        checkCancelled();
-        FinanceDatabase sharedDatabase = await openShared(bytes);
-        try {
-          merge = await mergeSharedDatabase(
-            local,
-            sharedDatabase,
-            tables: tables,
-            beforeApplying: beforeApplying,
-            remoteVersion: databaseFileVersion(bytes),
-          );
-          await copyMissingExchangeRates(local, sharedDatabase);
-          List<QueryRow> settings = await sharedDatabase
-              .customSelect('SELECT settings_j_s_o_n FROM app_settings LIMIT 1')
-              .get();
-          remoteSettingsJSON = settings.firstOrNull?.read<String>(
-            "settings_j_s_o_n",
-          );
-        } finally {
-          await sharedDatabase.close();
-        }
-      }
-
-      // Another device may have changed one item of a composite alone, deleted a purchase that this
-      // device linked a refund to, imported rows of purchases that this device's sources saw too, or
-      // deleted a budget whose past periods this device changed; the repairs restore the rules and
-      // merge the external transactions, and a repair that changed anything goes up with the rest.
-      bool repaired = await repairComposites(local);
-      repaired = await repairLinks(local) || repaired;
-      repaired = await repairExternalAccounts(local) || repaired;
-      repaired = await repairBudgetSpans(local) || repaired;
-      bool upload = shared == null || merge!.localHasChanges || repaired;
-      if (upload) {
-        checkCancelled();
-        await _checkLock(lockId);
-        String pendingId = await remote.upload(
-          syncPendingPrefix +
-              sessionId +
-              "::" +
-              startedAt.millisecondsSinceEpoch.toString(),
-          "application/x-sqlite3",
-          await snapshotLocal(),
-        );
-        if (shared != null) await remote.delete(shared.id);
-        await remote.rename(pendingId, syncDatabaseName);
-      }
-      return SharedSyncResult(
-        merge: merge,
-        uploaded: upload,
-        remoteSettingsJSON: remoteSettingsJSON,
-      );
-    } finally {
-      refresher.cancel();
-      try {
-        await remote.delete(lockId);
-      } catch (error) {
-        print("Error removing the sync lock: " + error.toString());
-      }
-    }
-  }
 }

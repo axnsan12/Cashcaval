@@ -297,7 +297,7 @@ Future<Map<String, dynamic>> getDefaultPreferences() async {
     "allSpendingSummaryAllWallets": true,
     "showPastSpendingTrajectory": false,
     "lastSynced": null,
-    // Set on sign-in: the next sync restores the settings stored in the shared sync database.
+    // Set on sign-in: the next sync restores the settings in the newest file of another device.
     "shouldSyncSettings": false,
     "font": defaultFontSetting,
     "forceSmallHeader": false,

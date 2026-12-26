@@ -1,18 +1,24 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:async/async.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
-import 'package:budget/struct/driveSyncRemote.dart';
 import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/struct/sharedSync.dart';
+import 'package:budget/struct/sync/deviceSync.dart';
+import 'package:budget/struct/sync/driveSyncStorage.dart';
+import 'package:budget/struct/sync/sharedDatabaseFolder.dart';
+import 'package:budget/struct/sync/syncDeviceName.dart';
+import 'package:budget/struct/sync/syncFile.dart';
+import 'package:budget/struct/sync/syncState.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
-import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/openSnackbar.dart';
+import 'package:budget/widgets/syncSheet.dart';
 import 'package:budget/widgets/util/debouncer.dart';
 import 'package:budget/widgets/walletEntry.dart';
 import 'package:easy_localization/easy_localization.dart';
@@ -22,27 +28,18 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:googleapis/drive/v3.dart' as drive;
+import 'package:sqlite3/common.dart' show CommonDatabase;
 import 'dart:io';
 
-// Files that are not backups: the per-device sync files of Cashew 5.x (`sync-<clientID>.sqlite` in the
-// appDataFolder) and the files of the shared sync folder.
+// Files in the appDataFolder that are not backups: those of the devices, those of the shared database of the versions
+// up to 7.2.0, and the per-device files of Cashew 5.x (`sync-<clientID>.sqlite`), which nothing reads.
 bool isSyncBackupFile(String? backupFileName) {
   if (backupFileName == null) return false;
-  return isLegacySyncFile(backupFileName) ||
-      backupFileName == syncDatabaseName ||
-      backupFileName.startsWith(syncPendingPrefix) ||
-      backupFileName.startsWith(syncLockPrefix);
-}
-
-// A per-device sync file of Cashew 5.x. The shared sync no longer reads or writes these.
-bool isLegacySyncFile(String? backupFileName) {
-  if (backupFileName == null) return false;
-  return backupFileName.startsWith("sync-");
-}
-
-String getDeviceFromSyncBackupFileName(String? backupFileName) {
-  if (backupFileName == null) return "";
-  return (backupFileName).replaceAll("sync-", "").split("-")[0];
+  return SyncFileName.tryParse(backupFileName) != null ||
+      backupFileName.startsWith("sync-") ||
+      backupFileName == sharedDatabaseName ||
+      backupFileName.startsWith(sharedDatabasePendingPrefix) ||
+      backupFileName.startsWith(sharedDatabaseLockPrefix);
 }
 
 String getCurrentDeviceName() {
@@ -128,7 +125,47 @@ Future<bool> runForceSignIn(BuildContext context) async {
   );
 }
 
-Future<bool> syncData(BuildContext context) async {
+// SharedPreferences key of the SyncState, outside the settings, which a restore replaces.
+const String syncStatePreference = "syncState";
+
+// What this device knows about the sync files. The sync sheet listens to it.
+final ValueNotifier<SyncState?> syncStateNotifier = ValueNotifier(null);
+
+// Reads the state, or makes one with a new key for this installation.
+SyncState loadSyncState() {
+  SyncState? state;
+  String? stored = sharedPreferences.getString(syncStatePreference);
+  if (stored != null) {
+    try {
+      state = SyncState.fromJson(json.decode(stored));
+    } catch (e) {
+      print("Error reading the state of the sync: " + e.toString());
+    }
+  }
+  return syncStateNotifier.value = state ?? SyncState();
+}
+
+// Stores the state of a sync. Does nothing once other data takes the place of the database: a sync that still runs then
+// knows only the old data, and its state would keep the next one from merging anything into the new data.
+Future<void> saveSyncState(SyncState state) async {
+  if (!appDataClosed) await _storeSyncState(state);
+}
+
+Future<void> _storeSyncState(SyncState state) async {
+  await sharedPreferences.setString(syncStatePreference, json.encode(state.toJson()));
+  // A copy, so that the listeners see a change.
+  syncStateNotifier.value = SyncState.fromJson(state.toJson());
+}
+
+// Gives this installation a new key, because other data takes the place of the database. The next sync then merges
+// everything again, its own last file included. Runs after closeAppData, so that no sync stores its state later.
+Future<void> resetSyncStateForNewData() async {
+  if (sharedPreferences.getString(syncStatePreference) == null) return;
+  await _storeSyncState(loadSyncState()..startNewDevice(sameData: false));
+}
+
+// Runs a sync. With `removeDevice`, also removes that device's files.
+Future<bool> syncData(BuildContext context, {String? removeDevice, bool removeUnreadable = false}) async {
   // Create a new instance of the completer
   if (syncDataCompleter.isCompleted) {
     syncDataCompleter = CancelableCompleter(onCancel: () {
@@ -136,8 +173,40 @@ Future<bool> syncData(BuildContext context) async {
     });
   }
 
-  syncDataCompleter.complete(Future.value(_syncData(context)));
+  syncDataCompleter.complete(Future.value(_syncData(context, removeDevice, removeUnreadable)));
   return syncDataCompleter.operation.value;
+}
+
+// Completes when the sync that runs now ends. Null when none runs.
+Completer<void>? _runningSync;
+
+// Removes the files of another device, once a sync has written all of its data into this device's file. Waits for a sync
+// that runs already. `evenUnreadable` also removes a device whose latest file this one can't read. Returns false when
+// the device is still there. The user has seen the reason then.
+Future<bool> removeSyncDevice(BuildContext context, String device, {bool evenUnreadable = false}) async {
+  if (!await confirmSyncAfterRestore(context)) return false;
+  await _runningSync?.future;
+  Future<bool> remove() async =>
+      context.mounted && await syncData(context, removeDevice: device, removeUnreadable: evenUnreadable);
+  try {
+    return await remove();
+  } catch (e) {
+    print("Error removing a device: " + e.toString());
+    // Expired credentials. Google gives new ones once per launch without asking the user.
+    if (await renewGoogleCredentialsOncePerLaunch()) {
+      try {
+        return await remove();
+      } catch (e) {
+        print("Error removing a device: " + e.toString());
+      }
+    }
+    openSnackbar(SnackbarMessage(
+      title: "syncing-failed".tr(),
+      description: "sign-in-again".tr(),
+      icon: appStateSettings["outlinedIcons"] ? Icons.sync_problem_outlined : Icons.sync_problem_rounded,
+    ));
+    return false;
+  }
 }
 
 // Asks before the first sync after a restored backup that has sync turned on, because that sync merges
@@ -173,30 +242,35 @@ Future<bool> confirmSyncAfterRestore(BuildContext context,
   if (choice == "off") {
     await updateSettings("backupSync", false, updateGlobalState: false);
   } else if (choice == "manage") {
-    chooseBackup(liveContext(context), isManaging: true, isClientSync: true);
+    openSyncSheet(liveContext(context));
   }
   return choice == "sync";
 }
 
-// Opens a downloaded shared database. Each sync replaces the previous download.
+// Opens the downloaded database of another device. Each one replaces the previous download, with the journal that an app
+// which ended while it was open left behind. SQLite would replay that journal into the new file.
 Future<FinanceDatabase> openSharedSyncDatabase(Uint8List bytes) async {
   if (kIsWeb) return await constructDb('syncdb', initialDataWeb: bytes);
   final dbFolder = await getApplicationDocumentsDirectory();
+  for (String suffix in ['-journal', '-wal', '-shm']) {
+    File journal = File(p.join(dbFolder.path, 'syncdb.sqlite' + suffix));
+    if (await journal.exists()) await journal.delete();
+  }
   await File(p.join(dbFolder.path, 'syncdb.sqlite'))
       .writeAsBytes(bytes, flush: true);
   return await constructDb('syncdb');
 }
 
-// Returns the database to upload as the shared one, with the settings stored in it.
-Future<Uint8List> snapshotForSync() async {
+// Returns a copy of the database for this device's sync file, with the settings stored in it.
+Future<Uint8List> snapshotForSync(void Function(CommonDatabase snapshot) prepare) async {
   await backupSettings();
-  return (await getCurrentDBFileInfo()).dbFileBytes;
+  return (await getCurrentDBFileInfo(transform: prepare)).dbFileBytes;
 }
 
-// Merges the shared sync database into the local one, and uploads the local database when it holds
-// changes the shared one lacks. See sharedSync.dart.
-Future<bool> _syncData(BuildContext context) async {
-  if (canSyncData == false) return false;
+// Merges the files of the other devices into the database, and writes one with this device's changes. See
+// sync/deviceSync.dart.
+Future<bool> _syncData(BuildContext context, String? removeDevice, bool removeUnreadable) async {
+  if (canSyncData == false || appDataClosed) return false;
 
   if (appStateSettings["backupSync"] == false) return false;
   if (appStateSettings["hasSignedIn"] == false) return false;
@@ -211,6 +285,7 @@ Future<bool> _syncData(BuildContext context) async {
       appStateSettings["webForceLoginPopupOnLaunch"] != true) return false;
 
   canSyncData = false;
+  Completer<void> running = _runningSync = Completer();
   try {
     if (googleUser == null) {
       try {
@@ -224,36 +299,44 @@ Future<bool> _syncData(BuildContext context) async {
       }
     }
 
-    drive.DriveApi driveApi =
-        drive.DriveApi(GoogleAuthClient(await googleAuthHeaders()));
+    DriveSyncStorage storage =
+        DriveSyncStorage(GoogleAuthClient(await googleAuthHeaders()));
     DateTime syncStarted = DateTime.now();
     loadingIndeterminateKey.currentState?.setVisibility(true);
     loadingProgressKey.currentState?.setProgressPercentage(0);
 
-    SharedSyncResult result = await SharedSync(
-      DriveSyncRemote(driveApi),
-      sessionId: uuid.v4(),
+    var (String deviceName, SyncDeviceKind deviceKind) = await describeDevice();
+    SyncResult result = await DeviceSync(
+      storage,
+      sharedFolder: storage.sharedFolder,
+      state: loadSyncState(),
+      saveState: saveSyncState,
+      deviceName: deviceName,
+      deviceKind: deviceKind,
       beforeApplying: (int localDeletions) async {
         if (localDeletions >= safetySnapshotDeleteThreshold) {
           await createSafetySnapshot(SafetySnapshotReason.sync);
         }
       },
+      takeSettings: appStateSettings["shouldSyncSettings"] == true
+          ? restoreSyncedSettings
+          : null,
     ).run(
       local: database,
       openShared: openSharedSyncDatabase,
       snapshotLocal: snapshotForSync,
       shouldCancel: () => requestSyncDataCancel,
+      removeDevice: removeDevice,
+      removeUnreadable: removeUnreadable,
     );
     print("Sync applied " +
-        (result.merge?.appliedChanges ?? 0).toString() +
+        result.appliedChanges.toString() +
         " changes, uploaded: " +
         result.uploaded.toString());
 
-    // A device restores the settings of the shared database on its first sync after signing in.
-    if (appStateSettings["shouldSyncSettings"] == true) {
-      if (result.remoteSettingsJSON != null) {
-        await restoreSyncedSettings(result.remoteSettingsJSON!);
-      }
+    // The first sync after signing in took the settings of the newest file. Without another device there were none to
+    // take. When there is one whose settings couldn't be read yet, a later sync takes them.
+    if (appStateSettings["shouldSyncSettings"] == true && !result.settingsPending) {
       await updateSettings("shouldSyncSettings", false,
           updateGlobalState: false);
     }
@@ -281,17 +364,6 @@ Future<bool> _syncData(BuildContext context) async {
     });
     print("DONE SYNCING");
     return true;
-  } on SyncLockedException {
-    print("Another device is syncing");
-    openSnackbar(
-      SnackbarMessage(
-        title: "another-device-syncing".tr(),
-        icon: appStateSettings["outlinedIcons"]
-            ? Icons.sync_problem_outlined
-            : Icons.sync_problem_rounded,
-      ),
-    );
-    return false;
   } on SyncCancelledException {
     print("Cancelling sync!");
     loadingProgressKey.currentState?.setProgressPercentage(0);
@@ -307,7 +379,12 @@ Future<bool> _syncData(BuildContext context) async {
       title: "syncing-failed".tr(),
       descriptionWidget: Padding(
         padding: const EdgeInsetsDirectional.only(top: 8, bottom: 12),
-        child: CodeBlock(text: e.toString()),
+        child: CodeBlock(
+            text: switch (e) {
+          NewerDeviceException() => "remove-device-newer".tr(),
+          UnreadableDeviceException() => "remove-device-unreadable".tr(),
+          _ => e.toString(),
+        }),
       ),
       icon: appStateSettings["outlinedIcons"]
           ? Icons.sync_problem_outlined
@@ -322,5 +399,7 @@ Future<bool> _syncData(BuildContext context) async {
     requestSyncDataCancel = false;
     loadingIndeterminateKey.currentState?.setVisibility(false);
     canSyncData = true;
+    _runningSync = null;
+    running.complete();
   }
 }

@@ -237,7 +237,6 @@
   "backups": "Bản sao lưu",
   "devices": "thiết bị",
   "restore-a-backup": "Khôi phục một bản sao lưu",
-  "manage-syncing-info": "Quản lý việc đồng bộ hóa dữ liệu giữa nhiều thiết bị. Có thể sử dụng thêm dữ liệu.",
   "overwrite-warning": "Điều này sẽ ghi đè mọi dữ liệu trước đó",
   "web-app": "Ứng dụng Web",
   "auto-backups": "Sao lưu tự động",

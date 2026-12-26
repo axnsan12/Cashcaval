@@ -237,7 +237,6 @@
   "backups": "Backup",
   "devices": "dispositivi",
   "restore-a-backup": "Ripristina un backup",
-  "manage-syncing-info": "Gestisci la sincronizzazione dei dati tra più dispositivi. Può indurre un utilizzo extra dei dati.",
   "overwrite-warning": "Verranno sovrascritti tutti i dati precedenti",
   "web-app": "App web",
   "auto-backups": "Backup automatici",

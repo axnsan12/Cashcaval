@@ -237,7 +237,6 @@
   "backups": "Sikkerhedskopier",
   "devices": "enheder",
   "restore-a-backup": "Gendan en Sikkerhedskopi",
-  "manage-syncing-info": "Administrer synkroniseringen af ​​data mellem flere enheder. Kan medføre ekstra dataforbrug.",
   "overwrite-warning": "Dette overskriver alle tidligere data",
   "web-app": "Webapp",
   "auto-backups": "Auto-sikkerhedskopier",

@@ -237,7 +237,6 @@
   "backups": "Säkerhetskopiering",
   "devices": "enheter",
   "restore-a-backup": "Återställ en säkerhetskopia",
-  "manage-syncing-info": "Hantera synkroniseringen av data mellan flera enheter. Kan medföra extra dataanvändning.",
   "overwrite-warning": "Detta kommer att skriva över alla tidigare uppgifter",
   "web-app": "Webbapp",
   "auto-backups": "Auto -säkerhetskopior",

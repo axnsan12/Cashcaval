@@ -237,7 +237,6 @@
   "backups": "Cadangan",
   "devices": "perangkat",
   "restore-a-backup": "Kembalikan cadangan",
-  "manage-syncing-info": "Kelola sinkronisasi data antara beberapa perangkat. Dapat menimbulkan penggunaan data tambahan.",
   "overwrite-warning": "Ini akan menimpa semua data sebelumnya",
   "web-app": "aplikasi website",
   "auto-backups": "Cadangan Otomatis",

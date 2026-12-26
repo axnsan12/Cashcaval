@@ -15,6 +15,7 @@ import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/settingHighlight.dart';
 import 'package:budget/widgets/settingsContainers.dart';
 import 'package:budget/widgets/tappable.dart';
+import 'package:budget/widgets/syncSheet.dart';
 import 'package:budget/widgets/textWidgets.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/foundation.dart';
@@ -234,8 +235,7 @@ class AccountsPageState extends State<AccountsPage> {
                             Expanded(
                               child: SyncCloudBackupButton(
                                 onTap: () async {
-                                  chooseBackup(context,
-                                      isManaging: true, isClientSync: true);
+                                  openSyncSheet(context);
                                 },
                               ),
                             ),

@@ -823,7 +823,7 @@ List<SettingsEntry> _importAndExport() => [
             getPlatform() == PlatformOS.isIOS ? "devices" : "sync",
             settings: const [
               SettingsEntry("sync-data", description: "sync-data-description"),
-              if (kIsWeb) SettingsEntry("sync-every-change"),
+              SettingsEntry("sync-every-change"),
             ],
           ),
           const SettingsEntry(

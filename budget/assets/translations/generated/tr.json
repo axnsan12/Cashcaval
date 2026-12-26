@@ -237,7 +237,6 @@
   "backups": "Yedekler",
   "devices": "cihazlar",
   "restore-a-backup": "Yedeklemeyi geri yükle",
-  "manage-syncing-info": "Birden çok cihaz arasında verilerin senkronizasyonunu yönetin. Ekstra veri kullanımı gerekebilir.",
   "overwrite-warning": "Bu, önceki tüm verilerin üzerine yazacaktır",
   "web-app": "İnternet Uygulaması",
   "auto-backups": "Otomatik Yedekleme",

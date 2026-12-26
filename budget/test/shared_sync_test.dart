@@ -13,7 +13,7 @@ import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/scan/scanSource.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:budget/struct/repeatDay.dart';
-import 'package:budget/struct/sharedSync.dart';
+import 'package:budget/struct/sync/sharedDatabaseFolder.dart' show sharedDatabaseName;
 import 'package:budget/struct/syncRegistry.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift_dev/api/migrations_native.dart';
@@ -26,7 +26,6 @@ import 'helpers/old_database.dart';
 import 'helpers/passing_time.dart';
 import 'helpers/settle_io.dart';
 import 'helpers/sync_harness.dart';
-import 'helpers/throwaway_database.dart';
 import 'helpers/widget_harness.dart';
 
 void main() {
@@ -60,15 +59,6 @@ void main() {
   // Row times well in the past, so that real deletions are newer.
   DateTime at(int minute) => DateTime(2026, 1, 1, 9, minute);
 
-  test('the first device uploads a baseline and leaves no lock behind', () async {
-    Device a = Device("a", folder);
-    await a.addTransaction("t1", at(1));
-    SharedSyncResult result = await a.sync(remote, clock: clock);
-    expect(result.uploaded, isTrue);
-    expect(remote.names, [syncDatabaseName]);
-    await a.db.close();
-  });
-
   test('devices exchange changes, and an unchanged device does not upload',
       () async {
     Device a = Device("a", folder);
@@ -79,10 +69,9 @@ void main() {
     expect((await b.sync(remote, clock: clock)).uploaded, isTrue);
     expect(await b.transactionNames(), {"t1": "t1", "t2": "t2"});
 
-    SharedSyncResult result = await a.sync(remote, clock: clock);
+    SyncResult result = await a.sync(remote, clock: clock);
     expect(await a.transactionNames(), {"t1": "t1", "t2": "t2"});
     expect(result.uploaded, isFalse);
-    expect(remote.names, [syncDatabaseName]);
     await a.db.close();
     await b.db.close();
   });
@@ -135,39 +124,6 @@ void main() {
     await a.sync(remote, clock: clock);
     await b.sync(remote, clock: clock);
     expect(await b.transactionNames(), {"seeded": "seeded"});
-    await a.db.close();
-    await b.db.close();
-  });
-
-  test('a cancelled sync changes nothing and releases its lock', () async {
-    Device a = Device("a", folder);
-    Device b = Device("b", folder);
-    await a.addTransaction("t1", at(1));
-    await a.sync(remote, clock: clock);
-    await b.addTransaction("t2", at(2));
-    await expectLater(b.sync(remote, clock: clock, shouldCancel: () => true),
-        throwsA(isA<SyncCancelledException>()));
-    expect(await b.transactionNames(), {"t2": "t2"});
-    expect(remote.names, [syncDatabaseName]);
-    await a.db.close();
-    await b.db.close();
-  });
-
-  test('a reset removes the shared database and the next device uploads anew',
-      () async {
-    Device a = Device("a", folder);
-    Device b = Device("b", folder);
-    await a.addTransaction("t1", at(1));
-    await a.sync(remote, clock: clock);
-    await remote.upload("${syncPendingPrefix}x::1", "application/x-sqlite3",
-        Uint8List(0));
-    expect(await resetSharedSync(remote), 2);
-    expect(remote.names, isEmpty);
-
-    await b.addTransaction("t2", at(2));
-    expect((await b.sync(remote, clock: clock)).merge, isNull);
-    await a.sync(remote, clock: clock);
-    expect(await a.transactionNames(), {"t1": "t1", "t2": "t2"});
     await a.db.close();
     await b.db.close();
   });
@@ -355,21 +311,10 @@ void main() {
 
     int? reported;
     int? rowsWhenReported;
-    await SharedSync(remote,
-            sessionId: "a-check",
-            clock: clock,
-            beforeApplying: (deletions) async {
-              reported = deletions;
-              rowsWhenReported = (await a.transactionNames()).length;
-            })
-        .run(
-      local: a.db,
-      openShared: (bytes) async {
-        File file = File('${folder.path}/a-check.sqlite')..writeAsBytesSync(bytes);
-        return FinanceDatabase(throwawayDatabase(file));
-      },
-      snapshotLocal: () async => throw "no upload expected",
-    );
+    await a.sync(remote, clock: clock, beforeApplying: (deletions) async {
+      reported = deletions;
+      rowsWhenReported = (await a.transactionNames()).length;
+    });
     expect(reported, 21);
     expect(rowsWhenReported, 25);
     expect((await a.transactionNames()).length, 4);
@@ -477,7 +422,7 @@ void main() {
       Device a = Device("a", folder);
       await addRent(a, at(1), 31);
       File shared = await oldFile('${folder.path}/old-upload.sqlite', at(5), name: "Flat");
-      await remote.upload(syncDatabaseName, "", shared.readAsBytesSync());
+      await remote.shared.upload(sharedDatabaseName, "", shared.readAsBytesSync());
       await a.sync(remote, clock: clock);
       expect(await rentOn(a), ("Flat", 31));
       // The day reaches the other devices too.
@@ -510,7 +455,7 @@ void main() {
       await addRent(a, at(1), 31);
       File shared = await oldFile('${folder.path}/old-upload.sqlite', at(5),
           date: DateTime(2027, 2, 26, 9));
-      await remote.upload(syncDatabaseName, "", shared.readAsBytesSync());
+      await remote.shared.upload(sharedDatabaseName, "", shared.readAsBytesSync());
       await a.sync(remote, clock: clock);
       Transaction rent = await a.db.getTransactionFromPk("rent");
       expect(rent.dateCreated, DateTime(2027, 2, 26, 9));
@@ -523,81 +468,13 @@ void main() {
       await addRent(a, at(1), 31);
       File shared = await oldFile('${folder.path}/old-upload.sqlite', at(5),
           reoccurrence: BudgetReoccurence.weekly.index);
-      await remote.upload(syncDatabaseName, "", shared.readAsBytesSync());
+      await remote.shared.upload(sharedDatabaseName, "", shared.readAsBytesSync());
       await a.sync(remote, clock: clock);
       expect(await rentOn(a), ("Rent", null));
       await a.db.close();
     });
   });
 
-  test('a live lock blocks the sync and a stale one is cleared', () async {
-    Device a = Device("a", folder);
-    await remote.upload("current::other::20261214_095959.txt", "text/plain",
-        Uint8List(0));
-    await expectLater(a.sync(remote, clock: clock),
-        throwsA(isA<SyncLockedException>()));
-
-    now = now.add(Duration(minutes: 2));
-    await a.sync(remote, clock: clock);
-    expect(remote.names, [syncDatabaseName]);
-    await a.db.close();
-  });
-
-  test('a device that locks second gives way', () async {
-    Device a = Device("a", folder);
-    // A remote that adds an older lock from another device right after this device's lock appears.
-    String? rivalId;
-    _RacingRemote racing = _RacingRemote(remote, onLockCreated: () async {
-      rivalId = await remote.upload(
-          "current::rival::20261214_095959.txt", "text/plain", Uint8List(0));
-      remote.files[rivalId!] = (
-        remote.files[rivalId!]!.$1,
-        remote.files[rivalId!]!.$2,
-        now.subtract(Duration(seconds: 5))
-      );
-    });
-    await expectLater(a.sync(racing, clock: clock),
-        throwsA(isA<SyncLockedException>()));
-    expect(remote.names, ["current::rival::20261214_095959.txt"]);
-    await a.db.close();
-  });
-
-  test('a pending upload without a shared database becomes the shared database',
-      () async {
-    Device a = Device("a", folder);
-    Device b = Device("b", folder);
-    await a.addTransaction("t1", at(1));
-    await a.sync(remote, clock: clock);
-    String sharedId =
-        remote.files.entries.firstWhere((f) => f.value.$1 == syncDatabaseName).key;
-    remote.files[sharedId] = (
-      "${syncPendingPrefix}a-9::1797242400000",
-      remote.files[sharedId]!.$2,
-      remote.files[sharedId]!.$3
-    );
-
-    await b.sync(remote, clock: clock);
-    expect(await b.transactionNames(), {"t1": "t1"});
-    expect(remote.names, [syncDatabaseName]);
-    await a.db.close();
-    await b.db.close();
-  });
-
-  test('a shared database from a newer schema is refused', () async {
-    Device a = Device("a", folder);
-    Database newer = sqlite3.openInMemory();
-    newer.execute('CREATE TABLE t (x)');
-    newer.execute('PRAGMA user_version = ${schemaVersionGlobal + 1000}');
-    File file = File('${folder.path}/newer.sqlite');
-    newer.execute("VACUUM INTO '${file.path.replaceAll("'", "''")}'");
-    newer.dispose();
-    await remote.upload(syncDatabaseName, "application/x-sqlite3",
-        file.readAsBytesSync());
-
-    await expectLater(a.sync(remote, clock: clock), throwsA(isA<String>()));
-    expect(remote.names, [syncDatabaseName]);
-    await a.db.close();
-  });
   test('cached exchange rates reach another device without an upload of its own',
       () async {
     Device a = Device("a", folder);
@@ -960,7 +837,7 @@ void main() {
       // A device that is not upgraded renamed the receipt later and uploaded its file.
       File old = await databaseBeforeCompositeCategories('${folder.path}/old.sqlite',
           compositePk: "r", name: "Market renamed", modified: at(5));
-      await remote.upload(syncDatabaseName, "application/x-sqlite3", old.readAsBytesSync());
+      await remote.shared.upload(sharedDatabaseName, "application/x-sqlite3", old.readAsBytesSync());
 
       expect((await a.sync(remote, clock: clock)).uploaded, isTrue);
       expect(await headers(a), [("Market renamed", "travel", "flights")]);
@@ -1042,7 +919,7 @@ void main() {
       Database raw = sqlite3.open(old.path);
       raw.execute(repeatingRent, rent("Flat", at(5)));
       raw.close();
-      await remote.upload(syncDatabaseName, "application/x-sqlite3", old.readAsBytesSync());
+      await remote.shared.upload(sharedDatabaseName, "application/x-sqlite3", old.readAsBytesSync());
 
       expect((await a.sync(remote, clock: clock)).uploaded, isTrue);
       Device c = Device("c", folder);
@@ -1277,7 +1154,7 @@ void main() {
       StreamSubscription<Set<TableUpdate>> updates = b.db
           .tableUpdates()
           .listen((tables) => updated.addAll([for (TableUpdate t in tables) t.table]));
-      expect((await b.sync(remote, clock: clock)).merge!.appliedChanges, 0);
+      expect((await b.sync(remote, clock: clock)).appliedChanges, 0);
       await pumpEventQueue();
       expect(updated.intersection({for (SyncedTable t in syncedTables) t.name}), isEmpty);
       await updates.cancel();
@@ -1304,7 +1181,7 @@ void main() {
       await linkExternal(a.db, bankRow, const CashcavalEntryRef(transactionPk: "lunch"));
       await a.sync(remote, clock: clock);
       syncing = true;
-      SharedSyncResult result = await b.sync(remote, clock: clock);
+      SyncResult result = await b.sync(remote, clock: clock);
       syncing = false;
       expect(result.uploaded, isFalse);
       Set<String> updated = {};
@@ -1320,29 +1197,4 @@ void main() {
       await changes.cancel();
     });
   });
-}
-
-// Forwards to a remote and runs onLockCreated after this device uploads its lock.
-class _RacingRemote implements SyncRemote {
-  _RacingRemote(this.inner, {required this.onLockCreated});
-  final SyncRemote inner;
-  final Future<void> Function() onLockCreated;
-
-  @override
-  Future<List<RemoteFile>> listFiles() => inner.listFiles();
-  @override
-  Future<Uint8List> download(String fileId) => inner.download(fileId);
-  @override
-  Future<String> upload(String name, String mimeType, Uint8List bytes) async {
-    String id = await inner.upload(name, mimeType, bytes);
-    if (name.startsWith(syncLockPrefix)) await onLockCreated();
-    return id;
-  }
-
-  @override
-  Future<void> rename(String fileId, String name) => inner.rename(fileId, name);
-  @override
-  Future<void> delete(String fileId) => inner.delete(fileId);
-  @override
-  Future<void> touch(String fileId) => inner.touch(fileId);
 }

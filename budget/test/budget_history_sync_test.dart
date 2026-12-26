@@ -91,8 +91,8 @@ void main() {
       await b.sync(remote);
     }
     for (Device device in [a, b]) {
-      SharedSyncResult result = await device.sync(remote);
-      expect((result.merge!.appliedChanges, result.uploaded), (0, false), reason: device.name);
+      SyncResult result = await device.sync(remote);
+      expect((result.appliedChanges, result.uploaded), (0, false), reason: device.name);
     }
   }
 
@@ -208,8 +208,8 @@ void main() {
         DateTime time = DateTime(2026, 11, 20, 9, 0, 0, older.$2);
         File file = await databaseBeforeBudgetSpans('${folder.path}/older.sqlite',
             version: older.$1, amount: 1200, modified: time);
-        MergeResult result = await merge(a, file);
-        expect(result.localHasChanges, true);
+        await merge(a, file);
+        expect(await hasUnsentVersions(a.db), true);
         expect(await stored(a), ["2026-11-01: 1000", "Household: 1200"]);
         await timePasses();
         await merge(b, file);

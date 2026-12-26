@@ -237,7 +237,6 @@
   "backups": "Sikkerhetskopier",
   "devices": "enheter",
   "restore-a-backup": "Gjenopprett en sikkerhetskopi",
-  "manage-syncing-info": "Administrer synkronisering av data mellom flere enheter. Kan pådra seg ekstra databruk.",
   "overwrite-warning": "Dette vil overskrive alle tidligere data",
   "web-app": "Nettapp",
   "auto-backups": "Auto-sikkerhetskopier",

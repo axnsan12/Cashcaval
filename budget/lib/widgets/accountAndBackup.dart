@@ -5,11 +5,9 @@ import 'package:budget/database/generatePreviewData.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/main.dart';
-import 'package:budget/pages/aboutPage.dart';
 import 'package:budget/pages/accountsPage.dart';
 import 'package:budget/struct/googleDriveAccessRefused.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/struct/sharedSync.dart';
 import 'package:budget/struct/appRestart.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/struct/webGoogleToken.dart';
@@ -937,15 +935,12 @@ Future<void> deleteBackup(drive.DriveApi driveApi, String fileId) async {
 }
 
 Future<void> chooseBackup(context,
-    {bool isManaging = false,
-    bool isClientSync = false,
-    bool hideDownloadButton = false}) async {
+    {bool isManaging = false, bool hideDownloadButton = false}) async {
   try {
     openBottomSheet(
       context,
       BackupManagement(
         isManaging: isManaging,
-        isClientSync: isClientSync,
         hideDownloadButton: hideDownloadButton,
       ),
     );
@@ -1172,42 +1167,6 @@ class GoogleAccountLoginButtonState extends State<GoogleAccountLoginButton> {
   }
 }
 
-// Lists the files of the appDataFolder, including the ones in the sync folder, but not the folder.
-const String appDataFilesQuery =
-    "mimeType != 'application/vnd.google-apps.folder' and trashed = false";
-
-Future<(drive.DriveApi? driveApi, List<drive.File>?)> getDriveFiles() async {
-  try {
-    final authHeaders = await googleAuthHeaders();
-    final authenticateClient = GoogleAuthClient(authHeaders);
-    drive.DriveApi driveApi = drive.DriveApi(authenticateClient);
-
-    drive.FileList fileList = await driveApi.files.list(
-        spaces: 'appDataFolder',
-        q: appDataFilesQuery,
-        orderBy: 'modifiedTime desc',
-        $fields: 'files(id, name, modifiedTime, size)');
-    return (driveApi, fileList.files);
-  } catch (e) {
-    if (e is DetailedApiRequestError && e.status == 401) {
-      await refreshGoogleSignIn();
-      return await getDriveFiles();
-    } else if (e is PlatformException) {
-      await refreshGoogleSignIn();
-      return await getDriveFiles();
-    } else {
-      openSnackbar(
-        SnackbarMessage(
-            title: e.toString(),
-            icon: appStateSettings["outlinedIcons"]
-                ? Icons.error_outlined
-                : Icons.error_rounded),
-      );
-    }
-  }
-  return (null, null);
-}
-
 // The cloud backups for the restore and manage lists: the Backups folder first, then the older backups
 // of the app-data folder, whose ids the set holds. Without the drive.file scope Cashcaval cannot see the
 // Backups folder; the last field is then false and the list holds the older backups only.
@@ -1257,12 +1216,10 @@ class BackupManagement extends StatefulWidget {
   const BackupManagement({
     Key? key,
     required this.isManaging,
-    required this.isClientSync,
     this.hideDownloadButton = false,
   }) : super(key: key);
 
   final bool isManaging;
-  final bool isClientSync;
   final bool hideDownloadButton;
 
   @override
@@ -1280,23 +1237,16 @@ class _BackupManagementState extends State<BackupManagement> {
   UniqueKey dropDownKey = UniqueKey();
   bool isLoading = true;
   bool autoBackups = appStateSettings["autoBackups"];
-  bool backupSync = appStateSettings["backupSync"];
 
   @override
   void initState() {
     super.initState();
     Future.delayed(Duration.zero, () async {
-      (drive.DriveApi?, List<drive.File>?) result;
-      if (widget.isClientSync) {
-        result = await getDriveFiles();
-      } else {
-        var backups = await getCloudBackupFiles();
-        result = (backups.$1, backups.$2);
-        olderBackupIds = backups.$3;
-        backupsFolderVisible = backups.$4;
-      }
-      drive.DriveApi? driveApi = result.$1;
-      List<drive.File>? files = result.$2;
+      var backups = await getCloudBackupFiles();
+      drive.DriveApi? driveApi = backups.$1;
+      List<drive.File>? files = backups.$2;
+      olderBackupIds = backups.$3;
+      backupsFolderVisible = backups.$4;
       if (files == null || driveApi == null) {
         setState(() {
           filesState = [];
@@ -1315,59 +1265,19 @@ class _BackupManagementState extends State<BackupManagement> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.isClientSync) {
-      if (filesState.length > 0) {
-        filesState = filesState
-            .where((file) =>
-                file.name == syncDatabaseName || isLegacySyncFile(file.name))
-            .toList();
-        updateSettings("devicesHaveBeenSynced", filesState.length,
-            updateGlobalState: false);
-      }
-    } else {
-      if (filesState.length > 0) {
-        filesState =
-            filesState.where((file) => !isSyncBackupFile(file.name)).toList();
-        updateSettings("numBackups", filesState.length,
-            updateGlobalState: false);
-      }
+    if (filesState.length > 0) {
+      updateSettings("numBackups", filesState.length, updateGlobalState: false);
     }
     Iterable<MapEntry<int, drive.File>> filesMap = filesState.asMap().entries;
     return PopupFramework(
-      title: widget.isClientSync
-          ? "devices".tr().capitalizeFirst
-          : widget.isManaging
-              ? "backups".tr()
-              : "restore-a-backup".tr(),
-      subtitle: widget.isClientSync
-          ? "manage-syncing-info".tr()
-          : widget.isManaging
-              ? "cloud-backups-location".tr()
-              : "overwrite-warning".tr(),
+      title:
+          widget.isManaging ? "backups".tr() : "restore-a-backup".tr(),
+      subtitle: widget.isManaging
+          ? "cloud-backups-location".tr()
+          : "overwrite-warning".tr(),
       child: Column(
         children: [
-          widget.isClientSync && kIsWeb == false
-              ? Row(
-                  children: [
-                    Expanded(
-                      child: AboutInfoBox(
-                        title: "web-app".tr(),
-                        link: "https://cashcaval.cvjd.me/",
-                        color: appStateSettings["materialYou"]
-                            ? Theme.of(context).colorScheme.secondaryContainer
-                            : getColor(context, "lightDarkAccentHeavyLight"),
-                        padding: EdgeInsetsDirectional.only(
-                          start: 5,
-                          end: 5,
-                          bottom: 10,
-                          top: 5,
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              : SizedBox.shrink(),
-          widget.isManaging && widget.isClientSync == false
+          widget.isManaging
               ? SettingsContainerSwitch(
                   enableBorderRadius: true,
                   onSwitched: (value) async {
@@ -1385,7 +1295,7 @@ class _BackupManagementState extends State<BackupManagement> {
                       : Icons.cloud_done_rounded,
                 )
               : SizedBox.shrink(),
-          widget.isClientSync == false && backupsFolderVisible == false
+          backupsFolderVisible == false
               ? SettingsContainer(
                   enableBorderRadius: true,
                   title: "cloud-backups-need-access".tr(),
@@ -1401,9 +1311,7 @@ class _BackupManagementState extends State<BackupManagement> {
                   },
                 )
               : SizedBox.shrink(),
-          widget.isManaging &&
-                  widget.isClientSync == false &&
-                  cloudBackupStatusText() != ""
+          widget.isManaging && cloudBackupStatusText() != ""
               ? Padding(
                   padding: const EdgeInsetsDirectional.symmetric(
                       horizontal: 10, vertical: 6),
@@ -1415,65 +1323,11 @@ class _BackupManagementState extends State<BackupManagement> {
                   ),
                 )
               : SizedBox.shrink(),
-          widget.isClientSync
-              ? SettingsContainerSwitch(
-                  enableBorderRadius: true,
-                  onSwitched: (value) async {
-                    // Only update global is the sidebar is shown
-                    await updateSettings("backupSync", value,
-                        pagesNeedingRefresh: [], updateGlobalState: false);
-                    sidebarStateKey.currentState?.refreshState();
-                    setState(() {
-                      backupSync = value;
-                    });
-                    // Future.delayed(Duration(milliseconds: 100), () {
-                    //   bottomSheetControllerGlobal.snapToExtent(0);
-                    // });
-                  },
-                  initialValue: appStateSettings["backupSync"],
-                  title: "sync-data".tr(),
-                  description: "sync-data-description".tr(),
-                  icon: appStateSettings["outlinedIcons"]
-                      ? Icons.cloud_sync_outlined
-                      : Icons.cloud_sync_rounded,
-                )
-              : SizedBox.shrink(),
-          // Only allow sync on every change for web
-          // Only on web, disabled automatically in initializeSettings if not web
-          widget.isClientSync && kIsWeb
-              ? AnimatedExpanded(
-                  expand: backupSync,
-                  child: SettingsContainerSwitch(
-                    enableBorderRadius: true,
-                    onSwitched: (value) async {
-                      await updateSettings("syncEveryChange", value,
-                          pagesNeedingRefresh: [], updateGlobalState: false);
-                    },
-                    initialValue: appStateSettings["syncEveryChange"],
-                    title: "sync-every-change".tr(),
-                    descriptionWithValue: (value) {
-                      return value
-                          ? "sync-every-change-description1".tr()
-                          : "sync-every-change-description2".tr();
-                    },
-                    icon: appStateSettings["outlinedIcons"]
-                        ? Icons.all_inbox_outlined
-                        : Icons.all_inbox_rounded,
-                  ),
-                )
-              : SizedBox.shrink(),
-          if ((widget.isManaging == false && widget.isClientSync == false) ==
-              false)
-            SizedBox(height: 10),
+          if (widget.isManaging) SizedBox(height: 10),
           isLoading
               ? Column(
                   children: [
-                    for (int i = 0;
-                        i <
-                            (widget.isClientSync
-                                ? appStateSettings["devicesHaveBeenSynced"]
-                                : appStateSettings["numBackups"]);
-                        i++)
+                    for (int i = 0; i < appStateSettings["numBackups"]; i++)
                       LoadingShimmerDriveFiles(
                           isManaging: widget.isManaging, i: i),
                   ],
@@ -1553,18 +1407,12 @@ class _BackupManagementState extends State<BackupManagement> {
                               // }
                             },
                             borderRadius: 15,
-                            color: widget.isClientSync &&
-                                    file.value.name == syncDatabaseName
+                            color: appStateSettings["materialYou"]
                                 ? Theme.of(context)
                                     .colorScheme
-                                    .primary
-                                    .withOpacity(0.4)
-                                : appStateSettings["materialYou"]
-                                    ? Theme.of(context)
-                                        .colorScheme
-                                        .secondaryContainer
-                                    : getColor(
-                                        context, "lightDarkAccentHeavyLight"),
+                                    .secondaryContainer
+                                : getColor(
+                                    context, "lightDarkAccentHeavyLight"),
                             child: Container(
                               padding: EdgeInsetsDirectional.symmetric(
                                   horizontal: 20, vertical: 15),
@@ -1574,23 +1422,15 @@ class _BackupManagementState extends State<BackupManagement> {
                                     child: Row(
                                       children: [
                                         Icon(
-                                          widget.isClientSync
-                                              ? appStateSettings[
-                                                      "outlinedIcons"]
-                                                  ? Icons.devices_outlined
-                                                  : Icons.devices_rounded
-                                              : appStateSettings[
-                                                      "outlinedIcons"]
-                                                  ? Icons.description_outlined
-                                                  : Icons.description_rounded,
+                                          appStateSettings["outlinedIcons"]
+                                              ? Icons.description_outlined
+                                              : Icons.description_rounded,
                                           color: Theme.of(context)
                                               .colorScheme
                                               .secondary,
                                           size: 30,
                                         ),
-                                        SizedBox(
-                                            width:
-                                                widget.isClientSync ? 17 : 13),
+                                        SizedBox(width: 13),
                                         Expanded(
                                           child: Column(
                                             crossAxisAlignment:
@@ -1607,28 +1447,13 @@ class _BackupManagementState extends State<BackupManagement> {
                                                 maxLines: 2,
                                               ),
                                               TextFont(
-                                                text: (file.value.name ==
-                                                        syncDatabaseName
-                                                    ? "shared-sync-database"
-                                                        .tr()
-                                                    : isLegacySyncFile(
-                                                            file.value.name)
-                                                        ? getDeviceFromSyncBackupFileName(
-                                                                file.value
-                                                                    .name) +
-                                                            " " +
-                                                            "old-sync-file"
-                                                                .tr()
-                                                        : (file.value.name ??
-                                                                "No name") +
-                                                            (olderBackupIds
-                                                                    .contains(
-                                                                        file.value
-                                                                            .id)
-                                                                ? "\n" +
-                                                                    "older-backup"
-                                                                        .tr()
-                                                                : "")),
+                                                text: (file.value.name ??
+                                                        "No name") +
+                                                    (olderBackupIds.contains(
+                                                            file.value.id)
+                                                        ? "\n" +
+                                                            "older-backup".tr()
+                                                        : ""),
                                                 fontSize: 14,
                                                 maxLines: 3,
                                               ),
@@ -1758,13 +1583,6 @@ class _BackupManagementState extends State<BackupManagement> {
                                                             " MB",
                                                       ),
                                                     ),
-                                                    description: (widget
-                                                                .isClientSync &&
-                                                            file.value.name ==
-                                                                syncDatabaseName
-                                                        ? "reset-sync-description"
-                                                            .tr()
-                                                        : null),
                                                     onSubmit: () async {
                                                       popRoute(context);
                                                       loadingIndeterminateKey
@@ -1791,14 +1609,6 @@ class _BackupManagementState extends State<BackupManagement> {
                                                       });
                                                       // bottomSheetControllerGlobal
                                                       //     .snapToExtent(0);
-                                                      if (widget.isClientSync)
-                                                        await updateSettings(
-                                                            "devicesHaveBeenSynced",
-                                                            appStateSettings[
-                                                                    "devicesHaveBeenSynced"] -
-                                                                1,
-                                                            updateGlobalState:
-                                                                false);
                                                       if (widget.isManaging) {
                                                         await updateSettings(
                                                             "numBackups",

@@ -2112,7 +2112,7 @@ Cashcaval reads Cashew's exports, round-trips its own, and writes Cashew's forma
 separate "Export to Cashew" action. Nothing else has to stay Cashew-compatible.
 
 - **Cashcaval's own backups and exports** round-trip all external-account data. Backups, local Data
-  Recovery snapshots and the shared sync database contain all the tables above, because they are
+  Recovery snapshots and the sync files contain all the tables above, because they are
   part of `db.sqlite`; restoring one brings back every external account with its rows, matches,
   decisions, readings, offsets and templates. Device-local state (§6.6) is not in them, and neither
   are the statement files kept in Drive: those are the user's files in My Drive.

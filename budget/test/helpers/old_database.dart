@@ -28,6 +28,41 @@ Future<File> databaseBeforePeople(String path, List<OldTransaction> rows) async 
   return file;
 }
 
+// Writes a database file of version 7.2.0 (schema 1009) to `path`, with `rows` in it and logs for the transactions that
+// were deleted. It has settings, as the shared database of a sync does.
+Future<File> databaseOf720(
+  String path,
+  List<OldTransaction> rows, {
+  Map<String, DateTime> deleted = const {},
+}) async {
+  const int version = 1009;
+  final schema = await SchemaVerifier(GeneratedHelper()).schemaAt(version);
+  int seconds(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
+  for (var (String pk, String name, String note, DateTime modified) in rows) {
+    schema.rawDatabase.execute(
+      "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, date_created, "
+      "date_time_modified) VALUES (?, ?, -1, ?, '0', ?, ?)",
+      [pk, name, note, seconds(modified), seconds(modified)],
+    );
+  }
+  deleted.forEach((pk, time) {
+    schema.rawDatabase.execute(
+      "INSERT INTO delete_logs (delete_log_pk, entry_pk, type, date_time_modified) VALUES (?, ?, ?, ?)",
+      ["log-$pk", pk, DeleteLogType.Transaction.index, seconds(time)],
+    );
+  });
+  schema.rawDatabase.execute(
+    "INSERT INTO app_settings (settings_pk, settings_j_s_o_n, date_updated) VALUES (0, 'from 7.2.0', ?)",
+    [seconds(DateTime(2026, 12))],
+  );
+  schema.rawDatabase.execute('PRAGMA user_version = $version');
+  File file = File(path);
+  if (file.existsSync()) file.deleteSync();
+  schema.rawDatabase.execute('VACUUM INTO ?', [path]);
+  schema.rawDatabase.close();
+  return file;
+}
+
 // Writes a database file of schema version 1005, from before composites had a category, to `path`,
 // with a composite `compositePk` named `name`. Its two items are −10 in "groceries" and −20 in
 // "household" on the account "card", all last changed at `modified`.
