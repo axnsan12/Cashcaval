@@ -38,7 +38,9 @@ enum ExternalMatchKind {
   transferSuggested,
   markPaidSuggested,
   splitSuggested,
-  refundSuggested;
+  refundSuggested,
+  // A payment and the refund that cancels it out, two external transactions of one account.
+  pairSuggested;
 
   // Whether the engine found entries that only the user can confirm.
   bool get isSuggestion => this != none && this != autoLinked;

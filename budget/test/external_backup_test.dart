@@ -95,6 +95,13 @@ void main() {
           kind: ExternalDecisionKind.confirmed,
           entryRef: Value(CashcavalEntryRef(transactionPk: "t1")),
         ));
+    // One half of a payment and the refund that cancels it out.
+    await db.into(db.externalMatchDecisions).insert(ExternalMatchDecisionsCompanion.insert(
+          externalTransactionFk: "e-r2",
+          externalAccountFk: a,
+          kind: ExternalDecisionKind.ignored,
+          pairedExternalFk: Value("e-r3"),
+        ));
     await db.into(db.externalBalances).insert(ExternalBalancesCompanion.insert(
           externalAccountFk: a,
           type: ExternalBalanceType.reading,

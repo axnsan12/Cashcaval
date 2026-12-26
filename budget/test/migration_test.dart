@@ -649,6 +649,23 @@ void main() {
     await db.close();
   });
 
+  test('a v1013 file keeps its decisions, and none of them is half of a pair', () async {
+    final schema = await verifier.schemaAt(1013);
+    schema.rawDatabase.execute(
+      "INSERT INTO external_match_decisions (external_transaction_fk, external_account_fk, kind, "
+      "rejected_entry_refs, note, date_time_modified) "
+      "VALUES ('e-1', 'a', ?, '[\"t:other\"]', 'A gift', 100)",
+      [ExternalDecisionKind.ignored.index],
+    );
+    FinanceDatabase db = FinanceDatabase(schema.newConnection());
+    ExternalMatchDecision decision = await db.select(db.externalMatchDecisions).getSingle();
+    expect((decision.kind, decision.pairedExternalFk), (ExternalDecisionKind.ignored, null));
+    expect(decision.rejectedEntryRefs, ["t:other"]);
+    expect(decision.note, "A gift");
+    expect(decision.dateTimeModified, DateTime.fromMillisecondsSinceEpoch(100000));
+    await db.close();
+  });
+
   test('recreates indexes that an imported file lacks', () async {
     final schema = await verifier.schemaAt(schemaVersionGlobal);
     for (final row in schema.rawDatabase

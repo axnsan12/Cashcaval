@@ -45,7 +45,7 @@ import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 1013;
+int schemaVersionGlobal = 1014;
 
 // Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
 // is linked to: on that transaction's date and side ("Count with the Purchase").
@@ -1751,6 +1751,11 @@ class FinanceDatabase extends _$FinanceDatabase {
                 await repairTransferLinks(this, upgrading: true);
               }
               await linkTransfersByTime(this, upgrading: true);
+            },
+            // The other half of a payment and the refund that cancels it out. No stored decision has one.
+            from1013To1014: (m, schema) async {
+              await _addColumnOnce(m, schema.externalMatchDecisions,
+                  schema.externalMatchDecisions.pairedExternalFk);
             },
           ),
         );

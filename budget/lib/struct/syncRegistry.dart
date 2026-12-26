@@ -81,6 +81,19 @@ final SyncChoice _compositeCategoryChoice = SyncChoice(
   appliesTo: (newer) => newer["category_fk"] == null,
 );
 
+// The other half of a payment and the refund that cancels it out (docs/features/cancelled-pairs.md §4). A
+// version with the column stores "" in a decision without one, so null comes from an older version. That one
+// also writes decisions again on its own, as when it merges two external transactions, and never knew of the
+// pair. A link that the user made there is a decision of its own and ends the pair.
+final SyncChoice _pairChoice = SyncChoice(
+  const ["kind", "paired_external_fk"],
+  isMade: (row) => (row["paired_external_fk"] ?? "") != "",
+  appliesTo: (newer) =>
+      newer["paired_external_fk"] == null &&
+      (newer["kind"] == ExternalDecisionKind.ignored.index ||
+          newer["kind"] == ExternalDecisionKind.rejected.index),
+);
+
 final List<SyncedTable> syncedTables = [
   SyncedTable(
     "wallets",
@@ -222,6 +235,7 @@ final List<SyncedTable> syncedTables = [
     "external_transaction_fk",
     DeleteLogType.ExternalMatchDecision.index,
     parents: [_externalAccountParent, _externalTransactionParent],
+    choice: _pairChoice,
   ),
   SyncedTable(
     "external_balances",

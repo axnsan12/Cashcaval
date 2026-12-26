@@ -304,6 +304,7 @@ version migrates from the one before; a Cashew file migrates through v47–v49 f
 | 1011 | Budgets that keep their past periods: table `budget_spans`, the values that a budget has in its periods before a day. It starts empty. The `budgets` row and `category_budget_limits` hold the values of the last periods. See [features/budget-history.md §7](features/budget-history.md#7-data-model-and-calculations) |
 | 1012 | Correction of a wrong clock: columns `written_at` and `replaced_at` on `row_versions`. Both are null for every existing version. See [features/storage.md §5.6](features/storage.md#56-a-wrong-clock) |
 | 1013 | Links for old transfers: the upgrade fills `paired_transaction_fk` of the transfers without one and repairs the links that break the rules (§2.6). No table changes |
+| 1014 | Payments that a refund cancels out: `external_match_decisions.paired_external_fk`, and the match kind `pairSuggested`. The column holds the key of the other half of a pair, `""` in a decision without one, and null in a decision that an older version wrote, which says nothing about a pair. A pair counts only when both decisions are `ignored` and name each other. A decision that names one half alone settles nothing. See [features/cancelled-pairs.md §4](features/cancelled-pairs.md#4-what-is-stored) |
 
 **The key "-1".** The add page gives a transaction this key until it is saved, and no stored row may have
 it. Cashcaval up to 7.1.0 could store one item of a new refund receipt there. `rekeyPlaceholderTransaction`

@@ -293,8 +293,12 @@ class ExternalMatchDecisions extends Table {
   // The Cashcaval entry it is linked to: a transaction or a composite.
   TextColumn get entryRef =>
       text().map(const CashcavalEntryRefConverter()).nullable()();
-  // Entries the user turned down, as stored refs. The engine never proposes them again for this
-  // external transaction.
+  // The other half of a pair: a payment and the refund that cancels it out name each other here, and
+  // both decisions are `ignored` (cancelledPairs.dart). "" in a decision without one, and null in one
+  // that a version without the column wrote.
+  TextColumn get pairedExternalFk => text().nullable()();
+  // Entries the user turned down, as stored refs, and "x:<key>" for an external transaction that is not
+  // the other half of a pair. The engine never proposes them again for this external transaction.
   TextColumn get rejectedEntryRefs =>
       text().map(const StringListInColumnConverter()).nullable()();
   // The user keeps a linked pair whose amounts differ.

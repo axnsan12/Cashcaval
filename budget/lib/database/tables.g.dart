@@ -20876,6 +20876,17 @@ class $ExternalMatchDecisionsTable extends ExternalMatchDecisions
       ).withConverter<CashcavalEntryRef?>(
         $ExternalMatchDecisionsTable.$converterentryRefn,
       );
+  static const VerificationMeta _pairedExternalFkMeta = const VerificationMeta(
+    'pairedExternalFk',
+  );
+  @override
+  late final GeneratedColumn<String> pairedExternalFk = GeneratedColumn<String>(
+    'paired_external_fk',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   late final GeneratedColumnWithTypeConverter<List<String>?, String>
   rejectedEntryRefs =
@@ -20941,6 +20952,7 @@ class $ExternalMatchDecisionsTable extends ExternalMatchDecisions
     externalAccountFk,
     kind,
     entryRef,
+    pairedExternalFk,
     rejectedEntryRefs,
     acceptedDifference,
     dismissedConflicts,
@@ -20980,6 +20992,15 @@ class $ExternalMatchDecisionsTable extends ExternalMatchDecisions
       );
     } else if (isInserting) {
       context.missing(_externalAccountFkMeta);
+    }
+    if (data.containsKey('paired_external_fk')) {
+      context.handle(
+        _pairedExternalFkMeta,
+        pairedExternalFk.isAcceptableOrUnknown(
+          data['paired_external_fk']!,
+          _pairedExternalFkMeta,
+        ),
+      );
     }
     if (data.containsKey('accepted_difference')) {
       context.handle(
@@ -21043,6 +21064,10 @@ class $ExternalMatchDecisionsTable extends ExternalMatchDecisions
           data['${effectivePrefix}entry_ref'],
         ),
       ),
+      pairedExternalFk: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}paired_external_fk'],
+      ),
       rejectedEntryRefs: $ExternalMatchDecisionsTable
           .$converterrejectedEntryRefsn
           .fromSql(
@@ -21095,6 +21120,7 @@ class ExternalMatchDecision extends DataClass
   final String externalAccountFk;
   final ExternalDecisionKind kind;
   final CashcavalEntryRef? entryRef;
+  final String? pairedExternalFk;
   final List<String>? rejectedEntryRefs;
   final bool acceptedDifference;
   final int dismissedConflicts;
@@ -21105,6 +21131,7 @@ class ExternalMatchDecision extends DataClass
     required this.externalAccountFk,
     required this.kind,
     this.entryRef,
+    this.pairedExternalFk,
     this.rejectedEntryRefs,
     required this.acceptedDifference,
     required this.dismissedConflicts,
@@ -21125,6 +21152,9 @@ class ExternalMatchDecision extends DataClass
       map['entry_ref'] = Variable<String>(
         $ExternalMatchDecisionsTable.$converterentryRefn.toSql(entryRef),
       );
+    }
+    if (!nullToAbsent || pairedExternalFk != null) {
+      map['paired_external_fk'] = Variable<String>(pairedExternalFk);
     }
     if (!nullToAbsent || rejectedEntryRefs != null) {
       map['rejected_entry_refs'] = Variable<String>(
@@ -21152,6 +21182,9 @@ class ExternalMatchDecision extends DataClass
       entryRef: entryRef == null && nullToAbsent
           ? const Value.absent()
           : Value(entryRef),
+      pairedExternalFk: pairedExternalFk == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pairedExternalFk),
       rejectedEntryRefs: rejectedEntryRefs == null && nullToAbsent
           ? const Value.absent()
           : Value(rejectedEntryRefs),
@@ -21178,6 +21211,7 @@ class ExternalMatchDecision extends DataClass
         serializer.fromJson<int>(json['kind']),
       ),
       entryRef: serializer.fromJson<CashcavalEntryRef?>(json['entryRef']),
+      pairedExternalFk: serializer.fromJson<String?>(json['pairedExternalFk']),
       rejectedEntryRefs: serializer.fromJson<List<String>?>(
         json['rejectedEntryRefs'],
       ),
@@ -21199,6 +21233,7 @@ class ExternalMatchDecision extends DataClass
         $ExternalMatchDecisionsTable.$converterkind.toJson(kind),
       ),
       'entryRef': serializer.toJson<CashcavalEntryRef?>(entryRef),
+      'pairedExternalFk': serializer.toJson<String?>(pairedExternalFk),
       'rejectedEntryRefs': serializer.toJson<List<String>?>(rejectedEntryRefs),
       'acceptedDifference': serializer.toJson<bool>(acceptedDifference),
       'dismissedConflicts': serializer.toJson<int>(dismissedConflicts),
@@ -21212,6 +21247,7 @@ class ExternalMatchDecision extends DataClass
     String? externalAccountFk,
     ExternalDecisionKind? kind,
     Value<CashcavalEntryRef?> entryRef = const Value.absent(),
+    Value<String?> pairedExternalFk = const Value.absent(),
     Value<List<String>?> rejectedEntryRefs = const Value.absent(),
     bool? acceptedDifference,
     int? dismissedConflicts,
@@ -21222,6 +21258,9 @@ class ExternalMatchDecision extends DataClass
     externalAccountFk: externalAccountFk ?? this.externalAccountFk,
     kind: kind ?? this.kind,
     entryRef: entryRef.present ? entryRef.value : this.entryRef,
+    pairedExternalFk: pairedExternalFk.present
+        ? pairedExternalFk.value
+        : this.pairedExternalFk,
     rejectedEntryRefs: rejectedEntryRefs.present
         ? rejectedEntryRefs.value
         : this.rejectedEntryRefs,
@@ -21244,6 +21283,9 @@ class ExternalMatchDecision extends DataClass
           : this.externalAccountFk,
       kind: data.kind.present ? data.kind.value : this.kind,
       entryRef: data.entryRef.present ? data.entryRef.value : this.entryRef,
+      pairedExternalFk: data.pairedExternalFk.present
+          ? data.pairedExternalFk.value
+          : this.pairedExternalFk,
       rejectedEntryRefs: data.rejectedEntryRefs.present
           ? data.rejectedEntryRefs.value
           : this.rejectedEntryRefs,
@@ -21267,6 +21309,7 @@ class ExternalMatchDecision extends DataClass
           ..write('externalAccountFk: $externalAccountFk, ')
           ..write('kind: $kind, ')
           ..write('entryRef: $entryRef, ')
+          ..write('pairedExternalFk: $pairedExternalFk, ')
           ..write('rejectedEntryRefs: $rejectedEntryRefs, ')
           ..write('acceptedDifference: $acceptedDifference, ')
           ..write('dismissedConflicts: $dismissedConflicts, ')
@@ -21282,6 +21325,7 @@ class ExternalMatchDecision extends DataClass
     externalAccountFk,
     kind,
     entryRef,
+    pairedExternalFk,
     rejectedEntryRefs,
     acceptedDifference,
     dismissedConflicts,
@@ -21296,6 +21340,7 @@ class ExternalMatchDecision extends DataClass
           other.externalAccountFk == this.externalAccountFk &&
           other.kind == this.kind &&
           other.entryRef == this.entryRef &&
+          other.pairedExternalFk == this.pairedExternalFk &&
           other.rejectedEntryRefs == this.rejectedEntryRefs &&
           other.acceptedDifference == this.acceptedDifference &&
           other.dismissedConflicts == this.dismissedConflicts &&
@@ -21309,6 +21354,7 @@ class ExternalMatchDecisionsCompanion
   final Value<String> externalAccountFk;
   final Value<ExternalDecisionKind> kind;
   final Value<CashcavalEntryRef?> entryRef;
+  final Value<String?> pairedExternalFk;
   final Value<List<String>?> rejectedEntryRefs;
   final Value<bool> acceptedDifference;
   final Value<int> dismissedConflicts;
@@ -21320,6 +21366,7 @@ class ExternalMatchDecisionsCompanion
     this.externalAccountFk = const Value.absent(),
     this.kind = const Value.absent(),
     this.entryRef = const Value.absent(),
+    this.pairedExternalFk = const Value.absent(),
     this.rejectedEntryRefs = const Value.absent(),
     this.acceptedDifference = const Value.absent(),
     this.dismissedConflicts = const Value.absent(),
@@ -21332,6 +21379,7 @@ class ExternalMatchDecisionsCompanion
     required String externalAccountFk,
     required ExternalDecisionKind kind,
     this.entryRef = const Value.absent(),
+    this.pairedExternalFk = const Value.absent(),
     this.rejectedEntryRefs = const Value.absent(),
     this.acceptedDifference = const Value.absent(),
     this.dismissedConflicts = const Value.absent(),
@@ -21346,6 +21394,7 @@ class ExternalMatchDecisionsCompanion
     Expression<String>? externalAccountFk,
     Expression<int>? kind,
     Expression<String>? entryRef,
+    Expression<String>? pairedExternalFk,
     Expression<String>? rejectedEntryRefs,
     Expression<bool>? acceptedDifference,
     Expression<int>? dismissedConflicts,
@@ -21359,6 +21408,7 @@ class ExternalMatchDecisionsCompanion
       if (externalAccountFk != null) 'external_account_fk': externalAccountFk,
       if (kind != null) 'kind': kind,
       if (entryRef != null) 'entry_ref': entryRef,
+      if (pairedExternalFk != null) 'paired_external_fk': pairedExternalFk,
       if (rejectedEntryRefs != null) 'rejected_entry_refs': rejectedEntryRefs,
       if (acceptedDifference != null) 'accepted_difference': acceptedDifference,
       if (dismissedConflicts != null) 'dismissed_conflicts': dismissedConflicts,
@@ -21373,6 +21423,7 @@ class ExternalMatchDecisionsCompanion
     Value<String>? externalAccountFk,
     Value<ExternalDecisionKind>? kind,
     Value<CashcavalEntryRef?>? entryRef,
+    Value<String?>? pairedExternalFk,
     Value<List<String>?>? rejectedEntryRefs,
     Value<bool>? acceptedDifference,
     Value<int>? dismissedConflicts,
@@ -21386,6 +21437,7 @@ class ExternalMatchDecisionsCompanion
       externalAccountFk: externalAccountFk ?? this.externalAccountFk,
       kind: kind ?? this.kind,
       entryRef: entryRef ?? this.entryRef,
+      pairedExternalFk: pairedExternalFk ?? this.pairedExternalFk,
       rejectedEntryRefs: rejectedEntryRefs ?? this.rejectedEntryRefs,
       acceptedDifference: acceptedDifference ?? this.acceptedDifference,
       dismissedConflicts: dismissedConflicts ?? this.dismissedConflicts,
@@ -21415,6 +21467,9 @@ class ExternalMatchDecisionsCompanion
       map['entry_ref'] = Variable<String>(
         $ExternalMatchDecisionsTable.$converterentryRefn.toSql(entryRef.value),
       );
+    }
+    if (pairedExternalFk.present) {
+      map['paired_external_fk'] = Variable<String>(pairedExternalFk.value);
     }
     if (rejectedEntryRefs.present) {
       map['rejected_entry_refs'] = Variable<String>(
@@ -21448,6 +21503,7 @@ class ExternalMatchDecisionsCompanion
           ..write('externalAccountFk: $externalAccountFk, ')
           ..write('kind: $kind, ')
           ..write('entryRef: $entryRef, ')
+          ..write('pairedExternalFk: $pairedExternalFk, ')
           ..write('rejectedEntryRefs: $rejectedEntryRefs, ')
           ..write('acceptedDifference: $acceptedDifference, ')
           ..write('dismissedConflicts: $dismissedConflicts, ')
@@ -42109,6 +42165,7 @@ typedef $$ExternalMatchDecisionsTableCreateCompanionBuilder =
       required String externalAccountFk,
       required ExternalDecisionKind kind,
       Value<CashcavalEntryRef?> entryRef,
+      Value<String?> pairedExternalFk,
       Value<List<String>?> rejectedEntryRefs,
       Value<bool> acceptedDifference,
       Value<int> dismissedConflicts,
@@ -42122,6 +42179,7 @@ typedef $$ExternalMatchDecisionsTableUpdateCompanionBuilder =
       Value<String> externalAccountFk,
       Value<ExternalDecisionKind> kind,
       Value<CashcavalEntryRef?> entryRef,
+      Value<String?> pairedExternalFk,
       Value<List<String>?> rejectedEntryRefs,
       Value<bool> acceptedDifference,
       Value<int> dismissedConflicts,
@@ -42208,6 +42266,11 @@ class $$ExternalMatchDecisionsTableFilterComposer
   get entryRef => $composableBuilder(
     column: $table.entryRef,
     builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<String> get pairedExternalFk => $composableBuilder(
+    column: $table.pairedExternalFk,
+    builder: (column) => ColumnFilters(column),
   );
 
   ColumnWithTypeConverterFilters<List<String>?, List<String>, String>
@@ -42302,6 +42365,11 @@ class $$ExternalMatchDecisionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get pairedExternalFk => $composableBuilder(
+    column: $table.pairedExternalFk,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get rejectedEntryRefs => $composableBuilder(
     column: $table.rejectedEntryRefs,
     builder: (column) => ColumnOrderings(column),
@@ -42389,6 +42457,11 @@ class $$ExternalMatchDecisionsTableAnnotationComposer
 
   GeneratedColumnWithTypeConverter<CashcavalEntryRef?, String> get entryRef =>
       $composableBuilder(column: $table.entryRef, builder: (column) => column);
+
+  GeneratedColumn<String> get pairedExternalFk => $composableBuilder(
+    column: $table.pairedExternalFk,
+    builder: (column) => column,
+  );
 
   GeneratedColumnWithTypeConverter<List<String>?, String>
   get rejectedEntryRefs => $composableBuilder(
@@ -42508,6 +42581,7 @@ class $$ExternalMatchDecisionsTableTableManager
                 Value<String> externalAccountFk = const Value.absent(),
                 Value<ExternalDecisionKind> kind = const Value.absent(),
                 Value<CashcavalEntryRef?> entryRef = const Value.absent(),
+                Value<String?> pairedExternalFk = const Value.absent(),
                 Value<List<String>?> rejectedEntryRefs = const Value.absent(),
                 Value<bool> acceptedDifference = const Value.absent(),
                 Value<int> dismissedConflicts = const Value.absent(),
@@ -42519,6 +42593,7 @@ class $$ExternalMatchDecisionsTableTableManager
                 externalAccountFk: externalAccountFk,
                 kind: kind,
                 entryRef: entryRef,
+                pairedExternalFk: pairedExternalFk,
                 rejectedEntryRefs: rejectedEntryRefs,
                 acceptedDifference: acceptedDifference,
                 dismissedConflicts: dismissedConflicts,
@@ -42532,6 +42607,7 @@ class $$ExternalMatchDecisionsTableTableManager
                 required String externalAccountFk,
                 required ExternalDecisionKind kind,
                 Value<CashcavalEntryRef?> entryRef = const Value.absent(),
+                Value<String?> pairedExternalFk = const Value.absent(),
                 Value<List<String>?> rejectedEntryRefs = const Value.absent(),
                 Value<bool> acceptedDifference = const Value.absent(),
                 Value<int> dismissedConflicts = const Value.absent(),
@@ -42543,6 +42619,7 @@ class $$ExternalMatchDecisionsTableTableManager
                 externalAccountFk: externalAccountFk,
                 kind: kind,
                 entryRef: entryRef,
+                pairedExternalFk: pairedExternalFk,
                 rejectedEntryRefs: rejectedEntryRefs,
                 acceptedDifference: acceptedDifference,
                 dismissedConflicts: dismissedConflicts,
