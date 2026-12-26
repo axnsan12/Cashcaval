@@ -431,8 +431,10 @@ class PageFrameworkState extends State<PageFramework>
 
   @override
   Widget build(BuildContext context) {
+    // Listens to isFirst alone. ModalRoute.of would rebuild the page each time another page opens or closes
+    // on top of it.
     bool backButtonEnabled =
-        ModalRoute.of(context)?.isFirst == false && widget.backButton;
+        ModalRoute.isFirstOf(context) == false && widget.backButton;
     bool centeredTitle = getCenteredTitle(
         context: context, backButtonEnabled: backButtonEnabled);
     bool centeredTitleSmall = getCenteredTitleSmall(
@@ -918,7 +920,7 @@ class PageFrameworkSliverAppBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     bool backButtonEnabled =
-        ModalRoute.of(context)?.isFirst == false && backButton;
+        ModalRoute.isFirstOf(context) == false && backButton;
     bool centeredTitleWithDefault = centeredTitle ??
         getCenteredTitle(
             context: context, backButtonEnabled: backButtonEnabled);

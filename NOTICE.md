@@ -35,4 +35,5 @@ The app credits these authors on its About page.
 |---|---|---|
 | `budget/packages/implicitly_animated_reorderable_list-0.4.2-modified/` | implicitly_animated_reorderable_list 0.4.2, modified | MIT (see its LICENSE) |
 | `budget/packages/sliding_sheet-0.5.2-modified/` | sliding_sheet 0.5.2, modified | MIT (see its LICENSE) |
+| `budget/lib/modified/open_container.dart` | [animations](https://pub.dev/packages/animations) 3.0.0, modified | BSD 3-Clause, copyright The Flutter Authors |
 | `budget/web/sqlite3.wasm` | [sqlite3.dart](https://github.com/simolus3/sqlite3.dart) release build of SQLite | MIT (sqlite3.dart), SQLite itself is public domain |

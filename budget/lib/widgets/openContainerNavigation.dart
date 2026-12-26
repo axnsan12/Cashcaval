@@ -1,8 +1,8 @@
 import 'package:budget/functions.dart';
+import 'package:budget/modified/open_container.dart';
 import 'package:budget/struct/defaultPreferences.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:flutter/material.dart';
-import 'package:animations/animations.dart';
 
 class OpenContainerNavigation extends StatelessWidget {
   OpenContainerNavigation({

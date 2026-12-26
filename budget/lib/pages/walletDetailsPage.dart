@@ -279,6 +279,14 @@ class WalletDetailsPageState extends State<WalletDetailsPage>
       selectedDateTimeRange = null;
     });
     homePageStateKey.currentState?.refreshState();
+    // The Summary tab shares the period with a Summary opened from another page.
+    WalletDetailsPageState? tab =
+        walletDetailsAllSpendingPageStateKey.currentState;
+    if (tab != this) tab?.refreshState();
+  }
+
+  void refreshState() {
+    setState(() {});
   }
 
   void selectAllSpendingFilters() async {
