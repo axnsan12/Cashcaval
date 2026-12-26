@@ -172,6 +172,125 @@ void main() {
     await b.db.close();
   });
 
+  for (String deleted in ["budget", "category"]) {
+    test('the category limits of a deleted $deleted are gone everywhere', () async {
+      await loadTestSettings({"selectedWalletPk": "0"});
+      Device a = Device("a", folder);
+      Device b = Device("b", folder);
+      for (String pk in ["food", "travel"]) {
+        await a.db.into(a.db.categories).insert(CategoriesCompanion.insert(
+            categoryPk: Value(pk), name: pk, order: 0, dateTimeModified: Value(at(1))));
+      }
+      for (String pk in ["home", "holiday"]) {
+        await a.db.into(a.db.budgets).insert(BudgetsCompanion.insert(
+            budgetPk: Value(pk),
+            name: pk,
+            amount: 100,
+            startDate: DateTime(2026),
+            endDate: DateTime(2026, 2),
+            periodLength: 1,
+            order: 0,
+            dateTimeModified: Value(at(1))));
+      }
+      for ((String, String, String) limit in [
+        ("goes", "home", "food"),
+        ("stays", "holiday", "travel"),
+      ]) {
+        await a.db.into(a.db.categoryBudgetLimits).insert(CategoryBudgetLimitsCompanion.insert(
+            categoryLimitPk: Value(limit.$1),
+            budgetFk: limit.$2,
+            categoryFk: limit.$3,
+            amount: 10,
+            dateTimeModified: Value(at(1))));
+      }
+      await a.sync(remote, clock: clock);
+      await b.sync(remote, clock: clock);
+
+      global.database = a.db;
+      if (deleted == "budget") {
+        await a.db.deleteBudget(null, await a.db.getBudgetInstance("home"));
+      } else {
+        await a.db.deleteCategory("food", 0);
+      }
+      // The other device syncs first, so the first one could get the limit back from it.
+      for (Device device in [b, a, b, a]) {
+        await device.sync(remote, clock: clock);
+      }
+      for (Device device in [a, b]) {
+        expect(
+          [for (CategoryBudgetLimit limit in await device.db.select(device.db.categoryBudgetLimits).get()) limit.categoryLimitPk],
+          ["stays"],
+          reason: device.name,
+        );
+        await device.db.close();
+      }
+    });
+  }
+
+  test('the subcategories of a deleted category are gone everywhere, with their limits and titles', () async {
+    await loadTestSettings({"selectedWalletPk": "0"});
+    Device a = Device("a", folder);
+    Device b = Device("b", folder);
+    for ((String, String?, int) category in [
+      ("food", null, 0),
+      ("travel", null, 1),
+      ("snacks", "food", 0),
+      ("coffee", "food", 1),
+      ("trains", "travel", 0),
+    ]) {
+      await a.db.into(a.db.categories).insert(CategoriesCompanion.insert(
+          categoryPk: Value(category.$1),
+          name: category.$1,
+          mainCategoryPk: Value(category.$2),
+          order: category.$3,
+          dateTimeModified: Value(at(1))));
+    }
+    await a.db.into(a.db.budgets).insert(BudgetsCompanion.insert(
+        budgetPk: const Value("home"),
+        name: "home",
+        amount: 100,
+        startDate: DateTime(2026),
+        endDate: DateTime(2026, 2),
+        periodLength: 1,
+        order: 0,
+        dateTimeModified: Value(at(1))));
+    for (String category in ["coffee", "trains"]) {
+      await a.db.into(a.db.categoryBudgetLimits).insert(CategoryBudgetLimitsCompanion.insert(
+          categoryLimitPk: Value("limit $category"),
+          budgetFk: "home",
+          categoryFk: category,
+          amount: 10,
+          dateTimeModified: Value(at(1))));
+      await a.db.into(a.db.associatedTitles).insert(AssociatedTitlesCompanion.insert(
+          associatedTitlePk: Value("title $category"),
+          title: category,
+          categoryFk: category,
+          order: category == "coffee" ? 0 : 1,
+          dateTimeModified: Value(at(1))));
+    }
+    await a.addTransaction("t1", at(1));
+    await a.db.customStatement("UPDATE transactions SET category_fk = 'food', sub_category_fk = 'coffee'");
+    await a.sync(remote, clock: clock);
+    await b.sync(remote, clock: clock);
+
+    global.database = a.db;
+    await a.db.deleteCategory("food", 0);
+    for (Device device in [b, a, b, a]) {
+      await device.sync(remote, clock: clock);
+    }
+    for (Device device in [a, b]) {
+      Future<Set<String>> keys(String table, String key) async => {
+            for (QueryRow row in await device.db.customSelect("SELECT $key AS k FROM $table").get())
+              row.read<String>("k"),
+          };
+      expect(await keys("categories", "category_pk"), {"travel", "trains"}, reason: device.name);
+      expect(await keys("category_budget_limits", "category_limit_pk"), {"limit trains"}, reason: device.name);
+      expect(await keys("associated_titles", "associated_title_pk"), {"title trains"}, reason: device.name);
+      expect(await device.transactionNames(), isEmpty, reason: device.name);
+      await device.db.close();
+    }
+  });
+
   test('scanner templates sync, and a deleted template is gone everywhere', () async {
     Device a = Device("a", folder);
     Device b = Device("b", folder);

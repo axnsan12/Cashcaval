@@ -5944,11 +5944,16 @@ class FinanceDatabase extends _$FinanceDatabase {
     return transactionsChanged.length;
   }
 
-  //delete category given key
+  // Deletes a category with its transactions, titles, budget limits and subcategories.
   Future deleteCategory(String categoryPk, int order) async {
     await clearCompositeCategory(this, categoryPk);
     await deleteCategoryTitles(categoryPk);
     await deleteCategoryTransactions(categoryPk);
+    // The last subcategory goes first, so none of the others moves up.
+    for (TransactionCategory subCategory
+        in (await getAllSubCategoriesOfMainCategory(categoryPk)).reversed) {
+      await deleteCategory(subCategory.categoryPk, subCategory.order);
+    }
     await unAssignSubCategoryFromTransactions(categoryPk);
     await deleteCategoryBudgetLimitsInCategory(categoryPk);
     // List<Transaction> sharedTransactionsInCategory =
@@ -5969,11 +5974,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     // print("DELETING");
     // print(categoryPk);
     await createDeleteLog(DeleteLogType.TransactionCategory, categoryPk);
-    // Delete any category with same key, or subcategory with that key
-    return (delete(categories)
-          ..where((c) =>
-              c.categoryPk.equals(categoryPk) |
-              c.mainCategoryPk.equals(categoryPk)))
+    return (delete(categories)..where((c) => c.categoryPk.equals(categoryPk)))
         .go();
   }
 
@@ -6025,7 +6026,7 @@ class FinanceDatabase extends _$FinanceDatabase {
             .get();
     List<String> limitPks =
         limitsToDelete.map((limit) => limit.categoryLimitPk).toList();
-    await createDeleteLogs(DeleteLogType.TransactionAssociatedTitle, limitPks);
+    await createDeleteLogs(DeleteLogType.CategoryBudgetLimit, limitPks);
     return (delete(categoryBudgetLimits)
           ..where((t) => t.budgetFk.equals(budgetPk)))
         .go();
@@ -6038,7 +6039,7 @@ class FinanceDatabase extends _$FinanceDatabase {
             .get();
     List<String> limitPks =
         limitsToDelete.map((limit) => limit.categoryLimitPk).toList();
-    await createDeleteLogs(DeleteLogType.TransactionAssociatedTitle, limitPks);
+    await createDeleteLogs(DeleteLogType.CategoryBudgetLimit, limitPks);
     return (delete(categoryBudgetLimits)
           ..where((t) => t.categoryFk.equals(categoryPk)))
         .go();
