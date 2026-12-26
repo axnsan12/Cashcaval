@@ -331,7 +331,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(app(Scaffold(
-        body: SingleChildScrollView(child: RefundsCard(target: target, linked: linked)),
+        body: SingleChildScrollView(child: LinkedCard(target: target, linked: linked)),
       )));
       await settle(tester);
     }
@@ -566,7 +566,7 @@ void main() {
       await pumpAndOpen(
           tester,
           (context) => pushRoute(
-              context, Scaffold(body: RefundsCard(target: shoes, linked: linked))));
+              context, Scaffold(body: LinkedCard(target: shoes, linked: linked))));
       await tester.tap(find.byKey(ValueKey("refund-row-${linked.single.transactionPk}")));
       await settle(tester);
       expectReceipt("Running shoes");
@@ -841,7 +841,7 @@ void main() {
     Future<Transaction?> load(WidgetTester tester, String pk) =>
         tester.runAsync<Transaction?>(() => db.tryGetTransactionFromPk(pk));
 
-    testWidgets('deleting a purchase with Keep Refund keeps the refund as plain income',
+    testWidgets('deleting a purchase with Keep Linked keeps the refund as plain income',
         (tester) async {
       Transaction shoes = await refunded(tester);
       await pumpAndOpen(
@@ -850,9 +850,9 @@ void main() {
               transaction: shoes,
               category: null,
               routesToPopAfterDelete: RoutesToPopAfterDelete.None));
-      expect(find.text("This purchase has 1 linked refund (+15 USD)."), findsOneWidget);
-      expect(find.text("Delete Both"), findsOneWidget);
-      await tester.tap(find.text("Keep Refund"));
+      expect(find.text("1 linked transaction (+15 USD)"), findsOneWidget);
+      expect(find.text("Delete All"), findsOneWidget);
+      await tester.tap(find.text("Keep Linked"));
       await settle(tester);
       expect(await load(tester, "shoes"), isNull);
       Transaction back = (await load(tester, "back"))!;
@@ -861,7 +861,7 @@ void main() {
       await dismissSnackbars(tester);
     });
 
-    testWidgets('deleting a purchase with Delete Both deletes the refund too', (tester) async {
+    testWidgets('deleting a purchase with Delete All deletes the refund too', (tester) async {
       Transaction shoes = await refunded(tester);
       await pumpAndOpen(
           tester,
@@ -869,7 +869,7 @@ void main() {
               transaction: shoes,
               category: null,
               routesToPopAfterDelete: RoutesToPopAfterDelete.None));
-      await tester.tap(find.text("Delete Both"));
+      await tester.tap(find.text("Delete All"));
       await settle(tester);
       expect(await load(tester, "shoes"), isNull);
       expect(await load(tester, "back"), isNull);
@@ -884,7 +884,7 @@ void main() {
           (context) => deleteTransactionsPopup(context,
               transactionPks: ["shoes", "socks"],
               routesToPopAfterDelete: RoutesToPopAfterDelete.None));
-      expect(find.text("The selection deletes the purchase of 1 linked refund."),
+      expect(find.text("1 linked transaction (+15 USD)"),
           findsOneWidget);
       await tester.tap(find.text("Delete All"));
       await settle(tester);
@@ -903,7 +903,7 @@ void main() {
           (context) => deleteTransactionsPopup(context,
               transactionPks: ["shoes", "back"],
               routesToPopAfterDelete: RoutesToPopAfterDelete.None));
-      expect(find.textContaining("linked refund"), findsNothing);
+      expect(find.textContaining("linked transaction"), findsNothing);
       expect(find.text("Delete"), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

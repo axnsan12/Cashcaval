@@ -39,9 +39,12 @@ class LowKeyButton extends StatelessWidget {
     this.extraWidgetAtBeginning = false,
     this.color,
     this.textColor,
+    this.padding = const EdgeInsetsDirectional.symmetric(horizontal: 10),
   });
   final VoidCallback onTap;
   final String text;
+  // The space around the button.
+  final EdgeInsetsDirectional padding;
   final Widget? extraWidget;
   final bool extraWidgetAtBeginning;
   final Color? color;
@@ -50,7 +53,7 @@ class LowKeyButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
+      padding: padding,
       child: Tappable(
         color: color ??
             (appStateSettings["materialYou"]

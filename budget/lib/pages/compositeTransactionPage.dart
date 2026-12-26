@@ -1,5 +1,6 @@
 import 'package:budget/struct/exchangeRateHistory.dart' show loadMissingRatesOn;
 import 'package:budget/struct/receiptPhotos.dart';
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:budget/colors.dart';
@@ -15,6 +16,7 @@ import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionLinks.dart' show MoneyBack;
 import 'package:budget/widgets/noteLabelWidgets.dart';
 import 'package:budget/struct/compositeCategory.dart';
+import 'package:budget/database/placeholderTransaction.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/pages/external/cleanSlateSheet.dart' show openSlateOfCorrection;
 import 'package:budget/pages/sharedFiles/filesToAttach.dart';
@@ -22,7 +24,8 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/receiptPhotoUpload.dart';
 import 'package:budget/struct/settings.dart';
-import 'package:budget/struct/transactionLinks.dart' show refundItemsDraft;
+import 'package:budget/struct/repeatDay.dart';
+import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/struct/unusualDate.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/bottomButtonBar.dart';
@@ -35,7 +38,7 @@ import 'package:budget/widgets/externalTransactionChip.dart';
 import 'package:budget/widgets/framework/pageFramework.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
-import 'package:budget/widgets/linkPickerSheet.dart' show openRefundItemsSheet;
+import 'package:budget/widgets/linkPickerSheet.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/paymentRateSheet.dart';
@@ -50,7 +53,9 @@ import 'package:budget/widgets/textWidgets.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart';
 import 'package:budget/widgets/transactionEntry/transactionEntryTag.dart';
 import 'package:budget/widgets/transactionExchangeRate.dart';
-import 'package:budget/widgets/transactionLinksSection.dart' show openAddRefund;
+import 'package:budget/widgets/transactionLinksSection.dart';
+import 'package:budget/widgets/transactionEntry/transactionEntryTypeButton.dart';
+import 'package:budget/widgets/repeatBlock.dart';
 import 'package:budget/widgets/unusualDatePopup.dart';
 import 'package:budget/widgets/viewAllTransactionsButton.dart' show LowKeyButton;
 import 'package:budget/widgets/watchAllWallets.dart' show allLinksOf;
@@ -74,6 +79,10 @@ Future<void> openCompositeEditor(BuildContext context, String compositePk,
 Future<void> openStoredTransaction(BuildContext context, Transaction t) async {
   // The balance correction of a clean slate belongs to it: the clean slate says what it is.
   if (await openSlateOfCorrection(context, t.transactionPk) || !context.mounted) return;
+  if (isWholeComposite(t)) {
+    await openCompositeEditor(context, t.compositeFk!);
+    return;
+  }
   Transaction? item = t.compositeFk != null
       ? t
       : t.categoryFk == balanceCorrectionCategoryPk
@@ -139,6 +148,13 @@ String draftSignature(CompositeDraft d) => jsonEncode({
         ],
       "category": [d.categoryPk, d.subCategoryPk],
       "rest": [d.restCategoryPk, d.restSubCategoryPk],
+      "schedule": [
+        d.schedule.type?.index,
+        d.schedule.reoccurrence?.index,
+        d.schedule.periodLength,
+        d.schedule.repeatDay,
+        d.schedule.endDate?.toIso8601String(),
+      ],
       // Once there are items, these are the tags and people of the items.
       if (d.items.isEmpty)
         "labels": [_sorted(d.newItemTagPks), _sorted(d.newItemPersonPks)],
@@ -161,7 +177,7 @@ String draftSignature(CompositeDraft d) => jsonEncode({
             i.unitPrice,
             i.transferWalletPk,
             i.legAmount,
-            i.linkedTransactionFk,
+            i.mainKey,
             i.linkType?.index,
           ]
       ],
@@ -245,18 +261,120 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
 
   bool get isNew => draft.compositePk == null;
 
-  // The transactions the items give money back for, by key.
+  // The main transactions of the linked items, by key.
   Map<String, Transaction> linkTargets = {};
 
-  Future<void> loadLinkTargets() async {
-    List<String> pks = [
+  // The transaction as it is saved, or the one being split, as a main transaction. Null for a new one.
+  Transaction? savedMain;
+  // What is linked to the saved composite and to its items.
+  List<Transaction> linkedRows = [];
+  StreamSubscription<List<Transaction>>? linkedRowsSubscription;
+
+  Future<void> watchSaved() async {
+    String? key = isNew ? draft.adoptPk : wholeCompositeKey(draft.compositePk!);
+    if (key == null) return;
+    linkedRowsSubscription = watchLinkedRowsOf(database, key).listen((rows) {
+      if (mounted) setState(() => linkedRows = rows);
+    });
+    Transaction? saved = await mainTransaction(database, key);
+    if (mounted) setState(() => savedMain = saved);
+  }
+
+  late RepeatChoice repeat = RepeatChoice.of(draft.schedule, draft.date);
+
+  // Whether this occurrence has already created the next one.
+  bool get occurrenceDone => draft.schedule.createdAnotherFutureTransaction == true;
+
+  // Sets when the transaction is due and how it repeats. A new type decides whether it is paid, as on the add page.
+  void setSchedule({TransactionSpecialType? Function()? type, RepeatChoice? choice, DateTime? date}) {
+    setState(() {
+      TransactionSpecialType? before = draft.schedule.type;
+      TransactionSpecialType? now = type == null ? before : type();
+      repeat = choice ?? repeat;
+      draft.date = date ?? draft.date;
+      if (now != before) {
+        draft.paid = now == null;
+        draft.skipPaid = false;
+      }
+      draft.schedule = repeat.scheduleFor(now, draft.date, before: draft.schedule);
+    });
+  }
+
+  // A new day moves the series. A repeat day that no longer fits it follows the date again.
+  void setDate(DateTime date) {
+    RepeatChoice choice = repeat;
+    if (repeatDayOn(date, choice.repeatDay) != choice.repeatDay) {
+      choice = choice.copyWith(repeatDay: () => null);
+    }
+    setSchedule(choice: choice.endingFrom(date), date: date);
+  }
+
+  // The link that all items share, except those of transfers: the composite is then linked as a whole.
+  String? get sharedMainKey {
+    Set<String?> keys = {
       for (CompositeItemDraft item in draft.items)
-        if (item.linkedTransactionFk != null) item.linkedTransactionFk!
-    ];
-    if (pks.isEmpty) return;
-    List<Transaction> rows = await database.getTransactionsFromPk(pks);
+        if (!item.isTransfer) item.mainKey
+    };
+    return keys.length == 1 ? keys.single : null;
+  }
+
+  // Opens the link picker for the whole composite, and gives the chosen link to every item without one of its own.
+  Future<void> pickLink() async {
+    String? shared = sharedMainKey;
+    TransactionLinkType? type =
+        draft.items.where((i) => !i.isTransfer).firstOrNull?.linkType;
+    LinkPick? pick = await openLinkPicker(
+      context,
+      row: withLink(
+          (savedMain ?? wholeOfDraft())
+              .copyWith(amount: shownTotal, income: shownTotal > 0, dateCreated: draft.date),
+          null,
+          null),
+      current: linkTargets[shared],
+      currentType: shared == null ? null : type,
+      severalItems: false,
+    );
+    if (pick == null || !mounted) return;
+    setState(() {
+      for (CompositeItemDraft item in draft.items) {
+        if (item.isTransfer || item.mainKey != shared) continue;
+        item.linkTo(pick.target, pick.type);
+        if (pick.target case Transaction target) {
+          linkTargets = {...linkTargets, target.transactionPk: target};
+        }
+      }
+    });
+  }
+
+  // The draft as one transaction, for a composite that isn't saved yet.
+  Transaction wholeOfDraft() => Transaction(
+        transactionPk: unsavedTransactionPk,
+        name: draft.name,
+        amount: shownTotal,
+        note: "",
+        categoryFk: draft.rootCategory?.categoryPk ?? "",
+        subCategoryFk: draft.rootCategory?.subCategoryPk,
+        walletFk: draft.walletPk,
+        dateCreated: draft.date,
+        income: shownTotal > 0,
+        paid: draft.paid,
+        skipPaid: draft.skipPaid,
+      );
+
+  Widget linkedToRow() => LinkedToRow(
+        target: linkTargets[sharedMainKey],
+        type: draft.items.where((i) => !i.isTransfer).firstOrNull?.linkType ??
+            TransactionLinkType.refund,
+        rowDate: draft.date,
+        onTap: pickLink,
+      );
+
+  Future<void> loadLinkTargets() async {
+    List<String> keys = [for (CompositeItemDraft item in draft.items) ?item.mainKey];
+    if (keys.isEmpty) return;
+    Map<String, Transaction> mains = await mainTransactions(database, keys);
     if (!mounted) return;
-    setState(() => linkTargets = {for (Transaction t in rows) t.transactionPk: t});
+    setState(() => linkTargets = mains);
   }
 
   @override
@@ -267,6 +385,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     draft.unsavedLabels.addHolder(labelHolder);
     openedExcluded = !draft.paid;
     loadLinkTargets();
+    watchSaved();
     if (widget.openItemPk != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         int index =
@@ -319,6 +438,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
 
   @override
   void dispose() {
+    linkedRowsSubscription?.cancel();
     draft.unsavedLabels.removeListener(unsavedLabelsChanged);
     draft.unsavedLabels.removeHolder(labelHolder);
     titleController.dispose();
@@ -644,22 +764,24 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
 
   // Saves the composite, then uploads the receipt photos and closes the page. The photos come second, so
   // an upload that fails or never ends can't keep the transaction from being saved.
-  Future<void> save() async {
-    if (saving) return;
+  // Saves the draft and closes the page. Returns whether it did.
+  Future<bool> save() async {
+    if (saving) return false;
     draft.name = titleController.text.trim();
     draft.note = noteController.text;
     bool adding = isNew && !widget.splitting;
     setState(() => saving = true);
     try {
-      if (!await confirmReceiptDate()) return;
+      if (!await confirmReceiptDate()) return false;
       followDate();
-      if (!await askForMissingRate()) return;
+      if (!await askForMissingRate()) return false;
       String? compositePk;
       try {
         compositePk = await saveComposite(database, draft);
+        await askAboutLinked(compositePk);
       } catch (e, stackTrace) {
         showSaveError(e, stackTrace);
-        return;
+        return false;
       }
       if (scannedReceipt) keptReceiptPhotos = null;
       // Pops the saved entry: the composite, or the transaction it dissolved into.
@@ -677,6 +799,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
         showAddedSnackbar(draft.date,
             description: attached ? null : "receipt-photo-not-attached".tr());
       }
+      return true;
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -851,6 +974,20 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     );
   }
 
+  // Offers to move what is linked along with a new day, schedule or account.
+  Future<void> askAboutLinked(String? compositePk) async {
+    Transaction? before = savedMain;
+    String? key = compositePk != null
+        ? wholeCompositeKey(compositePk)
+        : draft.items.length == 1
+            ? draft.items.single.transactionPk
+            : null;
+    if (before == null || linkedRows.isEmpty || key == null) return;
+    Transaction? after = await mainTransaction(database, key);
+    if (after == null || !mounted) return;
+    await offerToUpdateLinked(context, [(before, after)]);
+  }
+
   Future<void> deleteAll() async {
     if (draft.compositePk == null) return;
     AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
@@ -863,6 +1000,22 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
             wallets.indexedByPk[t.transferWalletPk]?.name ?? "",
           ])
     ];
+    if (linkedRows.isNotEmpty) {
+      TargetDeleteChoice? choice = await openTargetDeletePopup(
+        context,
+        linked: linkedRows,
+        title: "delete-composite-question"
+            .tr(args: [draft.items.length.toString()]),
+        subtitle: legs.isEmpty ? null : legs.join("\n"),
+        walletPk: draft.walletPk,
+      );
+      if (choice == null) return;
+      List<Transaction> linked = linkedRows;
+      await deleteComposite(database, draft.compositePk!);
+      if (choice == TargetDeleteChoice.deleteAll) await deleteLinked(database, linked);
+      if (mounted) popRoute(context);
+      return;
+    }
     await openPopup(
       context,
       title: "delete-composite-question"
@@ -946,7 +1099,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                     if (draft.items.any((i) =>
                         !i.isTransfer &&
                         i.amount < 0 &&
-                        i.linkedTransactionFk == null))
+                        !i.isLinked))
                       DropdownItemMenu(
                         id: "refund-items",
                         label: "refund-items".tr(),
@@ -954,6 +1107,29 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                             ? Icons.undo_outlined
                             : Icons.undo_rounded,
                         action: refundItems,
+                      ),
+                    if (savedMain != null && canAddRefund(savedMain!))
+                      DropdownItemMenu(
+                        id: "add-refund",
+                        label: "add-refund".tr(),
+                        icon: linkTypeIcon(TransactionLinkType.refund),
+                        action: () => openAddRefund(context, savedMain!),
+                      ),
+                    if (savedMain != null && canHaveFee(savedMain!))
+                      DropdownItemMenu(
+                        id: "add-fee",
+                        label: "add-fee".tr(),
+                        icon: linkTypeIcon(TransactionLinkType.fee),
+                        action: () => openAddFee(context, savedMain!),
+                      ),
+                    if (linkedRows.isEmpty && sharedMainKey == null)
+                      DropdownItemMenu(
+                        id: "link-to",
+                        label: "link-to".tr(),
+                        icon: appStateSettings["outlinedIcons"]
+                            ? Icons.link_outlined
+                            : Icons.link_rounded,
+                        action: pickLink,
                       ),
                     DropdownItemMenu(
                       id: "delete",
@@ -979,6 +1155,27 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                           : "save-changes".tr(),
                   onTap: save,
                 ),
+                side: isNew || draft.schedule.type == null || savedMain == null
+                    ? null
+                    : BottomButton(
+                        key: const ValueKey("composite-action"),
+                        // With one item left, saving turns the receipt into a plain transaction.
+                        disabled: blocker != null ||
+                            saving ||
+                            (draft.items.length < 2 && draft.notItemized == 0),
+                        color: isTransactionActionDealtWith(shownAction)
+                            ? Theme.of(context).colorScheme.tertiaryContainer
+                            : null,
+                        textColor: isTransactionActionDealtWith(shownAction)
+                            ? Theme.of(context).colorScheme.onTertiaryContainer
+                            : null,
+                        label: getTransactionActionNameFromType(shownAction).tr(),
+                        onTap: () => openTransactionActionFromType(
+                          context,
+                          shownAction,
+                          runBefore: save,
+                        ),
+                      ),
               ),
             ),
             listWidgets: [
@@ -1004,15 +1201,34 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                   initialSelectedTime:
                       TimeOfDay(hour: draft.date.hour, minute: draft.date.minute),
                   standsOut: (date) => unusualDate(date) != null,
-                  setSelectedDate: (date) => setState(() {
+                  setSelectedDate: (date) {
                     // The button also returns the day it has when the user closes the picker.
                     if (date != draft.date) dateFromReceipt = false;
-                    draft.date = date;
-                  }),
-                  setSelectedTime: (time) => setState(() => draft.date = draft
-                      .date
+                    setDate(date);
+                  },
+                  setSelectedTime: (time) => setDate(draft.date
                       .copyWith(hour: time.hour, minute: time.minute)),
                 ),
+              ),
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: 5),
+                child: ScheduleTypeChips(
+                  types: const [
+                    null,
+                    TransactionSpecialType.upcoming,
+                    TransactionSpecialType.subscription,
+                    TransactionSpecialType.repetitive,
+                  ],
+                  selected: draft.schedule.type,
+                  onSelected: (type) => setSchedule(type: () => type),
+                ),
+              ),
+              RepeatBlock(
+                type: draft.schedule.type,
+                choice: repeat,
+                date: draft.date,
+                occurrenceDone: occurrenceDone,
+                onChanged: (choice, date) => setSchedule(choice: choice, date: date),
               ),
               if (wallets.activeWith(draft.walletPk).length > 1)
                 Padding(
@@ -1027,7 +1243,9 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                   ),
                 ),
               AnimatedExpanded(
-                expand: openedExcluded && !showMoreOptions,
+                expand: openedExcluded &&
+                    !showMoreOptions &&
+                    draft.schedule.type == null,
                 child: includeAmount(),
               ),
               SizedBox(height: 8),
@@ -1035,8 +1253,19 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
               if (!isNew)
                 ExternalTransactionChip(
                   entry: CashcavalEntryRef(compositePk: draft.compositePk!),
+                  beforePaying: save,
                 ),
               itemsCard(wallets, categories, mainCategoryPk),
+              if (linkedRows.isNotEmpty && savedMain != null)
+                LinkedCard(
+                  target: savedMain!,
+                  linked: linkedRows,
+                  itemNames: {
+                    for (CompositeItemDraft item in draft.items)
+                      if (item.transactionPk != null) item.transactionPk!: item.name
+                  },
+                ),
+              if (sharedMainKey != null) linkedToRow(),
               SizedBox(height: 12),
               NoteLabelRow(labels: noteLabels, kind: LabelKind.tag),
               SizedBox(height: 4),
@@ -1067,7 +1296,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                         key: const ValueKey("more-options"),
                         children: [
                           LabeledHorizontalBreak(label: "more-options".tr()),
-                          includeAmount(),
+                          if (draft.schedule.type == null) includeAmount(),
                         ],
                       )
                     : Padding(
@@ -1086,6 +1315,10 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
       ),
     );
   }
+
+  // The draft's state for the button that pays it.
+  Transaction get shownAction => draft.schedule.on(savedMain!).copyWith(
+      paid: draft.paid, skipPaid: draft.skipPaid, compositeFk: Value(draft.compositePk));
 
   Widget includeAmount() => Padding(
         padding: const EdgeInsetsDirectional.only(
@@ -1296,7 +1529,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                   account: account,
                   currency: currency,
                   decimals: decimals,
-                  linkTarget: linkTargets[draft.items[i].linkedTransactionFk],
+                  linkTarget: linkTargets[draft.items[i].mainKey],
                   back: allLinksOf(context)
                       .backByTarget[draft.items[i].transactionPk],
                   onTap: () => editItem(i),
@@ -1484,7 +1717,7 @@ class _EditorItemRow extends StatelessWidget {
     AllWallets wallets = Provider.of<AllWallets>(context);
     bool unnamed = item.name.trim() == "";
     String? transferAccount = wallets.indexedByPk[item.transferWalletPk]?.name;
-    bool outgoing = item.amount <= 0;
+    bool outgoing = !item.income;
     String title = !unnamed
         ? item.name
         : item.isTransfer
@@ -1597,14 +1830,12 @@ class _EditorItemRow extends StatelessWidget {
             ),
             SizedBox(width: 8),
             TextFont(
-              text: (item.amount < 0 ? "−" : "+") +
+              text: (item.amount == 0 ? "" : item.amount < 0 ? "−" : "+") +
                   convertToMoney(wallets, item.amount.abs(),
                       currencyKey: currency, decimals: decimals),
               fontSize: 15,
               fontWeight: FontWeight.bold,
-              textColor: item.amount < 0
-                  ? getColor(context, "expenseAmount")
-                  : getColor(context, "incomeAmount"),
+              textColor: getColor(context, item.income ? "incomeAmount" : "expenseAmount"),
             ),
           ],
         ),

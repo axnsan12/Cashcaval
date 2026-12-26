@@ -47,6 +47,7 @@ class TransactionEntryTag extends StatelessWidget {
     this.shrinkWrap = false,
     this.receiptChip,
     this.nestedUnderTarget = false,
+    this.categoryChip,
     this.layoutTypeOverride,
     super.key,
   });
@@ -57,6 +58,8 @@ class TransactionEntryTag extends StatelessWidget {
   final Transaction transaction;
   // Sizes the tags to their content instead of the full width available.
   final bool shrinkWrap;
+  // The category to name in a chip after the account's, on a row that shows no category icon.
+  final TransactionCategory? categoryChip;
   // Labels a chip with a receipt icon, ahead of the other tags.
   final String? receiptChip;
   final bool showObjectivePercentage;
@@ -90,9 +93,7 @@ class TransactionEntryTag extends StatelessWidget {
               : const [];
           AllLinks links = allLinksOf(context);
           Transaction? linkTarget =
-              transaction.linkedTransactionFk == null || nestedUnderTarget
-              ? null
-              : links.targets[transaction.linkedTransactionFk!];
+              nestedUnderTarget ? null : links.targetOf(transaction);
           MoneyBack? back = links.backByTarget[transaction.transactionPk];
           List<bool> tagsToShow = [
             appStateSettings["showAccountLabelTagInTransactionEntry"] ==
@@ -105,6 +106,7 @@ class TransactionEntryTag extends StatelessWidget {
             receiptChip != null, //6
             linkTarget != null, //7
             back != null, //8
+            categoryChip != null && transaction.subCategoryFk == null, //9
           ];
           List<Widget> tags = [
             // 0
@@ -241,8 +243,14 @@ class TransactionEntryTag extends StatelessWidget {
           } else {
             tags.addAll([SizedBox.shrink(), SizedBox.shrink()]);
           }
+          // 9
+          tags.add(TransactionTag(
+            color: HexColor(categoryChip?.colour,
+                defaultColor: Theme.of(context).colorScheme.primary),
+            name: categoryChip?.name ?? "",
+          ));
           // The receipt and link chips lead the row.
-          List<int> order = [6, 7, 8, 0, 1, 2, 3, 4, 5];
+          List<int> order = [6, 7, 8, 0, 9, 1, 2, 3, 4, 5];
           List<Widget> chips = [
             for (int i in order)
               if (tagsToShow[i]) tags[i]
@@ -266,11 +274,12 @@ class TransactionEntryTag extends StatelessWidget {
 }
 
 // The text of the chip on a row titled `rowName` that names `target`: "↩ Running shoes, Mar 28", or
-// "↩ Mar 28" when the row has the target's title.
-String linkChipName(Transaction target, String rowName) {
+// "↩ Mar 28" when the row has the target's title. A fee names what it was paid for with "↪", because no money
+// came back.
+String linkChipName(Transaction target, String rowName, {bool fee = false}) {
   String name = target.name.trim();
   bool sameTitle = name.toLowerCase() == rowName.trim().toLowerCase();
-  return "↩ " +
+  return (fee ? "↪ " : "↩ ") +
       (name == "" || sameTitle ? "" : name + ", ") +
       getWordedDateShort(target.dateCreated,
           includeYear: target.dateCreated.year != DateTime.now().year,
@@ -302,8 +311,11 @@ extension on TransactionEntryTag {
               key: const ValueKey("link-chip"),
               onTap: () => openStoredTransaction(context, target),
               child: TransactionTag(
-                color: green,
-                name: linkChipName(target, transaction.name),
+                color: isFee(transaction)
+                    ? Theme.of(context).colorScheme.secondary
+                    : green,
+                name: linkChipName(target, transaction.name,
+                    fee: isFee(transaction)),
               ),
             ),
       // 8

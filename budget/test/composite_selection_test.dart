@@ -186,7 +186,7 @@ void main() {
 
   test('duplicate copies a whole composite with a new leg', () async {
     await bistro();
-    List<String> rest = await duplicateCompositesOfSelection(
+    var (:List<String> rest, copies: _) = await duplicateCompositesOfSelection(
         db, await readSelection(db, await rows(["My share", "Friends' share"])));
     expect(rest, isEmpty);
     expect(await db.select(db.compositeTransactions).get(), hasLength(2));

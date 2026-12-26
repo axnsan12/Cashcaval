@@ -23,8 +23,13 @@ import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/tappable.dart';
 import 'package:budget/widgets/textInput.dart';
 import 'package:budget/widgets/textWidgets.dart';
+import 'package:budget/widgets/viewAllTransactionsButton.dart';
 import 'package:budget/widgets/transactionEntry/compositeRows.dart';
-import 'package:budget/widgets/transactionLinksSection.dart' show describeLink;
+import 'package:budget/struct/transactionLinks.dart'
+    show canAddRefund, canBeLinkSide, canHaveFee, mainTransaction, withLink;
+import 'package:budget/widgets/linkPickerSheet.dart' show LinkPick, openLinkPicker;
+import 'package:budget/widgets/transactionLinksSection.dart'
+    show describeLink, openAddFee, openAddRefund;
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -104,6 +109,8 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   late TextEditingController nameController = TextEditingController(
     text: item.name,
   );
+  // The item as it is stored, which refunds and fees can be linked to.
+  Transaction? saved;
   late TextEditingController noteController = LinkHighlighter(
     initialText: item.note,
   );
@@ -147,11 +154,15 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
     TransactionCategory? sub = await _categoryOrNull(item.subCategoryPk);
     TransactionCategory? transfers =
         await _categoryOrNull(balanceCorrectionCategoryPk);
-    Transaction? target = item.linkedTransactionFk == null
+    Transaction? target = item.mainKey == null
         ? null
-        : await database.tryGetTransactionFromPk(item.linkedTransactionFk!);
+        : await mainTransaction(database, item.mainKey);
+    Transaction? stored = widget.draft.compositePk == null || item.transactionPk == null
+        ? null
+        : await database.tryGetTransactionFromPk(item.transactionPk!);
     if (mounted) {
       setState(() {
+        saved = stored?.compositeFk == null ? null : stored;
         category = main;
         subCategory = sub;
         transferCategory = transfers;
@@ -196,7 +207,10 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         item.unitPrice = null;
         item.takeGoalAndBudgets(
             (objectiveFk: null, manualBudgetFk: null, budgetFksExclude: null));
-        if (old != CompositeItemKind.transfer) item.amount = -item.amount.abs();
+        if (old != CompositeItemKind.transfer) {
+          item.transfersIn = false;
+          item.amount = -item.amount.abs();
+        }
         category = null;
         subCategory = null;
       } else {
@@ -237,6 +251,23 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         category?.income ?? item.kind == CompositeItemKind.income,
     hideCategoryFks: const [balanceCorrectionCategoryPk],
   );
+
+  // Opens the link picker for this item alone. Done saves the choice with the item.
+  Future<void> pickLink(Transaction stored) async {
+    LinkPick? pick = await openLinkPicker(
+      context,
+      row: withLink(
+          stored.copyWith(amount: item.amount, income: item.income), null, null),
+      current: linkTarget,
+      currentType: linkTarget == null ? null : item.linkType,
+      severalItems: false,
+    );
+    if (pick == null || !mounted) return;
+    setState(() {
+      item.linkTo(pick.target, pick.type);
+      linkTarget = pick.target;
+    });
+  }
 
   void setCategory(TransactionCategory selected) {
     TransactionCategory? before = category;
@@ -393,6 +424,16 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   Widget build(BuildContext context) {
     AllWallets wallets = Provider.of<AllWallets>(context);
     String? blocker = itemBlocker();
+    Transaction? target = item.isTransfer ? null : saved;
+    // What can be linked to the saved item, and what the item can be linked to.
+    List<(String, VoidCallback)> actions = [
+      if (target != null && canAddRefund(target))
+        ("add-refund", () => openAddRefund(context, target)),
+      if (target != null && canHaveFee(target))
+        ("add-fee", () => openAddFee(context, target)),
+      if (target != null && canBeLinkSide(target))
+        ("link-to", () => pickLink(target)),
+    ];
     return PopupFramework(
       heading: CategoryHeading(
         title: widget.isNew ? "add-item".tr() : "edit-item".tr(),
@@ -500,6 +541,23 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
               selectedExcludedBudgetPks: item.budgetFksExclude,
             ),
           ],
+          if (actions.isNotEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: 12, start: 18, end: 18),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for ((String, VoidCallback) action in actions)
+                    LowKeyButton(
+                      key: ValueKey("item-" + action.$1),
+                      text: action.$1.tr(),
+                      onTap: action.$2,
+                      padding: EdgeInsetsDirectional.zero,
+                    ),
+                ],
+              ),
+            ),
           SizedBox(height: 14),
           Padding(
             padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
@@ -571,9 +629,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
         decimals: decimals,
       ),
       bold: true,
-      color: item.amount < 0
-          ? getColor(context, "expenseAmount")
-          : getColor(context, "incomeAmount"),
+      color: getColor(context, item.income ? "incomeAmount" : "expenseAmount"),
       onTap: () => enterAmount(
         title: "amount".tr(),
         initial: item.amount,
@@ -632,7 +688,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
           ],
         ),
       ),
-      if (linkTarget != null && item.linkedTransactionFk != null)
+      if (linkTarget != null && item.isLinked)
         Padding(
           key: const ValueKey("item-link-line"),
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 18, vertical: 6),
@@ -674,7 +730,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
   }
 
   List<Widget> transferFields(AllWallets wallets) {
-    bool outgoing = item.amount <= 0;
+    bool outgoing = !item.income;
     TransactionWallet? from = account;
     TransactionWallet? to = wallets.indexedByPk[item.transferWalletPk];
     List<TransactionWallet> choices = [
@@ -696,6 +752,7 @@ class _CompositeItemSheetState extends State<CompositeItemSheet> {
               ],
               selected: {outgoing},
               onSelectionChanged: (values) => setState(() {
+                item.transfersIn = !values.first;
                 item.amount = values.first
                     ? -item.amount.abs()
                     : item.amount.abs();

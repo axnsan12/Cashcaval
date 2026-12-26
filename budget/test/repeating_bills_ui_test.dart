@@ -1,0 +1,423 @@
+import 'package:budget/database/tables.dart';
+import 'package:budget/functions.dart' show pushRoute;
+import 'package:budget/pages/addTransactionPage.dart';
+import 'package:budget/pages/compositeTransactionPage.dart';
+import 'package:budget/struct/compositeTransactions.dart';
+import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/exchangeRateHistory.dart' show loadDatedRates;
+import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionCurrency.dart';
+import 'package:budget/struct/transactionLinks.dart';
+import 'package:budget/struct/upcomingTransactionsFunctions.dart';
+import 'package:budget/widgets/compositeItemSheet.dart';
+import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
+import 'package:budget/widgets/repeatBlock.dart';
+import 'package:budget/widgets/textWidgets.dart' show TextFont;
+import 'package:budget/widgets/transactionLinksSection.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
+import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/material.dart' hide Table;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers/external_pages_harness.dart';
+import 'helpers/scheduled_rows.dart';
+import 'helpers/settle_io.dart';
+import 'helpers/widget_harness.dart';
+
+// The pages of a repeating bill and of a side of a transfer: the schedule, paying with other amounts, the cards of
+// fees and of the other side, and the questions on a change and a deletion. Data is invented.
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    global.sharedPreferences = await SharedPreferences.getInstance();
+    await EasyLocalization.ensureInitialized();
+    await loadAppFonts();
+  });
+
+  setUp(() => loadTestSettings({
+        "selectedWalletPk": "card",
+        "notificationsUpcomingTransactions": false,
+        "markAsPaidOnOriginalDay": true,
+        "canShowTransactionActionButtonTip": false,
+        "canShowBackupReminderPopup": false,
+      }));
+
+  // Opens a page on a screen that is 360 dp wide, over a database that `seed` filled.
+  Future<FinanceDatabase> openPage(
+    WidgetTester tester,
+    Future<void> Function(FinanceDatabase db) seed,
+    Future<void> Function(BuildContext context, FinanceDatabase db) open, {
+    double scale = 1,
+  }) async {
+    phoneScreen(tester, width: 360, height: 3200);
+    FinanceDatabase db = await openTestDatabase(tester);
+    await dbRun(tester, () async {
+      for (String c in ["0", "phone", "tv", "fees", "games"]) {
+        await db.into(db.categories).insert(CategoriesCompanion.insert(
+            categoryPk: Value(c), name: c == "0" ? "Transfer" : c == "fees" ? "Bank fees" : c, order: 1));
+      }
+      await seed(db);
+    });
+    await pumpAndOpen(tester, (context) => open(context, db), textScale: scale);
+    await settle(tester);
+    return db;
+  }
+
+  Future<void> openRow(BuildContext context, FinanceDatabase db, String pk) async => pushRoute(
+      context,
+      AddTransactionPage(
+        transaction: await db.getTransactionFromPk(pk),
+        routesToPopAfterDelete: RoutesToPopAfterDelete.One,
+      ));
+
+  Future<void> tapText(WidgetTester tester, String text) async {
+    await tester.ensureVisible(find.text(text).last);
+    await tester.pump();
+    await tester.tap(find.text(text).last);
+    await settle(tester);
+  }
+
+  Future<void> enter(WidgetTester tester, Finder field, String amount, {int clear = 6}) async {
+    await tester.tap(field);
+    await settle(tester);
+    for (int i = 0; i < clear; i++) {
+      await tester.tap(find.byIcon(Icons.backspace_rounded).last, warnIfMissed: false);
+      await tester.pump();
+    }
+    for (String key in amount.split("")) {
+      await tester.tap(find.text(key).last);
+      await tester.pump();
+    }
+    await tester.tap(find.byKey(const Key("addSuccess")).last);
+    await settle(tester);
+  }
+
+  for (double scale in [1.0, 1.5]) {
+    testWidgets('a due bill shows its schedule and is paid with another amount, at text scale $scale',
+        (tester) async {
+      appStateSettings["confirmUpcomingAmount"] = 2;
+      late String bill;
+      FinanceDatabase db = await openPage(
+        tester,
+        scale: scale,
+        (db) async {
+          bill = await addBill(db);
+          await addRow(db, "fee", -1.2, category: "fees", to: wholeCompositeKey(bill));
+        },
+        (context, db) => openCompositeEditor(context, bill),
+      );
+      expect(find.byType(ScheduleTypeChips), findsOneWidget);
+      expect(find.text("Repeat every"), findsOneWidget);
+      expect(find.text("on day 28"), findsOneWidget);
+      expect(find.text("Fees"), findsOneWidget);
+      expect(find.text("Include Amount").hitTestable(), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const ValueKey("composite-action")));
+      await settle(tester);
+      expect(find.text("Pay?"), findsWidgets);
+      await tester.tap(find.text("Pay").last);
+      await settle(tester);
+      expect(find.byType(CompositeTransactionPage), findsNothing);
+      List<Transaction> items = await dbRun(tester, () => itemsOf(db, bill));
+      await enter(tester, find.byKey(ValueKey("paid-item-" + items.last.transactionPk)), "21.2");
+      expect(find.textContaining("Scheduled"), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey("paid-confirm")));
+      await settle(tester);
+      await dbRun(tester, () async {
+        expect([for (var i in await billOf(db, bill)) i.$2], [-45, -21.2]);
+        expect((await itemsOf(db, bill)).every((t) => t.paid), isTrue);
+        expect((await db.getTransactionFromPk("fee")).paid, isTrue);
+        expect([for (var i in await billOf(db, updatePredictableKey(bill))) i.$2], [-45, -20]);
+      });
+      await dismissSnackbars(tester);
+    });
+  }
+
+  testWidgets('the sheet for what was paid keeps the direction of an amount that was set to 0', (tester) async {
+    appStateSettings["confirmUpcomingAmount"] = 2;
+    late String bill;
+    FinanceDatabase db = await openPage(
+      tester,
+      (db) async =>
+          bill = await addBill(db, items: [billItem("Plan", -45, "phone"), billItem("Discount", 5, "phone")]),
+      (context, db) => openCompositeEditor(context, bill),
+    );
+    await tester.tap(find.byKey(const ValueKey("composite-action")));
+    await settle(tester);
+    await tester.tap(find.text("Pay").last);
+    await settle(tester);
+    List<Transaction> items = await dbRun(tester, () => itemsOf(db, bill));
+    Finder discount = find.byKey(ValueKey("paid-item-" + items.last.transactionPk));
+    await enter(tester, discount, "0");
+    await enter(tester, discount, "3");
+    await enter(tester, find.byKey(const ValueKey("paid-total")), "0");
+    expect(find.descendant(of: find.byKey(const ValueKey("paid-confirm")), matching: find.text("Pay")), findsOneWidget);
+    await enter(tester, find.byKey(const ValueKey("paid-total")), "40");
+    await tester.tap(find.byKey(const ValueKey("paid-confirm")));
+    await settle(tester);
+    expect([for (var i in await dbRun(tester, () => billOf(db, bill))) i.$2], [-43, 3]);
+    await dismissSnackbars(tester);
+  });
+
+  for (double scale in [1.0, 1.5]) {
+    testWidgets('what was paid for a bill in euros is asked in euros, at text scale $scale', (tester) async {
+      appStateSettings["confirmUpcomingAmount"] = 2;
+      appStateSettings["cachedCurrencyExchange"] = {"eur": 0.9, "ron": 4.5, "usd": 1.0};
+      late String bill;
+      FinanceDatabase db = await openPage(
+        tester,
+        scale: scale,
+        (db) async {
+          currentDatedRates = await loadDatedRates(db);
+          bill = (await saveComposite(
+              db,
+              CompositeDraft(
+                name: "Hosting",
+                walletPk: "card",
+                date: dueDay,
+                paid: false,
+                schedule: monthly(dueDay),
+                currency: TransactionCurrency.atRate(originalAmount: -14, originalCurrency: "eur", rate: 5),
+                items: [billItem("Server", -10, "phone"), billItem("Domain", -4, "tv")],
+              )))!;
+        },
+        (context, db) => openCompositeEditor(context, bill),
+      );
+      addTearDown(() => currentDatedRates = DatedRates.empty());
+      await tester.tap(find.byKey(const ValueKey("composite-action")));
+      await settle(tester);
+      await tester.tap(find.text("Pay").last);
+      await settle(tester);
+      Finder total = find.byKey(const ValueKey("paid-total"));
+      List<String> texts() => [
+            for (Element e in find.descendant(of: total, matching: find.byType(TextFont)).evaluate())
+              (e.widget as TextFont).text,
+          ];
+      expect(texts(), [startsWith("Total"), allOf(startsWith("−"), contains("14")), allOf(startsWith("≈"), contains("70"))]);
+      List<Transaction> items = await dbRun(tester, () => itemsOf(db, bill));
+      await enter(tester, find.byKey(ValueKey("paid-item-" + items.last.transactionPk)), "5");
+      expect(texts(), [startsWith("Total"), contains("15"), allOf(startsWith("≈"), contains("75"))]);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey("paid-confirm")));
+      await settle(tester);
+      await dbRun(tester, () async {
+        expect([for (Transaction t in await itemsOf(db, bill)) (t.originalAmount, t.amount, t.paid)],
+            [(-10, -50, true), (-5, -25, true)]);
+        expect([for (Transaction t in await itemsOf(db, updatePredictableKey(bill))) t.originalAmount], [-10, -4]);
+      });
+      await dismissSnackbars(tester);
+    });
+  }
+
+  for (bool itemized in [true, false]) {
+    for (String action in ["Pay", "Skip"]) {
+      testWidgets('$action leaves ${itemized ? "a bill" : "a transaction"} as it is when saving fails', (tester) async {
+        late String bill;
+        FinanceDatabase db = await openPage(
+          tester,
+          (db) async {
+            bill = await addBill(db);
+            await addRow(db, "plan", -45, category: "tv");
+          },
+          (context, db) => itemized ? openCompositeEditor(context, bill) : openRow(context, db, "plan"),
+        );
+        // Another device deleted the category in the meantime.
+        await dbRun(tester, () => db.customStatement("DELETE FROM categories WHERE category_pk = 'tv'"));
+        await tester.tap(itemized ? find.byKey(const ValueKey("composite-action")) : find.text("Pay?"));
+        await settle(tester);
+        await tester.tap(find.text(action).last);
+        await settle(tester);
+        expect(find.byType(itemized ? CompositeTransactionPage : AddTransactionPage), findsOneWidget);
+        expect(find.text("Pay?").hitTestable(), findsOneWidget);
+        await dbRun(tester, () async {
+          for (Transaction t in await db.select(db.transactions).get()) {
+            expect((t.paid, t.skipPaid, t.createdAnotherFutureTransaction), (false, false, false), reason: t.name);
+          }
+          expect(await db.select(db.transactions).get(), hasLength(3));
+        });
+        await dismissSnackbars(tester);
+      });
+    }
+  }
+
+  testWidgets('a new day for a bill asks about what is linked to it', (tester) async {
+    late String bill;
+    FinanceDatabase db = await openPage(
+      tester,
+      (db) async {
+        bill = await addBill(db);
+        await addRow(db, "fee", -1.2, category: "fees", to: wholeCompositeKey(bill));
+      },
+      (context, db) => openCompositeEditor(context, bill),
+    );
+    await tapText(tester, "Upcoming");
+    expect(find.text("Repeat every").hitTestable(), findsNothing);
+    await tester.tap(find.byKey(const ValueKey("composite-save")));
+    await settle(tester);
+    expect(find.text("Update Linked Transactions?"), findsOneWidget);
+    await tester.tap(find.text("Update All"));
+    await settle(tester);
+    await dbRun(tester, () async {
+      for (Transaction t in [...await itemsOf(db, bill), await db.getTransactionFromPk("fee")]) {
+        expect((t.type, t.paid), (TransactionSpecialType.upcoming, false), reason: t.name);
+      }
+    });
+    expect(find.byType(CompositeTransactionPage), findsNothing);
+    expect(tester.takeException(), isNull);
+    await dismissSnackbars(tester);
+  });
+
+  for (double scale in [1.0, 1.5]) {
+    testWidgets('a side of a transfer shows its fees and the other side, at text scale $scale', (tester) async {
+      await openPage(
+        tester,
+        scale: scale,
+        (db) async {
+          await addTransfer(db);
+          await addRow(db, "fee", -0.51, category: "fees", to: "out");
+          await addRow(db, "arrival", -5, category: "fees", wallet: "cash", to: "in");
+        },
+        (context, db) => openRow(context, db, "out"),
+      );
+      expect(find.text("Fees"), findsOneWidget);
+      expect(find.textContaining("Sent 1,000 RON"), findsOneWidget);
+      expect(find.textContaining("total 1,000.51"), findsOneWidget);
+      expect(find.byKey(const ValueKey("linked-add-fee")), findsOneWidget);
+      expect(find.byKey(const ValueKey("refunds-add-refund")), findsNothing);
+      expect(find.text("Other Side"), findsOneWidget);
+      expect(find.textContaining("1 fee · "), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // The card opens the page of the other side.
+      await tester.ensureVisible(find.byKey(const ValueKey("other-side-row")));
+      await tester.tap(find.byKey(const ValueKey("other-side-row")));
+      await settle(tester);
+      expect(find.textContaining("Received 1,000 RON"), findsOneWidget);
+      expect(find.textContaining("net 995 RON"), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for ((String, String, Set<String>) c in [
+    ("Keep Linked", "Delete Both", {"fee", "arrival"}),
+    ("Keep Linked", "Only Current", {"in", "fee", "arrival"}),
+    ("Delete Linked Too", "Delete Both", {}),
+    ("Delete Linked Too", "Only Current", {"in", "arrival"}),
+  ]) {
+    testWidgets('deleting a side with "${c.$1}" and "${c.$2}"', (tester) async {
+      FinanceDatabase db = await openPage(
+        tester,
+        (db) async {
+          await addTransfer(db);
+          await addRow(db, "fee", -0.51, category: "fees", to: "out");
+          await addRow(db, "arrival", -5, category: "fees", wallet: "cash", to: "in");
+        },
+        (context, db) async => deleteTransactionPopup(context,
+            transaction: await db.getTransactionFromPk("out"),
+            category: null,
+            routesToPopAfterDelete: RoutesToPopAfterDelete.None),
+      );
+      expect(find.text("1 linked transaction (−0.51 RON)"), findsOneWidget);
+      await tester.tap(find.text(c.$1));
+      await settle(tester);
+      await tester.tap(find.text(c.$2));
+      await settle(tester);
+      List<Transaction> left = await dbRun(tester, () => db.select(db.transactions).get());
+      expect({for (Transaction t in left) t.transactionPk}, c.$3);
+      expect(await dbRun(tester, () => repairLinks(db)), isFalse);
+      for (Transaction t in left) {
+        bool mainStays = t.transactionPk == "arrival" && c.$3.contains("in");
+        expect(isLinked(t), mainStays, reason: t.transactionPk);
+      }
+      expect(tester.takeException(), isNull);
+      await dismissSnackbars(tester);
+    });
+  }
+
+  testWidgets('a purchase with a fee, a cashback and refunds adds them up, and deletes with one question',
+      (tester) async {
+    FinanceDatabase db = await openPage(
+      tester,
+      (db) async {
+        await addRow(db, "game", -480, repeats: false);
+        await addRow(db, "fee", -2.4, category: "fees", to: "game", repeats: false);
+        await addRow(db, "cashback", 4.8, to: "game", type: TransactionLinkType.cashback, repeats: false);
+        await addRow(db, "refund", 60, to: "game", type: TransactionLinkType.refund, repeats: false,
+            date: dueDay.add(const Duration(days: 9)));
+      },
+      (context, db) => openRow(context, db, "game"),
+    );
+    expect(find.text("Fees and Refunds"), findsOneWidget);
+    expect(find.text("Paid 480 RON · fees 2.40 RON · back 64.80 RON · net 417.60 RON"), findsOneWidget);
+    expect(find.byKey(const ValueKey("linked-add-fee")), findsOneWidget);
+    expect(find.byKey(const ValueKey("refunds-add-refund")), findsOneWidget);
+    deleteTransactionPopup(tester.element(find.byType(AddTransactionPage)),
+        transaction: await dbRun(tester, () => db.getTransactionFromPk("game")),
+        category: null,
+        routesToPopAfterDelete: RoutesToPopAfterDelete.One);
+    await settle(tester);
+    expect(find.text("3 linked transactions (net +62.40 RON)"), findsOneWidget);
+    await tester.tap(find.text("Delete All"));
+    await settle(tester);
+    expect(await dbRun(tester, () => db.select(db.transactions).get()), isEmpty);
+    await dismissSnackbars(tester);
+  });
+
+  testWidgets('Add Fee starts with the account, day and schedule of the transfer', (tester) async {
+    FinanceDatabase db = await openPage(
+      tester,
+      (db) async {
+        await addTransfer(db);
+        await addRow(db, "old", -3, repeats: false, date: DateTime(2026));
+        await addRow(db, "old fee", -1, category: "fees", to: "old", repeats: false, date: DateTime(2026));
+      },
+      (context, db) async => openAddFee(context, await db.getTransactionFromPk("in")),
+    );
+    AddTransactionPage page = tester.widget(find.byType(AddTransactionPage));
+    Transaction draft = page.templateTransaction!;
+    expect((draft.walletFk, draft.categoryFk, draft.type, draft.reoccurrence, draft.dateCreated.day, draft.paid),
+        ("cash", "fees", TransactionSpecialType.repetitive, BudgetReoccurence.monthly, 28, false));
+    expect(find.textContaining("Fee · in, Jan 28"), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    expect(await dbRun(tester, () => linkedRowsOf(db, "in")), isEmpty, reason: "nothing is saved yet");
+  });
+
+  for (double scale in [1.0, 1.5]) {
+    testWidgets('the sheet of an item adds a refund, a fee and a link for the item, at text scale $scale',
+        (tester) async {
+      late String bill;
+      await openPage(
+        tester,
+        scale: scale,
+        (db) async => bill = await addBill(db, repeats: false),
+        (context, db) async =>
+            openCompositeEditor(context, bill, itemPk: (await itemsOf(db, bill)).last.transactionPk),
+      );
+      Finder sheet = find.byType(CompositeItemSheet);
+      expect(sheet, findsOneWidget);
+      // The buttons are 8 apart, beside or under each other, and start where the fields do.
+      List<Rect> buttons = [
+        for (String action in ["add-refund", "add-fee", "link-to"])
+          tester.getRect(find.byKey(ValueKey("item-$action")))
+      ];
+      expect(buttons.first.left, 18);
+      for (int i = 1; i < buttons.length; i++) {
+        bool beside = buttons[i].top == buttons[i - 1].top;
+        expect(beside ? buttons[i].left - buttons[i - 1].right : buttons[i].top - buttons[i - 1].bottom, closeTo(8, 0.01));
+        if (scale == 1) expect(beside, isTrue);
+      }
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey("item-add-fee")));
+      await settle(tester);
+      AddTransactionPage page = tester.widget(find.byType(AddTransactionPage));
+      expect((page.linkTarget?.name, page.linkType), ("TV", TransactionLinkType.fee));
+    });
+  }
+}

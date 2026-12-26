@@ -1,7 +1,8 @@
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
-import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/struct/balanceTransfer.dart';
+import 'package:budget/struct/compositePayments.dart';
+import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/objectiveProgress.dart';
 import 'package:budget/struct/repeatDay.dart';
@@ -9,8 +10,12 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/struct/initializeNotifications.dart';
+import 'package:budget/struct/linkedFollow.dart';
+import 'package:budget/struct/transactionLinks.dart';
+import 'package:budget/pages/compositeTransactionPage.dart' show openStoredTransaction;
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openPopup.dart';
+import 'package:budget/widgets/paidAmountsSheet.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/selectAmount.dart';
@@ -103,10 +108,23 @@ Future<SnackbarMessage> _addNextOccurrence(
   newTransaction = atRateOfItsDay(newTransaction,
       account: await database.getWalletInstanceOrNull(newTransaction.walletFk),
       copied: true);
+  // The next occurrence of a linked transaction belongs to the next one of its main transaction.
+  String? mainKey = mainKeyOf(transaction);
+  newTransaction = withLink(
+      newTransaction,
+      mainKey == null ? null : await mainTransaction(database, nextMainKey(mainKey)),
+      transaction.linkType);
   await database.createOrUpdateTransaction(insert: false, newTransaction);
+  await linkNextOccurrences(database, transaction.transactionPk);
   // The next instance keeps the tags and the people of the instance it copies.
   await database.copyTransactionLabels(
       {transaction.transactionPk: newTransaction.transactionPk});
+  return _nextOccurrenceMessage(context, transaction, newTransaction);
+}
+
+/// Returns the snackbar that says that [transaction] was paid and when [next] is due. A tap opens [next].
+Future<SnackbarMessage> _nextOccurrenceMessage(
+    BuildContext context, Transaction transaction, Transaction next) async {
   String transactionName = await getTransactionLabel(transaction);
   return SnackbarMessage(
     title: (transaction.income ? "deposited".tr() : "paid".tr()) +
@@ -114,19 +132,11 @@ Future<SnackbarMessage> _addNextOccurrence(
         transactionName,
     description: "created-new-for".tr() +
         " " +
-        getWordedDateShort(newDate, lowerCaseTodayTomorrow: true),
+        getWordedDateShort(next.dateCreated, lowerCaseTodayTomorrow: true),
     icon: appStateSettings["outlinedIcons"]
         ? Icons.event_repeat_outlined
         : Icons.event_repeat_rounded,
-    onTap: () {
-      pushRoute(
-        context,
-        AddTransactionPage(
-          transaction: newTransaction,
-          routesToPopAfterDelete: RoutesToPopAfterDelete.One,
-        ),
-      );
-    },
+    onTap: () => openStoredTransaction(context, next),
   );
 }
 
@@ -265,11 +275,21 @@ String repeatsLeftDescription({
   return label;
 }
 
+// The popups of the action buttons close before `runBefore` runs, which saves an open editor. When it returns false,
+// nothing was saved and the transaction stays as it is.
+
 Future openPayPopup(
   BuildContext context,
   Transaction transaction, {
-  Function? runBefore,
+  Future<bool> Function()? runBefore,
 }) async {
+  // An itemized transaction is paid as a whole, whichever of its rows was tapped.
+  String? compositePk = await compositeKeyOf(database, transaction);
+  if (compositePk != null) {
+    transaction =
+        await mainTransaction(database, wholeCompositeKey(compositePk)) ?? transaction;
+    if (!context.mounted) return;
+  }
   String transactionName = await getTransactionLabel(transaction);
   int? numberRepeats = transaction.createdAnotherFutureTransaction == true
       ? null
@@ -303,21 +323,33 @@ Future openPayPopup(
     },
     onExtraLabel: "skip".tr(),
     onExtra: () async {
-      if (runBefore != null) await runBefore();
       popRoute(context);
+      if (runBefore != null && !await runBefore()) return;
       await markAsSkipped(
         transaction: transaction,
       );
     },
     onSubmitLabel: transaction.income ? "deposit".tr() : "pay".tr(),
     onSubmit: () async {
-      if (runBefore != null) await runBefore();
       popRoute(context);
+      if (runBefore != null && !await runBefore()) return;
       double? paidAmount;
+      Map<String, double>? itemAmounts;
       int confirmSetting = int.tryParse(
               appStateSettings["confirmUpcomingAmount"].toString()) ??
           1;
-      if (shouldConfirmPaidAmount(confirmSetting, transaction.amount)) {
+      CompositeDraft? draft =
+          compositePk == null ? null : await loadCompositeDraft(database, compositePk);
+      if (draft != null) {
+        if (draft.items.any((item) => shouldConfirmPaidAmount(confirmSetting, item.amount))) {
+          PaidAmounts? entered =
+              await openPaidAmountsSheet(navigatorKey.currentContext!, draft, transactionName);
+          // Closing the sheet cancels the payment.
+          if (entered == null) return;
+          itemAmounts = entered.items;
+          paidAmount = entered.total;
+        }
+      } else if (shouldConfirmPaidAmount(confirmSetting, transaction.amount)) {
         dynamic enteredAmount = await openBottomSheet(
           context,
           fullSnap: true,
@@ -345,6 +377,7 @@ Future openPayPopup(
       await markAsPaid(
         transaction: transaction,
         paidAmount: paidAmount,
+        itemAmounts: itemAmounts,
       );
     },
   );
@@ -377,7 +410,22 @@ double pairedLegPaidAmount({
 
 /// What marking a scheduled transaction as paid changed.
 class OccurrencePayment {
-  const OccurrencePayment({required this.due, required this.added, this.message});
+  const OccurrencePayment({
+    required this.due,
+    required this.added,
+    this.message,
+    this.composites = const [],
+    this.addedComposites = const [],
+  });
+
+  /// Both payments as one. The message is the one of this payment.
+  OccurrencePayment plus(OccurrencePayment other) => OccurrencePayment(
+        due: [...due, ...other.due],
+        added: [...added, ...other.added],
+        composites: [...composites, ...other.composites],
+        addedComposites: [...addedComposites, ...other.addedComposites],
+        message: message,
+      );
 
   /// The transactions that the payment changed, as they were before it: the one that was due, and the other
   /// leg of a transfer unless it was paid already.
@@ -386,26 +434,54 @@ class OccurrencePayment {
   /// The keys of the next occurrences that the payment added.
   final List<String> added;
 
+  /// The itemized transactions that the payment changed, as they were before it, and the keys of the next
+  /// ones that it added.
+  final List<CompositeDraft> composites;
+  final List<String> addedComposites;
+
   /// Tells the date of the next occurrence, or why the series ended. Null for a transaction that
   /// doesn't repeat.
   final SnackbarMessage? message;
 }
 
 /// Marks a scheduled transaction as paid, together with the other leg of a transfer. A leg that is paid
-/// already keeps its amount and its date.
+/// already keeps its amount and its date. An item stands for its whole composite. The linked transactions that
+/// are due on the same day are paid with it, on the same date and with their own amounts.
 Future<OccurrencePayment> markAsPaid({
   required Transaction transaction,
   // The amount actually paid, signed like the transaction. Null keeps the
   // scheduled amount. The next instance always keeps the scheduled amount.
+  // For a composite, it is in the currency of its items.
   double? paidAmount,
   // When it was paid. Null takes now, or the due date when the settings say so.
   DateTime? paidDate,
+  // The amounts actually paid for items of a composite, by key and signed. The rest and the items that are
+  // left out follow paidAmount, the total.
+  Map<String, double>? itemAmounts,
   // Whether to show the snackbar about the next occurrence. A caller that shows one of its own
   // reads the message from the result.
   bool showMessage = true,
+  bool withLinked = true,
 }) async {
+  DateTime? date = paidDate ??
+      (appStateSettings["markAsPaidOnOriginalDay"] ? null : DateTime.now());
+  String? compositePk = await compositeKeyOf(database, transaction);
+  if (compositePk != null) {
+    return _finishWithLinked(
+      [wholeCompositeKey(compositePk)],
+      await _dayOfComposite(compositePk) ?? transaction.dateCreated,
+      withLinked: withLinked,
+      () => _finishComposite(compositePk,
+          total: paidAmount, itemAmounts: itemAmounts, date: date, showMessage: showMessage),
+      (linked) => markAsPaid(
+          transaction: linked,
+          paidDate: date ?? linked.dateCreated,
+          showMessage: false,
+          withLinked: false),
+    );
+  }
   Transaction? otherLeg = await _otherLegOf(transaction);
-  return _finishOccurrence(transaction, otherLeg, showMessage: showMessage,
+  Future<OccurrencePayment> pay() => _finishOccurrence(transaction, otherLeg, showMessage: showMessage,
       (leg, otherLegOf) {
     double? amount = paidAmount;
     TransactionWallet? accountOf(Transaction t) =>
@@ -436,8 +512,7 @@ Future<OccurrencePayment> markAsPaid({
     }
     Transaction paid = leg.copyWith(
       paid: true,
-      dateCreated: paidDate ??
-          (appStateSettings["markAsPaidOnOriginalDay"] ? null : DateTime.now()),
+      dateCreated: date,
       createdAnotherFutureTransaction: Value(true),
       originalDateDue: Value(leg.dateCreated),
     );
@@ -446,6 +521,109 @@ Future<OccurrencePayment> markAsPaid({
         ? atRateOfItsDay(paid, account: account, copied: false)
         : withPaidAmount(paid, amount, decimals: account?.decimals ?? 2);
   });
+  return _finishWithLinked(
+    [transaction.transactionPk, if (otherLeg != null) otherLeg.transactionPk],
+    transaction.dateCreated,
+    withLinked: withLinked,
+    pay,
+    (linked) => markAsPaid(
+        transaction: linked,
+        paidDate: date ?? linked.dateCreated,
+        showMessage: false,
+        withLinked: false),
+  );
+}
+
+/// Returns when a composite is due. The transaction that a page passes along may be from before it was saved.
+Future<DateTime?> _dayOfComposite(String compositePk) async =>
+    (await itemsOf(database, compositePk)).firstOrNull?.dateCreated;
+
+/// Runs [finishMain], and then [finishLinked] for each linked transaction of the main ones with the keys
+/// [mainKeys] that is due on [day]. The main one is first, so that the next occurrences find each other.
+Future<OccurrencePayment> _finishWithLinked(
+  List<String> mainKeys,
+  DateTime day,
+  Future<OccurrencePayment> Function() finishMain,
+  Future<OccurrencePayment> Function(Transaction linked) finishLinked, {
+  required bool withLinked,
+}) async {
+  List<Transaction> linked = [
+    if (withLinked)
+      for (Transaction t in await linkedOnDay(database, mainKeys, day))
+        if (isDue(t)) t
+  ];
+  OccurrencePayment payment = await finishMain();
+  for (Transaction t in linked) {
+    payment = payment.plus(await finishLinked(t));
+  }
+  return payment;
+}
+
+/// Pays or skips a whole composite and adds its next occurrence, all in one database transaction. [total] and
+/// [itemAmounts] are what was paid; without them the scheduled amounts stay. Without a [date] it keeps its own. One in
+/// another currency counts at the rate of the day it is paid.
+Future<OccurrencePayment> _finishComposite(
+  String compositePk, {
+  double? total,
+  Map<String, double>? itemAmounts,
+  DateTime? date,
+  bool skip = false,
+  bool showMessage = true,
+}) async {
+  BuildContext context = navigatorKey.currentContext!;
+  CompositeDraft? before = await loadCompositeDraft(database, compositePk);
+  CompositeDraft? draft = await loadCompositeDraft(database, compositePk);
+  if (before == null || draft == null) return OccurrencePayment(due: [], added: []);
+  TransactionWallet? account = await database.getWalletInstanceOrNull(draft.walletPk);
+  draft
+    ..paid = !skip
+    ..skipPaid = skip
+    ..date = date ?? draft.date
+    ..schedule = finishedSchedule(draft.schedule, before.date);
+  if (!skip) toRateOfItsDay(draft, account, copied: false);
+  for (CompositeItemDraft item in draft.items) {
+    double? amount = itemAmounts?[item.transactionPk];
+    if (amount == null || amount == item.amount) continue;
+    if (item.quantity != null && item.quantity! > 0) item.unitPrice = amount.abs() / item.quantity!;
+    item.amount = amount;
+  }
+  if (total != null) {
+    applyPaidTotal(draft, total);
+  } else if (itemAmounts != null && draft.keepTotal) {
+    draft.total = draft.itemsSum;
+  }
+  String? nextPk;
+  SnackbarMessage? message = await database.transaction(() async {
+    await saveComposite(database, draft, keepEmptyRest: true);
+    if (!needsNextComposite(before)) return null;
+    CompositeTransaction header = (await (database.select(database.compositeTransactions)
+          ..where((c) => c.compositePk.equals(compositePk)))
+        .getSingle());
+    Transaction series = seriesOf(header, await itemsOf(database, compositePk));
+    // The end date counts from the day it was due, not from the day of the payment.
+    SnackbarMessage? end =
+        await _seriesEnd(context, series.copyWith(dateCreated: before.date));
+    if (end != null) return end;
+    CompositeDraft next = await nextComposite(
+        before, (key) => mainTransaction(database, nextMainKey(key)),
+        account: account);
+    nextPk = await saveComposite(database, next, keepEmptyRest: true);
+    await linkNextOccurrencesOfComposite(database, before);
+    for (CompositeItemDraft item in before.items) {
+      if (item.mainKey != null) await linkNextOccurrences(database, item.mainKey!);
+    }
+    Transaction? due = await mainTransaction(database, wholeCompositeKey(next.compositePk!));
+    return due == null ? null : await _nextOccurrenceMessage(context, series, due);
+  });
+  if (message != null && showMessage) openSnackbar(message);
+  setUpcomingNotificationsSoon();
+  return OccurrencePayment(
+    due: [],
+    added: [],
+    composites: [before],
+    addedComposites: [if (nextPk != null) nextPk!],
+    message: message,
+  );
 }
 
 /// Takes back [payment]: its transactions get back the payment state, amount and date they had, and the
@@ -453,6 +631,20 @@ Future<OccurrencePayment> markAsPaid({
 /// series doesn't add it again.
 Future<void> undoPayment(OccurrencePayment payment) async {
   await database.transaction(() async {
+    Set<String> keptComposites = {};
+    for (String pk in payment.addedComposites) {
+      CompositeDraft? next = await loadCompositeDraft(database, pk);
+      if (next == null) continue;
+      if (next.paid || next.skipPaid || next.schedule.createdAnotherFutureTransaction == true) {
+        keptComposites.add(pk);
+      } else {
+        await deleteComposite(database, pk);
+      }
+    }
+    for (CompositeDraft before in payment.composites) {
+      await undoCompositePayment(database, before,
+          kept: keptComposites.contains(updatePredictableKey(before.compositePk!)));
+    }
     Set<String> kept = {};
     for (String pk in payment.added) {
       Transaction? next = await database.tryGetTransactionFromPk(pk);
@@ -488,16 +680,39 @@ Future<void> undoPayment(OccurrencePayment payment) async {
   setUpcomingNotificationsSoon();
 }
 
-/// Marks a scheduled transaction as skipped, together with the other leg of a transfer unless it is paid.
-Future markAsSkipped({required Transaction transaction}) async {
-  await _finishOccurrence(
-    transaction,
-    await _otherLegOf(transaction),
-    (leg, _) => leg.copyWith(
-      skipPaid: true,
-      dateCreated: DateTime.now(),
-      createdAnotherFutureTransaction: Value(true),
+/// Marks a scheduled transaction as skipped, together with the other leg of a transfer unless it is paid, and
+/// with the linked transactions that are due on the same day. An item stands for its whole composite.
+Future<OccurrencePayment> markAsSkipped(
+    {required Transaction transaction, bool showMessage = true, bool withLinked = true}) async {
+  Future<OccurrencePayment> skipLinked(Transaction linked) =>
+      markAsSkipped(transaction: linked, showMessage: false, withLinked: false);
+  String? compositePk = await compositeKeyOf(database, transaction);
+  if (compositePk != null) {
+    return _finishWithLinked(
+      [wholeCompositeKey(compositePk)],
+      await _dayOfComposite(compositePk) ?? transaction.dateCreated,
+      withLinked: withLinked,
+      () => _finishComposite(compositePk,
+          date: DateTime.now(), skip: true, showMessage: showMessage),
+      skipLinked,
+    );
+  }
+  Transaction? otherLeg = await _otherLegOf(transaction);
+  return _finishWithLinked(
+    [transaction.transactionPk, if (otherLeg != null) otherLeg.transactionPk],
+    transaction.dateCreated,
+    withLinked: withLinked,
+    () => _finishOccurrence(
+      transaction,
+      otherLeg,
+      showMessage: showMessage,
+      (leg, _) => leg.copyWith(
+        skipPaid: true,
+        dateCreated: DateTime.now(),
+        createdAnotherFutureTransaction: Value(true),
+      ),
     ),
+    skipLinked,
   );
 }
 
@@ -619,8 +834,9 @@ bool _canEnd(Transaction transaction) =>
     transaction.objectiveLoanFk != null;
 
 /// Turns a paid transaction back into an unpaid one. Updates the row in place, so it keeps its tags,
-/// its people and the refunds linked to it, here and on synced devices.
+/// its people and the refunds linked to it, here and on synced devices. An item stands for its whole composite.
 Future<void> removePayment(Transaction transaction) async {
+  if (await _changeComposite(transaction, (draft) => draft.paid = false)) return;
   await database.createOrUpdateTransaction(transaction.copyWith(
     paid: false,
     sharedKey: Value(null),
@@ -631,10 +847,23 @@ Future<void> removePayment(Transaction transaction) async {
   setUpcomingNotificationsSoon();
 }
 
+/// Changes the whole composite that [transaction] is part of, and returns false when it is part of none.
+Future<bool> _changeComposite(
+    Transaction transaction, void Function(CompositeDraft draft) change) async {
+  String? compositePk = await compositeKeyOf(database, transaction);
+  if (compositePk == null) return false;
+  CompositeDraft? draft = await loadCompositeDraft(database, compositePk);
+  if (draft == null) return false;
+  change(draft);
+  await saveComposite(database, draft);
+  setUpcomingNotificationsSoon();
+  return true;
+}
+
 Future openPayDebtCreditPopup(
   BuildContext context,
   Transaction transaction, {
-  Function? runBefore,
+  Future<bool> Function()? runBefore,
 }) async {
   String transactionName = await getTransactionLabel(transaction);
   return await openPopup(
@@ -664,12 +893,12 @@ Future openPayDebtCreditPopup(
             ? "settle-all".tr()
             : "",
     onSubmit: () async {
-      if (runBefore != null) await runBefore();
+      popRoute(context, true);
+      if (runBefore != null && !await runBefore()) return;
       Transaction transactionNew = transaction.copyWith(
         //we don't want it to count towards the total - net is zero now
         paid: false,
       );
-      popRoute(context, true);
       await database.createOrUpdateTransaction(transactionNew);
 
       // Make a separate transaction for one time loan collections... something like below?
@@ -788,7 +1017,7 @@ Future openPayDebtCreditPopup(
 Future openRemoveSkipPopup(
   BuildContext context,
   Transaction transaction, {
-  Function? runBefore,
+  Future<bool> Function()? runBefore,
 }) async {
   String transactionName = await getTransactionLabel(transaction);
   return await openPopup(
@@ -805,10 +1034,10 @@ Future openRemoveSkipPopup(
     },
     onSubmitLabel: "remove".tr(),
     onSubmit: () async {
-      if (runBefore != null) await runBefore();
-
-      Transaction transactionNew = transaction.copyWith(skipPaid: false);
       popRoute(context, true);
+      if (runBefore != null && !await runBefore()) return;
+      if (await _changeComposite(transaction, (draft) => draft.skipPaid = false)) return;
+      Transaction transactionNew = transaction.copyWith(skipPaid: false);
       await database.createOrUpdateTransaction(transactionNew);
       setUpcomingNotificationsSoon();
     },
@@ -818,7 +1047,7 @@ Future openRemoveSkipPopup(
 Future openUnpayPopup(
   BuildContext context,
   Transaction transaction, {
-  Function? runBefore,
+  Future<bool> Function()? runBefore,
 }) async {
   String transactionName = await getTransactionLabel(transaction);
   return await openPopup(context,
@@ -834,8 +1063,8 @@ Future openUnpayPopup(
       },
       onSubmitLabel: "remove".tr(),
       onSubmit: () async {
-        if (runBefore != null) await runBefore();
         popRoute(context, true);
+        if (runBefore != null && !await runBefore()) return;
         await removePayment(transaction);
       });
 }
@@ -843,7 +1072,7 @@ Future openUnpayPopup(
 Future openUnpayDebtCreditPopup(
   BuildContext context,
   Transaction transaction, {
-  Function? runBefore,
+  Future<bool> Function()? runBefore,
 }) async {
   String transactionName = await getTransactionLabel(transaction);
   return await openPopup(
@@ -860,12 +1089,12 @@ Future openUnpayDebtCreditPopup(
     },
     onSubmitLabel: "remove".tr(),
     onSubmit: () async {
-      if (runBefore != null) await runBefore();
+      popRoute(context, true);
+      if (runBefore != null && !await runBefore()) return;
       Transaction transactionNew = transaction.copyWith(
         //we want it to count towards the total now - net is not zero
         paid: true,
       );
-      popRoute(context, true);
       await database.createOrUpdateTransaction(transactionNew,
           updateSharedEntry: false);
     },
@@ -899,7 +1128,19 @@ Future<bool> markSubscriptionsAsPaid(BuildContext context,
 
     bool hasUpdatedASubscription = due.isNotEmpty;
     while (due.isNotEmpty) {
-      Transaction transaction = due.remove(due.keys.first)!;
+      // Linked transactions wait for the others, so that their next occurrence finds the one of their main
+      // transaction.
+      Transaction transaction = due.values.firstWhere((t) => !isLinked(t), orElse: () => due.values.first);
+      due.remove(transaction.transactionPk);
+      String? compositePk = await compositeKeyOf(database, transaction);
+      if (compositePk != null) {
+        for (Transaction item in await itemsOf(database, compositePk)) {
+          due.remove(item.transactionPk);
+          due.remove(item.pairedTransactionFk);
+        }
+        await _finishComposite(compositePk);
+        continue;
+      }
       Transaction? otherLeg = await _otherLegOf(transaction);
       bool bothDue = due.remove(otherLeg?.transactionPk) != null;
       // The leg that names the other one gets a next occurrence that does the same.
@@ -928,12 +1169,21 @@ Future<bool> markUpcomingAsPaid() async {
   if (appStateSettings["automaticallyPayUpcoming"]) {
     List<Transaction> upcoming =
         await database.getAllOverdueUpcomingTransactions().$2;
+    Set<String> paidComposites = {};
     for (Transaction transaction in upcoming) {
       // Only mark it as paid if it was not marked as unpaid at any point (createdAnotherFutureTransaction == false)
       // Add one minute so that if a notification is tapped right away, it will automatically be marked as paid since it will be overdue
       if (transaction.createdAnotherFutureTransaction != true &&
           transaction.dateCreated
               .isBefore(DateTime.now().add(Duration(minutes: 1)))) {
+        // The items of a composite share their date, so they are paid together.
+        String? compositePk = await compositeKeyOf(database, transaction);
+        if (compositePk != null) {
+          if (paidComposites.add(compositePk)) {
+            await _changeComposite(transaction, (draft) => draft.paid = true);
+          }
+          continue;
+        }
         Transaction transactionNew = transaction.copyWith(
           paid: true,
           dateCreated: transaction.dateCreated,

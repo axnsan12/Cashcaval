@@ -26,7 +26,14 @@ import 'package:budget/pages/addObjectivePage.dart';
 import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/struct/compositeSelection.dart';
 import 'package:budget/struct/compositeTransactions.dart'
-    show CompositeDraft, CashcavalEntryRef, canSplit, goalAndBudgetsOf;
+    show
+        CompositeDraft,
+        CashcavalEntryRef,
+        balanceCorrectionCategoryPk,
+        canSplit,
+        goalAndBudgetsOf,
+        isScheduledType;
+import 'package:budget/struct/linkedFollow.dart' show watchOtherSide;
 // Cashcaval: Add on a bank row (EA-26) and the chip of linked bank rows (EA-30).
 import 'package:budget/pages/external/addFromExternal.dart';
 import 'package:budget/widgets/renameRulePrompt.dart'
@@ -72,8 +79,7 @@ import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/openSnackbar.dart';
 import 'package:budget/widgets/radioItems.dart';
-import 'package:budget/widgets/repeatDayEntry.dart';
-import 'package:budget/widgets/repeatEndPlaceholder.dart';
+import 'package:budget/widgets/repeatBlock.dart';
 import 'package:budget/widgets/selectAmount.dart';
 import 'package:budget/widgets/selectCategory.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -112,7 +118,6 @@ import 'package:budget/widgets/iconButtonScaled.dart';
 import 'package:budget/struct/linkHighlighter.dart';
 import 'package:budget/widgets/listItem.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
-import 'package:budget/widgets/tappableTextEntry.dart';
 
 //TODO
 //only show the tags that correspond to selected category
@@ -228,8 +233,6 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   late final FilesToAttach filesToAttach = FilesToAttach(widget.sharedFiles);
   DateTime? selectedEndDate = null;
   int selectedPeriodLength = 1;
-  String selectedRecurrence = "Monthly";
-  String selectedRecurrenceDisplay = "month";
   BudgetReoccurence selectedRecurrenceEnum = BudgetReoccurence.monthly;
   // The day of the month that the repeat falls on when selectedDate alone doesn't show it, such as the
   // last day of the month.
@@ -266,6 +269,11 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   // The rows linked to the transaction being edited.
   List<Transaction> linkedRows = [];
   StreamSubscription<List<Transaction>>? linkedRowsSubscription;
+  // The other side of a transfer, with its fees.
+  (Transaction, List<Transaction>)? otherSide;
+  StreamSubscription<(Transaction, List<Transaction>)?>? otherSideSubscription;
+  // The other side before and after "Update Both".
+  (Transaction, Transaction)? otherSideChange;
   late bool isAddedToLoanObjective =
       widget.selectedObjective?.type == ObjectiveType.loan ||
           widget.transaction?.objectiveLoanFk != null ||
@@ -277,56 +285,6 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   // A repeat count entered by the user. It sets selectedEndDate and is not
   // saved; a reopened transaction derives its count from the end date.
   int? selectedRepeatCount;
-
-  Future<void> selectEndDate(BuildContext context) async {
-    DateTime firstDate = selectedDate.justDay();
-    DateTime initialDate = selectedEndDate ?? DateTime.now();
-    if (initialDate.isBefore(firstDate)) initialDate = firstDate;
-    final DateTime? picked = await showCustomDatePicker(
-      context,
-      initialDate,
-      firstDate: firstDate,
-    );
-    if (picked != null) {
-      selectedRepeatCount = null;
-      setSelectedEndDate(picked);
-    }
-  }
-
-  setSelectedEndDate(DateTime? date) {
-    if (date == null) selectedRepeatCount = null;
-    setState(() {
-      selectedEndDate = date;
-    });
-  }
-
-  Future<void> selectRepeatCount(BuildContext context, int? shownCount) async {
-    int? enteredCount;
-    await openBottomSheet(
-      context,
-      fullSnap: true,
-      PopupFramework(
-        title: "repeat-count".tr(),
-        subtitle: "repeat-count-description".tr(),
-        child: SelectAmountValue(
-          enableDecimal: false,
-          amountPassed: shownCount?.toString() ?? "",
-          setSelectedAmount: (amount, _) {
-            enteredCount = amount.toInt();
-          },
-          next: () async {
-            popRoute(context);
-          },
-          nextLabel: "set-repeat-count".tr(),
-        ),
-      ),
-    );
-    if (enteredCount == null || enteredCount! < 1) return;
-    selectedRepeatCount = enteredCount! > 999 ? 999 : enteredCount;
-    setState(() {
-      refreshRepeatEndFromCount();
-    });
-  }
 
   // Recomputes the end date from an entered repeat count after the start date
   // or the period changes, so the entered count stays the same.
@@ -848,6 +806,12 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                   closelyRelatedTransferCorrectionTransaction,
                   editedLegBefore: widget.transaction,
                 );
+                Transaction? updated = await database.tryGetTransactionFromPk(
+                    closelyRelatedTransferCorrectionTransaction.transactionPk);
+                if (updated != null) {
+                  otherSideChange =
+                      (closelyRelatedTransferCorrectionTransaction, updated);
+                }
                 popRoute(context);
               },
               onSubmitLabel: "update-both".tr(),
@@ -1072,24 +1036,31 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     );
   }
 
-  // Runs after a purchase with linked refunds is saved. The refunds lose their link when the purchase
-  // can no longer have one, such as after it joined a loan; otherwise they follow a new category or
-  // subcategory when the user agrees.
+  // Runs after a transaction with linked ones is saved. The ones that the rules no longer allow lose their link, such
+  // as the refunds of a purchase that joined a loan. The money that came back follows a new category or subcategory
+  // when the user agrees, and so do all that go along with a new day, schedule or account.
   Future<void> afterTargetSaved(Transaction saved) async {
     Transaction? before = widget.transaction;
-    if (before == null || linkedRows.isEmpty) return;
-    if (!canBeTarget(saved) || saved.income == linkedRows.first.income) {
-      for (Transaction t in linkedRows) {
+    if (before == null) return;
+    List<Transaction> left = [];
+    for (Transaction t in linkedRows) {
+      if (linkFits(saved, income: t.income, type: t.linkType ?? TransactionLinkType.refund)) {
+        left.add(t);
+      } else {
         await unlinkTransaction(database, t);
       }
-      return;
     }
     TransactionCategory? shown = selectedSubCategory ?? selectedCategory;
-    if (shown == null || !mounted) return;
-    if (saved.categoryFk != before.categoryFk ||
-        saved.subCategoryFk != before.subCategoryFk) {
+    if (left.any((t) => !isFee(t)) &&
+        shown != null &&
+        mounted &&
+        (saved.categoryFk != before.categoryFk ||
+            saved.subCategoryFk != before.subCategoryFk)) {
       await offerToMoveLinkedRows(context,
           targetPks: [saved.transactionPk], category: shown);
+    }
+    if (mounted) {
+      await offerToUpdateLinked(context, [(before, saved), ?otherSideChange]);
     }
   }
 
@@ -1130,8 +1101,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     setSelectedCategory(deposits, setIncome: false);
   }
 
-  // Whether the sign stays as it is: a linked row and the purchase it names have opposite signs.
-  bool get signLocked => linkedRows.isNotEmpty || selectedLinkTargetPk != null;
+  // Whether the sign stays as it is: money that comes back and its purchase have opposite signs, and a fee is an
+  // expense.
+  bool get signLocked =>
+      linkedRows.any((t) => !isFee(t)) || selectedLinkTargetPk != null;
 
   // Changes the sign from the Expense and Income tabs, unless signLocked. A refused change names
   // what to undo first, and the tabs go back to the current sign.
@@ -1151,23 +1124,25 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     setSelectedIncome(income);
   }
 
-  // Whether the transaction as edited can name another one: not a transfer, a loan's transaction,
-  // credit or debt, or a scheduled type, and not on the same side as the target.
-  bool get linkAllowed =>
-      selectedType == null &&
+  // Whether the transaction as edited can be linked at all: not a transfer, a loan's transaction, credit or debt,
+  // and not one that others are linked to.
+  bool get canHaveLink =>
+      (selectedType == null || isScheduledType(selectedType)) &&
       selectedObjectiveLoanPk == null &&
+      isAddedToLoanObjective == false &&
       selectedCategory?.categoryPk != "0" &&
-      linkedRows.isEmpty &&
-      (selectedLinkTarget == null || selectedLinkTarget!.income != selectedIncome);
+      linkedRows.isEmpty;
+
+  // Whether the chosen link can be saved with the transaction as edited.
+  bool get linkAllowed =>
+      canHaveLink &&
+      (selectedLinkTarget == null ||
+          linkFits(selectedLinkTarget!, income: selectedIncome, type: selectedLinkType));
 
   // Whether the "Linked To" row shows: a link can be made here, and either one exists or More
   // Options is open.
   bool get showLinkedToRow =>
-      selectedType == null &&
-      isAddedToLoanObjective == false &&
-      selectedCategory?.categoryPk != "0" &&
-      linkedRows.isEmpty &&
-      (selectedLinkTargetPk != null || showMoreOptions);
+      canHaveLink && (selectedLinkTargetPk != null || showMoreOptions);
 
   // Makes this transaction a receipt of money back for several items of one purchase, with a linked
   // item for each, and opens the receipt editor in place of this page. Without an amount the receipt
@@ -1175,10 +1150,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   Future<void> refundSeveralItems(
       List<Transaction> items, TransactionLinkType type) async {
     Transaction first = items.first;
-    Transaction row = createTransaction().copyWith(
-      linkedTransactionFk: const Value(null),
-      linkType: const Value(null),
-    );
+    Transaction row = withLink(createTransaction(), null, null);
     if (row.name.trim() == "") {
       row = row.copyWith(
           name: allCompositesOf(context, listen: false)
@@ -1230,6 +1202,15 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       return;
     }
     Transaction target = pick.target!;
+    if (pick.type == TransactionLinkType.fee) {
+      setState(() {
+        selectedLinkTargetPk = target.transactionPk;
+        selectedLinkTarget = target;
+        selectedLinkType = TransactionLinkType.fee;
+        selectedIncome = false;
+      });
+      return;
+    }
     TransactionCategory? previousCategory = selectedCategory;
     TransactionCategory? previousSubCategory = selectedSubCategory;
     List<String> previousExcluded = [...selectedExcludedBudgetPks];
@@ -1353,14 +1334,24 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       exchangeRateCurrency:
           selectedExchangeRate == null ? null : selectedExchangeRateCurrency,
       exchangeRateOrigin: selectedExchangeRateOrigin,
-      linkedTransactionFk: linkAllowed ? selectedLinkTargetPk : null,
-      linkType: linkAllowed && selectedLinkTargetPk != null ? selectedLinkType : null,
     );
 
-    TransactionCurrency? currency = selectedCurrency;
-    if (currency == null) return createdTransaction;
-    return withTransactionCurrency(createdTransaction,
-        selectedIncome || currency.originalAmount == 0 ? currency : currency.negated);
+    if (selectedCurrency case TransactionCurrency currency) {
+      createdTransaction = withTransactionCurrency(createdTransaction,
+          selectedIncome || currency.originalAmount == 0 ? currency : currency.negated);
+    }
+    createdTransaction = createdTransaction.copyWith(
+        linkedCompositeFk: Value(widget.transaction?.linkedCompositeFk));
+    if (!linkAllowed || selectedLinkTargetPk == null) {
+      return withLink(createdTransaction, null, null);
+    }
+    // The main transaction is loaded after the page opens. Until then the link is the saved one.
+    return selectedLinkTarget == null
+        ? createdTransaction.copyWith(
+            linkedTransactionFk: Value(widget.transaction?.linkedTransactionFk),
+            linkType: Value(widget.transaction?.linkType),
+          )
+        : withLink(createdTransaction, selectedLinkTarget, selectedLinkType);
   }
 
   Transaction? transactionInitial;
@@ -1427,13 +1418,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       selectedPeriodLength = widget.transaction!.periodLength ?? 1;
       selectedRecurrenceEnum =
           widget.transaction!.reoccurrence ?? BudgetReoccurence.monthly;
-      selectedRecurrence = enumRecurrence[selectedRecurrenceEnum];
       selectedRepeatDay = chosenRepeatDayOf(widget.transaction!);
-      if (selectedPeriodLength == 1) {
-        selectedRecurrenceDisplay = nameRecurrence[selectedRecurrence];
-      } else {
-        selectedRecurrenceDisplay = namesRecurrence[selectedRecurrence];
-      }
       selectedPaid = widget.transaction!.paid;
       selectedIncome = widget.transaction!.income;
       selectedPayer = widget.transaction!.transactionOwnerEmail;
@@ -1531,8 +1516,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     if (widget.templateTransaction != null) {
       fillFromTemplate(widget.templateTransaction!);
     }
-    if (widget.transaction?.linkedTransactionFk != null) {
-      selectedLinkTargetPk = widget.transaction!.linkedTransactionFk;
+    if (widget.transaction != null && isLinked(widget.transaction!)) {
+      selectedLinkTargetPk = mainKeyOf(widget.transaction!);
       selectedLinkType = widget.transaction!.linkType ?? TransactionLinkType.refund;
     } else if (widget.linkTarget != null) {
       selectedLinkTargetPk = widget.linkTarget!.transactionPk;
@@ -1540,7 +1525,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       selectedLinkType = widget.linkType;
     }
     if (selectedLinkTargetPk != null && selectedLinkTarget == null) {
-      database.tryGetTransactionFromPk(selectedLinkTargetPk!).then((target) {
+      mainTransaction(database, selectedLinkTargetPk).then((target) {
         if (mounted) setState(() => selectedLinkTarget = target);
       });
     }
@@ -1549,6 +1534,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           watchLinkedRowsOf(database, widget.transaction!.transactionPk)
               .listen((rows) {
         if (mounted) setState(() => linkedRows = rows);
+      });
+      otherSideSubscription =
+          watchOtherSide(database, widget.transaction!.transactionPk).listen((side) {
+        if (mounted) setState(() => otherSide = side);
       });
     }
     if (widget.transaction == null) {
@@ -1563,6 +1552,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   @override
   void dispose() {
     linkedRowsSubscription?.cancel();
+    otherSideSubscription?.cancel();
     noteLabels.dispose();
     notesInputFocused.dispose();
     super.dispose();
@@ -1611,6 +1601,17 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     selectedObjectivePk = template.objectiveFk;
     selectedObjectiveLoanPk = template.objectiveLoanFk;
     selectedExcludedBudgetPks = [...?template.budgetFksExclude];
+    // A fee is due and repeats with the transaction it belongs to.
+    if (isFee(template)) {
+      selectedDate = template.dateCreated;
+      selectedType = template.type;
+      selectedPaid = template.paid;
+      selectedPeriodLength = template.periodLength ?? 1;
+      selectedRecurrenceEnum =
+          template.reoccurrence ?? BudgetReoccurence.monthly;
+      selectedRepeatDay = chosenRepeatDayOf(template);
+      selectedEndDate = template.endDate;
+    }
     Future.delayed(Duration.zero, () async {
       TransactionCategory? category =
           await database.getCategoryInstanceOrNull(template.categoryFk);
@@ -2189,225 +2190,29 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                   ),
                 ),
               ),
-              AnimatedExpanded(
-                expand: selectedType == TransactionSpecialType.repetitive ||
-                    selectedType == TransactionSpecialType.subscription,
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.only(bottom: 9),
-                  child: Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                            top: 5, start: 20, end: 20),
-                        child: Wrap(
-                          alignment: WrapAlignment.center,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            TextFont(
-                              text: "repeat-every".tr(),
-                              fontSize: 23,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                TappableTextEntry(
-                                  addTappableBackground: true,
-                                  title: selectedPeriodLength.toString(),
-                                  placeholder: "0",
-                                  showPlaceHolderWhenTextEquals: "0",
-                                  onTap: () {
-                                    selectPeriodLength(
-                                      context: context,
-                                      selectedPeriodLength:
-                                          selectedPeriodLength,
-                                      setSelectedPeriodLength: (period) =>
-                                          setSelectedPeriodLength(
-                                        period: period,
-                                        selectedRecurrence: selectedRecurrence,
-                                        setPeriodLength: (selectedPeriodLength,
-                                            selectedRecurrenceDisplay) {
-                                          this.selectedPeriodLength =
-                                              selectedPeriodLength;
-                                          this.selectedRecurrenceDisplay =
-                                              selectedRecurrenceDisplay;
-                                          setState(() {
-                                            refreshRepeatEndFromCount();
-                                          });
-                                        },
-                                      ),
-                                    );
-                                  },
-                                  fontSize: 23,
-                                  fontWeight: FontWeight.bold,
-                                  internalPadding:
-                                      EdgeInsetsDirectional.symmetric(
-                                          vertical: 4, horizontal: 6),
-                                  padding: EdgeInsetsDirectional.symmetric(
-                                      vertical: 0, horizontal: 4),
-                                ),
-                                TappableTextEntry(
-                                  addTappableBackground: true,
-                                  title: selectedRecurrenceDisplay
-                                      .toString()
-                                      .toLowerCase()
-                                      .tr()
-                                      .toLowerCase(),
-                                  placeholder: "",
-                                  onTap: () {
-                                    selectRecurrence(
-                                      context: context,
-                                      selectedRecurrence: selectedRecurrence,
-                                      selectedPeriodLength:
-                                          selectedPeriodLength,
-                                      onChanged: (selectedRecurrence,
-                                          selectedRecurrenceEnum,
-                                          selectedRecurrenceDisplay) {
-                                        this.selectedRecurrence =
-                                            selectedRecurrence;
-                                        this.selectedRecurrenceEnum =
-                                            selectedRecurrenceEnum;
-                                        this.selectedRecurrenceDisplay =
-                                            selectedRecurrenceDisplay;
-                                        setState(() {
-                                          refreshRepeatEndFromCount();
-                                        });
-                                      },
-                                    );
-                                  },
-                                  fontSize: 23,
-                                  fontWeight: FontWeight.bold,
-                                  internalPadding:
-                                      EdgeInsetsDirectional.symmetric(
-                                          vertical: 4, horizontal: 6),
-                                  padding: EdgeInsetsDirectional.symmetric(
-                                      vertical: 0, horizontal: 3),
-                                ),
-                              ],
-                            ),
-                            // An occurrence that has already created the next one doesn't decide
-                            // its day.
-                            if (widget.transaction
-                                    ?.createdAnotherFutureTransaction !=
-                                true)
-                              RepeatDayEntry(
-                                date: selectedDate,
-                                reoccurrence: selectedRecurrenceEnum,
-                                repeatDay: selectedRepeatDay,
-                                onChanged: (date, repeatDay) {
-                                  setState(() {
-                                    selectedDate = date;
-                                    selectedRepeatDay = repeatDay;
-                                    refreshRepeatEndFromCount();
-                                  });
-                                },
-                              ),
-                          ],
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(bottom: 5),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            AnimatedExpanded(
-                              expand: selectedEndDate != null,
-                              axis: Axis.horizontal,
-                              child: TextFont(
-                                text: "until".tr(),
-                                fontSize: 23,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Flexible(
-                              child: RepeatEndPlaceholder(
-                                goalPk: selectedObjectivePk,
-                                loanPk: selectedObjectiveLoanPk,
-                                builder: (placeholder) => TappableTextEntry(
-                                  title: (selectedEndDate == null
-                                      ? ""
-                                      : getWordedDateShort(
-                                          selectedEndDate!,
-                                          includeYear: selectedEndDate!.year !=
-                                              DateTime.now().year,
-                                        )),
-                                  placeholder: placeholder,
-                                  showPlaceHolderWhenTextEquals: "",
-                                  addTappableBackground: true,
-                                  dimmed: selectedRepeatCount != null,
-                                  onTap: () {
-                                    selectEndDate(context);
-                                  },
-                                  fontSize: 23,
-                                  fontWeight: FontWeight.bold,
-                                  internalPadding:
-                                      EdgeInsetsDirectional.symmetric(
-                                          vertical: 5, horizontal: 4),
-                                  padding: EdgeInsetsDirectional.symmetric(
-                                      vertical: 0, horizontal: 5),
-                                ),
-                              ),
-                            ),
-                            if (widget.transaction
-                                    ?.createdAnotherFutureTransaction !=
-                                true)
-                              Builder(builder: (context) {
-                                int? derivedCount = countTransactionOccurrences(
-                                  type: selectedType,
-                                  reoccurrence: selectedRecurrenceEnum,
-                                  periodLength: selectedPeriodLength,
-                                  dateCreated: selectedDate,
-                                  endDate: selectedEndDate,
-                                  repeatDay: selectedRepeatDay,
-                                );
-                                int? shownCount = selectedEndDate == null
-                                    ? null
-                                    : selectedRepeatCount ?? derivedCount;
-                                return TappableTextEntry(
-                                  title: shownCount == null
-                                      ? ""
-                                      : "×" + shownCount.toString(),
-                                  placeholder: "×?",
-                                  showPlaceHolderWhenTextEquals: "",
-                                  addTappableBackground: true,
-                                  dimmed: selectedRepeatCount == null,
-                                  onTap: () {
-                                    selectRepeatCount(context, shownCount);
-                                  },
-                                  fontSize: 23,
-                                  fontWeight: FontWeight.bold,
-                                  internalPadding:
-                                      EdgeInsetsDirectional.symmetric(
-                                          vertical: 5, horizontal: 4),
-                                  padding: EdgeInsetsDirectional.symmetric(
-                                      vertical: 0, horizontal: 5),
-                                );
-                              }),
-                            AnimatedSizeSwitcher(
-                              child: selectedEndDate != null
-                                  ? Opacity(
-                                      key: ValueKey(1),
-                                      opacity: 0.5,
-                                      child: IconButtonScaled(
-                                        tooltip: "clear".tr(),
-                                        iconData: Icons.close_rounded,
-                                        iconSize: 16,
-                                        scale: 1.5,
-                                        onTap: () {
-                                          setSelectedEndDate(null);
-                                        },
-                                      ),
-                                    )
-                                  : Container(
-                                      key: ValueKey(2),
-                                    ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+              RepeatBlock(
+                type: selectedType,
+                choice: RepeatChoice(
+                  periodLength: selectedPeriodLength,
+                  reoccurrence: selectedRecurrenceEnum,
+                  repeatDay: selectedRepeatDay,
+                  endDate: selectedEndDate,
+                  count: selectedRepeatCount,
                 ),
+                date: selectedDate,
+                // An occurrence that has already created the next one doesn't decide its day.
+                occurrenceDone:
+                    widget.transaction?.createdAnotherFutureTransaction == true,
+                goalPk: selectedObjectivePk,
+                loanPk: selectedObjectiveLoanPk,
+                onChanged: (choice, date) => setState(() {
+                  selectedPeriodLength = choice.periodLength;
+                  selectedRecurrenceEnum = choice.reoccurrence;
+                  selectedRepeatDay = choice.repeatDay;
+                  selectedEndDate = choice.endDate;
+                  selectedRepeatCount = choice.count;
+                  selectedDate = date;
+                }),
               ),
               // Wallet picker is in Select Amount... consider removing?
               // Cashcaval: the banner names the locked account of a bank row (EA-26).
@@ -2535,7 +2340,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                 ),
               ),
               if (widget.transaction != null && linkedRows.isNotEmpty)
-                RefundsCard(target: widget.transaction!, linked: linkedRows),
+                LinkedCard(target: widget.transaction!, linked: linkedRows),
+              if (otherSide != null)
+                OtherSideCard(side: otherSide!.$1, fees: otherSide!.$2),
               // Cashcaval: the bank rows that saw the transaction (EA-30). A composite's items leave it to
               // the composite's editor.
               if (widget.transaction != null &&
@@ -2649,34 +2456,18 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                     ),
                                   ),
                                 if (widget.transaction != null &&
-                                    linkedRows.isEmpty &&
+                                    !linkedRows.any(isFee) &&
+                                    selectedLinkTargetPk == null &&
+                                    canHaveFee(widget.transaction!))
+                                  AddLinkedButton(
+                                      target: widget.transaction!, fee: true),
+                                if (widget.transaction != null &&
+                                    linkedRows.every(isFee) &&
                                     selectedLinkTargetPk == null &&
                                     selectedType == null &&
                                     canAddRefund(widget.transaction!))
-                                  Padding(
-                                    padding: const EdgeInsetsDirectional.only(
-                                      start: 22,
-                                      end: 22,
-                                      bottom: 8,
-                                      top: 5,
-                                    ),
-                                    child: Button(
-                                      key: const ValueKey("add-refund"),
-                                      flexibleLayout: true,
-                                      icon: appStateSettings["outlinedIcons"]
-                                          ? Icons.undo_outlined
-                                          : Icons.undo_rounded,
-                                      label: "add-refund".tr(),
-                                      onTap: () =>
-                                          openAddRefund(context, widget.transaction!),
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .secondaryContainer,
-                                      textColor: Theme.of(context)
-                                          .colorScheme
-                                          .onSecondaryContainer,
-                                    ),
-                                  ),
+                                  AddLinkedButton(
+                                      target: widget.transaction!, fee: false),
                               ],
                             ),
                           ),
@@ -3198,8 +2989,9 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                           context,
                           createTransaction(),
                           runBefore: () async {
-                            await addTransaction();
-                            popRoute(context);
+                            if (!await addTransaction()) return false;
+                            if (context.mounted) popRoute(context);
+                            return true;
                           },
                         );
                       }
@@ -4571,6 +4363,9 @@ Future<void> deleteTransactionPopup(
     if (action != DeletePopupAction.Delete && action != DeletePopupAction.Extra) {
       return;
     }
+    List<Transaction>? alsoDelete =
+        await _linkedOfSelection(context, selection, transactionName);
+    if (alsoDelete == null || !context.mounted) return;
     if (routesToPopAfterDelete == RoutesToPopAfterDelete.All) {
       popAllRoutes(context);
     } else if (routesToPopAfterDelete == RoutesToPopAfterDelete.One) {
@@ -4579,6 +4374,7 @@ Future<void> deleteTransactionPopup(
     await openLoadingPopupTryCatch(() async {
       await deleteSelection(database, selection,
           lowerTotal: action == DeletePopupAction.Extra);
+      await deleteLinked(database, alsoDelete);
     });
     return;
   }
@@ -4587,18 +4383,21 @@ Future<void> deleteTransactionPopup(
       await linkedRowsOf(database, transaction.transactionPk);
   if (!context.mounted) return;
   DeletePopupAction? action;
-  bool deleteLinked = false;
+  bool withLinked = false;
   if (linked.isNotEmpty) {
     TargetDeleteChoice? choice = await openTargetDeletePopup(
       context,
       linked: linked,
       title: "delete-transaction-question".tr(),
       subtitle: transactionName,
-      single: transaction,
+      walletPk: transaction.walletFk,
+      transfer: transaction.categoryFk == balanceCorrectionCategoryPk &&
+          await database.getCloselyRelatedBalanceCorrectionTransaction(transaction) !=
+              null,
     );
     if (choice == null) return;
     action = DeletePopupAction.Delete;
-    deleteLinked = choice == TargetDeleteChoice.deleteAll;
+    withLinked = choice == TargetDeleteChoice.deleteAll;
   } else {
     action = await openDeletePopup(
       context,
@@ -4607,22 +4406,18 @@ Future<void> deleteTransactionPopup(
     );
   }
   if (action == DeletePopupAction.Delete) {
+    // The answer about this side's linked transactions holds for the other side's, too.
     await checkToDeleteCloselyRelatedBalanceCorrectionTransaction(context,
-        transaction: transaction);
+        transaction: transaction,
+        withLinked: linked.isEmpty ? null : withLinked);
     if (routesToPopAfterDelete == RoutesToPopAfterDelete.All) {
       popAllRoutes(context);
     } else if (routesToPopAfterDelete == RoutesToPopAfterDelete.One) {
       popRoute(context);
     }
     await openLoadingPopupTryCatch(() async {
-      if (deleteLinked) {
-        await database.deleteTransactions([
-          transaction.transactionPk,
-          for (Transaction t in linked) t.transactionPk,
-        ]);
-      } else {
-        await database.deleteTransaction(transaction.transactionPk);
-      }
+      await database.deleteTransaction(transaction.transactionPk);
+      if (withLinked) await deleteLinked(database, linked);
       openSnackbar(
         SnackbarMessage(
           title: "deleted-transaction".tr(),
@@ -4705,6 +4500,8 @@ Future<DeletePopupAction?> openCompositeDeletePopup(
 Future checkToDeleteCloselyRelatedBalanceCorrectionTransaction(
   BuildContext context, {
   required Transaction transaction,
+  // Whether the transactions that are linked to the other side go with it. Null asks when it has some.
+  bool? withLinked,
 }) async {
   if (transaction.categoryFk == "0") {
     Transaction? closelyRelatedTransferCorrectionTransaction = await database
@@ -4745,9 +4542,24 @@ Future checkToDeleteCloselyRelatedBalanceCorrectionTransaction(
         },
         onCancelLabel: "only-current".tr(),
         onSubmit: () async {
+          Transaction other = closelyRelatedTransferCorrectionTransaction;
+          List<Transaction> linked =
+              await linkedRowsOf(database, other.transactionPk);
+          if (linked.isNotEmpty && withLinked == null && context.mounted) {
+            TargetDeleteChoice? choice = await openTargetDeletePopup(
+              context,
+              linked: linked,
+              title: "delete-transaction-question".tr(),
+              subtitle: await getTransactionLabel(other),
+              walletPk: other.walletFk,
+              transfer: true,
+            );
+            if (choice == null) return;
+            withLinked = choice == TargetDeleteChoice.deleteAll;
+          }
           openLoadingPopupTryCatch(() async {
-            await database.deleteTransaction(
-                closelyRelatedTransferCorrectionTransaction.transactionPk);
+            await database.deleteTransaction(other.transactionPk);
+            if (withLinked == true) await deleteLinked(database, linked);
           });
           popRoute(context);
         },
@@ -4755,6 +4567,27 @@ Future checkToDeleteCloselyRelatedBalanceCorrectionTransaction(
       );
     }
   }
+}
+
+// Asks about what is linked to the plain transactions and the whole composites of a deletion.
+Future<List<Transaction>?> _linkedOfSelection(
+    BuildContext context, CompositeSelection selection, String? name) {
+  List<String> wholes = [
+    for (MapEntry<String, List<Transaction>> e in selection.itemsByComposite.entries)
+      if (e.value.length == selection.itemCounts[e.key]) e.key
+  ];
+  return askAboutLinkedOfDeletion(
+    context,
+    deleted: {
+      for (Transaction t in selection.plain) t.transactionPk,
+      for (List<Transaction> items in selection.itemsByComposite.values)
+        for (Transaction t in items) t.transactionPk,
+    },
+    plainPks: [for (Transaction t in selection.plain) t.transactionPk],
+    compositePks: wholes,
+    title: "delete-linked-question".tr(),
+    subtitle: name,
+  );
 }
 
 Future deleteTransactionsPopup(
@@ -4780,6 +4613,9 @@ Future deleteTransactionsPopup(
     if (action != DeletePopupAction.Delete && action != DeletePopupAction.Extra) {
       return action;
     }
+    if (!context.mounted) return null;
+    List<Transaction>? alsoDelete = await _linkedOfSelection(context, selection, null);
+    if (alsoDelete == null) return DeletePopupAction.Cancel;
     if (routesToPopAfterDelete == RoutesToPopAfterDelete.All) {
       popAllRoutes(context);
     } else if (routesToPopAfterDelete == RoutesToPopAfterDelete.One) {
@@ -4791,6 +4627,7 @@ Future deleteTransactionsPopup(
       }
       await deleteSelection(database, selection,
           lowerTotal: action == DeletePopupAction.Extra);
+      await deleteLinked(database, alsoDelete);
       openSnackbar(SnackbarMessage(
         title: "deleted-transactions".tr(),
         icon: Icons.delete,
@@ -4799,14 +4636,14 @@ Future deleteTransactionsPopup(
     // Lower the Total still deletes the rows, so callers that clear the selection on Delete do so.
     return DeletePopupAction.Delete;
   }
-  // Refunds outside the selection whose purchases it deletes: ask whether they stay.
+  // The linked ones outside the selection whose main transactions it deletes: ask whether they stay.
   Set<String> selected = transactionPks.toSet();
-  List<Transaction> linkedOutside = [
-    for (Transaction t in await (database.select(database.transactions)
-          ..where((t) => t.linkedTransactionFk.isIn(transactionPks)))
-        .get())
-      if (!selected.contains(t.transactionPk)) t
-  ];
+  Map<String, Transaction> outside = {
+    for (String pk in transactionPks)
+      for (Transaction t in await linkedRowsOf(database, pk))
+        if (!selected.contains(t.transactionPk)) t.transactionPk: t
+  };
+  List<Transaction> linkedOutside = outside.values.toList();
   if (!context.mounted) return null;
   String subtitle = transactionPks.length.toString() +
       " " +
@@ -4814,21 +4651,18 @@ Future deleteTransactionsPopup(
           ? "transaction".tr().toLowerCase()
           : "transactions".tr().toLowerCase());
   DeletePopupAction? action;
+  bool withLinked = false;
   if (linkedOutside.isNotEmpty) {
     TargetDeleteChoice? choice = await openTargetDeletePopup(
       context,
       linked: linkedOutside,
       title: "delete-selected-transactions".tr(),
       subtitle: subtitle,
+      walletPk: linkedOutside.first.walletFk,
     );
     if (choice == null) return DeletePopupAction.Cancel;
     action = DeletePopupAction.Delete;
-    if (choice == TargetDeleteChoice.deleteAll) {
-      transactionPks = [
-        ...transactionPks,
-        for (Transaction t in linkedOutside) t.transactionPk,
-      ];
-    }
+    withLinked = choice == TargetDeleteChoice.deleteAll;
   } else {
     action = await openDeletePopup(
       context,
@@ -4847,6 +4681,7 @@ Future deleteTransactionsPopup(
         await createSafetySnapshot(SafetySnapshotReason.delete);
       }
       await database.deleteTransactions(transactionPks);
+      if (withLinked) await deleteLinked(database, linkedOutside);
       openSnackbar(
         SnackbarMessage(
           title: "deleted-transactions".tr(),

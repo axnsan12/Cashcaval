@@ -152,7 +152,7 @@ void main() {
           ]))!;
       await pumpExternalApp(
         tester,
-        Scaffold(body: RefundsCard(target: rows.first, linked: [rows.last])),
+        Scaffold(body: LinkedCard(target: rows.first, linked: [rows.last])),
         textScale: textScale,
       );
       await settle(tester);
@@ -161,6 +161,35 @@ void main() {
       ];
       expect(shown, containsAll(["Paid 12 EUR · back 12 EUR · net 0 EUR", "Exchange difference −0.87 RON"]));
       expect(shown, containsAll(["+60.31 RON", "+12 EUR"]));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(Container());
+    });
+
+    testWidgets("a fee in lei makes the card count in lei (text scale $textScale)", (tester) async {
+      phoneScreen(tester, width: 360);
+      await tester.runAsync(open);
+      addTearDown(() => tester.runAsync(() => f.tearDown()));
+      List<Transaction> rows = (await tester.runAsync(() async {
+        Transaction shirt = await paid("shirt", -12, lei: -61.18);
+        await f.cashcaval("fee", "", -1.5, DateTime(2026, 11, 10, 14));
+        await linkTransaction(f.db, await row("fee"), shirt, TransactionLinkType.fee);
+        // Everything came back in euros, at a rate that gives more lei than were paid.
+        return [shirt, await row("fee"), await paid("back", 12, lei: 63)];
+      }))!;
+      await pumpExternalApp(
+        tester,
+        Scaffold(body: LinkedCard(target: rows.first, linked: rows.skip(1).toList())),
+        textScale: textScale,
+      );
+      await settle(tester);
+      List<String> shown = [
+        for (Element e in find.byType(TextFont).evaluate()) (e.widget as TextFont).text,
+      ];
+      expect(shown, containsAll([
+        "Paid 61.18 RON · fees 1.50 RON · back 63 RON · net -0.32 RON",
+        "Exchange difference +1.82 RON",
+      ]));
+      expect(shown, isNot(contains("More came back than was paid")));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(Container());
     });

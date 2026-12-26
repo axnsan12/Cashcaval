@@ -200,7 +200,7 @@ class ActionButton extends StatelessWidget {
 Future openTransactionActionFromType(
   BuildContext context,
   Transaction transaction, {
-  Function? runBefore,
+  Future<bool> Function()? runBefore,
 }) {
   if (transaction.paid == false &&
       (transaction.type == TransactionSpecialType.credit ||

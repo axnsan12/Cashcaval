@@ -38,9 +38,10 @@ import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/struct/compositeSelection.dart';
 import 'package:budget/struct/compositeTransactions.dart'
     show canSplit, repairComposites;
-import 'package:budget/struct/transactionLinks.dart' show canAddRefund;
+import 'package:budget/struct/transactionLinks.dart' show canAddRefund, canHaveFee, isLinked, linkCopies;
+import 'package:budget/widgets/linkPickerSheet.dart' show linkTypeIcon;
 import 'package:budget/widgets/transactionLinksSection.dart'
-    show openAddRefund, offerToMoveLinkedRows;
+    show changeWithLinked, openAddFee, openAddRefund, offerToMoveLinkedRows;
 
 class SelectedTransactionsAppBar extends StatelessWidget {
   const SelectedTransactionsAppBar(
@@ -274,17 +275,22 @@ class SelectedTransactionsAppBarMenu extends StatelessWidget {
     List<String> others = selectedTransactionPks;
     CompositeSelection selection = await readSelection(
         database, await database.getTransactionsFromPk(selectedTransactionPks));
+    Map<String, String> copies = {};
     if (selection.itemsByComposite.isNotEmpty) {
-      others = await duplicateCompositesOfSelection(database, selection,
+      var result = await duplicateCompositesOfSelection(database, selection,
           date: duplicateForNow ? DateTime.now() : null);
+      others = result.rest;
+      copies = result.copies;
     }
     if (others.isNotEmpty && context.mounted) {
       await duplicateTransactionsWithSnackbar(
         context,
         others,
         duplicateForNow: duplicateForNow,
+        otherCopies: copies,
       );
     } else {
+      await linkCopies(database, copies);
       openSnackbar(SnackbarMessage(
         title: duplicateForNow
             ? "created-copy-for-current-time".tr()
@@ -405,6 +411,26 @@ class SelectedTransactionsAppBarMenu extends StatelessWidget {
               }
               clearSelectedTransactions(pageID);
               await openAddRefund(context, transaction);
+            },
+          ),
+        if (selectedTransactionPks.length == 1)
+          DropdownItemMenu(
+            id: "add-fee",
+            label: "add-fee".tr(),
+            icon: linkTypeIcon(TransactionLinkType.fee),
+            action: () async {
+              Transaction? transaction = await database
+                  .tryGetTransactionFromPk(selectedTransactionPks.first);
+              if (transaction == null) return;
+              if (!canHaveFee(transaction)) {
+                openSnackbar(SnackbarMessage(
+                  title: "cannot-add-fee".tr(),
+                  icon: linkTypeIcon(TransactionLinkType.fee),
+                ));
+                return;
+              }
+              clearSelectedTransactions(pageID);
+              await openAddFee(context, transaction);
             },
           ),
         if (enableDuplicate)
@@ -594,14 +620,17 @@ Future editSelectedTransactionsDate(BuildContext context, String pageID,
   if (selected == null) return;
   // A date is shared by the items of a composite, so it changes for whole composites.
   CompositeSelection selection = await readSelection(database, transactions);
-  await database.updateDateTimeCreatedOfTransactions(
-    selection.touchesComposites
-        ? await rowsForSharedChange(database, selection)
-        : transactions,
-    selected.date,
-    keepTime: selected.keepTime,
-  );
-  if (selection.touchesComposites) await repairComposites(database);
+  if (!context.mounted) return;
+  await changeWithLinked(context, transactions, () async {
+    await database.updateDateTimeCreatedOfTransactions(
+      selection.touchesComposites
+          ? await rowsForSharedChange(database, selection)
+          : transactions,
+      selected.date,
+      keepTime: selected.keepTime,
+    );
+    if (selection.touchesComposites) await repairComposites(database);
+  });
   finishEditSelectedTransactions(
     pageID,
     icon: appStateSettings["outlinedIcons"]
@@ -852,7 +881,7 @@ Future editSelectedTransactionsIncome(BuildContext context, String pageID,
   Set<String> targets = await database.linkTargetsAmong(transactionPks);
   bool linkKeptSign = transactions.any((t) =>
       t.income != income &&
-      (t.linkedTransactionFk != null || targets.contains(t.transactionPk)));
+      (isLinked(t) || targets.contains(t.transactionPk)));
   int numberChanged =
       await database.setTransactionsIncome(transactions, income);
 
@@ -982,13 +1011,16 @@ Future editSelectedTransactionsAccount(BuildContext context, String pageID,
     transactions = rows;
   }
   if (context.mounted == false) return;
-  await database.moveWalletTransactions(
-    Provider.of<AllWallets>(context, listen: false),
-    null,
-    wallet.walletPk,
-    transactionsToMove: transactions,
-  );
-  if (selection.touchesComposites) await repairComposites(database);
+  AllWallets allWallets = Provider.of<AllWallets>(context, listen: false);
+  await changeWithLinked(context, transactions, () async {
+    await database.moveWalletTransactions(
+      allWallets,
+      null,
+      wallet.walletPk,
+      transactionsToMove: transactions,
+    );
+    if (selection.touchesComposites) await repairComposites(database);
+  });
   finishEditSelectedTransactions(
     pageID,
     icon: appStateSettings["outlinedIcons"]
@@ -1272,24 +1304,31 @@ Future settleTransactions(String transactionPk) async {
 
 // Copies the transactions with their tags and confirms with a snackbar. For one transaction the
 // snackbar names it and opens the copy on a tap. For several it gives their count. With
-// [duplicateForNow] the copies are dated now.
+// [duplicateForNow] the copies are dated now. [otherCopies] are the keys of copies made before, by the keys
+// of their originals, for the links between them.
 Future<void> duplicateTransactionsWithSnackbar(
   BuildContext context,
   List<String> transactionPks, {
   bool duplicateForNow = false,
+  Map<String, String> otherCopies = const {},
 }) async {
   if (transactionPks.length <= 1) {
-    await duplicateTransaction(
+    Transaction? copy = await duplicateTransaction(
       context,
       transactionPks[0],
       useCurrentDate: duplicateForNow,
     );
+    await linkCopies(database, {
+      ...otherCopies,
+      if (copy != null) transactionPks[0]: copy.transactionPk,
+    });
     return;
   }
   await duplicateMultipleTransactions(
     context,
     transactionPks,
     useCurrentDate: duplicateForNow,
+    otherCopies: otherCopies,
   );
   openSnackbar(
     SnackbarMessage(
@@ -1329,6 +1368,7 @@ Future<Transaction?> duplicateTransaction(
     pairedTransactionFk: Value(null),
     // A copy of a refund is not linked; a copy of a purchase has no refunds of its own.
     linkedTransactionFk: Value(null),
+    linkedCompositeFk: Value(null),
     linkType: Value(null),
   );
   transaction = atRateOfItsDay(transaction,
@@ -1397,12 +1437,14 @@ Future<Transaction?> duplicateTransaction(
 }
 
 // Inserts copies of the transactions with their tags and people, one second after the originals, and returns
-// the keys of the copies. Copied transfer legs are paired again when both legs are copied.
+// the keys of the copies. Copied transfer legs are paired again when both legs are copied, and a copy is linked
+// to the copy of its main transaction, also to one of `otherCopies`.
 Future<List<String>> duplicateMultipleTransactions(
   BuildContext? context,
   List<String> transactionPks, {
   bool useCurrentDate = false,
   double? customAmount,
+  Map<String, String> otherCopies = const {},
 }) async {
   List<Transaction> transactions =
       await database.getTransactionsFromPk(transactionPks);
@@ -1456,12 +1498,16 @@ Future<List<String>> duplicateMultipleTransactions(
                         transaction.pairedTransactionFk != null
                     ? copyPks[transaction.pairedTransactionFk!]
                     : null),
+            linkedTransactionFk: const Value(null),
+            linkedCompositeFk: const Value(null),
+            linkType: const Value(null),
           )
   ];
 
   await database.createBatchTransactionsOnly(transactionsCompanion);
 
   await database.copyTransactionLabels(copyPks);
+  await linkCopies(database, {...otherCopies, ...copyPks});
   return copyPks.values.toList();
 }
 

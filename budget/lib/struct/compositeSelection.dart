@@ -2,6 +2,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/transactionCurrency.dart';
+import 'package:budget/struct/transactionLinks.dart' show wholeCompositeKey;
 import 'package:drift/drift.dart';
 
 // What a selection of rows holds: plain rows, items of composites, and legs of transfer items.
@@ -221,7 +222,7 @@ Future<void> changeAmountOfSelection(
     for (CompositeItemDraft item in draft.items) {
       if (selectedItems.contains(item.transactionPk)) {
         item.amount = item.isTransfer
-            ? (item.amount < 0 ? -itemSize : itemSize)
+            ? (item.income ? itemSize : -itemSize)
             : signedForKind(itemSize, item.kind);
         continue;
       }
@@ -229,10 +230,10 @@ Future<void> changeAmountOfSelection(
       if (leg == null) continue;
       TransactionWallet? other = await db.getWalletInstanceOrNull(leg.walletFk);
       if (account != null && other != null && account.currency == other.currency) {
-        item.amount = leg.amount > 0 ? -itemSize : itemSize;
+        item.amount = leg.income ? -itemSize : itemSize;
         selectedItems.add(item.transactionPk!);
       } else if (other != null && draft.currency?.originalCurrency == other.currency) {
-        item.amount = leg.amount > 0 ? -size : size;
+        item.amount = leg.income ? -size : size;
         selectedItems.add(item.transactionPk!);
       } else {
         item.legAmount = size;
@@ -253,22 +254,26 @@ Future<void> changeAmountOfSelection(
 // Copies the composites that a selection reaches through its items: all items of a composite copy
 // the composite, two or more of its items copy into a new composite with the same name, date,
 // account and note and Keep Total off, and one item copies as a plain transaction. Transfer items
-// get new legs. Returns the keys of the rows left to the ordinary duplicate: plain rows and legs
-// selected without their item.
-Future<List<String>> duplicateCompositesOfSelection(
+// get new legs. Returns the keys of the rows left to the ordinary duplicate, plain rows and legs
+// selected without their item, and the key of each copy by the key of its original, for linkCopies.
+Future<({List<String> rest, Map<String, String> copies})> duplicateCompositesOfSelection(
   FinanceDatabase db,
   CompositeSelection selection, {
   DateTime? date,
 }) async {
+  Map<String, String> copies = {};
   for (MapEntry<String, List<Transaction>> e in selection.itemsByComposite.entries) {
     CompositeDraft? draft = await loadCompositeDraft(db, e.key);
     if (draft == null) continue;
     Set<String> selected = {for (Transaction t in e.value) t.transactionPk};
     bool whole = selected.length == draft.items.length;
     List<CompositeItemDraft> items = [];
+    List<String> originals = [];
     for (CompositeItemDraft item in draft.items) {
       if (!selected.contains(item.transactionPk)) continue;
+      originals.add(item.transactionPk!);
       items.add(item.copy()
+        ..clearLink()
         ..transactionPk = null
         ..legPk = null
         ..legAmount = item.savedLegAmount?.abs()
@@ -291,15 +296,24 @@ Future<List<String>> duplicateCompositesOfSelection(
       exchangeRate: draft.exchangeRate,
       exchangeRateCurrency: draft.exchangeRateCurrency,
       exchangeRateOrigin: draft.exchangeRateOrigin,
+      schedule: draft.schedule,
       currency: draft.currency,
     );
     toRateOfItsDay(copy, await db.getWalletInstanceOrNull(draft.walletPk), copied: true);
-    await saveComposite(db, copy);
+    String? pk = await saveComposite(db, copy);
+    // Saving gives the items their keys.
+    for (int i = 0; i < originals.length; i++) {
+      if (items[i].transactionPk != null) copies[originals[i]] = items[i].transactionPk!;
+    }
+    if (whole && pk != null) copies[wholeCompositeKey(e.key)] = wholeCompositeKey(pk);
   }
-  return [
-    for (Transaction t in selection.plain) t.transactionPk,
-    for (Transaction leg in selection.loneLegs) leg.transactionPk,
-  ];
+  return (
+    rest: [
+      for (Transaction t in selection.plain) t.transactionPk,
+      for (Transaction leg in selection.loneLegs) leg.transactionPk,
+    ],
+    copies: copies,
+  );
 }
 
 // One line of the delete popup for a composite that keeps some of its items: how many it loses, and what
