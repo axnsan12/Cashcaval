@@ -8,6 +8,7 @@ code comments also call them plans, as in "rename plan §6.1".
 | Feature | Document | Mockups |
 |---|---|---|
 | Composite transactions (items, quantities, transfer items, receipt scan) | [composite-transactions.md](composite-transactions.md) | 17 screens |
+| Repeating receipts and transfers with fees (designed, not built) | [repeating-receipts-and-fees.md](repeating-receipts-and-fees.md) | 19 screens |
 | Linked transactions (refunds, cashback, reimbursements; the Deposits category) | [linked-transactions.md](linked-transactions.md) | 8 screens |
 | Historical exchange rates | [historical-exchange-rates.md](historical-exchange-rates.md) | 9 screens |
 | Transactions in another currency (an amount of their own beside the account's, estimated until the bank books it) | [transaction-currency.md](transaction-currency.md) | 16 screens |
@@ -101,7 +102,7 @@ The main decisions behind these features. Each document records its own in full.
   Picker, which grants `drive.file` access to the files the user picks. Cashcaval requests no broader
   Drive scope.
 - **Composites:** items count as transactions; quantities and unit prices are structured;
-  transfer items carry shares owed by friends; repeating composites are out of scope.
+  transfer items carry shares owed by friends; repeating composites are designed as a feature of their own.
 - **Refunds:** a linked refund counts with the purchase by default; discounts and vouchers on a receipt
   always count against it; the Transactions header keeps real dates. Link kinds are Refund, Cashback
   and Reimbursement (employers, insurers). Money between friends moves by transfers to and from a

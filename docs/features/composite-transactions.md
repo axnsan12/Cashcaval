@@ -1137,7 +1137,8 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 4. **Transfer items.** **Decided:** part of the feature. An item can be a transfer to or from another
    Cashcaval account, paired with a leg there; friends' shares go to a pending reimbursements account, and
    loans stay for explicit, longer-term debts.
-5. **Repeating composites.** **Decided:** out of scope.
+5. **Repeating composites.** **Decided:** a feature of their own, designed in
+   [repeating-receipts-and-fees.md](repeating-receipts-and-fees.md) and not built yet.
 6. **Counts.** **Decided:** transaction counts count items.
 7. **Cashew-compatible names.** **Decided:** only Export to Cashew flattens composites and writes
    "<composite name>: <item name>". Cashcaval's backup and CSV keep composites and bare item names.
@@ -1155,8 +1156,9 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 
 - A scan button in the bill splitter.
 - Natural-language entry (dropped for Cashcaval).
-- Transfers, loans, credit/debt and repeating transactions as composites; repeating composites, such
-  as a monthly phone bill with fixed items (decided, question 5); loans as items.
+- Transfers, loans and credit/debt as composites; loans as items.
+- Until [repeating-receipts-and-fees.md](repeating-receipts-and-fees.md) is built: repeating transactions as
+  composites, such as a monthly phone bill with fixed items (question 5).
 - Splitting one item across categories by percentage.
 - Storing receipt photos in the database.
 - Deposit tracking beyond the Deposits category: no pools, no allocation of refunds to deposits, no
