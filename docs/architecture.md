@@ -167,7 +167,7 @@ serves the same links under `/app/`.
 | `lib/database/` | drift `tables.dart` (+ `.g.dart`), `externalTables.dart` and its DAO, `schema_versions.dart`, `cashewSchemaV49.dart` (Cashew's v49 tables for Export to Cashew), `platform/{native,web,shared}.dart`, default data, demo data |
 | `lib/struct/` | Non-UI logic: settings, defaults, currency/exchange rates (with dated rates), languages, notifications, biometrics, quick actions, Drive sync and backups, attachment upload, recurrence, icons, logging, app links and the automation receiver, composites, links, rename rules, tags and people, secrets |
 | `lib/struct/external/` | External accounts: statement import (CSV, XLSX, PDF), notification sources and templates, Enable Banking (`enableBanking/`), the app scan (`scan/`), per-bank statement parsers (`issuers/`), the merge and matching engine, the review queue |
-| `lib/struct/ai/` | The Gemini client, requests, settings and prompts (the built-in system prompts and the user's own), used only on request with the user's own key |
+| `lib/struct/ai/` | The clients of Gemini and OpenRouter, requests, retries, settings and prompts (the built-in system prompts and the user's own), used only on request with the user's own key |
 | `lib/struct/diagnostics/` | The encrypted files a user can send to the developers ([diagnostics.md](diagnostics.md)) |
 | `lib/widgets/` | Reusable UI: page/popup frameworks, transaction rows, CSV and DB import/export, Export to Cashew, account and backup UI, app links, widget launch, notification settings, rating popup |
 | `lib/pages/` | Screens (below); `pages/external/` and `pages/renameRules/` hold the external-account and rename-rule screens, `pages/settingsSearch/` the search in the settings |

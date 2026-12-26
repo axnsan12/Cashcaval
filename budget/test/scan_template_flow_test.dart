@@ -288,7 +288,7 @@ void main() {
 
   testWidgets('a failed request stays on the sheet, is noted for the diagnostics, and Send tries again',
       (tester) async {
-    status = 503;
+    status = 500;
     await openPreview(tester);
     await tester.ensureVisible(find.byKey(const ValueKey("scan-preview-ask-gemini")));
     await tester.tap(find.byKey(const ValueKey("scan-preview-ask-gemini")));

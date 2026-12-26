@@ -2837,8 +2837,9 @@ class AiRequest {
   their wording decides what a probability means.
 - `askAi` (`widgets/askAiSheet.dart`) shows the sheet and sends the request while the sheet
   stays open. While Gemini works, the sheet shows a progress bar and Cancel, after 3 seconds the
-  elapsed seconds, and after 15 seconds that Gemini is taking longer than usual. After an error, Cancel or Back it is as it was
-  before Send, with the user's options and with the error in a card at the top, so Send tries the same
+  elapsed seconds, and after 15 seconds that Gemini is taking longer than usual. When Gemini
+  refuses the request because its servers are overloaded, the sheet says so, counts down and sends it again
+  ([ai-providers.md](ai-providers.md) §5.3). After an error, Cancel or Back it is as it was before Send, with the user's options and with the error in a card at the top, so Send tries the same
   request again. A swipe or a tap outside does nothing while a request runs. Cancelling closes
   the connection, and nothing of a late answer is kept. An answer that comes while another page covers
   the sheet, such as one that a notification opened, waits until the user is back on the sheet.

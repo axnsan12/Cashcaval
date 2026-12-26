@@ -10,7 +10,7 @@ import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/dateFormats.dart';
 import 'package:budget/struct/ai/aiClient.dart';
-import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiProviders.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/phoneBars.dart';
 import 'package:budget/struct/receiptPhotos.dart';
@@ -114,7 +114,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
       send: (request, cancellation) async {
         lastModel = request.model;
         AiResponse response =
-            await geminiClient.send(request, cancellation: cancellation);
+            await sendAi(request, cancellation: cancellation);
         return parseReceipt(response.json, dayFirst: dayFirst);
       },
       describeError: (error, request) => error is ReceiptParseException

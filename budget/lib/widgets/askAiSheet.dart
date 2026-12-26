@@ -6,6 +6,7 @@ import 'package:budget/pages/aiSettingsPage.dart';
 import 'package:budget/pages/promptPreviewPage.dart';
 import 'package:budget/struct/ai/aiClient.dart';
 import 'package:budget/struct/ai/aiPrompts.dart';
+import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/ai/aiSettings.dart';
 import 'package:budget/struct/settings.dart';
@@ -239,6 +240,8 @@ class _AskAiSheetState extends State<AskAiSheet> {
   // Counts the seconds of the running request.
   Timer? clock;
   int seconds = 0;
+  // The pause before the next try, with the second it began, or null while a try runs.
+  (AiWait, int)? pause;
   Timer? fitTimer;
 
   AiRequest buildRequest() =>
@@ -294,6 +297,12 @@ class _AskAiSheetState extends State<AskAiSheet> {
     running = cancellation;
     error = null;
     seconds = 0;
+    pause = null;
+    cancellation.waiting.addListener(() {
+      if (!mounted || running != cancellation) return;
+      AiWait? wait = cancellation.waiting.value;
+      setState(() => pause = wait == null ? null : (wait, seconds));
+    });
     clock = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (mounted && asking) setState(() => seconds = timer.tick);
     });
@@ -358,6 +367,23 @@ class _AskAiSheetState extends State<AskAiSheet> {
         updateBottomSheet(context);
       }
     });
+  }
+
+  // Returns that the model is busy and when the next try starts, or null while a try runs.
+  String? get pauseText {
+    if (pause == null) return null;
+    var (AiWait wait, int since) = pause!;
+    int left = (wait.length.inMilliseconds / 1000).ceil() - (seconds - since);
+    String model = request.model;
+    return "ai-model-busy".tr(args: [
+          aiProviderOf(model) == AiProvider.gemini ? AiProvider.gemini.label : aiModelId(model),
+        ]) +
+        "\n" +
+        "ai-next-try".tr(args: [
+          (left < 1 ? 1 : left).toString(),
+          wait.nextTry.toString(),
+          wait.tries.toString(),
+        ]);
   }
 
   void cancelRequest() {
@@ -453,6 +479,7 @@ class _AskAiSheetState extends State<AskAiSheet> {
         child: _AskingAi(
           description: widget.askingDescription,
           slow: seconds >= aiSlowAfter.inSeconds,
+          pause: pauseText,
           onCancel: cancelRequest,
         ),
       );
@@ -601,17 +628,21 @@ class _AskAiSheetState extends State<AskAiSheet> {
   }
 }
 
-// The sheet while Gemini works: a progress bar, what happens next or that the request is slow, and
-// Cancel. Both texts take their space from the start, so the sheet keeps its height.
+// The sheet while a request runs: a progress bar, a text and Cancel. The text says what happens next, that
+// the request is slow, or that the model is busy and when the next try starts. All of them take their space
+// from the start, so the sheet keeps its height.
 class _AskingAi extends StatelessWidget {
   const _AskingAi({
     required this.description,
     required this.slow,
+    required this.pause,
     required this.onCancel,
   });
 
   final String description;
   final bool slow;
+  // The two lines to show while the request waits for its next try, or null while a try runs.
+  final String? pause;
   final VoidCallback onCancel;
 
   @override
@@ -627,14 +658,18 @@ class _AskingAi extends StatelessWidget {
         Stack(
           alignment: AlignmentDirectional.center,
           children: [
-            for (bool forSlow in [false, true])
+            for (var (String text, bool visible) in [
+              (description, pause == null && !slow),
+              ("gemini-asking-slow".tr(), pause == null && slow),
+              (pause ?? "\n", pause != null),
+            ])
               Visibility(
-                visible: slow == forSlow,
+                visible: visible,
                 maintainState: true,
                 maintainAnimation: true,
                 maintainSize: true,
                 child: TextFont(
-                  text: forSlow ? "gemini-asking-slow".tr() : description,
+                  text: text,
                   fontSize: 14,
                   maxLines: 6,
                   textAlign: TextAlign.center,

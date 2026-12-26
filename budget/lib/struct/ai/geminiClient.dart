@@ -1,7 +1,7 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:budget/struct/ai/aiClient.dart';
+import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:http/http.dart' as http;
@@ -30,7 +30,7 @@ const Set<String> _blockedCodes = {
 // Sends Gemini requests with the user's own key. GeminiClient.encodeBody is the only code that turns
 // an AiRequest into an HTTP body. The client sends nothing by itself: each call comes from a
 // button the user pressed.
-class GeminiClient {
+class GeminiClient implements AiClient {
   GeminiClient({
     http.Client Function()? httpClient,
     Future<String?> Function()? readKey,
@@ -122,37 +122,15 @@ class GeminiClient {
         "x-goog-api-key": key,
       };
 
-  Future<http.Response> _call(
-      Future<http.Response> Function(http.Client client) call,
-      {AiCancellation? cancellation}) async {
-    if (cancellation?.isCancelled == true) {
-      throw const AiCancelledException();
-    }
-    http.Client client = _httpClient();
-    try {
-      return await Future.any([
-        call(client).timeout(timeout),
-        if (cancellation != null)
-          cancellation.whenCancelled
-              .then((_) => throw const AiCancelledException()),
-      ]);
-    } on TimeoutException {
-      throw const AiException(AiErrorKind.network);
-    } on AiException {
-      rethrow;
-    } on AiCancelledException {
-      rethrow;
-    } catch (e) {
-      throw AiException(AiErrorKind.network,
-          detail: e.runtimeType.toString());
-    } finally {
-      client.close();
-    }
-  }
+  Future<http.Response> _call(Future<http.Response> Function(http.Client client) call,
+          {AiCancellation? cancellation}) =>
+      callAiProvider(_httpClient, call,
+          provider: AiProvider.gemini, timeout: timeout, cancellation: cancellation);
 
   // Sends `request` and returns the answer. Throws an AiException for a missing key, a refusal,
   // a network failure or an answer that doesn't parse, and an AiCancelledException once
   // `cancellation` is cancelled.
+  @override
   Future<AiResponse> send(AiRequest request,
       {AiCancellation? cancellation}) async {
     if (request.data.isEmpty && request.attachments.isEmpty) {
@@ -174,6 +152,7 @@ class GeminiClient {
 
   // Asks a decision model the questions of `request` and returns its answers. Throws as `send` does. An
   // answer that leaves out a question is malformed.
+  @override
   Future<AiDecisions> decide(AiRequest request,
       {AiCancellation? cancellation}) async {
     List<AiQuestion> questions = request.questions ?? const [];
@@ -320,7 +299,11 @@ class GeminiClient {
     }
     if (status >= 500) {
       return AiException(AiErrorKind.unavailable,
-          statusCode: status, detail: message);
+          statusCode: status,
+          detail: message,
+          retryAfter: aiRetryAfter(response),
+          // Gemini answers 503 when its servers are overloaded, before any model works on the request.
+          canRetry: status == 503);
     }
     return AiException(AiErrorKind.rejected,
         statusCode: status, detail: message);

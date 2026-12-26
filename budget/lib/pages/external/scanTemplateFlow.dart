@@ -4,7 +4,7 @@ import 'package:budget/struct/external/scan/scanSnapshot.dart';
 import 'package:budget/struct/external/scan/scanTemplateSession.dart';
 import 'package:budget/struct/external/scan/templateInterpreter.dart';
 import 'package:budget/struct/ai/aiClient.dart';
-import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiProviders.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/widgets/askAiSheet.dart';
@@ -109,7 +109,7 @@ Future<ScanTemplateResult?> askAiForScanTemplate(
         lastModel = request.model;
         ScanTemplateSession asked = build(chosenMask, chosenStructure);
         try {
-          return await geminiClient.send(request, cancellation: cancellation);
+          return await sendAi(request, cancellation: cancellation);
         } catch (error) {
           if (!cancellation.isCancelled) {
             failure = error;

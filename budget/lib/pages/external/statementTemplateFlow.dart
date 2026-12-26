@@ -6,7 +6,7 @@ import 'package:budget/struct/external/statementDiagnostics.dart';
 import 'package:budget/struct/external/statementTemplateSession.dart';
 import 'package:budget/struct/external/statementTextTemplate.dart';
 import 'package:budget/struct/ai/aiClient.dart';
-import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiProviders.dart';
 import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart';
@@ -290,7 +290,7 @@ Future<StatementLayoutResult?> _askAi(
           ..reset()
           ..start();
         try {
-          return await geminiClient.send(request, cancellation: cancellation);
+          return await sendAi(request, cancellation: cancellation);
         } catch (error) {
           if (!cancellation.isCancelled) {
             attempt.report.add(

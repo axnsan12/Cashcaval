@@ -688,6 +688,48 @@ void main() {
     });
 
     for (double scale in [1.0, 1.5]) {
+      testWidgets('a busy model shows when the next try starts at text scale $scale', (tester) async {
+        phone(tester);
+        store.values[geminiApiKeySecret] = testKey;
+        late AiCancellation cancellation;
+        Completer<Object?> pending = Completer();
+        answer = (_, c) {
+          cancellation = c;
+          return pending.future;
+        };
+        Object? result = await runSheet(tester, sheet(), textScale: scale, act: () async {
+          await tester.tap(find.text("Agree and Send"));
+          await tester.pump(const Duration(seconds: 2));
+          double height = tester.getSize(find.byType(AskAiSheet)).height;
+          Finder first = find.text("Nothing is saved yet.").hitTestable();
+          expect(first, findsOneWidget);
+
+          cancellation.waiting.value =
+              const AiWait(length: Duration(milliseconds: 15600), nextTry: 4, tries: 6);
+          await tester.pump();
+          expect(find.text("Gemini is busy.\nTrying again in 16 s · try 4 of 6").hitTestable(),
+              findsOneWidget);
+          expect(first, findsNothing);
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pump();
+          Finder later = find.text("Gemini is busy.\nTrying again in 11 s · try 4 of 6");
+          expect(later.hitTestable(), findsOneWidget);
+          expect(tester.getRect(later).right, lessThanOrEqualTo(360));
+          expect(tester.getSize(find.byType(AskAiSheet)).height, height);
+          expect(tester.takeException(), isNull);
+
+          // The next try runs.
+          cancellation.waiting.value = null;
+          await tester.pump();
+          expect(first, findsOneWidget);
+          expect(find.textContaining("Trying again").hitTestable(), findsNothing);
+          pending.complete("answer");
+        });
+        expect((result as AiAnswer).value, "answer");
+      });
+    }
+
+    for (double scale in [1.0, 1.5]) {
       testWidgets('the elapsed seconds fit beside the title at text scale $scale',
           (tester) async {
         phone(tester);

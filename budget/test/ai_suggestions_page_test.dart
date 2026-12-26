@@ -451,7 +451,7 @@ void main() {
   testWidgets('a failed request stays on the sheet and can be sent again', (tester) async {
     MatchingFixture f = await seeded(tester);
     await storeAnswer(tester, f);
-    int status = 503;
+    int status = 500;
     geminiClient = GeminiClient(
       httpClient: () => MockClient((request) async {
         sent.add(request);

@@ -10,7 +10,7 @@ import 'package:budget/struct/external/aiReconcileDiagnostics.dart';
 import 'package:budget/struct/external/aiSuggestionStore.dart';
 import 'package:budget/struct/external/reconcilePairs.dart';
 import 'package:budget/struct/ai/aiClient.dart';
-import 'package:budget/struct/ai/geminiClient.dart';
+import 'package:budget/struct/ai/aiProviders.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/widgets/askAiSheet.dart';
 import 'package:budget/widgets/diagnosticsSheet.dart' show openSendToDevelopers;
@@ -44,7 +44,7 @@ Future<ReconcileOutcome> sendReconcileRequest(
   AiRequest request,
   List<ReconcileCandidate> candidates,
   ReconcileInput input, {
-  GeminiClient? client,
+  AiClient? client,
   AiSuggestionStore? store,
   DateTime? now,
   AiCancellation? cancellation,
@@ -58,7 +58,7 @@ Future<ReconcileOutcome> sendReconcileRequest(
   DateTime at = now ?? DateTime.now();
   AiDecisions decisions;
   try {
-    decisions = await (client ?? geminiClient).decide(request, cancellation: cancellation);
+    decisions = await decideAi(request, client: client, cancellation: cancellation);
   } catch (error) {
     String? answer = error is AiException ? error.answer : null;
     if (!cancelled()) _recordAttempt(request, input, at, answer, null, error, hidden);

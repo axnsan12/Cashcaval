@@ -1,7 +1,8 @@
 # AI providers
 
 Lets a user answer Cashcaval's AI requests with models from Gemini, from OpenRouter, or from the user's own
-server with Ollama or vLLM. Status: the design is agreed (§9), nothing is built.
+server with Ollama or vLLM. Status: the design is agreed (§9). AP1 and AP2 of §10 are built:
+Cashcaval can talk to OpenRouter, but no screen links it yet, and a busy Gemini is tried again (AP-07).
 
 - Mockups: [mockups/ai-providers.html](mockups/ai-providers.html). Screens are cited as **AP-nn**, parts as
   APn.
@@ -184,6 +185,8 @@ The rest of this section is about OpenRouter; the user's own servers are in §5.
   OpenRouter uses only providers that take the schema.
 - `temperature` goes along only when the kept model list says that the model takes it. With
   `require_parameters`, a parameter that a model lacks would refuse the request.
+- A PDF is a `file` part, with the `file-parser` plugin set to `native`. A model that can't read a PDF then
+  fails. Without the setting, OpenRouter would give the file to another company to read, Mistral, for a fee.
 - No limit on the answer's length is sent. Some models think first, and a limit can use up the answer.
 
 **Decisions** go to `POST https://openrouter.ai/api/v1/decisions`. The instructions are `state` (Gemini:
@@ -192,7 +195,8 @@ The rest of this section is about OpenRouter; the user's own servers are in §5.
 
 **The schema.** Response schemas are written in Gemini's form. For OpenRouter they become standard JSON
 Schema: types in lower case, `nullable` as a second type `null` (and `null` among the values of an `enum`),
-every property in `required`, `additionalProperties: false`, and no `propertyOrdering`. For example:
+every property in `required`, `additionalProperties: false`, and no `propertyOrdering`. `maxItems` becomes a
+sentence in the list's description, because some providers refuse it in a strict schema. For example:
 
 ```
 {"type": "OBJECT",
@@ -216,10 +220,10 @@ against the original schema, as today.
 A free model is often busy: in the measurements of §6, 17 of 26 tries were refused, and every receipt was
 read in the end. Cashcaval therefore repeats a request that was refused before any answer:
 
-- **Which:** from OpenRouter, HTTP 429 of a busy provider, 502, 503, 504 and 529. From Gemini, 5xx. From a
-  server of the user's, 503, which Ollama sends when its queue is full. Never a used-up quota, a refused key,
-  missing credit, a timeout or a lost connection. After the last two, the provider may have answered and
-  charged for it.
+- **Which:** from OpenRouter, HTTP 429 of a busy provider or of its own limit per minute, 502, 503, 504 and 529. From Gemini, 503,
+  which it sends when its servers are overloaded. From a server of the user's, 503, which Ollama sends when its
+  queue is full. Never a used-up quota, a refused key, missing credit, a timeout or a lost connection. After the
+  last two, the provider may have answered and charged for it.
 - **When:** after 4, 8, 16, 30 and 30 seconds, each up to 20 % more or less. A longer `Retry-After` wins. When
   it asks for more than 60 seconds, Cashcaval doesn't wait and shows the error.
 - **How long:** six tries at most, the last about 90 seconds after the first. Each try has two minutes to
@@ -274,12 +278,14 @@ confirms them where it can.
 |---|---|---|
 | 401 "User not found." (seen) | "OpenRouter refused the key." | Open AI Settings |
 | 402 | "The OpenRouter account has no credit left." | Pick Model |
+| 402 "… in balance for files" (seen) | "OpenRouter takes PDF files only from accounts with credit. Use a photo or a screenshot." | — |
 | 403 for the key's own limit or a filter, and any other 4xx | "OpenRouter refused the request: …", with its message | — |
 | 404, `failed_routing_step` "Filter by Data Policy" (seen) | "This model's provider may train on what you send, and your settings don't allow that." | OpenRouter Settings |
 | The same, with the switch on AP-02 already on | "This model's provider may train on what you send, and your OpenRouter account doesn't allow that." | Open OpenRouter, at `openrouter.ai/settings/privacy` |
 | 404, `failed_routing_step` "Filter by Image Support" (seen) | "This model doesn't read images." | Pick Model |
 | 400 "… is not a valid model ID" (seen) | "OpenRouter doesn't offer the model {}." | Pick Model |
 | 429 of the provider (seen), after the last try | "{model} is busy." | Pick Model |
+| 429 of the free requests per minute, after the last try | "OpenRouter's limit per minute is used up. Wait a minute, then send again." | — |
 | 429 of the free requests per day | "Today's free OpenRouter requests are used up." | Pick Model |
 | 502, 503, 504, 529 (seen), after the last try | "OpenRouter didn't answer. Try again later." | Pick Model |
 | 200 with an `error`, an empty answer, or one that breaks the schema | "The answer couldn't be read, so Cashcaval didn't use it." | — |
@@ -287,9 +293,11 @@ confirms them where it can.
 
 Send stays below the card in each case, and sends the request again.
 
-The two kinds of 429 must be told apart, because only the first is worth a retry. The provider's has
-`metadata.provider_name`. The daily one has an `X-RateLimit-Reset` header, which a web page may read too. When
-neither is there, `GET /api/v1/key` tells: its `free_model_daily_requests.remaining` is 0.
+The kinds of 429 must be told apart, because a used-up day is not worth a retry. A limit of OpenRouter's own has an
+`X-RateLimit-Reset` header with the time it ends, which a web page may read too: within a minute it is the limit
+per minute, and the next try waits for it; later it is the one per day. A busy provider has no such header. When a
+refusal of a free model has none, `GET /api/v1/key` tells: at the limit per day, its
+`free_model_daily_requests` has none left.
 
 ### 5.6 Tested models
 

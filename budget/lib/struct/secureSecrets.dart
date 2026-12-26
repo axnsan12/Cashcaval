@@ -29,6 +29,7 @@ class PlatformSecretStore implements SecretStore {
 SecretStore secretStore = const PlatformSecretStore();
 
 const String geminiApiKeySecret = "gemini.apiKey";
+const String openRouterApiKeySecret = "openRouter.apiKey";
 
 // Settings keys that older versions used for secrets, with the secret each one moves to.
 const Map<String, String> secretSettingsKeyTargets = {

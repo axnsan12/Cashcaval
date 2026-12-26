@@ -1,9 +1,62 @@
 import 'dart:async';
 
+import 'package:budget/struct/ai/aiProvider.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 
 // What every client of a provider shares: its errors, its answers and the way to cancel a request.
+
+// Sends requests to one provider with the user's own key. It sends nothing by itself: each call comes from
+// a button the user pressed.
+abstract class AiClient {
+  // Sends `request` to a text model and returns the answer. Throws an AiException for a missing key, a
+  // refusal, a network failure or an answer that can't be read, and an AiCancelledException once
+  // `cancellation` is cancelled.
+  Future<AiResponse> send(AiRequest request, {AiCancellation? cancellation});
+
+  // Asks a decision model the questions of `request`. Throws as `send` does. An answer that leaves out a
+  // question can't be read.
+  Future<AiDecisions> decide(AiRequest request, {AiCancellation? cancellation});
+}
+
+// Runs `call` on a connection of its own and returns the response, whatever its status. Throws an
+// AiException when no response comes within `timeout`, and an AiCancelledException once `cancellation` is
+// cancelled, which closes the connection.
+Future<http.Response> callAiProvider(
+  http.Client Function() httpClient,
+  Future<http.Response> Function(http.Client client) call, {
+  required AiProvider provider,
+  required Duration timeout,
+  AiCancellation? cancellation,
+}) async {
+  if (cancellation?.isCancelled == true) throw const AiCancelledException();
+  http.Client client = httpClient();
+  try {
+    return await Future.any([
+      call(client).timeout(timeout),
+      if (cancellation != null)
+        cancellation.whenCancelled.then((_) => throw const AiCancelledException()),
+    ]);
+  } on TimeoutException {
+    throw AiException(AiErrorKind.network, provider: provider);
+  } on AiException {
+    rethrow;
+  } on AiCancelledException {
+    rethrow;
+  } catch (e) {
+    throw AiException(AiErrorKind.network, provider: provider, detail: e.runtimeType.toString());
+  } finally {
+    client.close();
+  }
+}
+
+// Returns how long a refusal asks to wait, or null when it doesn't say it in seconds.
+Duration? aiRetryAfter(http.Response response) {
+  int? seconds = int.tryParse(response.headers["retry-after"]?.trim() ?? "");
+  return seconds == null || seconds < 0 ? null : Duration(seconds: seconds);
+}
 
 enum AiErrorKind {
   // No key is saved on this device. Nothing was sent.
@@ -16,8 +69,16 @@ enum AiErrorKind {
   quota,
   // HTTP 429 of a limit per minute, which is free again by itself soon.
   minuteLimit,
-  // HTTP 404: the model ID doesn't name a model the key can use.
+  // HTTP 429 of a model whose provider has too many requests from everyone.
+  busy,
+  // The model ID doesn't name a model the key can use.
   modelNotFound,
+  // The model's provider may train on what is sent, and the user or their account doesn't allow that.
+  trainingNotAllowed,
+  // The request has images, and the model reads only text.
+  imagesNotRead,
+  // The request has a PDF file, which the provider takes only from an account with credit.
+  filesNeedCredit,
   // HTTP 5xx: the provider failed or is overloaded.
   unavailable,
   // The request didn't reach the provider, or no answer came back in time.
@@ -31,14 +92,29 @@ enum AiErrorKind {
 }
 
 class AiException implements Exception {
-  const AiException(this.kind, {this.statusCode, this.detail, this.answer});
+  const AiException(
+    this.kind, {
+    this.provider = AiProvider.gemini,
+    this.statusCode,
+    this.detail,
+    this.answer,
+    this.retryAfter,
+    this.canRetry = false,
+  });
 
   final AiErrorKind kind;
+  final AiProvider provider;
   final int? statusCode;
   // The provider's own message for a refusal, or what was wrong with an answer. Never holds the key.
   final String? detail;
   // What the model returned, when it is an answer that can't be read.
   final String? answer;
+
+  // How long the provider asks to wait before another try.
+  final Duration? retryAfter;
+  // Whether the provider refused the request before any model worked on it, so that the same request can
+  // be answered later.
+  final bool canRetry;
 
   // Whether the fix is in the AI settings, so the error can offer to open them.
   bool get fixInSettings =>
@@ -48,8 +124,34 @@ class AiException implements Exception {
       kind == AiErrorKind.quota ||
       kind == AiErrorKind.modelNotFound;
 
-  // Returns the sentence shown where the request was made.
-  String message({String? model}) {
+  // Returns the sentence shown where the request was made. `model` is the request's model.
+  String message({String? model}) =>
+      provider == AiProvider.gemini ? _geminiMessage(model) : _message(model);
+
+  String _message(String? model) {
+    String name = provider.label;
+    String shownModel = model == null ? name : aiModelId(model);
+    return switch (kind) {
+      AiErrorKind.noKey => "ai-error-no-key".tr(args: [name]),
+      AiErrorKind.keyRejected => "ai-error-key-rejected".tr(args: [name]),
+      AiErrorKind.billing => "ai-error-billing".tr(args: [name]),
+      AiErrorKind.quota => "ai-error-quota".tr(args: [name]),
+      AiErrorKind.minuteLimit => "ai-error-minute-limit".tr(args: [name]),
+      AiErrorKind.busy => "ai-error-busy".tr(args: [shownModel]),
+      AiErrorKind.modelNotFound => "ai-error-model-not-found".tr(args: [name, shownModel]),
+      AiErrorKind.trainingNotAllowed => "ai-error-training-not-allowed".tr(),
+      AiErrorKind.imagesNotRead => "ai-error-images-not-read".tr(),
+      AiErrorKind.filesNeedCredit => "ai-error-files-need-credit".tr(args: [name]),
+      AiErrorKind.unavailable => "ai-error-unavailable".tr(args: [name]),
+      AiErrorKind.network => "ai-error-network".tr(args: [name]),
+      AiErrorKind.malformedAnswer => "ai-error-malformed".tr(),
+      AiErrorKind.blocked => "ai-error-blocked".tr(),
+      AiErrorKind.rejected =>
+        "ai-error-rejected".tr(args: [name, detail ?? "HTTP " + (statusCode ?? 0).toString()]),
+    };
+  }
+
+  String _geminiMessage(String? model) {
     switch (kind) {
       case AiErrorKind.noKey:
         return "gemini-error-no-key".tr();
@@ -63,6 +165,7 @@ class AiException implements Exception {
         return "gemini-error-minute-limit".tr();
       case AiErrorKind.modelNotFound:
         return "gemini-error-model-not-found".tr(args: [model ?? ""]);
+      case AiErrorKind.busy:
       case AiErrorKind.unavailable:
         return "gemini-error-unavailable".tr();
       case AiErrorKind.network:
@@ -71,6 +174,9 @@ class AiException implements Exception {
         return "gemini-error-malformed".tr();
       case AiErrorKind.blocked:
         return "gemini-error-blocked".tr();
+      case AiErrorKind.trainingNotAllowed:
+      case AiErrorKind.imagesNotRead:
+      case AiErrorKind.filesNeedCredit:
       case AiErrorKind.rejected:
         return "gemini-error-rejected"
             .tr(args: [detail ?? "HTTP " + (statusCode ?? 0).toString()]);
@@ -88,6 +194,9 @@ class AiException implements Exception {
 // Lets the user stop a request that is on its way. Cancelling closes the connection, and the call ends
 // with an AiCancelledException.
 class AiCancellation {
+  // What the request waits for before its next try, or null while a try runs.
+  final ValueNotifier<AiWait?> waiting = ValueNotifier(null);
+
   final Completer<void> _cancelled = Completer<void>();
 
   bool get isCancelled => _cancelled.isCompleted;
@@ -96,6 +205,16 @@ class AiCancellation {
   void cancel() {
     if (!isCancelled) _cancelled.complete();
   }
+}
+
+// A pause before a request is sent again.
+class AiWait {
+  const AiWait({required this.length, required this.nextTry, required this.tries});
+
+  final Duration length;
+  // Which try comes next, from 2 up to `tries`.
+  final int nextTry;
+  final int tries;
 }
 
 // Thrown by a request that the user cancelled.
