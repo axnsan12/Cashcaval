@@ -101,6 +101,7 @@ class Device {
     );
   }
 
+  // Adds the same row on every device: a time that the app fills in by itself could differ by a second.
   Future<void> addTransaction(String pk, DateTime modified, {String? name}) =>
       db
           .into(db.transactions)
@@ -111,6 +112,8 @@ class Device {
               amount: -1,
               note: "",
               categoryFk: "0",
+              dateCreated: Value(modified),
+              originalDateDue: Value(modified),
               dateTimeModified: Value(modified),
             ),
             mode: InsertMode.insertOrReplace,
