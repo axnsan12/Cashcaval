@@ -32,6 +32,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:budget/colors.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:provider/provider.dart';
 import 'package:material_symbols_icons/material_symbols_icons.dart';
 
@@ -93,6 +94,10 @@ class _AddWalletPageState extends State<AddWalletPage> {
     print("Added wallet");
     final int? rowId = await database.createOrUpdateWallet(
         insert: widget.wallet == null, await createTransactionWallet());
+    // Cashcaval: a payment in the account's new currency is no payment in another one any more.
+    if (widget.wallet != null && widget.wallet!.currency != selectedCurrency) {
+      await repairTransactionCurrencies(database);
+    }
 
     // set initial amount
     if (widget.wallet == null && initialBalance != 0) {

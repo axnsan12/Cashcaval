@@ -22,12 +22,18 @@ class CurrencyPicker extends StatefulWidget {
     this.onHasFocus,
     this.initialCurrency,
     this.unSelectedColor,
+    this.firstCurrencies,
+    this.asBox = false,
     required this.showExchangeRateInfoNotice,
   });
   final Function(String) onSelected;
   final Function? onHasFocus;
   final String? initialCurrency;
   final Color? unSelectedColor;
+  // The currencies that lead the list in this order, before the usual ones and the user's custom currencies.
+  final List<String>? firstCurrencies;
+  // Lays the list out as a box, for a sheet, in place of a sliver for a page.
+  final bool asBox;
   final bool showExchangeRateInfoNotice;
 
   @override
@@ -110,12 +116,7 @@ class _CurrencyPickerState extends State<CurrencyPicker> {
 
   @override
   Widget build(BuildContext context) {
-    return SliverPadding(
-      padding: EdgeInsetsDirectional.symmetric(horizontal: 24),
-      sliver: MultiSliver(
-        children: [
-          SliverToBoxAdapter(
-            child: Column(
+    Widget search = Column(
               children: [
                 Row(
                   children: [
@@ -172,15 +173,15 @@ class _CurrencyPickerState extends State<CurrencyPicker> {
                 ),
                 SizedBox(height: 12),
               ],
-            ),
-          ),
-          SliverGrid(
-            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+            );
+    SliverGridDelegate grid = SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: 125,
+              // Leaves room for a country's name on two lines.
+              childAspectRatio: 0.93,
               crossAxisSpacing: 7,
               mainAxisSpacing: 7,
-            ),
-            delegate: SliverChildListDelegate(
+            );
+    List<Widget> items =
               (searchText != "" || viewAll == true)
                   ? [
                       for (String currencyKey in currencies.keys)
@@ -190,6 +191,23 @@ class _CurrencyPickerState extends State<CurrencyPicker> {
                           onSelected: onSelected,
                           unSelectedColor: widget.unSelectedColor,
                         )
+                    ]
+                  : widget.firstCurrencies != null
+                  ? [
+                      for (String currencyKey in {
+                        ...widget.firstCurrencies!,
+                        ...popularCurrencies,
+                        for (dynamic custom
+                            in appStateSettings["customCurrencies"])
+                          custom.toString(),
+                      })
+                        CurrencyItem(
+                          customCurrency: currenciesJSON[currencyKey] == null,
+                          currencyKey: currencyKey,
+                          selected: selectedCurrency == currencyKey,
+                          onSelected: onSelected,
+                          unSelectedColor: widget.unSelectedColor,
+                        ),
                     ]
                   : [
                       for (dynamic currencyKey
@@ -208,11 +226,8 @@ class _CurrencyPickerState extends State<CurrencyPicker> {
                           onSelected: onSelected,
                           unSelectedColor: widget.unSelectedColor,
                         )
-                    ],
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: Column(
+                    ];
+    Widget footer = Column(
               children: [
                 searchText != "" || viewAll == true
                     ? SizedBox.shrink()
@@ -244,8 +259,35 @@ class _CurrencyPickerState extends State<CurrencyPicker> {
                         height: 20,
                       )
               ],
+            );
+    if (widget.asBox) {
+      return Padding(
+        padding: EdgeInsetsDirectional.symmetric(horizontal: 24),
+        child: Column(
+          children: [
+            search,
+            GridView(
+              shrinkWrap: true,
+              padding: EdgeInsets.zero,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: grid,
+              children: items,
             ),
+            footer,
+          ],
+        ),
+      );
+    }
+    return SliverPadding(
+      padding: EdgeInsetsDirectional.symmetric(horizontal: 24),
+      sliver: MultiSliver(
+        children: [
+          SliverToBoxAdapter(child: search),
+          SliverGrid(
+            gridDelegate: grid,
+            delegate: SliverChildListDelegate(items),
           ),
+          SliverToBoxAdapter(child: footer),
         ],
       ),
     );

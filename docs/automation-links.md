@@ -37,6 +37,8 @@ Cashcaval asks for it.
 | Parameter | Meaning |
 |---|---|
 | `amount` | Signed amount: negative for an expense, positive for income |
+| `currency` | The currency that `amount` was paid in, such as `EUR`, when it isn't the account's. A code that Cashcaval doesn't have is an error |
+| `accountAmount` | What the account was charged for a payment in another currency. Without it, the account's amount is an estimate at the rate of the day |
 | `title` or `name` | Title |
 | `note` or `notes` | Note |
 | `date` or `dateCreated` | Date and time |
@@ -56,6 +58,7 @@ a category Cashcaval remembers for the title, then `FallbackCategory`.
 https://cashcaval.cvjd.me/addTransaction?amount=-4.50&title=Coffee&category=Dining
 https://cashcaval.cvjd.me/addTransaction?amount=-60&title=Groceries&FallbackCategory=Shopping&account=Card
 https://cashcaval.cvjd.me/addTransaction?amount=2500&category=Salary&date=2026-12-01
+https://cashcaval.cvjd.me/addTransaction?amount=-12&currency=EUR&title=BookNook&category=Dining
 ```
 
 ### Open the add page filled in: `/addTransactionRoute` or `/addTransactionPage`

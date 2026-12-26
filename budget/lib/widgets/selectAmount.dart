@@ -20,6 +20,7 @@ import 'package:math_expressions/math_expressions.dart';
 import 'package:budget/colors.dart';
 import 'package:provider/provider.dart';
 import 'package:budget/struct/currencyFunctions.dart';
+import 'package:budget/widgets/selectCurrencySheet.dart';
 import 'package:universal_io/io.dart';
 import 'dart:ui' as ui;
 
@@ -101,6 +102,9 @@ class SelectAmount extends StatefulWidget {
     this.enableCalculator = true,
     this.onClear,
     this.hideCurrency = false,
+    this.originalCurrency,
+    this.onCurrencySelected,
+    this.accountAmountText,
   }) : super(key: key);
   final Function(double, String) setSelectedAmount;
   final String amountPassed;
@@ -131,6 +135,13 @@ class SelectAmount extends StatefulWidget {
   final VoidCallback? onClear;
   // Shows the amount without a currency symbol or code.
   final bool hideCurrency;
+  // The currency of the amount when it isn't the account's.
+  final String? originalCurrency;
+  // Puts a button with the currency at the end of the amount's row, in place of the one that converts the amount. It
+  // gets null for the account's own currency.
+  final void Function(String? currency)? onCurrencySelected;
+  // Returns the line below the amount: what the account pays for an amount in another currency.
+  final String? Function()? accountAmountText;
 
   @override
   _SelectAmountState createState() => _SelectAmountState();
@@ -143,6 +154,7 @@ class _SelectAmountState extends State<SelectAmount> {
   late FocusAttachment _focusAttachment;
   late String? walletPkForCurrency;
   late String? selectedWalletPk = widget.selectedWalletPk;
+  late String? originalCurrency = widget.originalCurrency;
 
   TransactionWallet? getSelectedWallet({required bool listen}) {
     return Provider.of<AllWallets>(context, listen: listen)
@@ -150,6 +162,7 @@ class _SelectAmountState extends State<SelectAmount> {
   }
 
   int getDecimals({required bool listen}) {
+    if (originalCurrency != null) return 2;
     return widget.decimals ??
         getSelectedWallet(listen: listen)?.decimals ??
         Provider.of<AllWallets>(context, listen: false)
@@ -581,12 +594,36 @@ class _SelectAmountState extends State<SelectAmount> {
     setState(() {
       selectedWalletPk = wallet.walletPk;
       walletPkForCurrency = wallet.walletPk;
+      // An account in the currency of the payment pays that amount.
+      if (originalCurrency == wallet.currency) originalCurrency = null;
       try {
         amount =
             double.parse(amount).toStringAsFixed(getDecimals(listen: false));
       } catch (e) {}
       amount = removeTrailingZeroes(amount);
       addToAmount("");
+    });
+  }
+
+  // Opens the list of currencies for the amount.
+  Future<void> selectCurrency() async {
+    String? accountCurrency = getSelectedWallet(listen: false)?.currency;
+    String? picked = await openSelectCurrencySheet(
+      context,
+      selected: originalCurrency ?? accountCurrency,
+      accountCurrency: accountCurrency,
+    );
+    if (!mounted) return;
+    // Opening the sheet takes the focus that the amount needs to read a physical keyboard.
+    _focusNode.requestFocus();
+    if (picked == null) return;
+    String? original = picked == accountCurrency ? null : picked;
+    if (original == originalCurrency) return;
+    widget.onCurrencySelected!(original);
+    setState(() => originalCurrency = original);
+    // The sheet follows its content once the line of the account's amount has grown or shrunk.
+    Future.delayed(const Duration(milliseconds: 550), () {
+      if (mounted) bottomSheetControllerGlobal.reMeasure();
     });
   }
 
@@ -628,7 +665,10 @@ class _SelectAmountState extends State<SelectAmount> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.end,
-      crossAxisAlignment: CrossAxisAlignment.end,
+      // The currency button is lower than the amount, and stands in the middle of it.
+      crossAxisAlignment: widget.onCurrencySelected != null
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.end,
       children: [
         Flexible(
           child: CustomContextMenu(
@@ -679,7 +719,43 @@ class _SelectAmountState extends State<SelectAmount> {
                 ),
           ),
         ),
-        widget.enableWalletPicker == false ||
+        if (widget.onCurrencySelected != null)
+          MediaQuery.withNoTextScaling(
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(vertical: 3),
+              child: Tappable(
+                key: const ValueKey("amount-currency"),
+                color: Theme.of(context).colorScheme.secondaryContainer,
+                borderRadius: 13,
+                onTap: selectCurrency,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(
+                      start: 12, end: 5, top: 11, bottom: 11),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextFont(
+                        text: (originalCurrency ??
+                                getSelectedWallet(listen: true)?.currency ??
+                                "")
+                            .toUpperCase(),
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      Icon(
+                        appStateSettings["outlinedIcons"]
+                            ? Icons.arrow_drop_down_outlined
+                            : Icons.arrow_drop_down_rounded,
+                        size: 24,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        widget.onCurrencySelected != null ||
+                widget.enableWalletPicker == false ||
                 Provider.of<AllWallets>(context).activeWith(selectedWalletPk).length <= 1 ||
                 (widget.hideWalletPickerIfOneCurrency &&
                     Provider.of<AllWallets>(context).allContainSameCurrency())
@@ -738,9 +814,15 @@ class _SelectAmountState extends State<SelectAmount> {
     );
   }
 
+  // The decimals of the amount's currency: the account's setting, or two for another currency.
+  int? get _shownDecimals => originalCurrency != null
+      ? 2
+      : getSelectedWallet(listen: false)?.decimals;
+
   @override
   Widget build(BuildContext context) {
     _focusAttachment.reparent();
+    String? accountAmount = originalCurrency == null ? null : widget.accountAmountText?.call();
     String amountConverted = amount;
     if (amountConverted == "") amountConverted = "0";
     amountConverted = widget.convertToMoney == false
@@ -752,19 +834,19 @@ class _SelectAmountState extends State<SelectAmount> {
             Provider.of<AllWallets>(context),
             calculateResult(amountConverted),
             currencyKey: widget.currencyKey ??
+                originalCurrency ??
                 getSelectedWallet(listen: false)?.currency,
             customSymbol: widget.hideCurrency ? "" : null,
             forceHideCurrencyName: widget.hideCurrency,
             allDecimals: true,
             forceAllDecimals: doesNotContainOtherNumbers(amount) &&
                 startsWithTwoZeroes(amount) == false &&
-                (getSelectedWallet(listen: false)?.decimals ?? 0) > 2,
+                (_shownDecimals ?? 0) > 2,
             decimals: widget.decimals ??
-                (getSelectedWallet(listen: false)?.decimals == 2 &&
-                        includesOperations(amount, true)
+                (_shownDecimals == 2 && includesOperations(amount, true)
                     ? 2
                     : min(
-                        getSelectedWallet(listen: false)?.decimals ?? 1000,
+                        _shownDecimals ?? 1000,
                         includesOperations(amount, false)
                             ? countDecimalDigits(
                                 calculateResult(amountConverted).toString())
@@ -854,6 +936,28 @@ class _SelectAmountState extends State<SelectAmount> {
                     );
                   }),
                 ),
+              AnimatedSizeSwitcher(
+                child: accountAmount == null
+                    ? SizedBox.shrink(key: ValueKey(1))
+                    : Padding(
+                        key: ValueKey(2),
+                        // Ends where the currency button above it does.
+                        padding: widget.padding
+                            .add(const EdgeInsetsDirectional.only(bottom: 6)),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: TextFont(
+                            key: const ValueKey("amount-in-account"),
+                            text: accountAmount,
+                            textAlign: TextAlign.end,
+                            fontSize: 16,
+                            maxLines: 2,
+                            textColor: getColor(context, "black")
+                                .withValues(alpha: 0.7),
+                          ),
+                        ),
+                      ),
+              ),
               widget.enableWalletPicker == false ||
                       Provider.of<AllWallets>(context).activeWith(selectedWalletPk).length <= 1 ||
                       (widget.hideWalletPickerIfOneCurrency &&

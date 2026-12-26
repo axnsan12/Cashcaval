@@ -183,7 +183,7 @@ class TransactionRateLine extends StatelessWidget {
               size: 18,
               color: approximate
                   ? getColor(context, "warningOrange")
-                  : getColor(context, "textLight"),
+                  : getColor(context, "black").withValues(alpha: 0.8),
             ),
             SizedBox(width: 8),
             Expanded(
@@ -193,7 +193,7 @@ class TransactionRateLine extends StatelessWidget {
                 maxLines: 3,
                 textColor: approximate
                     ? getColor(context, "warningOrange")
-                    : getColor(context, "textLight"),
+                    : getColor(context, "black").withValues(alpha: 0.8),
               ),
             ),
           ],

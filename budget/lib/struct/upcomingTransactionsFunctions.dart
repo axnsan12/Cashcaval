@@ -6,6 +6,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/objectiveProgress.dart';
 import 'package:budget/struct/repeatDay.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/struct/initializeNotifications.dart';
 import 'package:budget/widgets/navigationFramework.dart';
@@ -99,6 +100,9 @@ Future<SnackbarMessage> _addNextOccurrence(
     )),
     pairedTransactionFk: Value(pairedTransactionFk),
   );
+  newTransaction = atRateOfItsDay(newTransaction,
+      account: await database.getWalletInstanceOrNull(newTransaction.walletFk),
+      copied: true);
   await database.createOrUpdateTransaction(insert: false, newTransaction);
   // The next instance keeps the tags and the people of the instance it copies.
   await database.copyTransactionLabels(
@@ -412,14 +416,21 @@ Future<OccurrencePayment> markAsPaid({
         currentRate: _currentRateBetween(otherLegOf, leg),
       );
     }
-    return leg.copyWith(
+    TransactionWallet? account = leg.originalAmount == null
+        ? null
+        : Provider.of<AllWallets>(navigatorKey.currentContext!, listen: false)
+            .indexedByPk[leg.walletFk];
+    Transaction paid = leg.copyWith(
       paid: true,
-      amount: amount ?? leg.amount,
       dateCreated: paidDate ??
           (appStateSettings["markAsPaidOnOriginalDay"] ? null : DateTime.now()),
       createdAnotherFutureTransaction: Value(true),
       originalDateDue: Value(leg.dateCreated),
     );
+    // A payment in another currency counts at the rate of the day it is paid.
+    return amount == null || amount == leg.amount
+        ? atRateOfItsDay(paid, account: account, copied: false)
+        : withPaidAmount(paid, amount, decimals: account?.decimals ?? 2);
   });
 }
 
@@ -445,6 +456,12 @@ Future<void> undoPayment(OccurrencePayment payment) async {
         paid: due.paid,
         skipPaid: due.skipPaid,
         amount: due.amount,
+        originalAmount: Value(due.originalAmount),
+        originalCurrency: Value(due.originalCurrency),
+        amountSource: Value(due.amountSource),
+        exchangeRate: Value(due.exchangeRate),
+        exchangeRateCurrency: Value(due.exchangeRateCurrency),
+        exchangeRateOrigin: Value(due.exchangeRateOrigin),
         dateCreated: due.dateCreated,
         createdAnotherFutureTransaction: Value(
             kept.contains(updatePredictableKey(due.transactionPk))
@@ -740,7 +757,7 @@ Future openPayDebtCreditPopup(
       // Add the first payment/record
       // Inverse polarity!
       await database.createOrUpdateTransaction(
-        transaction.copyWith(
+        withoutTransactionCurrency(transaction).copyWith(
           type: Value(null),
           objectiveLoanFk: Value(objectiveJustAdded.objectivePk),
           income: !transaction.income,

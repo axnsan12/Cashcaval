@@ -518,6 +518,33 @@ Future<BackfillResult> backfillExchangeRates(
   return BackfillResult(stored: stored, failed: failed);
 }
 
+// Downloads the rates of a day for `currencies` when the cache lacks one of them, as for a currency that no account
+// uses. Returns whether it stored any. Today's rates come with the daily download, so today is never fetched here.
+Future<bool> fetchMissingRatesOn(
+  FinanceDatabase db,
+  DateTime date,
+  Set<String> currencies, {
+  http.Client? client,
+  DateTime? now,
+}) async {
+  String day = dayOf(date);
+  String today = dayOf(now ?? DateTime.now());
+  if (day.compareTo(today) >= 0) return false;
+  if (day.compareTo(firstSnapshotDay) < 0) day = firstSnapshotDay;
+  Set<String> cached = {
+    for (DatedExchangeRate rate in await (db.select(db.exchangeRates)
+          ..where((r) => r.day.equals(day) & r.currency.isIn(currencies)))
+        .get())
+      rate.currency,
+  };
+  Set<String> missing = currencies.difference(cached);
+  if (missing.isEmpty) return false;
+  Map<String, dynamic>? rates = (await fetchSnapshot(day, client: client)).rates;
+  if (rates == null || !missing.any((currency) => isRate(rates[currency]))) return false;
+  await storeSnapshot(db, day, rates, missing);
+  return true;
+}
+
 // Returns the primary currency: the currency of the account the settings select.
 Future<String?> primaryCurrencyOf(FinanceDatabase db) async {
   TransactionWallet? wallet = await (db.select(db.wallets)

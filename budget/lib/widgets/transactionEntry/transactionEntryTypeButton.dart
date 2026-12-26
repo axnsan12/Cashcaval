@@ -3,6 +3,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/objectivePage.dart';
 import 'package:budget/pages/objectivesListPage.dart';
+import 'package:budget/struct/bulkEdit.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/upcomingTransactionsFunctions.dart';
@@ -95,11 +96,8 @@ Future<void> openTransactionLoanAction(
       await database.getObjectiveInstance(transaction.objectiveLoanFk!);
   if (getIsDifferenceOnlyLoan(loanObjective)) {
     database.createOrUpdateTransaction(
-      transaction.copyWith(
-        income: !transaction.income,
-        amount: transaction.amount * -1,
-        dateCreated: DateTime.now(),
-      ),
+      withIncome(transaction, !transaction.income)
+          .copyWith(dateCreated: DateTime.now()),
       insert: true,
     );
     String transactionLabel = await getTransactionLabel(transaction);

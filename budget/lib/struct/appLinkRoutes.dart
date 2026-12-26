@@ -282,6 +282,8 @@ List<Map<String, String>>? parseLinkJsonTransactions(String text) {
 class LinkTransactionFields {
   const LinkTransactionFields({
     this.amount,
+    this.currency,
+    this.accountAmount,
     this.title,
     this.note,
     this.category,
@@ -306,6 +308,8 @@ class LinkTransactionFields {
     bool noSubcategory = isNoSubcategoryValue(params["subcategory"]);
     return LinkTransactionFields(
       amount: parseLinkAmount(params["amount"]),
+      currency: linkText(params, ["currency"])?.trim().toLowerCase(),
+      accountAmount: parseLinkAmount(params["accountamount"]),
       title: linkText(params, ["title", "name"]),
       note: linkText(params, ["note", "notes"]),
       category: linkName(params, ["category"]),
@@ -329,6 +333,12 @@ class LinkTransactionFields {
   /// The signed amount: positive for income, negative for an expense. Null
   /// when the link has none or it is unreadable.
   final double? amount;
+
+  /// The lower-case code of the currency that [amount] was paid in, when it isn't the account's.
+  final String? currency;
+
+  /// What the account was charged for a payment in [currency]. Without it, the rate of the day decides.
+  final double? accountAmount;
   final String? title;
   final String? note;
 

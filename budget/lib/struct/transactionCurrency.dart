@@ -179,6 +179,9 @@ class TransactionCurrency {
   TransactionCurrency onDayWithRate(double dayRate) =>
       source == AccountAmountSource.dayRate ? atDayRate(dayRate) : this;
 
+  // The same payment without a sign, as a page shows it that knows whether it is an expense.
+  TransactionCurrency get unsigned => originalAmount < 0 || accountAmount < 0 ? negated : this;
+
   // The other sign: an expense that becomes income, or back.
   TransactionCurrency get negated => TransactionCurrency(
         originalAmount: -originalAmount,
@@ -267,6 +270,34 @@ Transaction withoutTransactionCurrency(Transaction t, {double? amount}) =>
             exchangeRateCurrency: const Value(null),
             exchangeRateOrigin: const Value(null),
           );
+
+// Returns a payment in another currency at the rate of its date (§5.1). A payment whose date changed follows it only
+// while it is at the rate of its day. A copy, such as a duplicate or the next occurrence, always starts there: a typed
+// rate and an amount that the account was charged belong to the payment that was copied. Without a known rate, the
+// amounts stay as they are.
+Transaction atRateOfItsDay(
+  Transaction t, {
+  required TransactionWallet? account,
+  required bool copied,
+  DatedRates? rates,
+}) {
+  TransactionCurrency? currency = currencyOfTransaction(t, decimals: account?.decimals ?? 2);
+  if (currency == null || account?.currency == null) return t;
+  double? rate = accountRateOn(t.dateCreated,
+      currency: currency.originalCurrency, accountCurrency: account!.currency!, rates: rates);
+  if (rate == null) return t;
+  TransactionCurrency moved = copied ? currency.atDayRate(rate) : currency.onDayWithRate(rate);
+  return moved == currency ? t : withTransactionCurrency(t, moved);
+}
+
+// Returns the transaction with `amount` as what its account pays, signed like the transaction. For a payment in
+// another currency it is an amount that the user typed.
+Transaction withPaidAmount(Transaction t, double amount, {int decimals = 2}) {
+  TransactionCurrency? currency = currencyOfTransaction(t, decimals: decimals);
+  return currency == null
+      ? t.copyWith(amount: amount)
+      : withTransactionCurrency(t, currency.withAccountAmount(amount));
+}
 
 // Returns the transaction as it reads in an account in another currency, by the rules of §5.1: at the rate of its day,
 // or, in an account in the original currency, as an ordinary transaction of the original amount. Returns null when

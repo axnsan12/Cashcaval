@@ -1,4 +1,5 @@
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 
 /// Returns the date of [day] at the time of day of [original].
 ///
@@ -25,13 +26,18 @@ double signedAmount(double amount, bool income) {
 /// Returns [transaction] with an amount the size of [amount]. The sign follows
 /// the transaction's `income` flag.
 Transaction withAbsoluteAmount(Transaction transaction, double amount) {
-  return transaction.copyWith(
-      amount: signedAmount(amount, transaction.income));
+  return withPaidAmount(
+      transaction, signedAmount(amount, transaction.income));
 }
 
 /// Returns [transaction] marked as income or expense, with the sign of its
-/// amount to match.
+/// amount to match. A payment in another currency changes the sign of both amounts.
 Transaction withIncome(Transaction transaction, bool income) {
+  TransactionCurrency? currency = currencyOfTransaction(transaction)?.unsigned;
+  if (currency != null && currency.originalAmount != 0) {
+    return withTransactionCurrency(
+        transaction, income ? currency : currency.negated);
+  }
   return transaction.copyWith(
     income: income,
     amount: signedAmount(transaction.amount, income),

@@ -103,6 +103,11 @@ import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/widgets/watchAllWallets.dart';
 import 'package:budget/widgets/transactionExchangeRate.dart';
+import 'package:budget/widgets/paymentRateSheet.dart';
+import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/exchangeRateHistory.dart' show fetchMissingRatesOn, loadDatedRates;
+import 'package:budget/struct/settingsTables.dart' show dayOf;
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/iconButtonScaled.dart';
 import 'package:budget/struct/linkHighlighter.dart';
@@ -139,6 +144,8 @@ class AddTransactionPage extends StatefulWidget {
     this.selectedIncome,
     this.useCategorySelectedIncome = false,
     this.selectedAmount,
+    this.selectedOriginalCurrency,
+    this.selectedAccountAmount,
     this.selectedTitle,
     this.selectedCategory,
     this.selectedSubCategory,
@@ -174,6 +181,10 @@ class AddTransactionPage extends StatefulWidget {
   final bool? selectedIncome;
   final bool useCategorySelectedIncome;
   final double? selectedAmount;
+  // Cashcaval: the currency of selectedAmount when it isn't the account's, and what the account was charged, when that
+  // is known.
+  final String? selectedOriginalCurrency;
+  final double? selectedAccountAmount;
   final String? selectedTitle;
   final TransactionCategory? selectedCategory;
   final TransactionCategory? selectedSubCategory;
@@ -239,6 +250,11 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   double? selectedExchangeRate;
   String? selectedExchangeRateCurrency;
   FixedRateOrigin? selectedExchangeRateOrigin;
+  // Cashcaval: the two amounts of a payment in another currency, unsigned like selectedAmount, which is then the
+  // original amount. Null for a payment in the account's currency.
+  TransactionCurrency? selectedCurrency;
+  // The day whose rate selectedCurrency was worked out at.
+  String? selectedCurrencyDay;
   // Only the button that closes the keyboard needs this. A notifier keeps the
   // page from rebuilding right as the keyboard starts to open.
   final ValueNotifier<bool> notesInputFocused = ValueNotifier(false);
@@ -377,9 +393,71 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       setState(() {
         selectedAmount = amount;
         selectedAmountCalculation = amountCalculation;
+        selectedCurrency = selectedCurrency?.withOriginalAmount(amount.abs());
       });
     }
     return;
+  }
+
+  // Cashcaval: takes the amount as one in `currency`, or in the account's currency when it is null.
+  void setSelectedOriginalCurrency(String? currency) {
+    TransactionWallet? account = getSelectedWallet(listen: false);
+    if (currency == null || currency == account?.currency) {
+      setState(() => selectedCurrency = null);
+      return;
+    }
+    double rate = accountRateOn(selectedDate,
+            currency: currency, accountCurrency: account?.currency ?? "") ??
+        0;
+    setState(() {
+      selectedCurrency = selectedCurrency?.withCurrency(currency, rate) ??
+          TransactionCurrency.atRate(
+            originalAmount: (selectedAmount ?? 0).abs(),
+            originalCurrency: currency,
+            rate: rate,
+            decimals: account?.decimals ?? 2,
+          );
+      selectedCurrencyDay = dayOf(selectedDate);
+      // The rate that was fixed for the account's amount says nothing about the original one.
+      selectedExchangeRate = null;
+      selectedExchangeRateCurrency = null;
+      selectedExchangeRateOrigin = null;
+    });
+    fetchRateOfPayment();
+  }
+
+  // Cashcaval: brings a payment at the rate of its day to the day of the selected date. An amount that the user typed
+  // or the bank reported stays, and so does one of a day that didn't change.
+  void followDateWithCurrency() {
+    TransactionCurrency? currency = selectedCurrency;
+    String day = dayOf(selectedDate);
+    if (currency == null || day == selectedCurrencyDay) return;
+    selectedCurrencyDay = day;
+    double? rate = accountRateOn(selectedDate,
+        currency: currency.originalCurrency,
+        accountCurrency: getSelectedWallet(listen: false)?.currency ?? "");
+    if (rate != null) selectedCurrency = currency.onDayWithRate(rate);
+    fetchRateOfPayment();
+  }
+
+  // Cashcaval: downloads the rate of the payment's day when it isn't cached, as for a currency that no account uses,
+  // and works the estimate out again with it.
+  Future<void> fetchRateOfPayment() async {
+    String? currency = selectedCurrency?.originalCurrency;
+    String? accountCurrency = getSelectedWallet(listen: false)?.currency;
+    String day = dayOf(selectedDate);
+    if (currency == null || accountCurrency == null) return;
+    try {
+      if (!await fetchMissingRatesOn(database, selectedDate, {currency, accountCurrency})) return;
+      currentDatedRates = await loadDatedRates(database);
+    } catch (e) {
+      print("Error downloading the rate of a payment's day: " + e.toString());
+      return;
+    }
+    if (!mounted || dayOf(selectedDate) != day || selectedCurrency?.originalCurrency != currency) return;
+    double? rate =
+        accountRateOn(selectedDate, currency: currency, accountCurrency: accountCurrency);
+    if (rate != null) setState(() => selectedCurrency = selectedCurrency!.onDayWithRate(rate));
   }
 
   void setSelectedTitle(String title, {bool setInput = true}) {
@@ -523,6 +601,23 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             allWallets.indexedByPk[selectedWalletPk]?.currency;
     setState(() {
       selectedWalletPk = selectedWalletPkPassed;
+      TransactionCurrency? currency = selectedCurrency;
+      TransactionWallet? account = allWallets.indexedByPk[selectedWalletPkPassed];
+      if (currency != null && currencyChanged) {
+        // An account in the original currency pays that amount, and another one at the rate of the day.
+        selectedCurrency = currency.originalCurrency == account?.currency
+            ? null
+            : TransactionCurrency.atRate(
+                originalAmount: currency.originalAmount,
+                originalCurrency: currency.originalCurrency,
+                rate: accountRateOn(selectedDate,
+                        currency: currency.originalCurrency,
+                        accountCurrency: account?.currency ?? "") ??
+                    0,
+                decimals: account?.decimals ?? 2,
+              );
+        selectedCurrencyDay = dayOf(selectedDate);
+      }
       // A fixed rate is per unit of the account's currency, so another currency drops it.
       if (currencyChanged) {
         selectedExchangeRate = null;
@@ -601,8 +696,25 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         (unusual == UnusualDate.future && !scheduled);
   }
 
+  // Cashcaval: asks for the rate, or for what the account was charged, when no rate is known. Returns whether the
+  // payment has both amounts.
+  Future<bool> askForMissingRate() async {
+    if (selectedCurrency?.needsRate != true) return true;
+    TransactionCurrency? answered = await openPaymentRateSheet(
+      context,
+      currency: selectedCurrency!,
+      accountCurrency: getSelectedWallet(listen: false)?.currency ?? "",
+      date: selectedDate,
+      income: selectedIncome,
+    );
+    if (answered == null || !mounted) return false;
+    setState(() => selectedCurrency = answered);
+    return !answered.needsRate;
+  }
+
   Future<bool> addTransactionLocked() async {
     if (!await confirmLinkDate()) return false;
+    if (!await askForMissingRate()) return false;
     if (appStateSettings["canShowTransactionActionButtonTip"] == true &&
         selectedType != null) {
       await openBottomSheet(
@@ -1161,6 +1273,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   }
 
   Transaction createTransaction({bool removeShared = false}) {
+    followDateWithCurrency();
     bool? createdAnotherFutureTransaction = widget.transaction != null
         ? widget.transaction!.createdAnotherFutureTransaction
         : null;
@@ -1247,7 +1360,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       linkType: linkAllowed && selectedLinkTargetPk != null ? selectedLinkType : null,
     );
 
-    return createdTransaction;
+    TransactionCurrency? currency = selectedCurrency;
+    if (currency == null) return createdTransaction;
+    return withTransactionCurrency(createdTransaction,
+        selectedIncome || currency.originalAmount == 0 ? currency : currency.negated);
   }
 
   Transaction? transactionInitial;
@@ -1309,6 +1425,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       selectedExchangeRateCurrency = widget.transaction!.exchangeRateCurrency;
       selectedExchangeRateOrigin = widget.transaction!.exchangeRateOrigin;
       selectedAmount = widget.transaction!.amount.abs();
+      showCurrencyOf(widget.transaction!);
       selectedType = widget.transaction!.type;
       selectedPeriodLength = widget.transaction!.periodLength ?? 1;
       selectedRecurrenceEnum =
@@ -1407,6 +1524,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     if (widget.selectedNotes != null) {
       setSelectedNoteController(widget.selectedNotes ?? "");
     }
+    if (widget.selectedOriginalCurrency != null) {
+      setSelectedOriginalCurrency(widget.selectedOriginalCurrency);
+      if (widget.selectedAccountAmount != null) {
+        selectedCurrency =
+            selectedCurrency?.withAccountAmount(widget.selectedAccountAmount!);
+      }
+    }
     if (widget.templateTransaction != null) {
       fillFromTemplate(widget.templateTransaction!);
     }
@@ -1447,6 +1571,28 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     super.dispose();
   }
 
+  // Cashcaval: shows what a transaction paid in another currency, as it is stored, or, on a copy, at the rate of the
+  // selected day.
+  void showCurrencyOf(Transaction transaction, {bool copy = false}) {
+    TransactionWallet? account = Provider.of<AllWallets>(context, listen: false)
+        .indexedByPk[transaction.walletFk];
+    TransactionCurrency? currency =
+        currencyOfTransaction(transaction, decimals: account?.decimals ?? 2)?.unsigned;
+    if (currency == null) return;
+    if (copy) {
+      currency = currency.atDayRate(accountRateOn(selectedDate,
+              currency: currency.originalCurrency,
+              accountCurrency: account?.currency ?? "") ??
+          0);
+    }
+    selectedAmount = currency.originalAmount;
+    selectedCurrency = currency;
+    selectedCurrencyDay = dayOf(selectedDate);
+    selectedExchangeRate = null;
+    selectedExchangeRateCurrency = null;
+    selectedExchangeRateOrigin = null;
+  }
+
   // Fills the fields from a transaction to copy, the way edit mode does, and
   // keeps the date and key of a new transaction. The categories and budget
   // load afterwards; the initial snapshot is retaken then, so leaving without
@@ -1458,7 +1604,10 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     bool walletExists = Provider.of<AllWallets>(context, listen: false)
             .indexedByPk[template.walletFk] !=
         null;
-    if (walletExists) selectedWalletPk = template.walletFk;
+    if (walletExists) {
+      selectedWalletPk = template.walletFk;
+      showCurrencyOf(template, copy: true);
+    }
     selectedPayer = template.transactionOwnerEmail;
     selectedBudgetPk = template.sharedReferenceBudgetPk;
     selectedObjectivePk = template.objectiveFk;
@@ -1780,6 +1929,15 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           onlyShowCurrencyIcon: true,
           amountPassed: (selectedAmount ?? "0").toString(),
           setSelectedAmount: setSelectedAmount,
+          originalCurrency: selectedCurrency?.originalCurrency,
+          onCurrencySelected: setSelectedOriginalCurrency,
+          accountAmountText: () => selectedCurrency == null
+              ? null
+              : accountAmountLine(
+                  Provider.of<AllWallets>(context, listen: false),
+                  selectedCurrency!,
+                  getSelectedWallet(listen: false)?.currency,
+                ),
           next: next ??
               () async {
                 popRoute(context);
@@ -1822,7 +1980,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       context,
       walletFrom: Provider.of<AllWallets>(context, listen: false)
           .indexedByPk[selectedWalletPk],
-      initialAmount: selectedAmount,
+      initialAmount: selectedCurrency?.accountAmount ?? selectedAmount,
       initialDate: selectedDate,
       initialTitle: selectedTitle,
       initialObjectiveLoanPk: selectedObjectiveLoanPk,
@@ -1858,6 +2016,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
   @override
   Widget build(BuildContext context) {
+    followDateWithCurrency();
     Color categoryColor = categoryHeaderColor(context, selectedCategory);
 
     Widget transactionTextInput = Column(
@@ -2756,14 +2915,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                         copyToClipboard(
                           convertToMoney(
                             Provider.of<AllWallets>(context, listen: false),
-                            currencyKey:
-                                Provider.of<AllWallets>(context, listen: false)
-                                    .indexedByPk[selectedWalletPk]
-                                    ?.currency,
+                            currencyKey: selectedCurrency?.originalCurrency ??
+                                getSelectedWallet(listen: false)?.currency,
                             selectedAmount ?? 0,
                             finalNumber: selectedAmount ?? 0,
-                            decimals:
-                                getSelectedWallet(listen: false)?.decimals,
+                            decimals: selectedCurrency != null
+                                ? 2
+                                : getSelectedWallet(listen: false)?.decimals,
                           ),
                         );
                       },
@@ -2796,17 +2954,22 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                               duration: Duration(milliseconds: 350),
                               child: Align(
                                 key: ValueKey(selectedWalletPk.toString() +
-                                    selectedAmount.toString()),
+                                    selectedAmount.toString() +
+                                    (selectedCurrency?.originalCurrency ?? "")),
                                 alignment: AlignmentDirectional.centerEnd,
                                 child: TextFont(
                                   textAlign: TextAlign.end,
                                   text: convertToMoney(
                                     Provider.of<AllWallets>(context),
                                     selectedAmount ?? 0,
-                                    decimals: getSelectedWallet(listen: true)
-                                        ?.decimals,
-                                    currencyKey: getSelectedWallet(listen: true)
-                                        ?.currency,
+                                    decimals: selectedCurrency != null
+                                        ? 2
+                                        : getSelectedWallet(listen: true)
+                                            ?.decimals,
+                                    currencyKey: selectedCurrency
+                                            ?.originalCurrency ??
+                                        getSelectedWallet(listen: true)
+                                            ?.currency,
                                   ),
                                   fontSize: 32,
                                   fontWeight: FontWeight.bold,
@@ -2815,6 +2978,28 @@ class _AddTransactionPageState extends State<AddTransactionPage>
                                 ),
                               ),
                             ),
+                            if (selectedCurrency != null)
+                              AnimatedSwitcher(
+                                duration: Duration(milliseconds: 350),
+                                child: Align(
+                                  key: ValueKey("account-amount"),
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: TextFont(
+                                    textAlign: TextAlign.end,
+                                    text: accountAmountLine(
+                                          Provider.of<AllWallets>(context),
+                                          selectedCurrency!,
+                                          getSelectedWallet(listen: true)
+                                              ?.currency,
+                                        ) ??
+                                        "",
+                                    fontSize: 18,
+                                    maxLines: 1,
+                                    autoSizeText: true,
+                                  ),
+                                ),
+                              )
+                            else
                             Provider.of<AllWallets>(context).activeWith(selectedWalletPk).length <= 1 ||
                                     selectedWalletPk ==
                                         appStateSettings["selectedWalletPk"] ||
@@ -2878,10 +3063,22 @@ class _AddTransactionPageState extends State<AddTransactionPage>
               selectedSubCategoryPk: selectedSubCategory?.categoryPk,
               padding: const EdgeInsetsDirectional.only(bottom: 6),
             ),
-          TransactionRateLine(
-            transaction: createTransaction(),
-            onChanged: setSelectedExchangeRate,
-          ),
+          if (selectedCurrency != null)
+            PaymentRateLine(
+              currency: selectedCurrency!,
+              accountCurrency: getSelectedWallet(listen: true)?.currency ?? "",
+              date: selectedDate,
+              income: selectedIncome,
+              onChanged: (currency) => setState(() {
+                selectedCurrency = currency;
+                selectedCurrencyDay = dayOf(selectedDate);
+              }),
+            )
+          else
+            TransactionRateLine(
+              transaction: createTransaction(),
+              onChanged: setSelectedExchangeRate,
+            ),
         ],
       ),
     );

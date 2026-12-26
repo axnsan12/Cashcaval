@@ -21,6 +21,7 @@ import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/struct/tagsFromNotes.dart' show markNotesReadPending;
 import 'package:budget/struct/textSearch.dart' show foldForSearch;
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/transactionSort.dart';
 import 'package:budget/widgets/periodCyclePicker.dart';
 import 'package:budget/widgets/walletEntry.dart';
@@ -6218,6 +6219,19 @@ class FinanceDatabase extends _$FinanceDatabase {
     for (Transaction transaction in transactionsForMove) {
       String fromCurrency =
           allWallets.indexedByPk[transaction.walletFk]?.currency ?? "usd";
+      // Cashcaval: a payment in another currency keeps what was paid, at the rate of its day.
+      Transaction? payment = transaction.originalAmount == null || fromCurrency == toCurrency
+          ? null
+          : movedToAccountCurrency(transaction,
+              accountCurrency: toCurrency,
+              decimals: allWallets.indexedByPk[toWalletPk]?.decimals ?? 2);
+      if (payment != null) {
+        allTransactionsToUpdate.add(payment.copyWith(
+          dateTimeModified: Value(DateTime.now()),
+          walletFk: toWalletPk,
+        ));
+        continue;
+      }
       Transaction moved = transaction.copyWith(
         amount: (amountRatioFromToCurrency(fromCurrency, toCurrency) ?? 1) *
             transaction.amount,
@@ -6230,6 +6244,9 @@ class FinanceDatabase extends _$FinanceDatabase {
           exchangeRate: Value(null),
           exchangeRateCurrency: Value(null),
           exchangeRateOrigin: Value(null),
+          originalAmount: Value(null),
+          originalCurrency: Value(null),
+          amountSource: Value(null),
         );
       }
       allTransactionsToUpdate.add(moved);
@@ -6262,14 +6279,21 @@ class FinanceDatabase extends _$FinanceDatabase {
       List<Transaction> transactionsToUpdate, DateTime dateCreated,
       {bool keepTime = false}) async {
     List<Transaction> allTransactionsToUpdate = [];
+    Map<String, TransactionWallet> accounts = {
+      for (TransactionWallet w in await getAllWallets()) w.walletPk: w,
+    };
     int secondOffset = 0;
     // Apply second offset so transactions don't switch when they are edited and have exact same date
     for (Transaction transaction in transactionsToUpdate) {
-      allTransactionsToUpdate.add(transaction.copyWith(
-        dateCreated: keepTime
-            ? onDayKeepingTime(transaction.dateCreated, dateCreated)
-            : dateCreated.add(Duration(seconds: secondOffset)),
-        dateTimeModified: Value(DateTime.now()),
+      allTransactionsToUpdate.add(atRateOfItsDay(
+        transaction.copyWith(
+          dateCreated: keepTime
+              ? onDayKeepingTime(transaction.dateCreated, dateCreated)
+              : dateCreated.add(Duration(seconds: secondOffset)),
+          dateTimeModified: Value(DateTime.now()),
+        ),
+        account: accounts[transaction.walletFk],
+        copied: false,
       ));
       secondOffset++;
     }
@@ -7090,11 +7114,13 @@ class FinanceDatabase extends _$FinanceDatabase {
           ..addColumns([transactionToPersonLinks.transactionPk])
           ..where(transactionToPersonLinks.personPk.isIn(searchFilters.personPks)));
 
+    // Cashcaval: what was paid in another currency counts as well as what the account paid.
+    Expression<bool> inAmountRange(Expression<double> amount) =>
+        amount.isBiggerOrEqualValue(searchFilters.amountRange?.start ?? 0) &
+        amount.isSmallerOrEqualValue(searchFilters.amountRange?.end ?? 0);
     Expression<bool> isInAmountRange = searchFilters.amountRange != null
-        ? tbl.amount
-                .isBiggerOrEqualValue(searchFilters.amountRange?.start ?? 0) &
-            tbl.amount
-                .isSmallerOrEqualValue(searchFilters.amountRange?.end ?? 0)
+        ? inAmountRange(tbl.amount) |
+            (tbl.originalAmount.isNotNull() & inAmountRange(tbl.originalAmount))
         : Constant(true);
 
     Expression<bool> isInDateTimeRange = onlyShowBasedOnTimeRange(
@@ -9140,8 +9166,8 @@ class FinanceDatabase extends _$FinanceDatabase {
       double newAmount =
           transaction.amount.abs() * (transaction.income ? 1 : -1);
       if (transaction.amount != newAmount)
-        transactionsToUpdate.add(transaction.copyWith(
-            amount: newAmount, dateTimeModified: Value(DateTime.now())));
+        transactionsToUpdate.add(withIncome(transaction, transaction.income)
+            .copyWith(dateTimeModified: Value(DateTime.now())));
     }
     await updateBatchTransactionsOnly(transactionsToUpdate);
     return transactionsToUpdate.length;

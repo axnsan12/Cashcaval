@@ -20,12 +20,16 @@ import 'package:budget/pages/walletDetailsPage.dart';
 import 'package:budget/struct/appLinkRoutes.dart';
 import 'package:budget/struct/automationReceiver.dart';
 import 'package:budget/struct/balanceTransfer.dart';
+import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/exchangeRateHistory.dart' show fetchMissingRatesOn, loadDatedRates;
 import 'package:budget/struct/external/notificationDiagnostics.dart';
 import 'package:budget/struct/external/notificationSource.dart';
 import 'package:budget/struct/homeScreenWidgets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/throttler.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/struct/webBasePath.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
@@ -654,15 +658,88 @@ Future<Objective?> resolveLinkGoal({String? name, String? goalPk}) async {
   );
 }
 
+/// Whether a link's currency is one that Cashcaval has, or the user added.
+bool isKnownLinkCurrency(String currency) =>
+    currenciesJSON.containsKey(currency) ||
+    (appStateSettings["customCurrencies"] as List? ?? const []).contains(currency);
+
+/// Returns whether a link's currency can be used, and says so when it can't.
+bool _checkLinkCurrency(LinkTransactionFields fields) {
+  String? currency = fields.currency;
+  if (currency == null || isKnownLinkCurrency(currency)) return true;
+  _showNotFound("currency-not-found".tr(), currency.toUpperCase());
+  return false;
+}
+
+/// Returns the transaction of a link with a `currency`: its amount is what was
+/// paid, and the account's is `accountAmount`, or follows from the rate of the
+/// day. Returns null when no rate is known.
+Future<Transaction?> withLinkCurrency(
+  Transaction transaction,
+  LinkTransactionFields fields,
+) async {
+  TransactionWallet? account =
+      await database.getWalletInstanceOrNull(transaction.walletFk);
+  String? currency = fields.currency;
+  String? accountCurrency = account?.currency;
+  if (currency == null || accountCurrency == null || currency == accountCurrency) {
+    return transaction;
+  }
+  if (fields.accountAmount != null) {
+    return withTransactionCurrency(
+      transaction,
+      TransactionCurrency.withAmounts(
+        originalAmount: transaction.amount,
+        originalCurrency: currency,
+        accountAmount: roundAmount(fields.accountAmount!, account!.decimals),
+        source: AccountAmountSource.userAmount,
+        decimals: account.decimals,
+      ),
+    );
+  }
+  try {
+    if (await fetchMissingRatesOn(
+        database, transaction.dateCreated, {currency, accountCurrency})) {
+      currentDatedRates = await loadDatedRates(database);
+    }
+  } catch (e) {
+    print("Error downloading the rate of a link's day: " + e.toString());
+  }
+  double? rate = accountRateOn(transaction.dateCreated,
+      currency: currency, accountCurrency: accountCurrency);
+  if (rate == null) return null;
+  return withTransactionCurrency(
+    transaction,
+    TransactionCurrency.atRate(
+      originalAmount: transaction.amount,
+      originalCurrency: currency,
+      rate: rate,
+      decimals: account!.decimals,
+    ),
+  );
+}
+
 /// Inserts a resolved transaction, remembers its title with its category, and
-/// returns the inserted row.
+/// returns the inserted row. Returns null, with a message, when its currency
+/// has no known rate.
 Future<Transaction?> saveLinkTransaction(
   ResolvedLinkTransaction resolved,
 ) async {
-  final int? rowId = await database.createOrUpdateTransaction(
+  Transaction? transaction = await withLinkCurrency(
     resolved.toTransaction(
       defaultWalletPk: appStateSettings["selectedWalletPk"] ?? "0",
     ),
+    resolved.fields,
+  );
+  if (transaction == null) {
+    _showNotFound(
+      "payment-no-rate".tr(args: [resolved.fields.currency!.toUpperCase()]),
+      null,
+    );
+    return null;
+  }
+  final int? rowId = await database.createOrUpdateTransaction(
+    transaction,
     insert: true,
   );
   String title = resolved.fields.title ?? "";
@@ -674,7 +751,7 @@ Future<Transaction?> saveLinkTransaction(
 }
 
 // Supported parameters, in lower case (links may use any case): amount
-// (positive is income), title or name, note or notes, date or dateCreated,
+// (positive is income), currency and accountAmount, title or name, note or notes, date or dateCreated,
 // category, categoryPk, subcategory, subcategoryPk (none or - for no
 // subcategory), FallbackCategory, account, wallet, walletPk, budget, budgetPk,
 // goal, goalPk, categoryPolarity, JSON (a list of transactions) and
@@ -699,6 +776,7 @@ Future<(AppLinkOutcome, Transaction?)> _addTransactionNow(
   required bool interactive,
   Function(dynamic)? onDebug,
 }) async {
+  if (!_checkLinkCurrency(fields)) return (AppLinkOutcome.failed, null);
   ResolvedLinkTransaction resolved = await resolveLinkTransaction(fields);
   return _saveWithCategory(
     context,
@@ -765,6 +843,9 @@ Future<AppLinkOutcome> _addJsonTransactions(
     for (Map<String, String> entry in entries)
       await resolveLinkTransaction(LinkTransactionFields.fromParams(entry)),
   ];
+  if (!resolved.every((item) => _checkLinkCurrency(item.fields))) {
+    return AppLinkOutcome.failed;
+  }
   if (!interactive && resolved.any((item) => !item.hasCategory)) {
     return AppLinkOutcome.deferred;
   }
@@ -813,7 +894,8 @@ Future<MainAndSubcategory> _pickCategoryForLink(
                 convertToMoney(
                   allWallets,
                   fields.amount ?? 0,
-                  currencyKey: allWallets.indexedByPk[walletPk]?.currency,
+                  currencyKey: fields.currency ??
+                      allWallets.indexedByPk[walletPk]?.currency,
                 ),
                 if (fields.date != null) getWordedDate(fields.date!),
                 if (title != "") title,
@@ -839,6 +921,7 @@ Future<void> _openAddTransactionPage(
   BuildContext context,
   LinkTransactionFields fields,
 ) async {
+  if (!_checkLinkCurrency(fields)) return;
   ResolvedLinkTransaction resolved = await resolveLinkTransaction(fields);
   // Add a delay so the keyboard can focus
   await Future.delayed(Duration(milliseconds: 50), () async {
@@ -848,6 +931,8 @@ Future<void> _openAddTransactionPage(
       AddTransactionPage(
         routesToPopAfterDelete: RoutesToPopAfterDelete.None,
         selectedAmount: fields.amount,
+        selectedOriginalCurrency: fields.currency,
+        selectedAccountAmount: fields.accountAmount,
         useCategorySelectedIncome: fields.categoryPolarity,
         selectedCategory: resolved.category.main,
         selectedSubCategory: resolved.category.sub,

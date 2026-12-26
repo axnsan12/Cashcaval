@@ -10,6 +10,7 @@ import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/listenableSelector.dart';
 import 'package:budget/struct/settings.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
@@ -1319,7 +1320,7 @@ Future<Transaction?> duplicateTransaction(
     transaction = transaction.copyWith(dateCreated: DateTime.now());
   }
   if (customAmount != null) {
-    transaction = transaction.copyWith(amount: customAmount);
+    transaction = withoutTransactionCurrency(transaction, amount: customAmount);
   }
   // Add one second so when transactions sorted, they don't change positions when updated
   // Since the transaction list is sorted by date created
@@ -1330,6 +1331,9 @@ Future<Transaction?> duplicateTransaction(
     linkedTransactionFk: Value(null),
     linkType: Value(null),
   );
+  transaction = atRateOfItsDay(transaction,
+      account: await database.getWalletInstanceOrNull(transaction.walletFk),
+      copied: true);
   int? rowId = await database.createOrUpdateTransaction(
     transaction,
     insert: true,
@@ -1410,17 +1414,25 @@ Future<List<String>> duplicateMultipleTransactions(
   }
   if (customAmount != null) {
     transactions = transactions
-        .map((transaction) => transaction.copyWith(amount: customAmount))
+        .map((transaction) =>
+            withoutTransactionCurrency(transaction, amount: customAmount))
         .toList();
   }
 
+  Map<String, TransactionWallet> accounts = {
+    for (TransactionWallet w in await database.getAllWallets()) w.walletPk: w,
+  };
   // Add one second so when transactions sorted, they don't change positions when updated
   // Since the transaction list is sorted by date created
   transactions = transactions
-      .map((transaction) => transaction.copyWith(
-            dateCreated: transaction.dateCreated.add(Duration(seconds: 1)),
-            dateTimeModified: Value(DateTime.now()),
-            transactionPk: null,
+      .map((transaction) => atRateOfItsDay(
+            transaction.copyWith(
+              dateCreated: transaction.dateCreated.add(Duration(seconds: 1)),
+              dateTimeModified: Value(DateTime.now()),
+              transactionPk: null,
+            ),
+            account: accounts[transaction.walletFk],
+            copied: true,
           ))
       .toList();
 
