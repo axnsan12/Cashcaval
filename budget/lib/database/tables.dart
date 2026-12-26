@@ -37,6 +37,7 @@ import 'package:budget/struct/external/slateKeys.dart' show firstSlatePrefix;
 import 'package:flutter/foundation.dart';
 import 'schema_versions.dart';
 import 'package:budget/database/datedRatesSql.dart';
+import 'package:budget/database/transferLinks.dart';
 import 'package:flutter/material.dart' show DateTimeRange;
 import 'package:budget/pages/activityPage.dart';
 
@@ -44,7 +45,7 @@ import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 1012;
+int schemaVersionGlobal = 1013;
 
 // Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
 // is linked to: on that transaction's date and side ("Count with the Purchase").
@@ -1741,6 +1742,15 @@ class FinanceDatabase extends _$FinanceDatabase {
             from1011To1012: (m, schema) async {
               await _addColumnOnce(m, schema.rowVersions, schema.rowVersions.writtenAt);
               await _addColumnOnce(m, schema.rowVersions, schema.rowVersions.replacedAt);
+            },
+            // The links between the two sides of transfers. The app pairs rows by their link alone, so transfers from
+            // before the link get one here, by their time. No table changes. In a file from another device the step
+            // only adds links: that device can lack a row that is there for the others.
+            from1012To1013: (m, schema) async {
+              if (isMainDatabase) {
+                await repairTransferLinks(this, upgrading: true);
+              }
+              await linkTransfersByTime(this, upgrading: true);
             },
           ),
         );

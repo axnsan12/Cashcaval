@@ -583,6 +583,72 @@ void main() {
     await db.close();
   });
 
+  test('a file from before the links of old transfers gets them once', () async {
+    Directory folder = Directory.systemTemp.createTempSync('cashcaval-migration');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    DateTime modified = DateTime(2025, 6, 2);
+    File file = await databaseWithTransfers('${folder.path}/old.sqlite', modified: modified, rows: [
+      // An old transfer, and one with a link.
+      ("old-out", -900, "card", 0, null),
+      ("old-in", 900, "cash", 1, null),
+      ("new-out", -20, "card", 60, "new-in"),
+      ("new-in", 20, "cash", 61, null),
+      // A copy of its outgoing side in the same minute.
+      ("copy", -20, "card", 60, null),
+      // An old transfer of which one side was edited to another amount.
+      ("fee-out", -100.51, "card", 120, null),
+      ("fee-in", 100, "cash", 121, null),
+      // Two rows that name the same one.
+      ("wrong", -40, "trip", 180, "both"),
+      ("right", -70, "trip", 180, "both"),
+      ("both", 70, "cash", 181, null),
+      // A row that names a missing one.
+      ("lone", 12.5, "cash", 240, "gone"),
+    ]);
+    // An upgrade that is cut off after its last step starts over.
+    for (int run = 0; run < 2; run++) {
+      FinanceDatabase db =
+          FinanceDatabase(throwawayDatabase(file), isMainDatabase: true);
+      List<Transaction> rows = await db.select(db.transactions).get();
+      expect({
+        for (Transaction t in rows)
+          if (t.pairedTransactionFk != null) t.transactionPk: t.pairedTransactionFk,
+      }, {"old-out": "old-in", "new-out": "new-in", "right": "both"}, reason: "run $run");
+      expect(rows.map((t) => t.dateTimeModified).toSet(), {modified});
+      // A changed row has the next version, as a cleanup gives it, so another device takes it over the row without
+      // the change.
+      Map<String, RowVersion> versions = (await readRowVersions(db))["transactions"]!;
+      int before = modified.millisecondsSinceEpoch;
+      expect({
+        for (MapEntry<String, RowVersion> version in versions.entries)
+          if (version.value.changedAt != before || version.value.origin != "older")
+            version.key: (version.value.changedAt - before, version.value.origin),
+      }, {for (String pk in ["old-out", "wrong", "lone"]) pk: (1, "")}, reason: "run $run");
+      await db.close();
+      Database raw = sqlite3.open(file.path);
+      raw.execute('PRAGMA user_version = 1012');
+      raw.close();
+    }
+  });
+
+  test('a file from another device gets links for old transfers and keeps the ones it has', () async {
+    Directory folder = Directory.systemTemp.createTempSync('cashcaval-migration');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    File file = await databaseWithTransfers('${folder.path}/shared.sqlite',
+        modified: DateTime(2025, 6, 2),
+        rows: [
+          ("old-out", -900, "card", 0, null),
+          ("old-in", 900, "cash", 1, null),
+          ("lone", 12.5, "cash", 240, "not-here"),
+        ]);
+    FinanceDatabase db = FinanceDatabase(throwawayDatabase(file), isMainDatabase: false);
+    expect({
+      for (Transaction t in await db.select(db.transactions).get())
+        if (t.pairedTransactionFk != null) t.transactionPk: t.pairedTransactionFk,
+    }, {"old-out": "old-in", "lone": "not-here"});
+    await db.close();
+  });
+
   test('recreates indexes that an imported file lacks', () async {
     final schema = await verifier.schemaAt(schemaVersionGlobal);
     for (final row in schema.rawDatabase

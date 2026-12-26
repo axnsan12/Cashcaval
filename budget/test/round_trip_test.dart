@@ -265,6 +265,39 @@ void main() {
     expect((before['tags'] as List), hasLength(2));
   });
 
+  test('a transfer of an old Cashew backup gets its link, and Export to Cashew keeps it', () async {
+    File file = File('${folder.path}/transfer.sqlite')
+      ..writeAsBytesSync(await cashewV49Backup(folder));
+    Database cashew = sqlite3.open(file.path);
+    cashew.execute("UPDATE wallets SET currency = 'usd' WHERE wallet_pk = '0'");
+    int date = DateTime(2023, 5, 6, 7, 8, 30).millisecondsSinceEpoch ~/ 1000;
+    for ((String, double, String, int) side in [
+      ("out", -250, "0", date),
+      ("in", 1240, "w2", date + 1),
+    ]) {
+      cashew.execute(
+        "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, wallet_fk, income, paid, "
+        "date_created) VALUES (?, 'Savings', ?, 'Transferred Balance: Cash to Old card', '0', ?, ?, 1, ?)",
+        [side.$1, side.$2, side.$3, side.$2 > 0 ? 1 : 0, side.$4],
+      );
+    }
+    cashew.close();
+    Uint8List exported =
+        await roundTripThroughCashcaval(file.readAsBytesSync(), folder);
+    Database after =
+        sqlite3.open((File('${folder.path}/after.sqlite')..writeAsBytesSync(exported)).path);
+    expect([
+      for (Row row in after.select(
+          "SELECT transaction_pk, paired_transaction_fk, date_created FROM transactions "
+          "WHERE name = 'Savings' ORDER BY date_created"))
+        (row[0], row[1], row[2]),
+    ], [
+      ("out", "in", date),
+      ("in", null, date + 1),
+    ]);
+    after.close();
+  });
+
   // Runs the same round trip on real backups named in CASHCAVAL_ROUND_TRIP_FILES (separated by ';'). It
   // compares rows without printing them, so personal backups can be checked locally.
   String? files = Platform.environment['CASHCAVAL_ROUND_TRIP_FILES'];
@@ -279,6 +312,21 @@ void main() {
       Uint8List exported = await roundTripThroughCashcaval(backup, folder);
       Map<String, Object?> before = contents(backup, folder, 'before');
       Map<String, Object?> after = contents(exported, folder, 'after');
+      // The import links old transfers. That is no difference here.
+      Set<Object?> unlinked = {
+        for (String row in before['transactions'] as List)
+          if ((jsonDecode(row) as Map)['paired_transaction_fk'] == null)
+            (jsonDecode(row) as Map)['transaction_pk'],
+      };
+      after['transactions'] = [
+        for (String row in after['transactions'] as List)
+          jsonEncode((jsonDecode(row) as Map).map((column, value) => MapEntry(
+              column,
+              column == 'paired_transaction_fk' &&
+                      unlinked.contains((jsonDecode(row) as Map)['transaction_pk'])
+                  ? null
+                  : value))),
+      ]..sort();
       for (String key in before.keys) {
         expect(after[key] == null ? null : jsonEncode(after[key]),
             jsonEncode(before[key]),

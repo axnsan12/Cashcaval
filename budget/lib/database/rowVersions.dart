@@ -219,6 +219,17 @@ Future<void> seedRowVersions(DatabaseConnectionUser db, Set<String> existing) as
   }
 }
 
+// Raises the version of a row that an upgrade step changes, as part of `batch`. The triggers don't run during an
+// upgrade, so this does what they do for a cleanup: the version goes one millisecond up and has no origin. A change
+// that the user made on another device still wins, and two devices whose steps come to different values settle on one
+// of them. Call it only for a row that really changes, because an upgrade that was cut off runs its steps again.
+void raiseRowVersion(Batch batch, String table, String pk) => batch.customStatement(
+      "UPDATE row_versions SET changed_at = changed_at + 1, origin = '', unsent = 1, "
+      "replaced_at = CASE WHEN written_at IS NULL THEN changed_at ELSE replaced_at END "
+      "WHERE synced_table = ? AND row_pk = ? AND deleted = 0",
+      [table, pk],
+    );
+
 // Forgets every deletion. A row that another device still has comes back with the next sync.
 Future<void> forgetDeletions(DatabaseConnectionUser db) =>
     db.customStatement("DELETE FROM row_versions WHERE deleted = 1");

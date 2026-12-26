@@ -157,7 +157,7 @@ from a Cashew v49 export). Columns marked **(v47–48)** are not in source 5.4.3
 | Column | Type | Meaning |
 |---|---|---|
 | `transaction_pk` | TEXT PK | UUID |
-| `paired_transaction_fk` | TEXT? FK→transactions | The other half of a transfer |
+| `paired_transaction_fk` | TEXT? FK→transactions | The other half of a transfer. One of the two rows holds it (§2.6) |
 | `name` | TEXT | Title, ≤250 |
 | `amount` | REAL | Signed (expense < 0) |
 | `note` | TEXT | ≤500. Attachment links are appended here |
@@ -303,6 +303,7 @@ version migrates from the one before; a Cashew file migrates through v47–v49 f
 | 1010 | Row versions: table `row_versions`, the version of each synced row and of each deletion. Existing rows and delete logs start with their modification time. Temporary triggers write it from then on (`database/rowVersions.dart`). See [features/storage.md §5.1](features/storage.md#51-row-versions) |
 | 1011 | Budgets that keep their past periods: table `budget_spans`, the values that a budget has in its periods before a day. It starts empty. The `budgets` row and `category_budget_limits` hold the values of the last periods. See [features/budget-history.md §7](features/budget-history.md#7-data-model-and-calculations) |
 | 1012 | Correction of a wrong clock: columns `written_at` and `replaced_at` on `row_versions`. Both are null for every existing version. See [features/storage.md §5.6](features/storage.md#56-a-wrong-clock) |
+| 1013 | Links for old transfers: the upgrade fills `paired_transaction_fk` of the transfers without one and repairs the links that break the rules (§2.6). No table changes |
 
 **The key "-1".** The add page gives a transaction this key until it is saved, and no stored row may have
 it. Cashcaval up to 7.1.0 could store one item of a new refund receipt there. `rekeyPlaceholderTransaction`
@@ -323,6 +324,52 @@ skips a column that exists, and `createTable` a table.
 version below 1000 is a Cashew file, accepted up to v49 (`newestCashewSchemaVersion`); a version from
 1000 is a Cashcaval file, accepted up to the app's own version. A newer file is refused with a message
 for the user.
+
+### 2.6 The two sides of a transfer
+
+A transfer is two Balance Corrections (category "0") in two accounts, in opposite directions. One of them names
+the other in `paired_transaction_fk`, and only that link makes a pair. The functions are in
+`database/transferLinks.dart`.
+
+**One to one.** A row is in one pair at most, as the row that names or as the one that is named.
+
+- A row that gets another category has no link, and neither has the row that named it. The same holds when one
+  side is deleted. A side that is restored from the activity log gets its partner back, unless that one has
+  another partner by then.
+- While three rows share a link, none of them has another side, so "Update Both", "Delete Both" and paying
+  change one row only.
+- `repairTransferLinks` runs after a sync merge, after a restored backup and in the upgrade to 1013. It clears
+  links that name a missing row or a row of another category. Of several links that share a row, it keeps the
+  one of a receipt's item, then one whose amounts fit, then the one of the older row, by `date_created` and by
+  key. A transfer item of a receipt keeps the key of a missing side, which the editor offers to replace.
+
+**Linking by time.** Old Cashew files hold transfers without a link, and so does a CSV file.
+`linkTransfersByTime` links them once. It runs in the upgrade to 1013, which a Cashew file, an older Cashcaval
+backup and the file of another device in a sync go through too. After a CSV import it runs for the rows of that
+import. Two rows become a pair when all of this holds:
+
+- neither is in a pair, belongs to a receipt or is the correction of a clean slate;
+- they are at most one second apart, in different accounts and opposite directions;
+- they have the same type and payment state;
+- their amounts are opposite in one currency, or they have the same note;
+- neither has another candidate.
+
+A transfer writes one note on both sides ("Transferred Balance", then "Card → Cash"), and a correction names its own
+account there. So the note joins a transfer between two currencies, whose amounts say nothing, and one of which a
+side was edited to another amount. An account without a currency counts as having the other one's. Transfers of one
+minute between the same accounts share their note, so rows with both signs find each other first.
+
+The outgoing row names the incoming one. Everything else stays without a link, such as two corrections in the same
+minute, or an old transfer of which one side got another amount and another note.
+
+**Times.** Saving a Balance Correction moves it to second :30 when it is negative and :31 when it is positive.
+This keeps the outgoing side first in lists, and Cashew pairs rows by time when they have no link.
+
+**Sync.** These functions leave `date_time_modified` alone, because every device makes the same changes by
+itself. The row's version goes up by one millisecond, so a change that the user made on another device wins over
+them. The upgrade raises the versions itself (`raiseRowVersion`), because the triggers don't run during an upgrade.
+Two devices whose rows differ can come to different links, and the next sync settles on one of them. The upgrade of
+a file from another device only adds links: that device can lack a row that is there for the others.
 
 ---
 

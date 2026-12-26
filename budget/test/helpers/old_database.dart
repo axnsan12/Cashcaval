@@ -112,6 +112,64 @@ Future<File> databaseBeforeCompositeCategories(
   return file;
 }
 
+// A balance correction of an old file: its key, amount, account, seconds after 2025-06-01 08:00:30, and the key of the
+// row that it names.
+typedef OldCorrection = (String pk, double amount, String wallet, int second, String? names);
+
+// Writes a database file of the last schema version before the links of old transfers to `path`, with the accounts
+// "card", "cash" and "trip" in one currency and `rows` in it, each last changed at `modified` by another device.
+Future<File> databaseWithTransfers(
+  String path, {
+  required List<OldCorrection> rows,
+  required DateTime modified,
+}) async {
+  const int version = 1012;
+  final schema = await SchemaVerifier(GeneratedHelper()).schemaAt(version);
+  int seconds(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
+  int old = seconds(DateTime(2025));
+  for (String wallet in ["card", "cash", "trip"]) {
+    schema.rawDatabase.execute(
+      "INSERT INTO wallets (wallet_pk, name, currency, date_created, date_time_modified, \"order\") "
+      "VALUES (?, ?, 'ron', ?, ?, 0)",
+      [wallet, wallet, old, old],
+    );
+  }
+  schema.rawDatabase.execute(
+    "INSERT INTO categories (category_pk, name, date_created, date_time_modified, \"order\") "
+    "VALUES ('0', 'Balance Correction', ?, ?, 0)",
+    [old, old],
+  );
+  for (OldCorrection row in rows) {
+    schema.rawDatabase.execute(
+      "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, wallet_fk, income, paid, "
+      "date_created, original_date_due, date_time_modified, paired_transaction_fk) "
+      "VALUES (?, ?, ?, '', '0', ?, ?, 1, ?, ?, ?, ?)",
+      [
+        row.$1,
+        row.$1,
+        row.$2,
+        row.$3,
+        row.$2 > 0 ? 1 : 0,
+        seconds(DateTime(2025, 6, 1, 8, 0, 30)) + row.$4,
+        old,
+        seconds(modified),
+        row.$5,
+      ],
+    );
+    schema.rawDatabase.execute(
+      "INSERT INTO row_versions (synced_table, row_pk, changed_at, origin, deleted, unsent) "
+      "VALUES ('transactions', ?, ?, 'older', 0, 0)",
+      [row.$1, modified.millisecondsSinceEpoch],
+    );
+  }
+  schema.rawDatabase.execute('PRAGMA user_version = $version');
+  File file = File(path);
+  if (file.existsSync()) file.deleteSync();
+  schema.rawDatabase.execute('VACUUM INTO ?', [path]);
+  schema.rawDatabase.close();
+  return file;
+}
+
 // Writes a database file of a schema version before budget spans to `path`, with the monthly budget "household",
 // named "Household", whose limit became `amount` at `modified`. From version 1010 on, the budget has a row version of
 // that very millisecond.
