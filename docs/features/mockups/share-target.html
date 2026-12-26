@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sharing files to Cashcaval mockups</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  .choice { display: flex; align-items: center; gap: 14px; border: 1.5px solid var(--outline); border-radius: 16px; padding: 14px 16px; }
+  .choice .ic { width: 24px; text-align: center; font-size: 19px; flex: none; }
+  .choice .t { font-size: 15px; font-weight: 600; }
+  .choice .d { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+  .choice.off { opacity: .45; }
+  .choice .chev { margin-left: auto; color: var(--text-3); }
+  .file { display: flex; align-items: center; gap: 12px; background: var(--surface); border-radius: 14px; padding: 10px 12px; }
+  .thumb { width: 44px; height: 56px; border-radius: 8px; background: #e9e6dc; color: #55524a; font-size: 6px; line-height: 1.35; padding: 5px 4px; box-sizing: border-box; flex: none; overflow: hidden; font-family: monospace; }
+  .doc { width: 44px; height: 44px; border-radius: 10px; background: #33394a; display: flex; align-items: center; justify-content: center; font-size: 20px; flex: none; }
+  .dot { width: 14px; height: 14px; border-radius: 7px; flex: none; }
+  .kv { display: flex; font-size: 13px; padding: 2px 0; } .kv .v { margin-left: auto; } .kv .mk { width: 22px; text-align: right; }
+  .link { color: var(--link); }
+  .field { border-radius: 12px; background: var(--surface); padding: 12px 14px; font-size: 14px; }
+  .rowline { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-top: 1px solid #343947; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1 class="gallery">Sharing files to Cashcaval</h1>
+<p class="gallery-note">The new screens of <code>docs/features/share-target.md</code>. Everything after them exists
+already: the Ask Gemini sheet, the receipt review, the statement preview and the add page. All names and amounts are
+invented.</p>
+
+<div class="row-of-phones">
+
+  <!-- SH-01 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="big-title" style="padding-top:18px">Home</div>
+      <div class="content">
+        <div class="card">Card<div class="bold" style="font-size:18px">1,284.60</div></div>
+        <div class="card">Review Queue<div class="small muted">3 to review in 1 account</div></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Shared Photo</div>
+        <div class="file"><div class="thumb">FRESHMART<br>MILK 6.40<br>BREAD 4.20<br>EGGS 9.80<br>TOTAL 20.40</div>
+          <div><div class="bold" style="font-size:14px">IMG_2041.jpg</div><div class="small muted">2.4 MB</div></div></div>
+        <div class="choice"><div class="ic">⌗</div><div><div class="t">Scan Receipt</div><div class="d">Fills in the items with Gemini</div></div><div class="chev">›</div></div>
+        <div class="choice"><div class="ic">📎</div><div><div class="t">New Transaction</div><div class="d">With the photo attached</div></div><div class="chev">›</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>SH-01 A shared photo.</b> Scan Receipt opens the Ask Gemini sheet with the photo, as after picking it
+    in Cashcaval. Without a key its second line reads "No Gemini key", and the Ask Gemini sheet offers to add one.
+    New Transaction opens SH-05. Several photos show side by side; with more than three, Scan Receipt is greyed and
+    says "Up to 3 photos".</div>
+  </div>
+
+  <!-- SH-02 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="big-title" style="padding-top:18px">Home</div>
+      <div class="content">
+        <div class="card">Card<div class="bold" style="font-size:18px">1,284.60</div></div>
+        <div class="card">Review Queue<div class="small muted">3 to review in 1 account</div></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Shared File</div>
+        <div class="file"><div class="doc">📄</div>
+          <div><div class="bold" style="font-size:14px">document-88213.pdf</div><div class="small muted">184 KB · 2 pages</div></div></div>
+        <div class="choice"><div class="ic">▤</div><div><div class="t">Import Statement</div><div class="d">Into an external account</div></div><div class="chev">›</div></div>
+        <div class="choice"><div class="ic">⌗</div><div><div class="t">Scan Receipt</div><div class="d">Fills in the items with Gemini</div></div><div class="chev">›</div></div>
+        <div class="choice"><div class="ic">📎</div><div><div class="t">New Transaction</div><div class="d">With the file attached</div></div><div class="chev">›</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>SH-02 A PDF that no format reads.</b> A statement whose format Cashcaval knows, and one with a
+    password, skip this sheet. So do CSV and XLSX files.</div>
+  </div>
+
+  <!-- SH-03 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="big-title" style="padding-top:18px">Home</div>
+      <div class="content">
+        <div class="card">Card<div class="bold" style="font-size:18px">1,284.60</div></div>
+      </div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="sheet-title">Import Statement</div>
+        <div class="sheet-sub">meridian-statement-nov.pdf</div>
+        <div class="choice"><div class="dot" style="background:#7fb3ff"></div><div><div class="t">Meridian Card</div><div class="d">Same format · last statement Nov 5</div></div><div class="chev">›</div></div>
+        <div class="choice"><div class="dot" style="background:#f0b35c"></div><div><div class="t">Meridian Gold</div><div class="d">Same format · last statement Oct 28</div></div><div class="chev">›</div></div>
+        <div class="choice"><div class="dot" style="background:#62ca77"></div><div><div class="t">Northbank Current</div><div class="d">No statements yet</div></div><div class="chev">›</div></div>
+        <div class="choice" style="border-style:dashed"><div class="ic">＋</div><div class="t">Link External Account</div></div>
+      </div>
+    </div>
+    <div class="caption"><b>SH-03 Which account.</b> Shows only when the file doesn't point to one account: at an account's
+    first statement, or when two accounts have statements in the same format. Accounts with that format come first.
+    Without an external account, only the last row is there; linking one goes on with the same file.</div>
+  </div>
+
+  <!-- SH-04 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Statement 2 of 3</div></div>
+      <div class="content" style="gap:8px">
+        <div class="choice" style="border-color:var(--accent)"><div class="dot" style="background:#7fb3ff"></div><div><div class="t">Meridian Card</div><div class="d">Account</div></div><div class="chev link" style="font-size:13px">Change</div></div>
+        <div class="card"><div class="bold">Oct 6 – Nov 5, 2026</div><div class="small muted">meridian-statement-nov.pdf</div></div>
+        <div class="card" style="padding:10px 14px">
+          <div class="kv"><span class="muted">Opening</span><span class="v">−398.40</span><span class="mk income">✓</span></div>
+          <div class="kv"><span class="muted">Spent</span><span class="v">1,262.30</span><span class="mk income">✓</span></div>
+          <div class="kv"><span class="muted">Closing</span><span class="v bold">−1,260.70</span><span class="mk income">✓</span></div>
+        </div>
+        <div class="small muted">5 new · 21 matched · 2 changed</div>
+        <div class="tx"><div class="cat">🛒</div><div class="body"><div class="name">FreshMart</div><div class="meta"><span class="tiny faint">Nov 4</span></div></div><div class="amount expense">−84.00</div></div>
+        <div class="tx"><div class="cat">📦</div><div class="body"><div class="name">GadgetHub</div><div class="meta"><span class="tiny faint">Nov 2 · new</span></div></div><div class="amount expense">−249.00</div></div>
+        <div class="tx"><div class="cat">⛽</div><div class="body"><div class="name">Petro Plus</div><div class="meta"><span class="tiny faint">Oct 30</span></div></div><div class="amount expense">−210.00</div></div>
+        <div class="btn block">Import</div>
+      </div>
+    </div>
+    <div class="caption"><b>SH-04 The preview after a share.</b> Today's preview (EA-08) with one new row, the account. Change
+    opens SH-03 and reads the file again for the account picked there. The title counts only when several statements
+    were shared. Closing one that isn't the last asks: "1 statement left", with Next Statement and Stop.</div>
+  </div>
+
+  <!-- SH-05 -->
+  <div class="screen">
+    <div class="phone">
+      <div class="status"><span>9:41</span><span>▮▮▮</span></div>
+      <div class="appbar"><div class="icon">←</div><div class="title left">Add Transaction</div></div>
+      <div class="content">
+        <div class="card tint hstack" style="padding:18px 14px"><div class="cat" style="font-size:26px">🔧</div><div><div class="small muted">Home</div><div class="bold" style="font-size:24px">180.00</div></div></div>
+        <div class="field">Boiler service</div>
+        <div class="field" style="padding:0">
+          <div class="muted" style="padding:14px 14px 30px">Notes</div>
+          <div class="rowline"><span>📎</span><span>Add attachment</span><span style="margin-left:auto">＋</span></div>
+          <div class="rowline"><span>🖼</span><div><div>IMG_2041.jpg</div><div class="tiny muted">Uploads on save</div></div><span style="margin-left:auto">✕</span></div>
+          <div class="rowline"><span style="color:var(--accent)">☑</span><span>Compress</span></div>
+        </div>
+      </div>
+      <div style="padding:0 12px 20px"><div class="btn block">Add Transaction</div></div>
+    </div>
+    <div class="caption"><b>SH-05 A new transaction with the file.</b> The add page as it is, with the shared file under the
+    note. It goes to Drive after Save, with the progress popup of the receipt scan. ✕ leaves it out.</div>
+  </div>
+
+</div>
+</body>
+</html>

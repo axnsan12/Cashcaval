@@ -18,6 +18,7 @@ code comments also call them plans, as in "rename plan §6.1".
 | Attachment compression (a Compress box on each upload; AVIF or JPEG at 1080p) | [attachment-compression.md](attachment-compression.md) | — |
 | Gemini prompts (one page to edit the system prompt of each kind of Gemini request) | [gemini-prompts.md](gemini-prompts.md) | — |
 | AI providers (OpenRouter beside Gemini; Ollama and vLLM are designed, not built) | [ai-providers.md](ai-providers.md) | 15 screens |
+| Sharing files to Cashcaval (statements and receipts from Android's share menu) | [share-target.md](share-target.md) | 5 screens |
 
 The mockups are built on [mockups/kit.css](mockups/kit.css). Open [mockups/index.html](mockups/index.html)
 in a browser.
