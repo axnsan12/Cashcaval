@@ -269,6 +269,20 @@ void main() {
       return pk;
     }
 
+    test("a transaction added at the estimate takes the bank's amount, up to 5 % off", () async {
+      await f.notify([euros(daysAgo(3), -12, "BOOKNOOK LISBOA")]);
+      String pk = (await f.external("BOOKNOOK")).externalTransactionPk;
+      await quickAddExternal(f.db, pk, categoryPk: "food");
+      expect(await legs(), [("card", -60)]);
+      // The bank says nothing about euros.
+      await f.statement([MatchingFixture.row(daysAgo(3), -62.70, "BOOKNOOK LISBOA")], daysAgo(10), daysAgo(1));
+      ReviewQueue queue = await loadReviewQueue(f.db, f.account);
+      expect(queue.unmatched, isEmpty);
+      expect(queue.conflicts.single.kind, ExternalConflict.amountsDiffer);
+      await useBankAmount(f.db, pk);
+      expect(await legs(), [("card", -62.70)]);
+    });
+
     test("Use Bank Amount takes both legs of a transfer along", () async {
       String pk = await withdraw("cash");
       expect(await legs(), [("card", -60), ("cash", 60)]);

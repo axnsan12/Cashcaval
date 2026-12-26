@@ -217,27 +217,51 @@ void main() {
     }
   });
 
-  test('a converted amount beyond 3 % founds a transaction of its own', () async {
-    await import(ExternalSourceKind.notification, [
-      ParsedRow(
-        eventDate: DateTime(2026, 11, 12, 19, 5),
-        eventTimeKnown: true,
-        originalAmount: -12,
-        originalCurrency: "EUR",
-        counterparty: "BOOKNOOK LISBOA",
-        sourceId: "n:booknook",
-      ),
-    ]);
-    // 12.00 EUR is 59.64 lei at 4.97; 63.00 is 5.6 % above it.
-    await import(ExternalSourceKind.psd2, [
-      ParsedRow(
-        eventDate: DateTime(2026, 11, 12),
-        amount: -63,
-        counterparty: "BOOKNOOK LISBOA",
-        sourceId: "P4",
-      ),
-    ]);
-    expect(await transactions(), hasLength(2));
+  group('a payment of 12.00 EUR, 59.64 lei at the rate of its day,', () {
+    ParsedRow notified({double? amount, String id = "n:booknook"}) => ParsedRow(
+          eventDate: DateTime(2026, 11, 12, 19, 5),
+          eventTimeKnown: true,
+          amount: amount,
+          originalAmount: amount == null ? -12 : null,
+          originalCurrency: amount == null ? "EUR" : null,
+          counterparty: "BOOKNOOK LISBOA",
+          sourceId: id,
+        );
+    ParsedRow booked(double amount, {String merchant = "BOOKNOOK LISBOA", String id = "P4"}) => ParsedRow(
+          eventDate: DateTime(2026, 11, 12),
+          amount: amount,
+          counterparty: merchant,
+          sourceId: id,
+        );
+
+    // The rate that the bank used may be up to 5 % off, on either side.
+    for ((double, bool) c in [(-62.77, true), (-62.78, false), (-56.81, true), (-56.79, false)]) {
+      test('${c.$2 ? "is" : "isn't"} the one that the bank books at ${c.$1}', () async {
+        await import(ExternalSourceKind.notification, [notified()]);
+        await import(ExternalSourceKind.psd2, [booked(c.$1)]);
+        expect(await transactions(), hasLength(c.$2 ? 1 : 2));
+      });
+    }
+
+    test('is no payment of the same size at another shop', () async {
+      await import(ExternalSourceKind.notification, [notified()]);
+      await import(ExternalSourceKind.psd2, [booked(-61.18, merchant: "GADGETHUB")]);
+      expect(await transactions(), hasLength(2));
+    });
+
+    test('takes the closer of two at one shop, and leaves one that a notification reported', () async {
+      await import(ExternalSourceKind.notification, [notified(), notified(amount: -59.80, id: "n:lei")]);
+      await import(ExternalSourceKind.psd2, [booked(-62.40, id: "P4"), booked(-59.80, id: "P5")]);
+      List<ExternalTransaction> all = await transactions();
+      expect({for (ExternalTransaction t in all) t.amount: t.originalAmount}, {-62.40: -12.0, -59.80: null});
+
+      await db.delete(db.externalSourceRows).go();
+      await db.delete(db.externalTransactions).go();
+      await import(ExternalSourceKind.notification, [notified()]);
+      await import(ExternalSourceKind.psd2, [booked(-62.40, id: "P4"), booked(-60.10, id: "P5")]);
+      all = await transactions();
+      expect({for (ExternalTransaction t in all) t.amount: t.originalAmount}, {-60.10: -12.0, -62.40: null});
+    });
   });
 
   test('example 4: a statement after a CSV export keeps the transactions and their decisions',

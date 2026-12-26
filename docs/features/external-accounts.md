@@ -882,7 +882,7 @@ does (§7.9.1), and the add page marks it: "−12.00 EUR · ≈ −59.62 RON". W
 differs, the queue shows "Amounts differ" with Use Bank Amount. Nothing adds such a row without the user, and
 without an exchange rate Cashcaval says so and adds nothing.
 
-A payment added like this can end up twice. When the bank lists it without the original amount and more than 3 %
+A payment added like this can end up twice. When the bank lists it without the original amount and more than 5 %
 off the estimate, the two rows don't merge (§7.2.1), and the bank's row waits under Unmatched. Adding that one too
 counts the payment twice. "Merge with…" on the first row, once it shows "Not on the statements", joins them.
 
@@ -2284,9 +2284,9 @@ one template and earlier imports still name it.
    - a. both have account-currency amounts, equal within half a minor unit; or
    - b. both have original amounts in the same currency, equal within half a minor unit; or
    - c. one side has only an original amount. It is converted at the day's rate (§9, item 5) and must
-     be within 3 % of the other. This is a soft match: rule 5 must hold with similarity ≥ 0.5. Every import
-     converts, those of a background job too, which reads the stored rates first. Without a known rate the
-     amounts don't agree.
+     be within 5 % of the other, because a bank adds its own margin to the rate. This is a soft match: rule 5
+     must hold with similarity ≥ 0.5. Every import converts, those of a background job too, which reads the
+     stored rates first. Without a known rate the amounts don't agree.
 4. The dates agree:
    - both are true event dates: at most 1 day apart (time zones);
    - one comes from a booking date: booking minus event between −1 day and the account's posting
@@ -2667,7 +2667,7 @@ P4: −61.18 RON, with text that holds "Amount, 12.00 EUR, Settlement amount, 61
 - Rule 3b: the original amounts are equal. P4's event date is Nov 12, and the merchants agree. P4
   joins N4's external transaction, which takes −61.18 RON from P4 and 19:05 from N4.
 - Without an original amount in P4, rule 3c applies: 12.00 EUR at the day's rate of 4.97 is 59.64
-  RON, and 61.18 is 2.6 % above it, within 3 %. Similarity is 1.0, so the soft match holds.
+  RON, and 61.18 is 2.6 % above it, within 5 %. Similarity is 1.0, so the soft match holds.
 
 **Example 4: a statement after a CSV export.** Account "Meridian Card".
 
@@ -2985,7 +2985,7 @@ voided and has an amount:
 | The same, and no rate is known | No | The line that would hold it is grey: "1 transaction has no amount in RON" |
 | Voided by the bank, or marked void by the user before Delete replaced it | No | |
 
-A sum that holds "≈" amounts shows "≈" too, and matches when it is within 3 % of those amounts, the
+A sum that holds "≈" amounts shows "≈" too, and matches when it is within 5 % of those amounts, the
 tolerance of a soft merge (§7.2.1). Any other sum matches when it agrees to the minor unit.
 
 The search for an explanation and for the last match (§7.5.2) takes the amount of a linked row from the same table,
@@ -3230,7 +3230,7 @@ The closing doesn't hold the three payments and the reading does: −71.50 moved
 
 **Example 16: another currency.** Clean slate on Nov 12, 09:00, at −500.00. At 19:05 a notification
 reports 12.00 EUR at BookNook, which is ≈ −59.64 at the day's rate of 4.97. A reading at 21:00 gives
-−561.18. The gap is +1.54, within 3 % of 59.64 (1.79): green, with "≈". When the bank books −61.18, the
+−561.18. The gap is +1.54, within 5 % of 59.64 (2.98): green, with "≈". When the bank books −61.18, the
 gap is 0.
 
 **Example 17: a start without a balance.** The account starts on Nov 14. The first line after it is the bank's
@@ -3735,6 +3735,8 @@ sync like other Cashcaval data. The user grants notification access in Android's
     brings the whole backlog back at once.
 31. **Explaining clean slates [EA17].** **Decided:** an introduction before the first one is set, and a card in a
     long review queue that suggests one and can be hidden for good.
+32. **How far a converted amount may be off [EA5].** **Decided:** 5 % (§7.2.1). Many banks charge more than the
+    market rate, and a payment that doesn't merge waits in the review a second time.
 
 ---
 

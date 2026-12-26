@@ -299,9 +299,9 @@ void main() {
       expect(close.lines.last.estimated, isTrue);
       expect(close.offBy, 0);
       expect(close.transactionsEstimated, isTrue);
-      // 3 % of the amount is 1.789.
-      expect(lines(-561.42).lines.last.status, matches);
-      expect(lines(-561.43).lines.last.status, differs);
+      // 5 % of the amount is 2.982.
+      expect(lines(-562.62).lines.last.status, matches);
+      expect(lines(-562.63).lines.last.status, differs);
     });
 
     test("a row without a known amount leaves its line unchecked", () {

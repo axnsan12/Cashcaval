@@ -16,7 +16,7 @@ const int mergeCandidateDays = 6;
 const int mergeMinimumPostingDelay = 5;
 
 // How far a soft match's converted amount may differ, as a share of the other amount.
-const double softAmountTolerance = 0.03;
+const double softAmountTolerance = 0.05;
 
 // The days between two dates that a pair costs when a scan lists the payment by its booking day. It is more
 // than a pair by the day of the payment costs, so that one is taken first.
@@ -404,7 +404,7 @@ MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context, {bool anyName
   }
 
   // Amounts: equal account amounts, or equal original amounts in one currency, or, when one side has
-  // only an original amount, that amount converted at the day's rate within 3 %.
+  // only an original amount, that amount converted at the day's rate within `softAmountTolerance`.
   double amountGap;
   bool exact = true;
   bool soft = false;
