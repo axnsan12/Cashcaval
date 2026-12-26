@@ -428,9 +428,24 @@ Future<T?> openPopupCustom<T extends Object?>(
   );
 }
 
+const String _loadingPopupRoute = "loading-popup";
+
+// Whether a loading popup is in front. Its work closes it by popping the top route when it ends, so a page
+// that opens over it would be closed in its place.
+bool loadingPopupInFront(NavigatorState navigator) {
+  bool inFront = false;
+  // popUntil hands over the top route first, and pops nothing once the answer is true.
+  navigator.popUntil((route) {
+    inFront = route.settings.name == _loadingPopupRoute;
+    return true;
+  });
+  return inFront;
+}
+
 Future<T?> openLoadingPopup<T extends Object?>(BuildContext context) {
   return showGeneralDialog(
     context: context,
+    routeSettings: const RouteSettings(name: _loadingPopupRoute),
     useRootNavigator: false,
     barrierDismissible: false,
     barrierColor: Colors.black.withOpacity(0.4),

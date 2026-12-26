@@ -52,8 +52,9 @@ class ReceiptPhotoException implements Exception {
   // The file that could not be read as an image.
   final String name;
 
+  // The name stays out, because errors go to the log.
   @override
-  String toString() => "ReceiptPhotoException($name)";
+  String toString() => "ReceiptPhotoException";
 }
 
 // The photos of one receipt: as the user picked them, and as they are sent, in the same order.

@@ -15,6 +15,7 @@ import 'package:budget/pages/external/statementUploadPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/reconcile.dart' show slateTimeOn;
 import 'package:budget/struct/external/slateKeys.dart';
+import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
 import 'package:budget/widgets/selectChips.dart';
@@ -30,16 +31,20 @@ import 'package:provider/provider.dart';
 // Links an external account to a Cashcaval account (EA-03): opens the link sheet, and once it created
 // the account, the first source's setup: the statement upload or the notification setup. Returns
 // the new account, or null when the user closed the sheet.
+//
+// With `forStatement`, the account is for a statement that the caller holds already. The sheet then has one
+// button instead of the sources, and the caller goes on with the statement.
 Future<ExternalAccount?> openLinkExternalAccountSheet(
   BuildContext context,
-  TransactionWallet wallet,
-) async {
+  TransactionWallet wallet, {
+  bool forStatement = false,
+}) async {
   dynamic linked = await openBottomSheet(
     context,
-    LinkExternalAccountSheet(wallet: wallet),
+    LinkExternalAccountSheet(wallet: wallet, forStatement: forStatement),
   );
   if (linked is! LinkedExternalAccount) return null;
-  if (context.mounted) {
+  if (context.mounted && !forStatement) {
     if (linked.firstSource == ExternalSourceKind.notification) {
       await openNotificationSetup(context, linked.account);
     } else if (linked.firstSource == ExternalSourceKind.psd2) {
@@ -73,9 +78,15 @@ String _clampName(String text) =>
 // picking Notifications creates the account, whose source the notification setup adds. Either
 // pops a LinkedExternalAccount.
 class LinkExternalAccountSheet extends StatefulWidget {
-  const LinkExternalAccountSheet({required this.wallet, super.key});
+  const LinkExternalAccountSheet({
+    required this.wallet,
+    this.forStatement = false,
+    super.key,
+  });
 
   final TransactionWallet wallet;
+  // Whether a statement waits for the account, so the first source is settled.
+  final bool forStatement;
 
   @override
   State<LinkExternalAccountSheet> createState() =>
@@ -278,26 +289,35 @@ class _LinkExternalAccountSheetState extends State<LinkExternalAccountSheet> {
             ),
           ],
           SizedBox(height: 14),
-          TextFont(
-            text: "external-link-first-source".tr(),
-            fontSize: 15,
-            fontWeight: FontWeight.bold,
-            textColor: Theme.of(context).colorScheme.primary,
-            maxLines: 2,
-          ),
-          _HelpText(text: "external-link-first-source-help".tr()),
-          SizedBox(height: 4),
-          for (ExternalSourceKind source in externalSourceKindsToOffer)
-            ExternalSourceOption(
-              kind: source,
-              description: externalSourceOptionDescription(source),
-              mark: externalSourceAvailable(source)
-                  ? ExternalSourceOptionMark.open
-                  : ExternalSourceOptionMark.unavailable,
-              onTap: externalSourceAvailable(source) && !saving
-                  ? () => link(source)
-                  : null,
+          if (widget.forStatement)
+            Button(
+              key: const ValueKey("external-link-for-statement"),
+              label: "link".tr(),
+              expandedLayout: true,
+              onTap: () => link(ExternalSourceKind.statement),
+            )
+          else ...[
+            TextFont(
+              text: "external-link-first-source".tr(),
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              textColor: Theme.of(context).colorScheme.primary,
+              maxLines: 2,
             ),
+            _HelpText(text: "external-link-first-source-help".tr()),
+            SizedBox(height: 4),
+            for (ExternalSourceKind source in externalSourceKindsToOffer)
+              ExternalSourceOption(
+                kind: source,
+                description: externalSourceOptionDescription(source),
+                mark: externalSourceAvailable(source)
+                    ? ExternalSourceOptionMark.open
+                    : ExternalSourceOptionMark.unavailable,
+                onTap: externalSourceAvailable(source) && !saving
+                    ? () => link(source)
+                    : null,
+              ),
+          ],
         ],
       ),
     );

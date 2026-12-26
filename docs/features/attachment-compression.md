@@ -27,7 +27,9 @@ so the user decides per photo; the settings hold its default, the size and the f
    same compression settings as any other attachment.
 5. A user attaches a PDF statement with Compress ticked. The PDF goes up as it is.
 6. A user on an Android 11 phone or in the web app has AVIF selected. Their photos are saved as JPEG.
-7. A user scans a receipt that is attached already. The attachment stays as it is: nothing is compressed or
+7. A user shares a photo with Cashcaval for a new transaction. It uploads after Save, and the add page has the
+   Compress box under it ([share-target.md](share-target.md)).
+8. A user scans a receipt that is attached already. The attachment stays as it is: nothing is compressed or
    uploaded again.
 
 ### What Cashew does

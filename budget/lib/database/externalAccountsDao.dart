@@ -488,6 +488,27 @@ class ExternalAccountsDao extends DatabaseAccessor<FinanceDatabase>
             ..limit(1))
           .getSingleOrNull();
 
+  // Returns the parsers that read the imports of a source, such as "uniCredit@1".
+  Future<List<String>> statementParsersOf(String sourcePk) async {
+    Expression<String> parser = externalImports.parserId;
+    List<TypedResult> rows = await (selectOnly(externalImports, distinct: true)
+          ..addColumns([parser])
+          ..where(externalImports.externalSourceFk.equals(sourcePk) &
+              externalImports.status.equalsValue(ExternalImportStatus.applied) &
+              parser.isNotNull()))
+        .get();
+    return [for (TypedResult row in rows) row.read(parser)!];
+  }
+
+  // Returns the import of a source whose period ended last.
+  Future<ExternalImport?> latestImport(String sourcePk) => (select(externalImports)
+        ..where((i) =>
+            i.externalSourceFk.equals(sourcePk) &
+            i.status.equalsValue(ExternalImportStatus.applied))
+        ..orderBy([(i) => OrderingTerm.desc(i.periodEnd)])
+        ..limit(1))
+      .getSingleOrNull();
+
   // Records the copy of an import's statement file that Cashcaval saved in Drive.
   Future<void> setImportFile(
     String importPk, {

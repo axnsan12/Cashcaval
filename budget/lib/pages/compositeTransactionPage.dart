@@ -13,6 +13,7 @@ import 'package:budget/widgets/noteLabelWidgets.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/pages/external/cleanSlateSheet.dart' show openSlateOfCorrection;
+import 'package:budget/pages/sharedFiles/filesToAttach.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/ai/aiRequest.dart';
 import 'package:budget/struct/receiptPhotoUpload.dart';
@@ -165,6 +166,7 @@ class CompositeTransactionPage extends StatefulWidget {
     this.showAdded = true,
     this.scanPhotos,
     this.unsavedEdits = false,
+    this.filesToAttach,
     super.key,
   });
   final CompositeDraft draft;
@@ -181,6 +183,8 @@ class CompositeTransactionPage extends StatefulWidget {
   // Whether the draft holds what the user typed on the add page and saved nowhere. Leaving then asks
   // first, even when nothing changed on this page.
   final bool unsavedEdits;
+  // Shared files (SH-05) that no scan has read. They upload after the save.
+  final FilesToAttach? filesToAttach;
 
   @override
   State<CompositeTransactionPage> createState() =>
@@ -541,6 +545,9 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
               ? CashcavalEntryRef(transactionPk: draft.items.single.transactionPk)
               : null;
       bool attached = await attachReceiptPhotos(saved);
+      if (saved != null && mounted) {
+        await widget.filesToAttach?.uploadTo(context, saved);
+      }
       if (mounted) popRoute(context, saved);
       if (adding && widget.showAdded) {
         showAddedSnackbar(draft.date,
@@ -624,6 +631,7 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
     if (outcome == null) return;
     setState(() {
       titleController.text = draft.name;
+      widget.filesToAttach?.removeRead(outcome.read);
       receiptPhotos = outcome.photos;
       receiptOriginals = outcome.originals;
       compressReceiptPhotos = outcome.compress;
@@ -928,6 +936,12 @@ class _CompositeTransactionPageState extends State<CompositeTransactionPage> {
                   },
                   onScanAttachment: (link) => scanReceipt(link: link),
                   labels: noteLabels,
+                  filesToAttach: widget.filesToAttach?.files.isNotEmpty == true
+                      ? FilesToAttachRows(
+                          attach: widget.filesToAttach!,
+                          onChanged: () => setState(() {}),
+                        )
+                      : null,
                 ),
               ),
               AnimatedSizeSwitcher(

@@ -1,6 +1,7 @@
 import 'package:animations/animations.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/external/newRowPrompt.dart' show newRowPrompts;
+import 'package:budget/pages/sharedFiles/sharedFilesFlow.dart' show sharedFilesInbox;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/animatedExpanded.dart';
 import 'package:budget/widgets/breathingAnimation.dart';
@@ -187,8 +188,11 @@ class _InitializeBiometricsState extends State<InitializeBiometrics>
         unlockedOnce = true;
       });
     }
-    // Cashcaval: new bank rows wait for the unlock before the app asks about them.
-    if (authResult == AuthResult.authenticated) newRowPrompts.schedule();
+    // Cashcaval: shared files and new bank rows wait for the unlock.
+    if (authResult == AuthResult.authenticated) {
+      sharedFilesInbox.schedule();
+      newRowPrompts.schedule();
+    }
   }
 
   _biometricErrorPopup() {

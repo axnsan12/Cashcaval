@@ -57,12 +57,15 @@ class CompressPhotosCheckbox extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.withOtherFiles = true,
+    this.summaryColor,
     super.key,
   });
 
   final bool value;
   final ValueChanged<bool> onChanged;
   final bool withOtherFiles;
+  // The colour of the line under the box, for a background on which the usual grey is too faint.
+  final Color? summaryColor;
 
   @override
   Widget build(BuildContext context) {
@@ -108,7 +111,7 @@ class CompressPhotosCheckbox extends StatelessWidget {
                       ]),
                       fontSize: 13,
                       maxLines: 4,
-                      textColor: getColor(context, "textLight"),
+                      textColor: summaryColor ?? getColor(context, "textLight"),
                     ),
                   ],
                 ),

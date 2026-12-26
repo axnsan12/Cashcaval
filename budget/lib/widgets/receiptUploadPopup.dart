@@ -16,19 +16,41 @@ IconData _icon(IconData outlined, IconData rounded) =>
 String _errorText(Object error) =>
     error is http.ClientException ? error.message : error.toString();
 
+// What the popups call the files they upload, as translation keys.
+class UploadPopupTexts {
+  const UploadPopupTexts.receiptPhotos()
+      : title = "uploading-receipt-photo",
+        progress = "receipt-photo-of",
+        failedTitle = "receipt-photo-upload-failed",
+        failedDescription = "receipt-photo-upload-failed-description";
+
+  const UploadPopupTexts.attachments()
+      : title = "uploading-attachment",
+        progress = "attachment-of",
+        failedTitle = "attachment-upload-failed",
+        failedDescription = "attachment-upload-failed-description";
+
+  final String title;
+  // Takes the number of the file and how many there are.
+  final String progress;
+  final String failedTitle;
+  final String failedDescription;
+}
+
 // Runs `upload` behind a popup with its progress and Cancel. After a failure, a second popup says that the
 // transaction is saved without the photo, and offers to try again. Returns whether every photo is
 // uploaded.
 Future<bool> uploadReceiptPhotosInPopup(
-    BuildContext context, ReceiptPhotoUpload upload) async {
+    BuildContext context, ReceiptPhotoUpload upload,
+    {UploadPopupTexts texts = const UploadPopupTexts.receiptPhotos()}) async {
   while (true) {
     unawaited(upload.run());
     await openPopup(
       context,
       icon: _icon(Icons.cloud_upload_outlined, Icons.cloud_upload_rounded),
-      title: "uploading-receipt-photo".tr(),
+      title: texts.title.tr(),
       description: "uploading-receipt-photo-description".tr(),
-      descriptionWidget: _UploadProgress(upload: upload),
+      descriptionWidget: _UploadProgress(upload: upload, texts: texts),
       barrierDismissible: false,
       onCancelLabel: "cancel".tr(),
       onCancel: () {
@@ -42,8 +64,8 @@ Future<bool> uploadReceiptPhotosInPopup(
     bool? again = await openPopup<bool>(
       context,
       icon: _icon(Icons.cloud_off_outlined, Icons.cloud_off_rounded),
-      title: "receipt-photo-upload-failed".tr(),
-      description: "receipt-photo-upload-failed-description".tr() +
+      title: texts.failedTitle.tr(),
+      description: texts.failedDescription.tr() +
           "\n\n" +
           _errorText(upload.error!),
       barrierDismissible: false,
@@ -59,9 +81,10 @@ Future<bool> uploadReceiptPhotosInPopup(
 // The progress bar of the popup, with the percentage and which photo is uploading. Closes the popup when
 // the upload ends.
 class _UploadProgress extends StatefulWidget {
-  const _UploadProgress({required this.upload});
+  const _UploadProgress({required this.upload, required this.texts});
 
   final ReceiptPhotoUpload upload;
+  final UploadPopupTexts texts;
 
   @override
   State<_UploadProgress> createState() => _UploadProgressState();
@@ -128,7 +151,7 @@ class _UploadProgressState extends State<_UploadProgress> {
               Expanded(
                 child: TextFont(
                   text: count > 1
-                      ? "receipt-photo-of".tr(args: [
+                      ? widget.texts.progress.tr(args: [
                           widget.upload.current.toString(),
                           count.toString(),
                         ])

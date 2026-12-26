@@ -57,6 +57,7 @@ import 'package:budget/widgets/openPopup.dart';
 import 'package:budget/widgets/outlinedButtonStacked.dart';
 import 'package:budget/widgets/pinnedTransactionsList.dart';
 import 'package:budget/widgets/ratingPopup.dart';
+import 'package:budget/pages/sharedFiles/sharedFilesFlow.dart' show sharedFilesInbox;
 import 'package:budget/widgets/receiptScanFlow.dart' show offerLostReceiptPhotos;
 import 'package:budget/widgets/selectChips.dart';
 import 'package:budget/widgets/showChangelog.dart';
@@ -514,18 +515,24 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       // changelog and the other dialogs for the next startup.
       bool isCashewAttachmentsOfferShown =
           await openCashewAttachmentsOfferCheck(context);
+      // Cashcaval: a start that brought shared files opens them, and leaves the dialogs below for the next
+      // start.
+      bool isStartedByShare = await sharedFilesInbox.startedApp();
       bool isChangelogShown = false;
-      if (isCashewAttachmentsOfferShown == false) {
+      if (isCashewAttachmentsOfferShown == false && isStartedByShare == false) {
         isChangelogShown = showChangelog(context);
       }
       bool isRatingPopupShown = false;
-      if (isChangelogShown == false && isCashewAttachmentsOfferShown == false) {
+      if (isChangelogShown == false &&
+          isCashewAttachmentsOfferShown == false &&
+          isStartedByShare == false) {
         isRatingPopupShown = openRatingPopupCheck(context);
       }
       // A startup that showed the changelog or the rating popup leaves the Cashew dialogs for the next.
       bool isCashewSupportShown = false;
       if (isChangelogShown == false &&
           isRatingPopupShown == false &&
+          isStartedByShare == false &&
           isCashewAttachmentsOfferShown == false) {
         isCashewSupportShown = openCashewSupportPromptCheck(context);
       }
@@ -538,6 +545,8 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       offerLostReceiptPhotos();
       // Cashcaval: deletes old scan recordings, and the files of a save that was cut short.
       cleanUpScanRecordings();
+      // Cashcaval: opens the files that another app shared.
+      sharedFilesInbox.homeIsReady();
       // Cashcaval: asks about new bank rows once the startup dialogs above had their turn.
       newRowPrompts.homeIsReady();
       initializeLocalizedMonthNames();
@@ -550,6 +559,7 @@ class PageNavigationFrameworkState extends State<PageNavigationFramework>
       // Do this after cloud functions attempt (i.e. if user is not signed in we can show it)
       if (isRatingPopupShown == false &&
           isChangelogShown == false &&
+          isStartedByShare == false &&
           isCashewSupportShown == false &&
           isCashewAttachmentsOfferShown == false) {
         // Cashcaval: comes after the questions about new bank rows, not on top of them.

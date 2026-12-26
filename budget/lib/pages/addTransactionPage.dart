@@ -6,7 +6,9 @@ import 'package:budget/struct/unusualDate.dart';
 import 'package:budget/widgets/unusualDatePopup.dart';
 import 'package:budget/struct/attachedReceipts.dart';
 import 'package:budget/struct/receiptPhotos.dart';
+import 'package:budget/struct/sharedFiles/sharedFile.dart';
 import 'package:budget/widgets/attachedReceiptSources.dart';
+import 'package:budget/widgets/receiptScanFlow.dart' show prepareReceiptPhotos;
 import 'package:budget/widgets/platformDecodedPhoto.dart';
 import 'package:budget/pages/transferBalancePage.dart';
 import 'package:budget/database/generatePreviewData.dart';
@@ -33,6 +35,7 @@ import 'package:budget/widgets/externalTransactionChip.dart';
 import 'package:budget/pages/editAssociatedTitlesPage.dart';
 import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/settingsPage.dart';
+import 'package:budget/pages/sharedFiles/filesToAttach.dart';
 import 'package:budget/pages/transactionsListPage.dart';
 import 'package:budget/pages/editCategoriesPage.dart';
 import 'package:budget/struct/databaseGlobal.dart';
@@ -148,6 +151,7 @@ class AddTransactionPage extends StatefulWidget {
     this.linkTarget,
     this.linkType = TransactionLinkType.refund,
     this.fromExternalTransaction,
+    this.sharedFiles = const [],
     required this.routesToPopAfterDelete,
   }) : super(key: key);
 
@@ -189,6 +193,8 @@ class AddTransactionPage extends StatefulWidget {
   // Cashcaval: the bank row a new transaction is added from (EA-26). The page shows its banner, keeps the
   // linked account, and records the decision `created` on save.
   final ExternalAddSource? fromExternalTransaction;
+  // Cashcaval: files that another app shared for a new transaction. They are uploaded after it is saved.
+  final List<SharedFile> sharedFiles;
 
   @override
   _AddTransactionPageState createState() => _AddTransactionPageState();
@@ -208,6 +214,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
   DateTime selectedDate = DateTime.now();
   // Cashcaval: whether the date is still the one from an app link.
   late bool dateFromLink = widget.dateFromLink;
+  // Cashcaval: the shared files that the save uploads.
+  late final FilesToAttach filesToAttach = FilesToAttach(widget.sharedFiles);
   DateTime? selectedEndDate = null;
   int selectedPeriodLength = 1;
   String selectedRecurrence = "Monthly";
@@ -803,6 +811,13 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             flashTransaction(transactionJustAdded.transactionPk);
           }
         }
+
+        if (mounted) {
+          await filesToAttach.uploadTo(
+              context,
+              CashcavalEntryRef(
+                  transactionPk: transactionJustAdded.transactionPk));
+        }
       }
 
       if ([
@@ -867,6 +882,22 @@ class _AddTransactionPageState extends State<AddTransactionPage>
       await splitIntoItems(scan: true, scanPhotos: photos);
       return;
     }
+    // Cashcaval: the shared files are the receipt. They wait on the composite until a review has read them.
+    if (photos == null && filesToAttach.files.isNotEmpty) {
+      if (filesToAttach.tooManyToScan) {
+        openSnackbar(SnackbarMessage(
+          title: "shared-scan-limit".tr(args: [receiptPhotoLimit.toString()]),
+          icon: appStateSettings["outlinedIcons"]
+              ? Icons.document_scanner_outlined
+              : Icons.document_scanner_rounded,
+        ));
+        return;
+      }
+      photos = await prepareReceiptPhotos(context, [
+        for (SharedFile file in filesToAttach.files) file.toReceipt(),
+      ]);
+      if (photos == null || !mounted) return;
+    }
     Transaction entered = createTransaction();
     CompositeDraft draft = CompositeDraft(
       name: entered.name,
@@ -896,6 +927,7 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         startWithScan: true,
         scanPhotos: photos,
         unsavedEdits: unsavedEdits,
+        filesToAttach: filesToAttach,
       ),
     );
   }
@@ -1060,7 +1092,11 @@ class _AddTransactionPageState extends State<AddTransactionPage>
     bool splitting = widget.transaction != null;
     popRoute(context);
     await pushRoute(
-        null, CompositeTransactionPage(draft: draft, splitting: splitting));
+        null,
+        CompositeTransactionPage(
+            draft: draft,
+            splitting: splitting,
+            filesToAttach: filesToAttach));
   }
 
   // Opens the link picker. Choosing a transaction links to it and copies its category, subcategory
@@ -1852,8 +1888,15 @@ class _AddTransactionPageState extends State<AddTransactionPage>
             },
             setSelectedNoteController: setSelectedNoteController,
             onScanReceipt: canScanReceipt ? scanReceipt : null,
+            scanGreyed: filesToAttach.tooManyToScan,
             onScanAttachment: canScanReceipt ? scanAttachment : null,
             labels: noteLabels,
+            filesToAttach: filesToAttach.files.isEmpty
+                ? null
+                : FilesToAttachRows(
+                    attach: filesToAttach,
+                    onChanged: () => setState(() {}),
+                  ),
           ),
         ),
         // The row sits closer to the note while chips of the note are between them.
@@ -2553,6 +2596,8 @@ class _AddTransactionPageState extends State<AddTransactionPage>
 
     bool enableBalanceTransferTab = widget.transaction == null &&
         widget.templateTransaction == null &&
+        // Cashcaval: a transfer has no place for shared files.
+        widget.sharedFiles.isEmpty &&
         Provider.of<AllWallets>(context).indexedByPk.keys.length > 1;
 
     Widget transactionAmountAndCategoryHeader = AnimatedContainer(
@@ -5384,8 +5429,10 @@ class TransactionNotesTextInput extends StatefulWidget {
     required this.setNotesInputFocused,
     required this.setSelectedNoteController,
     this.onScanReceipt,
+    this.scanGreyed = false,
     this.onScanAttachment,
     this.labels,
+    this.filesToAttach,
     super.key,
   });
   final TextEditingController noteInputController;
@@ -5396,9 +5443,13 @@ class TransactionNotesTextInput extends StatefulWidget {
   final Function(String note, {bool setInput}) setSelectedNoteController;
   // Cashcaval: starts a receipt scan. The Add attachment row shows a scan button when it is set.
   final VoidCallback? onScanReceipt;
+  // Cashcaval: whether the scan button looks disabled. A tap still calls onScanReceipt, which says why.
+  final bool scanGreyed;
   // Cashcaval: scans the file of an attachment link as a receipt. The rows of Drive files show a scan
   // button when it is set.
   final void Function(String link)? onScanAttachment;
+  // Cashcaval: the rows of the files that are attached on save, under the links.
+  final Widget? filesToAttach;
 
   @override
   State<TransactionNotesTextInput> createState() =>
@@ -5536,17 +5587,20 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
                   ? null
                   : Padding(
                       padding: const EdgeInsetsDirectional.only(start: 6),
-                      child: IconButtonScaled(
-                        key: const ValueKey("add-page-scan-receipt"),
-                        tooltip: "scan-receipt".tr(),
-                        iconData: appStateSettings["outlinedIcons"]
-                            ? Icons.document_scanner_outlined
-                            : Icons.document_scanner_rounded,
-                        iconSize: 22,
-                        scale: 1,
-                        padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 10, vertical: 0),
-                        onTap: widget.onScanReceipt!,
+                      child: Opacity(
+                        opacity: widget.scanGreyed ? 0.45 : 1,
+                        child: IconButtonScaled(
+                          key: const ValueKey("add-page-scan-receipt"),
+                          tooltip: "scan-receipt".tr(),
+                          iconData: appStateSettings["outlinedIcons"]
+                              ? Icons.document_scanner_outlined
+                              : Icons.document_scanner_rounded,
+                          iconSize: 22,
+                          scale: 1,
+                          padding: const EdgeInsetsDirectional.symmetric(
+                              horizontal: 10, vertical: 0),
+                          onTap: widget.onScanReceipt!,
+                        ),
                       ),
                     ),
               onTap: () async {
@@ -5693,6 +5747,7 @@ class _TransactionNotesTextInputState extends State<TransactionNotesTextInput> {
                     ],
                   ),
           ),
+          if (widget.filesToAttach != null) widget.filesToAttach!,
         ],
       ),
     );

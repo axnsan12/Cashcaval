@@ -1,6 +1,6 @@
 # Sharing files to Cashcaval
 
-Status: designed, not built. Android only; §7 covers the web app.
+Status: built, for Android. The web app is no share target (§7).
 
 Mockups: [mockups/share-target.html](mockups/share-target.html), screens **SH-01** to **SH-05**. The statement
 upload is in [external-accounts.md](external-accounts.md) §5.4 (cited as "external §n"), and the receipt scan in
@@ -27,7 +27,7 @@ already.
 | CSV, XLSX, XLS | Yes | Statement import. An `.xls` file gets today's message that Cashcaval reads `.xlsx` |
 | PDF | Yes | Statement import, receipt scan or attachment (§3) |
 | Images | Yes | Receipt scan or attachment |
-| Several files of one kind | Yes, up to 10 | Images: one receipt in up to 3 photos, or attachments. Statements: one after another |
+| Several files | Yes, up to 10 | Images: one receipt in up to 3 photos, or attachments. Statements: one after another |
 | Text, links, files of an unknown type | No | Cashcaval would show up whenever a user shares a web address |
 
 - Android matches the type that the sending app declares. An app that sends a CSV file as plain text or as unknown
@@ -49,29 +49,35 @@ the user confirms it on the screens that exist today.
    receipts" is on. A scan then starts from a tap in Cashcaval, never from the tap in the share menu.
 4. **Which account?** The first line that names exactly one account decides, and the preview opens:
    1. the same file was imported there before (SHA-256);
-   2. the account's saved password opened the PDF, or its IBAN is in the text;
+   2. the account's saved password opened the PDF, or its IBAN is the first one on the statement. Transfers
+      between the user's accounts can print another one further down. Only a text with the length and the checksum
+      of an IBAN counts, so the bank's tax number before it doesn't;
    3. the account's saved CSV or XLSX format fits the file, or an earlier statement of the account was read by the
       same PDF format.
 
    Otherwise **SH-03** lists the external accounts, those that line 3 names first. So the first statement of an
    account asks, and later ones don't, unless two accounts have statements in one format.
 5. **Preview** (SH-04, which is EA-08): names the account, which a tap changes. A wrong guess therefore shows before
-   anything is imported.
+   anything is imported. The account that the statement leaves loses the statement source that the preview added.
 
 ### Without something
 
 | Case | What happens |
 |---|---|
 | No external account | SH-03 has only "Link External Account": pick the Cashcaval account, name the external one (EA-03 without the choice of a source), and the upload goes on with the file |
-| No AI key | SH-01 says "No Gemini key" on Scan Receipt. A tap opens the Ask Gemini sheet, where a key can be added, and the photo stays |
+| No AI key | SH-01 says "No AI key" on Scan Receipt. A tap opens the Ask AI sheet, where a key can be added, and the photo stays |
+| A model that needs training allowed | The Ask AI sheet says so (AP-11), and Send waits until the user allows it or picks another model ([ai-providers.md](ai-providers.md) §5.4) |
+| A PDF that doesn't open | SH-02. Import Statement says why it can't be read; the file can still be attached |
 | PDF with a password | Cashcaval tries the passwords saved on the phone. When none opens it: SH-03, then the password sheet (EA-07) for the picked account |
-| PDF statement in an unknown format | After Import Statement and the account: today's sheet with Ask Gemini, Send to the Developers and Pick Another File |
+| PDF statement in an unknown format | After Import Statement and the account: today's sheet with Ask AI, Send to the Developers and Pick Another File |
 | A file that can't be read | Today's messages (external §5.9), with OK. The app stays open |
 | The sending app no longer gives the file | "Couldn't Open the Shared File" and "Share it again, or save it and pick it in Cashcaval." |
-| Photos and statements together | Android offers Cashcaval only for one kind at a time. When a sending app mixes them anyway: "Share statements and photos separately." |
+| Photos and statements together | "Share statements and photos separately." Android offers Cashcaval for such a mix too: the sending app declares it as any type, which every filter matches |
+| Files of other types in such a mix | They are left out, and a message says so. When nothing else is there: "Cashcaval reads PDF, CSV, Excel and image files." |
 
 ## 4. Several files
 
+- **Which way.** One statement among several PDFs makes all of them statements.
 - **Images and PDF receipts.** Scan Receipt takes up to three, as one receipt in parts. With more, that row is
   greyed and says "Up to 3 photos". New Transaction attaches all of them to one transaction.
 - **Statements.** The previews open one after another, titled "Statement 2 of 3". Each one decides its own account.
@@ -87,7 +93,8 @@ One rule covers every case: a shared file waits until the user can see Cashcaval
 | App lock | Nothing about the file shows until the user unlocks. An unlock that fails keeps the file waiting while the app runs |
 | Introduction | The file waits until the introduction is done. When the introduction ends in an import from Cashew, the app restarts and the file is gone |
 | A page is open, such as a preview or a transaction being edited | The share opens on top of it. Closing it returns to that page, with its edits |
-| A request or an upload is running | The share waits until it ends |
+| A loading popup is open | The share waits until it closes: the work behind it closes whatever is on top |
+| An AI model is answering, or a photo is uploading | The share opens on top. Both wait for their sheet to be in front again |
 | Another share is open | The new one opens on top |
 | Questions about new bank rows (EA-47) | They come after the share |
 | Opened again from the recent apps | Android sends the old share again. Cashcaval ignores it |
@@ -97,7 +104,14 @@ One rule covers every case: a shared file waits until the user can see Cashcaval
 SH-05 is the add page with the file in a row under the note. It is uploaded after Save, with the popup that the
 receipt scan uses, so a failed upload can't lose the transaction and a discarded transaction leaves no file in
 Drive. Photos have the Compress box ([attachment-compression.md](attachment-compression.md)). The upload uses the
-attachment code as it is, so it follows when attachments move to other storages.
+attachment code as it is, so it follows when attachments move to other storages. Scan Receipt on this page reads the
+waiting files. With more than three it is greyed, as in SH-01, and a tap says "Up to 3 photos". The Transfer tab is
+hidden, because a transfer has no attachments.
+
+A scan turns the page into a composite, and so does a refund of several items. The waiting files move along: their
+rows show under the composite's note, and they upload after its save. A review that read them takes them off, because
+its "Attach the photo" switch decides about them. A scan that is cancelled or fails leaves them there. The same holds
+for a scan from SH-01, unless "Attach Receipt Photos" is off in the AI settings.
 
 ## 7. The web app
 
@@ -124,26 +138,29 @@ The code after §3 is the same on every platform, so this can be added later.
 - Cashcaval accepts only `content://` addresses, and none that point to its own files. Otherwise another app could
   make it read its own private data.
 
-## 9. How it is built
+## 9. Code and tests
 
-- **Android**: two intent filters on `MainActivity` (`SEND`, `SEND_MULTIPLE`) and a Kotlin class `SharedFiles`, with a
-  method channel like the ones beside it. No package: `receive_sharing_intent` would do the same copying, but keeps
-  the files under their names, doesn't delete them, and accepts any address. The part it saves is about 150 lines.
-- **Dart**: `lib/struct/sharedFiles/` decides (§3) without screens, so tests cover every row of the tables above.
-  `lib/pages/sharedFiles/` holds SH-01 to SH-03. The statement upload and the add page take files that are given to
-  them.
-- No new table, setting or dependency.
-- **Tests**: what each file is, which account it goes to, waiting for the lock, the introduction and the start,
-  a start from a closed app, several files, and deletion of the copies.
+| Part | Files |
+|---|---|
+| Android | The `SEND` and `SEND_MULTIPLE` filters of `MainActivity` in `AndroidManifest.xml`, and `SharedFiles.kt`, which copies the files and holds them until Dart takes them |
+| Taking and holding back | `lib/struct/sharedFiles/sharedFilesBridge.dart` (the channel), `sharedFilesInbox.dart` (§5) |
+| Deciding | `lib/struct/sharedFiles/sharedFile.dart` (what a file is), `shareRouting.dart` (§3) |
+| Screens | `lib/pages/sharedFiles/`: `sharedFilesFlow.dart` (the flow), `sharedFileSheet.dart` (SH-01, SH-02), `statementAccountSheet.dart` (SH-03), `filesToAttach.dart` (SH-05) |
+| SH-04 | `lib/pages/external/statementUploadPage.dart` and `statementPreviewPage.dart`, which take a `SharedStatement` |
+| Tests | `test/shared_file_routing_test.dart`, `shared_files_inbox_test.dart`, `shared_files_flow_test.dart`, `shared_files_add_page_test.dart` |
 
-## 10. Questions
+No package: `receive_sharing_intent` would do the same copying, but it keeps the files under their names, never deletes
+them, and accepts an address of Cashcaval's own files. No table, setting or dependency is new.
 
-1. **Photos: ask, or scan at once?** Recommended: ask (SH-01).
-2. **New transaction with the file, now or later?** Recommended: now (§6).
-3. **Skip the account question when Cashcaval knows the account?** Recommended: yes, with the account on the preview.
-4. **Several statements at once?** Recommended: yes, one after another.
-5. **A page is already open: open on top, or wait until it is closed?** Recommended: on top.
-6. **Web app?** Recommended: not now.
+## 10. Decisions
+
+1. **A shared photo asks** (SH-01) instead of scanning at once. It costs a tap, and a photo can also just be kept.
+   Nothing goes to an AI model without a tap in Cashcaval, also for a user who turned the Ask AI sheet off.
+2. **A shared file can be attached to a new transaction** (SH-05). It uploads after the save.
+3. **The account question is skipped** when the file names one account, and the preview shows the account.
+4. **Several statements** open one after another.
+5. **A share opens on top of an open page.**
+6. **The web app is left out** (§7).
 
 ## 11. Out of scope
 

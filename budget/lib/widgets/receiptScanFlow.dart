@@ -4,6 +4,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart' show addAssociatedTitles;
 import 'package:budget/pages/compositeTransactionPage.dart';
 import 'package:budget/pages/receiptReviewPage.dart';
+import 'package:budget/pages/sharedFiles/filesToAttach.dart';
 import 'package:budget/struct/attachedReceipts.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/compositeTransactions.dart';
@@ -40,6 +41,7 @@ const String _shareCategoriesOption = "share-categories";
 class ReceiptScanOutcome {
   const ReceiptScanOutcome({
     required this.photos,
+    required this.read,
     this.originals = const [],
     this.compress = false,
     this.dateFromReceipt = false,
@@ -47,6 +49,9 @@ class ReceiptScanOutcome {
 
   // Empty when the user turned "Attach the photo" off, and when the photos are attached already.
   final List<AiAttachment> photos;
+
+  // The files that the scan read, whether or not the user attaches them.
+  final List<PickedReceiptFile> read;
 
   // The files as the user picked them, in the order of photos. Compression starts from these.
   final List<PickedReceiptFile> originals;
@@ -177,6 +182,7 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
     keptReceiptPhotos = null;
     return ReceiptScanOutcome(
       photos: review.attachPhotos ? photos : const [],
+      read: picked.files,
       originals: review.attachPhotos ? picked.files : const [],
       compress: review.compressPhotos,
       dateFromReceipt: review.dateFromReceipt,
@@ -185,8 +191,10 @@ Future<ReceiptScanOutcome?> scanReceiptInto(
   return null;
 }
 
-// Opens a new composite in the selected account and starts a receipt scan in it.
-Future<void> openReceiptScanEditor() async {
+// Opens a new composite in the selected account and starts a receipt scan in it, from `photos` when they are
+// given. `filesToAttach` are attached when no review reads them.
+Future<void> openReceiptScanEditor(
+    {ReceiptPhotoSet? photos, FilesToAttach? filesToAttach}) async {
   await pushRoute(
     null,
     CompositeTransactionPage(
@@ -195,6 +203,8 @@ Future<void> openReceiptScanEditor() async {
         date: DateTime.now(),
       ),
       startWithScan: true,
+      scanPhotos: photos,
+      filesToAttach: filesToAttach,
     ),
   );
 }
@@ -226,7 +236,13 @@ Future<ReceiptPhotoSet?> pickReceiptPhotos(BuildContext context,
     return null;
   }
   if (files.isEmpty || !context.mounted) return null;
+  return prepareReceiptPhotos(context, files);
+}
 
+// Prepares files for a scan and keeps them until a receipt uses them. Returns null after telling the user
+// when one can't be read.
+Future<ReceiptPhotoSet?> prepareReceiptPhotos(
+    BuildContext context, List<PickedReceiptFile> files) async {
   ReceiptPhotoSet? photos = await _preparePhotos(context, files);
   if (photos == null) return null;
   return keptReceiptPhotos = photos;

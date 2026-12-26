@@ -74,7 +74,8 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
 (`lib/widgets/navigationFramework.dart`):
 
 - database-corrupted popup, the notice after a restore (Cashcaval), notification permission, changelog
-  or rating popup. When neither shows, Cashcaval shows its dialog about supporting Cashew when one is
+  or rating popup. A start that brings shared files (Cashcaval) opens them and leaves these dialogs for the next
+  start. When neither shows, Cashcaval shows its dialog about supporting Cashew when one is
   due (`openCashewSupportPromptCheck`)
 - daily notifications, default categories and wallet
 - notification and quick-action payloads
@@ -150,6 +151,7 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
 | More routes | — | `/addTransferRoute`, `/correctTotalBalance(Route)`, `/budgetPage`, `/searchTransactionsPage`, `/upcomingOverdueTransactionsPage`, `/allSpendingPage`, `/addBudgetPage`, `/notificationSettingsPage`, `/transactionPage`, `/walletPage` (`lib/struct/appLinkRoutes.dart`) |
 | Broadcast intent | — | `me.cvjd.cashcaval.UriReceiver` (**exported**): an intent with extra `uri`, or data, is queued and handled in the background. Only `addTransaction` and `correctTotalBalance`, and only while the Automation Apps setting is on |
 | Quick actions | `addTransaction`, `transferTransaction`, `openBudget-<pk>` | Same |
+| Android's share menu | — | Statements, receipts and photos: PDF, CSV, Excel and image files ([features/share-target.md](features/share-target.md)) |
 | Home widgets | Plus, Transfer, Net Worth, Net Worth Plus | Adds Shortcuts, Net Worth Wide, Accounts List, Income/Expense, Budget, Budget Square Compact (with a configure activity) |
 
 The routes and parameters are listed in [automation-links.md](automation-links.md). The web app
@@ -166,6 +168,7 @@ serves the same links under `/app/`.
 | `lib/functions.dart` | Money/date formatting, routing helpers, `getPlatform()`, `openUrl`, clipboard |
 | `lib/database/` | drift `tables.dart` (+ `.g.dart`), `externalTables.dart` and its DAO, `schema_versions.dart`, `cashewSchemaV49.dart` (Cashew's v49 tables for Export to Cashew), `platform/{native,web,shared}.dart`, default data, demo data |
 | `lib/struct/` | Non-UI logic: settings, defaults, currency/exchange rates (with dated rates), languages, notifications, biometrics, quick actions, Drive sync and backups, attachment upload, recurrence, icons, logging, app links and the automation receiver, composites, links, rename rules, tags and people, secrets |
+| `lib/struct/sharedFiles/` | Files shared from other apps: what each one is, where it goes and when it opens |
 | `lib/struct/external/` | External accounts: statement import (CSV, XLSX, PDF), notification sources and templates, Enable Banking (`enableBanking/`), the app scan (`scan/`), per-bank statement parsers (`issuers/`), the merge and matching engine, the review queue |
 | `lib/struct/ai/` | The clients of Gemini and OpenRouter, requests, retries, settings and prompts (the built-in system prompts and the user's own), used only on request with the user's own key |
 | `lib/struct/diagnostics/` | The encrypted files a user can send to the developers ([diagnostics.md](diagnostics.md)) |

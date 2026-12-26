@@ -12,6 +12,7 @@ import 'package:budget/struct/ai/geminiClient.dart';
 import 'package:budget/struct/receiptPhotoUpload.dart';
 import 'package:budget/struct/receiptPhotos.dart';
 import 'package:budget/struct/secureSecrets.dart';
+import 'package:budget/struct/sharedFiles/sharedFile.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/openPopup.dart' show RoutesToPopAfterDelete;
@@ -340,6 +341,74 @@ void main() {
     expect(after.amount, -21.30);
     expect(keptReceiptPhotos, isNotNull);
     await closeAll(tester);
+  });
+
+  group('files that another app shared for a new transaction', () {
+    // Opens the add page with a photo and a PDF, and starts the scan that reads both.
+    Future<FinanceDatabase> scanShared(WidgetTester tester) async {
+      FinanceDatabase db = await openTestDatabase(tester);
+      TransactionCategory food = await dbRun(tester, () => db.getCategoryInstance("food"));
+      phoneScreen(tester, height: 2400);
+      await pumpAndOpen(
+        tester,
+        (context) => pushRoute(
+          context,
+          AddTransactionPage(
+            routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+            startInitialAddTransactionSequence: false,
+            selectedCategory: food,
+            selectedAmount: -21.30,
+            sharedFiles: [
+              SharedFile(name: "receipt.jpg", bytes: jpeg),
+              SharedFile(name: "bill.pdf", bytes: pdf),
+            ],
+          ),
+        ),
+      );
+      await tap(tester, find.byKey(const ValueKey("add-page-scan-receipt")));
+      await waitFor(tester, find.text("Ask AI"));
+      return db;
+    }
+
+    testWidgets('stay attached when the scan is cancelled', (tester) async {
+      FinanceDatabase db = await scanShared(tester);
+      await tap(tester, find.text("Cancel").last);
+      expect(sent, isEmpty);
+      expect(find.text("Uploads on save"), findsNWidgets(2));
+
+      // The user enters the item by hand.
+      tester
+          .widget<CompositeTransactionPage>(find.byType(CompositeTransactionPage))
+          .draft
+          .items
+          .add(CompositeItemDraft(
+              name: "Bread", amount: -21.30, kind: CompositeItemKind.expense, categoryPk: "food"));
+      await save(tester);
+      expect(uploads, hasLength(2));
+      List<Transaction> saved = await dbRun(tester, () => db.select(db.transactions).get());
+      expect(saved, hasLength(1));
+      await closeAll(tester);
+    });
+
+    for (bool attach in [true, false]) {
+      testWidgets(
+          'are ${attach ? "attached once" : "left out"} as the review says, with its switch ${attach ? "on" : "off"}',
+          (tester) async {
+        await scanShared(tester);
+        await tap(tester, find.text("Send"));
+        await waitFor(tester, find.text("Review Receipt"));
+        expect(filesOf(sent.single), hasLength(2));
+        if (!attach) await tap(tester, find.byKey(const ValueKey("receipt-attach-photo")));
+        await tap(tester, find.byKey(const ValueKey("receipt-use-items")));
+        await waitFor(tester, find.text("MILK 1.5% 1L"));
+        expect(find.text("Uploads on save"), findsNothing);
+        expect(find.byKey(const ValueKey("receipt-photos-pending")),
+            attach ? findsOneWidget : findsNothing);
+        await save(tester);
+        expect(uploads, hasLength(attach ? 2 : 0));
+        await closeAll(tester);
+      });
+    }
   });
 
   testWidgets('a new transaction hands what was typed to the composite', (tester) async {

@@ -60,6 +60,32 @@ String statementFileProblemMessage(StatementFileProblem problem) =>
       StatementFileProblem.unreadable => "statement-upload-unreadable".tr(),
     };
 
+// A statement that another app shared, and its place among the statements of that share
+// (docs/features/share-target.md §4).
+class SharedStatement {
+  const SharedStatement({
+    required this.file,
+    this.number = 1,
+    this.count = 1,
+    this.sameFormat = const {},
+  });
+
+  final StatementFile file;
+  final int number;
+  final int count;
+  // The external accounts that have a format or an earlier statement of this kind.
+  final Set<String> sameFormat;
+}
+
+// How the upload of a statement ended.
+class StatementUploadResult {
+  const StatementUploadResult({this.imported = false, this.changeTo});
+
+  final bool imported;
+  // The account that the user picked on the preview of a shared statement, to import it there instead.
+  final ExternalAccount? changeTo;
+}
+
 // One statement on its way in: the file, its source, and the column mapping the columns page edits
 // and the preview reads with.
 class StatementUploadFlow {
@@ -73,6 +99,7 @@ class StatementUploadFlow {
     this.saveTemplate = false,
     this.keepChoice,
     this.pdfText,
+    this.shared,
   });
 
   final ExternalAccount account;
@@ -92,6 +119,11 @@ class StatementUploadFlow {
   bool saveTemplate;
   // Whether the user saw the columns page, so the preview says the columns are the user's.
   bool columnsShown = false;
+  // The share that the statement came with. The preview then names the account and lets the user change it.
+  final SharedStatement? shared;
+  // The account that the user changed to.
+  ExternalAccount? changeTo;
+  bool imported = false;
 }
 
 // How the preview page closes.
@@ -100,6 +132,8 @@ enum StatementPreviewExit {
   editColumns,
   // The upload is over: imported, or cancelled.
   closed,
+  // The user picked another account for a shared statement.
+  changeAccount,
   // The upload is over and the user asked for the account's external transactions.
   showTransactions,
 }
@@ -145,6 +179,17 @@ Future<UnlockedStatementPdf?> _unlockPdf(
   )).where((s) => s.kind == ExternalSourceKind.statement).firstOrNull;
   bool askKeep =
       source == null || !dao.configOf(source).containsKey("keepFiles");
+  // The user typed the password already, before changing the account of a shared statement.
+  if (file.password != null) {
+    try {
+      return UnlockedStatementPdf(
+        text: await statementPdfReader.read(file.bytes, password: file.password),
+        password: file.password,
+      );
+    } on PdfOpenException {
+      file.password = null;
+    }
+  }
   try {
     return await unlockStatementPdf(
       reader: statementPdfReader,
@@ -167,17 +212,19 @@ Future<UnlockedStatementPdf?> _unlockPdf(
   }
 }
 
-// Picks a file and reads it: a PDF through its password and its issuer's parser, any other file
-// as tables. Shows the reason for a file Cashcaval can't read, with Pick Another File. Returns null
-// when the user stops.
+// Picks a file, or takes `given`, and reads it: a PDF through its password and its issuer's parser, any
+// other file as tables. Shows the reason for a file Cashcaval can't read, with Pick Another File. Returns
+// null when the user stops.
 Future<_ReadableFile?> _pickReadableFile(
   BuildContext context,
-  ExternalAccount account,
-) async {
+  ExternalAccount account, {
+  StatementFile? given,
+}) async {
   int decimals =
       (await database.getWalletInstanceOrNull(account.walletFk))?.decimals ?? 2;
   while (true) {
-    StatementFile? file = await pickStatementFile();
+    StatementFile? file = given ?? await pickStatementFile();
+    given = null;
     if (file == null) return null;
     try {
       if (file.isPdf) {
@@ -256,13 +303,26 @@ Future<_ReadableFile?> _pickReadableFile(
 
 // Opens the statement upload of an external account: pick a file, map its columns, preview and
 // import (EA-07 to EA-11). A format saved for the account and a PDF that a built-in parser reads
-// go straight to the preview.
-Future<void> openStatementUpload(
+// go straight to the preview. With `shared`, the upload reads that file instead of asking for one.
+Future<StatementUploadResult> openStatementUpload(
   BuildContext context,
-  ExternalAccount account,
-) async {
-  _ReadableFile? picked = await _pickReadableFile(context, account);
-  if (picked == null || !context.mounted) return;
+  ExternalAccount account, {
+  SharedStatement? shared,
+}) async {
+  _ReadableFile? picked = await _pickReadableFile(
+    context,
+    account,
+    given: shared?.file,
+  );
+  if (picked == null || !context.mounted) return const StatementUploadResult();
+  // Whether the upload adds the account's statement source. A shared statement that isn't imported takes it
+  // away again, because the user may have picked the account by mistake.
+  bool newSource =
+      shared != null &&
+      (await database.externalAccountsDao.getSources(
+        account.externalAccountPk,
+      )).every((s) => s.kind != ExternalSourceKind.statement);
+  if (!context.mounted) return const StatementUploadResult();
   String locale = context.locale.toString();
   bool preferDayFirst = prefersDayFirst(appStateSettings, locale);
   ExternalSource source = await database.externalAccountsDao.sourceOfKind(
@@ -280,7 +340,7 @@ Future<void> openStatementUpload(
           preferDayFirst: preferDayFirst,
           locale: locale,
         );
-  if (!context.mounted) return;
+  if (!context.mounted) return const StatementUploadResult();
   StatementUploadFlow flow = StatementUploadFlow(
     account: account,
     source: source,
@@ -290,24 +350,29 @@ Future<void> openStatementUpload(
     locale: locale,
     keepChoice: picked.keep,
     pdfText: picked.text,
+    shared: shared,
   );
 
-  StatementPreviewExit? exit;
-  if (setup.isPdf) {
-    exit = await pushRoute(context, StatementPreviewPage(flow: flow));
-    if (context.mounted) await _afterUpload(context, account, exit);
-    return;
+  await _showUpload(context, flow);
+  if (newSource && !flow.imported) {
+    await database.externalAccountsDao.removeSource(source.externalSourcePk);
   }
-  if (setup.fromSavedTemplate) {
+  return StatementUploadResult(imported: flow.imported, changeTo: flow.changeTo);
+}
+
+// Shows the preview, after the columns page when no saved format fits.
+Future<void> _showUpload(BuildContext context, StatementUploadFlow flow) async {
+  StatementPreviewExit? exit;
+  if (flow.setup.isPdf || flow.setup.fromSavedTemplate) {
     exit = await pushRoute(context, StatementPreviewPage(flow: flow));
+    if (!context.mounted) return;
     if (exit != StatementPreviewExit.editColumns) {
-      if (context.mounted) await _afterUpload(context, account, exit);
+      await _afterUpload(context, flow.account, exit);
       return;
     }
-    if (!context.mounted) return;
   }
   exit = await pushRoute(context, StatementColumnsPage(flow: flow));
-  if (context.mounted) await _afterUpload(context, account, exit);
+  if (context.mounted) await _afterUpload(context, flow.account, exit);
 }
 
 Future<void> _afterUpload(

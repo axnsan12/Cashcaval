@@ -13,6 +13,7 @@ import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/newRowAsks.dart';
 import 'package:budget/struct/external/notificationRuntime.dart' show newRowAsks;
 import 'package:budget/struct/external/reviewQueue.dart' show ReviewSegment;
+import 'package:budget/pages/sharedFiles/sharedFilesFlow.dart' show sharedFilesInbox;
 import 'package:budget/struct/initializeBiometrics.dart' show appIsLocked;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/button.dart';
@@ -414,6 +415,7 @@ class NewRowPrompts {
   bool get _atHome =>
       !appDataClosed &&
       !_askingOne &&
+      !sharedFilesInbox.busy &&
       appStateSettings["hasOnboarded"] == true &&
       !appIsLocked &&
       appLifecycleState == AppLifecycleState.resumed &&
@@ -459,11 +461,17 @@ class NewRowPrompts {
 
 NewRowPrompts newRowPrompts = NewRowPrompts();
 
-// Tells newRowPrompts when a page or sheet of the app's navigator closes.
+// Tells newRowPrompts and the shared files' inbox when a page or sheet of the app's navigator closes.
 class NewRowPromptObserver extends NavigatorObserver {
   @override
-  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => newRowPrompts.schedule();
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _closed();
 
   @override
-  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) => newRowPrompts.schedule();
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) => _closed();
+
+  void _closed() {
+    // Files that were shared while a loading popup was open wait until it closes.
+    sharedFilesInbox.schedule();
+    newRowPrompts.schedule();
+  }
 }

@@ -451,6 +451,9 @@ title, amount, category, note, tags and people entered on the page; leaving it u
 the add page of a transaction that can be split, it saves the page and splits the transaction, and the
 scan fills its items. In the editor, a scan replaces the items already there once the user agrees.
 
+A photo or a PDF that another app shares with Cashcaval opens a sheet with Scan Receipt, which starts a new composite
+with it ([share-target.md](share-target.md)).
+
 A receipt that is attached already can be scanned too. On the same pages, the row of each Drive file under
 the note has a scan icon, "Scan as Receipt", between the ones that view and remove it
 (see [Scanning an attachment](#scanning-an-attachment)).

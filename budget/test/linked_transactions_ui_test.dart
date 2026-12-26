@@ -7,6 +7,8 @@ import 'package:budget/pages/external/addFromExternal.dart' show openSettledRow;
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/depositsCategory.dart';
+import 'package:budget/struct/receiptPhotoUpload.dart';
+import 'package:budget/struct/sharedFiles/sharedFile.dart';
 import 'package:budget/struct/external/decisions.dart' show SettledRow;
 import 'package:budget/struct/transactionLinks.dart';
 import 'package:budget/functions.dart' show pushRoute;
@@ -730,6 +732,62 @@ void main() {
         [items[1].transactionPk, 5, snack.transactionPk],
       ]);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a new refund of several items takes its shared files along, and attaches them on save',
+        (tester) async {
+      await seed(tester);
+      List<String> uploads = [];
+      receiptPhotoUploader = (file,
+          {required mayAskForAccess, required cancellation, required onSent}) async {
+        uploads.add(file.name);
+        return "https://drive.google.com/file/d/${file.name}/view";
+      };
+      addTearDown(() => receiptPhotoUploader = uploadReceiptPhoto);
+      SharedFile file(String name) =>
+          SharedFile(name: name, bytes: Uint8List.fromList("%PDF-1.4 invented".codeUnits));
+      Transaction shoes = (await load(tester, "shoes"))!;
+      await pumpAndOpen(
+          tester,
+          (context) => pushRoute(
+              context,
+              AddTransactionPage(
+                selectedAmount: 85,
+                selectedIncome: true,
+                selectedTitle: "Mall return",
+                linkTarget: shoes,
+                startInitialAddTransactionSequence: false,
+                sharedFiles: [file("return.pdf"), file("other.pdf")],
+                routesToPopAfterDelete: RoutesToPopAfterDelete.None,
+              )));
+      await tester.ensureVisible(find.byKey(const ValueKey("linked-to-row")));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey("linked-to-row")));
+      await settle(tester);
+      await chooseBoth(
+          tester, await itemNamed(tester, "Jacket"), await itemNamed(tester, "Snack"));
+      await tester.tap(find.byKey(const ValueKey("link-confirm")));
+      await settleIo(tester, until: appears(find.byType(CompositeTransactionPage)));
+      expect(find.text("Uploads on save"), findsNWidgets(2));
+      Finder remove = find.byKey(const ValueKey("shared-file-remove-other.pdf"));
+      await tester.ensureVisible(remove);
+      await settle(tester);
+      await tester.tap(remove);
+      await settle(tester);
+      expect(find.text("Uploads on save"), findsOneWidget);
+      expect(uploads, isEmpty);
+
+      await tester.ensureVisible(find.byKey(const ValueKey("composite-save")));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey("composite-save")));
+      await settleIo(tester, until: disappears(find.byType(CompositeTransactionPage)));
+      expect(uploads, ["return.pdf"]);
+      List<CompositeTransaction> saved =
+          (await tester.runAsync(() => db.select(db.compositeTransactions).get()))!;
+      expect([for (CompositeTransaction c in saved) c.note],
+          contains("https://drive.google.com/file/d/return.pdf/view"));
+      expect(tester.takeException(), isNull);
+      await dismissSnackbars(tester);
     });
 
     testWidgets('Refund Items on a receipt opens a new receipt for the chosen items',

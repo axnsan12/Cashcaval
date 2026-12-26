@@ -197,15 +197,13 @@ Future<List<StatementIssuerParser>> savedStatementTextParsers(
   return parsers;
 }
 
-// Chooses how to read a statement: the first saved template of the source whose header the file
-// holds, else a suggested mapping that the user checks on the columns page.
-Future<StatementSetup> setupStatement(
+// Returns how the first saved template of the source whose header the file holds reads the statement,
+// or null when none fits.
+Future<StatementSetup?> savedStatementSetup(
   FinanceDatabase db,
   ExternalSource source,
-  List<StatementTable> tables, {
-  bool preferDayFirst = true,
-  String? locale,
-}) async {
+  List<StatementTable> tables,
+) async {
   ExternalAccountsDao dao = db.externalAccountsDao;
   ExternalSource current = await dao.getSource(source.externalSourcePk) ?? source;
   for (ExternalParseTemplate saved in await dao.tableTemplatesOf(current)) {
@@ -234,6 +232,20 @@ Future<StatementSetup> setupStatement(
       }
     }
   }
+  return null;
+}
+
+// Chooses how to read a statement: a saved template of the source, else a suggested mapping that the
+// user checks on the columns page.
+Future<StatementSetup> setupStatement(
+  FinanceDatabase db,
+  ExternalSource source,
+  List<StatementTable> tables, {
+  bool preferDayFirst = true,
+  String? locale,
+}) async {
+  StatementSetup? saved = await savedStatementSetup(db, source, tables);
+  if (saved != null) return saved;
   int index = suggestStatementTable(tables);
   return StatementSetup(
     tables: tables,

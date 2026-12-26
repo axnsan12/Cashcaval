@@ -1,5 +1,6 @@
 package me.cvjd.cashcaval
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
@@ -31,6 +32,8 @@ class MainActivity: FlutterFragmentActivity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A restored activity still has the intent that first started it.
+        if (savedInstanceState == null) SharedFiles.receive(this, intent)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
         val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
@@ -39,9 +42,15 @@ class MainActivity: FlutterFragmentActivity() {
         window.insetsController?.setSystemBarsAppearance(if (night) 0 else lightBar, lightBar)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        SharedFiles.receive(this, intent)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AutomationQueue.attach(this, flutterEngine.dartExecutor.binaryMessenger)
+        SharedFiles.attach(this, flutterEngine.dartExecutor.binaryMessenger)
         drivePicker = DrivePicker(this, flutterEngine.dartExecutor.binaryMessenger)
         cashewApp = CashewApp(this, flutterEngine.dartExecutor.binaryMessenger)
         diagnosticsMail = DiagnosticsMail(this, flutterEngine.dartExecutor.binaryMessenger)
@@ -59,6 +68,7 @@ class MainActivity: FlutterFragmentActivity() {
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         AutomationQueue.detach(flutterEngine.dartExecutor.binaryMessenger)
+        SharedFiles.detach(flutterEngine.dartExecutor.binaryMessenger)
         drivePicker?.detach()
         drivePicker = null
         cashewApp?.detach()

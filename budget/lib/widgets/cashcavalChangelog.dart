@@ -38,6 +38,11 @@ const List<CashcavalChange> nextVersionChanges = [
     "changelog-openrouter-description",
     Icons.hub_rounded,
   ),
+  CashcavalChange(
+    "changelog-share-target",
+    "changelog-share-target-description",
+    Icons.share_rounded,
+  ),
 ];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.

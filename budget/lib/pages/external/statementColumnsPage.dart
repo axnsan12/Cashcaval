@@ -262,6 +262,7 @@ class _StatementColumnsPageState extends State<StatementColumnsPage> {
     );
     if (!mounted) return;
     if (exit == StatementPreviewExit.closed ||
+        exit == StatementPreviewExit.changeAccount ||
         exit == StatementPreviewExit.showTransactions) {
       popRoute(context, exit);
       return;

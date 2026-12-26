@@ -9,6 +9,7 @@ import 'package:budget/pages/external/statementPasswordSheet.dart'
     show StatementKeepChoice;
 import 'package:budget/pages/external/statementTemplateFlow.dart';
 import 'package:budget/pages/external/statementUploadPage.dart';
+import 'package:budget/pages/sharedFiles/statementAccountSheet.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/driveFolders.dart';
 import 'package:budget/struct/external/externalImporter.dart';
@@ -178,6 +179,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
       }
       return;
     }
+    flow.imported = true;
     if (!mounted) return;
     setState(() {
       importing = false;
@@ -336,7 +338,14 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
         if (!didPop) popRoute(context, StatementPreviewExit.closed);
       },
       child: PageFramework(
-        title: "statement-preview-title".tr(),
+        title: (flow.shared?.count ?? 1) > 1
+            ? "shared-statement-of".tr(
+                args: [
+                  flow.shared!.number.toString(),
+                  flow.shared!.count.toString(),
+                ],
+              )
+            : "statement-preview-title".tr(),
         scrollController: scroll,
         dragDownToDismiss: true,
         horizontalPaddingConstrained: true,
@@ -349,6 +358,7 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
                 ),
               ]
             : [
+                if (flow.shared != null) accountTile(),
                 summaryCard(current),
                 periodTile(current),
                 parserTile(),
@@ -366,6 +376,44 @@ class _StatementPreviewPageState extends State<StatementPreviewPage> {
                 ),
               ],
       ),
+    );
+  }
+
+  // Imports a shared statement into another account. The upload starts again there, because the format, the
+  // password and what the import would do belong to an account.
+  Future<void> changeAccount() async {
+    if (importing || result != null) return;
+    ExternalAccount? picked = await pickStatementAccount(
+      context,
+      fileName: flow.file.name,
+      sameFormat: flow.shared?.sameFormat ?? const {},
+      currentPk: account.externalAccountPk,
+    );
+    if (picked == null || !mounted || importing || result != null) return;
+    if (picked.externalAccountPk == account.externalAccountPk) return;
+    flow.changeTo = picked;
+    popRoute(context, StatementPreviewExit.changeAccount);
+  }
+
+  Widget accountTile() {
+    return SettingsContainer(
+      key: const ValueKey("statement-preview-account"),
+      title: account.name,
+      description: "external-account".tr(),
+      icon: externalIcon(
+        Icons.account_balance_outlined,
+        Icons.account_balance_rounded,
+      ),
+      afterWidget: result != null
+          ? null
+          : Tooltip(
+              message: "change".tr(),
+              child: Icon(
+                externalIcon(Icons.edit_outlined, Icons.edit_rounded),
+                color: Theme.of(context).colorScheme.secondary,
+              ),
+            ),
+      onTap: result != null ? null : changeAccount,
     );
   }
 

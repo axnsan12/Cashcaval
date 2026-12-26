@@ -4,6 +4,7 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addTransactionPage.dart' show AddTransactionPage;
 import 'package:budget/pages/external/newRowPrompt.dart';
 import 'package:budget/pages/external/reviewQueuePage.dart';
+import 'package:budget/pages/sharedFiles/sharedFilesFlow.dart' show sharedFilesInbox;
 import 'package:budget/pages/tagsFromNotesPage.dart' show offerNotesAfterUpgrade;
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/struct/external/decisions.dart' show ignoreExternal, quickAddExternal;
@@ -12,6 +13,7 @@ import 'package:budget/struct/external/notificationRuntime.dart';
 import 'package:budget/struct/initializeBiometrics.dart' show appIsLocked;
 import 'package:budget/struct/settings.dart'
     show appStateSettings, askBeforeSyncPreference;
+import 'package:budget/struct/sharedFiles/sharedFilesInbox.dart';
 import 'package:budget/struct/syncClient.dart' show confirmSyncAfterRestore;
 import 'package:budget/struct/tagsFromNotes.dart'
     show peopleFromNotesPendingKey, tagsFromNotesOfferPendingKey;
@@ -22,6 +24,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull, Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fakes/fake_shared_files.dart';
 import 'helpers/matching_fixture.dart';
 import 'helpers/review_harness.dart';
 import 'helpers/settle_io.dart';
@@ -126,6 +129,40 @@ void main() {
     expect(tester.takeException(), isNull);
     await dismissSnackbars(tester);
   }
+
+  testWidgets('a share comes first, also while it finishes after its last page', (tester) async {
+    MatchingFixture f = await openReviewFixture(tester);
+    List<String> pks = await askAbout(tester, f, [("PETRO PLUS", -41.90)]);
+    SharedFilesInbox app = sharedFilesInbox;
+    addTearDown(() => sharedFilesInbox = app);
+    Completer<void> cleanUp = Completer<void>();
+    sharedFilesInbox = SharedFilesInbox(
+      bridge: FakeSharedFiles()..ready = [shareOf("nov.csv")],
+      open: (context, share) async {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text("nov.csv"))),
+        );
+        await cleanUp.future;
+      },
+      onIdle: app.onIdle,
+    );
+    expect(await sharedFilesInbox.startedApp(), isTrue);
+    await openPrompts(tester);
+    expect(sheet(pks.single), findsNothing);
+
+    sharedFilesInbox.homeIsReady();
+    await settleLong(tester);
+    expect(find.text("nov.csv"), findsOneWidget);
+    navigatorKey.currentState!.pop();
+    await settleLong(tester);
+    expect(find.text("nov.csv"), findsNothing);
+    expect(sheet(pks.single), findsNothing);
+
+    cleanUp.complete();
+    await settleIo(tester, until: appears(sheet(pks.single)));
+    expect(sheet(pks.single), findsOneWidget);
+    await finish(tester);
+  });
 
   testWidgets('picking a category adds the payment and remembers it for the merchant', (tester) async {
     MatchingFixture f = await openReviewFixture(tester);

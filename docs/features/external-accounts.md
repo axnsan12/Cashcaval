@@ -277,7 +277,8 @@ Rules:
 Works on every platform and needs no external service. It is the first source to build (§10).
 
 1. Add source → Statement, or "Upload statement" on the external account page. The file picker
-   accepts PDF, CSV and XLSX.
+   accepts PDF, CSV and XLSX. On Android, a statement can also be shared from another app: Cashcaval then finds
+   its account or asks for it, and the preview names the account ([share-target.md](share-target.md)).
 2. A password-protected PDF first tries the password saved for this external account on this
    device, if there is one. Without one, or when it fails ("The saved password didn't open this
    statement."), Cashcaval asks (EA-07). A wrong password shakes the field. "Remember for Meridian Card"

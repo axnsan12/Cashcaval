@@ -29,11 +29,13 @@ class ExternalAccountsPage extends StatelessWidget {
   }
 }
 
-// Picks a Cashcaval account that has no external account yet and opens the link sheet for it.
-Future<void> linkExternalAccountToWallet(
+// Picks a Cashcaval account that has no external account yet and opens the link sheet for it. Returns the new
+// external account, or null when the user stops. `forStatement` is that of openLinkExternalAccountSheet.
+Future<ExternalAccount?> linkExternalAccountToWallet(
   BuildContext context,
-  Set<String> linkedWalletPks,
-) async {
+  Set<String> linkedWalletPks, {
+  bool forStatement = false,
+}) async {
   AllWallets wallets = Provider.of<AllWallets>(context, listen: false);
   if (wallets.list.every((w) => linkedWalletPks.contains(w.walletPk))) {
     openSnackbar(
@@ -42,7 +44,7 @@ Future<void> linkExternalAccountToWallet(
         icon: externalLinkIcon(),
       ),
     );
-    return;
+    return null;
   }
   TransactionWallet? wallet = await selectWalletPopup(
     context,
@@ -50,8 +52,12 @@ Future<void> linkExternalAccountToWallet(
     subtitle: "external-account-pick-wallet".tr(),
     allowEditWallet: false,
   );
-  if (wallet == null || !context.mounted) return;
-  await openLinkExternalAccountSheet(context, wallet);
+  if (wallet == null || !context.mounted) return null;
+  return openLinkExternalAccountSheet(
+    context,
+    wallet,
+    forStatement: forStatement,
+  );
 }
 
 class ExternalAccountsList extends StatefulWidget {
