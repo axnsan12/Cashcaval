@@ -400,7 +400,7 @@ Future<StatementEffect> tryStatement(
 }) async {
   // A statement without rows can't be imported.
   ImportEffect effect = preview.hasRows
-      ? await ExternalImporter(db, convert: datedConverter(account.currency)).tryOut(
+      ? await ExternalImporter(db).tryOut(
           ExternalImportRequest(
             accountPk: account.externalAccountPk,
             sourcePk: source.externalSourcePk,
@@ -469,7 +469,7 @@ Future<ExternalImportResult> importStatement(
   ExternalTotalsCheck check = totals.check;
   if (check == ExternalTotalsCheck.failed) check = ExternalTotalsCheck.acceptedByUser;
   ExternalSource current = await dao.getSource(source.externalSourcePk) ?? source;
-  return (importer ?? ExternalImporter(db, convert: datedConverter(account.currency))).apply(
+  return (importer ?? ExternalImporter(db)).apply(
     ExternalImportRequest(
       accountPk: account.externalAccountPk,
       sourcePk: source.externalSourcePk,

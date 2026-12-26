@@ -4,6 +4,8 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/backgroundJobs.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/exchangeRateHistory.dart' show loadDatedRates;
 import 'package:budget/struct/external/enableBanking/ebApp.dart';
 import 'package:budget/struct/external/enableBanking/ebFetch.dart';
 import 'package:budget/struct/external/enableBanking/ebReminders.dart';
@@ -108,9 +110,12 @@ Future<void> fetchBanksInBackground() async {
   String? device = sharedPreferences.getString("clientID");
   if (device == null) return;
   clientID = device;
+  appStateSettings = await getUserSettings();
   if (await backgroundUiActive()) return;
   database = await constructDb('db');
   try {
+    // A payment in another currency is compared at the rate of its day.
+    currentDatedRates = await loadDatedRates(database);
     await fetchBankSources(
       database,
       deviceId: device,

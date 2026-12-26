@@ -6,6 +6,8 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/pages/external/newRowPrompt.dart';
 import 'package:budget/struct/backgroundJobs.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/exchangeRateHistory.dart' show loadDatedRates;
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAccount;
 import 'package:budget/struct/external/newRowAsks.dart';
@@ -303,6 +305,8 @@ Future<void> drainNotificationsInBackground() async {
   if (await backgroundUiActive()) return;
   database = await constructDb('db');
   try {
+    // A payment in another currency is compared at the rate of its day.
+    currentDatedRates = await loadDatedRates(database);
     await drainNotifications(
       database,
       deviceId: device,

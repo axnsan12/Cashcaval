@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/exchangeRateHistory.dart' show loadDatedRates;
 import 'package:budget/struct/external/decisions.dart'
     show ExternalDraft, draftFromExternal, ignoreExternal;
 import 'package:budget/struct/external/externalImporter.dart';
@@ -11,6 +13,7 @@ import 'package:budget/struct/external/notificationTemplate.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/reviewQueue.dart'
     show ReviewQueue, SuggestionCard, loadReviewQueue;
+import 'package:budget/struct/settings.dart' show appStateSettings;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -193,6 +196,25 @@ void main() {
     expect(ride.sourceKinds & (1 << ExternalSourceKind.notification.index), isNot(0));
     expect(ride.sourceKinds & (1 << ExternalSourceKind.psd2.index), isNot(0));
   });
+
+  for (bool known in [true, false]) {
+    test('a payment in euros joins a booking in lei ${known ? "by its converted amount" : "only with a known rate"}', () async {
+      if (known) appStateSettings["cachedCurrencyExchange"] = {"eur": 1.0, "ron": 5.0};
+      currentDatedRates = await loadDatedRates(f.db);
+      addTearDown(() => currentDatedRates = DatedRates.empty());
+      // Without a rate, 12 euros are no 12 lei either.
+      double booked = known ? -61.20 : -12;
+      await f.statement([MatchingFixture.row(DateTime(2026, 12, 3), booked, "BOOKNOOK LISBOA")],
+          DateTime(2026, 12, 1), DateTime(2026, 12, 5));
+      bridge.queue = [
+        note("Card ••4821: 12.00 EUR paid at BOOKNOOK LISBOA", DateTime(2026, 12, 3, 19, 5)),
+      ];
+      await drain();
+      List<ExternalTransaction> rows = await externalsOf(f.accountPk);
+      expect([for (ExternalTransaction x in rows) (x.amount, x.originalAmount)],
+          unorderedEquals(known ? [(-61.20, -12.0)] : [(-12.0, null), (null, -12.0)]));
+    });
+  }
 
   test('the same notification posted again within ten minutes makes one row', () async {
     bridge.queue = [

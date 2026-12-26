@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:budget/database/tables.dart';
+import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/exchangeRateHistory.dart' show loadDatedRates;
 import 'package:budget/struct/external/enableBanking/client.dart';
 import 'package:budget/struct/external/enableBanking/ebConsent.dart';
 import 'package:budget/struct/external/enableBanking/ebFetch.dart';
@@ -9,6 +11,7 @@ import 'package:budget/struct/external/enableBanking/ebReminders.dart';
 import 'package:budget/struct/external/enableBanking/ebSources.dart';
 import 'package:budget/struct/external/enableBanking/jwt.dart';
 import 'package:budget/struct/secureSecrets.dart';
+import 'package:budget/struct/settings.dart' show appStateSettings;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -202,6 +205,22 @@ void main() {
     Map<String, EbAccountChoice> choices = await proposeAccountChoices(f.db, again);
     expect(choices["uid-card"], EbAccountChoice.link(f.accountPk));
     expect(choices["uid-savings"]!.skips, isTrue);
+  });
+
+  test('a booking without the original amount joins the payment that a notification reported in euros', () async {
+    // One euro is five lei. The bank took 2 % more.
+    appStateSettings["cachedCurrencyExchange"] = {"eur": 1.0, "ron": 5.0};
+    currentDatedRates = await loadDatedRates(f.db);
+    addTearDown(() => currentDatedRates = DatedRates.empty());
+    await connect();
+    await f.notify([
+      MatchingFixture.row(DateTime(2026, 12, 8, 19, 5), null, "BOOKNOOK LISBOA",
+          originalAmount: -12, originalCurrency: "EUR"),
+    ]);
+    bank.transactions = [_row("r1", "2026-12-08", "61.20", "BOOKNOOK LISBOA")];
+    await fetch(userPresent: true);
+    ExternalTransaction x = (await f.db.select(f.db.externalTransactions).get()).single;
+    expect([x.amount, x.originalAmount, x.originalCurrency], [-61.20, -12, "eur"]);
   });
 
   test('a login the bank ended returns its error', () async {

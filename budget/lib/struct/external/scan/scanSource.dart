@@ -216,7 +216,7 @@ Future<ScanPreview> previewScan(
   // A scan without rows can't be imported.
   ImportEffect effect = rows.isEmpty
       ? const ImportEffect(rows: [], others: [])
-      : await ExternalImporter(db, convert: datedConverter(account.currency))
+      : await ExternalImporter(db)
           .tryOut(_scanRequest(account, source, outcome, rows, template));
   return ScanPreview(outcome: outcome, rows: rows, effect: effect, template: template);
 }
@@ -232,7 +232,7 @@ Future<ExternalImportResult> importScan(
   ExternalImporter? importer,
 }) async {
   ScanOutcome outcome = preview.outcome;
-  ExternalImportResult result = await (importer ?? ExternalImporter(db, convert: datedConverter(account.currency)))
+  ExternalImportResult result = await (importer ?? ExternalImporter(db))
       .apply(_scanRequest(account, source, outcome, preview.rows, preview.template));
   ScanBalance? balance = outcome.balance;
   if (balance != null && balance.currency == account.currency.toLowerCase()) {

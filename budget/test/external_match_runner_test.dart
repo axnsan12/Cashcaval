@@ -379,7 +379,7 @@ void main() {
     List<ExternalTransaction> after = await f.db.select(f.db.externalTransactions).get();
     expect(after.map((x) => x.amount).toSet(), {-12.0, -12.5});
     expect(after.every((x) => x.mergeLocked), isTrue);
-    await repairExternalAccounts(f.db, convertAmounts: false);
+    await repairExternalAccounts(f.db);
     expect(await f.db.select(f.db.externalTransactions).get(), hasLength(2));
   });
 

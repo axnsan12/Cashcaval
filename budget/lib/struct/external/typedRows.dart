@@ -46,9 +46,6 @@ class TypedTransaction {
       );
 }
 
-ExternalImporter _importer(FinanceDatabase db, ExternalAccount account) =>
-    ExternalImporter(db, convert: datedConverter(account.currency));
-
 // Inserts what the user typed and runs the matching. Returns the key of the new external transaction.
 Future<String> insertTypedTransaction(
   FinanceDatabase db,
@@ -56,7 +53,7 @@ Future<String> insertTypedTransaction(
   TypedTransaction typed, {
   DateTime? now,
 }) async {
-  String pk = await _importer(db, account).insertTyped(account.externalAccountPk, typed._row, now: now);
+  String pk = await ExternalImporter(db).insertTyped(account.externalAccountPk, typed._row, now: now);
   await runMatchingForAccount(db, account.externalAccountPk);
   return pk;
 }
@@ -68,7 +65,7 @@ Future<void> updateTypedTransaction(
   String rowPk,
   TypedTransaction typed,
 ) async {
-  if (!await _importer(db, account).updateTyped(rowPk, typed._row)) return;
+  if (!await ExternalImporter(db).updateTyped(rowPk, typed._row)) return;
   await runMatchingForAccount(db, account.externalAccountPk);
 }
 

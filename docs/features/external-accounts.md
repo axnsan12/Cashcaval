@@ -2284,7 +2284,9 @@ one template and earlier imports still name it.
    - a. both have account-currency amounts, equal within half a minor unit; or
    - b. both have original amounts in the same currency, equal within half a minor unit; or
    - c. one side has only an original amount. It is converted at the day's rate (§9, item 5) and must
-     be within 3 % of the other. This is a soft match: rule 5 must hold with similarity ≥ 0.5.
+     be within 3 % of the other. This is a soft match: rule 5 must hold with similarity ≥ 0.5. Every import
+     converts, those of a background job too, which reads the stored rates first. Without a known rate the
+     amounts don't agree.
 4. The dates agree:
    - both are true event dates: at most 1 day apart (time zones);
    - one comes from a booking date: booking minus event between −1 day and the account's posting

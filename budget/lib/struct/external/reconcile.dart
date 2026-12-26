@@ -1,10 +1,9 @@
 import 'dart:math';
 
 import 'package:budget/database/tables.dart';
-import 'package:budget/struct/balanceTransfer.dart' show hasKnownExchangeRate;
 import 'package:budget/struct/compositeTransactions.dart' show entryRefOf;
-import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/external/balanceLines.dart';
+import 'package:budget/struct/external/datedAmounts.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/decisions.dart' show markedVoid;
 import 'package:budget/struct/external/links.dart';
@@ -12,7 +11,6 @@ import 'package:budget/struct/external/matching.dart' show markPaidDays;
 import 'package:budget/struct/external/merge.dart' show softAmountTolerance;
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:budget/struct/external/slateKeys.dart';
-import 'package:budget/struct/settingsTables.dart' show dayOf;
 import 'package:drift/drift.dart';
 
 // Balance reconciliation of an external account (docs/features/external-accounts.md §7.5): the shown
@@ -1365,15 +1363,8 @@ String? _pendingKeyOf(ExternalMatch? match) => match?.kind == ExternalMatchKind.
 // Returns what an amount in another currency is worth in `currency` at the rate of the payment's day, or
 // null without a rate for both currencies.
 double? estimateOf(ExternalTransaction x, String currency) {
-  String from = (x.originalCurrency ?? "").trim().toLowerCase();
-  String to = currency.toLowerCase();
-  if (x.originalAmount == null || from == "") return null;
-  bool known(String c) =>
-      currentDatedRates.hasSnapshots(c) ||
-      currentDatedRates.customChangesOf(c).isNotEmpty ||
-      hasKnownExchangeRate(c);
-  if (from != to && !(known(from) && known(to))) return null;
-  return x.originalAmount! * currentDatedRates.rateOn(dayOf(x.eventDate), from, to);
+  if (x.originalAmount == null) return null;
+  return datedConverter(currency)(x.originalAmount!, x.originalCurrency ?? "", x.eventDate);
 }
 
 // Returns the external transactions of which no source gave the day of the payment, only the day the

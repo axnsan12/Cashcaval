@@ -3,7 +3,7 @@ import 'dart:math';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' show uuid;
-import 'package:budget/struct/datedRates.dart';
+import 'package:budget/struct/external/datedAmounts.dart';
 import 'package:budget/struct/external/merge.dart';
 import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/linkState.dart' show postingDelayPairs;
@@ -14,7 +14,6 @@ import 'package:budget/struct/external/replacement.dart';
 import 'package:budget/struct/external/scannedDays.dart';
 import 'package:budget/struct/merchantNames.dart';
 import 'package:budget/struct/renameRules.dart';
-import 'package:budget/struct/settingsTables.dart' show dayOf;
 import 'package:drift/drift.dart';
 
 // Applies imports of external rows to the database (docs/features/external-accounts.md §7.2, §7.3):
@@ -174,18 +173,6 @@ MergeRow mergeRowOf(ExternalSourceRow r, ExternalSourceKind kind) => MergeRow(
       firstSeen: r.firstSeen,
     );
 
-// Returns a converter of original amounts into `accountCurrency` at each day's rate.
-double? Function(double amount, String currency, DateTime day) datedConverter(
-  String accountCurrency, {
-  DatedRates? rates,
-}) =>
-    (amount, currency, day) {
-      if (currency.trim() == "") return null;
-      double rate = (rates ?? currentDatedRates)
-          .rateOn(dayOf(day), currency.toLowerCase(), accountCurrency.toLowerCase());
-      return rate > 0 ? amount * rate : null;
-    };
-
 double _round(double value, int decimals) {
   num factor = pow(10, decimals);
   return (value * factor).roundToDouble() / factor;
@@ -194,8 +181,8 @@ double _round(double value, int decimals) {
 class ExternalImporter {
   ExternalImporter(this.db, {this.convert});
   final FinanceDatabase db;
-  // Converts original amounts for soft matches. Without one, soft matches never happen.
-  final double? Function(double amount, String currency, DateTime day)? convert;
+  // Converts original amounts for soft matches. Null for the rates of the app.
+  final AmountConverter? convert;
 
   ExternalAccountsDao get dao => db.externalAccountsDao;
 
@@ -216,7 +203,7 @@ class ExternalImporter {
     return MergeContext(
       decimals: await _decimalsOf(account),
       postingDelayDays: postingDelay(userDays: account.postingDelayDays, pairs: pairs),
-      convert: convert,
+      convert: convert ?? datedConverter(account.currency),
       scanned: await _scannedDays(account.externalAccountPk),
       names: names,
     );
@@ -1095,13 +1082,10 @@ class ExternalImporter {
 // Consolidates every external account, rewrites merged values that differ from their rows, and runs
 // the matching engine. Runs after a sync (§6.5), so that rows another device imported join the
 // external transactions this device holds. Returns whether it wrote anything.
-Future<bool> repairExternalAccounts(FinanceDatabase db, {bool convertAmounts = true}) async {
+Future<bool> repairExternalAccounts(FinanceDatabase db) async {
   bool wrote = false;
+  ExternalImporter importer = ExternalImporter(db);
   for (ExternalAccount account in await db.externalAccountsDao.getAccounts()) {
-    ExternalImporter importer = ExternalImporter(
-      db,
-      convert: convertAmounts ? datedConverter(account.currency) : null,
-    );
     int writes = await db.transaction(
       () => importer.consolidateAccount(account.externalAccountPk, refreshValues: true),
     );
