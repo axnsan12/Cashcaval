@@ -231,9 +231,12 @@ Several sessions build and test on one machine at once, so its processors are th
   only on it. One session serves on it at a time. Coordinate with the other sessions working on the
   repository before taking it, and free it when the check is done.
 - Everything else, such as a first look at a change, runs on a random free port, so several sessions
-  can test at once: `flutter run -d chrome --web-hostname localhost --web-port <port>`, or
-  `flutter build web --release --no-wasm-dry-run` and serve `build/web` on that port. Move to the main
-  port only for what needs Google.
+  can test at once. Move to the main port only for what needs Google.
+- Use a debug server, and keep it running while you work:
+  `flutter run -d web-server --web-hostname localhost --web-port <port>`. After a change, press `R` in
+  its terminal and reload the page. It recompiles only what changed, which takes about a second.
+- Make a release build only for what a debug build can't show, such as performance. It takes minutes
+  after every change: `flutter build web --release --no-wasm-dry-run`, then serve `build/web`.
 - To drive it with a browser tool, first turn on Flutter's semantics tree with
   `document.querySelector('flt-semantics-placeholder').click()`. Then find and click elements by
   their accessibility reference rather than by coordinates.
@@ -289,10 +292,11 @@ set.
 
 - Take the shots from the running app, on the emulator or the web build, after the change is final.
   When a shot predates a later commit, retake it or say so in its caption.
+- On the web, take them from the running debug server (§5), not from a release build. Rebuild it
+  incrementally after each change, for the "after" shots too.
 - Follow the flow in order: where it starts, each state the change touches (empty, loading, filled,
   error), and the result.
-- For a fix, show before and after: the same screen with the same data, one build without the fix
-  and one with it.
+- For a fix, show before and after: the same screen with the same data, without the fix and with it.
 - When the layout could break, add one shot at text scale 1.3 or more, or at 360 dp width.
 - Show only the test dataset or invented data. No real names, banks, account numbers, amounts or
   notifications.

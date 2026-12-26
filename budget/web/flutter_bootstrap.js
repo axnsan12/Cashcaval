@@ -1,6 +1,10 @@
 {{flutter_js}}
 {{flutter_build_config}}
 
+// flutter_charset_detector_web calls this function at startup, in debug builds only. The app doesn't
+// detect charsets on the web, so the page leaves out the plugin's own script, which is over 1 MB.
+window.jschardet = { enableDebug() {} };
+
 // The loading screen from index.html. It fades out once the app runs.
 const loading = document.querySelector('#loading');
 
