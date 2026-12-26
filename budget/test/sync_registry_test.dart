@@ -216,6 +216,22 @@ void main() {
     await b.db.close();
   });
 
+  test('a child changed after its parent was deleted goes up over an older copy', () async {
+    var (a, b) = await twoDevices();
+    for (Device d in [a, b]) {
+      await d.putChild("c1", "p1", "Milk", at(1));
+      // Both know the deletion, so only the child differs.
+      await d.logDeletion(parentLogType, "p1", at(10));
+    }
+    await a.putChild("c1", "p1", "Milk, moved", at(20));
+    MergeResult merge = await mergeSharedDatabase(a.db, b.db,
+        tables: [...syncedTables, testParents, testChildren]);
+    expect(merge.localHasChanges, isTrue);
+    expect(await a.names("test_children", "child_pk"), {"c1": "Milk, moved"});
+    await a.db.close();
+    await b.db.close();
+  });
+
   test('a child changed after its parent was deleted survives', () async {
     var (a, b) = await twoDevices();
     await a.putParent("p1", "Groceries", at(1));

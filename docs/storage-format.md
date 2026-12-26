@@ -300,6 +300,7 @@ version migrates from the one before; a Cashew file migrates through v47–v49 f
 | 1007 | Columns `category_fk` and `sub_category_fk` on `composite_transactions`: the category chosen for a composite as a whole. Null, also for every composite that existed before, means that it follows its items. See [features/composite-transactions.md](features/composite-transactions.md#the-category-of-the-whole-receipt) |
 | 1008 | The value `manual` of `external_sources.kind`, for the external transactions that the user inserts by hand. No table changes. The version rises so that an older app refuses a file with a source kind that it doesn't know. See [features/external-accounts.md](features/external-accounts.md#68-accuracy-clean-slates-and-rows-typed-by-hand) |
 | 1009 | Clean slates: column `clean_slate` on `external_balances`, and the value `cashcaval` of its `type`. Each external account gets one without a balance on its `match_from` day, with the key `slate-<external_account_pk>` and the account's `date_created` as its modified time, so every device adds the same row. The balance correction of a clean slate is a transaction with the key `correction-<external_balance_pk>`; the upgrade writes none. See the same section |
+| 1010 | Row versions: table `row_versions`, the version of each synced row and of each deletion. Existing rows and delete logs start with their modification time. Temporary triggers write it from then on (`database/rowVersions.dart`). See [features/storage.md §5.1](features/storage.md#51-row-versions) |
 
 **The key "-1".** The add page gives a transaction this key until it is saved, and no stored row may have
 it. Cashcaval up to 7.1.0 could store one item of a new refund receipt there. `rekeyPlaceholderTransaction`
@@ -502,9 +503,10 @@ Cashcaval devices share one database in the `sync` folder of the Drive appDataFo
   with no `syncdb.sqlite` left is the end of a commit that stopped between the delete and the rename, so
   it becomes the shared database instead of being thrown away.
 - **Merge.** Every synced table is compared row by row through a registry (`syncedTables` in
-  `syncRegistry.dart`: table, primary key, log types, parent tables). A remote row replaces the local
-  one when its `date_time_modified` is newer, or when the local row is missing and no local delete
-  log is at least as new. When only the older version of a row holds a choice that a later schema version
+  `syncRegistry.dart`: table, primary key, log types, parent tables). Each row and each deletion has a version
+  in `row_versions`, and the newer one wins on every device, also between changes of the same second
+  ([features/storage.md §5.2](features/storage.md#52-which-version-wins)). A row without a version counts with its
+  `date_time_modified`. When only the older version of a row holds a choice that a later schema version
   added, the merged row keeps it and becomes a version of its own (`SyncChoice` in `syncRegistry.dart`).
   This is how a repeat day, or the category chosen for a composite, survives a change made on a device
   without the column. Remote delete logs are applied and copied into the local database, so the next

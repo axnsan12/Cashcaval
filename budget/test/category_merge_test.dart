@@ -294,7 +294,6 @@ void main() {
     await addLimit(a.db, "one", "food", 300);
     await a.sync(remote, clock: () => now);
     await b.sync(remote, clock: () => now);
-    await letTimePass([a.db, b.db], remote: remote);
 
     global.database = a.db;
     await merge(a.db, "food", "dining");

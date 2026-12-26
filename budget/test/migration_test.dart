@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:budget/database/rowVersions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/compositeTransactions.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
@@ -498,6 +499,55 @@ void main() {
       expect(await db.select(db.transactions).get(), isEmpty);
       await db.close();
       schema.rawDatabase.execute('PRAGMA user_version = 1008');
+    }
+  });
+
+  test('a v1009 file gives its rows and deletions their modification time as version', () async {
+    final schema = await verifier.schemaAt(1009);
+    for ((String, Object?) row in [
+      ('old', 100),
+      ('undated', null),
+      ('returned', 300),
+      ('readded', 200),
+      ('leftover', 100),
+    ]) {
+      schema.rawDatabase.execute(
+        "INSERT INTO transactions (transaction_pk, name, amount, note, category_fk, date_created, "
+        "date_time_modified) VALUES (?, 'Rent', -900, '', '0', 0, ?)",
+        [row.$1, row.$2],
+      );
+    }
+    // 'gone' was deleted twice. 'returned' came back after its deletion, and 'readded' in the same second. The deletion
+    // of 'leftover' is newer than the row.
+    for ((String, String, int, int) log in [
+      ('l1', 'gone', DeleteLogType.Transaction.index, 150),
+      ('l2', 'gone', DeleteLogType.Transaction.index, 200),
+      ('l3', 'returned', DeleteLogType.Transaction.index, 250),
+      ('l4', 'old', DeleteLogType.Budget.index, 400),
+      ('l5', 'readded', DeleteLogType.Transaction.index, 200),
+      ('l6', 'leftover', DeleteLogType.Transaction.index, 150),
+    ]) {
+      schema.rawDatabase.execute(
+        "INSERT INTO delete_logs (delete_log_pk, entry_pk, type, date_time_modified) VALUES (?, ?, ?, ?)",
+        [log.$1, log.$2, log.$3, log.$4],
+      );
+    }
+    // An upgrade that is cut off after its last step starts over.
+    for (int run = 0; run < 2; run++) {
+      FinanceDatabase db = FinanceDatabase(schema.newConnection());
+      Map<String, Map<String, RowVersion>> versions = await readRowVersions(db);
+      expect(versions["transactions"]!.map((pk, v) => MapEntry(pk, (v.changedAt, v.deleted))), {
+        'old': (100000, false),
+        'undated': (0, false),
+        'returned': (300000, false),
+        'gone': (200000, true),
+        'readded': (200001, false),
+        'leftover': (150000, true),
+      }, reason: "run $run");
+      expect(versions["budgets"]!["old"]!.deleted, isTrue);
+      expect(versions["transactions"]!.values.map((v) => v.origin).toSet(), {""});
+      await db.close();
+      schema.rawDatabase.execute('PRAGMA user_version = 1009');
     }
   });
 

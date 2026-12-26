@@ -14,7 +14,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/matching_fixture.dart';
-import 'helpers/passing_time.dart';
 import 'helpers/sync_harness.dart';
 
 // Deleting external transactions for good (docs/features/external-accounts.md §7.9.6): what the sheet
@@ -239,7 +238,6 @@ void main() {
     await sync(b);
     expect(await b.db.select(b.db.externalTransactions).get(), hasLength(2));
 
-    await letTimePass([a.db, b.db], remote: remote);
     global.database = a.db;
     String pk = (await a.db.select(a.db.externalTransactions).get())
         .firstWhere((x) => x.amount == -23.4)

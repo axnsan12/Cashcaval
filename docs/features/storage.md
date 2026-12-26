@@ -1,7 +1,8 @@
 # Storage for sync, backups and files
 
 Google Drive as one of several places that can hold a user's sync data, backups and files, next to WebDAV,
-S3 and a local folder that another app copies between devices. Status: agreed design, nothing is built.
+S3 and a local folder that another app copies between devices. Status: ST1 (row versions) is built, the rest
+is an agreed design.
 
 - Mockups: [mockups/storage.html](mockups/storage.html). Screens are cited as **ST-nn**.
 - What the app does today: [backup-and-sync.md](backup-and-sync.md) and
@@ -46,8 +47,8 @@ is a state-based CRDT, a map of last-writer-wins rows, apart from the two gaps i
 **The lock has one cause.** All devices replace the same file, `syncdb.sqlite`. Two devices that do so at once
 would lose the changes of one. When each device writes only its own files, nothing is left to lock.
 
-A probe ran today's merge and repairs between two devices that published and merged at the same moment, without
-a lock:
+A probe ran today's merge and repairs between two devices that published and merged at the same moment,
+without a lock:
 
 | Case | Result |
 |---|---|
@@ -56,7 +57,7 @@ a lock:
 | Two versions of a row from the same second | **Differs for good**: neither is newer |
 | A deletion in the same second as the change of the row | **Differs for good**: one device keeps the row |
 
-**Sizes**, from a test dataset of 2,363 transactions:
+**Sizes**, from a test dataset of about 2,400 transactions:
 
 | | Size |
 |---|---|
@@ -68,9 +69,9 @@ A whole copy of the data is small enough to send after each change.
 
 ## 4. Decisions
 
-1. **One file per device, holding all of its data. No lock, no shared file, no log of operations.** A log would
-   send less per change, but needs compaction, gap handling and a second format next to the database. At
-   0.67 MB that isn't worth it.
+1. **One file per device, holding all of its data. No lock, no shared file, no log of operations.** A log
+   would send less per change, but needs compaction, gap handling and a second format next to the database.
+   At 0.67 MB that isn't worth it.
 2. **Rows merge whole, by last writer.** Columns of a row often belong together: an amount with its rate, a
    repeat with its end. A merge by column could combine two edits into a row that neither device had. The
    limit stays as today: when two devices change the same transaction while apart, the later change wins.
@@ -90,59 +91,76 @@ A whole copy of the data is small enough to send after each change.
 
 - Yjs merges text and lists that several people edit at once. Cashcaval's data is rows, and SQL reads them. A
   Yjs document would be a second copy of the database in memory, to be kept in step with the first.
-- For two concurrent changes of a map entry, Yjs picks the winner by client number, not by time. A user expects
-  the later edit to stay.
-- The Dart ports are young. In December 2026 `y_crdt` is at 0.2.0, runs a Rust library as WebAssembly and doesn't
-  list the web as a platform. `dart_crdt` is at 0.4.0 and announces API changes before 1.0.
+- For two concurrent changes of a map entry, Yjs picks the winner by client number, not by time. A user
+  expects the later edit to stay.
+- The Dart ports are young. In December 2026 `y_crdt` is at 0.2.0, runs a Rust library as WebAssembly and
+  doesn't list the web as a platform. `dart_crdt` is at 0.4.0 and announces API changes before 1.0.
 - `sqlite_crdt` has the right model, last-writer-wins rows with a logical clock, but is built on sqflite, and
   Cashcaval uses drift. The rule it would bring is the one in §5.2, and takes three triggers per table.
 
-Actual Budget, a budgeting app that also syncs SQLite data, uses the same family: last-writer-wins with a hybrid
-logical clock. It merges by cell and through a server of its own.
+Actual Budget, a budgeting app that also syncs SQLite data, uses the same family: last-writer-wins with a
+hybrid logical clock. It merges by cell and through a server of its own.
 
 ## 5. Sync
 
 ### 5.1 Row versions
 
-A table holds the version of every synced row, and triggers write it:
+A table holds the version of every synced row, and triggers write it (`database/rowVersions.dart`, schema
+1010):
 
 ```dart
 // The version of each synced row. A deleted row keeps its version, as its tombstone.
 class RowVersions extends Table {
   TextColumn get syncedTable => text()();
   TextColumn get rowPk => text()();
-  // Milliseconds since the epoch. Always above the version it replaces.
+  // Milliseconds since the epoch. Above the version that the change replaced.
   IntColumn get changedAt => integer()();
-  // The device that made the change. Empty for rows from before this table.
+  // A random key of the run of the app that made the change. Empty for a row written with an explicit older time.
   TextColumn get origin => text()();
   BoolColumn get deleted => boolean()();
-  // Whether this device changed the row since it last wrote its sync file.
+  // Whether this device made the change, and not a merge.
   BoolColumn get unsent => boolean()();
   @override
   Set<Column> get primaryKey => {syncedTable, rowPk};
 }
 ```
 
-- **Triggers** on each synced table run after an insert, an update and a delete, and set `changedAt` to
-  `max(now, changedAt + 1)`. A change made after seeing another version therefore always beats it, also when the
-  other device's clock is ahead. More than 150 places in the code write `date_time_modified` by hand. The
-  triggers don't depend on any of them.
-- **Merging** turns the triggers off with a flag that is set and cleared inside the transaction of the merge.
-  The merge writes the versions itself.
-- **Tags, people and dismissed hashtags** travel with their transaction, so a change to these links gives the
-  transaction a new version. Links that go because their tag or person was deleted don't.
-- **Triggers are local**, like the local indexes: created when a database opens, and dropped from every
-  snapshot. Export to Cashew also drops the table. A trigger left in a Cashew file would make every write in
-  Cashew fail.
-- **Existing rows** get `date_time_modified` as their version and an empty origin, and existing delete logs become
-  tombstones. Two devices that hold the same row give it the same version.
-- `delete_logs` is still written and merged, for the activity page and for Export to Cashew. It no longer decides
-  a merge.
+- **Triggers** run after an insert and an update of each synced table, and after an insert into
+  `delete_logs`. They are generated from `syncedTables`. More than 150 places in the code write
+  `date_time_modified` by hand.
+- **The version** is the row's `date_time_modified`, or the clock in milliseconds when that time is the
+  current one. A write whose time isn't later than the version goes one millisecond above it. A change made
+  after seeing another one therefore beats it, also when the other device's clock is ahead.
+- **Every write to a row counts**, also one that took its time long before the write, as an import does. The
+  content of a row never changes under the same version.
+- **A cleanup that every device makes by itself** leaves the row's time alone, as `releaseLeftoverItems` does.
+  It gets only that one millisecond, so a real change that the cleanup hasn't seen wins over it, however late
+  the cleanup runs. It needs no exception and doesn't turn the triggers off.
+- **A row written with a time before 1970**, as `DateTime(0)`, gets that time as its version, also over a
+  newer one. The app writes defaults that way, and puts them back that way after the demo.
+- **Rows with a fixed old time** keep it. A new device's default categories are older than any change, so
+  they don't replace the ones that the user renamed. Such a write doesn't bring back a deleted row either.
+- **Deletions** come from `delete_logs`. A row that goes without a log, with its parent or as a duplicate
+  title, gets no tombstone.
+- **Tags, people and dismissed hashtags** travel with their transaction. The app saves the transaction with
+  them.
+- **Merging** turns the triggers off inside its transaction and stores the version that it received. A
+  merged row is no change of this device.
+- **The triggers are temporary.** They belong to the connection, so no backup, sync file or Export to Cashew
+  holds one.
+- **Existing rows** and those of a Cashew file get `date_time_modified` as their version and an empty
+  origin, and delete logs become tombstones. Two devices that hold the same row give it the same version. A
+  Cashcaval backup keeps its versions.
+- **A row next to a delete log of the same second** came back after its deletion, so it goes above it. The
+  app deletes a known title and adds it again at the top whenever a transaction is saved with it
+  (`addAssociatedTitles`), so many titles have such a log.
+- `delete_logs` is still written and merged, for the activity page and for Export to Cashew.
 
 ### 5.2 Which version wins
 
-Versions are ordered by `changedAt`, then a deletion before a change, then `origin`, then the row's content. The
-order has no ties, so every device picks the same winner, in whatever order the files arrive.
+Versions are ordered by `changedAt`, then a deletion before a change, then `origin`. Versions that are equal
+without an origin are ordered by the content of the row. Every device picks the same winner, in whatever
+order the files arrive.
 
 | Device A | Device B | Winner |
 |---|---|---|
@@ -152,17 +170,20 @@ order has no ties, so every device picks the same winner, in whatever order the 
 | Clock one hour ahead, changed "11:00:00.000" | Never synced, changed at 10:30 | A, although B's change is later |
 | Both from before the update, same second, different text | | The same one on every device, by content |
 
-A simulation of three devices ran the triggers in SQLite with random changes, deletions and merges, and clocks up
-to a day apart. All 1,500 runs ended with the same data on every device. Without the rule for equal times, 127
-runs did not. With plain clock times instead of `changedAt + 1`, 6,784 changes counted as older than the version
-they replaced. The simulation becomes a Dart test in ST1.
+A simulation of three devices ran the triggers in SQLite with random changes, deletions, late writes and
+merges, and clocks up to a day apart. All 1,500 runs ended with the same data on every device.
+`test/row_versions_test.dart` does the same with the app's own merge.
+
+The merge applies everything in one transaction. A row that changed on this device while the merge was
+reading keeps its change.
 
 What stays as it is:
 
 - The parent rule (`SyncParent`): a row added under a deleted account goes with it.
 - `SyncChoice`, for columns that an older version doesn't know.
-- `repairComposites`, `repairLinks` and `repairExternalAccounts` after each merge. Two devices can now repair the
-  same data at the same time. They write the same content, and one more sync settles the versions.
+- `repairComposites`, `repairLinks` and `repairExternalAccounts` after each merge. Two devices can now
+  repair the same data at the same time. They write the same content, and one more sync settles the
+  versions.
 - The safety snapshot before a merge that deletes 20 or more rows.
 
 ### 5.3 The files
@@ -171,35 +192,36 @@ What stays as it is:
 Sync/<device>.<number>.<hash>.sqlite.gz
 ```
 
-- **Content**: the snapshot that sync uploads today, with `row_versions` and the settings without secrets, in gzip.
-  It stays a SQLite file, so an older file goes through the migrations as before.
-- **`<device>`** is a random key of the installation. A restored backup gets a new one. So does a device that finds
-  a file under its own key that it didn't write, as after Android copied the app's data to a second phone.
-- **`<number>`** counts up. **`<hash>`** is the start of the SHA-256 of the file. A reader skips a file whose content
-  doesn't match, such as a half-written one, and tries again at the next sync.
-- **Only the owner** writes or deletes a device's files. It keeps the last two, so that a device which just listed
-  the folder can still read the older one.
-- **Other names are ignored**, such as Syncthing's temporary files, conflict copies and `.stfolder`. Conflict copies
-  come from two devices that write the same file, which can't happen here.
+- **Content**: the snapshot that sync uploads today, with `row_versions` and the settings without secrets,
+  in gzip. It stays a SQLite file, so an older file goes through the migrations as before.
+- **`<device>`** is a random key of the installation. A restored backup gets a new one. So does a device
+  that finds a file under its own key that it didn't write, as after Android copied the app's data to a
+  second phone.
+- **`<number>`** counts up. **`<hash>`** is the start of the SHA-256 of the file. A reader skips a file
+  whose content doesn't match, such as a half-written one, and tries again at the next sync.
+- **Only the owner** writes or deletes a device's files. It keeps the last two, so that a device which just
+  listed the folder can still read the older one.
+- **Other names are ignored**, such as Syncthing's temporary files, conflict copies and `.stfolder`.
+  Conflict copies come from two devices that write the same file, which can't happen here.
 
 ### 5.4 One sync
 
 1. List `Sync`.
 2. For each other device, read its highest number, unless this device has merged that file already.
 3. Merge each file in one transaction, then run the repairs.
-4. When a row is `unsent`, or this device has no file yet, write a new file, then delete the ones before the last
-   two.
+4. When a row is `unsent`, or this device has no file yet, write a new file, then delete the ones before the
+   last two.
 
 A sync without changes costs one listing. A device doesn't publish what it only received, so two devices don't
 answer each other's files forever. A sync that stops anywhere can start again: merging a file twice changes
 nothing.
 
-**A newer version.** A device skips the files of a device with a newer schema, says so in the sync sheet (ST-08),
-and goes on with the others. Its own changes still reach everyone. Today one updated device stops sync for all
-that aren't updated.
+**A newer version.** A device skips the files of a device with a newer schema, says so in the sync sheet
+(ST-08), and goes on with the others. Its own changes still reach everyone. Today one updated device stops
+sync for all that aren't updated.
 
-**Removing a device.** The device that removes it first writes its own file, which holds everything it merged from
-the other one, and then deletes the files. A removed device that comes back publishes again.
+**Removing a device.** The device that removes it first writes its own file, which holds everything it
+merged from the other one, and then deletes the files. A removed device that comes back publishes again.
 
 **The first sync of a device** takes the settings of the newest file, as today.
 
@@ -208,16 +230,17 @@ the other one, and then deletes the files. A removed device that comes back publ
 Existing Drive users change over by updating:
 
 1. The first updated device takes the old lock, merges `syncdb.sqlite` one last time and writes its own file.
-2. It replaces `syncdb.sqlite` with a marker: a SQLite header with a schema version that no app will reach. Every
-   older version refuses it with the message it already has for a newer version.
-3. The other devices update and publish. Changes they had not synced are in their databases, so nothing is lost.
+2. It replaces `syncdb.sqlite` with a marker: a SQLite header with a schema version that no app will reach.
+   Every older version refuses it with the message it already has for a newer version.
+3. The other devices update and publish. Changes they had not synced are in their databases, so nothing is
+   lost.
 4. A `syncdb.sqlite` that isn't the marker, because an old version reset sync, is merged and replaced again.
 
 ## 6. Providers
 
-A provider is a place and a folder in it, such as "drive.google.com / Cashcaval" or "cloud.example.org / Cashcaval".
-The folder's name belongs to the provider's configuration and is `Cashcaval` unless the user changes it. Every path
-is relative to that folder and is the same on every provider:
+A provider is a place and a folder in it, such as "drive.google.com / Cashcaval" or "cloud.example.org /
+Cashcaval". The folder's name belongs to the provider's configuration and is `Cashcaval` unless the user
+changes it. Every path is relative to that folder and is the same on every provider:
 
 | Path | Content |
 |---|---|
@@ -250,38 +273,38 @@ Errors are one `StorageException` with a kind: offline, refused, missing, full o
 | Android | Yes | Yes | Yes | Yes |
 | Web app | Yes | Only with CORS headers on the server | No | With a CORS rule on the bucket |
 
-- **WebDAV and S3** are small clients of Cashcaval's own on `http`, `crypto` and `xml`, which the app already
-  ships with. Four or five requests each don't justify a package, and `webdav_client` doesn't list the web as a
-  platform.
-- **WebDAV in a browser.** Nextcloud sends no CORS headers by default, so a browser refuses the requests. The
-  web app offers WebDAV, and a failed connection names this cause. Routing it through Cashcaval's server is out of
-  scope, because the server would see the user's password and data.
+- **WebDAV and S3** are small clients of Cashcaval's own on `http`, `crypto` and `xml`, which the app
+  already ships with. Four or five requests each don't justify a package, and `webdav_client` doesn't list
+  the web as a platform.
+- **WebDAV in a browser.** Nextcloud sends no CORS headers by default, so a browser refuses the requests.
+  The web app offers WebDAV, and a failed connection names this cause. Routing it through Cashcaval's server
+  is out of scope, because the server would see the user's password and data.
 - **Local folder.** The user picks it in Android's own picker, and the permission survives restarts. Android
-  doesn't allow the root of the storage or the Download folder itself, only folders inside them. The web equivalent
-  works in Chromium browsers only and isn't planned.
-- **Plain HTTP** is accepted for a server at home, after a warning (ST-04). A certificate that the phone doesn't
-  trust is refused.
+  doesn't allow the root of the storage or the Download folder itself, only folders inside them. The web
+  equivalent works in Chromium browsers only and isn't planned.
+- **Plain HTTP** is accepted for a server at home, after a warning (ST-04). A certificate that the phone
+  doesn't trust is refused.
 
 ## 7. Connection and sign-in
 
-- `storageConnection` in the secret store holds the provider in use on this device: its kind, address, user name,
-  keys and folder. It never enters the settings, the database, backups or sync. After a restore, the device keeps
-  its own connection. Two devices can reach one provider by different addresses, or pick the local folder at
-  different places.
-- "Connected" takes the place of "signed in to Google" for sync, backups, the backup banner, pull to refresh and
-  onboarding. `hasSignedIn` and `googleUser` stay inside the Drive storage.
+- `storageConnection` in the secret store holds the provider in use on this device: its kind, address, user
+  name, keys and folder. It never enters the settings, the database, backups or sync. After a restore, the
+  device keeps its own connection. Two devices can reach one provider by different addresses, or pick the
+  local folder at different places.
+- "Connected" takes the place of "signed in to Google" for sync, backups, the backup banner, pull to refresh
+  and onboarding. `hasSignedIn` and `googleUser` stay inside the Drive storage.
 - Google sign-in runs only when Drive is the storage, or when the user opens an attachment that is in Drive.
 - An existing device with `hasSignedIn` starts with Drive as its storage.
-- **Connecting** lists the storage and writes and deletes a small test file. A failure shows the server's reason
-  under the form.
+- **Connecting** lists the storage and writes and deletes a small test file. A failure shows the server's
+  reason under the form.
 - **Changing the storage** connects the new one and publishes to it. The old storage keeps its files, and no
   longer gets new ones.
 
 ## 8. Backups and files
 
-**Backups** keep their names, their tiers and their retention ([backup-and-sync.md](backup-and-sync.md) §4.3,
-§4.4). `CloudBackups` works on `FileStorage` instead of Drive. Two devices can delete the same old backup, which is
-harmless.
+**Backups** keep their names, their tiers and their retention ([backup-and-sync.md](backup-and-sync.md)
+§4.3, §4.4). `CloudBackups` works on `FileStorage` instead of Drive. Two devices can delete the same old
+backup, which is harmless.
 
 **Files with a row.** Attachments and statement files get a row in a synced table:
 
@@ -306,19 +329,23 @@ class NamedFiles extends Table {
 }
 ```
 
-- **Opening a file** reads `path` from the connected provider, also when the row names another one, and checks the
-  hash. A user who copies the `Cashcaval` folder from one provider to another keeps every attachment without a
-  change to a row. When the file isn't there, the message names the provider of the row.
+- **Opening a file** reads `path` from the connected provider, also when the row names another one, and
+  checks the hash. A user who copies the `Cashcaval` folder from one provider to another keeps every
+  attachment without a change to a row. When the file isn't there, the message names the provider of the
+  row.
 - **The same content** is one row and one file, however often it is attached.
-- **A taken name.** A different file with the same path gets " (2)", as statement files do today. Two devices that
-  write the same path while apart make a Syncthing conflict copy. When the hash doesn't match, the reader looks at the
-  conflict copies next to the file.
-- **The note** holds `https://cashcaval.cvjd.me/file#<filePk>`, 57 characters. The part after `#` never reaches a
-  server. The app shows the file's name from the row. A note holds at most 500 characters, and a Drive link takes 83.
-- **Drive links** in existing notes stay and open as before. New attachments on Drive get a row and the short link
-  too. Export to Cashew and the CSV export write the Drive link in its place when the row has a `driveFileId`.
-- **Uploads wait.** The hash is known before the upload. The note gets its link at once, and the file waits in a queue
-  on the device until the provider takes it. A file that was opened or attached on this device stays in a cache.
+- **A taken name.** A different file with the same path gets " (2)", as statement files do today. Two
+  devices that write the same path while apart make a Syncthing conflict copy. When the hash doesn't match,
+  the reader looks at the conflict copies next to the file.
+- **The note** holds `https://cashcaval.cvjd.me/file#<filePk>`, 57 characters. The part after `#` never
+  reaches a server. The app shows the file's name from the row. A note holds at most 500 characters, and a
+  Drive link takes 83.
+- **Drive links** in existing notes stay and open as before. New attachments on Drive get a row and the
+  short link too. Export to Cashew and the CSV export write the Drive link in its place when the row has a
+  `driveFileId`.
+- **Uploads wait.** The hash is known before the upload. The note gets its link at once, and the file waits
+  in a queue on the device until the provider takes it. A file that was opened or attached on this device
+  stays in a cache.
 - **Statement files**: `external_imports` gets a column for the `filePk` next to `drive_file_id`.
 - **Removing a link** never deletes the file, as today.
 - **Export to Cashew** leaves the other links in the notes. The export popup says that Cashew can't open them.
@@ -337,35 +364,38 @@ class NamedFiles extends Table {
 | ST-08 | Sync sheet with a device on a newer version |
 | ST-09 | Last page of onboarding |
 
-On the web, ST-01 leaves out Local Folder. The texts that name Google Drive ("Attachments are added to your Google Drive")
-get the name of the storage in use.
+On the web, ST-01 leaves out Local Folder. The texts that name Google Drive ("Attachments are added to your
+Google Drive") get the name of the storage in use.
 
 ## 10. Risks
 
-- **Old data merges wrongly.** The change touches every row of every user. ST1 ships with the lock still in place,
-  so the new order is in use before the protocol changes. A safety snapshot is taken before the upgrade, as for
-  every schema version.
-- **A write path that the triggers miss.** A test goes through `syncedTables` and checks that an insert, an update,
-  a replace and a delete each change the version. A synced table without triggers fails it.
-- **Synced folders that other apps clean up.** A user can delete or move files. A missing device file costs nothing:
-  its owner writes a new one at its next sync, and the others keep what they merged.
-- **Syncthing isn't running.** Cashcaval can't tell. The sync sheet shows when each device last wrote its file.
+- **Old data merges wrongly.** The change touches every row of every user. ST1 ships with the lock still in
+  place, so the new order is in use before the protocol changes. A safety snapshot is taken before the
+  upgrade, as for every schema version.
+- **A write path that the triggers miss.** A test goes through `syncedTables` and checks that an insert, an
+  update, a replace, a deletion and a restored row each get a newer version.
+- **Synced folders that other apps clean up.** A user can delete or move files. A missing device file costs
+  nothing: its owner writes a new one at its next sync, and the others keep what they merged.
+- **Syncthing isn't running.** Cashcaval can't tell. The sync sheet shows when each device last wrote its
+  file.
 - **Cost of a change on a large database.** Each change sends the whole file. At 25,000 transactions that is
-  about 7 MB. Sync after every change stays optional on Android. A file with only the changes since the last full
-  one can be added later without changing the rule in §5.2.
+  about 7 MB. Sync after every change stays optional on Android. A file with only the changes since the last
+  full one can be added later without changing the rule in §5.2.
 - **Data on someone else's server.** The files aren't encrypted (§4). The connection forms say so.
 
 ## 11. Settled questions
 
 1. **Encryption**: not now (§4).
 2. **Readable file names**: yes, from the row that names the file (§8).
-3. **Attachments without a provider**: they need one, as they need Google today. On the device alone they would be
-   lost with the phone, and no backup holds them. A local folder needs no account.
+3. **Attachments without a provider**: they need one, as they need Google today. On the device alone they
+   would be lost with the phone, and no backup holds them. A local folder needs no account.
 4. **Order**: WebDAV, local folder, S3.
-5. **Moving attachments** to another provider: the user copies the folder (§8). The app doesn't do it, for now.
+5. **Moving attachments** to another provider: the user copies the folder (§8). The app doesn't do it, for
+   now.
 
-**Out of scope:** encryption, more than one storage at a time, other providers (Dropbox, OneDrive), sharing data between users, sync
-in the background while the app is closed, merging by column, and a build without Google's libraries.
+**Out of scope:** encryption, more than one storage at a time, other providers (Dropbox, OneDrive), sharing
+data between users, sync in the background while the app is closed, merging by column, and a build without
+Google's libraries.
 
 ## 12. Parts
 
@@ -380,8 +410,8 @@ Each part is one pull request and leaves `main` ready to release.
 | ST5 | S3 (ST-05) | ST3 |
 | ST6 | Named files: attachments and statement files on every provider, with the upload queue (§8) | ST3 |
 
-ST1 and ST2 help Drive users on their own: smaller transfers, no "Another device is syncing", and no lockout by a
-newer version. ST4 to ST6 don't depend on each other.
+ST1 and ST2 help Drive users on their own: smaller transfers, no "Another device is syncing", and no lockout
+by a newer version. ST4 to ST6 don't depend on each other.
 
 ST2 and later are tested with several devices on one fake storage that delays, reorders and truncates files
 (`sync_harness.dart`), on a real Nextcloud and a MinIO server, and with Syncthing between two emulators.

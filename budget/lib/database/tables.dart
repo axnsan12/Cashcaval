@@ -7,6 +7,7 @@ import 'package:budget/struct/calendarGrid.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/database/externalAccountsDao.dart';
 import 'package:budget/database/externalTables.dart';
+import 'package:budget/database/rowVersions.dart';
 import 'package:budget/database/placeholderTransaction.dart';
 import 'package:budget/database/searchFunctions.dart';
 import 'package:budget/struct/categoryMerge.dart';
@@ -39,7 +40,7 @@ import 'package:flutter/material.dart' show RangeValues;
 import 'package:easy_localization/easy_localization.dart';
 part 'tables.g.dart';
 
-int schemaVersionGlobal = 1009;
+int schemaVersionGlobal = 1010;
 
 // Whether budgets and the Summary count a refund, cashback or reimbursement with the transaction it
 // is linked to: on that transaction's date and side ("Count with the Purchase").
@@ -1113,6 +1114,7 @@ class CategoryWithTotal {
   ExternalBalanceOffsets,
   ExternalParseTemplates,
   MerchantRenameRules,
+  RowVersions,
 ], daos: [
   ExternalAccountsDao,
 ])
@@ -1711,6 +1713,14 @@ class FinanceDatabase extends _$FinanceDatabase {
                 [firstSlatePrefix, ExternalBalanceType.other.index],
               );
             },
+            // The version of each synced row. Rows and deletions from before start with their modification time.
+            from1009To1010: (m, schema) async {
+              await m.createTable(schema.rowVersions);
+              await seedRowVersions(this, {
+                for (TableInfo table in schema.entities.whereType<TableInfo>())
+                  table.actualTableName,
+              });
+            },
           ),
         );
       },
@@ -1721,6 +1731,9 @@ class FinanceDatabase extends _$FinanceDatabase {
         } catch (e) {
           print("Error creating local indexes: " + e.toString());
         }
+
+        // Cashcaval: only the app's own database is written to, apart from what a merge does.
+        if (isMainDatabase) await createRowVersionTriggers(this);
 
         // Cashcaval: frees the key of unsaved transactions when a stored row has it.
         try {
@@ -4527,6 +4540,7 @@ class FinanceDatabase extends _$FinanceDatabase {
   // The following functions should only be used for data sync
   // Unless another use case makes sense
   // These are also not logged into the Delete log!
+  // Cashcaval: the merge has decided on each deletion, so they apply whatever the row's modification time is.
   // ************************************************************
 
   Future<bool> processSyncLogs(List<SyncLog> syncLogs) async {
@@ -4565,37 +4579,25 @@ class FinanceDatabase extends _$FinanceDatabase {
           batch.deleteWhere(
             wallets,
             (tbl) =>
-                tbl.walletPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
+                tbl.walletPk.equals(syncLog.pk),
           );
         } else if (syncLog.deleteLogType == DeleteLogType.TransactionCategory) {
           batch.deleteWhere(
             categories,
             (tbl) =>
-                tbl.categoryPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
+                tbl.categoryPk.equals(syncLog.pk),
           );
         } else if (syncLog.deleteLogType == DeleteLogType.Budget) {
           batch.deleteWhere(
             budgets,
             (tbl) =>
-                tbl.budgetPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
+                tbl.budgetPk.equals(syncLog.pk),
           );
         } else if (syncLog.deleteLogType == DeleteLogType.CategoryBudgetLimit) {
           batch.deleteWhere(
             categoryBudgetLimits,
             (tbl) =>
-                tbl.categoryLimitPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
+                tbl.categoryLimitPk.equals(syncLog.pk),
           );
         } else if (syncLog.deleteLogType == DeleteLogType.Tag) {
           batch.deleteWhere(
@@ -4603,39 +4605,26 @@ class FinanceDatabase extends _$FinanceDatabase {
           batch.deleteWhere(
             tags,
             (tbl) =>
-                tbl.tagPk.equals(syncLog.pk) &
-                (tbl.dateTimeModified.isNull() |
-                    tbl.dateTimeModified.isSmallerThanValue(
-                      syncLog.transactionDateTime ?? DateTime.now(),
-                    )),
+                tbl.tagPk.equals(syncLog.pk),
           );
         } else if (syncLog.deleteLogType == DeleteLogType.Transaction) {
           batch.deleteWhere(
             transactions,
             (tbl) =>
-                tbl.transactionPk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
+                tbl.transactionPk.equals(syncLog.pk),
           );
         } else if (syncLog.deleteLogType ==
             DeleteLogType.TransactionAssociatedTitle) {
           batch.deleteWhere(
             associatedTitles,
             (tbl) =>
-                tbl.associatedTitlePk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
+                tbl.associatedTitlePk.equals(syncLog.pk),
           );
         } else if (syncLog.deleteLogType == DeleteLogType.Objective) {
           batch.deleteWhere(
             objectives,
             (tbl) =>
-                tbl.objectivePk.equals(syncLog.pk) &
-                tbl.dateTimeModified.isSmallerThanValue(
-                  syncLog.transactionDateTime ?? DateTime.now(),
-                ),
+                tbl.objectivePk.equals(syncLog.pk),
           );
         } else if (syncLog.updateLogType == UpdateLogType.TransactionWallet) {
           batch.update(
@@ -8908,6 +8897,7 @@ class FinanceDatabase extends _$FinanceDatabase {
   }
 
   Future<int> deleteAllDeleteLogs() async {
+    await forgetDeletions(this);
     return await delete(deleteLogs).go();
   }
 

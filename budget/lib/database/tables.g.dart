@@ -23113,6 +23113,419 @@ class MerchantRenameRulesCompanion extends UpdateCompanion<MerchantRenameRule> {
   }
 }
 
+class $RowVersionsTable extends RowVersions
+    with TableInfo<$RowVersionsTable, StoredRowVersion> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RowVersionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _syncedTableMeta = const VerificationMeta(
+    'syncedTable',
+  );
+  @override
+  late final GeneratedColumn<String> syncedTable = GeneratedColumn<String>(
+    'synced_table',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _rowPkMeta = const VerificationMeta('rowPk');
+  @override
+  late final GeneratedColumn<String> rowPk = GeneratedColumn<String>(
+    'row_pk',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _changedAtMeta = const VerificationMeta(
+    'changedAt',
+  );
+  @override
+  late final GeneratedColumn<int> changedAt = GeneratedColumn<int>(
+    'changed_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _originMeta = const VerificationMeta('origin');
+  @override
+  late final GeneratedColumn<String> origin = GeneratedColumn<String>(
+    'origin',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedMeta = const VerificationMeta(
+    'deleted',
+  );
+  @override
+  late final GeneratedColumn<bool> deleted = GeneratedColumn<bool>(
+    'deleted',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("deleted" IN (0, 1))',
+    ),
+  );
+  static const VerificationMeta _unsentMeta = const VerificationMeta('unsent');
+  @override
+  late final GeneratedColumn<bool> unsent = GeneratedColumn<bool>(
+    'unsent',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("unsent" IN (0, 1))',
+    ),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    syncedTable,
+    rowPk,
+    changedAt,
+    origin,
+    deleted,
+    unsent,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'row_versions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<StoredRowVersion> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('synced_table')) {
+      context.handle(
+        _syncedTableMeta,
+        syncedTable.isAcceptableOrUnknown(
+          data['synced_table']!,
+          _syncedTableMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_syncedTableMeta);
+    }
+    if (data.containsKey('row_pk')) {
+      context.handle(
+        _rowPkMeta,
+        rowPk.isAcceptableOrUnknown(data['row_pk']!, _rowPkMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_rowPkMeta);
+    }
+    if (data.containsKey('changed_at')) {
+      context.handle(
+        _changedAtMeta,
+        changedAt.isAcceptableOrUnknown(data['changed_at']!, _changedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_changedAtMeta);
+    }
+    if (data.containsKey('origin')) {
+      context.handle(
+        _originMeta,
+        origin.isAcceptableOrUnknown(data['origin']!, _originMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_originMeta);
+    }
+    if (data.containsKey('deleted')) {
+      context.handle(
+        _deletedMeta,
+        deleted.isAcceptableOrUnknown(data['deleted']!, _deletedMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deletedMeta);
+    }
+    if (data.containsKey('unsent')) {
+      context.handle(
+        _unsentMeta,
+        unsent.isAcceptableOrUnknown(data['unsent']!, _unsentMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_unsentMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {syncedTable, rowPk};
+  @override
+  StoredRowVersion map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return StoredRowVersion(
+      syncedTable: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}synced_table'],
+      )!,
+      rowPk: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}row_pk'],
+      )!,
+      changedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}changed_at'],
+      )!,
+      origin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}origin'],
+      )!,
+      deleted: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}deleted'],
+      )!,
+      unsent: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}unsent'],
+      )!,
+    );
+  }
+
+  @override
+  $RowVersionsTable createAlias(String alias) {
+    return $RowVersionsTable(attachedDatabase, alias);
+  }
+
+  @override
+  bool get withoutRowId => true;
+}
+
+class StoredRowVersion extends DataClass
+    implements Insertable<StoredRowVersion> {
+  final String syncedTable;
+  final String rowPk;
+  final int changedAt;
+  final String origin;
+  final bool deleted;
+  final bool unsent;
+  const StoredRowVersion({
+    required this.syncedTable,
+    required this.rowPk,
+    required this.changedAt,
+    required this.origin,
+    required this.deleted,
+    required this.unsent,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['synced_table'] = Variable<String>(syncedTable);
+    map['row_pk'] = Variable<String>(rowPk);
+    map['changed_at'] = Variable<int>(changedAt);
+    map['origin'] = Variable<String>(origin);
+    map['deleted'] = Variable<bool>(deleted);
+    map['unsent'] = Variable<bool>(unsent);
+    return map;
+  }
+
+  RowVersionsCompanion toCompanion(bool nullToAbsent) {
+    return RowVersionsCompanion(
+      syncedTable: Value(syncedTable),
+      rowPk: Value(rowPk),
+      changedAt: Value(changedAt),
+      origin: Value(origin),
+      deleted: Value(deleted),
+      unsent: Value(unsent),
+    );
+  }
+
+  factory StoredRowVersion.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return StoredRowVersion(
+      syncedTable: serializer.fromJson<String>(json['syncedTable']),
+      rowPk: serializer.fromJson<String>(json['rowPk']),
+      changedAt: serializer.fromJson<int>(json['changedAt']),
+      origin: serializer.fromJson<String>(json['origin']),
+      deleted: serializer.fromJson<bool>(json['deleted']),
+      unsent: serializer.fromJson<bool>(json['unsent']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'syncedTable': serializer.toJson<String>(syncedTable),
+      'rowPk': serializer.toJson<String>(rowPk),
+      'changedAt': serializer.toJson<int>(changedAt),
+      'origin': serializer.toJson<String>(origin),
+      'deleted': serializer.toJson<bool>(deleted),
+      'unsent': serializer.toJson<bool>(unsent),
+    };
+  }
+
+  StoredRowVersion copyWith({
+    String? syncedTable,
+    String? rowPk,
+    int? changedAt,
+    String? origin,
+    bool? deleted,
+    bool? unsent,
+  }) => StoredRowVersion(
+    syncedTable: syncedTable ?? this.syncedTable,
+    rowPk: rowPk ?? this.rowPk,
+    changedAt: changedAt ?? this.changedAt,
+    origin: origin ?? this.origin,
+    deleted: deleted ?? this.deleted,
+    unsent: unsent ?? this.unsent,
+  );
+  StoredRowVersion copyWithCompanion(RowVersionsCompanion data) {
+    return StoredRowVersion(
+      syncedTable: data.syncedTable.present
+          ? data.syncedTable.value
+          : this.syncedTable,
+      rowPk: data.rowPk.present ? data.rowPk.value : this.rowPk,
+      changedAt: data.changedAt.present ? data.changedAt.value : this.changedAt,
+      origin: data.origin.present ? data.origin.value : this.origin,
+      deleted: data.deleted.present ? data.deleted.value : this.deleted,
+      unsent: data.unsent.present ? data.unsent.value : this.unsent,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StoredRowVersion(')
+          ..write('syncedTable: $syncedTable, ')
+          ..write('rowPk: $rowPk, ')
+          ..write('changedAt: $changedAt, ')
+          ..write('origin: $origin, ')
+          ..write('deleted: $deleted, ')
+          ..write('unsent: $unsent')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(syncedTable, rowPk, changedAt, origin, deleted, unsent);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is StoredRowVersion &&
+          other.syncedTable == this.syncedTable &&
+          other.rowPk == this.rowPk &&
+          other.changedAt == this.changedAt &&
+          other.origin == this.origin &&
+          other.deleted == this.deleted &&
+          other.unsent == this.unsent);
+}
+
+class RowVersionsCompanion extends UpdateCompanion<StoredRowVersion> {
+  final Value<String> syncedTable;
+  final Value<String> rowPk;
+  final Value<int> changedAt;
+  final Value<String> origin;
+  final Value<bool> deleted;
+  final Value<bool> unsent;
+  const RowVersionsCompanion({
+    this.syncedTable = const Value.absent(),
+    this.rowPk = const Value.absent(),
+    this.changedAt = const Value.absent(),
+    this.origin = const Value.absent(),
+    this.deleted = const Value.absent(),
+    this.unsent = const Value.absent(),
+  });
+  RowVersionsCompanion.insert({
+    required String syncedTable,
+    required String rowPk,
+    required int changedAt,
+    required String origin,
+    required bool deleted,
+    required bool unsent,
+  }) : syncedTable = Value(syncedTable),
+       rowPk = Value(rowPk),
+       changedAt = Value(changedAt),
+       origin = Value(origin),
+       deleted = Value(deleted),
+       unsent = Value(unsent);
+  static Insertable<StoredRowVersion> custom({
+    Expression<String>? syncedTable,
+    Expression<String>? rowPk,
+    Expression<int>? changedAt,
+    Expression<String>? origin,
+    Expression<bool>? deleted,
+    Expression<bool>? unsent,
+  }) {
+    return RawValuesInsertable({
+      if (syncedTable != null) 'synced_table': syncedTable,
+      if (rowPk != null) 'row_pk': rowPk,
+      if (changedAt != null) 'changed_at': changedAt,
+      if (origin != null) 'origin': origin,
+      if (deleted != null) 'deleted': deleted,
+      if (unsent != null) 'unsent': unsent,
+    });
+  }
+
+  RowVersionsCompanion copyWith({
+    Value<String>? syncedTable,
+    Value<String>? rowPk,
+    Value<int>? changedAt,
+    Value<String>? origin,
+    Value<bool>? deleted,
+    Value<bool>? unsent,
+  }) {
+    return RowVersionsCompanion(
+      syncedTable: syncedTable ?? this.syncedTable,
+      rowPk: rowPk ?? this.rowPk,
+      changedAt: changedAt ?? this.changedAt,
+      origin: origin ?? this.origin,
+      deleted: deleted ?? this.deleted,
+      unsent: unsent ?? this.unsent,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (syncedTable.present) {
+      map['synced_table'] = Variable<String>(syncedTable.value);
+    }
+    if (rowPk.present) {
+      map['row_pk'] = Variable<String>(rowPk.value);
+    }
+    if (changedAt.present) {
+      map['changed_at'] = Variable<int>(changedAt.value);
+    }
+    if (origin.present) {
+      map['origin'] = Variable<String>(origin.value);
+    }
+    if (deleted.present) {
+      map['deleted'] = Variable<bool>(deleted.value);
+    }
+    if (unsent.present) {
+      map['unsent'] = Variable<bool>(unsent.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RowVersionsCompanion(')
+          ..write('syncedTable: $syncedTable, ')
+          ..write('rowPk: $rowPk, ')
+          ..write('changedAt: $changedAt, ')
+          ..write('origin: $origin, ')
+          ..write('deleted: $deleted, ')
+          ..write('unsent: $unsent')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$FinanceDatabase extends GeneratedDatabase {
   _$FinanceDatabase(QueryExecutor e) : super(e);
   $FinanceDatabaseManager get managers => $FinanceDatabaseManager(this);
@@ -23177,6 +23590,7 @@ abstract class _$FinanceDatabase extends GeneratedDatabase {
       $ExternalParseTemplatesTable(this);
   late final $MerchantRenameRulesTable merchantRenameRules =
       $MerchantRenameRulesTable(this);
+  late final $RowVersionsTable rowVersions = $RowVersionsTable(this);
   late final Index transactionsCategoryDate = Index(
     'transactions_category_date',
     'CREATE INDEX transactions_category_date ON transactions (category_fk, date_created)',
@@ -23277,6 +23691,7 @@ abstract class _$FinanceDatabase extends GeneratedDatabase {
     externalBalanceOffsets,
     externalParseTemplates,
     merchantRenameRules,
+    rowVersions,
     transactionsCategoryDate,
     transactionsSubcategoryDate,
     transactionsDateTimeModified,
@@ -42263,6 +42678,234 @@ typedef $$MerchantRenameRulesTableProcessedTableManager =
       MerchantRenameRule,
       PrefetchHooks Function({bool categoryFk, bool subCategoryFk})
     >;
+typedef $$RowVersionsTableCreateCompanionBuilder =
+    RowVersionsCompanion Function({
+      required String syncedTable,
+      required String rowPk,
+      required int changedAt,
+      required String origin,
+      required bool deleted,
+      required bool unsent,
+    });
+typedef $$RowVersionsTableUpdateCompanionBuilder =
+    RowVersionsCompanion Function({
+      Value<String> syncedTable,
+      Value<String> rowPk,
+      Value<int> changedAt,
+      Value<String> origin,
+      Value<bool> deleted,
+      Value<bool> unsent,
+    });
+
+class $$RowVersionsTableFilterComposer
+    extends Composer<_$FinanceDatabase, $RowVersionsTable> {
+  $$RowVersionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get syncedTable => $composableBuilder(
+    column: $table.syncedTable,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get rowPk => $composableBuilder(
+    column: $table.rowPk,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get changedAt => $composableBuilder(
+    column: $table.changedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get origin => $composableBuilder(
+    column: $table.origin,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get deleted => $composableBuilder(
+    column: $table.deleted,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get unsent => $composableBuilder(
+    column: $table.unsent,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$RowVersionsTableOrderingComposer
+    extends Composer<_$FinanceDatabase, $RowVersionsTable> {
+  $$RowVersionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get syncedTable => $composableBuilder(
+    column: $table.syncedTable,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get rowPk => $composableBuilder(
+    column: $table.rowPk,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get changedAt => $composableBuilder(
+    column: $table.changedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get origin => $composableBuilder(
+    column: $table.origin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get deleted => $composableBuilder(
+    column: $table.deleted,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get unsent => $composableBuilder(
+    column: $table.unsent,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$RowVersionsTableAnnotationComposer
+    extends Composer<_$FinanceDatabase, $RowVersionsTable> {
+  $$RowVersionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get syncedTable => $composableBuilder(
+    column: $table.syncedTable,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get rowPk =>
+      $composableBuilder(column: $table.rowPk, builder: (column) => column);
+
+  GeneratedColumn<int> get changedAt =>
+      $composableBuilder(column: $table.changedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get origin =>
+      $composableBuilder(column: $table.origin, builder: (column) => column);
+
+  GeneratedColumn<bool> get deleted =>
+      $composableBuilder(column: $table.deleted, builder: (column) => column);
+
+  GeneratedColumn<bool> get unsent =>
+      $composableBuilder(column: $table.unsent, builder: (column) => column);
+}
+
+class $$RowVersionsTableTableManager
+    extends
+        RootTableManager<
+          _$FinanceDatabase,
+          $RowVersionsTable,
+          StoredRowVersion,
+          $$RowVersionsTableFilterComposer,
+          $$RowVersionsTableOrderingComposer,
+          $$RowVersionsTableAnnotationComposer,
+          $$RowVersionsTableCreateCompanionBuilder,
+          $$RowVersionsTableUpdateCompanionBuilder,
+          (
+            StoredRowVersion,
+            BaseReferences<
+              _$FinanceDatabase,
+              $RowVersionsTable,
+              StoredRowVersion
+            >,
+          ),
+          StoredRowVersion,
+          PrefetchHooks Function()
+        > {
+  $$RowVersionsTableTableManager(_$FinanceDatabase db, $RowVersionsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RowVersionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RowVersionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RowVersionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> syncedTable = const Value.absent(),
+                Value<String> rowPk = const Value.absent(),
+                Value<int> changedAt = const Value.absent(),
+                Value<String> origin = const Value.absent(),
+                Value<bool> deleted = const Value.absent(),
+                Value<bool> unsent = const Value.absent(),
+              }) => RowVersionsCompanion(
+                syncedTable: syncedTable,
+                rowPk: rowPk,
+                changedAt: changedAt,
+                origin: origin,
+                deleted: deleted,
+                unsent: unsent,
+              ),
+          createCompanionCallback:
+              ({
+                required String syncedTable,
+                required String rowPk,
+                required int changedAt,
+                required String origin,
+                required bool deleted,
+                required bool unsent,
+              }) => RowVersionsCompanion.insert(
+                syncedTable: syncedTable,
+                rowPk: rowPk,
+                changedAt: changedAt,
+                origin: origin,
+                deleted: deleted,
+                unsent: unsent,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$RowVersionsTable, StoredRowVersion>(table),
+                  BaseReferences<
+                    _$FinanceDatabase,
+                    $RowVersionsTable,
+                    StoredRowVersion
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$RowVersionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$FinanceDatabase,
+      $RowVersionsTable,
+      StoredRowVersion,
+      $$RowVersionsTableFilterComposer,
+      $$RowVersionsTableOrderingComposer,
+      $$RowVersionsTableAnnotationComposer,
+      $$RowVersionsTableCreateCompanionBuilder,
+      $$RowVersionsTableUpdateCompanionBuilder,
+      (
+        StoredRowVersion,
+        BaseReferences<_$FinanceDatabase, $RowVersionsTable, StoredRowVersion>,
+      ),
+      StoredRowVersion,
+      PrefetchHooks Function()
+    >;
 
 class $FinanceDatabaseManager {
   final _$FinanceDatabase _db;
@@ -42346,4 +42989,6 @@ class $FinanceDatabaseManager {
       );
   $$MerchantRenameRulesTableTableManager get merchantRenameRules =>
       $$MerchantRenameRulesTableTableManager(_db, _db.merchantRenameRules);
+  $$RowVersionsTableTableManager get rowVersions =>
+      $$RowVersionsTableTableManager(_db, _db.rowVersions);
 }

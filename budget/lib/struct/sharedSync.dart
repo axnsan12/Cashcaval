@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:budget/database/rowVersions.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/struct/syncRegistry.dart';
@@ -18,7 +19,7 @@ import 'package:drift/drift.dart';
 // - pending uploads are cleaned up only after this device holds the lock;
 // - two devices that lock at the same moment settle it by comparing their locks;
 // - the lock is refreshed during long syncs, so it does not go stale;
-// - the merge compares every row instead of relying on the time of the last sync;
+// - the merge compares the version of every row instead of relying on the time of the last sync;
 // - tags and tag links sync, and so do people, person links and dismissed hashtags.
 
 const String syncFolderName = "sync";
@@ -89,17 +90,23 @@ class MergeResult {
 
 int _secondsOf(Object? value) => value is int ? value : 0;
 
-DateTime _timeOf(int seconds) =>
-    DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+// Compares two rows that have the same version, column by column. The order means nothing, but it is the same on
+// every device, whatever order its table has the columns in.
+int _compareContent(Map<String, dynamic> a, Map<String, dynamic> b) {
+  for (String column in a.keys.toList()..sort()) {
+    if (a[column] == b[column]) continue;
+    int order = a[column].toString().compareTo(b[column].toString());
+    if (order != 0) return order;
+  }
+  return 0;
+}
 
-// Merges the shared database into the local one. A row from the shared database replaces the local row
-// when it is newer, or when the local row is missing and was not deleted after that version. A row
-// whose parent was deleted at or after its own last change counts as deleted. Delete logs from both
-// sides are combined, so the local database ends up with every deletion. A choice that only the older
-// version of a row holds stays with the row (SyncChoice).
+// Merges the shared database into the local one. Each row and each deletion has a version (rowVersions.dart), and
+// the newer version of a row replaces the older one, so every device comes to the same rows. A row whose parent was
+// deleted at or after its own last change counts as deleted. Delete logs from both sides are combined. A choice that
+// only the older version of a row holds stays with the row (SyncChoice).
 //
-// `beforeApplying` runs once the merge knows how many local rows the shared database's deletions
-// remove, before anything is written.
+// `beforeApplying` runs once the merge knows how many local rows it deletes, before anything is written.
 //
 // `remoteVersion` is the schema version of the shared file before it was opened, or null for the current
 // one. A file from before people says nothing about them, so the transactions it updates keep their
@@ -127,46 +134,82 @@ Future<MergeResult> mergeSharedDatabase(
     remote,
     'SELECT * FROM delete_logs',
   );
+  Map<String, Map<String, RowVersion>> localVersions = await readRowVersions(local);
+  Map<String, Map<String, RowVersion>> remoteVersions = await readRowVersions(remote);
 
-  // The newest deletion time of each entry, per log type.
-  Map<int, Map<String, int>> deletionsBy(List<Map<String, dynamic>> logs) {
-    Map<int, Map<String, int>> deletions = {};
+  // The newest deletion of each entry, per log type.
+  Map<int, Map<String, RowVersion>> deletionsBy(
+    List<Map<String, dynamic>> logs,
+    Map<String, Map<String, RowVersion>> versions,
+  ) {
+    Map<int, Map<String, RowVersion>> deletions = {};
+    void add(int type, String pk, RowVersion deletion) {
+      Map<String, RowVersion> ofType = deletions.putIfAbsent(type, () => {});
+      ofType[pk] = newerVersion(ofType[pk], deletion)!;
+    }
+
     for (Map<String, dynamic> log in logs) {
-      Map<String, int> ofType = deletions.putIfAbsent(
+      add(
         log["type"] as int,
-        () => {},
+        log["entry_pk"] as String,
+        RowVersion.ofSeconds(_secondsOf(log["date_time_modified"]), deleted: true),
       );
-      String entryPk = log["entry_pk"] as String;
-      int time = _secondsOf(log["date_time_modified"]);
-      int? newest = ofType[entryPk];
-      if (newest == null || time > newest) ofType[entryPk] = time;
+    }
+    for (SyncedTable synced in registry) {
+      versions[synced.name]?.forEach((pk, version) {
+        if (version.deleted) add(synced.deleteLogType, pk, version);
+      });
     }
     return deletions;
   }
 
-  Map<int, Map<String, int>> localDeletions = deletionsBy(localLogs);
-  Map<int, Map<String, int>> remoteDeletions = deletionsBy(remoteLogs);
+  Map<int, Map<String, RowVersion>> localDeletions = deletionsBy(localLogs, localVersions);
+  Map<int, Map<String, RowVersion>> remoteDeletions = deletionsBy(remoteLogs, remoteVersions);
 
-  // Whether one of the row's parents has a deletion in `deletions` at least as new as `time`.
+  // The version of a row, or of its deletion when that is newer. Null when there is neither. A row written without
+  // the triggers has its modification time as its version, and goes above a deletion of the same time, because it
+  // came back after it.
+  RowVersion? versionOf(
+    SyncedTable synced,
+    String pk,
+    Map<String, dynamic>? row,
+    Map<String, Map<String, RowVersion>> versions,
+    Map<int, Map<String, RowVersion>> deletions,
+  ) {
+    RowVersion? version;
+    RowVersion? deletion = deletions[synced.deleteLogType]?[pk];
+    if (row != null) {
+      version = RowVersion.ofSeconds(_secondsOf(row["date_time_modified"]));
+      RowVersion? stored = versions[synced.name]?[pk];
+      if (stored != null && !stored.deleted) version = newerVersion(version, stored)!;
+      if (version.changedAt == deletion?.changedAt) {
+        version = RowVersion(version.changedAt + 1, origin: version.origin);
+      }
+    }
+    return newerVersion(version, deletion);
+  }
+
+  // Whether one of the row's parents has a deletion in `deletions` at least as new as `version`.
   bool parentDeleted(
     SyncedTable synced,
     Map<String, dynamic> row,
-    int time,
-    Map<int, Map<String, int>> deletions,
+    RowVersion version,
+    Map<int, Map<String, RowVersion>> deletions,
   ) {
     for (SyncParent parent in synced.parents) {
       Object? parentPk = row[parent.foreignKey];
       if (parentPk is! String) continue;
-      int? deletedAt = deletions[parent.deleteLogType]?[parentPk];
-      if (deletedAt != null && deletedAt >= time) return true;
+      RowVersion? deletion = deletions[parent.deleteLogType]?[parentPk];
+      if (deletion != null && deletion.changedAt >= version.changedAt) return true;
     }
     return false;
   }
 
-  List<SyncLog> syncLogs = [];
-  Map<SyncedTable, List<Map<String, dynamic>>> genericUpserts = {};
-  // The local primary keys of each synced table, by its delete log type.
-  Map<int, Set<String>> localPksByDeleteLogType = {};
+  // What the merge takes from the shared database, by table: the newer rows, the keys of the local rows that it
+  // deletes, and the versions of both.
+  Map<SyncedTable, Map<String, Map<String, dynamic>>> upserts = {};
+  Map<SyncedTable, Set<String>> deletes = {};
+  Map<String, Map<String, RowVersion>> takenVersions = {};
   bool localHasChanges = false;
   // The choices that the older version of a row holds and the newer one lacks, by table and key, with
   // the newer version's time.
@@ -177,7 +220,6 @@ Future<MergeResult> mergeSharedDatabase(
     String pk, {
     required Map<String, dynamic> newer,
     required Map<String, dynamic> older,
-    required int newerTime,
   }) {
     SyncChoice? choice = synced.choice;
     if (choice == null || !choice.isMade(older) || !choice.appliesTo(newer)) return;
@@ -185,81 +227,69 @@ Future<MergeResult> mergeSharedDatabase(
       synced,
       pk,
       [for (String column in choice.columns) older[column]],
-      newerTime,
+      _secondsOf(newer["date_time_modified"]),
     ));
   }
 
   for (SyncedTable synced in registry) {
-    String localColumns = [
-      synced.primaryKey,
-      "date_time_modified",
-      for (SyncParent parent in synced.parents) parent.foreignKey,
-      ...?synced.choice?.columns,
-      ...?synced.choice?.alsoReads,
-    ].join(", ");
-    Map<String, Map<String, dynamic>> localRows = {
-      for (Map<String, dynamic> row in await rows(
-        local,
-        'SELECT $localColumns FROM ${synced.name}',
-      ))
+    Future<Map<String, Map<String, dynamic>>> rowsOf(FinanceDatabase db) async => {
+      for (Map<String, dynamic> row in await rows(db, 'SELECT * FROM ${synced.name}'))
         row[synced.primaryKey] as String: row,
     };
-    localPksByDeleteLogType[synced.deleteLogType] = localRows.keys.toSet();
-    Map<String, int> deletedHere = localDeletions[synced.deleteLogType] ?? {};
-    Map<String, int> deletedThere = remoteDeletions[synced.deleteLogType] ?? {};
+    Map<String, Map<String, dynamic>> localRows = await rowsOf(local);
+    Map<String, Map<String, dynamic>> remoteRows = await rowsOf(remote);
+    Map<String, Map<String, dynamic>> newerRows = upserts[synced] = {};
+    Set<String> deletedRows = deletes[synced] = {};
+    Map<String, RowVersion> taken = takenVersions[synced.name] = {};
 
-    List<Map<String, dynamic>> remoteRows = await rows(
-      remote,
-      'SELECT * FROM ${synced.name}',
-    );
-    Set<String> remotePks = {};
-    List<Map<String, dynamic>> newerRows = [];
-    for (Map<String, dynamic> row in remoteRows) {
-      String pk = row[synced.primaryKey] as String;
-      remotePks.add(pk);
-      int remoteTime = _secondsOf(row["date_time_modified"]);
+    for (String pk in {
+      ...localRows.keys,
+      ...remoteRows.keys,
+      ...?localDeletions[synced.deleteLogType]?.keys,
+      ...?remoteDeletions[synced.deleteLogType]?.keys,
+    }) {
       Map<String, dynamic>? localRow = localRows[pk];
-      if (localRow == null) {
-        int? deletedAt = deletedHere[pk];
-        if (deletedAt != null && deletedAt >= remoteTime) continue;
-        if (parentDeleted(synced, row, remoteTime, localDeletions)) continue;
-        newerRows.add(row);
-        continue;
-      }
-      int localTime = _secondsOf(localRow["date_time_modified"]);
-      if (remoteTime > localTime) {
-        if (parentDeleted(synced, row, remoteTime, localDeletions)) continue;
-        newerRows.add(row);
-        keepChoice(synced, pk, newer: row, older: localRow, newerTime: remoteTime);
-      } else if (localTime > remoteTime &&
-          !parentDeleted(synced, localRow, localTime, remoteDeletions)) {
-        localHasChanges = true;
-        keepChoice(synced, pk, newer: localRow, older: row, newerTime: localTime);
-      }
-    }
-    for (MapEntry<String, Map<String, dynamic>> localRow in localRows.entries) {
-      if (remotePks.contains(localRow.key)) continue;
-      int localTime = _secondsOf(localRow.value["date_time_modified"]);
-      // A row the shared database deleted after this version goes away below.
-      int? deletedAt = deletedThere[localRow.key];
-      if (deletedAt != null && deletedAt >= localTime) continue;
-      if (parentDeleted(synced, localRow.value, localTime, remoteDeletions)) {
-        continue;
-      }
-      localHasChanges = true;
-    }
+      Map<String, dynamic>? remoteRow = remoteRows[pk];
+      RowVersion? here = versionOf(synced, pk, localRow, localVersions, localDeletions);
+      RowVersion? there = versionOf(synced, pk, remoteRow, remoteVersions, remoteDeletions);
+      bool livesHere = localRow != null && here?.deleted == false;
+      bool livesThere = remoteRow != null && there?.deleted == false;
 
-    if (synced.isGeneric) {
-      if (newerRows.isNotEmpty) genericUpserts[synced] = newerRows;
-      continue;
+      int order = here == null
+          ? (there == null ? 0 : -1)
+          : (there == null ? 1 : here.compareTo(there));
+      // Rows with the same time and no origin can still differ.
+      if (order == 0 && livesHere && livesThere && here!.origin.isEmpty) {
+        order = _compareContent(localRow, remoteRow);
+      }
+      if (order < 0) {
+        if (livesThere && parentDeleted(synced, remoteRow, there!, localDeletions)) continue;
+        taken[pk] = there!;
+        if (livesThere) {
+          newerRows[pk] = remoteRow;
+          if (livesHere) keepChoice(synced, pk, newer: remoteRow, older: localRow);
+        } else if (localRow != null) {
+          deletedRows.add(pk);
+        }
+      } else if (order > 0) {
+        // A row that the shared database deleted with its parent goes away below.
+        if (livesHere && parentDeleted(synced, localRow, here!, remoteDeletions)) continue;
+        localHasChanges = true;
+        if (livesHere && livesThere) {
+          keepChoice(synced, pk, newer: localRow, older: remoteRow);
+        }
+      }
     }
+  }
+
+  // Cashew's tables go through processSyncLogs, with the tags, people and dismissed hashtags of transactions.
+  List<(SyncedTable, SyncLog)> syncLogs = [];
+  for (SyncedTable synced in registry.where((synced) => !synced.isGeneric)) {
     TableInfo table = local.allTables.firstWhere(
       (table) => table.actualTableName == synced.name,
     );
+    List<String> newerPks = upserts[synced]!.keys.toList();
     bool isTransactions = synced.name == "transactions";
-    List<String> newerPks = [
-      for (Map<String, dynamic> row in newerRows) row[synced.primaryKey] as String,
-    ];
     Map<String, List<String>> tagPks =
         isTransactions ? await remote.getTagPksOfTransactions(newerPks) : {};
     bool takesPeople = isTransactions && remoteHasPeople;
@@ -268,24 +298,35 @@ Future<MergeResult> mergeSharedDatabase(
     Map<String, List<DismissedHashtag>> dismissed = takesPeople
         ? await remote.getDismissedHashtagsOfTransactions(newerPks)
         : {};
-    for (Map<String, dynamic> row in newerRows) {
-      String pk = row[synced.primaryKey] as String;
-      syncLogs.add(
+    DateTime timeOf(String pk) => DateTime.fromMillisecondsSinceEpoch(
+        takenVersions[synced.name]![pk]!.changedAt);
+    for (MapEntry<String, Map<String, dynamic>> row in upserts[synced]!.entries) {
+      syncLogs.add((
+        synced,
         SyncLog(
           updateLogType: synced.updateLogType,
-          pk: pk,
-          itemToUpdate: await table.map(row),
-          transactionDateTime: _timeOf(_secondsOf(row["date_time_modified"])),
-          tagPks: isTransactions ? (tagPks[pk] ?? []) : null,
-          personPks: takesPeople ? (personPks[pk] ?? []) : null,
-          dismissedHashtags: takesPeople ? (dismissed[pk] ?? []) : null,
+          pk: row.key,
+          itemToUpdate: await table.map(row.value),
+          transactionDateTime: timeOf(row.key),
+          tagPks: isTransactions ? (tagPks[row.key] ?? []) : null,
+          personPks: takesPeople ? (personPks[row.key] ?? []) : null,
+          dismissedHashtags: takesPeople ? (dismissed[row.key] ?? []) : null,
         ),
-      );
+      ));
+    }
+    for (String pk in deletes[synced]!) {
+      syncLogs.add((
+        synced,
+        SyncLog(
+          deleteLogType: DeleteLogType.values[synced.deleteLogType],
+          pk: pk,
+          transactionDateTime: timeOf(pk),
+        ),
+      ));
     }
   }
 
-  // Deletions: apply the shared database's new delete logs and keep a copy of them, so that this
-  // device's upload carries them on.
+  // The merge keeps a copy of the shared database's delete logs, so that this device's upload carries them on.
   Set<String> localLogPks = {
     for (Map<String, dynamic> log in localLogs) log["delete_log_pk"] as String,
   };
@@ -296,54 +337,63 @@ Future<MergeResult> mergeSharedDatabase(
   List<Map<String, dynamic>> newLogs = remoteLogs
       .where((log) => !localLogPks.contains(log["delete_log_pk"]))
       .toList();
-  Map<int, SyncedTable> tableByDeleteLogType = {
-    for (SyncedTable synced in registry) synced.deleteLogType: synced,
-  };
-  List<(SyncedTable, String, int)> genericDeletes = [];
-  for (Map<String, dynamic> log in newLogs) {
-    int typeIndex = log["type"] as int;
-    SyncedTable? synced = tableByDeleteLogType[typeIndex];
-    if (synced == null) continue;
-    String entryPk = log["entry_pk"] as String;
-    int deletedAt = _secondsOf(log["date_time_modified"]);
-    if (synced.isGeneric) {
-      genericDeletes.add((synced, entryPk, deletedAt));
-    } else {
-      syncLogs.add(
-        SyncLog(
-          deleteLogType: DeleteLogType.values[typeIndex],
-          pk: entryPk,
-          transactionDateTime: _timeOf(deletedAt),
-        ),
-      );
-    }
-  }
 
   if (beforeApplying != null) {
-    int localDeletions = 0;
-    for (Map<String, dynamic> log in newLogs) {
-      Set<String>? localPks = localPksByDeleteLogType[log["type"] as int];
-      if (localPks != null && localPks.contains(log["entry_pk"])) localDeletions++;
-    }
-    await beforeApplying(localDeletions);
+    await beforeApplying(deletes.values.fold(0, (sum, pks) => sum + pks.length));
   }
-  if (syncLogs.isNotEmpty) await local.processSyncLogs(syncLogs);
+
   // The tables that the statements below change. They don't tell drift, so the merge does once all of them
   // are through.
   Set<String> changedTables = {};
+  int appliedChanges = 0;
+  bool deletedGenericRows = false;
   await local.transaction(() async {
-    for (MapEntry<SyncedTable, List<Map<String, dynamic>>> upserts
-        in genericUpserts.entries) {
-      await insertRawRows(local, upserts.key.name, upserts.value);
-      changedTables.add(upserts.key.name);
+    if (local.isMainDatabase) await pauseRowVersionTriggers(local, true);
+    // A row that changed here after the merge read it keeps its change. The next merge compares it again.
+    Map<String, Map<String, RowVersion>> current = await readRowVersions(local);
+    for (SyncedTable synced in registry) {
+      takenVersions[synced.name]!.removeWhere((pk, _) {
+        RowVersion? before = localVersions[synced.name]?[pk];
+        RowVersion? now = current[synced.name]?[pk];
+        bool changed = before == null ? now != null : now == null || now.compareTo(before) != 0;
+        if (changed) localHasChanges = true;
+        return changed;
+      });
     }
-    for ((SyncedTable, String, int) deletion in genericDeletes) {
-      if (await deleteGenericRow(local, deletion.$1, deletion.$2, deletion.$3)) {
-        changedTables.add(deletion.$1.name);
+    bool isTaken(SyncedTable synced, String pk) =>
+        takenVersions[synced.name]!.containsKey(pk);
+
+    List<SyncLog> applied = [
+      for ((SyncedTable, SyncLog) log in syncLogs)
+        if (isTaken(log.$1, log.$2.pk)) log.$2,
+    ];
+    if (applied.isNotEmpty) await local.processSyncLogs(applied);
+    appliedChanges = applied.length;
+    for (SyncedTable synced in registry.where((synced) => synced.isGeneric)) {
+      List<Map<String, dynamic>> newerRows = [
+        for (MapEntry<String, Map<String, dynamic>> row in upserts[synced]!.entries)
+          if (isTaken(synced, row.key)) row.value,
+      ];
+      List<String> deletedPks =
+          deletes[synced]!.where((pk) => isTaken(synced, pk)).toList();
+      if (newerRows.isEmpty && deletedPks.isEmpty) continue;
+      await insertRawRows(local, synced.name, newerRows);
+      for (String pk in deletedPks) {
+        await deleteGenericRow(local, synced, pk);
       }
+      if (deletedPks.isNotEmpty) deletedGenericRows = true;
+      appliedChanges += newerRows.length + deletedPks.length;
+      changedTables.add(synced.name);
     }
+    await writeRowVersions(local, takenVersions);
+    await insertRawRows(local, "delete_logs", newLogs, replace: false);
+    if (newLogs.isNotEmpty) changedTables.add("delete_logs");
+    changedTables.addAll(await deleteChildrenOfDeletedParents(local, registry));
+    if (local.isMainDatabase) await pauseRowVersionTriggers(local, false);
+
     // A kept choice makes a version of its own, newer than both, so that it reaches every device.
     for ((SyncedTable, String, List<Object?>, int) kept in keptChoices) {
+      if (upserts[kept.$1]!.containsKey(kept.$2) && !isTaken(kept.$1, kept.$2)) continue;
       await local.customStatement(
         'UPDATE ${kept.$1.name} SET '
         '${kept.$1.choice!.columns.map((column) => "$column = ?").join(", ")}, '
@@ -357,12 +407,9 @@ Future<MergeResult> mergeSharedDatabase(
       changedTables.add(kept.$1.name);
     }
     if (keptChoices.isNotEmpty) localHasChanges = true;
-    await insertRawRows(local, "delete_logs", newLogs, replace: false);
-    if (newLogs.isNotEmpty) changedTables.add("delete_logs");
-    changedTables.addAll(await deleteChildrenOfDeletedParents(local, registry));
   });
   // A person deleted on another device leaves its links on this one's transactions.
-  if (genericDeletes.isNotEmpty) {
+  if (deletedGenericRows) {
     await local.deleteOrphanPersonLinks();
     if (changedTables.contains("people")) changedTables.add("transaction_to_person_links");
   }
@@ -373,17 +420,14 @@ Future<MergeResult> mergeSharedDatabase(
     int created = await runPeopleFromNotes(
       local,
       transactionPks: {
-        for (SyncLog log in syncLogs)
-          if (log.updateLogType == UpdateLogType.Transaction) log.pk,
+        for ((SyncedTable, SyncLog) log in syncLogs)
+          if (log.$2.updateLogType == UpdateLogType.Transaction) log.$2.pk,
       },
     );
     if (created > 0) localHasChanges = true;
   }
-  int genericChanges =
-      genericDeletes.length +
-      genericUpserts.values.fold(0, (sum, rows) => sum + rows.length);
   return MergeResult(
-    appliedChanges: syncLogs.length + genericChanges,
+    appliedChanges: appliedChanges,
     localHasChanges: localHasChanges,
   );
 }

@@ -174,9 +174,10 @@ flutter test -j 4 <test files>
 - A test has to pass on a very fast machine and on a very slow, busy one:
   - Never expect work to finish within a time, and never give up on a result after a few seconds or
     rounds. `dart_test.yaml` ends a test that hangs, after ten minutes.
-  - Modified times are stored in whole seconds, and a sync takes only a newer version. Before a test changes
-    or deletes a row that it stored earlier, and expects the newer version to win, it calls `letTimePass(...)`
-    from `passing_time.dart`. Don't wait for the clock.
+  - The times of a row, such as `dateCreated`, `firstSeen` and `dateTimeModified`, are stored in whole seconds.
+    A test that compares such a time before and after a write, or goes by an order that comes from it, calls
+    `letTimePass(...)` from `passing_time.dart` between the writes. Which change wins a sync goes by row versions
+    and needs no call. Don't wait for the clock.
 - Open a database file of a test with `throwawayDatabase(file)` from `throwaway_database.dart`. It
   keeps SQLite's journal in memory, because a virus scanner makes every write to disk slow.
 - Build fixtures from invented data. Never base a test on a real statement, receipt, backup or bank

@@ -3,7 +3,9 @@ library;
 
 import 'dart:io';
 
+import 'package:budget/database/rowVersions.dart';
 import 'package:budget/database/tables.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
@@ -45,6 +47,27 @@ void main() {
     other.close();
     expect(await db.select(db.wallets).get(), hasLength(2));
     await db.close();
+  });
+
+  test('the app and a background job each version what they write', () async {
+    FinanceDatabase app = await constructDb("db");
+    // Ahead of the clock, because a write counts as made now only for a few seconds after its time.
+    DateTime soon = DateTime.now().add(const Duration(hours: 1));
+    Future<void> write(FinanceDatabase db, String name) => db.into(db.wallets).insertOnConflictUpdate(
+        WalletsCompanion.insert(
+            walletPk: Value("w"), name: name, order: 0, dateTimeModified: Value(soon)));
+    Future<RowVersion> version() async => (await readRowVersions(app))["wallets"]!["w"]!;
+    await write(app, "from the app");
+    RowVersion first = await version();
+    FinanceDatabase job = await constructDb("db");
+    await write(job, "from the job");
+    RowVersion second = await version();
+    expect(second > first, isTrue, reason: "$first, $second");
+    expect(second.origin, isNot(first.origin));
+    await job.close();
+    await write(app, "from the app again");
+    expect(await version() > second, isTrue);
+    await app.close();
   });
 
   test('reads go on during a long write, and none fails on a lock', () async {
