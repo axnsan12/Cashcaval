@@ -841,7 +841,11 @@ class TransactionEntry extends StatelessWidget {
         return finalTransactionContainer;
     }
 
-    return Padding(
+    // The row keeps the list of its own tickers, about twenty. In the page's list, each of them would
+    // search the tickers of every other row when the row scrolls away.
+    return TickerMode(
+      enabled: true,
+      child: Padding(
       padding: EdgeInsetsDirectional.symmetric(
           horizontal: getHorizontalPaddingConstrained(context,
               enabled: useHorizontalPaddingConstrained)),
@@ -1061,6 +1065,7 @@ class TransactionEntry extends StatelessWidget {
             },
           ),
         ),
+      ),
       ),
     );
   }

@@ -81,8 +81,7 @@ class TransactionEntryTag extends StatelessWidget {
     }
 
     return Theme(
-      data: Theme.of(context)
-          .copyWith(colorScheme: getColorScheme(Theme.of(context).brightness)),
+      data: withAppColorScheme(Theme.of(context)),
       child: Padding(
         padding: const EdgeInsetsDirectional.only(top: 1.0),
         child: Builder(builder: (context) {

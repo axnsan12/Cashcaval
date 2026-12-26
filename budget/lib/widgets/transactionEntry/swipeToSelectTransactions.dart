@@ -28,6 +28,8 @@ class _SwipeToSelectTransactionsState extends State<SwipeToSelectTransactions> {
   Widget build(BuildContext context) {
     return Listener(
       onPointerMove: (PointerEvent event) {
+        // The hit test below walks the whole page, so an ordinary scroll skips it.
+        if (selectingTransactionsActive == 0) return;
         // reference: https://stackoverflow.com/questions/70277515/how-can-i-select-widgets-by-dragging-over-them-but-also-clicking-them-individual
         final RenderBox box =
             key.currentContext!.findAncestorRenderObjectOfType<RenderBox>()!;
@@ -37,9 +39,6 @@ class _SwipeToSelectTransactionsState extends State<SwipeToSelectTransactions> {
           for (final hit in result.path) {
             final target = hit.target;
             if (target is TransactionEntryHitBox) {
-              if (selectingTransactionsActive == 0) {
-                return;
-              }
               if (target.transactionKey != null) {
                 if (selectingTransactionsActive == 1) {
                   if (!globalSelectedID.value[widget.listID]!

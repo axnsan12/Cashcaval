@@ -401,7 +401,39 @@ bool isGrayScale(Color color, {int threshold = 10}) {
       (green - blue).abs() <= threshold;
 }
 
+// The last scheme of each brightness, with the settings it was built from.
+final Map<Brightness, (Object, ColorScheme)> _colorSchemes = {};
+
+// Returns the app's color scheme. Deriving one from the accent color takes several milliseconds on a slow
+// phone, and every transaction row asks for it, so the last one is kept while its settings stay the same.
 ColorScheme getColorScheme(Brightness brightness) {
+  Object builtFrom = (
+    appStateSettings["accentColor"],
+    appStateSettings["materialYou"],
+    appStateSettings["forceFullDarkBackground"],
+  );
+  (Object, ColorScheme)? kept = _colorSchemes[brightness];
+  if (kept != null && kept.$1 == builtFrom) return kept.$2;
+  ColorScheme scheme = _buildColorScheme(brightness);
+  _colorSchemes[brightness] = (builtFrom, scheme);
+  return scheme;
+}
+
+// The last result of withAppColorScheme for each theme, with the scheme it was built from.
+final Expando<(ColorScheme, ThemeData)> _themesWithAppColors = Expando();
+
+// Returns [theme] with the app's own color scheme, for chips that keep their colors on a page that is
+// tinted in the color of a category or an account. The rows under one theme share the result.
+ThemeData withAppColorScheme(ThemeData theme) {
+  ColorScheme scheme = getColorScheme(theme.brightness);
+  (ColorScheme, ThemeData)? kept = _themesWithAppColors[theme];
+  if (kept != null && identical(kept.$1, scheme)) return kept.$2;
+  ThemeData result = theme.copyWith(colorScheme: scheme);
+  _themesWithAppColors[theme] = (scheme, result);
+  return result;
+}
+
+ColorScheme _buildColorScheme(Brightness brightness) {
   if (isGrayScale(
     getSettingConstants(appStateSettings)["accentColor"],
     threshold: 15,

@@ -1209,7 +1209,12 @@ class FadeIndexedStackState extends State<FadeIndexedStack>
         alignment: widget.alignment,
         textDirection: widget.textDirection,
         sizing: widget.sizing,
-        children: widget.children,
+        // Each page keeps a list of its own tickers. A widget that leaves a page searches that list, so the
+        // tickers of the hidden pages would slow down scrolling the one on the screen.
+        children: [
+          for (Widget child in widget.children)
+            TickerMode(enabled: true, child: child),
+        ],
       ),
     );
   }
