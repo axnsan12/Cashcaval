@@ -2346,7 +2346,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     // the date, which acts as the end point and everything before this day is inclusive
     // for onlyShowBasedOnTimeRange, but we don't want to include this day
     List<Stream<double?>> mergedStreams = [];
-    for (TransactionWallet wallet in allWallets.list) {
+    for (TransactionWallet wallet in accountsToTotal(allWallets, searchFilters?.walletPks)) {
       final totalAmt =
           transactions.amount.sum(filter: transactions.paid.equals(true));
       final query = selectOnly(transactions)
@@ -6444,6 +6444,20 @@ class FinanceDatabase extends _$FinanceDatabase {
     await database.deleteCategory(categoryFrom.categoryPk, categoryFrom.order);
   }
 
+  // Returns the accounts that a total needs a query for: the ones a filter names, or every account. A
+  // query for any other account could only add zero, and with many accounts those queries make up most
+  // of the time that an account's page takes to open. A filter that names no known account keeps them all,
+  // because a total without any query never answers.
+  Iterable<TransactionWallet> accountsToTotal(
+      AllWallets allWallets, List<String>? filteredWalletPks) {
+    if (filteredWalletPks == null || filteredWalletPks.isEmpty) return allWallets.list;
+    List<TransactionWallet> named = [
+      for (TransactionWallet wallet in allWallets.list)
+        if (filteredWalletPks.contains(wallet.walletPk)) wallet,
+    ];
+    return named.isEmpty ? allWallets.list : named;
+  }
+
   Stream<double?> totalDoubleStream(List<Stream<double?>> mergedStreams) {
     return StreamZip(mergedStreams)
         .map((list) => list.where((x) => x != null))
@@ -7662,7 +7676,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     DateTime endDate = end.justDay();
     // we have to convert currencies to account for all wallets
     List<Stream<double?>> mergedStreams = [];
-    for (TransactionWallet wallet in allWallets.list) {
+    for (TransactionWallet wallet in accountsToTotal(
+        allWallets, walletPks == null ? searchFilters?.walletPks : null)) {
       final flow = flowAmount(this, transactions,
           accountCurrency: wallet.currency,
           to: toCurrency ?? primaryCurrency(allWallets),
@@ -7768,7 +7783,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     DateTime endDate = end.justDay();
     List<Stream<List<CategoryWithTotal>>> mergedStreams = [];
 
-    for (TransactionWallet wallet in allWallets.list) {
+    for (TransactionWallet wallet in accountsToTotal(
+        allWallets, walletPks == null ? searchFilters?.walletPks : null)) {
       final flow = flowAmount(this, transactions,
           accountCurrency: wallet.currency,
           to: toCurrency ?? primaryCurrency(allWallets),
@@ -7931,7 +7947,7 @@ class FinanceDatabase extends _$FinanceDatabase {
   }) {
     // we have to convert currencies to account for all wallets
     List<Stream<TotalWithCount?>> mergedStreams = [];
-    for (TransactionWallet wallet in allWallets.list) {
+    for (TransactionWallet wallet in accountsToTotal(allWallets, searchFilters?.walletPks)) {
       final flow = asBalance
           ? (
               amount: transactions.amount,
@@ -8018,7 +8034,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     DateTimeRange? forcedDateTimeRange,
   }) {
     List<Stream<TotalWithCount?>> mergedStreams = [];
-    for (TransactionWallet wallet in allWallets.list) {
+    for (TransactionWallet wallet in accountsToTotal(allWallets, searchFilters?.walletPks)) {
       final flow = flowAmount(this, transactions,
           accountCurrency: wallet.currency, to: primaryCurrency(allWallets));
       final totalAmt = flow.amount.sum();
@@ -8105,7 +8121,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     required int? selectedTab,
   }) {
     List<Stream<TotalWithCount?>> mergedStreams = [];
-    for (TransactionWallet wallet in allWallets.list) {
+    for (TransactionWallet wallet in accountsToTotal(allWallets, searchFilters?.walletPks)) {
       final totalAmt = transactions.amount.sum();
       final totalCount = transactions.transactionPk.count();
       final $CategoriesTable subCategories = alias(categories, 'subCategories');
@@ -8277,7 +8293,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     String? cycleSettingsExtension = "",
   }) {
     List<Stream<TotalWithCount?>> mergedStreams = [];
-    for (TransactionWallet wallet in allWallets.list) {
+    for (TransactionWallet wallet in accountsToTotal(allWallets, searchFilters?.walletPks)) {
       final flow = flowAmount(this, transactions,
           accountCurrency: wallet.currency, to: primaryCurrency(allWallets));
       final totalAmt = flow.amount.sum();
@@ -8449,7 +8465,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     // the date, which acts as the end point and everything before this day is inclusive
     // for onlyShowBasedOnTimeRange, but we don't want to include this day
     List<Stream<double?>> mergedStreams = [];
-    for (TransactionWallet wallet in allWallets.list) {
+    for (TransactionWallet wallet in accountsToTotal(allWallets, searchFilters?.walletPks)) {
       final totalAmt =
           transactions.amount.sum(filter: transactions.paid.equals(true));
       final query = selectOnly(transactions)
@@ -8527,6 +8543,8 @@ class FinanceDatabase extends _$FinanceDatabase {
     DateTimeRange? forcedDateTimeRange,
   }) {
     return totalDoubleStream(_sumsBeforeStartDate(
+      accountsToTotal(
+          allWallets, walletPks?.isNotEmpty == true ? walletPks : searchFilters?.walletPks),
       start,
       categoryFks,
       allCategories,
@@ -8568,8 +8586,12 @@ class FinanceDatabase extends _$FinanceDatabase {
     SearchFilters? searchFilters,
     DateTimeRange? forcedDateTimeRange,
   }) {
-    List<TransactionWallet> wallets = allWallets.list;
+    List<TransactionWallet> wallets = [
+      ...accountsToTotal(
+          allWallets, walletPks?.isNotEmpty == true ? walletPks : searchFilters?.walletPks)
+    ];
     List<Stream<double?>> sums = _sumsBeforeStartDate(
+      wallets,
       start,
       categoryFks,
       allCategories,
@@ -8600,9 +8622,10 @@ class FinanceDatabase extends _$FinanceDatabase {
     });
   }
 
-  // One stream per account: the sum of its rows before `start` that match the graph's filters. With
-  // `flowTo`, rows convert to it as flows; without, the sums stay in each account's currency.
+  // One stream per account of `accounts`: the sum of its rows before `start` that match the graph's
+  // filters. With `flowTo`, rows convert to it as flows; without, the sums stay in each account's currency.
   List<Stream<double?>> _sumsBeforeStartDate(
+    Iterable<TransactionWallet> accounts,
     DateTime start,
     List<String> categoryFks,
     bool allCategories,
@@ -8625,7 +8648,7 @@ class FinanceDatabase extends _$FinanceDatabase {
     // for onlyShowBasedOnTimeRange, but we don't want to include this day
     DateTime startDate = start.justDay(dayOffset: -1);
     List<Stream<double?>> mergedStreams = [];
-    for (TransactionWallet wallet in allWallets.list) {
+    for (TransactionWallet wallet in accounts) {
       final flow = flowTo == null
           ? (amount: transactions.amount, factor: 1.0)
           : flowAmount(this, transactions,
