@@ -3,6 +3,9 @@
 Status: built. Not built: the budget and Summary category lists show a linked row on its own date, and a
 refund nests under its purchase only when both fall on the same day.
 
+[repeating-receipts-and-fees.md](repeating-receipts-and-fees.md) adds the link kind Fee, links to a whole itemized
+transaction, and what happens to linked transactions when their main one changes (§3.6, §3.9 and §3.10 there).
+
 Mockups: [mockups/linked-transactions.html](mockups/linked-transactions.html), screens 1–8. The feature
 builds on [composite-transactions.md](composite-transactions.md) for discount, voucher and deposit lines
 inside a receipt, and for transfer items.
@@ -84,9 +87,11 @@ a Cashew column.
 
 ## The model in one paragraph
 
-Two new nullable columns on `transactions`. `linked_transaction_fk` names the transaction this one
-gives money back for. `link_type` says how: refund, cashback or reimbursement. A linked row always has
-the opposite sign of its target. Links go one level deep: a target is never itself linked. Many rows
+Three nullable columns on `transactions`. `linked_transaction_fk` names the transaction this one
+gives money back for, and `linked_composite_fk` names an itemized transaction as a whole instead.
+`link_type` says how: refund, cashback, reimbursement, or fee, for an expense that was paid with its
+target. A row that gives money back has the opposite sign of its target. Links go one level deep: a
+target is never itself linked. Many rows
 can link to one target, and a row links to at most one: a refund for two orders is split into items,
 each linked to its order. One setting, `linkedCountWithOriginal` (default on), counts linked rows with
 the purchase in budgets and the Summary; off gives Cashew's counting. Receipt items need no link: an
@@ -98,7 +103,7 @@ Why columns and not a link table:
 
 - A linked row names at most one target, so one column is enough. Many-to-one needs no table.
 - Links sync with the transaction row and need no new sync table, delete log type or merge code.
-- Cashcaval's backups and exports keep the two columns. Export to Cashew drops them, and each row becomes
+- Cashcaval's backups and exports keep the columns. Export to Cashew drops them, and each row becomes
   the plain income or expense Cashew would have had.
 
 A link table would allow one refund row for several purchases. Splitting the refund into items, each
@@ -128,7 +133,7 @@ such a refund for items of one receipt.
 
 On the add page in edit mode, for a transaction that has linked rows, a card under the note:
 
-- Title "Refunds and Returns".
+- Title "Refunds and Returns", "Fees" when it has only fees, or "Fees and Refunds".
 - One row per linked transaction: kind icon, kind and date ("Refund · Apr 3"), account if it differs,
   the amount in green. A tap opens that transaction.
 - A summary line: "Paid 120.00 · back 40.00 · net 80.00". A purchase in another currency counts in it while
@@ -214,7 +219,7 @@ meta line show the link:
 - **On the purchase's day** (screen 4): the purchase row shows a chip "↩ 40.00 back". The net is on the
   purchase's "Refunds and Returns" card.
 - When both rows are in the same day group (a same-day refund), the linked row nests under its target
-  as a child row, hung from a connector like a receipt's items, without the "↩" chip.
+  as a child row with the layout of a receipt's item, hung from a connector, without the "↩" chip.
 - Lists that show a budget's or a Summary category's transactions take linked rows by the date they
   count on (see [Calculations](#calculations)), so the list adds up to the total above it. There a
   linked row nests under its target when both are listed, with its own date in its meta line ("Apr 3").
@@ -306,16 +311,19 @@ More → Transactions, a new group "Refunds":
 - Bulk edits treat linked rows like other rows. A bulk category change on a target asks "Also move 2
   linked refunds?" (the same question as in [Changing a target](#changing-or-deleting-a-target)).
 - Bulk Income/Expense on a linked row or a target is refused for that row, with the reason "Linked
-  refunds keep their sign", like loans and transfers today (`canBulkSetIncome`).
-- Duplicate copies a linked row without its link, and a target without its linked rows.
+  transactions keep their sign", like loans and transfers today (`canBulkSetIncome`).
+- Duplicate copies a linked row without its link, and a target without its linked rows. When the selection
+  holds both, the copies are linked to each other.
 
 ### Changing or deleting a target
 
 - Changing a target's category or subcategory asks "Also move 2 linked refunds to Household?" with Yes
   and No.
 - Changing a target's sign is blocked while it has linked rows: "Unlink the refunds first."
-- Deleting a target with linked rows: "This purchase has 1 linked refund (+40.00)." Buttons "Keep
-  Refund" (it becomes plain income with its link cleared) and "Delete Both".
+- Deleting a target with linked rows: "1 linked transaction (+40.00)". Buttons "Keep Linked" (they
+  become plain transactions, with their links cleared) and "Delete All".
+- A new day, type, repetition or account asks "Update Linked Transactions?" about the linked rows of the
+  same day.
 - Deleting a linked row needs no extra question.
 
 ### Search and CSV export
@@ -337,6 +345,9 @@ On `Transactions`, after the composite columns:
       text().nullable().references(Transactions, #transactionPk)();
   // Cashcaval, schema 1003: how this transaction relates to the one it is linked to.
   IntColumn get linkType => intEnum<TransactionLinkType>().nullable()();
+  // Cashcaval, schema 1016: the composite that this transaction is linked to as a whole.
+  TextColumn get linkedCompositeFk =>
+      text().nullable().references(CompositeTransactions, #compositePk)();
 ```
 
 ```dart
@@ -345,6 +356,7 @@ enum TransactionLinkType {
   refund,
   cashback,
   reimbursement,
+  fee,
 }
 ```
 
@@ -376,11 +388,13 @@ ordinary category; the scan may still use it for deposit lines by its name.
 
 Kept by `struct/transactionLinks.dart`:
 
-1. A linked row and its target have opposite `income` flags.
-2. A target is not linked itself: its `linked_transaction_fk` and `link_type` are null.
-3. Neither side of a link is a transfer (category "0"), a loan (`objective_loan_fk`), or credit/debt.
-4. A row does not name itself or an item of its own composite.
-5. `link_type` is set exactly when `linked_transaction_fk` is.
+1. A row that gives money back and its target have opposite `income` flags. A fee is an expense, and its
+   target can be an expense or an income.
+2. A target is not linked itself.
+3. Neither side of a link is a transfer (category "0"), a loan (`objective_loan_fk`), or credit/debt. A fee
+   can name a side of a transfer, also one that belongs to a loan.
+4. A row does not name itself, its own composite or an item of it.
+5. `link_type` is set exactly when the row names a transaction or a composite, and it names only one of them.
 
 `repairLinks(db)` runs after a sync merge and after an import. It clears the link columns (with a
 fresh `date_time_modified`) on rows that break 1–5 or whose target is missing. It returns whether it
@@ -408,13 +422,14 @@ Linked transactions came with schema version 1003. They add no log types.
 
 - **Cashew files** (backups up to schema 49, Cashew CSV files) have no links. Cashcaval reads them as
   today.
-- **Cashcaval backups** keep the two columns; `repairLinks` runs after a restore.
+- **Cashcaval backups** keep the columns; `repairLinks` runs after a restore.
 - **Cashcaval's CSV export** adds `id`, `linked to id` and `link type` at the end. Cashcaval's CSV import
-  restores each link to the row of the same file whose `id` it names, then runs `repairLinks`. A
+  restores each link to the row of the same file whose `id` it names, or to the composite with that id, then
+  runs `repairLinks`. A
   Cashcaval export read back into Cashcaval keeps its links. Cashcaval's own CSV does not need to stay readable by
   Cashew.
 - **Export to Cashew** (a separate action under Import & Export) writes a file Cashew can read and drops
-  the two columns. Each linked row becomes a plain transaction with its own date, sign and category,
+  the columns. Each linked row becomes a plain transaction with its own date, sign and category,
   which is what Cashew would have had. A line naming the target ("Refund for Running shoes, Mar 28")
   is appended to its note, cut to 500 characters, so the link stays readable. In Cashew a refund then
   counts as income on its own date, and a discount line of a receipt as income; the export popup says

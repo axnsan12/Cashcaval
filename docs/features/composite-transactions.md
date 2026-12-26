@@ -358,7 +358,7 @@ transfer item's heading reads "Transfer" and has no picker.
   - a swipe action on the transaction's row (screen 16);
   - the selection bar's ⋮ menu after a long-press, when exactly one splittable transaction is selected
     (screen 17).
-- `canSplit` refuses transfers (category "0"), loans, credit/debt and repeating types, and
+- `canSplit` refuses transfers (category "0"), loans and credit/debt, and
   transactions that are already items. The (+) sheet makes new transactions and has no Split; its
   "Scan Receipt" chip starts a new composite.
 - Split saves nothing yet. It opens the composite editor with:
@@ -823,9 +823,9 @@ Kept by `struct/compositeTransactions.dart`, which is the only code that writes 
 1. Every item of a composite has the same `wallet_fk`, `date_created`, `paid`, `skip_paid`,
    `method_added`, `exchange_rate`, `exchange_rate_currency` and `exchange_rate_origin` (the fixed
    rate, the currency it converts to, and `FixedRateOrigin { user, statement }`, from the historical
-   exchange rates plan).
-2. Items have `type`, `reoccurrence`, `period_length`, `end_date` and `objective_loan_fk` null (no
-   loans or repeating items).
+   exchange rates plan), and the same schedule
+   ([repeating-receipts-and-fees.md §5.1](repeating-receipts-and-fees.md#51-one-new-column-and-a-new-schema-version)).
+2. Items have `objective_loan_fk` null (no loans).
 3. An expense or income item has a main category other than "0" and `paired_transaction_fk` null. When
    it is saved with a subcategory as its category, that one goes to `sub_category_fk`, under its main
    category. A transfer item has category "0", no subcategory, no quantity, and `paired_transaction_fk`
@@ -1137,8 +1137,8 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 4. **Transfer items.** **Decided:** part of the feature. An item can be a transfer to or from another
    Cashcaval account, paired with a leg there; friends' shares go to a pending reimbursements account, and
    loans stay for explicit, longer-term debts.
-5. **Repeating composites.** **Decided:** a feature of their own, designed in
-   [repeating-receipts-and-fees.md](repeating-receipts-and-fees.md) and not built yet.
+5. **Repeating composites.** **Decided:** a feature of their own, in
+   [repeating-receipts-and-fees.md](repeating-receipts-and-fees.md).
 6. **Counts.** **Decided:** transaction counts count items.
 7. **Cashew-compatible names.** **Decided:** only Export to Cashew flattens composites and writes
    "<composite name>: <item name>". Cashcaval's backup and CSV keep composites and bare item names.
@@ -1157,8 +1157,6 @@ Code paths are relative to `budget/lib/` and tests to `budget/`.
 - A scan button in the bill splitter.
 - Natural-language entry (dropped for Cashcaval).
 - Transfers, loans and credit/debt as composites; loans as items.
-- Until [repeating-receipts-and-fees.md](repeating-receipts-and-fees.md) is built: repeating transactions as
-  composites, such as a monthly phone bill with fixed items (question 5).
 - Splitting one item across categories by percentage.
 - Storing receipt photos in the database.
 - Deposit tracking beyond the Deposits category: no pools, no allocation of refunds to deposits, no

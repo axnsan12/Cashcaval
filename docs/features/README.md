@@ -8,7 +8,7 @@ code comments also call them plans, as in "rename plan §6.1".
 | Feature | Document | Mockups |
 |---|---|---|
 | Composite transactions (items, quantities, transfer items, receipt scan) | [composite-transactions.md](composite-transactions.md) | 17 screens |
-| Repeating receipts and transfers with fees (designed, not built) | [repeating-receipts-and-fees.md](repeating-receipts-and-fees.md) | 19 screens |
+| Repeating receipts and transfers with fees | [repeating-receipts-and-fees.md](repeating-receipts-and-fees.md) | 19 screens |
 | Linked transactions (refunds, cashback, reimbursements; the Deposits category) | [linked-transactions.md](linked-transactions.md) | 8 screens |
 | Historical exchange rates | [historical-exchange-rates.md](historical-exchange-rates.md) | 9 screens |
 | Transactions in another currency (an amount of their own beside the account's, estimated until the bank books it) | [transaction-currency.md](transaction-currency.md) | 16 screens |

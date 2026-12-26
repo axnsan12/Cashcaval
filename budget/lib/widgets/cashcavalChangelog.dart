@@ -68,6 +68,26 @@ const List<CashcavalChange> nextVersionChanges = [
     "changelog-payment-currency-description",
     Icons.currency_exchange_rounded,
   ),
+  CashcavalChange(
+    "changelog-repeating-receipts",
+    "changelog-repeating-receipts-description",
+    Icons.event_repeat_rounded,
+  ),
+  CashcavalChange(
+    "changelog-fees",
+    "changelog-fees-description",
+    Icons.payments_rounded,
+  ),
+  CashcavalChange(
+    "changelog-repeating-transfers",
+    "changelog-repeating-transfers-description",
+    Icons.schedule_send_rounded,
+  ),
+  CashcavalChange(
+    "changelog-links-follow",
+    "changelog-links-follow-description",
+    Icons.link_rounded,
+  ),
 ];
 
 /// The releases after [cashewComparisonVersion] that have cards, newest first.

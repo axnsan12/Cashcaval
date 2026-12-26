@@ -1,6 +1,6 @@
 # Repeating receipts and transfers with fees
 
-Status: designed, not built.
+Status: built.
 
 Mockups: [mockups/repeating-receipts-and-fees.html](mockups/repeating-receipts-and-fees.html), screens RT-01 to
 RT-19. They follow screenshots of the pages in 7.2.0. A page changes only where a caption or this document says so.
@@ -129,10 +129,20 @@ question:
 1. The Rest is the first expense or income item without a name and a quantity, as in composite transactions.
 2. A receipt without a Rest gets one for this payment, in the receipt's category, when more was paid than scheduled.
    The total of this payment is then a kept one.
-3. The Rest never changes its sign. When the difference would turn it, the Rest becomes 0.00 and the largest item
+3. No item changes its direction. When the difference would turn the Rest, it becomes 0.00 and the largest item
    takes what is left.
+4. A Rest of 0.00 stays in the paid receipt, so the receipt keeps its items, and Undo finds the same Rest.
+
+An item paid with 0.00 keeps its direction: a discount stays money that came in, a transfer item keeps its two sides,
+and what is linked to them stays linked. A whole receipt of 0.00 has the direction of its first expense or income item.
 
 The next occurrence has the scheduled amounts again. A user who wants another division edits the paid one.
+
+**A receipt in another currency** ([transaction-currency.md](transaction-currency.md)) repeats and is paid in that
+currency. RT-05 shows and takes its euros, the Rest takes a difference in euros, and the account pays what the rate of
+the payment's day says. A bank row sets what the account pays, and the euros stay. When the bank also names another
+amount in euros, such as one with a tip, Use Bank Amount gives the difference to the Rest. The next occurrence costs
+what the rate of its own day says, whatever the bank charged for this one.
 
 A transfer paid with another amount changes both sides, as today. Its fees keep theirs.
 
@@ -193,6 +203,13 @@ day as its main transaction.
   one.
 - **"Only Current"** leaves the linked ones as they are, with their links. "Update All" gives them the new day, type,
   repeat block and account.
+- **An account in another currency** changes the amounts of the linked ones in the proportion in which the amount of the
+  main transaction changes. Changing the account of a selection converts the main transaction at the current rate, so
+  the linked ones are converted at that rate too. An edit page keeps the number that the user sees, and the linked ones
+  then keep theirs. Without an amount on the main transaction, the current rate counts. A fixed rate goes, as it does on
+  the main transaction. A linked transaction that was paid in another currency goes by its original amount instead: at
+  the rate of its day, or as it is in an account in that currency. A linked receipt that has a transfer to the new
+  account stays in its own account.
 - **The question about a change** (RT-14) lists the linked ones that go along, of all kinds, with their amounts.
   Those of another day aren't listed. One answer holds for all of them.
 - **The question on deletion** (RT-12) has one text for all kinds: "3 linked transactions (net +62.40)", or "1 linked
@@ -219,12 +236,12 @@ items,** and nothing makes the user pick an item.
   what is still open.
 - Money back for the whole transaction counts in the category of the linked transaction. It starts as the main
   category of the bill, and the user can change it. "Refund Items" of today splits a refund over the items instead,
-  so that each category gets its part. Its sheet gets the choice "Whole Transaction".
+  so that each category gets its part. Both are in the menu of the page.
 - An itemized transaction can also be the linked one, such as an itemized refund. "Linked To" on its page gives the
   link to all its items that have none of their own. It is listed and goes along as one transaction.
 - When the bill moves, is paid or repeats, the linked ones of the whole transaction and of its items go along by the
   rules of §3.9.
-- Deleting one item asks about its linked ones too. Kept ones are then linked to the whole transaction.
+- Deleting one item asks nothing about its linked ones. They are linked to the whole transaction from then on.
 - "Split into Items" turns the links to a plain transaction into links to the whole one. "Merge Items" does the
   reverse, and so does a deletion that leaves one item.
 
@@ -234,7 +251,8 @@ items,** and nothing makes the user pick an item.
 
 - Each account card has "Add Fee" under its amount. A tap opens the number pad as "Enter Fee", without the account
   chips (RT-02), and then the category picker when there is no earlier fee to take the category from.
-- A fee is a row in the card with its category and amount. A tap opens the number pad again, with "Remove Fee".
+- A fee is a row in the card with its category and amount. A tap on the amount opens the number pad again, with
+  "Remove Fee", and a tap on the category opens the category picker.
 - The balance line counts the fee: "5,420.00 − 1,000.51 = 4,419.49".
 - Under the date come the type chips Default, Upcoming and Repetitive, with the repeat block of the add page: "Repeat
   every 1 month on day 28" and "Until Forever". Lent, Borrowed and Subscription don't fit a transfer. A transfer that
@@ -280,7 +298,8 @@ purchase too, where a refund has a large icon today.
 **An itemized transaction** looks as it does today, with its total, its item count and a chevron. Its linked
 transactions of the same day hang under it, after its items, whether they are for the whole one or for an item
 (RT-18). They stay visible when the items are collapsed, and one for an item has the chip "↩ Board game". The header
-has the chip "↩ 21.65 back", which adds up both.
+has the chip "↩ 21.65 back", which adds up both. When all items are linked to the same transaction, as in an
+itemized refund, the header has the chip that names it, and the items don't repeat it.
 
 When it is due:
 
@@ -305,6 +324,8 @@ When it is due:
 - A plain transaction and a side of a transfer get the number pad, as today. A receipt such as the phone bill gets
   RT-05. A receipt counts as 0 when one of its items is 0.
 - When Pay doesn't ask, a user changes the amounts of one payment by editing it after it is paid (§3.2).
+- On an edit page, Pay and Skip save the page first. When saving fails, or the user turns down an unusual date, nothing
+  is paid or skipped and the page stays open.
 - RT-05 lists the items with their amounts and the total. A tap on an item opens the number pad. A tap on the total
   sets it, and the Rest takes the difference (§3.4).
 
@@ -317,8 +338,8 @@ When it is due:
   and borrowed ones still have none, and neither has a transfer.
 - The card of the linked transactions stands under the card "Items" (RT-19). It is the card of §4.8, for the whole
   transaction and its items together. A row for an item names it: "Refund · Board game · Dec 26".
-- "Add Fee", "Add Refund" and "Linked To" are in the menu of the page, for the whole transaction. The sheet of an
-  item has the same ones for the item.
+- "Add Refund", "Add Fee" and "Link To…" are in the menu of the page, for the whole transaction. The sheet of an
+  item has them as buttons, for the item.
 
 ### 4.5 Reminders
 
@@ -412,6 +433,10 @@ one belongs to as a whole, as `linked_transaction_fk` names a plain transaction 
 the two, and `link_type` is set exactly when it has one. `composite_fk` never names the composite that the row is
 linked to. A partial index like `transactions_linked` serves the queries that count.
 
+Taking such a link off writes an empty text, `linkTakenOff`, instead of null. Null in a row that is newer than its
+link then comes from a version without the column, and the merge keeps the link (`SyncChoice` in
+`struct/syncRegistry.dart`).
+
 | Key | Name | Amount | `composite_fk` | `linked_transaction_fk` | `linked_composite_fk` | `link_type` |
 |---|---|---|---|---|---|---|
 | `m1` | Groceries | −120.00 | `m` | | | |
@@ -425,9 +450,8 @@ A header has no date of its own, so everything that reads the date of a main tra
 **The schema version rises** with the new column. It would have to rise without it too, to keep older versions from
 syncing: 7.2.0 clears the type and the period of every item after a sync or an import, and takes off every link to a
 transfer. One device that isn't updated would end every repeating receipt and unlink every fee on all devices. With a
-higher version it refuses the shared file and stops syncing until it is updated, as for version 1008. The migration
-step adds the column and its index, leaves all rows as they are, and takes the next free number when the branch
-merges.
+higher version it doesn't take the files of updated devices until it is updated itself. The migration
+step to version 1016 adds the column and its index, and leaves all rows as they are.
 
 Example, story 1 on December 28, before the payment:
 
@@ -457,7 +481,8 @@ writes a delete log for each row of the next occurrence that it removes.
 
 When one device changed the due receipt before both paid it, the merge can leave a kept total that the items don't
 add up to. `repairComposites` then lets the Rest take the difference, or sets the total to the sum of the items when
-there is no Rest.
+there is no Rest. In a receipt without a schedule or in another currency the total always follows the items, so that a
+repair never changes what was paid.
 
 ### 5.4 Backups, CSV and Cashew
 

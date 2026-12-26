@@ -334,7 +334,9 @@ statement rates are written today (`syncStatementRate`).
 4. Several external transactions that link to one transaction, such as a payment and its exchange fee, settle it
    with their sum, once all of them have an amount.
 5. **A composite** takes the bank's amount as its total. Its exact items keep theirs, and the rest is split over the
-   items with an original amount, by that amount and rounded down to the cent. The cents left over go to the items
+   items with an original amount, by that amount and rounded down to the cent. When the bank names another original
+   amount, Use Bank Amount first gives the difference to the Rest
+   ([repeating-receipts-and-fees.md §3.4](repeating-receipts-and-fees.md#34-when-the-paid-amount-of-a-receipt-differs)). The cents left over go to the items
    with the largest remainders, the first item first. The 10 % of rule 2 apply to the rest.
    Paired legs in the account's currency follow their items. Paired legs in the original currency hold the
    original amount and never move.
