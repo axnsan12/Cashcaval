@@ -6,8 +6,13 @@ import 'package:budget/pages/addWalletPage.dart';
 import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/exchangeRatesPage.dart';
 import 'package:budget/struct/balanceTransfer.dart';
+import 'package:budget/struct/compositeTransactions.dart' show balanceCorrectionCategoryPk;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/exchangeRateHistory.dart' show loadMissingRatesOn;
+import 'package:budget/struct/repeatDay.dart' show repeatDayOn;
+import 'package:budget/struct/transactionLinks.dart' show lastFeeCategory;
+import 'package:budget/widgets/categoryIcon.dart';
+import 'package:budget/widgets/repeatBlock.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
 import 'package:budget/widgets/bottomButtonBar.dart';
@@ -40,6 +45,8 @@ Future<bool> openTransferBalancePage(
   String? initialTitle,
   String? initialObjectiveLoanPk,
   bool? initialIsNegative,
+  List<TransferFee> initialSourceFees = const [],
+  List<TransferFee> initialDestinationFees = const [],
 }) async {
   dynamic result = await pushRoute(
     context,
@@ -52,6 +59,8 @@ Future<bool> openTransferBalancePage(
       initialTitle: initialTitle,
       initialObjectiveLoanPk: initialObjectiveLoanPk,
       initialIsNegative: initialIsNegative,
+      initialSourceFees: initialSourceFees,
+      initialDestinationFees: initialDestinationFees,
     ),
   );
   return result == true;
@@ -59,7 +68,8 @@ Future<bool> openTransferBalancePage(
 
 /// Moves money between two accounts. The amount is typed in the source
 /// account's currency; the destination gets it at the known exchange rate or
-/// at a rate entered for this transfer.
+/// at a rate entered for this transfer. Either account can pay fees on top. A
+/// scheduled transfer waits for its payment, and can repeat.
 class TransferBalancePage extends StatefulWidget {
   const TransferBalancePage({
     this.walletFrom,
@@ -70,6 +80,8 @@ class TransferBalancePage extends StatefulWidget {
     this.initialTitle,
     this.initialObjectiveLoanPk,
     this.initialIsNegative,
+    this.initialSourceFees = const [],
+    this.initialDestinationFees = const [],
     super.key,
   });
   final TransactionWallet? walletFrom;
@@ -82,6 +94,8 @@ class TransferBalancePage extends StatefulWidget {
   final String? initialTitle;
   final String? initialObjectiveLoanPk;
   final bool? initialIsNegative;
+  final List<TransferFee> initialSourceFees;
+  final List<TransferFee> initialDestinationFees;
 
   @override
   State<TransferBalancePage> createState() => _TransferBalancePageState();
@@ -103,6 +117,10 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
   late bool sourceReceives = widget.initialIsNegative ?? false;
   late DateTime selectedDate = widget.initialDate ?? DateTime.now();
   late String title = widget.initialTitle ?? "";
+  late List<TransferFee> sourceFees = [...widget.initialSourceFees];
+  late List<TransferFee> destinationFees = [...widget.initialDestinationFees];
+  TransactionSpecialType? selectedType;
+  RepeatChoice repeat = const RepeatChoice();
 
   @override
   void initState() {
@@ -245,6 +263,105 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
     });
   }
 
+  List<TransferFee> feesOf(bool ofSource) => ofSource ? sourceFees : destinationFees;
+
+  // Opens the number pad for a new fee of an account, or for the one at `index`, which it can also remove. A new
+  // fee takes the category of the last one, and the user picks it when there is none.
+  Future<void> selectFeeAmount(bool ofSource, {int? index}) async {
+    TransactionWallet? wallet = ofSource ? source : destination;
+    if (wallet == null) return;
+    TransferFee? fee = index == null ? null : feesOf(ofSource)[index];
+    dynamic result = await openBottomSheet(
+      context,
+      fullSnap: true,
+      PopupFramework(
+        title: "enter-fee".tr(),
+        subtitle: wallet.name,
+        hasPadding: false,
+        underTitleSpace: false,
+        child: Column(
+          children: [
+            SelectAmount(
+              padding: EdgeInsetsDirectional.symmetric(horizontal: 18),
+              amountPassed: fee == null ? "" : fee.amount.toString(),
+              walletPkForCurrency: wallet.walletPk,
+              selectedWalletPk: wallet.walletPk,
+              setSelectedAmount: (_, __) {},
+              popWithAmount: true,
+              nextLabel: "set-amount".tr(),
+            ),
+            if (fee != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(top: 10),
+                child: LowKeyButton(
+                  key: const ValueKey("remove-fee"),
+                  text: "remove-fee".tr(),
+                  onTap: () => popRoute(context, "remove"),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (result == "remove") {
+      setState(() => feesOf(ofSource).removeAt(index!));
+      return;
+    }
+    if (result is! num || result == 0) return;
+    if (fee != null) {
+      setState(() => feesOf(ofSource)[index!] = TransferFee(
+            amount: result.abs().toDouble(),
+            categoryPk: fee.categoryPk,
+            subCategoryPk: fee.subCategoryPk,
+          ));
+      return;
+    }
+    (String, String?)? last = await lastFeeCategory(database);
+    if (!mounted) return;
+    setState(() => feesOf(ofSource).add(TransferFee(
+          amount: result.abs().toDouble(),
+          categoryPk: last?.$1,
+          subCategoryPk: last?.$2,
+        )));
+    if (last == null) await selectFeeCategory(ofSource, feesOf(ofSource).length - 1);
+  }
+
+  Future<void> selectFeeCategory(bool ofSource, int index) async {
+    TransferFee fee = feesOf(ofSource)[index];
+    TransactionCategory? category = fee.categoryPk == null
+        ? null
+        : await database.getCategoryInstanceOrNull(fee.categoryPk!);
+    TransactionCategory? subCategory = fee.subCategoryPk == null
+        ? null
+        : await database.getCategoryInstanceOrNull(fee.subCategoryPk!);
+    if (!mounted) return;
+    void change({String? categoryPk, String? subCategoryPk}) {
+      if (!mounted || index >= feesOf(ofSource).length) return;
+      setState(() => feesOf(ofSource)[index] = TransferFee(
+            amount: fee.amount,
+            categoryPk: categoryPk,
+            subCategoryPk: subCategoryPk,
+          ));
+    }
+
+    String? picked = fee.categoryPk;
+    await selectCategorySequence(
+      context,
+      selectedCategory: category,
+      setSelectedCategory: (selected) {
+        picked = selected.categoryPk;
+        change(categoryPk: picked);
+      },
+      selectedSubCategory: subCategory,
+      setSelectedSubCategory: (selected) =>
+          change(categoryPk: picked, subCategoryPk: selected?.categoryPk),
+      skipIfSet: false,
+      selectedIncomeInitial: false,
+      hideCategoryFks: const [balanceCorrectionCategoryPk],
+    );
+  }
+
   Future<void> selectSource() async {
     TransactionWallet? result = await selectWalletPopup(
       context,
@@ -321,6 +438,14 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
       return;
     }
 
+    for (bool ofSource in [true, false]) {
+      int missing = feesOf(ofSource).indexWhere((fee) => fee.categoryPk == null);
+      if (missing >= 0) {
+        await selectFeeCategory(ofSource, missing);
+        return;
+      }
+    }
+
     BalanceTransferLegs legs = BalanceTransferLegs(
       sourceAmount: sourceReceives ? sourceAmountAbs : -sourceAmountAbs,
       destinationAmount: sourceReceives ? -destinationAmountAbs : destinationAmountAbs,
@@ -345,10 +470,15 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
       objectiveLoanPk: widget.initialObjectiveLoanPk,
       sourceCurrency: currencyOf(ofSource: true),
       destinationCurrency: currencyOf(ofSource: false),
+      schedule: repeat.scheduleFor(selectedType, selectedDate),
+      sourceFees: sourceFees,
+      destinationFees: destinationFees,
     );
     openSnackbar(
       SnackbarMessage(
-        title: "transferred-balance".tr(),
+        title: selectedType == null
+            ? "transferred-balance".tr()
+            : "created-transaction".tr(),
         description: transferString,
         icon: appStateSettings["outlinedIcons"]
             ? Icons.compare_arrows_outlined
@@ -387,9 +517,11 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
             textColor: readyToTransfer
                 ? null
                 : Theme.of(context).colorScheme.onTertiaryContainer,
-            label: readyToTransfer
-                ? "transfer-amount".tr()
-                : "select-account".tr(),
+            label: !readyToTransfer
+                ? "select-account".tr()
+                : selectedType == null
+                    ? "transfer-amount".tr()
+                    : "add-transaction".tr(),
             onTap: transfer,
           ),
         ),
@@ -413,6 +545,9 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
                             typed = const TransferAmounts();
                           });
                         },
+                  fees: sourceFees,
+                  onFeeAmount: (index) => selectFeeAmount(true, index: index),
+                  onFeeCategory: (index) => selectFeeCategory(true, index),
                 ),
         ),
         Padding(
@@ -505,6 +640,9 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
                     estimated: currencyOf(ofSource: false) != null,
                     onTap: selectDestination,
                     onAmountTap: selectDestinationAmount,
+                    fees: destinationFees,
+                    onFeeAmount: (index) => selectFeeAmount(false, index: index),
+                    onFeeCategory: (index) => selectFeeCategory(false, index),
                   ),
           ),
         ),
@@ -513,6 +651,7 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
           child: DateButton(
+            key: ValueKey(selectedDate.toString()),
             standsOut: (date) => unusualDate(date) != null,
             internalPadding:
                 EdgeInsetsDirectional.only(start: 12, bottom: 6, top: 6, end: 8),
@@ -523,14 +662,38 @@ class _TransferBalancePageState extends State<TransferBalancePage> {
               setState(() {
                 selectedDate = date.copyWith(
                     hour: selectedDate.hour, minute: selectedDate.minute);
+                repeat = repeat
+                    .copyWith(repeatDay: () => repeatDayOn(selectedDate, repeat.repeatDay))
+                    .endingFrom(selectedDate);
               });
               fetchRateOfItsDay();
             },
-            setSelectedTime: (time) {
+            setSelectedTime: (time) => setState(() {
               selectedDate =
                   selectedDate.copyWith(hour: time.hour, minute: time.minute);
-            },
+            }),
           ),
+        ),
+        Padding(
+          padding: const EdgeInsetsDirectional.only(top: 5),
+          child: ScheduleTypeChips(
+            types: const [
+              null,
+              TransactionSpecialType.upcoming,
+              TransactionSpecialType.repetitive,
+            ],
+            selected: selectedType,
+            onSelected: (type) => setState(() => selectedType = type),
+          ),
+        ),
+        RepeatBlock(
+          type: selectedType,
+          choice: repeat,
+          date: selectedDate,
+          onChanged: (choice, date) => setState(() {
+            repeat = choice;
+            selectedDate = date;
+          }),
         ),
         Padding(
           padding: const EdgeInsetsDirectional.symmetric(
@@ -581,6 +744,9 @@ class TransferAccountCard extends StatelessWidget {
     required this.onAmountTap,
     this.estimated = false,
     this.onClear,
+    this.fees = const [],
+    this.onFeeAmount,
+    this.onFeeCategory,
     super.key,
   });
   final TransactionWallet wallet;
@@ -591,6 +757,10 @@ class TransferAccountCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onAmountTap;
   final VoidCallback? onClear;
+  final List<TransferFee> fees;
+  // Changes the amount of the fee at an index, or adds one without an index.
+  final void Function(int? index)? onFeeAmount;
+  final void Function(int index)? onFeeCategory;
 
   @override
   Widget build(BuildContext context) {
@@ -605,6 +775,9 @@ class TransferAccountCard extends StatelessWidget {
         );
     bool sends = signedAmount < 0;
     bool isZero = signedAmount == 0;
+    // What the transfer and its fees change on the account.
+    double change = signedAmount -
+        fees.fold<double>(0, (sum, fee) => sum + fee.amount);
     Color amountColor = isZero
         ? getColor(context, "black")
         : sends
@@ -641,7 +814,7 @@ class TransferAccountCard extends StatelessWidget {
                         database.watchTotalOfWalletNoConversion(wallet.walletPk),
                     builder: (context, snapshot) {
                       double total = snapshot.data ?? 0;
-                      if (isZero) {
+                      if (change == 0) {
                         return TextFont(
                           text: money(total),
                           fontSize: 13,
@@ -653,14 +826,14 @@ class TransferAccountCard extends StatelessWidget {
                         children: [
                           TextFont(
                             text: money(total) +
-                                (sends ? " − " : " + ") +
-                                money(signedAmount.abs()),
+                                (change < 0 ? " − " : " + ") +
+                                money(change.abs()),
                             fontSize: 13,
-                            maxLines: 1,
+                            maxLines: 2,
                             textColor: getColor(context, "textLight"),
                           ),
                           TextFont(
-                            text: "= " + money(total + signedAmount),
+                            text: "= " + money(total + change),
                             fontSize: 13,
                             maxLines: 1,
                             fontWeight: FontWeight.bold,
@@ -722,8 +895,152 @@ class TransferAccountCard extends StatelessWidget {
                 ),
               ],
             ),
+            for (int i = 0; i < fees.length; i++)
+              _TransferFeeRow(
+                key: ValueKey("transfer-fee-$i"),
+                fee: fees[i],
+                amount: money(fees[i].amount),
+                onAmountTap: () => onFeeAmount?.call(i),
+                onCategoryTap: () => onFeeCategory?.call(i),
+              ),
+            if (fees.isEmpty && onFeeAmount != null)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(top: 7),
+                  child: Tappable(
+                    key: const ValueKey("transfer-add-fee"),
+                    color: getColor(context, "lightDarkAccent"),
+                    borderRadius: 8,
+                    onTap: () => onFeeAmount!(null),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                          start: 7, end: 10, top: 5, bottom: 5),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            appStateSettings["outlinedIcons"]
+                                ? Icons.add_outlined
+                                : Icons.add_rounded,
+                            size: 16,
+                            applyTextScaling: true,
+                            color: getColor(context, "textLight"),
+                          ),
+                          SizedBox(width: 4),
+                          TextFont(
+                            text: "add-fee".tr(),
+                            fontSize: 13,
+                            textColor: getColor(context, "textLight"),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// A fee in the card of its account: its category and its amount.
+class _TransferFeeRow extends StatelessWidget {
+  const _TransferFeeRow({
+    required this.fee,
+    required this.amount,
+    required this.onAmountTap,
+    required this.onCategoryTap,
+    super.key,
+  });
+  final TransferFee fee;
+  final String amount;
+  final VoidCallback onAmountTap;
+  final VoidCallback onCategoryTap;
+
+  @override
+  Widget build(BuildContext context) {
+    String? categoryPk = fee.subCategoryPk ?? fee.categoryPk;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(top: 7),
+      child: Row(
+        children: [
+          Expanded(
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Tappable(
+                color: Colors.transparent,
+                borderRadius: 8,
+                onTap: onCategoryTap,
+                child: categoryPk == null
+                    ? Padding(
+                        padding: const EdgeInsetsDirectional.symmetric(vertical: 6),
+                        child: TextFont(
+                          text: "select-category".tr(),
+                          fontSize: 14,
+                          textColor: getColor(context, "textLight"),
+                        ),
+                      )
+                    : StreamBuilder<TransactionCategory>(
+                        stream: database.getCategory(categoryPk).$1,
+                        builder: (context, snapshot) => Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CategoryIcon(
+                              categoryPk: categoryPk,
+                              category: snapshot.data,
+                              size: 16,
+                              sizePadding: 10,
+                              margin: EdgeInsetsDirectional.zero,
+                              borderRadius: 100,
+                              canEditByLongPress: false,
+                              onTap: onCategoryTap,
+                            ),
+                            SizedBox(width: 7),
+                            Flexible(
+                              child: TextFont(
+                                text: snapshot.data?.name ?? "",
+                                fontSize: 14,
+                                maxLines: 1,
+                              ),
+                            ),
+                            SizedBox(width: 5),
+                          ],
+                        ),
+                      ),
+              ),
+            ),
+          ),
+          SizedBox(width: 7),
+          Tappable(
+            color: getColor(context, "lightDarkAccent"),
+            borderRadius: 10,
+            onTap: onAmountTap,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                  horizontal: 9, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.arrow_drop_down_rounded,
+                    size: 18,
+                    color: getColor(context, "expenseAmount"),
+                    applyTextScaling: true,
+                  ),
+                  TextFont(
+                    text: amount,
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    textColor: getColor(context, "expenseAmount"),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

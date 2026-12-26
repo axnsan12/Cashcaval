@@ -2,9 +2,12 @@ import 'dart:math';
 
 import 'package:budget/database/tables.dart';
 import 'package:budget/pages/addWalletPage.dart';
+import 'package:budget/struct/compositeTransactions.dart' show CompositeSchedule;
 import 'package:budget/struct/currencyFunctions.dart';
+import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/transactionCurrency.dart';
+import 'package:budget/struct/transactionLinks.dart' show feeDraft;
 import 'package:drift/drift.dart' show Value;
 
 /// Returns whether Cashcaval knows an exchange rate for [currency]: a custom rate,
@@ -204,11 +207,23 @@ Transaction followingLeg({
   return moved.copyWith(amount: edited.amount.abs() * ratio());
 }
 
+/// A fee of one side of a transfer: an unsigned amount in the currency of that side's account, and its category.
+class TransferFee {
+  const TransferFee({required this.amount, this.categoryPk, this.subCategoryPk});
+  final double amount;
+
+  /// Null until the user picks a category.
+  final String? categoryPk;
+  final String? subCategoryPk;
+}
+
 /// Saves a balance transfer as two Balance Correction transactions. The
 /// destination leg is written first, one second after [dateTime]; the source
 /// leg points to it through `pairedTransactionFk` and carries the loan. A side
 /// that follows the other across two currencies has its two amounts in
-/// [sourceCurrency] or [destinationCurrency].
+/// [sourceCurrency] or [destinationCurrency]. Each fee becomes an expense linked
+/// to the leg of its account. All of them get [schedule], and wait for their
+/// payment when it has a type.
 Future<void> saveBalanceTransfer({
   required BalanceTransferLegs legs,
   required TransactionWallet source,
@@ -220,7 +235,26 @@ Future<void> saveBalanceTransfer({
   String? objectiveLoanPk,
   TransactionCurrency? sourceCurrency,
   TransactionCurrency? destinationCurrency,
+  CompositeSchedule schedule = const CompositeSchedule(),
+  List<TransferFee> sourceFees = const [],
+  List<TransferFee> destinationFees = const [],
 }) async {
+  Future<void> addFees(String? legPk, List<TransferFee> fees) async {
+    Transaction? leg =
+        legPk == null || fees.isEmpty ? null : await database.tryGetTransactionFromPk(legPk);
+    if (leg == null) return;
+    for (TransferFee fee in fees) {
+      Transaction row = await feeDraft(database, leg, amount: fee.amount);
+      await database.createOrUpdateTransaction(
+        row.copyWith(
+          categoryFk: fee.categoryPk,
+          subCategoryFk: Value(fee.subCategoryPk),
+        ),
+        insert: true,
+      );
+    }
+  }
+
   String? destinationPk = await createCorrectionTransaction(
     legs.destinationAmount,
     destination,
@@ -228,8 +262,10 @@ Future<void> saveBalanceTransfer({
     dateTime: dateTime.add(Duration(seconds: 1)),
     title: destinationTitle,
     currency: destinationCurrency,
+    schedule: schedule,
   );
-  await createCorrectionTransaction(
+  await addFees(destinationPk, destinationFees);
+  String? sourcePk = await createCorrectionTransaction(
     legs.sourceAmount,
     source,
     note: note,
@@ -238,5 +274,7 @@ Future<void> saveBalanceTransfer({
     pairedTransactionFk: destinationPk,
     objectiveLoanPk: objectiveLoanPk,
     currency: sourceCurrency,
+    schedule: schedule,
   );
+  await addFees(sourcePk, sourceFees);
 }

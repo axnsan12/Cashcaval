@@ -2,10 +2,12 @@ import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/addTransactionPage.dart';
 import 'package:budget/pages/transferBalancePage.dart';
+import 'package:budget/struct/balanceTransfer.dart' show TransferFee;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/navBarIconsData.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/settingsTables.dart';
+import 'package:budget/struct/transactionLinks.dart' show isFee, linkedRowsOf;
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openPopup.dart';
@@ -191,9 +193,20 @@ Future<void> addFromPin(
   );
 }
 
+// The fees that are linked to a leg of a transfer, for a new transfer like it.
+Future<List<TransferFee>> _feesOf(Transaction leg) async => [
+      for (Transaction t in await linkedRowsOf(database, leg.transactionPk))
+        if (isFee(t) && t.walletFk == leg.walletFk)
+          TransferFee(
+            amount: t.amount.abs(),
+            categoryPk: t.categoryFk,
+            subCategoryPk: t.subCategoryFk,
+          )
+    ];
+
 /// Opens the Transfer Balance page prefilled from the two legs of an earlier
 /// transfer: the leg with the negative amount gives the source account, and
-/// the two amounts give the transfer's rate.
+/// the two amounts give the transfer's rate. Its fees come along.
 Future<void> openTransferFromLegs(Transaction leg, Transaction otherLeg) async {
   BuildContext? context = navigatorKey.currentContext;
   if (context == null) return;
@@ -217,5 +230,7 @@ Future<void> openTransferFromLegs(Transaction leg, Transaction otherLeg) async {
         ? null
         : destination.amount.abs() / source.amount.abs(),
     initialTitle: generatedTitle ? null : source.name,
+    initialSourceFees: await _feesOf(source),
+    initialDestinationFees: await _feesOf(destination),
   );
 }

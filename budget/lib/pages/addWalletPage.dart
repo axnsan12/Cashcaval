@@ -6,6 +6,7 @@ import 'package:budget/functions.dart';
 import 'package:budget/pages/editWalletsPage.dart';
 import 'package:budget/pages/external/externalAccountCards.dart';
 import 'package:budget/pages/settingsPage.dart';
+import 'package:budget/struct/compositeTransactions.dart' show CompositeSchedule;
 import 'package:budget/struct/currencyFunctions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/settings.dart';
@@ -809,10 +810,11 @@ Future<String?> createCorrectionTransaction(
   String? objectiveLoanPk,
   MethodAdded? methodAdded,
   TransactionCurrency? currency,
+  CompositeSchedule schedule = const CompositeSchedule(),
 }) async {
   await initializeBalanceCorrectionCategory();
 
-  Transaction correction = Transaction(
+  Transaction correction = schedule.on(Transaction(
     pairedTransactionFk: pairedTransactionFk,
     transactionPk: "-1",
     name: title ?? "",
@@ -822,11 +824,12 @@ Future<String?> createCorrectionTransaction(
     walletFk: wallet.walletPk,
     dateCreated: dateTime ?? DateTime.now(),
     income: amount > 0,
-    paid: true,
+    paid: schedule.type == null,
     skipPaid: false,
     objectiveLoanFk: objectiveLoanPk,
     methodAdded: methodAdded,
-  );
+  ));
+
   int? rowId = await database.createOrUpdateTransaction(
     insert: true,
     updateSharedEntry: false,

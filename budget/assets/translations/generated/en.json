@@ -3829,5 +3829,7 @@
   "delete-linked-too": "Delete Linked Too",
   "delete-linked-question": "Delete Linked Transactions?",
   "scheduled-amount": "Scheduled {}",
-  "cannot-add-fee": "Loans, debts and linked transactions can't have fees"
+  "cannot-add-fee": "Loans, debts and linked transactions can't have fees",
+  "enter-fee": "Enter Fee",
+  "remove-fee": "Remove Fee"
 }

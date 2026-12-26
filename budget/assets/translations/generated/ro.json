@@ -3829,5 +3829,7 @@
   "delete-linked-too": "Șterge și legăturile",
   "delete-linked-question": "Ștergi tranzacțiile legate?",
   "scheduled-amount": "Programat {}",
-  "cannot-add-fee": "Împrumuturile, datoriile și tranzacțiile legate nu pot avea comisioane"
+  "cannot-add-fee": "Împrumuturile, datoriile și tranzacțiile legate nu pot avea comisioane",
+  "enter-fee": "Introdu comisionul",
+  "remove-fee": "Elimină comisionul"
 }

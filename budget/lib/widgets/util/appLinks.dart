@@ -30,6 +30,7 @@ import 'package:budget/struct/homeScreenWidgets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/throttler.dart';
 import 'package:budget/struct/transactionCurrency.dart';
+import 'package:budget/struct/transactionLinks.dart' show lastFeeCategory;
 import 'package:budget/struct/webBasePath.dart';
 import 'package:budget/widgets/globalSnackbar.dart';
 import 'package:budget/widgets/navigationFramework.dart';
@@ -979,6 +980,24 @@ Future<AppLinkOutcome> _openTransferPage(
         source != null && to != null && source.currency != to.currency,
     sourceDecimals: source?.decimals ?? 2,
   );
+  List<TransferFee> fees = [];
+  if ((fields.fee ?? 0) != 0) {
+    MainAndSubcategory category = await resolveLinkCategory(
+      LinkTransactionFields(
+        category: fields.feeCategory,
+        categoryPk: fields.feeCategory,
+      ),
+    );
+    (String, String?)? last =
+        category.main == null ? await lastFeeCategory(database) : null;
+    fees.add(
+      TransferFee(
+        amount: fields.fee!,
+        categoryPk: category.main?.categoryPk ?? last?.$1,
+        subCategoryPk: category.sub?.categoryPk ?? last?.$2,
+      ),
+    );
+  }
   if (!context.mounted) return AppLinkOutcome.failed;
   openTransferBalancePage(
     context,
@@ -988,6 +1007,7 @@ Future<AppLinkOutcome> _openTransferPage(
     initialRate: amounts.rate,
     initialDate: fields.date,
     initialTitle: fields.title,
+    initialSourceFees: fees,
   );
   return AppLinkOutcome.done;
 }

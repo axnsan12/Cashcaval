@@ -88,6 +88,8 @@ Opens the Transfer Balance page filled in.
 | `amountTo` | Amount reaching the destination; with `amountFrom` and two currencies, it sets the rate |
 | `title` or `name` | Title |
 | `date` or `dateCreated` | Date and time |
+| `fee` | A fee that the source pays on top, in its currency |
+| `feeCategory` | The name or key of the fee's category (the one of the last fee when missing) |
 
 ```
 https://cashcaval.cvjd.me/addTransferRoute?accountFrom=Cash&accountTo=Savings&amountFrom=50

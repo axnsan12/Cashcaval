@@ -389,6 +389,8 @@ class LinkTransferFields {
     this.amountTo,
     this.title,
     this.date,
+    this.fee,
+    this.feeCategory,
   });
 
   /// Reads the fields from parameters keyed in lower case.
@@ -403,6 +405,8 @@ class LinkTransferFields {
       amountTo: parseLinkAmount(params["amountto"])?.abs(),
       title: linkText(params, ["title", "name"]),
       date: parseLinkDate(linkText(params, ["date", "datecreated"])),
+      fee: parseLinkAmount(params["fee"])?.abs(),
+      feeCategory: linkName(params, ["feecategory"]),
     );
   }
 
@@ -418,6 +422,12 @@ class LinkTransferFields {
   final double? amountTo;
   final String? title;
   final DateTime? date;
+
+  /// The fee that the source account pays on top, in its currency.
+  final double? fee;
+
+  /// The name or the key of the fee's category. Without one, the fee gets the category of the last fee.
+  final String? feeCategory;
 }
 
 /// Works out the Transfer page's amount, in the source currency, and its rate
