@@ -415,7 +415,8 @@ class BalanceNumbersCard extends StatelessWidget {
     required Color grey,
   }) {
     String money(double amount) => externalAmountText(context, amount, account: data.account);
-    bool open = data.reconciler.minorOf(stretch.correction - stretch.beforeStart) != 0;
+    bool none = data.reconciler.minorOf(stretch.correction) == 0;
+    bool open = !none && data.reconciler.minorOf(stretch.correction - stretch.beforeStart) != 0;
     Color color = open ? amber : grey;
     return _NumberRow(
       lines: [
@@ -431,7 +432,7 @@ class BalanceNumbersCard extends StatelessWidget {
             textColor: color,
           ),
         ),
-        if (stretch.beforeStart != 0)
+        if (!none && stretch.beforeStart != 0)
           _NumberLine(
             label: small(
               "balance-card-before-start",

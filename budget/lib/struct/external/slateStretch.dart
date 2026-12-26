@@ -41,10 +41,13 @@ class SlateStretch {
   // How many balances in the stretch don't match their transactions.
   int get differing => data.reconciler.lines.differing.length;
 
-  // Whether the transactions of the stretch explain all that they can.
+  // Whether the transactions of the stretch explain all that they can: nothing is left to correct, or only the
+  // part from before the start. Cashcaval's own transactions can make up for that part, such as an opening balance
+  // dated after the start.
   bool get explained =>
       check.transactionsMatch &&
-      data.reconciler.minorOf(correction) == data.reconciler.minorOf(beforeStart);
+      (data.reconciler.minorOf(correction) == 0 ||
+          data.reconciler.minorOf(correction) == data.reconciler.minorOf(beforeStart));
 }
 
 // Returns the stretch that ends at the clean slate `slateKey`, or null when the account has no such clean slate

@@ -193,6 +193,25 @@ void main() {
     expect([s.correction, s.beforeStart, s.explained], [-50, -50, true]);
   });
 
+  test("an opening balance after the start makes up for the part from before it", () {
+    // A new account, linked from before Cashcaval's first transaction. The bank lists none of them.
+    List<CashcavalRowInput> own = [
+      k("opening", 3000, nov(1)),
+      k("shop", -120, nov(10)),
+      k("fuel", -45, nov(20)),
+    ];
+    SlateStretch stretch(double amount) => newestStretch(dataOf([
+          startOn(DateTime(2026, 10, 22)),
+          balance("slate", amount, dec(6, 9), slate: true),
+        ], const [], own))!;
+    SlateStretch s = stretch(2835);
+    expect([s.correction, s.beforeStart, s.explained], [0, 2835, true]);
+    expect(s.check.kind, BalanceCheckKind.ok);
+    // What is still missing leaves it open.
+    s = stretch(2800);
+    expect([s.correction, s.beforeStart, s.explained], [-35, 2800, false]);
+  });
+
   test("what the user inserts without a hint starts on a day of the stretch", () {
     (DateTime, bool, double) startOf(List<BalanceRowInput> balances) {
       TypedTransaction typed = insertedInto(newestStretch(dataOf(balances, const [], const []))!);

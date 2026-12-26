@@ -208,6 +208,52 @@ void main() {
     await dismissSnackbars(tester);
   });
 
+  // A new account, linked from before its opening balance, with a clean slate that agrees with it. The bank lists
+  // none of its transactions.
+  testWidgets("with nothing to correct after a start without a balance, the clean slate can go", (tester) async {
+    phoneScreen(tester, height: 2400);
+    (db, account) = await openStatementDatabase(tester);
+    appStateSettings[slateIntroSeenSetting] = true;
+    await run(tester, () async {
+      ExternalAccountsDao dao = db.externalAccountsDao;
+      await dao.updateAccount(account.copyWith(shownBalanceMode: ExternalShownBalanceMode.balance));
+      account = (await dao.getAccount(account.externalAccountPk))!;
+      await db.into(db.categories).insert(
+          CategoriesCompanion.insert(categoryPk: const Value("food"), name: "food", order: 0));
+      for ((String, double, DateTime) t in [
+        ("Opening", 3000, daysAgo(50)),
+        ("FreshMart", -120, daysAgo(40)),
+        ("Petro Plus", -45, daysAgo(30)),
+      ]) {
+        await db.into(db.transactions).insert(TransactionsCompanion.insert(
+              name: t.$1,
+              amount: t.$2,
+              note: "",
+              categoryFk: "food",
+              walletFk: const Value("card"),
+              dateCreated: Value(t.$3),
+              paid: const Value(true),
+            ));
+      }
+      await startAccountOn(db, account.externalAccountPk, daysAgo(60));
+      newest = await dao.saveSlate(
+          accountPk: account.externalAccountPk,
+          type: ExternalBalanceType.reading,
+          amount: 2835,
+          referenceDate: daysAgo(15, 20));
+      await runMatchingForAccount(db, account.externalAccountPk);
+    });
+    await openPage(tester, ExternalAccountPage(externalAccountPk: account.externalAccountPk));
+    expect(find.text("Balance matches"), findsOneWidget);
+    expect(byKey("slate-before-$newest"), findsNothing);
+
+    await openStretch(tester);
+    expect(find.text("Nothing left to correct"), findsOneWidget);
+    expect(byKey("balance-card-before-start"), findsNothing);
+    expect(byKey("slate-review-insert"), findsNothing);
+    expect(byKey("slate-remove"), findsOneWidget);
+  });
+
   testWidgets("an older clean slate goes without another one applying", (tester) async {
     phoneScreen(tester, height: 2400);
     await seed(tester);

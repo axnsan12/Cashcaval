@@ -3307,7 +3307,9 @@ For a clean slate `s` with a balance, and `r`, the clean slate before it by time
 - **From before the start.** When `r` has no balance, its value `V(r)` is worked back, and `c(s)` also covers
   `V(r) − Σ e held by r − Σ c(q)` over the clean slates `q` before `r`: what Cashcaval was off by when the account
   started. That part shows apart.
-- **Explained** means that `T` = `E` and that `c(s)` is no more than that part.
+- **Explained** means that `T` = `E`, and that `c(s)` is 0 or exactly that part. It can be 0 while the part isn't:
+  Cashcaval's own entries after the start make up for it. That is so for a new account whose opening balance is
+  dated after the start. The card then leaves the part out.
 - **The engine** looks at the rows of the stretch that nothing links when the page loads, with automatic links off
   and the entries that other rows link left out. Its proposals stay in memory. The match run goes on leaving these rows alone.
 
