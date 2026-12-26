@@ -14,6 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'helpers/settle_io.dart';
+
 // An invented key. Tests check that it never appears in a URL or an error message.
 const String testKey = "sk-or-invented-4321";
 
@@ -452,6 +454,32 @@ void main() {
       expect((await failure(slow(other: soon).checkKey())).kind, AiErrorKind.tooSlow);
       expect((await failure(slow(other: soon).listModels())).kind, AiErrorKind.tooSlow);
       expect(OpenRouterClient().answerTimeout, greaterThan(OpenRouterClient().timeout));
+    });
+
+    test('a request is ended while its answer still arrives', () async {
+      // OpenRouter sends the status long before the answer. Closing the client wouldn't end the request in a
+      // browser then.
+      List<Future<void>> ended = [];
+      OpenRouterClient streaming(Duration answerTimeout) => OpenRouterClient(
+            httpClient: () => MockClient.streaming((request, _) async {
+              ended.add((request as http.Abortable).abortTrigger!);
+              return http.StreamedResponse(StreamController<List<int>>().stream, 200);
+            }),
+            readKey: () async => testKey,
+            answerTimeout: answerTimeout,
+          );
+      expect((await failure(streaming(const Duration(milliseconds: 10)).send(scanRequest()))).kind,
+          AiErrorKind.tooSlow);
+      await ended.single;
+
+      AiCancellation cancellation = AiCancellation();
+      Future<void> cancelled = expectLater(
+          streaming(const Duration(days: 1)).send(scanRequest(), cancellation: cancellation),
+          throwsA(isA<AiCancelledException>()));
+      await waitUntil(() => ended.length == 2);
+      cancellation.cancel();
+      await cancelled;
+      await ended.last;
     });
 
     test('a paid model has no daily limit to ask about', () async {

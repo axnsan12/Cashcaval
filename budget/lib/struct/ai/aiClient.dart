@@ -33,7 +33,7 @@ Future<http.Response> callAiProvider(
   AiCancellation? cancellation,
 }) async {
   if (cancellation?.isCancelled == true) throw const AiCancelledException();
-  http.Client client = httpClient();
+  http.Client client = _AbortingClient(httpClient());
   try {
     return await Future.any([
       call(client).timeout(timeout),
@@ -50,6 +50,30 @@ Future<http.Response> callAiProvider(
     throw AiException(AiErrorKind.network, provider: provider, detail: e.runtimeType.toString());
   } finally {
     client.close();
+  }
+}
+
+// Ends its requests when it is closed, also while an answer is still arriving. A browser's client ends only the
+// requests that have no status yet, and OpenRouter sends the status long before the answer.
+class _AbortingClient extends http.BaseClient {
+  _AbortingClient(this._client);
+
+  final http.Client _client;
+  final Completer<void> _closed = Completer();
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    http.AbortableRequest sent =
+        http.AbortableRequest(request.method, request.url, abortTrigger: _closed.future)
+          ..headers.addAll(request.headers)
+          ..bodyBytes = await request.finalize().toBytes();
+    return _client.send(sent);
+  }
+
+  @override
+  void close() {
+    if (!_closed.isCompleted) _closed.complete();
+    _client.close();
   }
 }
 
