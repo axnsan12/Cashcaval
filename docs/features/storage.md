@@ -167,7 +167,7 @@ order the files arrive.
 | Changed 10:00:00.000 | Changed 10:00:00.250 | B |
 | Changed 10:00:00.000 | Deleted 10:00:00.000 | B, the deletion |
 | Clock one hour ahead, changed "11:00:00.000" | Synced, then changed at 10:05 | B, as 11:00:00.001 |
-| Clock one hour ahead, changed "11:00:00.000" | Never synced, changed at 10:30 | A, although B's change is later |
+| Clock one hour ahead, changed "11:00:00.000" | Never synced, changed at 10:30 | A, although B's change is later. With the correction of §5.6, B |
 | Both from before the update, same second, different text | | The same one on every device, by content |
 
 A simulation of three devices ran the triggers in SQLite with random changes, deletions, late writes and
@@ -206,7 +206,7 @@ Sync/<device>.<number>.<hash>.sqlite.gz
 
 ### 5.4 One sync
 
-1. List `Sync`.
+1. List `Sync`, and correct the versions of this device's own changes when its clock is wrong (§5.6).
 2. For each other device, read its highest number, unless this device has merged that file already.
 3. Merge each file in one transaction, then run the repairs.
 4. When a row is `unsent`, or this device has no file yet, write a new file, then delete the ones before the
@@ -235,6 +235,46 @@ Existing Drive users change over by updating:
 3. The other devices update and publish. Changes they had not synced are in their databases, so nothing is
    lost.
 4. A `syncdb.sqlite` that isn't the marker, because an old version reset sync, is merged and replaced again.
+
+### 5.6 A wrong clock
+
+Devices end up with the same data whatever their clocks show (§5.2). A wrong clock can only make the earlier of
+two changes win, when neither device had seen the other's. Each sync therefore measures how far the device's
+clock is off, and corrects the versions of the changes that haven't left the device.
+
+- **The server's time** is the `Date` header of the listing, which costs no request of its own. It holds whole
+  seconds, and the request takes time too, so it gives a range for the difference. When the range includes zero,
+  the clock counts as right and nothing changes. Otherwise the difference is the middle of the range.
+- **Two columns** in `row_versions` hold what the correction needs. The triggers write them, and the sync
+  file leaves them empty:
+
+  | Column | Holds |
+  |---|---|
+  | `written_at` | The device's clock at the change, in milliseconds. Only for a change whose time is at most ten minutes old |
+  | `replaced_at` | The last version of the row that may have left the device or came from another one |
+
+- **The corrected version** is `written_at` plus the difference, but always above `replaced_at`. A change made
+  after seeing another one still beats it.
+- **A cleanup, a default and a row with an older time** keep their versions. An update that leaves the row's
+  time alone doesn't touch `written_at`.
+- **A version changes only before it leaves the device.** The correction runs before the merge and again on the
+  snapshot that is sent, and it empties both columns. A row that changes while the snapshot is made waits for the
+  next sync.
+- **The difference is never stored.** A stored one would shift new changes the wrong way after the user sets the
+  clock right.
+- **`date_time_modified` stays** as the device wrote it.
+
+What it can't correct:
+
+- Changes from before the user set the clock, when no sync ran in between. They count by the clock they were
+  made with.
+- Changes less than about a second apart.
+- A storage without a server's time (§6). There each device goes by its own clock.
+
+A simulation of three devices, with clocks up to a day apart, ran 1,500 histories with the correction and 1,500
+without it. The devices agreed in all of them, also when a clock was set in the middle. In as many runs with
+changes at least four seconds apart, the last change to a row always won with the correction. Without it, it lost
+in 2,617 of 7,500 rows.
 
 ## 6. Providers
 
@@ -272,6 +312,7 @@ Errors are one `StorageException` with a kind: offline, refused, missing, full o
 | `Sync/` | App-data folder › `devices` | In the folder | In the folder | Under the prefix |
 | Android | Yes | Yes | Yes | Yes |
 | Web app | Yes | Only with CORS headers on the server | No | With a CORS rule on the bucket |
+| Server's time (§5.6) | Yes | Yes. In the web app only when the server exposes `Date` | No | Yes. In the web app only when the rule exposes `Date` |
 
 - **WebDAV and S3** are small clients of Cashcaval's own on `http`, `crypto` and `xml`, which the app
   already ships with. Four or five requests each don't justify a package, and `webdav_client` doesn't list
@@ -381,6 +422,8 @@ Google Drive") get the name of the storage in use.
 - **Cost of a change on a large database.** Each change sends the whole file. At 25,000 transactions that is
   about 7 MB. Sync after every change stays optional on Android. A file with only the changes since the last
   full one can be added later without changing the rule in §5.2.
+- **A server with a wrong clock**, such as one at home. All devices that use it share its error, so their changes
+  are still in the right order. The web app goes by its own clock when it can't read the server's.
 - **Data on someone else's server.** The files aren't encrypted (§4). The connection forms say so.
 
 ## 11. Settled questions
@@ -404,7 +447,7 @@ Each part is one pull request and leaves `main` ready to release.
 | Part | Delivers | Needs |
 |---|---|---|
 | ST1 | Row versions, triggers and the order of §5.2, in the next schema version. The shared database and its lock stay | — |
-| ST2 | One file per device on Google Drive, no lock, the change-over of §5.5, the list of devices (ST-07, ST-08) | ST1 |
+| ST2 | One file per device on Google Drive, no lock, the change-over of §5.5, the correction of a wrong clock (§5.6), the list of devices (ST-07, ST-08) | ST1 |
 | ST3 | `FileStorage`, the connection, Google sign-in only for Drive, WebDAV for sync and backups (ST-01 to ST-04, ST-09) | ST2 |
 | ST4 | Local folder on Android (ST-06) | ST3 |
 | ST5 | S3 (ST-05) | ST3 |
