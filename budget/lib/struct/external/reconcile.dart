@@ -1295,6 +1295,15 @@ Future<BalanceCheckData> loadBalanceCheck(
 
   Set<String> leftBehind = await _leftBehindCorrections(db, transactions);
   Map<String, String> entryNames = await _entryNames(db, transactions);
+  // A payment in another currency says what the one row that it is linked to is worth until the bank does, so the pair
+  // moves no difference.
+  Map<String, double> payments = {
+    for (_LinkedTransaction t in transactions)
+      if (t.inOtherCurrency && state.externalsByEntry[t.entryKey]?.length == 1) t.entryKey: 0,
+  };
+  for (_LinkedTransaction t in transactions) {
+    if (payments[t.entryKey] case double sum) payments[t.entryKey] = sum + t.amount;
+  }
   List<ExternalRowInput> externals = [
     for (ExternalTransaction x in state.transactions.values)
       ExternalRowInput(
@@ -1312,7 +1321,9 @@ Future<BalanceCheckData> loadBalanceCheck(
         pendingKey: decisionSettles(state.decisions[x.externalTransactionPk])
             ? null
             : _pendingKeyOf(state.matches[x.externalTransactionPk]),
-        estimate: x.amount == null ? estimateOf(x, account.currency) : null,
+        estimate: x.amount == null
+            ? (payments[state.links[x.externalTransactionPk]?.key] ?? estimateOf(x, account.currency))
+            : null,
         timeKnown: x.eventTimeKnown,
         dateFromBooking: datedByBooking.contains(x.externalTransactionPk),
       ),
@@ -1372,6 +1383,7 @@ class _LinkedTransaction {
     required this.paid,
     required this.type,
     required this.skipPaid,
+    required this.inOtherCurrency,
   });
 
   final String pk;
@@ -1383,6 +1395,8 @@ class _LinkedTransaction {
   final bool paid;
   final TransactionSpecialType? type;
   final bool skipPaid;
+  // Whether the transaction has an original amount in another currency.
+  final bool inOtherCurrency;
 
   late final String entryKey = storedEntryRef(compositePk != null
       ? CashcavalEntryRef(compositePk: compositePk)
@@ -1406,6 +1420,7 @@ Future<List<_LinkedTransaction>> _linkedTransactions(FinanceDatabase db, String 
             t.paid,
             t.type,
             t.skipPaid,
+            t.originalAmount,
           ])
           ..where(t.walletFk.equals(walletPk)))
         .get())
@@ -1419,6 +1434,7 @@ Future<List<_LinkedTransaction>> _linkedTransactions(FinanceDatabase db, String 
         paid: row.read(t.paid)!,
         type: row.readWithConverter<TransactionSpecialType?, int>(t.type),
         skipPaid: row.read(t.skipPaid)!,
+        inOtherCurrency: row.read(t.originalAmount) != null,
       ),
   ];
 }

@@ -446,6 +446,23 @@ void main() {
       expect(row(tx(currency: "ron"), "Northbank").amount, -23.40);
     });
 
+    test('the instructed amount is what a card payment abroad paid, before the text', () {
+      Map<String, Object?> rate(Object? amount, {String currency = "EUR"}) => {
+            "exchange_rate": {
+              "unit_currency": "RON",
+              "exchange_rate": "5.0983",
+              "instructed_amount": {"currency": currency, "amount": amount},
+            },
+          };
+      ParsedRow r = row(tx(amount: "61.18", extra: rate("12.00")), "Unknown");
+      expect((r.amount, r.originalAmount, r.originalCurrency), (-61.18, -12, "eur"));
+      r = row(tx(amount: "61.18", indicator: "CRDT", extra: rate("12.00")), "Unknown");
+      expect((r.amount, r.originalAmount), (61.18, 12));
+      // One in the account's currency, or without an amount, says nothing.
+      expect(row(tx(extra: rate("23.40", currency: "RON")), "Unknown").originalAmount, isNull);
+      expect(row(tx(extra: rate("0")), "Unknown").originalAmount, isNull);
+      expect(row(tx(extra: rate(null)), "Unknown").originalCurrency, isNull);
+    });
     test('dates fall back from the transaction date to the value date', () {
       ParsedRow both = row(tx(transactionDate: "2026-11-02", bookingDate: "2026-11-04"), "Northbank");
       expect(both.eventDate, DateTime(2026, 11, 2));

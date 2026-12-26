@@ -3,6 +3,7 @@ import 'package:budget/struct/compositeTransactions.dart' show CashcavalEntryRef
 import 'package:budget/struct/datedRates.dart';
 import 'package:budget/struct/exchangeRateHistory.dart';
 import 'package:budget/struct/external/links.dart';
+import 'package:budget/struct/external/settlement.dart' show unsettlePayment;
 import 'package:budget/struct/settingsTables.dart' show dayOf;
 
 // Keeps the rate the bank applied on linked Cashcaval transactions (docs/features/external-accounts.md
@@ -12,14 +13,18 @@ import 'package:budget/struct/settingsTables.dart' show dayOf;
 bool _hasKind(ExternalTransaction x, ExternalSourceKind kind) =>
     x.sourceKinds & (1 << kind.index) != 0;
 
+// Whether an external transaction has the amount that the bank booked.
+bool reportsBookedAmount(ExternalTransaction x) =>
+    x.amount != null &&
+    x.status == ExternalRowStatus.booked &&
+    (_hasKind(x, ExternalSourceKind.statement) ||
+        _hasKind(x, ExternalSourceKind.api) ||
+        _hasKind(x, ExternalSourceKind.psd2));
+
 // Returns the amounts that may set a rate: both must come from a statement, a booked bank row or an
 // API row. Pending rows, notifications and scans can still change, so they never do.
 StatementAmounts? statementAmountsOf(ExternalTransaction x) {
-  if (x.amount == null || x.originalAmount == null || x.originalCurrency == null) return null;
-  bool settled = _hasKind(x, ExternalSourceKind.statement) ||
-      _hasKind(x, ExternalSourceKind.api) ||
-      (_hasKind(x, ExternalSourceKind.psd2) && x.status == ExternalRowStatus.booked);
-  if (!settled || x.status != ExternalRowStatus.booked) return null;
+  if (x.originalAmount == null || x.originalCurrency == null || !reportsBookedAmount(x)) return null;
   return StatementAmounts(
     bookedAmount: x.amount!,
     originalAmount: x.originalAmount!,
@@ -80,10 +85,14 @@ Future<StatementRateResult?> syncStatementRate(FinanceDatabase db, String extern
   return applyStatementRate(db, transactionPk, amounts, rates: rates);
 }
 
-// Clears a statement rate on an entry whose link went away. Leaves a rate the user set.
+// Clears a statement rate on an entry whose link went away, and turns the bank's amount of a payment in another
+// currency back into an estimate. Leaves a rate or an amount that the user set.
 Future<bool> clearStatementRateOf(FinanceDatabase db, CashcavalEntryRef ref) async {
   String? transactionPk = await rateTransactionOf(db, ref);
   if (transactionPk == null) return false;
+  Transaction? t =
+      ref.transactionPk == null ? null : await db.tryGetTransactionFromPk(ref.transactionPk!);
+  if (t?.originalAmount != null) return unsettlePayment(db, t!);
   return clearStatementRate(db, transactionPk);
 }
 
@@ -96,7 +105,7 @@ Future<bool> statementRateImplausible(FinanceDatabase db, ExternalTransaction x,
   if (amounts == null) return false;
   String? transactionPk = await rateTransactionOf(db, ref);
   Transaction? t = transactionPk == null ? null : await db.tryGetTransactionFromPk(transactionPk);
-  if (t == null) return false;
+  if (t == null || t.originalAmount != null) return false;
   TransactionWallet? wallet = await db.getWalletInstanceOrNull(t.walletFk);
   return statementAmountsImplausible(amounts, t.dateCreated, wallet?.currency ?? "", rates: rates);
 }

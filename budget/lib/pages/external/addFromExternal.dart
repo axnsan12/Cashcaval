@@ -34,18 +34,9 @@ class ExternalAddSource {
 
   // The draft as a new transaction, which the add page fills its fields from. A category of "-1"
   // leaves the page's category empty.
-  Transaction get template => Transaction(
-    transactionPk: "-1",
-    name: draft.title,
-    amount: draft.amount,
-    note: "",
-    categoryFk: draft.categoryPk ?? "-1",
-    subCategoryFk: draft.subCategoryPk,
-    walletFk: draft.walletPk,
-    dateCreated: draft.date,
-    income: draft.amount > 0,
-    paid: true,
-    skipPaid: false,
+  Transaction get template => draft.toTransaction(
+    categoryPk: draft.categoryPk ?? "-1",
+    subCategoryPk: draft.subCategoryPk,
   );
 
   // The text the source printed.

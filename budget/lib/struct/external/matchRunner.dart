@@ -6,13 +6,15 @@ import 'package:budget/struct/databaseGlobal.dart' show database;
 import 'package:budget/struct/external/cancelledPairs.dart' show namesCounterpart, pairableEntries;
 import 'package:budget/struct/external/cleanSlates.dart';
 import 'package:budget/struct/external/entryCallbacks.dart';
-import 'package:budget/struct/external/linkState.dart' show AccountLinkState;
+import 'package:budget/struct/external/linkState.dart' show AccountLinkState, loadLinkState;
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart';
 import 'package:budget/struct/external/reconcile.dart';
+import 'package:budget/struct/external/settlement.dart';
 import 'package:budget/struct/external/slateKeys.dart';
 import 'package:budget/struct/external/slateStretch.dart';
 import 'package:budget/struct/external/statementRates.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show compute;
 
@@ -67,6 +69,11 @@ Future<List<MatchEntry>> matchEntriesOf(
       total: t.amount,
       name: t.name,
       note: t.note,
+      originalAmount: t.originalAmount,
+      originalCurrency: t.originalCurrency,
+      estimated: hasEstimatedAmount(t),
+      fromBank: t.amountSource == AccountAmountSource.bankPending ||
+          t.amountSource == AccountAmountSource.bankBooked,
     ));
   }
   if (byComposite.isNotEmpty) {
@@ -154,6 +161,8 @@ Future<MatchInput?> loadMatchInput(
         merchantKey: x.merchantKey,
         groupRef: primary[x.primaryRowFk]?.groupRef,
         kindHint: primary[x.primaryRowFk]?.kindHint,
+        originalAmount: namedOriginal(x, account.currency)?.amount,
+        originalCurrency: namedOriginal(x, account.currency)?.currency,
         rejected: {...?decisions[x.externalTransactionPk]?.rejectedEntryRefs},
         // Only the user ends a pair, so no link takes its place by itself.
         suggestOnly: namesCounterpart(decisions[x.externalTransactionPk]),
@@ -226,6 +235,15 @@ Future<MatchInput?> loadMatchInput(
     for (MatchEntry e in allEntries)
       if (e.walletPk == wallet.walletPk && !linked.contains(e.key)) e,
   ];
+  // The payments that wait for the bank: everything linked to them has no amount in the account's currency.
+  AccountLinkState linksBefore = balances.linkState;
+  List<MatchEntry> openEntries = [
+    for (MatchEntry e in allEntries)
+      if (e.walletPk == wallet.walletPk && e.estimated)
+        if (linksBefore.externalsByEntry[e.key] case List<String> pks
+            when pks.every((pk) => linksBefore.transactions[pk]?.amount == null))
+          e,
+  ];
   Set<String> amounts = {
     for (MatchExternal x in externals)
       if (x.amount != null) x.amount!.toStringAsFixed(wallet.decimals),
@@ -257,6 +275,9 @@ Future<MatchInput?> loadMatchInput(
           date: t.dateCreated,
           amount: t.amount,
           name: t.name,
+          originalAmount: t.originalAmount,
+          originalCurrency: t.originalCurrency,
+          estimated: hasEstimatedAmount(t),
           transfer: t.categoryFk == "0",
           income: t.income,
         ),
@@ -355,6 +376,7 @@ Future<MatchInput?> loadMatchInput(
     externals: externals,
     entries: entries,
     otherEntries: otherEntries,
+    openEntries: openEntries,
     dues: dues,
     otherExternals: otherExternals,
     pastDebits: pastDebits,
@@ -500,9 +522,10 @@ Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountP
   // changed those amounts.
   for (String pk in changed) {
     ExternalMatch? before = stored[pk];
-    if (outcomes[pk]!.kind != ExternalMatchKind.autoLinked &&
-        autoBefore.contains(pk) &&
+    if (autoBefore.contains(pk) &&
         before?.entryRef != null &&
+        (outcomes[pk]!.kind != ExternalMatchKind.autoLinked ||
+            outcomes[pk]!.entryKey != entryKey(before!.entryRef!)) &&
         !settled.contains(pk)) {
       await clearStatementRateOf(db, before!.entryRef!);
     }
@@ -512,10 +535,14 @@ Future<MatchRunResult> runMatchingForAccount(FinanceDatabase db, String accountP
       .get()) {
     if (statementAmountsOf(x) != null) await syncStatementRate(db, x.externalTransactionPk);
   }
+  // The bank's amounts reach the payments in another currency that they are linked to.
+  AccountLinkState links = changed.isEmpty ? balances.linkState : await loadLinkState(db, account);
+  int settledPayments = await settlePayments(db, links);
   // The links decide which entries a clean slate holds, so the corrections come after them.
-  if (changed.isNotEmpty) balances = await loadBalanceCheck(db, account, now: now);
+  if (changed.isNotEmpty || settledPayments > 0) balances = await loadBalanceCheck(db, account, now: now);
   int corrections = await writeSlateCorrections(db, balances);
-  return MatchRunResult(writes: changed.length + corrections, changedExternals: changed);
+  return MatchRunResult(
+      writes: changed.length + settledPayments + corrections, changedExternals: changed);
 }
 
 // Runs the engine for every external account. Returns whether it wrote anything.

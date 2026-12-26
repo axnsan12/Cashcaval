@@ -15,12 +15,14 @@ import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/pages/external/reviewSelectionBar.dart';
 import 'package:budget/pages/external/slateReview.dart';
 import 'package:budget/pages/renameRules/historySuggestionsPage.dart' show HistorySuggestionsCard;
+import 'package:budget/struct/compositeTransactions.dart' show ResolvedEntry;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/links.dart';
 import 'package:budget/struct/external/matching.dart' show MatchReason;
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/settings.dart' show appStateSettings;
+import 'package:budget/struct/transactionCurrency.dart' show accountRateOn;
 import 'package:budget/widgets/dropdownSelect.dart';
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/externalMatchCard.dart';
@@ -562,9 +564,7 @@ class _ReviewQueuePageState extends State<ReviewQueuePage> {
     List<(ReviewAccountQueue, ReviewRow, ReviewEntry)> rows = [
       for (ReviewAccountQueue q in loaded.queues)
         for ((ReviewRow, ReviewEntry) m in q.queue.matched) (q, m.$1, m.$2),
-    ]..sort((a, b) => (b.$2.match?.dateTimeModified ?? DateTime(0)).compareTo(
-        a.$2.match?.dateTimeModified ?? DateTime(0),
-      ));
+    ]..sort((a, b) => b.$2.matchedAt!.compareTo(a.$2.matchedAt!));
     if (rows.isEmpty) {
       return [empty(widget.beforeSlate == null ? "review-empty-matched" : "review-empty-matched-all")];
     }
@@ -855,6 +855,27 @@ class _ReviewMatchedRowState extends State<ReviewMatchedRow> {
     if (mounted) setState(() => busy = false);
   }
 
+  // What a payment in another currency paid, and the estimate that the bank's amount replaced, worked out again at the
+  // rate of its day: "−€12.00 · estimate was ≈ −lei59.64".
+  String? settledText(BuildContext context) {
+    ResolvedEntry entry = widget.entry.resolved;
+    String? original = entryOriginalText(context, entry);
+    if (original == null) return null;
+    double? rate = entry.source != AccountAmountSource.bankPending &&
+            entry.source != AccountAmountSource.bankBooked
+        ? null
+        : accountRateOn(entry.date,
+            currency: entry.originalCurrency!, accountCurrency: widget.account.currency);
+    return [
+      original,
+      if (rate != null)
+        "review-estimate-was".tr(args: [
+          "≈\u00a0" +
+              externalAmountText(context, entry.originalAmount! * rate, account: widget.account),
+        ]),
+    ].join(" · ");
+  }
+
   Future<void> openActions() async {
     MatchReason reason = MatchReason.decode(widget.row.match?.reason);
     String why = matchReasonWords(
@@ -865,6 +886,7 @@ class _ReviewMatchedRowState extends State<ReviewMatchedRow> {
         account: widget.account,
         plus: false,
       ),
+      estimate: comparedEstimate(context, widget.row.match, widget.entry),
     );
     dynamic picked = await openBottomSheet(
       context,
@@ -897,6 +919,7 @@ class _ReviewMatchedRowState extends State<ReviewMatchedRow> {
     Color faint = getColor(context, "textLight");
     double amount = widget.entry.resolved.total;
     String raw = (x.counterparty ?? "").trim();
+    String? settled = settledText(context);
     return Tappable(
       color: Colors.transparent,
       onTap: openActions,
@@ -922,13 +945,21 @@ class _ReviewMatchedRowState extends State<ReviewMatchedRow> {
                 maxLines: 2,
                 textColor: faint,
               ),
+              if (settled != null)
+                TextFont(
+                  key: ValueKey("review-matched-original-" + widget.row.pk),
+                  text: settled,
+                  fontSize: 12,
+                  maxLines: 2,
+                  textColor: faint,
+                ),
             ],
           ),
           trailing: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               TextFont(
-                text: externalAmountText(context, amount, account: widget.account),
+                text: entryAmountText(context, widget.entry.resolved, account: widget.account),
                 fontSize: 15,
                 fontWeight: FontWeight.bold,
                 textAlign: TextAlign.end,

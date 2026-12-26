@@ -54,8 +54,8 @@ What 7.2.0 does with these three rows:
 2. The refund is on the payment's day or up to 3 days later, and after the payment when both times are known.
 3. The merchants agree as in a merge (EA §7.2.1, rule 5), and both have one.
 4. Neither is from a person, a transfer, a cash withdrawal, an exchange, interest or tax.
-5. Nothing settles the refund, and Cashcaval has no transaction of its exact amount within 4 days. Someone who types both
-   keeps today's automatic links.
+5. Nothing settles the refund, and Cashcaval has no transaction of its exact amount within 4 days, or in another currency
+   with an estimate within 5 % of it. Someone who types both keeps today's automatic links.
 6. The payment is open, or linked to one plain transaction of its own. A receipt, a transfer, a repeating payment or a
    purchase with a refund keeps the refund card.
 
@@ -102,8 +102,9 @@ matching then only suggests for them, and links nothing by itself.
 
 ## 5. Beside the currency design
 
-The design of transactions in another currency isn't merged yet. The pair **feels the same**: a card under Suggested with
-Link, Undo, Unlink on the external transaction, and only exact amounts. It **differs** in three ways:
+A pair **feels the same** as the link of a payment in another currency to its bank row
+([transaction-currency.md §5.4](transaction-currency.md#54-matching)): a card under Suggested with Link, Undo, Unlink on
+the external transaction, and only exact amounts. It **differs** in three ways:
 
 - A currency link joins a transaction and a bank row. A pair joins two bank rows, which stay two, because the bank booked
   two.

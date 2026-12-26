@@ -420,12 +420,7 @@ Future<List<ReviewEntryChoice>> cashcavalEntriesNear(
       found[key] = ReviewEntryChoice(
         ReviewEntry(
           ref: ref,
-          resolved: ResolvedEntry(
-            date: t.dateCreated,
-            walletPk: t.walletFk,
-            total: t.amount,
-            name: t.name,
-          ),
+          resolved: resolvedTransaction(t),
         ),
         transaction: t,
       );
@@ -749,17 +744,30 @@ class ReviewEntryRow extends StatelessWidget {
                     ),
                   ],
                 ),
-                trailing: TextFont(
-                  text: externalAmountText(context, total, account: account),
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  textAlign: TextAlign.end,
-                  maxLines: 2,
-                  textColor: pending
-                      ? externalSecondaryText(context)
-                      : total < 0
-                      ? getColor(context, "expenseAmount")
-                      : getColor(context, "incomeAmount"),
+                trailing: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    TextFont(
+                      text: entryAmountText(context, entry.resolved, account: account),
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      textAlign: TextAlign.end,
+                      maxLines: 2,
+                      textColor: pending
+                          ? externalSecondaryText(context)
+                          : total < 0
+                          ? getColor(context, "expenseAmount")
+                          : getColor(context, "incomeAmount"),
+                    ),
+                    if (entryOriginalText(context, entry.resolved) case String original)
+                      TextFont(
+                        text: original,
+                        fontSize: 12,
+                        textAlign: TextAlign.end,
+                        maxLines: 2,
+                        textColor: getColor(context, "textLight"),
+                      ),
+                  ],
                 ),
               ),
             ),

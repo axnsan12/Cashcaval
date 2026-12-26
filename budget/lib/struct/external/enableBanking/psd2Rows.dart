@@ -55,8 +55,8 @@ ExternalRowStatus _status(Object? status) {
 // calls `aspspName`.
 //
 // - The amount is signed by credit_debit_indicator, an expense negative. In another currency than the
-//   account's, it is kept only as the original amount; otherwise the original amount is the one the
-//   bank printed in its text, for a card payment abroad.
+//   account's, it is kept only as the original amount; otherwise the original amount of a card payment
+//   abroad is the instructed amount of the exchange rate, else the one the bank printed in its text.
 // - The event date is the transaction date, else the card date in the text, else the booking date,
 //   else the value date; the last two set eventDateFromBooking. A transaction with no date at all
 //   takes `fetchedAt`; without it, psd2Row throws a FormatException.
@@ -81,11 +81,18 @@ ParsedRow psd2Row(
   String account = accountCurrency.trim().toUpperCase();
   bool foreign = currency != null && currency != account;
 
+  Map<String, dynamic>? instructed = _map(_map(t["exchange_rate"])?["instructed_amount"]);
+  double instructedAmount = _number(_text(instructed?["amount"]))?.abs() ?? 0;
+  String? instructedCurrency = _text(instructed?["currency"])?.toUpperCase();
+
   double? originalAmount;
   String? originalCurrency;
   if (foreign) {
     originalAmount = signed;
     originalCurrency = currency.toLowerCase();
+  } else if (instructedAmount != 0 && instructedCurrency != null && instructedCurrency != account) {
+    originalAmount = debit ? -instructedAmount : instructedAmount;
+    originalCurrency = instructedCurrency.toLowerCase();
   } else if (info.originalAmount != null &&
       info.originalCurrency != null &&
       info.originalCurrency!.toUpperCase() != account) {

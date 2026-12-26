@@ -17,7 +17,7 @@ import 'package:budget/pages/compositeTransactionPage.dart'
 import 'package:budget/pages/renameRules/editRenameRulePage.dart';
 import 'package:budget/pages/renameRules/renameRuleLabels.dart';
 import 'package:budget/struct/compositeTransactions.dart'
-    show CashcavalEntryRef, ResolvedEntry, itemsOf, resolveEntry;
+    show CashcavalEntryRef, ResolvedEntry, itemsOf, resolveEntry, resolvedTransaction;
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/cancelledPairs.dart';
 import 'package:budget/struct/external/decisions.dart';
@@ -30,7 +30,7 @@ import 'package:budget/struct/merchantNames.dart' show normalizeMerchant;
 import 'package:budget/struct/renameRules.dart' show learnPattern, looksLikePerson;
 import 'package:budget/widgets/button.dart';
 import 'package:budget/widgets/dropdownSelect.dart';
-import 'package:budget/widgets/externalMatchCard.dart' show matchReasonWords;
+import 'package:budget/widgets/externalMatchCard.dart' show comparedEstimate, matchReasonWords;
 import 'package:budget/widgets/externalTransactionChip.dart'
     show watchExternalLinks;
 import 'package:budget/widgets/framework/pageFramework.dart';
@@ -791,6 +791,7 @@ class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection>
         MatchReason.decode(data.match?.reason),
         money: (amount) =>
             externalAmountText(context, amount, account: account, plus: false),
+        estimate: comparedEstimate(context, data.match, data.entry),
         separator: ", ",
         capitalize: false,
       );
@@ -981,12 +982,7 @@ class _ExternalInCashcavalSectionState extends State<ExternalInCashcavalSection>
                     key: ValueKey("external-in-cashcaval-item-" + item.transactionPk),
                     entry: ReviewEntry(
                       ref: CashcavalEntryRef(transactionPk: item.transactionPk),
-                      resolved: ResolvedEntry(
-                        date: item.dateCreated,
-                        walletPk: item.walletFk,
-                        total: item.amount,
-                        name: item.name,
-                      ),
+                      resolved: resolvedTransaction(item),
                     ),
                     account: account,
                     transaction: item,

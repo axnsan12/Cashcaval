@@ -343,6 +343,7 @@ class MergeContext {
     required this.decimals,
     this.postingDelayDays = mergeMinimumPostingDelay,
     this.convert,
+    this.linkedWorth = const {},
     this.scanned = ScannedDays.none,
     required this.names,
   });
@@ -354,6 +355,9 @@ class MergeContext {
   // Converts an original amount into the account's currency at the rate of a day, or returns null
   // when no rate is known.
   final double? Function(double amount, String currency, DateTime day)? convert;
+  // What the Cashcaval payments that external transactions without an amount are linked to say they are worth, by the
+  // external transactions' keys. With a rate that the user typed, that is a better number than the day's.
+  final Map<String, double> linkedWorth;
   // Gives a row's display name.
   final MerchantName Function(MergeRow row) names;
 
@@ -427,7 +431,8 @@ MergeFit? fits(MergeRow r, MergeCandidate e, MergeContext context, {bool anyName
       converted = context.convert?.call(r.originalAmount!, r.originalCurrency ?? "", r.eventDate);
       other = v.amount;
     } else if (v.amount == null && v.originalAmount != null && r.amount != null) {
-      converted = context.convert?.call(v.originalAmount!, v.originalCurrency ?? "", v.eventDate);
+      converted = context.linkedWorth[e.pk] ??
+          context.convert?.call(v.originalAmount!, v.originalCurrency ?? "", v.eventDate);
       other = r.amount;
     }
     if (converted == null || other == null || other == 0) return null;

@@ -13,8 +13,10 @@ import 'package:budget/struct/external/matchRunner.dart' show runMatchingForAll;
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:budget/struct/external/replacement.dart';
 import 'package:budget/struct/external/scannedDays.dart';
+import 'package:budget/struct/external/statementRates.dart' show linkOf;
 import 'package:budget/struct/merchantNames.dart';
 import 'package:budget/struct/renameRules.dart';
+import 'package:budget/struct/transactionCurrency.dart';
 import 'package:drift/drift.dart';
 
 // Applies imports of external rows to the database (docs/features/external-accounts.md §7.2, §7.3):
@@ -205,9 +207,28 @@ class ExternalImporter {
       decimals: await _decimalsOf(account),
       postingDelayDays: postingDelay(userDays: account.postingDelayDays, pairs: pairs),
       convert: convert ?? datedConverter(account.currency),
+      linkedWorth: await _linkedWorth(account),
       scanned: await _scannedDays(account.externalAccountPk),
       names: names,
     );
+  }
+
+  // Returns what the payments in another currency say that the external transactions linked to them are worth, for
+  // those that have no amount in the account's currency.
+  Future<Map<String, double>> _linkedWorth(ExternalAccount account) async {
+    List<ExternalTransaction> open = await (db.select(db.externalTransactions)
+          ..where((x) =>
+              x.externalAccountFk.equals(account.externalAccountPk) &
+              x.amount.isNull() &
+              x.originalAmount.isNotNull()))
+        .get();
+    Map<String, double> worth = {};
+    for (ExternalTransaction x in open) {
+      String? pk = (await linkOf(db, x.externalTransactionPk))?.ref.transactionPk;
+      Transaction? t = pk == null ? null : await db.tryGetTransactionFromPk(pk);
+      if (t != null && hasEstimatedAmount(t)) worth[x.externalTransactionPk] = t.amount;
+    }
+    return worth;
   }
 
   // Returns the days that the account's scans read in full.

@@ -158,12 +158,16 @@ Future<List<ReviewRow>> unlinkedRowsNear(
   };
   DateTime day = entry.date.justDay();
   int gap(ReviewRow r) => r.x.eventDate.justDay().difference(day).inDays.abs();
-  bool same(ReviewRow r) => (r.amount - entry.total).abs() < 0.005;
+  bool sameCurrency(ReviewRow r) =>
+      entry.originalCurrency != null && r.x.originalCurrency?.toLowerCase() == entry.originalCurrency;
+  bool same(ReviewRow r) => sameCurrency(r)
+      ? ((r.x.originalAmount ?? 0) - entry.originalAmount!).abs() < 0.005
+      : r.x.amount != null && (r.amount - entry.total).abs() < 0.005;
   return [
     for (ReviewRow r in rows.values)
-      if (r.x.amount != null &&
+      if ((r.x.amount != null || sameCurrency(r)) &&
           gap(r) <= pickBankRowDays &&
-          (income == null || r.amount > 0 == income))
+          (income == null || (r.x.amount ?? r.x.originalAmount ?? 0) > 0 == income))
         r,
   ]..sort((a, b) {
       int bySame = (same(a) ? 0 : 1).compareTo(same(b) ? 0 : 1);

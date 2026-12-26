@@ -1,6 +1,7 @@
 import 'package:budget/colors.dart';
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
+import 'package:budget/struct/compositeTransactions.dart' show ResolvedEntry;
 import 'package:budget/struct/currencyFunctions.dart' show amountRatioToPrimaryCurrency;
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/tappable.dart';
@@ -309,6 +310,16 @@ String externalWorthText(
       externalRowAmountText(context, x, account: account),
       if (x.amount == null) "≈\u00a0" + externalAmountText(context, amount, account: account),
     ].join(" · ");
+
+// Formats what a Cashcaval entry says its account paid: "−lei61.18", or "≈ −lei59.64" for an estimate.
+String entryAmountText(BuildContext context, ResolvedEntry entry, {required ExternalAccount account}) =>
+    (entry.estimated ? "≈\u00a0" : "") + externalAmountText(context, entry.total, account: account);
+
+// Formats what an entry in another currency paid, "−€12.00". Null for one in its account's currency.
+String? entryOriginalText(BuildContext context, ResolvedEntry entry) =>
+    entry.originalAmount == null || entry.originalCurrency == null
+        ? null
+        : externalOriginalAmountText(context, entry.originalAmount!, entry.originalCurrency!);
 
 // The colour of a bank row's amount: money that went out, or came in.
 Color externalRowAmountColor(BuildContext context, ExternalTransaction x) => getColor(

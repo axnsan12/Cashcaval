@@ -879,15 +879,20 @@ the row to another entry, adds it or ignores it. Kinds:
 | Payment and refund that cancel each other out ([cancelled-pairs.md](cancelled-pairs.md)) | "−14.12 ZipRide and +14.12 ZipRide on Dec 3" | Link both. Neither needs a transaction |
 
 **Unmatched** (EA-25): external transactions with no candidate. One whose amount in the account's currency
-isn't known yet shows the amount that its source stated, "−€12.00", like everywhere else. Add, Split,
-Transfer and Refund then start from what it is worth at the rate of the payment's day, as the balance check
-does (§7.9.1), and the add page marks it: "−€12.00 · ≈ −lei59.62". When the bank's own amount arrives and
-differs, the queue shows "Amounts differ" with Use Bank Amount. Nothing adds such a row without the user, and
-without an exchange rate Cashcaval says so and adds nothing.
+isn't known yet shows the amount that its source stated, "−€12.00", like everywhere else. Split, Transfer and
+Refund then start from what it is worth at the rate of the payment's day, as the balance check does (§7.9.1),
+and the add page marks it: "−€12.00 · ≈ −lei59.62".
 
-A payment added like this can end up twice. When the bank lists it without the original amount and more than 5 %
-off the estimate, the two rows don't merge (§7.2.1), and the bank's row waits under Unmatched. Adding that one too
-counts the payment twice. "Merge with…" on the first row, once it shows "Not on the statements", joins them.
+**A row that names an amount in another currency** gives a payment in that currency when it is added, by Add, "Add
+directly" or the sheet of EA-47 ([transaction-currency.md](transaction-currency.md#54-matching-and-merging)): 12.00
+EUR, and beside it the bank's amount or an estimate at the rate of the day. The estimate takes the bank's amount by
+itself once that arrives, so nothing asks. Without an exchange rate, a row without an amount in RON can't be
+added, and Cashcaval says so.
+
+When the bank lists such a payment without the 12.00 EUR and more than 5 % off the estimate, the two rows don't
+merge (§7.2.1). Up to 10 % off, Suggested then pairs the bank's row with the payment: "−€12.00 · lei4.46 over the
+estimate · same day". Link gives the payment the bank's amount and merges the two rows. Further off, the row waits
+under Unmatched, and Link to Existing does the same.
 
 A tap on a row under Unmatched opens the row actions sheet, which offers:
 
@@ -915,7 +920,8 @@ by itself (§7.4.3).
 
 - The entry takes the bank's amount and the day of the payment, whatever the setting "Paid Date" says. Several
   rows pay it with their sum, on the day of the last one. When a row has no amount in the account's currency, the
-  entry keeps its scheduled amount. The row's original amount then tells which way the money went.
+  entry keeps its scheduled amount. The row's original amount then tells which way the money went. An entry in
+  another currency is paid at the rate of the day, and the link then gives it the bank's amount.
 - The app's own mark-as-paid does the rest: it adds the next occurrence with the scheduled amount, counted
   from the due date, unless the end date or the goal ends the series. The other leg of a repeating
   transfer is paid with it, on the same day, unless it was paid before: then it keeps its amount and its day.
@@ -984,7 +990,8 @@ the transfer's title and note.
 
 **Matched** (EA-29): links the engine made in the last 14 days, newest first, each with "Undo". This
 is where the user spot-checks automatic links. A tap says why the two were linked and offers to go to
-either one.
+either one. It also lists a payment in another currency that took the bank's amount in that time, whoever linked it,
+with a third line: "−€12.00 · estimate was ≈ −lei59.64" (TC-07 of [transaction-currency.md](transaction-currency.md)).
 
 **What the actions store.** Every action writes the external transaction's decision row and then
 runs the engine for the account. Link, Link all and Move… write `confirmed`; Add,
@@ -2292,7 +2299,9 @@ one template and earlier imports still name it.
    - c. one side has only an original amount. It is converted at the day's rate (§9, item 5) and must
      be within 5 % of the other, because a bank adds its own margin to the rate. This is a soft match: rule 5
      must hold with similarity ≥ 0.5. Every import converts, those of a background job too, which reads the
-     stored rates first. Without a known rate the amounts don't agree.
+     stored rates first. Without a known rate the amounts don't agree. When `e` is the side with only an
+     original amount and is linked to a payment in another currency, the estimate of that payment takes the place
+     of the day's rate, because the user may have typed a better one.
 4. The dates agree:
    - both are true event dates: at most 1 day apart (time zones);
    - one comes from a booking date: booking minus event between −1 day and the account's posting
@@ -2422,17 +2431,23 @@ Each pass uses a Cashcaval entry at most once. Within a pass the cheapest pair w
 is known, then by external date, then key. Identical payments therefore pair one to one, each with the
 entry nearest to it.
 
+An entry in another currency and a row that names an original amount in the same currency have **the same amount**
+when those agree within half a minor unit, whatever the amounts in the account's currency are. The amount gap is
+then 0. A row without an amount in the account's currency matches only like this.
+
 | # | Rule | Gap window | Output kind |
 |---|---|---|---|
-| 0 | Keep earlier automatic links that still pass pass 1's test | −4 to +4 | `autoLinked` |
-| P | A payment and the refund that cancels it out ([cancelled-pairs.md §3](cancelled-pairs.md#3-rules)) | — | `pairSuggested`, on both rows, or on the refund alone when a transaction is linked to the payment |
+| 0 | Keep earlier automatic links that still pass the test of pass 1 or 9, and those of an entry whose amount came from the bank | −4 to +4 | `autoLinked` |
+| 8 | A payment and the refund that cancels it out ([cancelled-pairs.md §3](cancelled-pairs.md#3-rules)) | — | `pairSuggested`, on both rows, or on the refund alone when a transaction is linked to the payment |
 | 1 | Exact amount | −4 to +4 | `autoLinked` when §7.4.3 holds, else `suggested` |
 | 2 | Exact amount | −12 to +12 | `suggested` |
 | 3 | 2–3 external transactions sum to one Cashcaval transaction. Mixed signs only when all were booked the same day. Rows that share a `groupRef` go first. Skipped above 14 candidates in the window | ±3 around the Cashcaval date; ±12 when all were booked the same day, such as interest and its tax | `groupSuggested`: one match row per external transaction, with one `groupId` |
 | 4 | One external transaction equals 2–4 plain transactions of W, transfer legs included | ±3 | `splitSuggested`, only once composite transactions exist. "Combine" calls `combineIntoComposite` (§9) |
-| 5 | Same direction, amount within 5 % (at least 1.00) | −2 to +2 | `suggested`, "amount differs" |
+| 9 | Within 5 % of an entry's estimate, when the row names no original amount. Runs after pass 1 | −4 to +4 | `autoLinked` when §7.4.3 holds, else `suggested` |
+| 5 | Same direction, amount within 5 % (at least 1.00), or within 10 % of an entry's estimate | −2 to +2 | `suggested`, "amount differs" |
 | 6 | Exact amount in another wallet | −4 to +4 | `otherAccountSuggested` |
 | 7 | Leftover rules: opposite amounts in two linked accounts within 3 days, or exchange pairs on the same day; a pending entry (below); a credit whose merchant key matches an earlier debit of at least that amount within 90 days, unless the row is from a person: the debit of exactly that amount, else the newest one | As stated | `transferSuggested`, `markPaidSuggested`, `refundSuggested` (the last only once linked transactions exist) |
+| 10 | An estimate that only rows without an amount in the account's currency are linked to: the same original amount, or within 10 % of the estimate | −4 to +4 | `suggested`. Linking merges the rows |
 | — | Nothing found | | `none` |
 
 Pass 5 runs after the group passes: run earlier, it takes rows that belong to an exact group.
@@ -2474,12 +2489,12 @@ from a person with no candidate in W stays `none`: Unmatched offers Settle-up fi
 
 #### 7.4.3 Automatic links
 
-A pass-1 pair is linked without asking when all of these hold:
+A pair of pass 1 or 9 is linked without asking when all of these hold:
 
 - the account's "Link automatically" is on;
 - the gap is between −3 and +2 days;
 - similarity ≥ 0.5, or the Cashcaval title equals the display name, ignoring case;
-- it is unique: no other pass-1 candidate of this external transaction costs less than the pair's
+- it is unique: no other candidate that this external transaction has in the pass costs less than the pair's
   cost plus 1.0, and no other external transaction that could take this Cashcaval transaction does
   either. A competitor that is identical doesn't count: another Cashcaval entry with the same name, or
   another external transaction of the same merchant, for the same amount. It must be of the same day,
@@ -2528,7 +2543,9 @@ whose amounts stop agreeing, after the user edits the Cashcaval transaction, dro
 suggestion; a link the user confirmed stays and shows "Amounts differ". Rows the engine no longer
 looks at because they are voided get kind `none`; rows with a decision that settles them keep
 their match, so Matched can still say when they were linked, and so do rows before the clean slate. The run
-ends with the balance corrections of the clean slates (§7.9.5).
+ends with the bank's amounts of payments in another currency
+([transaction-currency.md](transaction-currency.md#53-settlement)) and the balance corrections of the clean slates
+(§7.9.5).
 
 A decision runs the engine for its account at once, so the queue shows the next candidate. A sync
 runs it for every account after consolidation, and the results go up with the sync. Otherwise a
@@ -2544,7 +2561,7 @@ into `dismissedConflicts`.
 
 | Bit | Conflict | Test |
 |---|---|---|
-| 0 | Amounts differ | Linked, the amounts differ by more than half a minor unit, no accepted difference |
+| 0 | Amounts differ | Linked, the amounts differ by more than half a minor unit, no accepted difference. An estimate of a payment in another currency takes the bank's amount instead, unless the original amounts differ or the rate is more than 10 % off the day's |
 | 1 | Not confirmed by the bank, or Not on the statements | No booked PSD2 row and no statement row, and complete imports cover the whole posting window [event day, event day + D] (§7.7). The title names the covering source |
 | 2 | Sources disagree | `sourcesDisagree` is set |
 | 3 | Cashcaval transaction deleted | The decision names an entry that `resolveEntry` no longer finds |
@@ -2996,7 +3013,7 @@ voided and has an amount:
 | Booked | Yes | Its amount |
 | Pending at the bank, or reported only by a notification or the user | Yes | Its amount. A balance that leaves pending payments out may not hold it yet (§7.9.2) |
 | Ignored | Yes: it did happen | Its amount |
-| In another currency, no amount from the bank yet | Yes | The original amount at the day's rate, marked "≈" |
+| In another currency, no amount from the bank yet | Yes | The amount of the payment in another currency that it is linked to, else the original amount at the day's rate, marked "≈" |
 | The same, and no rate is known | No | The line that would hold it is grey: "1 transaction has no amount in RON" |
 | Voided by the bank, or marked void by the user before Delete replaced it | No | |
 
@@ -3157,7 +3174,8 @@ slates set in the same minute can look like an old transfer without a link, so t
 
 - **What goes:** the external transaction, its source rows, its match and its decision, in one database
   transaction, with a delete log for the external transaction and for each source row. The bank's rate leaves
-  the Cashcaval transaction it was linked to, and that entry is free for another row.
+  the Cashcaval transaction it was linked to, the bank's amount of a payment in another currency becomes an estimate
+  again, and that entry is free for another row.
 - **Nothing remembers it.** Imports, merges and consolidation work on the rows that exist. A source that
   reports a deleted payment again creates a new row, which can join another external transaction by the usual
   rules (§7.2.1).
@@ -3488,6 +3506,8 @@ external accounts use from them.
    - `implausible` shows as a note on the match's card in the review queue and under In Cashcaval in
      EA-23: "The bank's rate is more than 10 % from the day's rate, so Cashcaval didn't store it." Both
      compute it on read with the same check, so nothing is stored for it.
+   - A transaction in another currency has no statement rate. It takes the bank's amount, and its rate follows
+     ([transaction-currency.md](transaction-currency.md#53-settlement)).
    - `clearStatementRate(transactionPk)` runs when a mapping is removed (Undo, Change, Unlink,
      unlinking the account or the source); it leaves a rate the user set.
 6. **Transfers** between two linked accounts map leg by leg: each external transaction maps to the leg
@@ -3508,7 +3528,7 @@ a folder is in `struct/external/` or `pages/external/`, and Kotlin files are in 
 | EA3 The external account screens | `externalAccountsPage.dart`, `externalAccountPage.dart`, `externalAccountCards.dart`, `linkExternalAccountSheet.dart`, `addSourceSheet.dart`, `externalTransactionsPage.dart`, `externalTransactionPage.dart`, `unlinkSheets.dart` | `test/external_accounts_pages_test.dart`, `test/external_link_flow_test.dart`, `test/external_transactions_page_test.dart`, `test/external_unlink_test.dart` |
 | EA3 The home section (EA-58) | `pages/homePage/homePageExternalAccounts.dart`, `pages/homePage/homeExternalData.dart` (one load for this section and the review queue's), `widgets/accountCard.dart` (the card shared with the accounts), `struct/homeLayoutDefaults.dart` | `test/home_external_accounts_test.dart`, `test/home_layout_update_test.dart` |
 | EA4 PDF statements and saved passwords | `pdfText.dart`, `pdfiumText.dart`, `issuers/`, `statementPasswords.dart`; `statementPasswordSheet.dart` | `test/statement_pdf_parsers_test.dart`, `test/statement_pdf_import_test.dart`, `test/statement_pdfium_test.dart`, `test/statement_passwords_test.dart`, `test/statement_password_sheet_test.dart` |
-| EA5 Matching | `matching.dart`, `matchRunner.dart`, `links.dart`, `linkState.dart`, `decisions.dart`, `entryCallbacks.dart`, `postingDelay.dart`, `statementRates.dart` | `test/external_matching_test.dart`, `test/pending_entry_matching_test.dart`, `test/external_match_runner_test.dart`, `test/posting_delay_test.dart`, `test/statement_rates_test.dart` |
+| EA5 Matching | `matching.dart`, `matchRunner.dart`, `links.dart`, `linkState.dart`, `decisions.dart`, `entryCallbacks.dart`, `postingDelay.dart`, `statementRates.dart`, `settlement.dart` | `test/external_matching_test.dart`, `test/pending_entry_matching_test.dart`, `test/external_match_runner_test.dart`, `test/posting_delay_test.dart`, `test/statement_rates_test.dart` |
 | EA5 The review queue | `reviewQueue.dart`; `reviewQueuePage.dart`, `reviewActions.dart`, `addFromExternal.dart`, `awaitingStatementPage.dart`, `pages/homePage/homePageReviewQueue.dart`, `widgets/externalMatchCard.dart`, `widgets/externalTransactionChip.dart` | `test/review_queue_test.dart`, `test/review_queue_queries_test.dart`, `test/add_from_external_test.dart`, `test/external_transaction_chip_test.dart`, `test/link_from_entry_test.dart`, `test/pending_entry_links_test.dart`, `test/home_review_queue_test.dart` |
 | EA5 The link in transaction lists | `linkState.dart` (`watchLinkedEntries`); `widgets/watchAllWallets.dart`, `widgets/transactionEntry/transactionEntryTag.dart` (`AccountTag`), `widgets/transactionEntry/compositeRows.dart` | `test/linked_icon_test.dart` |
 | EA6 Balance check, offsets and readings | `reconcile.dart`; `widgets/balanceCheckCard.dart`, `shownBalancePage.dart`, `recordBalanceSheet.dart`, `balanceHistoryPage.dart` | `test/reconcile_test.dart`, `test/record_balance_test.dart` |

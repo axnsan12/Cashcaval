@@ -52,6 +52,8 @@ class ReviewRow {
   final PostingStatus posting;
   // The counterparty looks like a person, so Settle-up comes first (§5.6).
   final bool fromPerson;
+  // When a row of Matched was linked or settled.
+  DateTime? matchedAt;
 
   String get pk => x.externalTransactionPk;
   double get amount => x.amount ?? 0;
@@ -454,9 +456,11 @@ Future<ReviewQueue> _queueOf(
 
   _Entries entries = await _Entries.load(db, state, current);
   Map<String, ExternalTransaction> transferLegs = await _transferLegsOf(db, state);
+  // A payment in another currency takes the bank's amount instead of a rate, and "Amounts differ" asks about it.
   bool rateImplausible(ExternalTransaction x, ReviewEntry entry) {
     StatementAmounts? amounts = statementAmountsOf(x);
     return amounts != null &&
+        entry.resolved.originalAmount == null &&
         statementAmountsImplausible(amounts, entry.resolved.date,
             wallets[entry.resolved.walletPk]?.currency ?? "");
   }
@@ -610,18 +614,18 @@ Future<ReviewQueue> _queueOf(
   }
   suggested.sort((a, b) => b.row.x.eventDate.compareTo(a.row.x.eventDate));
 
-  // Matched: automatic links made since `matchedSince`, newest first.
+  // Matched: automatic links made since `matchedSince`, and payments in another currency that the bank's amount
+  // settled since then, newest first.
   List<(ReviewRow, ReviewEntry)> matched = [];
   for (ExternalTransaction x in current) {
     ReviewRow row = rowOf(x);
-    if (row.link?.origin != LinkOrigin.automatic) continue;
-    DateTime? when = row.match?.dateTimeModified;
-    if (when == null || (matchedSince != null && when.isBefore(matchedSince))) continue;
-    ReviewEntry? entry = entries.of(row.link!.ref);
-    if (entry != null) matched.add((row, entry));
+    ReviewEntry? entry = entries.of(row.link?.ref);
+    if (entry == null) continue;
+    row.matchedAt = _matchedAt(row, entry);
+    if (row.matchedAt == null || (matchedSince != null && row.matchedAt!.isBefore(matchedSince))) continue;
+    matched.add((row, entry));
   }
-  matched.sort((a, b) =>
-      b.$1.match!.dateTimeModified!.compareTo(a.$1.match!.dateTimeModified!));
+  matched.sort((a, b) => b.$1.matchedAt!.compareTo(a.$1.matchedAt!));
 
   return ReviewQueue(
     state: state,
@@ -633,6 +637,20 @@ Future<ReviewQueue> _queueOf(
     covers: covers,
     stretch: stretch,
   );
+}
+
+// Returns when a linked external transaction took its place in Cashcaval by itself: when the engine linked it, or when
+// the bank's amount reached a payment in another currency that the user had linked or added before. Null when the user
+// did it.
+DateTime? _matchedAt(ReviewRow row, ReviewEntry entry) {
+  if (row.link!.origin == LinkOrigin.automatic) return row.match?.dateTimeModified;
+  DateTime? decided = row.decision?.dateTimeModified;
+  DateTime? changed = row.x.dateTimeModified;
+  bool settled = entry.resolved.source == AccountAmountSource.bankBooked ||
+      entry.resolved.source == AccountAmountSource.bankPending;
+  if (!settled || decided == null || changed == null) return null;
+  // Linking merges bank rows at once, which is still the user's doing.
+  return changed.difference(decided) < const Duration(minutes: 1) ? null : changed;
 }
 
 // Returns the number of rows to review for each account, for badges: Suggested, Unmatched and

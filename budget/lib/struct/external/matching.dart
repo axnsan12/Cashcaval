@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import 'package:budget/database/externalEnums.dart';
-import 'package:budget/struct/external/merge.dart' show dayGap;
+import 'package:budget/struct/external/merge.dart' show dayGap, softAmountTolerance;
 import 'package:budget/struct/merchantNames.dart' show textSimilarity;
 import 'package:budget/struct/renameRules.dart' show looksLikePerson;
 
@@ -17,6 +17,16 @@ const int groupDays = 3;
 const int amountDiffersDays = 2;
 // The pass that proposes an entry with another amount.
 const int amountDiffersPass = 5;
+// The passes for estimates: an entry whose estimate is close to the bank's amount, and one that a row without an
+// amount in the account's currency is linked to already.
+const int estimatePass = 9;
+const int openEntryPass = 10;
+// Whether a suggestion of a pass has another amount than the external transaction.
+bool proposesAnotherAmount(int? pass) =>
+    pass == amountDiffersPass || pass == estimatePass || pass == openEntryPass;
+
+// How far a bank's amount may be from an estimate that it is suggested for.
+const double estimateShare = 0.10;
 const int otherAccountDays = 4;
 const int transferPairDays = 3;
 // How far the due date of a pending entry may lie from the payment, before or after it: within
@@ -79,6 +89,8 @@ class MatchExternal {
     this.kindHint,
     this.rejected = const {},
     this.suggestOnly = false,
+    this.originalAmount,
+    this.originalCurrency,
   });
   final String pk;
   final DateTime eventDate;
@@ -97,6 +109,9 @@ class MatchExternal {
   // Whether the engine may only propose: the row was half of a pair that no longer holds, and the user
   // decides what becomes of it.
   final bool suggestOnly;
+  // What was paid, when a source names it, and its lower-case currency.
+  final double? originalAmount;
+  final String? originalCurrency;
 
   String get text => [displayName, counterparty, note].whereType<String>().join(" ");
 
@@ -116,6 +131,10 @@ class MatchEntry {
     required this.name,
     this.note = "",
     this.composite = false,
+    this.originalAmount,
+    this.originalCurrency,
+    this.estimated = false,
+    this.fromBank = false,
   });
   final String key;
   final String walletPk;
@@ -124,6 +143,13 @@ class MatchEntry {
   final String name;
   final String note;
   final bool composite;
+  // What was paid in another currency, when the entry has it, and that currency.
+  final double? originalAmount;
+  final String? originalCurrency;
+  // Whether `total` is an estimate, which the bank's amount replaces.
+  final bool estimated;
+  // Whether `total` came from the bank, which may still correct it.
+  final bool fromBank;
 
   String get text => note.isEmpty ? name : "$name $note";
 }
@@ -137,6 +163,9 @@ class MatchDue extends MatchEntry {
     required double amount,
     required super.name,
     super.walletPk = "",
+    super.originalAmount,
+    super.originalCurrency,
+    super.estimated,
     this.transfer = false,
     this.income,
   }) : super(total: amount);
@@ -201,6 +230,7 @@ class MatchInput {
     required this.externals,
     required this.entries,
     this.otherEntries = const [],
+    this.openEntries = const [],
     this.dues = const [],
     this.otherExternals = const [],
     this.pastDebits = const [],
@@ -217,6 +247,9 @@ class MatchInput {
   // Qualifying entries of other wallets in the account's currency that no external transaction
   // links, for pass 6.
   final List<MatchEntry> otherEntries;
+  // Payments in another currency that only rows without an amount in the account's currency are linked to, such as a
+  // notification in euros. The row that the bank books still belongs to them.
+  final List<MatchEntry> openEntries;
   final List<MatchDue> dues;
   final List<MatchOtherExternal> otherExternals;
   final List<MatchPastDebit> pastDebits;
@@ -331,7 +364,7 @@ double pairCost(int gap, double amountGap, double similarity) =>
 
 // The comparison of one external transaction with one entry.
 class _Pair {
-  _Pair(this.x, this.e, this.gap, this.similarity, this.namesEqual, this.amountGap)
+  _Pair(this.x, this.e, this.gap, this.similarity, this.namesEqual, this.amountGap, this.sameOriginal)
       : cost = pairCost(gap, amountGap, similarity);
   final MatchExternal x;
   final MatchEntry e;
@@ -339,6 +372,9 @@ class _Pair {
   final double similarity;
   final bool namesEqual;
   final double amountGap;
+  // Whether both say that the same was paid in the same currency. Then the account's amounts don't matter: one of them
+  // is an estimate, or "Amounts differ" asks.
+  final bool sameOriginal;
   final double cost;
 
   // The seconds between the payment and the entry, for pairs of equal cost. Pairs without a known
@@ -403,20 +439,49 @@ class _Engine {
   bool done(MatchExternal x) => results.containsKey(x.pk);
   bool equal(double a, double b) => (a - b).abs() < unit;
 
-  _Pair? pair(MatchExternal x, MatchEntry e) {
-    if (x.amount == null || x.rejected.contains(e.key) || usedEntries.contains(e.key)) return null;
+  bool sameOriginal(MatchExternal x, MatchEntry e) =>
+      x.originalAmount != null &&
+      e.originalAmount != null &&
+      x.originalCurrency == e.originalCurrency &&
+      (x.originalAmount! - e.originalAmount!).abs() <= 0.005;
+
+  // Whether the amounts of a pair are equal: what was paid, or what the account paid.
+  bool exact(_Pair p) => p.sameOriginal || equal(p.x.amount!, p.e.total);
+
+  // Whether a row that names no original amount is within `share` of the entry's estimate.
+  bool nearEstimate(_Pair p, double share) =>
+      p.e.estimated &&
+      p.x.originalAmount == null &&
+      p.e.total != 0 &&
+      p.e.total.isNegative == p.x.amount!.isNegative &&
+      p.amountGap.abs() <= share * p.e.total.abs();
+
+  _Pair? pair(MatchExternal x, MatchEntry e, {bool taken = false}) {
+    bool same = sameOriginal(x, e);
+    if (x.amount == null && !same) return null;
+    if (x.rejected.contains(e.key) || (!taken && usedEntries.contains(e.key))) return null;
     int gap = dayGap(x.eventDate, e.date);
     String display = (x.displayName ?? "").trim().toLowerCase();
     bool namesEqual = display.isNotEmpty && display == e.name.trim().toLowerCase();
     double similarity = textSimilarity(e.text, x.text);
-    return _Pair(x, e, gap, similarity, namesEqual, x.amount! - e.total);
+    return _Pair(x, e, gap, similarity, namesEqual, same ? 0 : x.amount! - e.total, same);
   }
 
   List<_Pair> exactPairs(int days, {Iterable<MatchEntry>? entries, MatchExternal? of}) => [
         for (MatchExternal x in of == null ? externals : [of])
           if (!done(x))
             for (MatchEntry e in entries ?? input.entries)
-              if (pair(x, e) case _Pair p when equal(p.x.amount!, e.total) && p.gap.abs() <= days) p,
+              if (pair(x, e) case _Pair p when exact(p) && p.gap.abs() <= days) p,
+      ];
+
+  // Returns the pairs of pass 9.
+  List<_Pair> estimatePairs({MatchExternal? of}) => [
+        for (MatchExternal x in of == null ? externals : [of])
+          if (!done(x) && x.amount != null)
+            for (MatchEntry e in input.entries)
+              if (pair(x, e) case _Pair p
+                  when nearEstimate(p, softAmountTolerance) && p.gap.abs() <= exactNearDays)
+                p,
       ];
 
   // Takes the cheapest pairs, each external transaction and entry at most once.
@@ -508,9 +573,14 @@ class _Engine {
       if (previous?.kind != ExternalMatchKind.autoLinked || previous?.entryKey == null) continue;
       MatchEntry? e = entriesByKey[previous!.entryKey!];
       _Pair? p = e == null ? null : pair(x, e);
-      if (p == null || !equal(x.amount!, e!.total) || p.gap.abs() > exactNearDays) continue;
-      usedEntries.add(e.key);
-      record(p, ExternalMatchKind.autoLinked, 1);
+      // A bank that corrects its amount keeps the link to the payment that took it, and so does an estimate.
+      bool kept = p != null &&
+          (exact(p) ||
+              e!.fromBank && e.total.isNegative == (x.amount ?? 0).isNegative ||
+              nearEstimate(p, softAmountTolerance));
+      if (!kept || p.gap.abs() > exactNearDays) continue;
+      usedEntries.add(e!.key);
+      record(p, ExternalMatchKind.autoLinked, exact(p) ? 1 : estimatePass);
     }
 
     pairs();
@@ -522,6 +592,14 @@ class _Engine {
       record(p, automatic(p, near, nearest) ? ExternalMatchKind.autoLinked : ExternalMatchKind.suggested, 1);
     }
 
+    // Pass 9: a row that names no original amount, close to what a payment in another currency was worth.
+    List<_Pair> estimates = estimatePairs();
+    List<_Pair> settled = greedy([...estimates]);
+    for (_Pair p in settled) {
+      record(p, automatic(p, estimates, settled) ? ExternalMatchKind.autoLinked : ExternalMatchKind.suggested,
+          estimatePass);
+    }
+
     // Pass 2: exact amount, far.
     for (_Pair p in greedy(exactPairs(exactFarDays))) {
       record(p, ExternalMatchKind.suggested, 2);
@@ -530,7 +608,7 @@ class _Engine {
     groupPass();
     if (input.splitsEnabled) splitPass();
 
-    // Pass 5: same direction, amount within 5 % (at least 1.00).
+    // Pass 5: same direction, amount within 5 % (at least 1.00), or within 10 % of an estimate.
     List<_Pair> close = [
       for (MatchExternal x in externals)
         if (!done(x) && x.amount != null && x.amount != 0)
@@ -539,7 +617,8 @@ class _Engine {
                 when p.gap.abs() <= amountDiffersDays &&
                     e.total.isNegative == x.amount!.isNegative &&
                     e.total != 0 &&
-                    p.amountGap.abs() <= max(0.05 * x.amount!.abs(), 1.0))
+                    (p.amountGap.abs() <= max(0.05 * x.amount!.abs(), 1.0) ||
+                        nearEstimate(p, estimateShare)))
               p,
     ];
     for (_Pair p in greedy(close)) {
@@ -563,12 +642,31 @@ class _Engine {
     }
 
     transferPass();
+    openEntryPassOf();
+  }
+
+  // Pass 10: the row that the bank booked for a payment that a row without an amount is linked to. Close ones merge
+  // on import, so this takes the ones that the merge left apart, and the user decides.
+  void openEntryPassOf() {
+    List<_Pair> pairs = [
+      for (MatchExternal x in externals)
+        if (!done(x) && x.amount != null)
+          for (MatchEntry e in input.openEntries)
+            if (pair(x, e, taken: true) case _Pair p
+                when p.gap.abs() <= exactNearDays && (p.sameOriginal || nearEstimate(p, estimateShare)))
+              p,
+    ]..sort(_comparePairs);
+    Set<String> settledEntries = {};
+    for (_Pair p in pairs) {
+      if (done(p.x) || !settledEntries.add(p.e.key)) continue;
+      record(p, ExternalMatchKind.suggested, openEntryPass);
+    }
   }
 
   // Before pass 1: a payment and the refund that cancels it out, on the same day or up to `pairDays` later,
   // so that a cancelled payment takes no transaction of another purchase. The refund names the payment, and
   // an open payment names the refund. A linked payment keeps its link until the user decides. A refund that
-  // Cashcaval has a transaction for is left to pass 1.
+  // Cashcaval has a transaction for is left to pass 1, or to pass 9 when that is an estimate.
   void pairs() {
     List<(MatchExternal, String?)> payments = [
       for (MatchExternal x in externals)
@@ -586,7 +684,7 @@ class _Engine {
     Set<String> used = {};
     for (MatchExternal refund in externals) {
       if (done(refund) || !_cancellable(refund) || refund.amount! < 0) continue;
-      if (exactPairs(exactNearDays, of: refund).isNotEmpty) continue;
+      if (exactPairs(exactNearDays, of: refund).isNotEmpty || estimatePairs(of: refund).isNotEmpty) continue;
       (MatchExternal, String?)? best;
       for ((MatchExternal, String?) p in payments) {
         if (used.contains(p.$1.pk) || !_cancels(p.$1, refund)) continue;
@@ -819,10 +917,10 @@ class _Engine {
   // the rows with a result, unless `settled` is set.
   List<_Pair> duePairs(bool Function(_Pair p) test, {bool settled = false}) => [
         for (MatchExternal x in externals)
-          if ((settled || !done(x)) && x.amount != null && x.amount != 0)
+          if ((settled || !done(x)) && x.amount != 0)
             for (MatchDue due in input.dues)
               if (pair(x, due) case _Pair p
-                  when due.outgoing == x.amount!.isNegative && test(p))
+                  when due.outgoing == (x.amount ?? x.originalAmount!).isNegative && test(p))
                 p,
       ];
 
@@ -832,7 +930,7 @@ class _Engine {
 
   bool fitsBetter(_Pair p) {
     MatchOutcome? rival = results[p.x.pk];
-    bool exact = equal(p.x.amount!, p.e.total);
+    bool exact = this.exact(p);
     // Costs are stored with four decimals.
     double ahead = (rival?.cost ?? 0) - p.cost;
     switch (rival?.kind) {
@@ -869,7 +967,7 @@ class _Engine {
         gap: p.gap,
         similarity: p.similarity,
         namesEqual: p.namesEqual,
-        amountDifference: equal(p.x.amount!, p.e.total) ? null : p.amountGap,
+        amountDifference: exact(p) ? null : p.amountGap,
       ).encode(),
     );
   }

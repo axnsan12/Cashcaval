@@ -12,6 +12,7 @@ import 'package:budget/struct/databaseGlobal.dart' show uuid;
 import 'package:budget/struct/balanceTransfer.dart';
 import 'package:budget/struct/compositeCategory.dart';
 import 'package:budget/struct/labels.dart' show UnsavedLabels;
+import 'package:budget/struct/transactionCurrency.dart' show isEstimateSource;
 import 'package:drift/drift.dart' hide Column;
 
 // Composite transactions: one payment split into items. Each item is a row in `transactions` whose
@@ -726,11 +727,20 @@ class ResolvedEntry {
     required this.walletPk,
     required this.total,
     required this.name,
+    this.originalAmount,
+    this.originalCurrency,
+    this.source,
   });
   final DateTime date;
   final String walletPk;
   final double total;
   final String name;
+  // What was paid in another currency, that currency, and where the total comes from then.
+  final double? originalAmount;
+  final String? originalCurrency;
+  final AccountAmountSource? source;
+
+  bool get estimated => isEstimateSource(source);
 }
 
 // Returns an entry's date, account, total and display name, or null when it no longer exists.
@@ -790,7 +800,14 @@ Future<Map<CashcavalEntryRef, ResolvedEntry>> resolveEntries(
 
 // A transaction as the entry it is on its own.
 ResolvedEntry resolvedTransaction(Transaction t) => ResolvedEntry(
-    date: t.dateCreated, walletPk: t.walletFk, total: t.amount, name: t.name);
+      date: t.dateCreated,
+      walletPk: t.walletFk,
+      total: t.amount,
+      name: t.name,
+      originalAmount: t.originalAmount,
+      originalCurrency: t.originalCurrency,
+      source: t.amountSource,
+    );
 
 // Hooks for features that keep references to entries; external accounts move their mappings here.
 // onSplit and onMerge run inside the database transaction of the split or merge, so the moved

@@ -17,7 +17,7 @@ import 'package:budget/pages/external/reviewActions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/external/decisions.dart';
 import 'package:budget/struct/external/linkState.dart' show confirmedByCompleteSource;
-import 'package:budget/struct/external/matching.dart' show MatchReason;
+import 'package:budget/struct/external/matching.dart' show MatchReason, estimatePass, openEntryPass;
 import 'package:budget/struct/external/postingDelay.dart';
 import 'package:budget/struct/external/reviewQueue.dart';
 import 'package:budget/struct/settings.dart';
@@ -38,20 +38,28 @@ import 'package:provider/provider.dart';
 // (EA-27).
 
 // Returns the words for why the engine paired a bank row and an entry: "Same amount · 1 day apart ·
-// names partly agree". `money` formats the amount difference; `separator` joins the parts.
+// names partly agree". `money` formats the amount difference; `separator` joins the parts. With `estimate`, what an
+// entry in another currency paid and whether it is an expense, the difference is one from its estimate.
 String matchReasonWords(
   MatchReason reason, {
   required String Function(double amount) money,
+  (String, bool)? estimate,
   String separator = " · ",
   bool capitalize = true,
 }) {
   double? similarity = reason.similarity;
+  double? difference = reason.amountDifference;
   List<String> parts = [
-    reason.amountDifference == null
+    if (difference != null && estimate != null) estimate.$1,
+    difference == null
         ? "review-reason-same-amount".tr()
-        : "review-reason-amount-differs".tr(
-            args: [money(reason.amountDifference!.abs())],
-          ),
+        : (estimate == null
+                ? "review-reason-amount-differs"
+                // An expense is over its estimate when the bank took more.
+                : (difference < 0) == estimate.$2
+                ? "review-reason-over-estimate"
+                : "review-reason-under-estimate")
+            .tr(args: [money(difference.abs())]),
     if (reason.gap != null)
       reason.gap == 0
           ? "review-reason-same-day".tr()
@@ -66,6 +74,15 @@ String matchReasonWords(
   String text = parts.join(separator);
   if (!capitalize || text.isEmpty) return text;
   return text.substring(0, 1).toUpperCase() + text.substring(1);
+}
+
+// Returns the `estimate` of matchReasonWords when a match compared the bank's amount with the estimate of an entry in
+// another currency. Null for any other match.
+(String, bool)? comparedEstimate(BuildContext context, ExternalMatch? match, ReviewEntry? entry) {
+  if (entry == null) return null;
+  if (!entry.resolved.estimated && match?.pass != estimatePass && match?.pass != openEntryPass) return null;
+  String? original = entryOriginalText(context, entry.resolved);
+  return original == null ? null : (original, entry.resolved.total < 0);
 }
 
 // "Nov 1 – Nov 2", or one day when every date falls on it.
@@ -93,6 +110,7 @@ class ReviewPairLine extends StatelessWidget {
     required this.name,
     required this.date,
     required this.amount,
+    this.amountText,
     this.faintAmount = false,
     super.key,
   });
@@ -101,12 +119,16 @@ class ReviewPairLine extends StatelessWidget {
   final String name;
   final String date;
   final double amount;
+  // The amount as the line shows it, when it is more than `amount` in the account's currency.
+  final String? amountText;
   final bool faintAmount;
 
   @override
   Widget build(BuildContext context) {
     ExternalAccount? account = _ReviewCardScope.of(context);
-    String text = account == null
+    String text = amountText != null
+        ? amountText!
+        : account == null
         ? signedMoneyText(Provider.of<AllWallets>(context, listen: false), amount, currency: null, plus: false)
         : externalAmountText(context, amount, account: account);
     ReviewColumnWidths? columns = ReviewColumns.of(context);
@@ -174,19 +196,26 @@ class ReviewPairLine extends StatelessWidget {
 }
 
 // The pair line of a bank row: the badge of its source, its name, date and amount.
-Widget _bankLine(ExternalTransaction row, String? statementExtension, {String? name}) =>
-    ReviewPairLine(
-      badge: _sourceBadge(row, statementExtension),
-      name: name ?? externalTransactionName(row),
-      date: externalDateText(row.eventDate),
-      amount: row.amount ?? 0,
-    );
+Widget _bankLine(
+  BuildContext context,
+  ExternalTransaction row,
+  ExternalAccount account,
+  String? statementExtension, {
+  String? name,
+}) => ReviewPairLine(
+  badge: _sourceBadge(row, statementExtension),
+  name: name ?? externalTransactionName(row),
+  date: externalDateText(row.eventDate),
+  amount: row.amount ?? row.originalAmount ?? 0,
+  amountText: externalRowAmountText(context, row, account: account),
+);
 
 // The pair line of a Cashcaval entry. `walletName` replaces the "Cashcaval" tag for an entry of another
 // account; `due` marks an upcoming one.
 Widget _entryLine(
   BuildContext context,
-  ReviewEntry entry, {
+  ReviewEntry entry,
+  ExternalAccount account, {
   String? walletName,
   bool due = false,
 }) => ReviewPairLine(
@@ -196,6 +225,7 @@ Widget _entryLine(
       ? "review-due".tr(args: [externalDateText(entry.resolved.date)])
       : externalDateText(entry.resolved.date),
   amount: entry.resolved.total,
+  amountText: entryAmountText(context, entry.resolved, account: account),
   faintAmount: due,
 );
 
@@ -775,15 +805,21 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
   }
 
   Widget bankLine(ExternalTransaction row, {String? name}) =>
-      _bankLine(row, widget.statementExtension, name: name);
+      _bankLine(context, row, account, widget.statementExtension, name: name);
 
   Widget entryLine(ReviewEntry entry, {String? walletName, bool due = false}) =>
-      _entryLine(context, entry, walletName: walletName, due: due);
+      _entryLine(context, entry, account, walletName: walletName, due: due);
+
+  // Why the engine proposes the card's entry.
+  String reasonWords() => matchReasonWords(
+    MatchReason.decode(card.row.match?.reason),
+    money: money,
+    estimate: comparedEstimate(context, card.row.match, card.entry),
+  );
 
   @override
   Widget build(BuildContext context) {
     ReviewEntry? entry = card.entry;
-    MatchReason reason = MatchReason.decode(card.row.match?.reason);
     String accountWallet = walletName(account.walletFk);
     String header = account.name;
     String? reasonText;
@@ -861,11 +897,11 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
       case ExternalMatchKind.markPaidSuggested:
         header += " · " + "review-mark-paid-header".tr();
         pairs = [bankLine(x), entryLine(entry!, due: true)];
-        reasonText = matchReasonWords(reason, money: money);
+        reasonText = reasonWords();
         buttons = [
           (
             primary,
-            "review-mark-paid-with".tr(args: [externalAmountText(context, x.amount ?? 0, account: account)]),
+            "review-mark-paid-with".tr(args: [externalRowAmountText(context, x, account: account)]),
             () => act(link),
           ),
           others,
@@ -906,7 +942,7 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
           ],
         ];
         reasonText = [
-          matchReasonWords(reason, money: money),
+          reasonWords(),
           if (entry != null)
             (card.removesEntry ? "review-pair-removes" : "review-pair-keeps").tr(
               args: [
@@ -933,7 +969,7 @@ class _ExternalSuggestionCardState extends State<ExternalSuggestionCard> {
         ];
       default:
         pairs = [bankLine(x), entryLine(entry!)];
-        reasonText = matchReasonWords(reason, money: money);
+        reasonText = reasonWords();
         buttons = [
           (primary, "link".tr(), () => act(link)),
           others,
@@ -1228,8 +1264,14 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
         if (x.originalAmount != null && x.originalCurrency != null) {
           bank += " (" + externalOriginalAmountText(context, x.originalAmount!, x.originalCurrency!) + ")";
         }
+        String cashcaval = entry == null
+            ? amount(0)
+            : entryAmountText(context, entry.resolved, account: account);
+        if (entry != null && entry.resolved.originalAmount != null) {
+          cashcaval += " (" + entryOriginalText(context, entry.resolved)! + ")";
+        }
         return "review-conflict-amounts-differ-description".tr(
-          namedArgs: {"bank": bank, "cashcaval": amount(entry?.resolved.total ?? 0)},
+          namedArgs: {"bank": bank, "cashcaval": cashcaval},
         );
       case ExternalConflict.notConfirmed:
         DateTime by = x.eventDate.justDay().add(Duration(days: widget.postingDelay));
@@ -1353,8 +1395,8 @@ class _ExternalConflictCardState extends State<ExternalConflictCard> {
           if (card.kind == ExternalConflict.duplicateInCashcaval)
             _PairsBox(
               pairs: [
-                _bankLine(x, widget.statementExtension),
-                for (ReviewEntry e in card.duplicates) _entryLine(context, e),
+                _bankLine(context, x, account, widget.statementExtension),
+                for (ReviewEntry e in card.duplicates) _entryLine(context, e, account),
               ],
             ),
           TextFont(

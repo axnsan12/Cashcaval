@@ -511,7 +511,8 @@ class SuggestionCard extends StatelessWidget {
             tag: "gemini-tag-bank".tr(),
             name: externalTransactionName(x),
             date: externalDateText(x.eventDate),
-            amount: x.amount ?? 0,
+            amount: x.amount ?? x.originalAmount ?? 0,
+            amountText: externalRowAmountText(context, x, account: account),
             account: account,
           ),
         for (SuggestionEntry e in data.entries)
@@ -524,6 +525,7 @@ class SuggestionCard extends StatelessWidget {
             name: e.entry.resolved.name.trim().isEmpty ? "receipt".tr() : e.entry.resolved.name.trim(),
             date: externalDateText(e.entry.resolved.date),
             amount: e.entry.resolved.total,
+            amountText: entryAmountText(context, e.entry.resolved, account: account),
             account: account,
           ),
         Padding(
@@ -630,6 +632,7 @@ class _PairLine extends StatelessWidget {
     required this.name,
     required this.date,
     required this.amount,
+    required this.amountText,
     required this.account,
   });
 
@@ -637,6 +640,7 @@ class _PairLine extends StatelessWidget {
   final String name;
   final String date;
   final double amount;
+  final String amountText;
   final ExternalAccount account;
 
   @override
@@ -657,7 +661,7 @@ class _PairLine extends StatelessWidget {
           ],
         ),
         trailing: TextFont(
-          text: externalAmountText(context, amount, account: account),
+          text: amountText,
           fontSize: 15,
           fontWeight: FontWeight.bold,
           textAlign: TextAlign.end,

@@ -3,7 +3,7 @@ import 'dart:math';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/external/linkState.dart';
 import 'package:budget/struct/external/links.dart';
-import 'package:budget/struct/external/matching.dart' show amountDiffersPass;
+import 'package:budget/struct/external/matching.dart' show proposesAnotherAmount;
 import 'package:budget/struct/external/reconcile.dart';
 import 'package:budget/struct/external/reconcilePairs.dart';
 import 'package:budget/struct/ai/digitMask.dart';
@@ -517,7 +517,7 @@ Future<ReconcileInput> loadReconcileInput(
         ExternalMatchKind.groupSuggested ||
         ExternalMatchKind.otherAccountSuggested =>
           false,
-        ExternalMatchKind.suggested => m!.pass == amountDiffersPass,
+        ExternalMatchKind.suggested => proposesAnotherAmount(m!.pass),
         _ => true,
       };
   Set<String> proposed = {

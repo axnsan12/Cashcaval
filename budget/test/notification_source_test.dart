@@ -14,6 +14,7 @@ import 'package:budget/struct/external/parsedRow.dart';
 import 'package:budget/struct/external/reviewQueue.dart'
     show ReviewQueue, SuggestionCard, loadReviewQueue;
 import 'package:budget/struct/settings.dart' show appStateSettings;
+import 'package:budget/struct/settings.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -295,6 +296,22 @@ void main() {
     expect(added.categoryFk, "transport");
     expect(added.walletFk, "card");
     expect((await f.decisionOf("ZIPRIDE"))?.kind, ExternalDecisionKind.created);
+  });
+
+  test('Add directly adds a payment in another currency, and leaves one without a rate', () async {
+    appStateSettings["cachedCurrencyExchange"] = {"eur": 1.0, "ron": 4.97};
+    currentDatedRates = await loadDatedRates(f.db);
+    addTearDown(() => currentDatedRates = DatedRates.empty());
+    bridge.queue = [
+      note(sample.replaceFirst("23.40 RON", "12.00 EUR"), DateTime(2026, 12, 3, 18, 42)),
+      note(sample.replaceFirst("23.40 RON", "9.99 GBP"), DateTime(2026, 12, 4, 9, 0)),
+    ];
+    await drain();
+    expect(notifier.asked, isEmpty);
+    Transaction added = await f.db.select(f.db.transactions).getSingle();
+    expect((added.originalAmount, added.originalCurrency, added.amount, added.amountSource),
+        (-12, "eur", -59.64, AccountAmountSource.dayRate));
+    expect((await loadReviewQueue(f.db, f.account)).unmatched.single.x.originalCurrency, "gbp");
   });
 
   test('Add directly asks about a payment whose category isn\'t known, and adds the others', () async {

@@ -257,7 +257,9 @@ Schema 1015 adds the three columns with `_addColumnOnce` and fills in nothing.
 - When that device also changed the amount, the columns no longer fit each other. `repairTransactionCurrencies`, which
   runs after each merge and after a restored backup, then keeps the amount, sets `userAmount` and works the rate out
   again. A rate that the device took off, or fixed in another currency, ends the original amount.
-- Two devices that settle the same transaction write the same values.
+- Settling and the repair leave the modification time alone, because every device does them by itself. Two devices write
+  the same values, and a change that the user made on another device wins over them. The match run after the merge then
+  settles the payment again.
 
 ### 4.4 Backups, CSV, links and Cashew
 
@@ -368,10 +370,10 @@ as a tip, and a rate more than 10 % off.
 
 ### 5.5 What Enable Banking gives
 
-| Field | For a card payment abroad | Today |
+| Field | For a card payment abroad | In Cashcaval |
 |---|---|---|
 | `transaction_amount` | Required. The reference doesn't say that it is in the account's currency, and some banks give pending payments in the currency of the purchase | Read. In another currency it becomes the original amount, and the row has none in RON |
-| `exchange_rate.instructed_amount` | Optional: the amount and currency of the purchase itself | **Not read** |
+| `exchange_rate.instructed_amount` | Optional: the amount and currency of the purchase itself | Read. It is the original amount |
 | `exchange_rate.exchange_rate`, `unit_currency`, `rate_type` | Optional. The direction of the rate isn't documented | Not read, and not needed: the two amounts give the rate |
 | `remittance_information` | Free text. ING, Banca Transilvania, UniCredit and Revolut print the amounts in their own ways | Read by a parser per bank |
 | `status` | `PDNG` and `HOLD` are pending, `BOOK` is booked | Read |

@@ -539,8 +539,8 @@ Future<Set<(String, String?)>> defaultCategoriesOf(
 // directly" asks as well about a payment without a known category, and about one that the matching engine
 // has a suggestion for, because Cashcaval may have it already. The setting applies once, to the first
 // notification of a payment, so a second app that reports it doesn't ask again. Leaves out a payment
-// that is linked, that the user decided on or that the clean slate holds, and one without an amount in the
-// account's currency.
+// that is linked, that the user decided on or that the clean slate holds, and one in a currency without a known
+// rate.
 // Returns how many external transactions the import started.
 Future<int> _actOnNewRows(
   FinanceDatabase db,
@@ -601,7 +601,7 @@ Future<int> _actOnNewRows(
     }
     if (state.decisions.containsKey(pk) || notified.contains(pk) || beforeSlate.contains(pk)) continue;
     ExternalTransaction? x = state.transactions[pk];
-    if (x == null || x.amount == null) continue;
+    if (x == null) continue;
     ExternalDraft? draft = await draftFromExternal(db, pk);
     if (draft == null) continue;
     bool candidate = state.matches[pk]?.kind.isSuggestion ?? false;
