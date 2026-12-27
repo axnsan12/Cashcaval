@@ -475,6 +475,13 @@ abstract class FileStorage {
 - **Google sign-in** at the start of the app runs only while Drive is the storage. A user of WebDAV signs in to Google only
   to open or copy files that are still in Drive (§8). That doesn't change the storage. Data Backup shows how many files
   these are and the account below the connected storage, and lets the user copy the files and log out.
+- **Google's access tokens** hold for an hour, and a copy or an open question can take longer. So the client that talks to
+  Google (`struct/googleAuthClient.dart`) asks Google Play services for the token again once its own is a minute old. When
+  Google refuses a token, the client drops it and sends the request once more with a new one. A request with a file as its
+  body goes to the caller instead, which starts the step again. In the web app, a new token can need the user, so there the
+  refusal goes to the caller too.
+- **Reasons of a failure** are in words, also those from Google (`struct/storage/storageErrorText.dart`). When Google wants
+  the user, the message leads to the sign-in, and a copy then goes on where it stopped.
 - **Connecting** looks for WebDAV at the address, then writes, reads and deletes a small file in the folder. A server
   that sends the request on to another address of the same host, such as from HTTP to HTTPS, is stored with that address.
   The password never goes to another host, or from HTTPS to HTTP. A failure shows its reason under the field that it is
@@ -722,6 +729,7 @@ Code paths are relative to `budget/lib/` and tests to `budget/test/`.
 | Storages (§6) | `struct/storage/fileStorage.dart`, `struct/storage/webDavStorage.dart`, `struct/storage/driveFileStorage.dart` | `webdav_storage_test.dart`, `cloud_backups_test.dart` |
 | Sync on a storage | `struct/sync/driveSyncStorage.dart` and `struct/sync/folderSyncStorage.dart` behind `struct/sync/syncStorage.dart` | `sync_file_test.dart`, `webdav_sync_test.dart` |
 | Connection (§7) | `struct/storage/storageConnection.dart`, `pages/storage/storageFlow.dart` | `storage_connection_test.dart` |
+| Google's tokens and the reasons of a failure (§7) | `struct/googleAuthClient.dart`, `struct/storage/storageErrorText.dart` | `google_auth_client_test.dart`, `storage_pages_test.dart` |
 | Syncs by themselves (§5.7) | `struct/sync/syncTriggers.dart`, `struct/sync/syncLock.dart`, `StorageSync.kt`, `SyncLock.kt`, `CashcavalBackgroundWorker.kt` | `sync_triggers_test.dart`, `sync_lock_test.dart` |
 | Storage screens (ST-01 to ST-04, ST-18) | `pages/accountsPage.dart`, `pages/storage/` | `storage_pages_test.dart` |
 | Cloud backups (§8) | `struct/cloudBackups.dart`, `widgets/accountAndBackup.dart` | `cloud_backups_test.dart` |
@@ -736,4 +744,5 @@ Code paths are relative to `budget/lib/` and tests to `budget/test/`.
 `helpers/sync_harness.dart` runs several devices, each with a clock of its own, on one storage. The storage can stop a
 sync at any step, run another device's sync in the middle of it, or bring the files late, in any order and in halves.
 `helpers/dav_server.dart` is a WebDAV server inside the test that answers as Nextcloud does.
+`fakes/fake_google_server.dart` is Google Drive behind HTTP, which refuses access tokens that no longer hold.
 `helpers/file_storage.dart` connects the app to a storage in memory, for the tests of pages that attach files.

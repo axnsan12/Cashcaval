@@ -11,6 +11,7 @@ import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
 import 'package:budget/struct/storage/storageCopy.dart';
+import 'package:budget/struct/storage/storageErrorText.dart';
 import 'package:budget/struct/syncClient.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/button.dart';
@@ -177,7 +178,7 @@ String _forLog(Object? failure) => errorForLog(failure is StorageCopyException ?
 enum _AfterFailure { tryAgain, goOn }
 
 // Tells which storage failed and why. Returns null when the user stops. With `canGoOn`, the storage can change without
-// the rest.
+// the rest. Signs in to Google before another try when Google asks for that.
 Future<_AfterFailure?> _askAfterFailure(
   BuildContext context,
   Object? failure,
@@ -186,6 +187,7 @@ Future<_AfterFailure?> _askAfterFailure(
   required bool canGoOn,
 }) async {
   loadingIndeterminateKey.currentState?.setVisibility(false);
+  bool signIn = failure != null && needsGoogleSignIn(failure);
   dynamic answer = await openPopup(
     context,
     icon: _icon(Icons.error_outlined, Icons.error_rounded),
@@ -193,14 +195,22 @@ Future<_AfterFailure?> _askAfterFailure(
         ? "nothing-copied".tr()
         : "partly-copied".tr(args: [copy.copied.toString(), copy.count.toString()]),
     subtitle: _nameOf(failed),
-    description: failure.toString(),
+    description: storageErrorText(failure ?? ""),
     onCancel: () => popRoute(context),
     onCancelLabel: "cancel".tr(),
     onSubmit: () => popRoute(context, _AfterFailure.tryAgain),
-    onSubmitLabel: "try-again".tr(),
+    onSubmitLabel: (signIn ? "sign-in" : "try-again").tr(),
     onExtraLabel2: canGoOn ? "change-without-copying".tr() : null,
     onExtra2: canGoOn ? () => popRoute(context, _AfterFailure.goOn) : null,
   );
+  if (signIn && answer == _AfterFailure.tryAgain) {
+    try {
+      await signInGoogle(drivePermissionsAttachments: true);
+    } catch (e) {
+      // signInGoogle has told the user why.
+      return _askAfterFailure(liveContext(context), failure, copy, failed, canGoOn: canGoOn);
+    }
+  }
   return answer is _AfterFailure ? answer : null;
 }
 

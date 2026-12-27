@@ -44,9 +44,11 @@ import 'package:budget/struct/backupRetention.dart';
 import 'package:budget/struct/cloudBackups.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/driveFolders.dart';
+import 'package:budget/struct/googleAuthClient.dart';
 import 'package:budget/struct/storage/driveFileStorage.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
+import 'package:budget/struct/storage/storageErrorText.dart';
 import 'package:budget/pages/storage/copyToStorage.dart';
 import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/pages/storage/storageFlow.dart';
@@ -77,19 +79,6 @@ Future<bool> Function() googleConnectionCheck = () async {
     return false;
   }
 };
-
-class GoogleAuthClient extends http.BaseClient {
-  final Map<String, String> _headers;
-  final http.Client _client = new http.Client();
-  GoogleAuthClient(this._headers);
-  Future<http.StreamedResponse> send(http.BaseRequest request) {
-    return _client.send(request..headers.addAll(_headers));
-  }
-
-  // Cashcaval: ends the requests that are still running.
-  @override
-  void close() => _client.close();
-}
 
 // The iOS OAuth client id of the Cashcaval Google Cloud project (see docs/google-cloud-setup.md). It stays
 // null until an iOS client exists; google_sign_in then reads GIDClientID from Info.plist.
@@ -240,19 +229,19 @@ Future<void> initializeGoogleSignIn() {
 }
 
 // Returns the Authorization headers for Google API calls with the scopes this session uses. Throws
-// when the user is not signed in or has not granted the scopes.
+// GoogleGrantMissing when the user is not signed in or has not granted the scopes.
 Future<Map<String, String>> googleAuthHeaders(
     {bool promptIfNecessary = false}) async {
-  if (googleUser == null) throw ("Not signed in to Google");
+  if (googleUser == null) throw GoogleGrantMissing();
   if (kIsWeb) {
     WebGoogleToken? token =
         await _webGoogleTokenFor(googleScopes, interactive: promptIfNecessary);
-    if (token == null) throw ("Google Drive access was not granted");
+    if (token == null) throw GoogleGrantMissing();
     return {"Authorization": "Bearer " + token.accessToken};
   }
   String? token = await googleUser!
       .accessTokenFor(googleScopes, prompt: promptIfNecessary);
-  if (token == null) throw ("Google Drive access was not granted");
+  if (token == null) throw GoogleGrantMissing();
   return {"Authorization": "Bearer " + token, "X-Goog-AuthUser": "0"};
 }
 
@@ -734,10 +723,11 @@ Future<void> restoreGoogleAccountForJob() async {
   googleUser = stored;
 }
 
-// Drops the access token that Google has refused, so that the next request gets a new one.
-Future<void> _dropGoogleToken() async {
+// Drops the access token that Google has refused, so that the next request gets a new one. Without `refused`, that is the
+// one that the account has now.
+Future<void> dropGoogleToken([String? refused]) async {
   try {
-    String? refused = await googleUser?.accessTokenFor(googleScopes);
+    refused ??= await googleUser?.accessTokenFor(googleScopes);
     if (refused != null) {
       await signIn.GoogleSignIn.instance.authorizationClient
           .clearAuthorizationToken(accessToken: refused);
@@ -754,7 +744,7 @@ Future<T> retryWithNewGoogleToken<T>(Future<T> Function() action) async {
   } on drive.DetailedApiRequestError catch (e) {
     if (e.status != 401 || kIsWeb) rethrow;
   }
-  await _dropGoogleToken();
+  await dropGoogleToken();
   return await action();
 }
 
@@ -767,7 +757,7 @@ Future<bool> refreshGoogleSignIn() async {
     await signInGoogle(silentSignIn: false);
     return true;
   }
-  await _dropGoogleToken();
+  await dropGoogleToken();
   googleUser = null;
   googleScopes = [...googleBaseScopes];
   try {
@@ -1004,7 +994,7 @@ Future<void> createBackup(
         e is PlatformException;
     StorageProblem? problem = e is StorageException ? e.problem : null;
     await recordCloudBackupResult(
-        error: e.toString(),
+        error: storageErrorText(e),
         needsSignIn: expired ||
             e is DriveFileAccessMissing ||
             problem == StorageProblem.refused);
@@ -1015,7 +1005,7 @@ Future<void> createBackup(
     } else if (!isExpected || silentBackup != true) {
       openSnackbar(
         SnackbarMessage(
-            title: e.toString(),
+            title: storageErrorText(e),
             icon: appStateSettings["outlinedIcons"]
                 ? Icons.error_outlined
                 : Icons.error_rounded),
@@ -1046,7 +1036,7 @@ Future<DriveFileStorage> openDriveFolder({required bool interactive}) async {
 
 // Returns the Drive files of the signed-in user. Tests replace it.
 Future<DriveFiles> Function() openDriveFiles = () async {
-  http.Client client = GoogleAuthClient(await googleAuthHeaders());
+  http.Client client = await GoogleAuthClient.open();
   return DriveApiFiles(drive.DriveApi(client), onClose: client.close);
 };
 
@@ -1072,7 +1062,7 @@ Future<void> deleteBackup(CloudBackup backup) async {
   try {
     await backup.delete();
   } catch (e) {
-    openSnackbar(SnackbarMessage(title: e.toString()));
+    openSnackbar(SnackbarMessage(title: storageErrorText(e)));
   }
 }
 
@@ -1133,7 +1123,7 @@ Future<void> loadBackup(BuildContext context, CloudBackup backup) async {
     popRoute(context);
     openSnackbar(
       SnackbarMessage(
-          title: e.toString(),
+          title: storageErrorText(e),
           icon: appStateSettings["outlinedIcons"]
               ? Icons.error_outlined
               : Icons.error_rounded),
@@ -1274,7 +1264,7 @@ Future<(List<CloudBackup>, bool)?> getCloudBackupFiles() async {
   } catch (e) {
     openSnackbar(
       SnackbarMessage(
-          title: e.toString(),
+          title: storageErrorText(e),
           icon: appStateSettings["outlinedIcons"]
               ? Icons.error_outlined
               : Icons.error_rounded),

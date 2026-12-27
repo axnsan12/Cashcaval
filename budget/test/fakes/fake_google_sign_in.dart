@@ -12,6 +12,7 @@ class FakeGoogleSignIn extends GoogleSignInPlatform {
   int tokenRequests = 0;
   int clearedTokens = 0;
   String? lastEmail;
+  int _token = 0;
   // Makes a request fail with an error, as Google does for an account that it does not know and for a
   // passing failure alike.
   bool failWithError = false;
@@ -25,6 +26,7 @@ class FakeGoogleSignIn extends GoogleSignInPlatform {
     authentications = 0;
     tokenRequests = 0;
     clearedTokens = 0;
+    _token = 0;
     lastEmail = null;
     failWithError = false;
     picked = "tester@example.com";
@@ -34,7 +36,12 @@ class FakeGoogleSignIn extends GoogleSignInPlatform {
   Future<void> clearAuthorizationToken(
       ClearAuthorizationTokenParams params) async {
     clearedTokens++;
+    if (params.accessToken == token) replaceToken();
   }
+
+  // The access token that every request gets. A new one takes its place when it runs out, or when Google has refused it.
+  String get token => _token == 0 ? "token" : "token$_token";
+  void replaceToken() => _token++;
 
   @override
   Future<void> init(InitParameters params) async {}
@@ -86,7 +93,7 @@ class FakeGoogleSignIn extends GoogleSignInPlatform {
       prompts++;
       granted.addAll(scopes.where(ticked.contains));
     }
-    return const ClientAuthorizationTokenData(accessToken: "token");
+    return ClientAuthorizationTokenData(accessToken: token);
   }
 
   @override

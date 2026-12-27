@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show QueryRow;
 import 'package:budget/functions.dart';
 import 'package:budget/struct/cashewAttachments.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/googleAuthClient.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/widgets/accountAndBackup.dart';
 import 'package:budget/widgets/openPopup.dart';
@@ -25,7 +26,7 @@ Future<List<String>> notesWithDriveLinks() async => [
 ];
 
 Future<drive.DriveApi> _driveApi() async =>
-    drive.DriveApi(GoogleAuthClient(await googleAuthHeaders()));
+    drive.DriveApi(await GoogleAuthClient.open());
 
 // Opens Google's file picker for the given files, in batches, after the user confirms. Returns how many
 // of them Cashcaval can read afterwards.

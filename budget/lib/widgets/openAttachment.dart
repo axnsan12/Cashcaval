@@ -9,9 +9,9 @@ import 'package:budget/struct/files/knownFiles.dart';
 import 'package:budget/struct/files/namedFile.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/errorForLog.dart';
+import 'package:budget/struct/storage/storageErrorText.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
-import 'package:budget/widgets/accountAndBackup.dart' show DriveFileAccessMissing;
 import 'package:budget/widgets/framework/popupFramework.dart';
 import 'package:budget/widgets/navigationFramework.dart';
 import 'package:budget/widgets/openBottomSheet.dart';
@@ -61,7 +61,7 @@ String uploadProblemText(Object problem) => problem is StorageException
         : problem.message
     : storageConnection == null
         ? "file-waits-no-storage".tr()
-        : problem is DriveFileAccessMissing || problem == "Error signing in"
+        : needsGoogleSignIn(problem)
             ? "attachment-signed-out".tr()
             : "file-waits-storage-failed".tr(args: [storageConnection!.label]);
 
@@ -71,7 +71,7 @@ Future<void> openFileProblem(BuildContext context, Object problem) => openPopup(
       icon: _icon(Icons.link_off_outlined, Icons.link_off_rounded),
       title: problem is FileProblemException ? problem.title : "attachment-unavailable".tr(),
       subtitle: problem is StorageException ? storageConnection?.place : null,
-      description: problem is FileProblemException ? problem.description : problem.toString(),
+      description: problem is FileProblemException ? problem.description : storageErrorText(problem),
       onSubmit: () => popRoute(context),
       onSubmitLabel: "ok".tr(),
     );

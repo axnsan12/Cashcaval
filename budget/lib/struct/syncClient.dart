@@ -5,10 +5,12 @@ import 'package:budget/database/rowVersions.dart' show hasUnsentVersions;
 import 'package:budget/database/tables.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:budget/struct/googleAuthClient.dart';
 import 'package:budget/struct/localBackups.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
 import 'package:budget/struct/storage/storageConnection.dart';
+import 'package:budget/struct/storage/storageErrorText.dart';
 import 'package:budget/struct/sync/deviceSync.dart';
 import 'package:budget/struct/sync/driveSyncStorage.dart';
 import 'package:budget/struct/sync/folderSyncStorage.dart';
@@ -393,13 +395,6 @@ bool isConnectionProblem(Object error) =>
         ? error.problem.isConnection
         : error is http.ClientException || error is SocketException || error is TimeoutException;
 
-// Whether Google Drive is overloaded, or has had too many requests for now. It answers some of those with 403.
-bool _isBusy(Object error) =>
-    error is drive.DetailedApiRequestError &&
-    (error.status == 429 ||
-        (error.status ?? 0) >= 500 ||
-        error.errors.any((detail) => const {"rateLimitExceeded", "userRateLimitExceeded"}.contains(detail.reason)));
-
 // SharedPreferences key of when the storage last refused a sync or a file, in milliseconds. StorageSync.kt reads it.
 const String storageRefusedAtPreference = "storageRefusedAt";
 
@@ -408,7 +403,7 @@ const String storageRefusedAtPreference = "storageRefusedAt";
 // can lock the user out. A storage that can't be reached costs little, so the job goes on asking for it.
 Future<void> noteRefusal(Object error) async {
   if (kIsWeb || appDataClosed) return;
-  if (_isBusy(error)) return;
+  if (isGoogleBusy(error)) return;
   bool needsUser = error is StorageException && error.problem == StorageProblem.needsUser;
   if (isConnectionProblem(error) && !needsUser) return;
   await sharedPreferences.setInt(storageRefusedAtPreference, DateTime.now().millisecondsSinceEpoch);
@@ -459,7 +454,7 @@ Future<bool> _syncData(
         }
       }
       DriveSyncStorage driveStorage =
-          DriveSyncStorage(GoogleAuthClient(await googleAuthHeaders()));
+          DriveSyncStorage(await GoogleAuthClient.open());
       storage = driveStorage;
       sharedFolder = driveStorage.sharedFolder;
     } else {
@@ -536,6 +531,7 @@ Future<bool> _syncData(
     var (Future<void> Function(BuildContext context)? solve, String label) = switch (problem) {
       StorageProblem.refused => (reconnectStorage, "reconnect"),
       StorageProblem.localNetworkDenied => (allowLocalNetwork, "give-access"),
+      _ when needsGoogleSignIn(e) => ((context) => signInAndSync(context, next: () {}), "sign-in"),
       _ => (null, "ok"),
     };
     storageRefused = solve != null;
@@ -548,7 +544,7 @@ Future<bool> _syncData(
             text: switch (e) {
           NewerDeviceException() => "remove-device-newer".tr(),
           UnreadableDeviceException() => "remove-device-unreadable".tr(),
-          _ => e.toString(),
+          _ => storageErrorText(e),
         }),
       ),
       icon: appStateSettings["outlinedIcons"]

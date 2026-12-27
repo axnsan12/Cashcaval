@@ -11,11 +11,13 @@ import 'package:budget/pages/storage/storageFlow.dart';
 import 'package:budget/pages/storage/copyToStorage.dart';
 import 'package:budget/pages/storage/webDavPage.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
+import 'package:budget/struct/driveFolders.dart' show DriveApiFiles;
 import 'package:budget/struct/files/fileReader.dart' show attachmentDriveFiles;
 import 'package:budget/struct/files/fileUploads.dart';
 import 'package:budget/struct/files/knownFiles.dart';
 import 'package:budget/struct/files/localFiles.dart';
 import 'package:budget/struct/files/namedFile.dart';
+import 'package:budget/struct/googleAuthClient.dart';
 import 'package:budget/struct/secureSecrets.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
@@ -37,11 +39,14 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart' show GoogleSignInPlatform;
 import 'package:googleapis/drive/v3.dart' show DriveApi;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/fake_drive_files.dart';
 import 'fakes/fake_file_storage.dart';
+import 'fakes/fake_google_server.dart';
+import 'fakes/fake_google_sign_in.dart';
 import 'fakes/memory_local_files.dart';
 import 'fakes/memory_secret_store.dart';
 import 'helpers/settle_io.dart';
@@ -905,6 +910,67 @@ void main() {
       expect(find.text("No access to 1 file in Google Drive"), findsOneWidget);
       expect(find.descendant(of: row, matching: find.text("1 file · mira@example.com")), findsOneWidget);
       await dismissSnackbars(tester);
+    });
+
+    group('behind a token of Google', () {
+      late FakeGoogleSignIn google;
+      late FakeGoogleServer server;
+      late GoogleSignInPlatform platform;
+
+      setUp(() async {
+        platform = GoogleSignInPlatform.instance;
+        GoogleSignInPlatform.instance = google = FakeGoogleSignIn()
+          ..ticked = {...googleBaseScopes, DriveApi.driveFileScope}
+          ..granted = {...googleBaseScopes, DriveApi.driveFileScope};
+        await initializeGoogleSignIn();
+        server = FakeGoogleServer(drive, token: () => google.token);
+        openDriveFiles = () async => DriveApiFiles(DriveApi(await GoogleAuthClient.open(client: server.client)));
+      });
+      tearDown(() => GoogleSignInPlatform.instance = platform);
+
+      Future<void> startCopy(WidgetTester tester, {double textScale = 1}) async {
+        await addReceipts(3);
+        signIn();
+        await open(tester, const AccountsPage(), textScale: textScale);
+        await tester.ensureVisible(row);
+        await settle(tester);
+        await tester.tap(row);
+        await settle(tester);
+        await tester.tap(find.text("Copy to WebDAV"));
+        await settle(tester);
+      }
+
+      testWidgets('are copied to the end when it runs out on the way', (tester) async {
+        // After the list and the first file.
+        server.before[2] = google.replaceToken;
+        await startCopy(tester);
+        expect(find.text("3 files copied"), findsOneWidget);
+        expect(storage.files, hasLength(3));
+        expect((server.refused, google.prompts), (1, 0));
+        await dismissSnackbars(tester);
+      });
+
+      for (double textScale in [1.0, 1.5]) {
+        testWidgets('lead to a sign-in when Google wants the user, and then go on at text scale $textScale', (tester) async {
+          server.before[2] = () => google
+            ..replaceToken()
+            ..granted = {};
+          await startCopy(tester, textScale: textScale);
+          expect(find.text("Sign in to Google again"), findsOneWidget);
+          expect(find.textContaining("DetailedApiRequestError"), findsNothing);
+          expect(find.text("Try Again"), findsNothing);
+          expectWholeTexts(tester);
+          expect(storage.files, hasLength(1));
+
+          await tester.tap(find.text("Sign In"));
+          await settle(tester);
+          await settle(tester);
+          expect(google.prompts, 1);
+          expect(storage.files, hasLength(3));
+          expect(storage.writes.toSet(), hasLength(storage.writes.length), reason: "no file went twice");
+          await dismissSnackbars(tester);
+        });
+      }
     });
 
     testWidgets('are offered for a copy once, to a user who changed the storage before', (tester) async {

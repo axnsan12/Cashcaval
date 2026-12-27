@@ -7,6 +7,7 @@ import 'package:budget/struct/backupRetention.dart';
 import 'package:budget/struct/cloudBackups.dart';
 import 'package:budget/struct/databaseGlobal.dart';
 import 'package:budget/struct/files/fileUploads.dart';
+import 'package:budget/struct/googleAuthClient.dart';
 import 'package:budget/struct/settings.dart';
 import 'package:budget/struct/storage/errorForLog.dart';
 import 'package:budget/struct/storage/fileStorage.dart';
@@ -212,7 +213,7 @@ class JobStorage {
 Future<JobStorage> openJobStorage(StorageConnection connection) async {
   if (connection.kind != StorageKind.googleDrive) return JobStorage.folder(await openFileStorage(connection));
   await restoreGoogleAccountForJob();
-  GoogleAuthClient client = GoogleAuthClient(await googleAuthHeaders());
+  GoogleAuthClient client = await GoogleAuthClient.open();
   DriveSyncStorage sync = DriveSyncStorage(client);
   FileStorage? files;
   bool closed = false;
