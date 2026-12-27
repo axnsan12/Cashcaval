@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart' as global;
 import 'package:budget/widgets/navigationFramework.dart';
@@ -81,6 +83,66 @@ void main() {
 
     await tester.pumpWidget(Container());
     // Drift closes a stream with a timer.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.runAsync(() => db.close());
+  });
+
+  testWidgets("a tab under a page reads the database once the page has closed, and one under a dialog at once",
+      (tester) async {
+    await loadTestSettings();
+    _CategoryQueries queries = _CategoryQueries();
+    FinanceDatabase db = FinanceDatabase(NativeDatabase.memory().interceptWith(queries));
+    global.database = db;
+    Future<void> add(String name) => tester.runAsync(() => db
+        .into(db.categories)
+        .insert(CategoriesCompanion.insert(categoryPk: Value(name), name: name, order: 0)));
+    await add("Food");
+    Stream<int> count = (db.select(db.categories)).watch().map((rows) => rows.length);
+    GlobalKey<NavigatorState> navigator = GlobalKey();
+    await tester.pumpWidget(MaterialApp(
+      navigatorKey: navigator,
+      navigatorObservers: [pagesOverTabs],
+      home: FadeIndexedStack(
+        index: 0,
+        duration: Duration.zero,
+        children: [
+          TabStreamBuilder<int>(
+            stream: count,
+            builder: (context, snapshot) => Text("${snapshot.data ?? "-"} categories"),
+          ),
+        ],
+      ),
+    ));
+    await settle(tester);
+    Finder shows(int n) => find.text("$n categories", skipOffstage: false);
+    expect(shows(1), findsOneWidget);
+
+    unawaited(navigator.currentState!.push(MaterialPageRoute<void>(builder: (context) => const Text("page"))));
+    await settle(tester);
+    queries.count = 0;
+    await add("Rent");
+    await settle(tester);
+    expect([queries.count, pagesOverTabs.cover.value], [0, true]);
+
+    navigator.currentState!.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.runAsync(pumpEventQueue);
+    expect(find.text("page"), findsOneWidget);
+    expect([queries.count, pagesOverTabs.cover.value], [0, true]);
+    await settle(tester);
+    expect([queries.count, pagesOverTabs.cover.value], [1, false]);
+    expect(shows(2), findsOneWidget);
+
+    unawaited(showDialog<void>(
+        context: navigator.currentContext!, builder: (context) => const AlertDialog(title: Text("dialog"))));
+    await settle(tester);
+    expect(find.text("dialog"), findsOneWidget);
+    await add("Books");
+    await settle(tester);
+    expect(shows(3), findsOneWidget);
+
+    await tester.pumpWidget(Container());
     await tester.pump(const Duration(seconds: 1));
     await tester.runAsync(() => db.close());
   });

@@ -124,7 +124,7 @@ class InitialPageRouteNavigator extends StatelessWidget {
   Widget build(BuildContext context) {
     return Navigator(
       key: navigatorKey,
-      observers: [NewRowPromptObserver()],
+      observers: [NewRowPromptObserver(), pagesOverTabs],
       onGenerateRoute: (settings) => PageRouteBuilder(
         pageBuilder: (context, animation, secondaryAnimation) =>
             AnimatedSwitcher(
@@ -1194,21 +1194,24 @@ class FadeIndexedStackState extends State<FadeIndexedStack>
 
   // Whether each page is on the screen (TabStreamBuilder).
   late final List<ValueNotifier<bool>> _shown = [
-    for (int i = 0; i < widget.children.length; i++)
-      ValueNotifier(i == widget.index),
+    for (int i = 0; i < widget.children.length; i++) ValueNotifier(_isShown(i)),
   ];
+
+  bool _isShown(int i) => i == widget.index && !pagesOverTabs.cover.value;
+
+  void _updateShown() {
+    if (!mounted) return;
+    for (int i = 0; i < _shown.length; i++) {
+      _shown[i].value = _isShown(i);
+    }
+  }
 
   @override
   void didUpdateWidget(FadeIndexedStack oldWidget) {
     if (widget.index != oldWidget.index) {
       _controller.forward(from: 0.0);
       // The page comes up with the data it has. Its streams go on after that frame.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        for (int i = 0; i < _shown.length; i++) {
-          _shown[i].value = i == widget.index;
-        }
-      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _updateShown());
     }
     super.didUpdateWidget(oldWidget);
   }
@@ -1216,12 +1219,14 @@ class FadeIndexedStackState extends State<FadeIndexedStack>
   @override
   void initState() {
     _controller.forward();
+    pagesOverTabs.cover.addListener(_updateShown);
     super.initState();
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    pagesOverTabs.cover.removeListener(_updateShown);
     for (ValueNotifier<bool> shown in _shown) {
       shown.dispose();
     }

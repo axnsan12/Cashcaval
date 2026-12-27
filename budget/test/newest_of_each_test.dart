@@ -109,7 +109,8 @@ void main() {
 
     // The test fails when a timer is left behind.
     await answer(2, 5);
-    await subscription.cancel();
+    unawaited(subscription.cancel());
+    await tester.pump();
   });
 
   test("it ends with its streams, and an empty list of them gives nothing", () async {

@@ -105,8 +105,8 @@ Work after the first frame happens in `PageNavigationFrameworkState.initState`
 - Provider is used minimally: `AllWallets` and `SelectedWalletPk` stream providers
   (`lib/widgets/watchAllWallets.dart`). Most screens subscribe to drift `watch…()` streams directly.
 - A navigation tab that was opened once stays built. Widgets that can sit in one use `TabStreamBuilder`
-  (`lib/widgets/util/tabStreamBuilder.dart`) instead of `StreamBuilder`: it pauses its stream while the tab is hidden, so
-  a write doesn't refresh pages that nobody sees.
+  (`lib/widgets/util/tabStreamBuilder.dart`) instead of `StreamBuilder`: it pauses its stream while the tab is hidden behind
+  another tab or under a page, so a write doesn't refresh pages that nobody sees.
 - A total that several queries add up to combines them with `newestOfEach` (`lib/struct/newestOfEach.dart`), not with
   `StreamZip`. That one pairs values by their count, so after a pause, or two writes close together, its total stays one
   write behind.

@@ -3,6 +3,35 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+/// Knows whether a page covers the navigation tabs: from the moment it is pushed until it has finished closing. The app's
+/// navigator reports to it. A dialog or a sheet leaves the tabs visible, so it covers nothing.
+class PagesOverTabs extends NavigatorObserver {
+  final ValueNotifier<bool> cover = ValueNotifier(false);
+  final Set<Route<dynamic>> _pages = {};
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (previousRoute != null) _add(route);
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (newRoute != null && _pages.contains(oldRoute)) _add(newRoute);
+  }
+
+  void _add(Route<dynamic> route) {
+    if (route is! TransitionRoute || !route.opaque) return;
+    _pages.add(route);
+    cover.value = true;
+    route.completed.whenComplete(() {
+      _pages.remove(route);
+      cover.value = _pages.isNotEmpty;
+    });
+  }
+}
+
+final PagesOverTabs pagesOverTabs = PagesOverTabs();
+
 /// Tells the widgets of a navigation tab whether the tab is on the screen. A tab that was opened once stays built, so
 /// its widgets have to ask. [shown] stays the same object, so a tab change doesn't rebuild the widgets that read it.
 class NavigationTab extends InheritedWidget {
@@ -14,9 +43,10 @@ class NavigationTab extends InheritedWidget {
   bool updateShouldNotify(NavigationTab oldWidget) => false;
 }
 
-/// A [StreamBuilder] that pauses its stream while its navigation tab is hidden, and reads the newest data when the tab
-/// comes back. A database stream that is paused runs no query, so a write doesn't refresh pages that nobody sees.
-/// Outside a tab it works like a [StreamBuilder].
+/// A [StreamBuilder] that pauses its stream while its navigation tab is hidden, behind another tab or under a page, and
+/// reads the newest data when the tab comes back. A database stream that is paused runs no query, so a write doesn't
+/// refresh pages that nobody sees, and the page that saved closes smoothly. Outside a tab it works like a
+/// [StreamBuilder].
 class TabStreamBuilder<T> extends StreamBuilder<T> {
   const TabStreamBuilder({
     super.key,
